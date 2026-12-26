@@ -33,7 +33,7 @@ const commit = (): void => {
     <Row
         icon="usage"
         :title="t(`sandbox.guardrails.cap.title`)"
-        :description="deciding ? t(`sandbox.guardrails.cap.note`) : t(`sandbox.guardrails.cap.notDeciding`)"
+        :description="deciding ? undefined : t(`sandbox.guardrails.cap.notDeciding`)"
         data-guardrails-cap
     >
         <template #control>

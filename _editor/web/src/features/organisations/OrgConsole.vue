@@ -85,7 +85,7 @@ const openInWorkspace = async (): Promise<void> => {
 <template>
     <div v-if="local" class="flex flex-col gap-6">
         <RowGroup :label="t(`organisations.console.yours`)">
-            <Row data-setting="organisation-workspace" icon="users" :title="t(`organisations.console.yours`)" :description="t(`organisations.console.fromWorkspace`)">
+            <Row data-setting="organisation-workspace" icon="users" :title="t(`organisations.console.fromWorkspace`)">
                 <template #control>
                     <Button :label="t(`organisations.console.openInWorkspace`)" tier="boring" size="small" :loading="handing.busy.value" @click="openInWorkspace">
                         <template #icon><Icon name="arrow-up-right" /></template>

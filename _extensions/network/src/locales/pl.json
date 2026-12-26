@@ -387,13 +387,11 @@
         "never": "jeszcze nie",
         "failedCheck": "oblał wyrywkową kontrolę",
         "runNow": "Uruchom teraz",
-        "awakeNote": "Role działają przy zaplanowanym odczycie i co kilka minut, dopóki ten sandbox nie śpi.",
         "guides": "Przewodniki, które ten sandbox pyta przy czytaniu (hosty lub adresy drzwi)",
         "refused": "Odrzuceni (jeden w wierszu: id autora lub odnośnik inp:, słowo etykiety, notatka)",
         "refusedPlaceholder": "ia… spam wszędzie wkleja ten sam link",
         "shelter": {
             "name": "Schronienie",
-            "what": "przyjmuje wysyłki od dopuszczonych autorów i trzyma ich skrzynkę, gdy śpią",
             "authors": "Dopuszczeni autorzy (id autorów, hosty lub domeny)",
             "held": "Pod schronieniem ({count}) | Pod schronieniem ({count})",
             "row": "{held} kopert, {mib} z {max} MiB · {author}",
@@ -403,7 +401,6 @@
         },
         "registry": {
             "name": "Rejestr",
-            "what": "trzyma autorów ze swojego zakresu, czytanych stamtąd, gdzie są przechowywani, i podpisuje to, co ma",
             "authors": "Autorzy trzymani obok obserwowanych i schronionych (id autorów, hosty lub domeny)",
             "types": "Typy rekordów, znalezione przez przewodniki",
             "typesPlaceholder": "Article BlogPosting",
@@ -418,7 +415,6 @@
         },
         "guide": {
             "name": "Przewodnik",
-            "what": "czyta podpisane katalogi przechowawców i odpowiada, kto trzyma autora lub typ",
             "seeds": "Przechowawcy na start (hosty lub adresy drzwi)",
             "held": "Przechowawcy ({holders}) · {authors} autorów",
             "row": "{authors} autorów · {roles} · czytano {when}",

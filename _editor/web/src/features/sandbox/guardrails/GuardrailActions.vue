@@ -3,6 +3,7 @@ import { RowGroup, Row } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { groupTitle, ruleWord } from "../../../models/sandbox/guardrails/guardrailWords";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
 import GuardrailItemPicker from "../../../parts/sandbox/GuardrailItemPicker.vue";
 import { actionLabel, serviceName } from "../data-protection/dataProtection";
@@ -24,7 +25,6 @@ const items = computed(() => outwardItems(document.value?.items ?? {}));
 const rows = computed(() => serviceRows(offered.value, Object.keys(items.value)));
 
 const actionOf = (key: string): string => actionLabel(key.split(`.`).slice(1).join(`.`));
-const covers = (row: ServiceRow): string => (row.keys.length === 0 ? t(`sandbox.guardrails.actions.everyAction`) : row.keys.map(actionOf).join(` · `));
 const apartLine = (row: ServiceRow): string | undefined => {
     const apart = apartActions(items.value, row);
     return apart.length === 0
@@ -36,7 +36,14 @@ const apartLine = (row: ServiceRow): string | undefined => {
 <template>
     <RowGroup data-setting="guardrails-world" :label="groupTitle(`world`)">
         <GuardrailRow use-case="outward.actions" />
-        <Row v-for="row in rows" :key="row.service" icon="send" :title="serviceName(row.service)" :description="covers(row)" indent>
+        <Row v-for="row in rows" :key="row.service" icon="send" :title="serviceName(row.service)" indent>
+            <!-- A service nothing here has named an action of covers every one, which its name says. -->
+            <template v-if="row.keys.length > 0" #hint>
+                <HintLanes
+                    :title="t(`sandbox.guardrails.countsAs`)"
+                    :lanes="[{ apart: true, steps: row.keys.map((key) => ({ text: actionOf(key) })) }]"
+                />
+            </template>
             <template #control>
                 <GuardrailItemPicker
                     use-case="outward.actions"

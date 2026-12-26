@@ -32,10 +32,7 @@ const toggle = async (next: boolean): Promise<void> => {
 
 <template>
     <RowGroup v-if="house?.mode === `chooses`" data-setting="start-private" :label="t(`settings.conversations.title`)">
-        <Row
-            :title="t(`settings.conversations.startPrivate`)"
-            :description="t(`settings.conversations.startPrivateHint`, { sandbox: active?.name ?? `` })"
-        >
+        <Row :title="t(`settings.conversations.startPrivate`, { sandbox: active?.name ?? `` })">
             <template #control><ToggleSwitch :model-value="on" :disabled="saving" @update:model-value="toggle" /></template>
         </Row>
         <RowNote v-if="failure !== undefined"><span role="alert" class="text-danger">{{ failure }}</span></RowNote>

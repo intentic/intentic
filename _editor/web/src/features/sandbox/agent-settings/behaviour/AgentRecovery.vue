@@ -12,6 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 import { clampCount, numberSetting } from "../models/numberInputs";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
 import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 // FOLLOWS THE MODE (2026-12-19). A usage limit, an outage and a stop answer as the sandbox runs: hands-off sends the turn
 // on by itself (once at the reset; a few tries at most), hands-on waits for the reader (contract sandbox-mode.ts
@@ -120,13 +121,16 @@ const setContextContinues = (event: Event): void => {
     input.value = String(contextContinues);
     patch({ contextContinues });
 };
+
+// What the two counts say beside the number: zero switches either one off.
+const inARow = (count: number): string => (count === 0 ? t(`sandbox.hostPower.never`) : t(`sandbox.agentRecovery.inARow`, {}, count));
 </script>
 
 <template>
     <RowGroup data-setting="agent-turn-breaks" :label="t(`sandbox.agentRecovery.turnBreaks`)">
         <template #actions><DetailSwitch v-model="level" :label="t(`sandbox.agentRecovery.turnBreaks`)" /></template>
         <!-- The default for every conversation; a chat's own control writes an override for that chat alone. -->
-        <Row icon="clock" :title="breakLabel(`limit`)" :description="t(`sandbox.agentRecovery.limitPolicyNote`)">
+        <Row icon="clock" :title="breakLabel(`limit`)">
             <template #control>
                 <SegmentedControl
                     v-model="limitPolicy"
@@ -140,13 +144,7 @@ const setContextContinues = (event: Event): void => {
 
         <!-- How the held turn continues once its cache is cold: the whole session, a trimmed copy, or a summary. The chat's
              card asks each time and preselects this. -->
-        <Row
-            v-if="advanced"
-            data-setting="agent-turn-handoff"
-            icon="history"
-            :title="t(`sandbox.agentRecovery.handoff`)"
-            :description="t(`sandbox.agentRecovery.handoffNote`)"
-        >
+        <Row v-if="advanced" data-setting="agent-turn-handoff" icon="history" :title="t(`sandbox.agentRecovery.handoff`)">
             <template #control>
                 <SegmentedControl
                     v-model="limitHandoff"
@@ -158,7 +156,7 @@ const setContextContinues = (event: Event): void => {
             </template>
         </Row>
 
-        <Row icon="refresh" :title="breakLabel(`outage`)" :description="t(`sandbox.agentRecovery.outagePolicyNote`)">
+        <Row icon="refresh" :title="breakLabel(`outage`)">
             <template #control>
                 <SegmentedControl
                     v-model="outagePolicy"
@@ -170,7 +168,7 @@ const setContextContinues = (event: Event): void => {
             </template>
         </Row>
 
-        <Row icon="pause" :title="breakLabel(`stopped`)" :description="t(`sandbox.agentRecovery.stopPolicyNote`)">
+        <Row icon="pause" :title="breakLabel(`stopped`)">
             <template #control>
                 <SegmentedControl
                     v-model="stopPolicy"
@@ -185,13 +183,26 @@ const setContextContinues = (event: Event): void => {
         <!-- A turn the sandbox killed because memory ran out, under a running daemon or by a restart memory caused: it
              ran, so it is the memory wall's twin rather than the door's, and on by default where the restart switch
              below is off, since the sandbox knows the cause and never sends back the turn that caused it. -->
-        <Row
-            v-if="advanced"
-            data-setting="agent-memory-kill"
-            icon="cpu"
-            :title="breakLabel(`memoryKill`)"
-            :description="t(`sandbox.agentRecovery.memoryKillPolicyNote`)"
-        >
+        <Row v-if="advanced" data-setting="agent-memory-kill" icon="cpu" :title="breakLabel(`memoryKill`)">
+            <template #hint>
+                <HintLanes
+                    :title="t(`sandbox.agentRecovery.memoryKillHint.title`)"
+                    :lanes="[
+                        {
+                            steps: [
+                                { icon: `robot`, text: t(`sandbox.agentRecovery.memoryKillHint.others`) },
+                                { icon: `refresh`, text: t(`sandbox.agentRecovery.memoryKillHint.asPicked`) },
+                            ],
+                        },
+                        {
+                            steps: [
+                                { icon: `cpu`, text: t(`sandbox.agentRecovery.memoryKillHint.culprit`) },
+                                { icon: `pause`, text: t(`sandbox.agentRecovery.memoryKillHint.waits`), tone: `faded` },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <template #control>
                 <SegmentedControl
                     v-model="memoryKillPolicy"
@@ -205,7 +216,7 @@ const setContextContinues = (event: Event): void => {
 
         <!-- The one ending with nobody watching it, so it asks no question in chat and stays a switch: an update, an
              environment approval, or an image rebuild recreating the container under a running turn. -->
-        <Row icon="refresh" :title="t(`sandbox.agentRecovery.resumeTurnsAfterRestart`)" :description="t(`sandbox.agentRecovery.pickUpInFlight`)">
+        <Row icon="refresh" :title="t(`sandbox.agentRecovery.resumeTurnsAfterRestart`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="settings?.autoResumeOnRestart ?? true"
@@ -217,13 +228,7 @@ const setContextContinues = (event: Event): void => {
 
         <!-- A turn that ended by itself because its context grew large, with work open: how many fresh sessions in
              a row carry it on; 0 only says so in the chat. -->
-        <Row
-            v-if="advanced"
-            data-setting="agent-context-continues"
-            icon="refresh"
-            :title="t(`sandbox.agentRecovery.contextContinues`)"
-            :description="t(`sandbox.agentRecovery.contextContinuesNote`)"
-        >
+        <Row v-if="advanced" data-setting="agent-context-continues" icon="refresh" :title="t(`sandbox.agentRecovery.contextContinues`)">
             <template #control>
                 <input
                     type="number"
@@ -235,17 +240,12 @@ const setContextContinues = (event: Event): void => {
                     :disabled="settings === undefined"
                     @change="setContextContinues"
                 />
+                <span class="text-xs text-subtle">{{ inARow(settings?.contextContinues ?? CONTEXT_CONTINUES.default) }}</span>
             </template>
         </Row>
 
         <!-- Jobs failing every run stop instead of consuming another scheduled turn. -->
-        <Row
-            v-if="advanced"
-            data-setting="agent-failing-automation"
-            icon="stop"
-            :title="t(`sandbox.agentRecovery.stopFailingAutomation`)"
-            :description="t(`sandbox.agentRecovery.disableAutomationAfterConsecutive`)"
-        >
+        <Row v-if="advanced" data-setting="agent-failing-automation" icon="stop" :title="t(`sandbox.agentRecovery.stopFailingAutomation`)">
             <template #control>
                 <input
                     type="number"
@@ -257,6 +257,7 @@ const setContextContinues = (event: Event): void => {
                     :disabled="settings === undefined"
                     @change="setAutomationFailureLimit"
                 />
+                <span class="text-xs text-subtle">{{ inARow(settings?.automationFailureLimit ?? FAILURES.default) }}</span>
             </template>
         </Row>
 

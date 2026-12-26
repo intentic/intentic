@@ -8,6 +8,7 @@ import { computed, useId } from "vue";
 import { accessWords } from "../../../../client/sandbox/access/accessWords";
 import { useAutoUpdate } from "./useAutoUpdate";
 import { useOperation } from "../../../../workbench/operations/operations";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 const t = useT();
 
@@ -32,7 +33,21 @@ const state = computed(() => (auto.value?.enabled === true ? t(`sandbox.autoUpda
 
 <template>
     <template v-if="served && auto">
-        <Row v-if="row" icon="refresh" :title="t(`sandbox.autoUpdate.switchTitle`)" :description="t(`sandbox.autoUpdate.switchNote`)">
+        <Row v-if="row" icon="refresh" :title="t(`sandbox.autoUpdate.switchTitle`)">
+            <template #hint>
+                <HintLanes
+                    :title="t(`sandbox.autoUpdate.hint.title`)"
+                    :lanes="[
+                        {
+                            steps: [
+                                { icon: `download`, text: t(`sandbox.autoUpdate.hint.download`) },
+                                { icon: `moon`, text: t(`sandbox.autoUpdate.hint.restart`) },
+                                { icon: `play`, text: t(`sandbox.autoUpdate.hint.resumes`) },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <template #control>
                 <span v-if="!canSteer" v-tooltip.top="maintainersOnly" class="text-xs text-muted">{{ state }}</span>
                 <ToggleSwitch v-else :model-value="auto.enabled" :disabled="busy" :aria-label="t(`sandbox.autoUpdate.switchTitle`)" @update:model-value="flip" />

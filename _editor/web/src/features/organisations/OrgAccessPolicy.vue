@@ -102,12 +102,12 @@ const shelves = (profile: AccessProfile) =>
                         <OrgPolicyList
                             v-model="profile.aiAccounts"
                             :label="t(`organisations.accessPolicy.aiAccounts`)"
-                            :note="t(`organisations.accessPolicy.accountNote`)"
+                            example="claude, claude:work"
                             :readonly="readonly"
                         />
-                        <RowNote>{{ t(`organisations.accessPolicy.localNote`) }}</RowNote>
+
                         <OrgPolicyList v-model="profile.areas" :label="t(`organisations.accessPolicy.areas`)" :readonly="readonly" />
-                        <Row :title="t(`organisations.accessPolicy.credentials`)" :description="t(`organisations.accessPolicy.credentialsNote`)">
+                        <Row :title="t(`organisations.accessPolicy.credentials`)">
                             <template #control
                                 ><ToggleSwitch
                                     :model-value="profile.credentials !== undefined"
@@ -153,7 +153,7 @@ const shelves = (profile: AccessProfile) =>
             <OrgPolicyList
                 v-model="accounts"
                 :label="t(`organisations.accessPolicy.aiAccounts`)"
-                :note="t(`organisations.accessPolicy.accountNote`)"
+                example="claude, claude:work"
                 :readonly="readonly"
             />
         </RowGroup>

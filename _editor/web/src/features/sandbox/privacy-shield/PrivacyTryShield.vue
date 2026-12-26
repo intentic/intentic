@@ -71,7 +71,7 @@ const count = computed(() => preview.value?.spans.length ?? 0);
 </script>
 
 <template>
-    <Row indent icon="eye" :title="t(`sandbox.agentPrivacyShield.try.title`)" :description="t(`sandbox.agentPrivacyShield.try.description`)">
+    <Row indent icon="eye" :title="t(`sandbox.agentPrivacyShield.try.title`)">
         <template #below>
             <div class="flex flex-col gap-2">
                 <textarea

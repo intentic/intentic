@@ -69,15 +69,7 @@ const title = computed(
             role: t(`sandbox.roleKitFields.promptOwn`),
         })[author.value],
 );
-const line = computed(() => {
-    if (picked.value === `inherit`) {
-        return undefined;
-    }
-    if (picked.value !== `custom`) {
-        return t(`sandbox.roleKitFields.onlyThisRole`);
-    }
-    return read.value && !written.value ? t(`sandbox.roleKitFields.emptyFollows`) : t(`sandbox.roleKitFields.replacesWhole`);
-});
+const line = computed(() => (picked.value === `custom` && read.value && !written.value ? t(`sandbox.roleKitFields.emptyFollows`) : undefined));
 const agentPrompt = computed(() => here(page.sandboxSettings(`agent`, { query: { section: `instructions` }, hash: `setting-agent-system-prompt` })));
 </script>
 

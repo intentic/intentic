@@ -4,13 +4,16 @@
 // say is drawn in the row's `#hint` card. Taken off Notifications and Voice on 2026-12-26; in the ten weeks before, 58
 // of these lines had been written and 59 removed, which is why this is asked of a change and not left to a sweep.
 //
-// What this reads: a <Row> or <DisclosureRow> whose `description` is written out, or is one `t()` of a literal key alone.
-// A message handed values, or chosen by a condition, says what is true now, so it is not judged.
+// What this reads: a <Row> or <DisclosureRow> whose `description`, attribute or slot, is written out, or is one `t()` of a
+// literal key alone. A message handed values, or chosen by a condition, says what is true now, so it is not judged.
 import { parsers, unparsed } from "./lib/parsers.mjs";
 
-const SURFACES = /^(?:_editor\/(?:web|desktop-app)\/src|_extensions)\/.*\.vue$/u;
+const SURFACES = /^(?:_editor\/(?:web|desktop-app|ui)\/src|_extensions)\/.*\.vue$/u;
 const NOT_FOR_READERS = /\/DesignKit\w*\.vue$/u;
 const ROWS = new Set(["Row", "DisclosureRow"]);
+const TEXT = 2;
+const COMMENT = 3;
+const INTERPOLATION = 5;
 const ATTRIBUTE = 6;
 const DIRECTIVE = 7;
 
@@ -31,6 +34,16 @@ const isFixed = (ts, prop) =>
         ? prop.name === "description" && (prop.value?.content ?? "") !== ""
         : prop.type === DIRECTIVE && prop.name === "bind" && prop.arg?.content === "description" && prop.exp !== undefined && fixedLookup(ts, prop.exp.content);
 
+// The `#description` slot, when nothing decides whether it is there and all it holds is such a line.
+const isFixedSlot = (ts, node) => {
+    const directives = (node.props ?? []).filter((prop) => prop.type === DIRECTIVE);
+    if (node.tag !== "template" || directives.length !== 1 || directives[0].name !== "slot" || directives[0].arg?.content !== "description") {
+        return false;
+    }
+    const held = node.children.filter((child) => child.type !== COMMENT && !(child.type === TEXT && child.content.trim() === ""));
+    return held.length > 0 && held.every((child) => child.type === TEXT || (child.type === INTERPOLATION && fixedLookup(ts, child.content.content)));
+};
+
 export const rules = [
     {
         id: "row-lines",
@@ -39,9 +52,17 @@ export const rules = [
         standing: true,
         find: (text, path) => {
             const { sfc, ts } = parsers() ?? {};
-            const ast = sfc === undefined || !text.includes("description=") ? undefined : sfc.parse(text, { filename: path, sourceMap: false }).descriptor.template?.ast;
+            const ast =
+                sfc === undefined || !/description=|#description/u.test(text)
+                    ? undefined
+                    : sfc.parse(text, { filename: path, sourceMap: false }).descriptor.template?.ast;
             const visit = (node) => [
-                ...(ROWS.has(node.tag) ? node.props.filter((prop) => isFixed(ts, prop)).map((prop) => ({ index: prop.loc.start.offset, why: prop.loc.source })) : []),
+                ...(ROWS.has(node.tag)
+                    ? [...node.props.filter((prop) => isFixed(ts, prop)), ...node.children.filter((child) => isFixedSlot(ts, child))].map((said) => ({
+                          index: said.loc.start.offset,
+                          why: said.loc.source,
+                      }))
+                    : []),
                 ...[...(node.children ?? []), ...(node.branches ?? [])].flatMap(visit),
             ];
             return ast === undefined || ast === null ? [] : visit(ast);

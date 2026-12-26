@@ -234,7 +234,7 @@ const facts = computed<ProfileFact[]>(() => [
                         <span class="block truncate font-mono">{{ shortRef }}</span>
                     </template>
                 </Row>
-                <Row v-if="listing.entry.install?.path" icon="folder" :description="t(`sandbox.discoverDetail.folderInRepository`)">
+                <Row v-if="listing.entry.install?.path" icon="folder">
                     <template #title>
                         <span class="block truncate font-mono text-xs">{{ listing.entry.install.path }}</span>
                     </template>

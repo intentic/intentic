@@ -22,8 +22,7 @@ const jobLink = computed(() => appLink(host().href(job.value), () => host().navi
         <RowNote variant="block"><div class="flex flex-col gap-3">
             <label class="flex flex-col gap-1 text-xs">
                 <span class="text-muted">{{ t(`curation.rules`) }}</span>
-                <textarea v-model="rules" :class="ui.input({}, `min-h-32`)" :disabled="!canWrite" maxlength="10000" />
-                <span class="text-2xs text-subtle">{{ t(`curation.rulesHint`) }}</span>
+                <textarea v-model="rules" :class="ui.input({}, `min-h-32`)" :disabled="!canWrite" maxlength="10000" :placeholder="t(`curation.rulesHint`)" />
             </label>
             <a v-bind="jobLink" :class="ui.textButton()" class="self-start text-xs">{{ t(`curation.job`) }}</a>
             <div v-if="canWrite"><Button :label="t(`save`)" size="small" tier="accent" :loading="saving" @click="emit(`save`, { curationRules: rules })" /></div>

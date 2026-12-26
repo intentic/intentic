@@ -102,11 +102,6 @@ const viewPromptTip = computed((): Tip => ({
 <template>
     <RowGroup data-setting="agent-system-prompt" :label="t(`sandbox.words.instructions`)">
         <Row icon="pencil" :title="t(`sandbox.words.systemPrompt`)">
-            <template #description>
-                <template v-if="promptMode === `custom`">{{ t(`sandbox.agentInstructions.ownPromptAgentRuns`) }}</template>
-                <template v-else-if="promptMode === `claude`">{{ t(`sandbox.agentInstructions.claudeCodesOwnPrompt`) }}</template>
-                <template v-else>{{ t(`sandbox.agentInstructions.intenticsOwnPromptTuned`) }}</template>
-            </template>
             <template #control>
                 <div class="flex items-center gap-3">
                     <Button

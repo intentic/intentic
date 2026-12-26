@@ -176,7 +176,6 @@ describe(`whose prompt it runs on`, () => {
         await press(host, `Claude`);
         expect(draft.systemPromptMode).toBe(`claude`);
         expect(author(host)).toBe(`claude`);
-        expect(row(host)).toContain(`On this role only`);
         await press(host, `Sandbox`);
         expect(draft.systemPromptMode).toBeUndefined();
     });

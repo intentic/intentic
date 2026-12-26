@@ -72,7 +72,7 @@ const save = (key: KeepingKey, days: number): void => {
 const words = (rows: readonly KeepingRow[]) =>
     rows.flatMap((row) => {
         const days = daysOf(row.key);
-        return days === undefined ? [] : [{ ...row, days, title: t(row.title), description: t(row.note), ...boundsOf(row.key) }];
+        return days === undefined ? [] : [{ ...row, days, title: t(row.title), ...boundsOf(row.key) }];
     });
 const RECORDS = computed(() => words(RECORD_ROWS));
 const WORKING = computed(() => words(WORKING_ROWS));
@@ -95,7 +95,7 @@ const WORKING = computed(() => words(WORKING_ROWS));
                 <!-- How the numbers work, and the exceptions each row's one line leaves out: drawn behind the (i), so the rows
                      stay one line each. -->
                 <template #info><RetentionExplainer /></template>
-                <Row v-for="row in RECORDS" :key="row.key" :icon="row.icon" :title="row.title" :description="row.description">
+                <Row v-for="row in RECORDS" :key="row.key" :icon="row.icon" :title="row.title">
                     <template #control>
                         <DaysField :days="row.days" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
                     </template>
@@ -105,7 +105,7 @@ const WORKING = computed(() => words(WORKING_ROWS));
 
             <template v-if="advanced">
                 <RowGroup data-setting="retention-working" :label="t(`sandbox.retention.working`)">
-                    <Row v-for="row in WORKING" :key="row.key" :icon="row.icon" :title="row.title" :description="row.description">
+                    <Row v-for="row in WORKING" :key="row.key" :icon="row.icon" :title="row.title">
                         <template #control>
                             <DaysField :days="row.days" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
                         </template>

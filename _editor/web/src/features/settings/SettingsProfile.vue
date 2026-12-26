@@ -146,11 +146,7 @@ const linkGoogle = async (): Promise<void> => {
         </RowGroup>
 
         <RowGroup v-if="showsSignIn" data-setting="sign-in" :label="t(`settings.settingsProfile.signIn`)">
-            <Row
-                icon="envelope"
-                :title="t(`settings.settingsProfile.emailCode`)"
-                :description="t(`settings.settingsProfile.emailCodeDetail`, { email: user?.email ?? `` })"
-            />
+            <Row icon="envelope" :title="t(`settings.settingsProfile.emailCode`)" :description="user?.email" />
             <Row
                 icon="google"
                 :title="t(`settings.settingsProfile.google`)"

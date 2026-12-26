@@ -32,7 +32,7 @@
         "dailyMessageLimit": "Tägliches Nachrichtenlimit",
         "decidePerPersonWho": "Pro Person entscheiden, wem sie antwortet",
         "decidePerPersonWho2": "Pro Person entscheiden, wem sie antwortet und als wer",
-        "eachMessageRunsAgent": "Jede Nachricht lässt einen Agentenzug auf Ihrem Konto laufen. Leer bedeutet {webchat_daily_max_default} pro Tag.",
+        "eachMessageRunsAgent": "Jede Nachricht lässt einen Agentenzug auf Ihrem Konto laufen.",
         "events": "Ereignisse",
         "every": "Alle",
         "everyRepoChangeTouched": "jedes Repo, das die Änderung berührt hat",
@@ -60,7 +60,6 @@
         "minutes2": "Minuten",
         "mon": "Mo",
         "monthly": "Monatlich",
-        "n0FiresOnEvery": "0 löst bei jedem Vorkommen aus. Unterhalb der Schwelle wird ein fälliger Lauf als übersprungen vermerkt, mit Angabe, wie weit er danebenlag.",
         "n0x4aaa": "0x4AAA…",
         "name": "Name",
         "nameWhoAnswers": "Nennen Sie, wem sie antwortet",
@@ -72,7 +71,6 @@
         "off": "Aus",
         "onDay": "Am Tag",
         "once": "Einmal",
-        "onePerLineScheme": "Einer pro Zeile, nur Schema und Host. www und die nackte Domain zählen getrennt.",
         "onlyAgentsWorkActually": "Nur wenn die Arbeit eines Agenten tatsächlich Ihren Workspace erreicht.",
         "onlyAllowedSitesDaily": "Es bleiben nur die erlaubten Websites und das Tageslimit.",
         "onlyRepoOptional": "Nur dieses Repo (optional)",
@@ -99,7 +97,6 @@
         "shownInYourClock": "In deiner eigenen Uhrzeit angezeigt; dieser Zeitplan richtet sich nach {zone}.",
         "sitesOwnOauthClient": "Der eigene OAuth-Client Ihrer Website. Fügen Sie ihm jede erlaubte Website als autorisierten Ursprung hinzu.",
         "source": "Quelle",
-        "standard5FieldCron": "Standard-Cron mit 5 Feldern: Minute Stunde Tag Monat Wochentag.",
         "starter": "Starter aus {recipeNote}.",
         "staysInSandboxOnly": "Bleibt in Ihrer Sandbox: nur der Site-Key geht je an den Browser eines Besuchers.",
         "strangersWritePromptsSaving": "Fremde schreiben diese Prompts, deshalb fügt das Speichern Ihren Rollen einen Nur-Lese-Empfang hinzu.",
@@ -107,7 +104,6 @@
         "then": "Dann",
         "theyTalkTo": "Spricht als",
         "thu": "Do",
-        "toolNamesCommaSeparated": "Werkzeugnamen, durch Komma getrennt. Leer lässt die eigene Liste der Rolle unangetastet.",
         "toolNamesJobMay": "Werkzeugnamen, die dieser Job aufrufen darf",
         "tue": "Di",
         "turnSettles": "Ein Zug kommt zur Ruhe",
@@ -124,7 +120,6 @@
         "whatWakesAgent": "Was den Agenten weckt.",
         "when": "Wann",
         "whoChat": "Wer chatten darf",
-        "whoRunsWhatPays": "Als wer sie läuft, und was dafür zahlt.",
         "workLands": "Arbeit landet",
         "workspace": "Workspace",
         "retired": "eingestellt",
@@ -146,11 +141,9 @@
         "note": "Notiz",
         "noteOptional": "Notiz (optional)",
         "notePlaceholder": "Bun 1.4.3 ist veröffentlicht",
-        "noteHint": "Eine Zeile dazu, wofür sie da ist. Ihre Benachrichtigungen beginnen damit.",
         "stopAfterFirstFire": "Nach dem ersten Auslösen stoppen",
         "endsCaption": "Sie schaltet sich {when} selbst ab und sagt Ihnen Bescheid.",
         "if": "Wenn",
-        "whatHasToBeTrue": "Was zuerst zutreffen muss. Zur Prüfung läuft kein Modell.",
         "conditionNone": "Immer",
         "conditionGuard": "Befehl",
         "conditionUrl": "Webseite",
@@ -161,10 +154,8 @@
         },
         "guardCommand": "Befehl, der entscheidet, ob es weitergeht",
         "page": "Seite",
-        "onlyWhatMatches": "Nur, was passt (optional)",
-        "pageCaption": "Leer beobachtet den ganzen Text der Seite. Ein regulärer Ausdruck grenzt ihn auf das ein, was passt, bzw. auf seine erste Gruppe, falls es eine gibt.",
+        "onlyWhatMatches": "Nur, was auf diesen Regex passt (optional)",
         "checkNow": "Jetzt prüfen",
-        "checkNowHint": "Führt die Prüfung jetzt einmal aus. Nichts wird gespeichert.",
         "checkFailed": "Die Prüfung ließ sich nicht ausführen.",
         "checkWaiting": "Noch nicht. Sie wartet noch:",
         "checkPassesFires": "Besteht jetzt, also löst die nächste Prüfung sie aus. Sie sieht:",
@@ -173,8 +164,7 @@
         "everyPass": "Jeder bestandenen Prüfung",
         "onlyOnChange": "Nur eine Änderung",
         "fireOnCaption": {
-            "pass": "Jede bestandene Prüfung löst sie aus.",
-            "change": "Nur wenn sich das, was die Prüfung sieht, vom letzten Mal unterscheidet. Die erste Prüfung hält nur den Stand fest."
+            "change": "Die erste Prüfung hält nur den Stand fest."
         },
         "targetAgent": "Neuer Agent",
         "targetConversation": "Eine Unterhaltung fortsetzen",
@@ -432,7 +422,6 @@
         "failing": "Fehlschlagend",
         "group": "Gruppe",
         "groups": "Gruppen",
-        "howFiled": "Eingeordnet nach der Gruppe, die jede nennt, sonst nach der Rolle, als die sie läuft.",
         "on": "An",
         "show": "Anzeigen",
         "total": "Gesamt"
@@ -458,7 +447,6 @@
     },
     "automationLabels": {
         "group": "Gruppe",
-        "groupHint": "Automationen einer Gruppe stehen zusammen. Leer ordnet sie nach ihrer Rolle ein.",
         "groupOptional": "Gruppe (optional)",
         "groupPlaceholder": "Marketing"
     },
@@ -527,8 +515,7 @@
         "byRole": "Nach ihrer Rolle",
         "change": "Gruppe ändern: {now}",
         "group": "Gruppe",
-        "hint": "Leer lassen, um sie nach ihrer Rolle einzuordnen.",
-        "placeholder": "Marketing"
+        "placeholder": "Nach ihrer Rolle"
     },
     "instructionsSection": {
         "copy": "Anweisungen kopieren",
@@ -552,7 +539,6 @@
     "service": {
         "runsAs": "Läuft als",
         "owner": "Eigentümer (nur durch seine Rolle begrenzt)",
-        "authority": "Befugnisse: Zugriff der verantwortlichen Person, begrenzt durch das Profil. Rollen schränken ihn weiter ein.",
         "inherit": "Wie die Automation",
         "steward": "Verantwortlich: {email}",
         "stewardLimits": "Gesamter Zugriff der verantwortlichen Person",

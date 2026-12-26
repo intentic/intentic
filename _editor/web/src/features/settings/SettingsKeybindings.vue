@@ -13,6 +13,7 @@ import { installApp, installOffered } from "../../workbench/commands/appInstall"
 import { chordKeeper } from "../../workbench/commands/reservedChords";
 import { inAppWindow } from "../../workbench/commands/windowKind";
 import { optionIsMeta } from "../terminal/terminalEditKeys";
+import HintLanes from "../../components/hint/HintLanes.vue";
 
 // Lists every command a person can bind (keymapCommands: every declared built-in, whichever window this is and whatever
 // it has mounted, and every live registration, extensions' included) with its effective chord; lets the user record,
@@ -28,8 +29,13 @@ const { setKeybinding, unbindKeybinding, resetKeybinding, resetKeymap } = useKey
 const query = useRemembered(`keybindings.query`, ``, `filter`);
 // The command id currently capturing a keystroke, or undefined when not recording.
 const recording = ref<string | undefined>(undefined);
-// A command's id (`view.agents`) is a developer's handle on it; a maker reads its name alone.
+// A command's id (`view.agents`) is a developer's handle on it, and says why the row answers a search its name does not
+// hold; no other row needs it.
 const { maker } = useAudience();
+const foundById = (row: CommandRow): boolean => {
+    const typed = query.value.trim().toLowerCase();
+    return !maker.value && typed !== `` && row.command.toLowerCase().includes(typed) && !row.label.toLowerCase().includes(typed);
+};
 
 interface CommandRow {
     readonly command: string;
@@ -168,7 +174,7 @@ onUnmounted(stopRecording);
             </template>
 
             <!-- Compact tier: a long list of commands read by scanning. -->
-            <Row v-for="row in rows" :key="row.command" :title="row.label" :description="maker ? undefined : row.command">
+            <Row v-for="row in rows" :key="row.command" :title="row.label" :description="foundById(row) ? row.command : undefined">
                 <template #title>
                     <span class="flex items-center gap-2">
                         <span class="truncate"
@@ -249,7 +255,32 @@ onUnmounted(stopRecording);
         </RowGroup>
         <!-- A Mac's Option is the shell's Meta only when chosen, as Terminal.app and iTerm offer it; elsewhere Alt already is. -->
         <RowGroup v-if="isMac" :label="t(`settings.settingsKeybindings.terminal`)">
-            <Row as="label" icon="code" :title="t(`settings.settingsKeybindings.optionIsMeta`)" :description="t(`settings.settingsKeybindings.optionIsMetaHint`)">
+            <Row as="label" icon="code" :title="t(`settings.settingsKeybindings.optionIsMeta`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`settings.settingsKeybindings.optionHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { text: `⌥B`, mono: true },
+                                    { icon: `arrow-left`, text: t(`settings.settingsKeybindings.optionHint.back`) },
+                                ],
+                            },
+                            {
+                                steps: [
+                                    { text: `⌥F`, mono: true },
+                                    { icon: `arrow-right`, text: t(`settings.settingsKeybindings.optionHint.forward`) },
+                                ],
+                            },
+                            {
+                                steps: [
+                                    { text: `⌥.`, mono: true },
+                                    { icon: `undo`, text: t(`settings.settingsKeybindings.optionHint.last`) },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control><ToggleSwitch v-model="optionIsMeta" /></template>
             </Row>
         </RowGroup>

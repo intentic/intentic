@@ -9,6 +9,7 @@ import { autoLandRule, autoPushRule, autoVersionRule } from "../../../../models/
 import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 // What happens after an agent stops: whether finished work reaches the user by itself, and whether it is committed and
 // kept up with what others pushed. How long the agent that produced it keeps its card and its checkout was the group's
@@ -69,8 +70,8 @@ const setBackUp = (on: boolean): void => {
 
 // Where what the back-up sends goes (settings `backupDestination`). Not one of the rules a hands-off sandbox keeps, so it
 // stays a choice in both modes; hands-off also switches to a pull request by itself when a branch is protected. A
-// maker reads it as straight in or through a review, never as a branch or a pull request. The row's description says
-// what the picked one does, so pressing the other visibly changes something.
+// maker reads it as straight in or through a review, never as a branch or a pull request; what the two git ones do is
+// drawn on the row's name.
 const DESTINATIONS = computed(() =>
     maker.value
         ? [
@@ -83,24 +84,16 @@ const DESTINATIONS = computed(() =>
           ],
 );
 const destination = computed(() => settings.value?.backupDestination ?? `branch`);
-const destinationNote = computed(() => {
-    const review = destination.value === `pull-request`;
-    if (maker.value) {
-        return t(review ? `sandbox.agentFinishedWork.destinationReviewNote` : `sandbox.agentFinishedWork.destinationStraightNote`);
-    }
-    return t(review ? `sandbox.agentFinishedWork.destinationPullRequestNote` : `sandbox.agentFinishedWork.destinationBranchNote`);
-});
 
 // A developer reads git's words for the save and the back-up (commit, push); a maker reads the plain ones. The back-up
-// switch is held while the save is off, and its description then says which switch frees it instead of what it does.
+// switch is held while the save is off, and only then has a line of its own: which switch frees it.
 const versionTitle = computed(() => (maker.value ? t(`sandbox.words.saveVersionAcceptedWork`) : t(`sandbox.agentFinishedWork.commitLanded`)));
 const backUpTitle = computed(() => (maker.value ? t(`sandbox.agentFinishedWork.backUpSaved`) : t(`sandbox.agentFinishedWork.pushEachCommit`)));
-const backUpNote = computed(() => {
-    if (!handsOff.value && settings.value !== undefined && !versioned.value) {
-        return t(maker.value ? `sandbox.agentFinishedWork.needsVersion` : `sandbox.agentFinishedWork.needsCommits`, { rule: versionTitle.value });
-    }
-    return maker.value ? t(`sandbox.agentFinishedWork.backUpSavedNote`) : t(`sandbox.agentFinishedWork.pushEachCommitNote`);
-});
+const backUpHeld = computed(() =>
+    handsOff.value || settings.value === undefined || versioned.value
+        ? undefined
+        : t(maker.value ? `sandbox.agentFinishedWork.needsVersion` : `sandbox.agentFinishedWork.needsCommits`, { rule: versionTitle.value }),
+);
 const destinationTitle = computed(() => (maker.value ? t(`sandbox.agentFinishedWork.backupDestination`) : t(`sandbox.agentFinishedWork.pushTo`)));
 const setDestination = (value: string): void => patch({ backupDestination: value === `pull-request` ? `pull-request` : `branch` });
 </script>
@@ -123,11 +116,7 @@ const setDestination = (value: string): void => patch({ backupDestination: value
         </RowNote>
 
         <!-- Daemon-side, not a browser preference, since automation-opened agents (Discord, webhooks, email) finish with no browser present. -->
-        <Row
-            icon="download"
-            :title="t(`sandbox.words.landFinishedWorkAutomatically`)"
-            :description="t(`sandbox.agentFinishedWork.applyCompletedWorkDirectly`)"
-        >
+        <Row icon="download" :title="t(`sandbox.words.landFinishedWorkAutomatically`)">
             <template #control>
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch v-else :model-value="land()?.enabled ?? false" :disabled="settings === undefined" @update:model-value="setLand" />
@@ -135,7 +124,26 @@ const setDestination = (value: string): void => patch({ backupDestination: value
         </Row>
 
         <!-- Worktrees are cut from HEAD, so an owner who never commits would start every agent on a tree without the last one's work. -->
-        <Row icon="history" :title="versionTitle" :description="t(`sandbox.agentFinishedWork.commitWhatEachLanded`)">
+        <Row icon="history" :title="versionTitle">
+            <template #hint>
+                <HintLanes
+                    :title="t(`sandbox.agentFinishedWork.savedHint.title`)"
+                    :lanes="[
+                        {
+                            steps: [
+                                { icon: `robot`, text: t(`sandbox.agentFinishedWork.savedHint.landed`) },
+                                { icon: `history`, text: t(`sandbox.agentFinishedWork.savedHint.named`) },
+                            ],
+                        },
+                        {
+                            steps: [
+                                { icon: `pencil`, text: t(`sandbox.agentFinishedWork.savedHint.edits`) },
+                                { icon: `history`, text: t(`sandbox.agentFinishedWork.savedHint.before`) },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <template #control>
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch v-else :model-value="version()?.enabled ?? false" :disabled="settings === undefined" @update:model-value="setVersion" />
@@ -143,7 +151,7 @@ const setDestination = (value: string): void => patch({ backupDestination: value
         </Row>
 
         <!-- Under the versioner, and only with it on: it pushes what a land's version committed, nothing else. -->
-        <Row icon="upload" :title="backUpTitle" :description="backUpNote" data-back-up>
+        <Row icon="upload" :title="backUpTitle" :description="backUpHeld" data-back-up>
             <template #control>
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>
                 <ToggleSwitch
@@ -156,7 +164,30 @@ const setDestination = (value: string): void => patch({ backupDestination: value
         </Row>
 
         <!-- Beside the back-up: where what it sends goes, onto the branch or as a pull request into it. -->
-        <Row icon="send" :title="destinationTitle" :description="destinationNote" data-destination-note>
+        <Row icon="send" :title="destinationTitle">
+            <template v-if="!maker" #hint>
+                <HintLanes
+                    :title="t(`sandbox.agentFinishedWork.destinationHint.title`)"
+                    :lanes="[
+                        {
+                            name: t(`sandbox.agentFinishedWork.destinationBranch`),
+                            steps: [
+                                { icon: `history`, text: t(`sandbox.agentFinishedWork.destinationHint.commits`) },
+                                { icon: `git-branch`, text: `main`, mono: true },
+                            ],
+                        },
+                        {
+                            name: t(`sandbox.agentFinishedWork.destinationPullRequest`),
+                            steps: [
+                                { icon: `history`, text: t(`sandbox.agentFinishedWork.destinationHint.commits`) },
+                                { icon: `git-branch`, text: `intentic/main`, mono: true },
+                                { icon: `user`, text: t(`sandbox.agentFinishedWork.destinationPullRequest`), tone: `good` },
+                                { icon: `git-branch`, text: `main`, mono: true },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <template #control>
                 <SegmentedControl
                     :model-value="destination"
@@ -169,7 +200,26 @@ const setDestination = (value: string): void => patch({ backupDestination: value
 
         <!-- Under the versioner: once work is committed here, what others pushed meanwhile is merged in within minutes, so
              an agent meets a clash with it at its own land instead of the owner at their next pull. -->
-        <Row icon="sync" :title="t(`sandbox.agentFinishedWork.followOrigin`)" :description="t(`sandbox.agentFinishedWork.followOriginNote`)">
+        <Row icon="sync" :title="t(`sandbox.agentFinishedWork.followOrigin`)">
+            <template #hint>
+                <HintLanes
+                    :title="t(`sandbox.agentFinishedWork.followHint.title`)"
+                    :lanes="[
+                        {
+                            steps: [
+                                { icon: `cloud-download`, text: t(`sandbox.agentFinishedWork.followHint.pushed`) },
+                                { icon: `check`, text: t(`sandbox.agentFinishedWork.followHint.merged`), tone: `good` },
+                            ],
+                        },
+                        {
+                            steps: [
+                                { icon: `exclamation-circle`, text: t(`sandbox.agentFinishedWork.followHint.unclear`) },
+                                { text: t(`sandbox.agentFinishedWork.followHint.skipped`), tone: `faded` },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <template #control>
                 <!-- A hands-off sandbox keeps following on, as it keeps the three rules above (its note says so). -->
                 <span v-if="handsOff" class="text-xs text-muted">{{ t(`sandbox.mode.finishedWork.byItself`) }}</span>

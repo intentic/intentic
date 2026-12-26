@@ -170,16 +170,10 @@ const pickLanguage = (locale: Locale | undefined): void => {
         <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
             <DetailSwitch v-model="level" page :label="t(`settings.section.appearance`)" />
         </div>
-        <!-- Look: whole-workspace appearance choices, every row at the tier's one height whether it is described or not. -->
+        <!-- Look: whole-workspace appearance choices, each named for what it changes. -->
         <RowGroup :label="t(`settings.appearance.look.group`)">
             <!-- First in the group: it decides what every other row on this page is written in. -->
-            <Row
-                v-if="offersLanguage"
-                data-setting="language"
-                icon="globe"
-                :title="t(`settings.appearance.look.language`)"
-                :description="maker ? t(`settings.appearance.plain.languageHint`) : t(`settings.appearance.look.languageHint`)"
-            >
+            <Row v-if="offersLanguage" data-setting="language" icon="globe" :title="t(`settings.appearance.look.language`)">
                 <template #control>
                     <!-- Ghost, like every other Picker that sits in a settings Row: a bordered field here would tower
                          over the segmented controls it shares the group with. -->
@@ -203,8 +197,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
                 v-if="!inApp"
                 data-setting="wallpaper"
                 icon="image"
-                :title="t(`settings.appearance.look.wallpaper`)"
-                :description="maker ? t(`settings.appearance.plain.wallpaperHint`) : t(`settings.appearance.look.wallpaperHint`)"
+                :title="maker ? t(`settings.appearance.plain.wallpaper`) : t(`settings.appearance.look.wallpaper`)"
             >
                 <template #control>
                     <SegmentedControl :model-value="wallpaper" :options="wallpaperOptions" @update:model-value="(value) => (wallpaper = value)" />
@@ -220,33 +213,18 @@ const pickLanguage = (locale: Locale | undefined): void => {
 
         <!-- File tree: how the explorer lays files out. What it filters out is set in the explorer's own menu. -->
         <RowGroup v-if="advanced && !maker" data-setting="file-tree" :label="t(`settings.appearance.explorer.group`)">
-            <Row
-                as="label"
-                icon="folder-open"
-                :title="t(`settings.appearance.explorer.fileNesting`)"
-                :description="t(`settings.appearance.explorer.fileNestingHint`)"
-            >
+            <Row as="label" icon="folder-open" :title="t(`settings.appearance.explorer.fileNesting`)">
                 <template #control><ToggleSwitch v-model="fileNesting" /></template>
             </Row>
         </RowGroup>
 
         <!-- How a review reads: its file list and where each diff opens. -->
         <RowGroup v-if="advanced" data-setting="changes-list" :label="t(`shared.changes`)">
-            <Row
-                as="label"
-                icon="box"
-                :title="t(`settings.appearance.changes.groupByModule`)"
-                :description="t(`settings.appearance.changes.groupByModuleHint`)"
-            >
+            <Row as="label" icon="box" :title="t(`settings.appearance.changes.groupByModule`)">
                 <template #control><ToggleSwitch v-model="groupByModule" /></template>
             </Row>
             <!-- The reorder half of file weighting (changeWeight.ts); the rail beside each row's +/− is always on. -->
-            <Row
-                as="label"
-                icon="sort-desc"
-                :title="t(`settings.appearance.changes.largestFirst`)"
-                :description="t(`settings.appearance.changes.largestFirstHint`)"
-            >
+            <Row as="label" icon="sort-desc" :title="t(`settings.appearance.changes.largestFirst`)">
                 <template #control><ToggleSwitch v-model="largestFirst" /></template>
             </Row>
             <!-- Not as="label" like its neighbors: a label wrapping three buttons would route every click to the first. -->
@@ -259,7 +237,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
 
         <!-- How much of an agent's working-out shows in transcripts; also flipped from a run in the transcript itself. -->
         <RowGroup v-if="advanced && !maker && !inApp" data-setting="tool-calls" :label="t(`shared.chat`)">
-            <Row as="label" icon="eye" :title="t(`chat.words.showToolCalls`)" :description="t(`settings.appearance.chat.showToolCallsHint`)">
+            <Row as="label" icon="eye" :title="t(`chat.words.showToolCalls`)">
                 <template #control><ToggleSwitch v-model="showToolCalls" /></template>
             </Row>
         </RowGroup>
@@ -268,7 +246,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
              card's share and cost; off means the sandbox measures nothing for them, not that they are hidden. A phone draws no
              gauges, so it offers no switch for them. -->
         <RowGroup v-if="advanced && !maker && !mobile" data-setting="status-bar" :label="t(`settings.appearance.statusBar.group`)">
-            <Row as="label" icon="cpu" :description="t(`settings.appearance.statusBar.liveMetricsHint`)">
+            <Row as="label" icon="cpu">
                 <template #title>
                     {{ t(`settings.appearance.statusBar.liveMetrics`) }}
                     <!-- `.prevent`: the row is the switch's label, and a press on the (i) must not also flip it. -->

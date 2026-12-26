@@ -1,7 +1,7 @@
 {
     "organisations": {
         "accessPolicy": {
-            "credentials": "Credentials",
+            "credentials": "Connections and secrets",
             "profiles": "Shared access",
             "add": "Add access",
             "empty": "No shared access from the organisation.",
@@ -25,16 +25,12 @@
             "sandbox": "Sandbox settings",
             "allowed": "Allowed",
             "unlimited": "No limit",
-            "listNote": "Comma-separated keys. An enabled empty list allows none.",
             "aiAccounts": "AI accounts",
-            "accountNote": "Provider or account keys, for example claude or claude:work.",
-            "localNote": "Folders, credentials and roles use each sandbox's own ids.",
             "areas": "Folders",
             "capabilities": "Connections",
             "secrets": "Secrets",
             "assistants": "Roles they can talk to",
             "ceiling": "Ceiling",
-            "credentialsNote": "Limiting one list limits the other too.",
             "explainer": {
                 "profiles": {
                     "title": "One access, delivered to every bound sandbox",
@@ -54,7 +50,9 @@
                     "service": "Bot"
                 }
             },
-            "phoneRules": "Rules on every phone"
+            "phoneRules": "Rules on every phone",
+            "idsExample": "Ids as each sandbox has them, separated by commas",
+            "listEmpty": "Allows none"
         },
         "held": {
             "notice": "{org} manages this part of the sandbox. You can look, but changes are made by your organisation's admin."
@@ -62,7 +60,7 @@
         "console": {
             "couldntLoad": "Couldn't load your organisations",
             "couldntCreate": "Couldn't start the organisation",
-            "fromWorkspace": "Organisations are run from your workspace, which knows every sandbox they can hold.",
+            "fromWorkspace": "Organisations are run from your workspace",
             "openInWorkspace": "Open in workspace",
             "yours": "Your organisations",
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxes",
@@ -127,9 +125,8 @@
             "noSandboxes": "No sandbox belongs to this organisation yet.",
             "pickSandbox": "Choose one of your sandboxes",
             "bind": "Add to organisation",
-            "bindNote": "Only sandboxes you own. The policy holds until an admin releases one.",
-            "membersOnly": "Only this organisation's people",
-            "membersOnlyNote": "Only people listed here can be given access.",
+            "bindNote": "The policy holds until an admin releases the sandbox.",
+            "membersOnly": "Give access only to people listed here",
             "policyReset": "came back without its policy copy on {date} and was sent it again",
             "policyScope": "Applies to every sandbox in this organisation.",
             "legend": {
@@ -1894,7 +1891,7 @@
             "computers": "Computers"
         },
         "capabilityRenameDialog": {
-            "nameAgentKnowsConnection": "This is the name your agent knows the connection by, so its skill and tools are renamed with it. Everything else is kept: a signed-in browser stays signed in, a connected device stays paired, and anything pointing at this connection is updated to follow it.",
+            "nameAgentKnowsConnection": "Its skill and tools are renamed with it. Sign-ins and pairings stay.",
             "renameConnection": "Rename connection",
             "renamedTo": "Renamed to"
         },
@@ -6596,7 +6593,7 @@
         },
         "largerWindow": {
             "why": "{count} model here has a window too small for an agent turn: Ollama gives a model 4k unless told otherwise. | {count} models here have a window too small for an agent turn: Ollama gives a model 4k unless told otherwise.",
-            "copyHint": "Pick a larger window to make a copy of a model with it. A copy shares the weights, so nothing is downloaded, and takes more memory while it runs.",
+            "copyHint": "A copy shares the weights: no download, more memory while it runs.",
             "window": "{size} window",
             "copyWith": "Copy with",
             "make": "Make a copy of {model} with a {size} window",
@@ -7835,7 +7832,7 @@
     "sandbox": {
         "agentChangelog": {
             "changelog": "Changelog",
-            "offEverywhere": "Off in every repository. Pick the ones whose commits should carry one.",
+            "offEverywhere": "Off in every repository.",
             "onEverywhere": "On in every repository.",
             "onInSome": "On in {on} of {total} repositories.",
             "releaseNoteWithEachCommit": "Release note with each commit",
@@ -7843,38 +7840,41 @@
         },
         "agentClock": {
             "clock": "Clock",
-            "scheduleTimesAreIn": "Schedules are set by",
-            "whatAnAutomations": "Which clock an automation's \"09:00\" uses; on-screen times show yours, but schedules fire by this zone.",
-            "yourOwnClockIs": "What an automation's \"09:00\" means. Your own machine is on {zone}, so times here will not match what you read on it."
+            "scheduleTimesAreIn": "Time zone for schedules",
+            "yourOwnClockIs": "Your clock is on {zone}"
         },
         "agentProceed": {
             "group": "Going ahead",
             "title": "Proceed without asking",
-            "goesAhead": "On, from Guardrails: agents carry on with their own recommendation instead of stopping for your go-ahead.",
-            "stops": "Off, from Guardrails: agents stop for your go-ahead while you're here.",
-            "changeInGuardrails": "Change in Guardrails"
+            "changeInGuardrails": "Change in Guardrails",
+            "on": "On",
+            "off": "Off"
         },
         "agentWhenAway": {
             "group": "When you're away",
-            "carryOn": "Carry on when I'm away",
-            "carryOnNote": "Nobody at the editor this long: questions don't stop agents.",
+            "carryOn": "Carry on when nobody's at the editor",
             "after": "Minutes with nobody at the editor",
             "minutes": "min",
             "left": "You said you're leaving",
-            "leftNote": "Since {since}, from the Agents board. It ends when you're back.",
+            "leftNote": "Since {since}",
             "stay": "I'm still here",
             "questions": "When an agent would ask you",
             "stillAsks": "Permissions, held commands and plans you asked to review still wait for you.",
             "decide": "Go with its pick",
-            "decideBrief": "It takes the option it recommends and lists what it decided for you in its last message.",
             "defer": "Save it for you",
-            "deferBrief": "It finishes everything that doesn't depend on the answer, then ends with the question.",
-            "fromGuardrails": "{answer}, from Guardrails: {brief}"
+            "hint": {
+                "question": "An agent's question",
+                "decideTitle": "You read what it decided when you're back",
+                "picks": "The option it recommends",
+                "lists": "Listed in its last message",
+                "deferTitle": "The question waits for you at the end",
+                "rest": "Everything it doesn't hold up",
+                "asks": "Ends with the question"
+            }
         },
         "agentCodeSearch": {
             "codeSearch": "Code search",
-            "projectMap": "Project outline",
-            "provideProjectStructureOverview": "Provide project structure overview to new conversations.",
+            "projectMap": "Start each conversation with a project outline",
             "withMap": "With outline"
         },
         "agentCommandOutput": {
@@ -7885,7 +7885,6 @@
             "ledgerFillsAssistantRuns": "The ledger fills as the assistant runs shell commands, one row per command.",
             "raw": "Raw",
             "tokensSavedAllTime": "tokens saved, all time",
-            "trimNoisyShellOutput": "Trim noisy shell output before it reaches the assistant.",
             "nothingYet": "Nothing yet",
             "noCommandsCleaned": "no commands cleaned so far",
             "ofOutputRemoved": "of command output removed, all time",
@@ -7898,13 +7897,9 @@
             "runs": "{count} run | {count} runs"
         },
         "agentFinishedWork": {
-            "applyCompletedWorkDirectly": "Apply completed work directly to workspace as uncommitted changes.",
-            "commitWhatEachLanded": "Commit what each landed agent changed, under a subject written for it, and your own edits before the next agent starts.",
             "finishedWork": "Finished work",
-            "followOrigin": "Keep up with the remote",
-            "followOriginNote": "Every few minutes, fetch and merge what others pushed, skipping repos with conflicts or uncommitted files; never pushes.",
-            "backUpSaved": "Back up each saved version",
-            "backUpSavedNote": "Copy each saved version to where the project lives online, such as GitHub.",
+            "followOrigin": "Merge what others pushed every few minutes",
+            "backUpSaved": "Back up each saved version online",
             "backupDestination": "Where backups go",
             "destinationBranch": "Tracked branch",
             "destinationPullRequest": "Pull request",
@@ -7912,21 +7907,31 @@
             "destinationReview": "Sent for review first",
             "commitLanded": "Commit landed work",
             "pushEachCommit": "Push each commit",
-            "pushEachCommitNote": "Push what each landed agent committed, running the pre-push hook. Never forces or publishes a new branch.",
             "needsCommits": "Turn on “{rule}” first: this pushes the commits it makes.",
             "needsVersion": "Turn on “{rule}” first: this backs up the versions it saves.",
             "pushTo": "Push to",
-            "destinationBranchNote": "Commits go straight onto the branch each repository tracks, such as main.",
-            "destinationPullRequestNote": "Commits go to a review branch (intentic/main for main) with a pull request into the tracked branch.",
-            "destinationStraightNote": "Each backup goes straight into the project.",
-            "destinationReviewNote": "Each backup waits for someone to review and accept it."
+            "savedHint": {
+                "title": "Your own edits are saved too",
+                "landed": "What an agent finished",
+                "named": "Saved, named for what changed",
+                "edits": "Your own edits",
+                "before": "Saved before the next agent starts"
+            },
+            "destinationHint": {
+                "title": "A pull request waits for you before main changes",
+                "commits": "Commits"
+            },
+            "followHint": {
+                "title": "What can't merge cleanly is left alone",
+                "pushed": "Someone pushed",
+                "merged": "Merged here",
+                "unclear": "A conflict, or files not committed",
+                "skipped": "Skipped"
+            }
         },
         "agentCommitAuthor": {
             "group": "Commit author",
             "attribution": "Name people in commits",
-            "namesYouAuthor": "Your agents' commits name you as their author.",
-            "namesYouCoAuthor": "Your agents' commits name you as a co-author.",
-            "namesNobody": "Your agents' commits name only intentic.",
             "asAuthor": "Author",
             "asCoAuthor": "Co-author",
             "nobody": "Nobody",
@@ -7955,17 +7960,14 @@
             "builtInPromptTo": "Which built-in prompt to read",
             "builtInSystemPrompt": "Built-in system prompt",
             "builtInSystemPrompts": "Built-in system prompts",
-            "claudeCodesOwnPrompt": "Claude Code's own prompt, as shipped in your sandbox's CLI.",
             "claudeCodesOwnPrompt2": "Claude Code's own prompt, read out of the CLI in your sandbox",
             "couldntReadBuiltinPrompt": "Couldn't read that system prompt from your sandbox.",
             "custom": "Custom",
             "eitherWayAppsOwn": "Either way, this app's own guidance about its questions, checklist panel and browser tools is added on top; only a custom prompt drops that.",
             "intenticsOwnPromptDefault": "Intentic's own prompt: the default, and the one we tune for this app. Choose Intentic and it keeps updating with the app; fork it and you own it from here.",
-            "intenticsOwnPromptTuned": "Intentic's own prompt, tuned for this app.",
             "notCopyKeptBy": ", not a copy kept by this app. Choose Claude and it keeps updating with the sandbox; fork it and you own it from here.",
             "onAddedToPrompt": "On {adds} it is added to their prompt instead.",
             "onNotReached": "It does not reach {ignores}, which keep their own prompt.",
-            "ownPromptAgentRuns": "Your own prompt: the agent runs on this text alone.",
             "promptReachAdds": "Added to",
             "promptReachIgnores": "Not read by",
             "promptReachReplaces": "Replaces",
@@ -8168,31 +8170,33 @@
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Consecutive failures before an automation is disabled",
-            "disableAutomationAfterConsecutive": "Disable an automation after consecutive failures (0 never disables).",
-            "limitPolicyNote": "What happens to a turn a spent usage limit refused. The default for every conversation; a chat's own control answers for that chat alone.",
-            "outagePolicyNote": "What happens to a turn the model provider's own failure killed (500, capacity, a dropped connection).",
-            "pickUpInFlight": "Pick up in-flight turns when the sandbox restarts.",
             "resumeTurnsAfterRestart": "Resume turns after a restart",
-            "stopFailingAutomation": "Stop a failing automation",
-            "stopPolicyNote": "What happens to a turn that stopped short with nothing to repair: a hung or crashed engine.",
-            "contextContinues": "Carry on past a large context",
-            "contextContinuesNote": "How many times in a row a conversation carries on by itself, in a fresh session, after its turn stopped because its context grew large with work still open. 0 only says so in the chat.",
+            "stopFailingAutomation": "Stop an automation that fails",
+            "contextContinues": "Carry on in a fresh session when the context fills up",
             "contextContinuesLabel": "Fresh sessions in a row",
             "turnBreaks": "When a turn breaks",
             "memoryKillPolicyNote": "A turn killed because the sandbox ran out of memory, including after a restart memory caused. The turn whose own process used up the memory always waits for you.",
-            "handoff": "Hand-off after a usage limit",
+            "handoff": "Carry on after a limit",
             "handoffNote": "How a usage-limit hold continues once cache is cold; the chat card preselects this (reset here or another account).",
             "handoffSuggested": "Suggested",
             "handoffSuggestedBrief": "Picks by the conversation's size",
             "byMode": "By mode: {answer}",
-            "byModeBrief": "Follows how the sandbox runs, and changes with it"
+            "byModeBrief": "Follows how the sandbox runs, and changes with it",
+            "inARow": "time in a row | times in a row",
+            "memoryKillHint": {
+                "title": "The turn that used up the memory waits for you",
+                "others": "Another turn, killed with it",
+                "asPicked": "What you picked here",
+                "culprit": "The turn that used it up",
+                "waits": "Waits for you"
+            }
         },
         "agentRepoChecks": {
             "couldntReadWhatRepositories": "Couldn't read what the repositories declare.",
             "noRepositoryDeclaresOwn": "No repository declares its own checks",
             "readingWhatWorkspacesRepositories": "Reading what this workspace's repositories declare…",
             "checksAfterEdits": "Checks after edits",
-            "repositoryDeclaresOwnChecks": "A repository declares in .intentic/checks.json what runs on its own code after each edit, and once as a turn ends. Nothing it declares ever blocks a land, a commit or a push."
+            "repositoryDeclaresOwnChecks": "Declared in .intentic/checks.json"
         },
         "agentSafetyJudge": {
             "changeInModels": "Change in Models",
@@ -8203,8 +8207,8 @@
         },
         "agentPrivacyShield": {
             "activity": "Shield activity",
-            "activityNote": "The log keeps tokens and the masked text around them, never the values: each value is read from the vault on this machine, for you alone.",
-            "activityNoteMember": "The log keeps tokens and the masked text around them, never the values; only the owner, Full access, or someone given the Privacy shield sees what each token stands for.",
+            "activityNote": "The log keeps tokens and masked text, never the values.",
+            "activityNoteMember": "The log keeps tokens, never the values. The owner, Full access or whoever manages the Privacy shield sees what each stands for.",
             "allow": "Send as is",
             "allowNote": "Images are sent as they are, so any personal data in them reaches the provider.",
             "classes": {
@@ -8222,13 +8226,12 @@
             "couldntForget": "Couldn't forget that dataset.",
             "couldntSave": "Couldn't change the privacy shield.",
             "datasets": "Learned datasets",
-            "datasetsNote": "The agent teaches the shield a dataset with {command}, and from then on each of its values is masked however it is written. Only where the values came from and how many there are is shown here, never the values.",
+            "datasetsNote": "An agent teaches the shield a dataset with {command}.",
             "dictionary": "Dictionary",
             "dictionaryAsWritten": "only as written",
             "dictionaryFound": "Capitalized on its own, “{word}” is masked as a name.",
             "dictionaryHandWritten": "written by hand",
             "dictionaryInflected": "every inflected form",
-            "dictionaryIntro": "Names are found by these lists, on this machine. No word is masked on its own: a first name is masked only together with a surname that is no ordinary word in any language, in either order, right before a listed surname that is also a word when the first name itself is no word (Aleksandra Wilk), or after a title (Mr, Dr, Pan) or in a name field. Switch off a list your data has no use for, or add lists of your own.",
             "dictionaryLists": {
                 "ambiguousEn": {
                     "note": "Completes a name only right after a first name that is no word (Aleksandra Wilk); otherwise masked only after a title or in a name field.",
@@ -8306,7 +8309,6 @@
             "forget": "Forget",
             "images": "Images to untrusted providers",
             "imagesCount": "{count} image | {count} images",
-            "imagesDescription": "Read on this machine; personal data in the image is painted over with tokens—the model still sees the picture.",
             "imageAfter": "After",
             "imageAfterNote": "As the provider saw it.",
             "imageBefore": "Before",
@@ -8318,25 +8320,19 @@
             "inImage": "In an image:",
             "inRequests": "{count} request | {count} requests",
             "learnedValues": "Learned values",
-            "localNote": "Runs on this machine, so it is always trusted.",
             "lookFor": "What it looks for",
-            "lookForNote": "A value taught from a dataset counts as the kind it was taught as, so switching a kind off stops masking those values too.",
             "mask": "Mask",
             "maskNote": "",
             "maskedBeforeSent": "Masked before it left this machine.",
             "model": "Model",
             "modelNote": "The lists plus a named-entity model that runs on this machine.",
-            "names": "Finding names",
-            "namesDescription": "How the shield recognises a person's name.",
+            "names": "How it finds names",
             "neverMaskThis": "Never mask",
             "neverMasked": "Never masked",
             "neverMaskedCopy": "Copy list",
-            "neverMaskedEmpty": "Nothing is on the list yet: everything the shield finds is masked.",
             "neverMaskedField": "Add or find a never-masked value",
-            "neverMaskedHint": "Paste a list, one value per line, to add them all at once. Click a value to change it.",
-            "neverMaskedNote": "Your own company, a public figure, a word the shield keeps mistaking for a name.",
             "neverMaskedNow": "Never masked from now on",
-            "neverMaskedPlaceholder": "Add a value, or type to find one",
+            "neverMaskedPlaceholder": "Add a value or paste a list",
             "noActivity": "No model request has gone through the shield yet.",
             "noDatasets": "No datasets have been taught yet.",
             "noImageReader": "No image reader is installed yet, so images are held back until it is, since none can be checked. The privacy pack that brings it is waiting on the Environment card: rebuild the sandbox there to install it.",
@@ -8359,7 +8355,7 @@
             "refusedNote": "It could not be masked, so it was not sent.",
             "refusedRequest": "Request refused",
             "requestsChecked": "{count} request checked | {count} requests checked",
-            "shieldPersonalData": "Shield personal data",
+            "shieldPersonalData": "Hide personal data from untrusted providers",
             "short": {
                 "address": "Address",
                 "bankAccount": "Account",
@@ -8387,13 +8383,11 @@
             "watch": "Report",
             "watchNote": "",
             "watched": "Reported",
-            "whatItKeeps": "Untrusted providers get tokens like ⟦PERSON_3⟧ instead of personal data; real values are restored in answers.",
             "wouldMask": "Sent as it was, since the shield only reports.",
             "dictionarySummaryOwn": "{count} list of your own | {count} lists of your own",
             "dictionarySummaryOff": "{count} switched off | {count} switched off",
             "dictionaryListOn": "Read “{list}”",
-            "ownLists": "Your lists",
-            "ownListsNote": "Names your data uses that the registers lack, or words the shield keeps taking for a name. Read by the same rules as the lists above.",
+            "ownLists": "Your own lists, for names these lack",
             "ownListsEmpty": "No list of your own yet.",
             "ownListsAdd": "Add a list",
             "ownListsRemoved": "Removed “{list}”.",
@@ -8409,17 +8403,14 @@
                     "never": "Never a name"
                 },
                 "kindNotes": {
-                    "firstName": "Masked together with a surname, after a title or in a name field, as the registers' first names are.",
-                    "surname": "Completes a first name in either order, as the registers' surnames do.",
-                    "ambiguous": "Names that are also ordinary words: found only after a title or in a name field, never as the surname that completes a name.",
-                    "title": "After one of these, any capitalized word is a person. Write an abbreviation with its dot (Hr.).",
-                    "never": "Never part of a name: a word the shield keeps taking for one, a product, a team."
+                    "firstName": "Masked beside a surname, after a title or in a name field.",
+                    "surname": "Masked beside a first name, in either order.",
+                    "ambiguous": "Masked only after a title or in a name field.",
+                    "title": "The capitalized word after one is a person. Keep an abbreviation's dot (Hr.).",
+                    "never": "A product or a team the shield keeps taking for a name."
                 },
-                "matchingNote": "Polish names: every inflected form (Kasia, Kasi, Kasię), or only as written.",
                 "wordsField": "Add or find a word on “{list}”",
-                "wordsPlaceholder": "Add words, or type to find one",
-                "wordsEmpty": "No words yet. Type one and press Enter, or paste many at once.",
-                "wordsHint": "Paste a list to add every word in it. Click a word to change it."
+                "wordsPlaceholder": "Add words or paste a list"
             },
             "values": {
                 "added": "Added {count} value. | Added {count} values.",
@@ -8434,9 +8425,7 @@
                 "tooMany": "The list can hold at most {max} values; this one has {count}.",
                 "tooLong": "A value can be at most {max} characters, and “{value}” is longer."
             },
-            "rules": "Your own rules",
-            "rulesDescription": "Mask what only your data has: a customer number, a code name, an ID from another country. What a rule matches is masked wherever it stands, as the kind you pick.",
-            "rulesEmpty": "No rules yet.",
+            "rules": "Rules for data only you have",
             "rulesAdd": "Add a rule",
             "rulesRemoved": "Removed “{rule}”.",
             "rule": {
@@ -8452,9 +8441,8 @@
                 "masksAs": "as {kind}",
                 "offByKind": "Masks nothing while {kind} is not looked for.",
                 "termsField": "Add or find a word or phrase",
-                "termsPlaceholder": "Add a word or phrase, or type to find one",
-                "termsEmpty": "Nothing to match yet: add a word or phrase.",
-                "termsHint": "Paste a list, one per line. Each is matched as a whole word, its spaces and hyphens written any way.",
+                "termsPlaceholder": "Add a word or phrase, or paste a list",
+                "termsHint": "Matched as whole words, however their spaces and hyphens are written.",
                 "patternField": "Regular expression",
                 "patternHint": "A JavaScript regular expression. Name a group {group} to mask only that part of a match.",
                 "add": "Add rule",
@@ -8470,9 +8458,8 @@
             },
             "try": {
                 "title": "Try the shield",
-                "description": "Paste any text to see what the shield would mask with the settings above, as saved. Nothing is kept or given a token.",
                 "field": "Text to try the shield on",
-                "placeholder": "Paste a sample: an email, a CSV row, a log line…",
+                "placeholder": "Paste a sample: an email, a CSV row, a log line. Nothing is kept.",
                 "nothing": "Nothing here would be masked.",
                 "found": "{count} value would be masked. | {count} values would be masked.",
                 "by": {
@@ -8487,8 +8474,7 @@
             "leaks": {
                 "title": "Leaks",
                 "report": {
-                    "title": "Report a leak",
-                    "description": "A value the shield should have masked. Its exact value is masked from now on.",
+                    "title": "Report a value it should have masked",
                     "field": "Value that leaked",
                     "placeholder": "The value as it was sent",
                     "kind": "Kind",
@@ -8498,8 +8484,7 @@
                     "failed": "Couldn't report the leak."
                 },
                 "scan": {
-                    "title": "Scan recent conversations",
-                    "description": "Looks on this machine for names and labelled fields that went out unmasked. Nothing leaves this machine, and nothing is masked until you confirm it.",
+                    "title": "Look for leaks in recent conversations",
                     "run": "Scan",
                     "result": "Read {conversations}: {suspected}.",
                     "conversations": "{count} conversation | {count} conversations",
@@ -8508,8 +8493,7 @@
                     "failed": "Couldn't scan the conversations."
                 },
                 "harden": {
-                    "title": "Harden the shield",
-                    "description": "An agent reads the confirmed leaks, measures rules and name-list words that would catch values like them, and proposes them here.",
+                    "title": "Harden the shield from confirmed leaks",
                     "run": "Harden from leaks ({count})",
                     "hintTitle": "Start a hardening session",
                     "trusted": "The agent sees the leaked values.",
@@ -8545,7 +8529,6 @@
                 "judgeNotYours": "Only the owner, Full access, or someone given the Privacy shield can confirm or dismiss a leak.",
                 "judgeFailed": "Couldn't change the leak.",
                 "proposal": {
-                    "waiting": "Proposed by a hardening session, waiting for you",
                     "leaks": "Catches {after} of {total} confirmed leak ({before} before). | Catches {after} of {total} confirmed leaks ({before} before).",
                     "added": "Would mask {count} more value in recent conversations. | Would mask {count} more values in recent conversations.",
                     "addedNone": "Masks nothing more in recent conversations.",
@@ -8568,6 +8551,18 @@
                     "reported": "Reported",
                     "hardened": "Hardened",
                     "sample": "Sample phone numbers."
+                },
+                "scanHint": {
+                    "title": "Nothing leaves this machine",
+                    "read": "Recent conversations, read here",
+                    "confirm": "You confirm",
+                    "masked": "Masked from then on"
+                },
+                "hardenHint": {
+                    "title": "Nothing changes until you apply it",
+                    "leaks": "Confirmed leaks",
+                    "agent": "An agent tries rules on them",
+                    "apply": "Proposals here, for you"
                 }
             },
             "explainer": {
@@ -8578,6 +8573,33 @@
                 "asItIs": "reads it as it is",
                 "whileOn": "while the shield is on",
                 "sample": "A sample line."
+            },
+            "hint": {
+                "title": "You read the real words, the provider reads tokens",
+                "sent": "To the provider",
+                "back": "In the answer you read",
+                "sample": "Anna Kowalska"
+            },
+            "lookForHint": {
+                "title": "A kind switched off goes out as it is",
+                "off": "Names switched off",
+                "learned": "Learned from a dataset",
+                "sent": "Not masked either"
+            },
+            "imagesHint": {
+                "title": "The picture is masked on this machine first",
+                "read": "Read on this machine",
+                "painted": "Personal data painted over",
+                "sent": "Sent"
+            },
+            "nameHint": {
+                "label": "When a word counts as a name",
+                "title": "A single word is never masked on its own",
+                "masked": "Masked",
+                "kept": "Left as it is",
+                "both": "A first name and a surname",
+                "titled": "After a title, or in a name field",
+                "alone": "On its own"
             }
         },
         "agentSafetyLog": {
@@ -8607,7 +8629,7 @@
             "triage": "Triage:"
         },
         "agentSafetyPolicy": {
-            "alwaysLinesElsewhere": "Lines you allowed with Always on a permission card are kept apart from this text: they apply in every conversation, and are listed, and taken back, under Access, Sandbox-wide permissions.",
+            "alwaysLinesElsewhere": "Lines you chose Always for are listed under Access.",
             "couldntSave": "Couldn't save the policy",
             "ownTextIn": "Your own text, in",
             "safetyPolicy": "Safety policy",
@@ -9390,7 +9412,6 @@
             "notReviewed": "None",
             "humanReview": "Human review",
             "stars": "Stars",
-            "folderInRepository": "Folder in that repository",
             "trustHint": {
                 "scanTitle": "Every file, through fixed rules",
                 "nothingBlocking": "Nothing blocking",
@@ -9525,7 +9546,7 @@
             "exportEnvironment": "Export environment",
             "exportSecrets": "Export with secrets",
             "includeSecretValues": "Include the secret values",
-            "keysTokensStoredLogins": "Keys, tokens and stored logins, written into the file in the clear. Leave it off and the bundle carries secret names only, and whoever brings it in fills the values.",
+            "keysTokensStoredLogins": "Keys, tokens and stored logins, written into the file in the clear.",
             "packsSandboxsDefinitionTogether": "Packs this sandbox's definition together with the bytes nothing can reference: transcripts, checkpoints, unpushed branches. It is built on the sandbox and appears under",
             "storeFileLikePassword": "Store the file like a password, and delete it once it has landed on the other side."
         },
@@ -9664,19 +9685,24 @@
             "didntWork": "That didn't work.",
             "newReleaseListed": "When a new release is listed",
             "notify": "Notify",
-            "policyAgent": "Your agent reads the diff the moment a release is listed, you open a finished review and decide.",
-            "policyAuto": "Takes a release that asks for nothing new by itself, watches it for a minute and puts the old one back if it comes up broken. One that asks for more waits for you.",
-            "policyNotify": "New releases badge this row and wait for you.",
             "previousVersionKept": "The previous version is kept",
             "revertTo": "Revert to {ref}",
             "saving": "Saving the update policy of {id}",
             "updates": "Updates",
-            "offIfFlagged": "Switch off if flagged",
-            "offIfFlaggedWhen": "When its registry marks it malicious or broken",
+            "offIfFlagged": "Switch off if its registry marks it malicious or broken",
             "followsAll": "Follows the setting for all extensions.",
             "ownAnswer": "Set for this extension only.",
             "useAll": "Use the setting for all",
-            "updatedByItself": "updated by itself {when}"
+            "updatedByItself": "updated by itself {when}",
+            "hint": {
+                "title": "Nothing that asks for more is installed without you",
+                "badge": "A badge on its row",
+                "youUpdate": "You update",
+                "reads": "Your agent reads the changes",
+                "youDecide": "You decide",
+                "watched": "Installed, watched a minute",
+                "back": "Put back if it breaks"
+            }
         },
         "extensionsBrowse": {
             "anyGitRepositoryHolding": "Any git repository holding a",
@@ -9883,7 +9909,7 @@
             "creating": "Creating {id}",
             "listed": "It will be listed as",
             "lowerCaseDigitsHyphens": "Lower case, digits and hyphens.",
-            "optionalSayInOwn": "Optional. Say it in your own words: an agent starts on it in a chat you can watch and argue with. Leave it empty for a working stub to edit yourself.",
+            "optionalSayInOwn": "Optional: left empty, you get a stub to edit yourself.",
             "publisher": "Publisher",
             "showWhatShippedWeek": "show what shipped this week, read from the git log",
             "slugRule": "Lower case letters, digits and hyphens, starting with a letter or digit.",
@@ -9910,13 +9936,19 @@
             "saveNowTheyShown": "Save these now. They are shown once; the sandbox keeps only their fingerprints.",
             "stopRequiring": "Stop requiring",
             "synced": "synced",
-            "unusedOneCodePlus": "{remaining} unused. One code plus your Google sign-in opens the sandbox if every passkey is lost; each works once.",
-            "usedAgo": "used {ago}"
+            "unusedOneCodePlus": "{remaining} unused",
+            "usedAgo": "used {ago}",
+            "recoveryHint": {
+                "title": "For when every passkey is lost",
+                "code": "One code, used up",
+                "google": "Your Google sign-in",
+                "opens": "The sandbox opens"
+            }
         },
         "previewGuardSection": {
             "title": "Previews",
             "whoCanOpen": "Who can open previews",
-            "note": "Shared files stay public. Members are signed in automatically when they open a preview from the editor.",
+            "note": "Shared files stay public.",
             "off": "Anyone with the address",
             "offHint": "Whoever has a preview's address can open it, signed in or not.",
             "panels": "Members only: app previews",
@@ -10073,8 +10105,6 @@
             "promptSandbox": "The sandbox's own",
             "promptOwn": "Its own",
             "sameAsSandbox": "Same as the sandbox",
-            "onlyThisRole": "On this role only",
-            "replacesWhole": "Replaces the whole prompt",
             "emptyFollows": "Sandbox's until written",
             "ownKept": "Its own text is kept, not used.",
             "goesToo": "Intentic's question cards and checklist go too",
@@ -10397,9 +10427,8 @@
             "readingWhoAccess": "Reading who has access…",
             "releaseGates": "Release gates",
             "resend": "Resend",
-            "revokesEveryPassStay": "Revokes every pass. You stay signed in here; everyone else must sign in again.",
-            "signOutAllBrowsers": "Sign out all browsers",
-            "signOutEverywhere": "Sign out everywhere",
+            "signOutAllBrowsers": "Sign them out",
+            "signOutEverywhere": "Sign out every browser but this one",
             "signedIn": "signed in",
             "signedInBrowsers": "Signed-in browsers",
             "sureEveryoneWorkingIn": "Sure? Everyone working in this sandbox right now has to sign in again.",
@@ -10500,8 +10529,7 @@
             "allowedEmpty": "Nothing is allowed past the rules",
             "allowedEmptyLine": "When you let a conversation past its role or folders, or allow something for the whole sandbox from a card, it is listed here to take back.",
             "agentsHome": "Assistant only",
-            "homeLands": "Lands its work",
-            "homeLandsNote": "Their assistant lands and commits what it accepts by itself, and they may land it too. Off, it waits for you.",
+            "homeLands": "Lands and commits by itself",
             "wordHomeOnly": "Assistant only",
             "accessSection": "Access",
             "accessCustom": "Custom",
@@ -10609,8 +10637,8 @@
         },
         "syncCopyRow": {
             "synced": "Synced to your computer",
-            "notSynced": "Not synced to a computer",
-            "costsDisk": "A full copy of /work in a folder on your computer. It takes as much disk as the workspace.",
+            "notSynced": "Keep a full copy of /work on your computer",
+            "costsDisk": "Takes as much disk as the workspace.",
             "manage": "Manage",
             "setUp": "Set up sync"
         },
@@ -10960,14 +10988,12 @@
                 "noAccount": "no accounts",
                 "sample": "A sample role, not one of yours."
             },
-            "firstMessageReadSend": "Your first message picks it.",
-            "matchNewChatsTo": "Match new chats to a role",
+            "matchNewChatsTo": "Let your first message pick a chat's role",
             "nameRole": "Name this role",
             "nameWorkStudioReddit": "Name it: Work, Studio, Reddit Writer…",
             "newChats": "New chats",
             "noRolesYet": "No roles yet",
             "notSignedIn": "Not signed in",
-            "nothingReadChatActs": "You pick, or it acts as All accounts.",
             "roleName": "Role name",
             "roleNameTaken": "You already have a role called {name}.",
             "roles": "Your roles",
@@ -10976,10 +11002,16 @@
             "removeRole": "Remove this role",
             "removeRole2": "Remove role",
             "renameRole": "Rename role",
-            "startsFullToolboxWhole": "It starts with the full toolbox, the whole workspace and the sandbox's own prompt. Change any of that once it opens.",
+            "startsFullToolboxWhole": "Starts with every tool, the whole workspace and the sandbox's own prompt.",
             "untilOneAutomationSchedule": "Until there is one, an automation you schedule can't post anywhere, and a chat reaches every account you've connected.",
             "useLettersOrDigits": "Use letters or digits.",
-            "couldntRemoveRole": "Could not remove this role."
+            "couldntRemoveRole": "Could not remove this role.",
+            "matchHint": {
+                "title": "A role you pick yourself always wins",
+                "first": "Your first message",
+                "fits": "The role that fits it",
+                "none": "No role picked"
+            }
         },
         "sandboxSecrets": {
             "addSecret": "Add a secret",
@@ -11003,7 +11035,6 @@
             "wantWaitingSomewhere": "Waiting for your answer in Passwords · {when}",
             "wantsBadge": "{count} credential an agent asked for waits on you | {count} credentials agents asked for wait on you",
             "newHost": {
-                "note": "A secret's Goes to lists where it may go freely. Anywhere else follows this, unless the secret answers for itself.",
                 "group": "Asking about secrets"
             },
             "newSecret": "New secret",
@@ -11617,18 +11648,12 @@
             "anyRunnerDetail": "Runs here while this sandbox is calm; while it is busy, on whichever runner has the most room at that moment.",
             "anyRunnerNone": "Runs here until a runner is set up on one of your machines.",
             "kindBunTest": "Test runs (bun test)",
-            "kindBunTestDetail": "bun test, and each package's own test runner.",
             "kindCustomDetail": "Commands matching {pattern}",
             "kindPackageScript": "Package scripts (test, typecheck, build…)",
-            "kindPackageScriptDetail": "A package manager running a test, typecheck, verify, check or build script.",
             "kindTurbo": "Repo-wide turbo runs",
-            "kindTurboDetail": "turbo run over build, test, typecheck or check.",
-            "kindTypecheck": "Typechecks",
-            "kindTypecheckDetail": "tsc, tsgo and vue-tsc.",
+            "kindTypecheck": "Typechecks (tsc, vue-tsc)",
             "kindVerify": "Full checks (verify)",
-            "kindVerifyDetail": "pnpm verify and its variants, the heaviest run there is.",
             "kindVitest": "Vitest runs",
-            "kindVitestDetail": "vitest runs.",
             "lastRunFailed": "Last: {command}, exited {code}",
             "lastRunGoing": "Running now: {command}",
             "lastRunPassed": "Last: {command}, passed",
@@ -11642,7 +11667,6 @@
             "title": "Where heavy work runs",
             "sessionsAuto": "Automatic",
             "sessionsAutoDetail": "A new chat is placed on the machine with room, with a press to keep it here.",
-            "sessionsDetail": "When this sandbox is busy and a runner on another of your machines has room, a new chat can start there instead. Its work comes back here to land, like any runner's.",
             "sessionsOff": "Off",
             "sessionsOffDetail": "Nothing is said; you pick a machine yourself.",
             "sessionsSuggest": "Suggest",
@@ -11702,7 +11726,6 @@
             "writeSkill": "Write a skill",
             "saveChanges": "Save changes",
             "recentDecisions": "Recent decisions",
-            "worthBetterModelThan": "Worth a better model than the rest of the automatic jobs: it reads the command as data, and on a turn that has taken in something from outside, that text may be arguing for its own approval.",
             "youreHere": "You're here"
         },
         "updateOutcome": {
@@ -12104,7 +12127,6 @@
         },
         "autoUpdate": {
             "switchTitle": "Update automatically",
-            "switchNote": "Downloads in the background, then restarts this sandbox for about half a minute once no agent is working and nobody is at the editor. Interrupted work picks up where it left off.",
             "quietMoment": "Installs by itself at a quiet moment",
             "quietMomentDetail": "About half a minute of restart, once no agent is working and nobody is at the editor. Interrupted work picks up where it left off.",
             "afterDownload": "Once it has downloaded, it installs by itself at a quiet moment.",
@@ -12151,7 +12173,13 @@
             "switchTipTitle": "At quiet moments",
             "switchTipNote": "Never while agents work.",
             "on": "On",
-            "off": "Off"
+            "off": "Off",
+            "hint": {
+                "title": "Only when no agent works and nobody's at the editor",
+                "download": "Downloads in the background",
+                "restart": "Restarts, about half a minute",
+                "resumes": "Work picks up where it left off"
+            }
         },
         "sandboxClient": {
             "noBackgroundSession": "This browser holds no session for that sandbox yet.",
@@ -12562,24 +12590,18 @@
         },
         "agentDocumentSearch": {
             "group": "Documents",
-            "title": "Search inside documents",
-            "description": "Keeps the text of PDFs, Word, spreadsheets and presentations ready in the background, so rg finds it, cited by page."
+            "title": "Search inside PDFs, Word files, spreadsheets and slides"
         },
         "agentChatPages": {
             "group": "Pages in chat",
-            "title": "Answer with pages",
-            "description": "In-chat charts, tables, diagrams and choices. Off hides the tools."
+            "title": "Answer with charts, tables and diagrams in the chat"
         },
         "agentVoice": {
             "group": "Voice",
-            "replies": "Answer out loud when you talk hands-free",
-            "repliesNote": "A few spoken sentences: what it did and what it needs from you. The full reply stays on screen.",
+            "replies": "Say a short answer out loud when you talk hands-free",
             "interrupt": "Stop speaking when you talk over it",
-            "interruptNote": "On speakers without echo cancellation it can hear itself and stop. Off, the microphone rests while it speaks.",
-            "speed": "Speed",
-            "speedNote": "How fast it speaks; 1× is the voice's own pace.",
+            "speed": "Speaking speed",
             "voiceFor": "Voice for",
-            "voiceForNote": "Which voice speaks each language. Play to hear it.",
             "language": "Language",
             "voice": "Voice",
             "defaultVoice": "Default ({voice})",
@@ -12599,20 +12621,15 @@
             "unavailable": "Couldn't read the voices this sandbox has",
             "providerGroup": "Speech providers",
             "provider": "Speaks replies",
-            "providerNote": "In every language it knows, unless you picked a voice above.",
-            "secret": "API key",
-            "secretNote": "The stored secret holding its key, by name, as Secrets lists it.",
+            "secret": "API key, by its name in Secrets",
             "model": "Model",
-            "modelNote": "Empty takes its fast default, the one made for conversation.",
             "modelPlaceholder": "fast default",
             "cloudVoice": "Voice ID",
-            "cloudVoiceNote": "One of its voices, by its own ID. Empty takes a default that speaks the language.",
             "cloudVoicePlaceholder": "default voice",
             "keyFound": "Key found",
             "keyMissing": "No stored secret by that name",
             "sentTo": "What it speaks is sent to {provider}.",
             "wakeWord": "Wake word",
-            "wakeWordNote": "The name every device of this sandbox listens for, where its reader switched listening on in Settings ▸ Voice. Two or three syllables wake it reliably.",
             "wakeWordInvalid": "Use letters only, with a space, hyphen or apostrophe between them.",
             "wakeWordShort": "A word this short wakes it by mistake. Two or three syllables work best.",
             "thisSandbox": "This sandbox",
@@ -12620,16 +12637,32 @@
             "connection": "Connection",
             "connectionGone": "{provider} no longer offers this model here, so this sandbox does it instead.",
             "dictation": "Writes down dictation",
-            "dictationNote": "The wake word is always heard on this sandbox.",
             "dictationKept": "The privacy shield is on and can't read sound, so this sandbox writes it down instead.",
-            "dictationFailed": "This sandbox wrote down the last phrase instead: {reason}"
+            "dictationFailed": "This sandbox wrote down the last phrase instead: {reason}",
+            "interruptHint": {
+                "title": "Made for headphones",
+                "headphones": "Headphones",
+                "hearsYou": "Hears only you",
+                "stops": "Stops when you talk",
+                "speakers": "Speakers",
+                "hearsItself": "Can hear itself",
+                "cutsOut": "May cut itself off"
+            },
+            "wakeHint": {
+                "title": "Each person switches listening on for their own device",
+                "where": "Settings ▸ Voice, on each device"
+            },
+            "dictationHint": {
+                "title": "The wake word is heard on this sandbox either way",
+                "youSay": "What you dictate",
+                "picked": "The model picked here"
+            }
         },
         "aiLiteracy": {
             "title": "Working with AI",
             "description": "Please read this before using this sandbox.",
             "confirm": "I have read and understood",
-            "settingsTitle": "AI literacy notice",
-            "settingsDescription": "Show members an AI use notice and record their confirmation.",
+            "settingsTitle": "Show an AI use notice and record who confirmed it",
             "customText": "Custom notice (optional)",
             "customPlaceholder": "Leave empty to use the built-in notice.",
             "save": "Save notice",
@@ -13009,16 +13042,13 @@
             "tornNote": "The newest file ends in a half-written line, which a crash leaves behind. It was skipped and does not count as a change.",
             "prunedNote": "Records up to {date} were deleted under the retention setting; the check starts after them.",
             "reachNote": "This check shows tampering but cannot prevent it: anyone with full control of the sandbox could edit these files. The copy sent to another system is the one nobody inside the sandbox can change.",
-            "readsTitle": "Also record who opened what",
-            "readsDescription": "Conversations and files someone opened.",
-            "forwardTitle": "Send a copy to another system",
-            "forwardDescription": "Stream every record to your log collector.",
+            "readsTitle": "Also record who opened which conversation or file",
+            "forwardTitle": "Copy each record to",
             "forwardUrlLabel": "Collector address",
             "forwardUrlPlaceholder": "logs.example.com/ingest",
             "forwardUrlInvalid": "Not a valid https address. Leave empty to stop.",
-            "forwardSecretLabel": "Access key",
+            "forwardSecretLabel": "Its access key",
             "forwardSecretNone": "None",
-            "forwardSecretHint": "Sent with each record. Add one under Secrets.",
             "forwardFailing": "Not reaching the address ({error}). Waiting: {count}.",
             "forwardUpToDate": "Every record has reached the address.",
             "forwardPending": "{count} record is waiting to be sent. | {count} records are waiting to be sent.",
@@ -13204,7 +13234,6 @@
                 "never": "Never"
             },
             "actions": {
-                "everyAction": "Every action",
                 "apart": "Set apart: {actions}",
                 "allServices": "all services"
             },
@@ -13278,90 +13307,110 @@
             "useCase": {
                 "sandboxCommands": {
                     "title": "A command the safety judge would flag",
-                    "note": "Allowed, it runs unread. Ask turns the safety judge on: it reads each one against the policy below and asks you about any it doubts."
+                    "hint": "Allowed, no command is read before it runs",
+                    "allow": "A command → Runs unread",
+                    "ask": "A command → The safety judge reads it → Asks you if in doubt"
                 },
                 "sandboxInstalls": {
                     "title": "A package install",
-                    "note": "pnpm add, npm install, uv sync and the like, run by an agent."
+                    "hint": "An install an agent runs itself",
+                    "counts": "pnpm add · npm install · uv sync"
                 },
                 "sandboxRestart": {
                     "title": "Restarting the sandbox",
-                    "note": "A restart interrupts every conversation's work. Allowed, it picks up again once the sandbox is back."
+                    "hint": "It interrupts every conversation's work",
+                    "allow": "Restarts → Work picks up again"
                 },
                 "devicesCommands": {
                     "title": "A command on one of your computers",
-                    "note": "A command, an app launch or typed text an agent sends there. Each computer can answer for itself on its card."
+                    "hint": "Each computer can answer for itself on its card",
+                    "counts": "A command · An app launch · Typed text"
                 },
                 "devicesAdmin": {
                     "title": "A run as administrator",
-                    "note": "Only on a computer whose Run commands as administrator switch is on. Each computer can answer for itself on its card."
+                    "hint": "Each computer can answer for itself on its card",
+                    "counts": "Only where Run commands as administrator is on"
                 },
                 "secretsNewHost": {
                     "title": "A secret going somewhere new",
-                    "note": "A secret used off its Goes to hosts, or where its destination cannot be read. Each secret can answer for itself on Secrets."
+                    "hint": "Each secret can answer for itself on Secrets",
+                    "counts": "A host outside its Goes to · A destination that can't be read"
                 },
                 "connectorsRequests": {
                     "title": "A call a connection's rules ask about",
-                    "note": "A method and path a connection's own rules set to ask, such as sending mail."
+                    "hint": "The connection's own rules decide which",
+                    "counts": "Sending mail · Any method and path set to ask"
                 },
                 "agentsQuestions": {
                     "title": "An agent stopping for your go-ahead",
-                    "note": "Allowed, agents carry on with their own recommendation. One conversation can say otherwise from its menu; while you're away, Questions while you're away decides."
+                    "hint": "One conversation can say otherwise from its menu",
+                    "allow": "A question → The agent goes with its own pick"
                 },
                 "agentsSpawnAfterOutside": {
                     "title": "Another agent, after outside content",
-                    "note": "Starting, messaging or answering a subagent in a turn that read a web page, an e-mail or other outside content."
+                    "hint": "In a turn that read a web page, an e-mail or the like",
+                    "counts": "Starting a subagent · Messaging one · Answering one"
                 },
                 "outwardActions": {
                     "title": "Acting as you",
-                    "note": "A message, a post, or an act an extension declares, done as you. Each service below can answer for itself."
+                    "hint": "Each service below can answer for itself",
+                    "counts": "A message · A post · An act an extension declares"
                 },
                 "outsideStrangers": {
                     "title": "Work a stranger starts",
-                    "note": "A website visitor's chat, a bug report, or a contact request from another sandbox."
+                    "hint": "Someone from outside sets an agent to work",
+                    "counts": "A website visitor's chat · A bug report · A contact request"
                 },
                 "outsideRisky": {
                     "title": "Risky steps after outside content",
-                    "note": "A secret off its Goes to hosts, an act as you, or a delete on one of your computers, in a turn that read outside content. The stricter of this and their own row wins."
+                    "hint": "The stricter of this and their own row wins",
+                    "counts": "A secret going somewhere new · An act as you · A delete on your computer"
                 },
                 "capabilitiesProposals": {
                     "title": "An agent changing its own setup",
-                    "note": "A tool for the environment, an automation, or an instruction in AGENTS.md. Allowed, it is applied and logged, and you can undo it."
+                    "hint": "Whatever it applies, you can undo",
+                    "counts": "A tool in the environment · An automation · A line in AGENTS.md",
+                    "allow": "The change → Applied and logged"
                 },
                 "capabilitiesExtensions": {
                     "title": "An extension's powers",
-                    "note": "What a workspace extension or a set of Claude Code hooks says it needs."
+                    "hint": "What it says it needs to work",
+                    "counts": "A workspace extension · Claude Code hooks"
                 },
                 "capabilitiesDeviceDefaults": {
                     "title": "A new computer's switches",
-                    "note": "Allowed, a computer you connect starts with files, mouse and keyboard, destructive commands and programs ticked. Ask leaves them for you to tick."
+                    "hint": "Allowed, these start switched on",
+                    "counts": "Files · Mouse and keyboard · Destructive commands · Programs"
                 },
                 "payments": {
                     "title": "A payment",
-                    "note": "Allowed, one up to the amount below goes through, and a larger one waits for your yes."
+                    "hint": "One above the amount below always waits for you",
+                    "allow": "Up to the amount below → Paid"
                 },
                 "agentsNightQuestions": {
                     "title": "Questions while you're away",
-                    "note": "Once nobody has been at the editor for a while. Allowed, an agent goes with its own pick and says what it decided; queued, it saves the question for you."
+                    "hint": "Once nobody has been at the editor for a while",
+                    "allow": "Goes with its own pick → Says what it decided",
+                    "queue": "Works on what it can → Saves the question for you"
                 },
                 "workStarts": {
                     "title": "Work your own setup starts",
-                    "note": "A schedule, a webhook, a chat message or a workspace event that starts an agent. Each kind of trigger can answer for itself."
+                    "hint": "Each kind of trigger can answer for itself",
+                    "counts": "A schedule · A webhook · A chat message · A workspace event"
                 },
                 "contactsAccept": {
                     "title": "An automation accepting a contact request",
-                    "note": "Another sandbox asking to be a contact. Allowed, an automation that read nothing from outside may accept it, for messages only."
+                    "hint": "Accepted for messages only",
+                    "counts": "An automation that read nothing from outside"
                 }
             },
             "cap": {
                 "title": "Paid without asking up to",
-                "note": "A payment above it waits for your yes.",
                 "notDeciding": "Used while payments are allowed.",
                 "invalid": "An amount in dollars, like 10 or 2.50."
             },
             "installs": {
-                "askNote": "Agents ask before installing packages. You answer in the chat, once or for the whole conversation.",
-                "neverNote": "Agents never install packages themselves. A dependency they add to a manifest is installed when you land their work."
+                "neverNote": "A dependency added to a manifest is installed when you land the work."
             },
             "exceptions": {
                 "group": "Exceptions",
@@ -13378,40 +13427,28 @@
                 "conversationAsk": "Asks before going ahead, set on this conversation"
             },
             "conversationCap": {
-                "title": "Most one conversation spends a day",
-                "note": "Asked or not, within the wallet's daily cap.",
+                "title": "Most one conversation can spend a day, approved or not",
                 "none": "No limit"
-            }
+            },
+            "countsAs": "What counts"
         },
         "retention": {
-            "caches": "Converted documents",
-            "cachesNote": "Text read from PDFs, scans and office files.",
+            "caches": "Text read from PDFs, scans and office files",
             "days": "days",
             "forever": "forever",
-            "privacyVault": "Privacy shield memory",
-            "privacyVaultNote": "Personal data the shield found and covered.",
-            "rawOutput": "Full command output",
-            "rawOutputNote": "Full command output and terminal recordings.",
-            "activity": "Activity",
-            "activityNote": "Turns and chat messages, with their first words.",
-            "screenshots": "Screenshots",
-            "screenshotsNote": "Pages agents captured in the browser.",
-            "recordings": "Recordings",
-            "recordingsNote": "Agents' browsing, and sound they recorded.",
-            "cameraFrames": "Camera pictures",
-            "cameraFramesNote": "Snapshots and frames from watched cameras.",
-            "restorePoints": "Restore points",
-            "restorePointsNote": "Workspace copies for bringing back lost files.",
-            "transcripts": "Conversations",
-            "transcriptsNote": "Messages and uploads, from the last message.",
-            "finishedAgents": "Finished agents",
-            "finishedAgentsNote": "Days on the board before archiving; nothing is deleted.",
-            "heldCheckouts": "Idle agents' files",
-            "heldCheckoutsNote": "Then saved to their branch and freed; back on resume.",
+            "privacyVault": "Personal data the privacy shield covered",
+            "rawOutput": "Full command output and terminal recordings",
+            "activity": "Activity, with each message's first words",
+            "screenshots": "Screenshots from agents' browsing",
+            "recordings": "Recordings of agents' browsing and sound",
+            "cameraFrames": "Pictures from watched cameras",
+            "restorePoints": "Restore points for bringing back lost files",
+            "transcripts": "Conversations, with their uploads",
+            "finishedAgents": "Finished agents, before they are archived",
+            "heldCheckouts": "Idle agents' files, before they move to their branch",
             "title": "How long each record is kept",
             "working": "Kept while agents work",
             "audit": "Audit trail",
-            "auditNote": "At least 30 days, deleted a month at a time.",
             "auditKeeping": "How the audit log is kept",
             "explainer": {
                 "title": "Days each record is kept",
@@ -13529,7 +13566,7 @@
             "guardrailsAdmission": "triggers, webhooks, automations, schedules, cron, visitors, inbound, who can start work",
             "retentionPeriods": "delete old chats, history, how long, keep, cleanup, storage, disk space, expire, auto delete, conversations, finished agents, archive",
             "retentionWorking": "working copies, checkouts, worktrees, disk space, cache, converted documents, command output, terminal recordings, shield memory, personal data",
-            "retentionAudit": "audit trail, audit log, siem, forward logs, export logs, who opened what, compliance",
+            "retentionAudit": "audit trail, audit log, siem, forward logs, export logs, who opened what, compliance, log collector",
             "dataProtectionDocuments": "gdpr, records of processing, impact assessment, technical measures, compliance paperwork, article 30",
             "overviewMode": "hands-off hands-on who handles the code automatic manual land save versions back up words",
             "guardrailsPosture": "comfort, secure, posture, ask before, never ask, overnight, sleeping, approvals",
@@ -13865,9 +13902,7 @@
                 "private": "Private by default"
             },
             "hint": {
-                "everyone": "No new conversation can be made private.",
-                "chooses": "Each author decides, conversation by conversation.",
-                "private": "New ones start private."
+                "everyone": "No new conversation can be made private."
             },
             "locked": "Your organisation set this, so it can't be changed here.",
             "whoChanges": "Full access and the owner change this.",
@@ -14090,7 +14125,7 @@
             "closeBody": "Whatever runs in it on {name} stops.",
             "closeConfirm": "Close terminal",
             "serviceTitle": "Lock screen and admin prompts",
-            "serviceNote": "Lets people see and use the sign-in and lock screen, Ctrl+Alt+Del and administrator (UAC) prompts. Needs an administrator’s yes on this computer, once. It also lets agents run commands as administrator with no prompt, where “Run commands as administrator” is on.",
+            "serviceNote": "Also lets agents run commands as administrator with no prompt, where “Run commands as administrator” is on.",
             "serviceNotSetUp": "Not set up",
             "serviceSetUp": "Set up",
             "serviceOlder": "Set up, older version",
@@ -14131,8 +14166,7 @@
             "isDefault": "Default",
             "startHeader": "Listen to {name}",
             "language": "Language",
-            "languagePlaceholder": "Detected",
-            "languageNote": "A tag such as en or pl-PL. Leave it empty to have it detected.",
+            "languagePlaceholder": "Detected, or en, pl-PL",
             "start": "Start listening",
             "explainer": {
                 "title": "Hears only what its switches allow",
@@ -14530,10 +14564,15 @@
                 "offers": "Open to",
                 "offersHeader": "What a stranger it accepts may do",
                 "offersNone": "Nothing promised",
-                "offersHint": "Shown on its card as a promise. Every request to connect still waits for a person here.",
+                "offersHint": "Every request to connect still waits for a person here.",
                 "personal": "Personal sandbox",
-                "personalOn": "Yours alone, for your life and social messages. Once listed, it shows under People.",
-                "personalOff": "For a project, a team or a service. Once listed, it shows under Projects and services."
+                "personalHint": {
+                    "title": "Decides where the directory lists it",
+                    "yours": "Yours alone",
+                    "people": "People",
+                    "shared": "A project, a team or a service",
+                    "projects": "Projects and services"
+                }
             },
             "identity": {
                 "fingerprintHint": "What a contact pins. Read it to whoever adds this sandbox, so they can compare it with what their editor shows.",
@@ -14627,7 +14666,6 @@
                 "noDescription": "Searchers see no description yet. Add one under Public card, so they know what to ask it.",
                 "invite": {
                     "title": "Let others find this sandbox",
-                    "line": "Listed, it shows up here for anyone looking to connect.",
                     "noDescription": "Searchers see no description yet, so they don't know what to ask it.",
                     "describe": "Write one"
                 }
@@ -14661,8 +14699,7 @@
                 "mintFailed": "Couldn't make a recovery key",
                 "keepOff": "Keep this off the sandbox, in a password manager or on paper: it is shown this once.",
                 "kept": "I kept it",
-                "recoverTitle": "Recover this identity",
-                "recoverLine": "After this sandbox's disk was lost, from the recovery key you kept.",
+                "recoverTitle": "Recover this identity with the key you kept",
                 "recover": "Recover",
                 "paste": "Recovery key",
                 "recoverAsk": "Recover this sandbox's identity?",
@@ -14900,8 +14937,7 @@
             "already": "{site} is already allowed.",
             "empty": "Agents can't use this browser until you add a site.",
             "pause": "Pause agents in this browser",
-            "pauseLine": "Takes back every page an agent holds there at once, and keeps your sites for later.",
-            "pausedLine": "Paused: no agent can use this browser, and the pages they held were taken back.",
+            "pausedLine": "No agent can use this browser, and the pages they held were taken back.",
             "allowedAt": "Allowed {when}",
             "remove": "Remove {site}",
             "couldNotSave": "This browser's sites could not be saved.",
@@ -15041,18 +15077,18 @@
         "agentFromAnswers": {
             "group": "From your answers",
             "finished": "Finished work",
-            "finishedOff": "Goes in, is saved and backed up by itself.",
-            "finishedOn": "Waits for you to review and land it.",
-            "finishedLands": "Goes in by itself, as you set it.",
-            "breaksOff": "Sent on by itself, a few tries at most.",
-            "breaksOn": "Waits for you to send it on.",
-            "breaksApart": "{count} ending answered apart. | {count} endings answered apart.",
+            "finishedOff": "Saved and backed up by itself",
+            "finishedOn": "Waits for your review",
+            "finishedLands": "Lands by itself",
+            "breaksOff": "Sent on by itself",
+            "breaksOn": "Waits for you",
+            "breaksApart": "{count} set apart | {count} set apart",
             "questions": "An agent's questions",
-            "questionsGo": "Agents go ahead with their own recommendation.",
-            "questionsStop": "Agents stop for your go-ahead.",
-            "awayWaits": "A question waits for you, however long you're away.",
-            "awayDecide": "After {minutes} min: a question goes with the agent's pick.",
-            "awayDefer": "After {minutes} min: a question is saved for you."
+            "questionsGo": "Go with the agent's pick",
+            "questionsStop": "Wait for you",
+            "awayWaits": "Questions wait for you",
+            "awayDecide": "After {minutes} min, the agent's pick",
+            "awayDefer": "After {minutes} min, saved for you"
         },
         "claudePlugins": {
             "title": "Claude plugins"
@@ -15142,18 +15178,12 @@
                 "diffOpenImportsHint": "The first change that isn't an import: nothing above it but the import list",
                 "diffOpenTop": "Top",
                 "diffOpenTopHint": "The first change in the file, imports and all",
-                "groupByModule": "Group by module",
-                "groupByModuleHint": "Group files by package in review lists.",
-                "largestFirst": "Most added first",
-                "largestFirstHint": "Order review lists by how much each file added, instead of by path, within each package."
-            },
-            "chat": {
-                "showToolCallsHint": "Display individual tool calls in transcript."
+                "groupByModule": "Group files by package",
+                "largestFirst": "Put the files that added the most first"
             },
             "statusBar": {
                 "group": "Agents board",
                 "liveMetrics": "Geek metrics",
-                "liveMetricsHint": "Live gauges and costs on the Agents board.",
                 "hint": {
                     "header": "CPU, memory and disk in the board's header.",
                     "cards": "Each agent's card: its share and what it cost.",
@@ -15162,21 +15192,18 @@
                 }
             },
             "explorer": {
-                "fileNesting": "File nesting",
-                "fileNestingHint": "Fold a folder's files under its package.json in the explorer.",
+                "fileNesting": "Fold a folder's files under its package.json",
                 "group": "File tree"
             },
             "look": {
                 "group": "Look",
                 "language": "Language",
-                "languageHint": "The language this interface is written in. Your files, your chats and your agents are untouched.",
                 "textSize": "Text size",
                 "textSizeComfortableHint": "110% of the default size",
                 "textSizeLarge": "Large",
                 "textSizeNow": "Now {percent}%.",
                 "theme": "Theme",
-                "wallpaper": "Wallpaper",
-                "wallpaperHint": "A picture behind the agents board, drawn in the light or dark version of your theme."
+                "wallpaper": "Wallpaper behind the agents board"
             },
             "theme": {
                 "dark": "Dark",
@@ -15196,8 +15223,7 @@
                 "sunset": "Sunset"
             },
             "plain": {
-                "languageHint": "The language this interface is written in. Your files and conversations are untouched.",
-                "wallpaperHint": "A picture behind the assistants board, in the light or dark version of your theme."
+                "wallpaper": "Wallpaper behind the assistants board"
             }
         },
         "hostedHours": {
@@ -15318,8 +15344,7 @@
             "keptByMacos": "macOS keeps this",
             "keptBySystem": "System keeps this",
             "noCommandsMatch": "No commands match \"{query}\".",
-            "optionIsMeta": "Use Option as Meta",
-            "optionIsMetaHint": "⌥B, ⌥F and ⌥. reach the shell as word motions and the last argument, instead of typing ∫, ƒ and ≥.",
+            "optionIsMeta": "Option moves by word in the terminal",
             "pressKeysEsc": "Press keys… (Esc)",
             "recordShortcut": "Record shortcut",
             "recordShortcut2": "Record shortcut for {label}",
@@ -15331,7 +15356,13 @@
             "unbind": "Unbind",
             "unbind2": "Unbind {label}",
             "unbound": "Unbound",
-            "worksInApp": "Works in the app"
+            "worksInApp": "Works in the app",
+            "optionHint": {
+                "title": "Off, Option types special characters",
+                "back": "One word back",
+                "forward": "One word on",
+                "last": "The last argument"
+            }
         },
         "settingsNotifications": {
             "appIcon": "Taskbar and tray",
@@ -15370,9 +15401,8 @@
             "updateFailed": "Profile update failed.",
             "signIn": "Sign-in",
             "emailCode": "Email code",
-            "emailCodeDetail": "intentic mails a code to {email} each time you sign in.",
             "google": "Google",
-            "googleLinked": "Linked: you can sign in with Google too.",
+            "googleLinked": "Linked",
             "googleNotLinked": "Not linked. A free cloud sandbox needs a Google or Gmail sign-in.",
             "linkGoogle": "Link Google account"
         },
@@ -15408,7 +15438,7 @@
         },
         "analytics": {
             "title": "Product analytics",
-            "description": "Usage events and recordings of the interface while you work, tied to your account, so we can see where people get stuck. Your workspace's content is masked in them. Switched off, this browser sends nothing."
+            "description": "Usage events and recordings of this interface, tied to your account. What's in your workspace is masked."
         },
         "settingsVoice": {
             "listen": "Listen for “{word}” on this device",
@@ -15467,8 +15497,7 @@
         },
         "conversations": {
             "title": "Conversations",
-            "startPrivate": "Start my conversations private",
-            "startPrivateHint": "In {sandbox}. A new conversation can still be shared before its first message.",
+            "startPrivate": "Start my conversations in {sandbox} private",
             "saveFailed": "Couldn't save that."
         },
         "settingsProjects": {
@@ -18829,8 +18858,7 @@
             "letGo": "Let this phone go?",
             "letGoMeans": "Its rules stay, and its user can switch them off.",
             "letGoConfirm": "Let go",
-            "code": "Recovery code",
-            "codeUse": "Lets the phone go when typed on it",
+            "code": "Recovery code that lets the phone go",
             "show": "Show",
             "kept": "{person}’s agents can’t use this phone.",
             "letReach": "Let them"

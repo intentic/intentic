@@ -132,7 +132,6 @@ const PAIR = `flex flex-col gap-1`;
 // A rewrite labels quietly, like every other open row's facts; a new skill's labels are the questions being asked.
 const LABEL = computed(() => (creating.value ? `text-sm font-medium text-content` : `text-xs text-subtle`));
 // The hint answers "how do I write this", so it sits between the question and the box, and reads below the label.
-const HINT = `text-xs text-muted`;
 // A rewrite's value is also where it changes: no box at rest, a wash under the pointer and while the caret is in it,
 // pulled out by its own padding so its words line up with everything else in the column rather than with the wash.
 const WASH = `-mx-2 rounded-md transition-colors hover:bg-content/5 focus-within:bg-content/5`;
@@ -154,7 +153,7 @@ const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;
         <!-- A new skill's name, first because the rest is written about it. In the type it is invoked by. -->
         <div v-if="creating" :class="PAIR">
             <label :for="ids.name" :class="LABEL">{{ t(`shared.name`) }}</label>
-            <p :id="hintOf(`name`)" :class="HINT">{{ t(`sandbox.skillForm.lowercaseLettersNumbersDashes`) }}</p>
+            <p :id="hintOf(`name`)" class="sr-only">{{ t(`sandbox.skillForm.lowercaseLettersNumbersDashes`) }}</p>
             <input
                 :id="ids.name"
                 ref="nameBox"
@@ -179,12 +178,11 @@ const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;
             </p>
         </div>
 
-        <!-- The value most likely to be typed carelessly, and the only one whose carelessness is invisible afterwards, so
-             what the agent does with it is said while a new one is written. -->
+        <!-- The value most likely to be typed carelessly, and the only one whose carelessness is invisible afterwards: the
+             field's example says what it is for, and `triggerNote` what one that was typed will miss. -->
         <div :class="PAIR">
             <label :for="ids.description" :class="LABEL">{{ t(`sandbox.skillForm.toUse`) }}</label>
-            <!-- On a rewrite only to a screen reader: a line that appeared on focus would push the instructions down under the caret. -->
-            <p :id="hintOf(`description`)" :class="creating ? HINT : `sr-only`">
+            <p :id="hintOf(`description`)" class="sr-only">
                 {{ t(`sandbox.skillForm.agentReadsEveryTurn`) }}
             </p>
             <ProseField
@@ -206,7 +204,7 @@ const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;
 
         <div :class="PAIR">
             <span :class="LABEL">{{ t(`sandbox.words.instructions`) }}</span>
-            <p :id="hintOf(`body`)" :class="creating ? HINT : `sr-only`">{{ t(`sandbox.skillForm.whatAgentDoesOnce`) }}</p>
+            <p :id="hintOf(`body`)" class="sr-only">{{ t(`sandbox.skillForm.whatAgentDoesOnce`) }}</p>
             <!-- No Write/Preview toggle: markup shows only in the block holding the caret. A phone writes in a source box
                  that brings its own frame and padding, so neither look adds one there. -->
             <div

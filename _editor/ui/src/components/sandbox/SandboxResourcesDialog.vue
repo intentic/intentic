@@ -18,7 +18,6 @@ import {
     defaultMemoryGib,
     defaultSwapGib,
     type EngineFacts,
-    engineMemoryGib,
     formProblems,
     gpuDropped,
     locksOf,
@@ -50,7 +49,7 @@ const {
      * The container's share as it runs now, read off docker by whoever lists the machine. Undefined only while closed.
      */
     current?: DeviceSandboxResources | undefined;
-    /** The Docker engine's size: the CPU rail, the memory default, and all a sandbox can use. Absent when the machine could not say. */
+    /** The Docker engine's size: the CPU rail, and the memory default. Absent when the machine could not say. */
     engine?: EngineFacts | undefined;
     /** Whether this is the sandbox serving the page, which a restart (a switch moved) will take down. */
     selfWarning?: boolean;
@@ -91,7 +90,6 @@ watch(
 const locks = computed(() => (current === undefined ? {} : locksOf(current)));
 const dropped = computed(() => current !== undefined && gpuDropped(current));
 const memoryDefault = computed(() => defaultMemoryGib(engine));
-const engineGib = computed(() => engineMemoryGib(engine));
 const cpus = computed(() => cpuBounds(engine));
 const problems = computed(() => formProblems(form.value, engine));
 const desired = computed(() => current?.desired);
@@ -130,18 +128,6 @@ const cpuPlaceholder = computed(() =>
     cpus.value.max === undefined ? t(`ui.sandboxResourcesDialog.all`) : t(`ui.sandboxResourcesDialog.allMax`, { max: cpus.value.max }),
 );
 
-// The floor always, and the engine's size where measured, since a cap past it is no cap.
-const memoryDescription = computed(() =>
-    engineGib.value === undefined
-        ? t(`ui.sandboxResourcesDialog.memoryWhole`, { min: MEMORY_BOUNDS.min })
-        : t(`ui.sandboxResourcesDialog.memoryWholeOf`, { min: MEMORY_BOUNDS.min, engine: engineGib.value }),
-);
-
-// The CPU bounds as one phrase inside the sentence that reports them, rather than three fragments the markup joins: an
-// unmeasured engine has no ceiling to name, and a translator needs the whole sentence to move its words around.
-const bounds = (measured: { min: number; max?: number }): string =>
-    measured.max === undefined ? String(measured.min) : t(`ui.sandboxResourcesDialog.range`, { min: measured.min, max: measured.max });
-
 const uid = useId();
 </script>
 
@@ -158,12 +144,7 @@ const uid = useId();
             <!-- The rows are one group: on the dialog that is the rows and their hairlines, with no box of its own. -->
             <RowGroup>
                 <!-- Memory is whole GiB; empty means the default, said by the placeholder rather than a second control. -->
-                <Row
-                    icon="server"
-                    :title="t(`ui.sandboxResourcesDialog.memory`)"
-                    :tone="problems.memory === undefined ? `default` : `warning`"
-                >
-                    <template #description>{{ memoryDescription }}</template>
+                <Row icon="server" :title="t(`ui.sandboxResourcesDialog.memory`)" :tone="problems.memory === undefined ? `default` : `warning`">
                     <template #control>
                         <!-- The unit sits in a fixed, right-aligned span rather than loose text, so the two cap fields' numbers line up. -->
                         <label class="flex items-center gap-2 text-xs text-muted">
@@ -189,12 +170,7 @@ const uid = useId();
                 </Row>
 
                 <!-- CPUs default to no ceiling at all (every core), the opposite kind of default from memory's. -->
-                <Row
-                    icon="cpu"
-                    :title="t(`ui.sandboxResourcesDialog.cpus`)"
-                    :tone="problems.cpus === undefined ? `default` : `warning`"
-                >
-                    <template #description>{{ t(`ui.sandboxResourcesDialog.cpusWhole`, { bounds: bounds(cpus) }) }}</template>
+                <Row icon="cpu" :title="t(`ui.sandboxResourcesDialog.cpus`)" :tone="problems.cpus === undefined ? `default` : `warning`">
                     <template #control>
                         <label class="flex items-center gap-2 text-xs text-muted">
                             <input
@@ -226,7 +202,6 @@ const uid = useId();
                     :title="t(`ui.sandboxResourcesDialog.swap`)"
                     :tone="problems.swap === undefined ? `default` : `warning`"
                 >
-                    <template #description>{{ t(`ui.sandboxResourcesDialog.swapWhole`) }}</template>
                     <template #control>
                         <label class="flex items-center gap-2 text-xs text-muted">
                             <input
@@ -250,15 +225,8 @@ const uid = useId();
                     </template>
                 </Row>
 
-                <!-- Locked, with the reason, when the approved environment demands it: a reshape can add to what it asks but never withdraw it. -->
-                <Row
-                    icon="shield"
-                    :title="t(`ui.sandboxResourcesDialog.privileged`)"
-                    :tone="form.privileged ? `warning` : `default`"
-                >
-                    <template #description>
-                        {{ t(`ui.sandboxResourcesDialog.fullAccessToComputers`) }}
-                    </template>
+                <!-- On, it says what it hands over. Locked, with the reason, when the approved environment demands it: a reshape can add to what it asks but never withdraw it. -->
+                <Row icon="shield" :title="t(`ui.sandboxResourcesDialog.privileged`)" :tone="form.privileged ? `warning` : `default`">
                     <template #control>
                         <ToggleSwitch
                             :model-value="form.privileged || locks.privileged !== undefined"
@@ -267,14 +235,14 @@ const uid = useId();
                             @update:model-value="(value: boolean) => (form = { ...form, privileged: value })"
                         />
                     </template>
-                    <template v-if="locks.privileged !== undefined" #below>
-                        <p class="text-2xs text-muted">{{ locks.privileged }}</p>
+                    <template v-if="form.privileged || locks.privileged !== undefined" #below>
+                        <p class="text-2xs text-warning">{{ t(`ui.sandboxResourcesDialog.fullAccessToComputers`) }}</p>
+                        <p v-if="locks.privileged !== undefined" class="text-2xs text-muted">{{ locks.privileged }}</p>
                     </template>
                 </Row>
 
                 <!-- The one switch whose ask and answer can disagree: a host without the NVIDIA runtime drops the flag and the sandbox starts without it. -->
                 <Row icon="bolt" :title="t(`ui.sandboxResourcesDialog.gpu`)">
-                    <template #description>{{ t(`ui.sandboxResourcesDialog.passComputersNvidiaGpus`) }}</template>
                     <template #control>
                         <ToggleSwitch
                             :model-value="form.gpu || locks.gpu !== undefined"

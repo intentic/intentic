@@ -71,7 +71,7 @@ import {
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
-import HintCard from "../../components/hint/HintCard.vue";
+import HintLanes from "../../components/hint/HintLanes.vue";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
@@ -482,7 +482,9 @@ const pickedTier = ref(`collaborator`);
                             <Row title="Navigational" description="Interactive, with a chevron" interactive chevron />
                             <!-- What a setting means, where its name cannot say it: drawn, and opened on the name. -->
                             <Row title="Explained on its name">
-                                <template #hint><HintCard title="One line, then its drawing" /></template>
+                                <template #hint>
+                                    <HintLanes title="One line, then its drawing" :lanes="[{ steps: [{ text: `What happens` }, { text: `What it leads to`, tone: `good` }] }]" />
+                                </template>
                                 <template #control><Button size="small" tier="boring" label="Open" /></template>
                             </Row>
                         </RowGroup>

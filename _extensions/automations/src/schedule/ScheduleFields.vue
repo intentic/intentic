@@ -121,7 +121,6 @@ const toggleDay = (day: number): void => {
             <span :class="LABEL">{{ t(`scheduleFields.cron`) }}</span>
             <input v-model="schedule.cron" placeholder="0 9 * * 1-5" class="w-48" :class="ui.input('font-mono')" />
         </label>
-        <p v-if="schedule.freq === 'custom'" :class="HINT">{{ t(`automationFields.standard5FieldCron`) }}</p>
         <!-- WHICH CLOCK the times above are on. Offered wherever a schedule names an hour; "every 5 minutes" and "hourly"
              mean the same on every clock, so asking there would be noise. -->
         <div v-if="schedule.freq !== 'minutes' && schedule.freq !== 'hourly'" :class="ROW">
@@ -153,7 +152,6 @@ const toggleDay = (day: number): void => {
                     {{ t(`automationFields.newSessionsRunSince`) }}
                 </span>
             </label>
-            <p :class="HINT" class="mt-1.5">{{ t(`automationFields.n0FiresOnEvery`) }}</p>
         </div>
     </div>
 </template>

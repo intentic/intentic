@@ -25,7 +25,7 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
 <template>
     <!-- The category's own column (SandboxAgent's gap-6), so the wait is one region a reader is told about. -->
     <div role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)" class="flex flex-col gap-6">
-        <RowGroup v-if="section === `simple`" :label="t(`sandbox.agentFromAnswers.group`)"><SkeletonRows :rows="4" description control /></RowGroup>
+        <RowGroup v-if="section === `simple`" :label="t(`sandbox.agentFromAnswers.group`)"><SkeletonRows :rows="4" control /></RowGroup>
         <div v-else-if="section === `jobs`" class="flex flex-col gap-4">
             <Section :label="t(`sandbox.agentModels.notAssigned`)" :heading="2">
                 <template #actions>
@@ -74,7 +74,7 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
         </div>
 
         <template v-else-if="section === `instructions`">
-            <RowGroup :label="t(`sandbox.words.instructions`)"><SkeletonRows :rows="1" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.words.instructions`)"><SkeletonRows :rows="1" control /></RowGroup>
             <Section :label="t(`sandbox.agentSkills.skills`)">
                 <template #actions>
                     <!-- The filter shows from eight skills, which the built-in ones and a connection or two already make. -->
@@ -103,18 +103,11 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
         </template>
 
         <template v-else-if="section === `tools`">
-            <RowGroup :label="t(`sandbox.agentChatPages.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentChatPages.group`)"><SkeletonRows :rows="1" control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentVoice.group`)">
-                <SkeletonRows :rows="4" description control />
+                <SkeletonRows :rows="4" control />
                 <!-- The language and its voice, too wide for the row's end: on a line of their own. -->
-                <Row
-                    icon="globe"
-                    :title="t(`sandbox.agentVoice.voiceFor`)"
-                    :description="t(`sandbox.agentVoice.voiceForNote`)"
-                    wide-control
-                    indent
-                    aria-hidden="true"
-                >
+                <Row icon="globe" :title="t(`sandbox.agentVoice.voiceFor`)" wide-control indent aria-hidden="true">
                     <template #control>
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="skeleton block h-6.5 w-36 rounded-md" /><span class="skeleton block h-6.5 w-60 rounded-md" /><span
@@ -124,14 +117,14 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
                     </template>
                 </Row>
             </RowGroup>
-            <RowGroup :label="t(`sandbox.agentVoice.providerGroup`)"><SkeletonRows :rows="1" description control /></RowGroup>
-            <RowGroup :label="t(`sandbox.agentDocumentSearch.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
-            <RowGroup :label="t(`sandbox.agentCodeSearch.codeSearch`)"><SkeletonRows :rows="1" description control /></RowGroup>
-            <RowGroup :label="t(`sandbox.agentCommandOutput.commandOutput`)"><SkeletonRows :rows="1" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentVoice.providerGroup`)"><SkeletonRows :rows="1" control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentDocumentSearch.group`)"><SkeletonRows :rows="1" control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentCodeSearch.codeSearch`)"><SkeletonRows :rows="1" control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentCommandOutput.commandOutput`)"><SkeletonRows :rows="1" control /></RowGroup>
         </template>
 
         <template v-else>
-            <RowGroup :label="t(`sandbox.agentFinishedWork.finishedWork`)"><SkeletonRows :rows="5" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentFinishedWork.finishedWork`)"><SkeletonRows :rows="5" control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentCommitAuthor.group`)"><SkeletonRows :rows="2" description control /></RowGroup>
         </template>
     </div>

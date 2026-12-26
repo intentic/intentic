@@ -142,12 +142,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
         <template #info><CommandOutputExplainer /></template>
         <template #actions><DetailSwitch v-model="level" :label="t(`sandbox.agentCommandOutput.commandOutput`)" /></template>
         <!-- One switch is the whole decision; what it saved hangs under its name, and the parts behind it are Advanced's. -->
-        <Row
-            indent
-            icon="bolt"
-            :title="t(`sandbox.agentCommandOutput.cleanCommandOutput`)"
-            :description="t(`sandbox.agentCommandOutput.trimNoisyShellOutput`)"
-        >
+        <Row indent icon="bolt" :title="t(`sandbox.agentCommandOutput.cleanCommandOutput`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="cleaningOn"

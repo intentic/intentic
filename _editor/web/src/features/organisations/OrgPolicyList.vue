@@ -2,7 +2,13 @@
 import { Row, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 const model = defineModel<string[]>();
-defineProps<{ label: string; readonly?: boolean; note?: string; required?: boolean }>();
+defineProps<{
+    label: string;
+    readonly?: boolean;
+    required?: boolean;
+    /** What a value looks like, shown in the empty field; left out, the ids each sandbox has. */
+    example?: string;
+}>();
 const t = useT();
 const change = (event: Event): void => {
     const field = event.target;
@@ -16,7 +22,7 @@ const change = (event: Event): void => {
 };
 </script>
 <template>
-    <Row :title="label" :description="note">
+    <Row :title="label">
         <template #control>
             <ToggleSwitch
                 v-if="!required"
@@ -32,11 +38,12 @@ const change = (event: Event): void => {
                 :value="model.join(`, `)"
                 :readonly="readonly"
                 :aria-label="label"
+                :placeholder="example ?? t(`organisations.accessPolicy.idsExample`)"
                 :class="ui.input({ size: `sm` }, `w-full`)"
                 @change="change"
             />
-            <span class="text-xs text-subtle">{{
-                model === undefined ? t(`organisations.accessPolicy.unlimited`) : t(`organisations.accessPolicy.listNote`)
+            <span v-if="model === undefined || model.length === 0" class="text-xs text-subtle">{{
+                model === undefined ? t(`organisations.accessPolicy.unlimited`) : t(`organisations.accessPolicy.listEmpty`)
             }}</span>
         </template>
     </Row>

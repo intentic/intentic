@@ -102,11 +102,7 @@ const slid = (device: IntenticOsPointerDevice, event: Event): void => {
             <Row v-if="tap !== undefined" as="label" :title="t(`desktop.os.pointer.tap`)">
                 <template #control><ToggleSwitch class="ui-switch-sm" :model-value="tap" @update:model-value="setTapToClick" /></template>
             </Row>
-            <Row
-                as="label"
-                :title="t(`desktop.os.pointer.naturalScroll`)"
-                :description="device === `touchpad` ? t(`desktop.os.pointer.naturalScrollHint`) : undefined"
-            >
+            <Row as="label" :title="t(`desktop.os.pointer.naturalScroll`)">
                 <template #control>
                     <ToggleSwitch
                         class="ui-switch-sm"

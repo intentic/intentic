@@ -25,7 +25,6 @@ const detailsId = useId();
     <div role="status" aria-busy="true" :aria-label="t(`sandbox.sandboxRoles.readingSandboxsRoles`)" class="flex flex-col gap-6">
         <RowGroup :label="t(`sandbox.sandboxRoles.newChats`)">
             <Row icon="users" :title="t(`sandbox.sandboxRoles.matchNewChatsTo`)" aria-hidden="true">
-                <template #description><span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-64 max-w-full" /></span></template>
                 <template #control><span class="skeleton block h-5 w-9 rounded-full" /></template>
             </Row>
         </RowGroup>

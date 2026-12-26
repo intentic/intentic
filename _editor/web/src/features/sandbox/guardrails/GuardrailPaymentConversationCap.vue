@@ -32,13 +32,7 @@ const commit = (): void => {
 </script>
 
 <template>
-    <Row
-        v-if="conversationCapServed"
-        icon="comments"
-        :title="t(`sandbox.guardrails.conversationCap.title`)"
-        :description="t(`sandbox.guardrails.conversationCap.note`)"
-        data-guardrails-conversation-cap
-    >
+    <Row v-if="conversationCapServed" icon="comments" :title="t(`sandbox.guardrails.conversationCap.title`)" data-guardrails-conversation-cap>
         <template #control>
             <label v-if="canSet" class="flex items-center gap-1 text-xs text-muted">
                 <span aria-hidden="true">$</span>

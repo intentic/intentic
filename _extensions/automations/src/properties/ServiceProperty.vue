@@ -27,7 +27,7 @@ const pick = async (runAs: string): Promise<void> => {
 <template>
     <PropertyRow v-if="available" :label="t(`service.runsAs`)">
         <Picker :model-value="choice" :options="choices" variant="ghost" :aria-label="t(`service.runsAs`)" class="-mx-2 max-w-full self-start text-sm" @update:model-value="pick($event ?? ``)" />
-        <p class="text-2xs text-subtle">{{ summary(choice) }}</p>
+        <p v-if="choice !== ``" class="text-2xs text-subtle">{{ summary(choice) }}</p>
         <span v-if="error" class="text-xs break-words text-danger">{{ error }}</span>
     </PropertyRow>
 </template>

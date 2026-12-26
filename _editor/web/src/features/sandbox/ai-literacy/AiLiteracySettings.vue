@@ -34,7 +34,7 @@ const toggle = (value: boolean): void => {
 </script>
 
 <template>
-    <Row icon="sparkles" :title="t(`sandbox.aiLiteracy.settingsTitle`)" :description="t(`sandbox.aiLiteracy.settingsDescription`)">
+    <Row icon="sparkles" :title="t(`sandbox.aiLiteracy.settingsTitle`)">
         <template #control>
             <ToggleSwitch :model-value="show" :disabled="!settings" :aria-label="t(`sandbox.aiLiteracy.settingsTitle`)" @update:model-value="toggle" />
         </template>

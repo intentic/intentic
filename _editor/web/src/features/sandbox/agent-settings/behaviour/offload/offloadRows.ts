@@ -24,16 +24,9 @@ const KIND_TITLES: Readonly<Record<string, () => string>> = {
 };
 export const kindTitle = (kind: OffloadKind): string => KIND_TITLES[kind.id]?.() ?? kind.id;
 
-// What each shipped kind catches, in words; one the owner added is described by its own pattern.
-const KIND_DETAILS: Readonly<Record<string, () => string>> = {
-    "repo-verify": () => t(`sandbox.agentOffload.kindVerifyDetail`),
-    "bun-test": () => t(`sandbox.agentOffload.kindBunTestDetail`),
-    vitest: () => t(`sandbox.agentOffload.kindVitestDetail`),
-    typechecker: () => t(`sandbox.agentOffload.kindTypecheckDetail`),
-    "turbo-fanout": () => t(`sandbox.agentOffload.kindTurboDetail`),
-    "package-script": () => t(`sandbox.agentOffload.kindPackageScriptDetail`),
-};
-export const kindDetail = (kind: OffloadKind): string => KIND_DETAILS[kind.id]?.() ?? t(`sandbox.agentOffload.kindCustomDetail`, { pattern: kind.pattern });
+// A kind the owner added is named by its id alone, so its pattern stands under it; a shipped one's name says what it catches.
+export const kindDetail = (kind: OffloadKind): string | undefined =>
+    KIND_TITLES[kind.id] === undefined ? t(`sandbox.agentOffload.kindCustomDetail`, { pattern: kind.pattern }) : undefined;
 
 // This sandbox first, then whichever runner has room, then every runner by name, an offline one still offered (a choice
 // made now binds once it is back) but saying so.

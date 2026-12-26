@@ -18,18 +18,15 @@ const proceeds = computed(() => {
     const rule = guardrails.decide(`agents.questions`)?.rule;
     return rule === undefined ? undefined : rule === `allow`;
 });
-const description = computed(() => {
-    if (proceeds.value === undefined) {
-        return undefined;
-    }
-    return proceeds.value ? t(`sandbox.agentProceed.goesAhead`) : t(`sandbox.agentProceed.stops`);
-});
 </script>
 
 <template>
     <RowGroup data-setting="agent-proceed" :label="t(`sandbox.agentProceed.group`)">
-        <Row icon="play" :title="t(`sandbox.agentProceed.title`)" :description="description">
+        <Row icon="play" :title="t(`sandbox.agentProceed.title`)">
             <template #control>
+                <span v-if="proceeds !== undefined" class="text-xs text-muted">{{
+                    proceeds ? t(`sandbox.agentProceed.on`) : t(`sandbox.agentProceed.off`)
+                }}</span>
                 <Button :as="RouterLink" :to="here(page.sandboxSettings(`guardrails`))" size="small" tier="quiet">
                     {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
                 </Button>

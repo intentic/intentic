@@ -15,7 +15,7 @@ export interface RailShelf {
 </script>
 
 <script setup lang="ts">
-import { Icon, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, SkeletonRows, useDevice, useRailMemory } from "@intentic/extension-ui";
+import { type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, SkeletonRows, useDevice, useRailMemory } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../i18n.js";
 
@@ -109,13 +109,6 @@ const options = computed<PickerOptions<string>>(() => [
                     </span>
                 </template>
             </Row>
-        </template>
-
-        <template #footer>
-            <span class="flex items-start gap-1.5 text-2xs text-subtle">
-                <Icon name="info-circle" class="shrink-0" />
-                {{ t(`automationRail.howFiled`) }}
-            </span>
         </template>
     </NavRail>
 </template>

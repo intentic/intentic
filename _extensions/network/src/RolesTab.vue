@@ -59,12 +59,12 @@ const holderWords = (holders: RolesView[`registry`][`authors`][number][`holders`
                 </span>
             </template>
             <RowNote variant="block"><div class="flex flex-col gap-3">
-                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleShelter" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.shelter.name`) }}</span><span class="text-subtle">{{ t(`roles.shelter.what`) }}</span></label>
+                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleShelter" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.shelter.name`) }}</span></label>
                 <label v-if="form.roleShelter" class="ml-10 flex flex-col gap-1 text-xs">
                     <span class="text-muted">{{ t(`roles.shelter.authors`) }}</span>
                     <textarea v-model="form.shelterAuthors" :class="ui.input({ size: `sm` }, `min-h-16 font-mono`)" :disabled="!canWrite" spellcheck="false" />
                 </label>
-                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleRegistry" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.registry.name`) }}</span><span class="text-subtle">{{ t(`roles.registry.what`) }}</span></label>
+                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleRegistry" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.registry.name`) }}</span></label>
                 <div v-if="form.roleRegistry" class="ml-10 flex flex-col gap-2 text-xs">
                     <label class="flex flex-col gap-1"><span class="text-muted">{{ t(`roles.registry.authors`) }}</span><textarea v-model="form.registryAuthors" :class="ui.input({ size: `sm` }, `min-h-16 font-mono`)" :disabled="!canWrite" spellcheck="false" /></label>
                     <div class="flex flex-wrap gap-2">
@@ -72,7 +72,7 @@ const holderWords = (holders: RolesView[`registry`][`authors`][number][`holders`
                         <label class="flex min-w-32 flex-1 flex-col gap-1"><span class="text-muted">{{ t(`roles.registry.languages`) }}</span><input v-model="form.registryLanguages" :class="ui.input({ size: `sm` })" :disabled="!canWrite" :placeholder="t(`roles.registry.languagesPlaceholder`)" /></label>
                     </div>
                 </div>
-                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleGuide" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.guide.name`) }}</span><span class="text-subtle">{{ t(`roles.guide.what`) }}</span></label>
+                <label class="flex items-center gap-2 text-xs"><ToggleSwitch v-model="form.roleGuide" :disabled="!canWrite" /><span class="font-medium">{{ t(`roles.guide.name`) }}</span></label>
                 <label v-if="form.roleGuide" class="ml-10 flex flex-col gap-1 text-xs">
                     <span class="text-muted">{{ t(`roles.guide.seeds`) }}</span>
                     <textarea v-model="form.guideSeeds" :class="ui.input({ size: `sm` }, `min-h-16 font-mono`)" :disabled="!canWrite" spellcheck="false" />
@@ -88,7 +88,6 @@ const holderWords = (holders: RolesView[`registry`][`authors`][number][`holders`
                 <div v-if="canWrite" class="flex items-center gap-2">
                     <Button :label="t(`save`)" size="small" tier="accent" :loading="saving" :disabled="changed.length === 0" @click="save" />
                     <Button :label="t(`roles.runNow`)" size="small" tier="quiet" :loading="syncing" @click="emit(`sync`)" />
-                    <span class="text-2xs text-subtle">{{ t(`roles.awakeNote`) }}</span>
                 </div>
             </div></RowNote>
         </RowGroup>

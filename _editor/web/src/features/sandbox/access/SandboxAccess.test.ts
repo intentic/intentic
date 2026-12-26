@@ -519,11 +519,11 @@ it(`signs every browser out only on the confirming click`, async () => {
     const signedOut = (): boolean => rpc.mock.calls.some(([procedure]) => procedure === `signIn.revokeSessions`);
     await mount();
     await openPart(`Sign-in`);
-    buttonLabelled(`Sign out all browsers`)?.click();
+    buttonLabelled(`Sign them out`)?.click();
     await settle();
     expect(signedOut()).toBe(false);
     // Two buttons share this label once armed; the confirm's is last.
-    [...document.body.querySelectorAll(`button`)].findLast((button) => button.textContent?.trim() === `Sign out all browsers`)?.click();
+    [...document.body.querySelectorAll(`button`)].findLast((button) => button.textContent?.trim() === `Sign them out`)?.click();
     await settle();
     expect(signedOut()).toBe(true);
 });

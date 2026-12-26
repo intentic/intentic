@@ -24,8 +24,6 @@ const values = computed(() => allow ?? []);
 const labels = computed(() => ({
     field: t(`sandbox.agentPrivacyShield.neverMaskedField`),
     placeholder: t(`sandbox.agentPrivacyShield.neverMaskedPlaceholder`),
-    empty: t(`sandbox.agentPrivacyShield.neverMaskedEmpty`),
-    hint: t(`sandbox.agentPrivacyShield.neverMaskedHint`),
 }));
 
 // The whole list as one value per line: what a paste into this field, here or in another sandbox, takes back whole.
@@ -33,7 +31,7 @@ const asText = (): string => values.value.join(`\n`);
 </script>
 
 <template>
-    <Row indent icon="check-circle" :title="t(`sandbox.agentPrivacyShield.neverMasked`)" :description="t(`sandbox.agentPrivacyShield.neverMaskedNote`)">
+    <Row indent icon="check-circle" :title="t(`sandbox.agentPrivacyShield.neverMasked`)">
         <template v-if="values.length > 0" #meta>
             <span class="tabular-nums">{{ t(`sandbox.agentPrivacyShield.valuesCount`, { count: formatFixed(values.length, 0) }, values.length) }}</span>
         </template>

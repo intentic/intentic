@@ -135,6 +135,7 @@ const signInMark = computed(() => ({
                 {{ t(`sandbox.roleIdentity.showAll`, { count: spoken.length }) }}
             </RowNote>
             <!-- A role that speaks nowhere is a finished role: it wears the No accounts role's own face and name, which the tiles above say too. -->
+            <!-- allow(row-lines): what the role cannot do as the reader, in the place its accounts would stand -->
             <Row
                 v-if="spoken.length === 0"
                 lead="face"

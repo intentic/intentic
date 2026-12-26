@@ -180,7 +180,6 @@ const checkVerdict = (result: WatchCheckResult): string => {
                     />
                 </label>
             </div>
-            <p class="text-2xs text-subtle">{{ t(`automationFields.pageCaption`) }}</p>
         </template>
 
         <span v-if="conditionShown" class="ui-field-error">
@@ -201,7 +200,6 @@ const checkVerdict = (result: WatchCheckResult): string => {
                 >
                     <template #icon><Icon name="refresh" /></template>
                 </Button>
-                <span v-if="shownCheck === undefined" class="text-2xs text-subtle">{{ t(`automationFields.checkNowHint`) }}</span>
             </div>
             <div
                 v-if="shownCheck !== undefined && `result` in shownCheck"
@@ -225,9 +223,7 @@ const checkVerdict = (result: WatchCheckResult): string => {
                 {{ t(`automationFields.fireOn`) }}
                 <SegmentedControl v-model="form.fireOn" :options="FIRE_ON_OPTIONS" />
             </div>
-            <p class="-mt-1 text-2xs text-subtle">
-                {{ form.fireOn === `change` ? t(`automationFields.fireOnCaption.change`) : t(`automationFields.fireOnCaption.pass`) }}
-            </p>
+            <p v-if="form.fireOn === `change`" class="-mt-1 text-2xs text-subtle">{{ t(`automationFields.fireOnCaption.change`) }}</p>
         </template>
     </div>
 </template>

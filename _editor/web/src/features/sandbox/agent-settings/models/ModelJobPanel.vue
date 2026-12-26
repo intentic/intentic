@@ -118,7 +118,7 @@ const choices = computed<readonly Choice[]>(() => [
             <JobWeekSpend v-if="worn === undefined" :role="role" />
         </div>
 
-        <!-- The judge reads untrusted text, and can be switched off elsewhere: both are said where its setup is picked. -->
+        <!-- The judge can be switched off elsewhere, which is said where its setup is picked. -->
         <p v-if="role === `safety-judge` && judgeOff" class="text-2xs text-subtle">
             {{ t(`sandbox.agentModels.nothingJudgingCommandsAt`) }}
             <RouterLink :to="here(page.sandboxSettings(`guardrails`))" class="text-link hover:underline">{{
@@ -126,7 +126,6 @@ const choices = computed<readonly Choice[]>(() => [
             }}</RouterLink>
             {{ t(`sandbox.agentModels.inGuardrails`) }}
         </p>
-        <p v-else-if="role === `safety-judge`" class="text-2xs text-subtle">{{ t(`sandbox.words.worthBetterModelThan`) }}</p>
 
         <p v-if="drawWarning !== undefined" class="flex items-start gap-1.5 text-2xs text-warning">
             <Icon name="exclamation-triangle" class="shrink-0" aria-hidden="true" />

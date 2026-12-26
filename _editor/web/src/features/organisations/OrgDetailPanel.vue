@@ -207,7 +207,7 @@ const installKeyLine = (key: NonNullable<OrgDetail[`installKeys`]>[number]): str
                     <span v-else class="text-xs text-subtle">{{ row.pinned ? t(`organisations.preset.pinned`) : t(`organisations.preset.notPinned`) }}</span>
                 </template>
             </Row>
-            <Row :description="t(`organisations.detail.membersOnlyNote`)">
+            <Row>
                 <template #title>
                     {{ t(`organisations.detail.membersOnly`) }}
                     <FactsHint

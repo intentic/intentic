@@ -38,7 +38,7 @@ const finished = computed(() => {
 const breaks = computed(() => {
     const apart = MODE_BREAKS.filter((ending) => settings.value?.turnBreaks?.[ending] !== undefined).length;
     const base = handsOff.value ? t(`sandbox.agentFromAnswers.breaksOff`) : t(`sandbox.agentFromAnswers.breaksOn`);
-    return apart === 0 ? base : `${base} ${t(`sandbox.agentFromAnswers.breaksApart`, { count: apart }, apart)}`;
+    return apart === 0 ? base : `${base} · ${t(`sandbox.agentFromAnswers.breaksApart`, { count: apart }, apart)}`;
 });
 
 const questions = computed(() => {
@@ -64,23 +64,27 @@ const whenAway = computed(() => {
 
 <template>
     <RowGroup data-setting="agent-from-answers" :label="t(`sandbox.agentFromAnswers.group`)">
-        <Row icon="check-circle" :title="t(`sandbox.agentFromAnswers.finished`)" :description="finished" data-from-answer="finished">
+        <Row icon="check-circle" :title="t(`sandbox.agentFromAnswers.finished`)" data-from-answer="finished">
             <template #control>
+                <span class="text-xs text-muted">{{ finished }}</span>
                 <Button :as="RouterLink" :to="toMode" size="small" tier="quiet">{{ t(`sandbox.mode.howItRuns`) }}</Button>
             </template>
         </Row>
-        <Row icon="refresh" :title="t(`sandbox.agentRecovery.turnBreaks`)" :description="breaks" data-from-answer="breaks">
+        <Row icon="refresh" :title="t(`sandbox.agentRecovery.turnBreaks`)" data-from-answer="breaks">
             <template #control>
+                <span class="text-xs text-muted">{{ breaks }}</span>
                 <Button :as="RouterLink" :to="toMode" size="small" tier="quiet">{{ t(`sandbox.mode.howItRuns`) }}</Button>
             </template>
         </Row>
-        <Row icon="comments" :title="t(`sandbox.agentFromAnswers.questions`)" :description="questions" data-from-answer="questions">
+        <Row icon="comments" :title="t(`sandbox.agentFromAnswers.questions`)" data-from-answer="questions">
             <template #control>
+                <span class="text-xs text-muted">{{ questions }}</span>
                 <Button :as="RouterLink" :to="toGuardrails" size="small" tier="quiet">{{ t(`sandbox.sandboxNav.guardrails`) }}</Button>
             </template>
         </Row>
-        <Row v-if="whenAway !== undefined" icon="moon" :title="t(`sandbox.agentWhenAway.group`)" :description="whenAway" data-from-answer="away">
+        <Row v-if="whenAway !== undefined" icon="moon" :title="t(`sandbox.agentWhenAway.group`)" data-from-answer="away">
             <template #control>
+                <span class="text-xs text-muted">{{ whenAway }}</span>
                 <Button :as="RouterLink" :to="toGuardrails" size="small" tier="quiet">{{ t(`sandbox.sandboxNav.guardrails`) }}</Button>
             </template>
         </Row>

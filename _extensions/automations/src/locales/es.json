@@ -32,7 +32,7 @@
         "dailyMessageLimit": "Límite diario de mensajes",
         "decidePerPersonWho": "Decidir por persona a quién responde",
         "decidePerPersonWho2": "Decidir por persona a quién responde, y como quién",
-        "eachMessageRunsAgent": "Cada mensaje ejecuta un turno de agente en tu cuenta. En blanco significa {webchat_daily_max_default} al día.",
+        "eachMessageRunsAgent": "Cada mensaje ejecuta un turno de agente en tu cuenta.",
         "events": "Eventos",
         "every": "Cada",
         "everyRepoChangeTouched": "todos los repos que tocó el cambio",
@@ -60,7 +60,6 @@
         "minutes2": "Minutos",
         "mon": "Lun",
         "monthly": "Mensual",
-        "n0FiresOnEvery": "0 dispara en cada ocurrencia. Por debajo del listón, una ejecución debida se registra como omitida y dice por cuánto se quedó corta.",
         "n0x4aaa": "0x4AAA…",
         "name": "Nombre",
         "nameWhoAnswers": "Nombra a quién responde",
@@ -72,7 +71,6 @@
         "off": "Desactivado",
         "onDay": "El día",
         "once": "Una vez",
-        "onePerLineScheme": "Uno por línea, solo esquema y host. www y el dominio a secas cuentan por separado.",
         "onlyAgentsWorkActually": "Solo cuando el trabajo de un agente llega de verdad a tu espacio de trabajo.",
         "onlyAllowedSitesDaily": "Solo quedan los sitios permitidos y el límite diario.",
         "onlyRepoOptional": "Solo este repo (opcional)",
@@ -99,7 +97,6 @@
         "shownInYourClock": "Se muestra en tu propio reloj; esta programación se rige por {zone}.",
         "sitesOwnOauthClient": "El cliente OAuth propio de tu sitio. Añádele cada sitio permitido como origen autorizado.",
         "source": "Origen",
-        "standard5FieldCron": "Cron estándar de 5 campos: minuto hora día mes día-de-semana.",
         "starter": "Iniciador de {recipeNote}.",
         "staysInSandboxOnly": "Se queda en tu sandbox: al navegador de un visitante solo llega la clave de sitio.",
         "strangersWritePromptsSaving": "Estas indicaciones las escriben desconocidos, así que guardar añade una recepción de solo lectura a tus roles.",
@@ -107,7 +104,6 @@
         "then": "Entonces",
         "theyTalkTo": "Habla como",
         "thu": "Jue",
-        "toolNamesCommaSeparated": "Nombres de herramientas, separados por comas. Vacío deja en paz la lista propia del rol.",
         "toolNamesJobMay": "Nombres de herramientas que esta tarea puede llamar",
         "tue": "Mar",
         "turnSettles": "Un turno se asienta",
@@ -124,7 +120,6 @@
         "whatWakesAgent": "Qué despierta al agente.",
         "when": "Cuándo",
         "whoChat": "Quién puede chatear",
-        "whoRunsWhatPays": "Como quién se ejecuta, y qué lo paga.",
         "workLands": "El trabajo se integra",
         "workspace": "Espacio de trabajo",
         "retired": "retirado",
@@ -146,11 +141,9 @@
         "note": "Nota",
         "noteOptional": "Nota (opcional)",
         "notePlaceholder": "Se ha publicado Bun 1.4.3",
-        "noteHint": "Una línea sobre su propósito. Sus notificaciones empiezan con ella.",
         "stopAfterFirstFire": "Detener tras la primera activación",
         "endsCaption": "Se desactiva {when} y te avisa.",
         "if": "Si",
-        "whatHasToBeTrue": "Qué debe cumplirse primero. No se ejecuta ningún modelo para comprobarlo.",
         "conditionNone": "Siempre",
         "conditionGuard": "Comando",
         "conditionUrl": "Página web",
@@ -161,10 +154,8 @@
         },
         "guardCommand": "Comando que decide si sigue adelante",
         "page": "Página",
-        "onlyWhatMatches": "Solo las coincidencias (opcional)",
-        "pageCaption": "Vacío vigila todo el texto de la página. Una expresión regular lo limita a sus coincidencias o a su primer grupo si lo tiene.",
+        "onlyWhatMatches": "Solo lo que coincide con esta regex (opcional)",
         "checkNow": "Comprobar ahora",
-        "checkNowHint": "Ejecuta la comprobación una vez, ahora. No se guarda nada.",
         "checkFailed": "No se ha podido ejecutar la comprobación.",
         "checkWaiting": "Todavía no. Sigue esperando:",
         "checkPassesFires": "Ahora se cumple, así que se activará en la próxima comprobación. Detecta:",
@@ -173,8 +164,7 @@
         "everyPass": "Cada comprobación correcta",
         "onlyOnChange": "Solo al cambiar",
         "fireOnCaption": {
-            "pass": "Cada comprobación correcta la activa.",
-            "change": "Solo cuando el resultado difiere de la última vez. La primera comprobación solo registra el estado inicial."
+            "change": "La primera comprobación solo registra el estado inicial."
         },
         "targetAgent": "Agente nuevo",
         "targetConversation": "Continuar una conversación",
@@ -432,7 +422,6 @@
         "failing": "Con fallos",
         "group": "Grupo",
         "groups": "Grupos",
-        "howFiled": "Ordenadas por el grupo que nombra cada una o, si no, por el rol con el que se ejecuta.",
         "on": "Activadas",
         "show": "Mostrar",
         "total": "Total"
@@ -458,7 +447,6 @@
     },
     "automationLabels": {
         "group": "Grupo",
-        "groupHint": "Las automatizaciones de un mismo grupo se listan juntas. En blanco, se ordena por su rol.",
         "groupOptional": "Grupo (opcional)",
         "groupPlaceholder": "Marketing"
     },
@@ -527,8 +515,7 @@
         "byRole": "Por su rol",
         "change": "Cambiar grupo: {now}",
         "group": "Grupo",
-        "hint": "Déjalo en blanco para ordenarla por su rol.",
-        "placeholder": "Marketing"
+        "placeholder": "Por su rol"
     },
     "instructionsSection": {
         "copy": "Copiar instrucciones",
@@ -552,7 +539,6 @@
     "service": {
         "runsAs": "Se ejecuta como",
         "owner": "Propietario (limitado solo por su rol)",
-        "authority": "Autoridad: acceso del responsable, limitado por su perfil. Los roles solo lo restringen más.",
         "inherit": "Igual que la automatización",
         "steward": "Responsable: {email}",
         "stewardLimits": "Todo el acceso del responsable",

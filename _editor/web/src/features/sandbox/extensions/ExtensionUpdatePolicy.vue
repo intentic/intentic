@@ -7,6 +7,7 @@ import { useOperations } from "../../../workbench/operations/operations";
 import { drawerScope, extensionBusy, latestFailure } from "./extensionWork";
 import { useExtensionUpdates } from "./useExtensionUpdates";
 import { useT } from "@intentic/ui/i18n";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // The owner's standing answer for one git-installed extension, one line each: what happens next time its registry lists
 // a release (its own answer, or the one every extension follows, set over the list), what happens if the registry flags
@@ -26,16 +27,6 @@ const notice = computed(() => latestFailure(work.all.value));
 const failed = (): string => t(`sandbox.extensionUpdatePolicy.didntWork`);
 
 const policy = computed<ExtensionUpdatePolicy>(() => extension.updatePolicy ?? { updates: `notify`, advisories: `auto-disable` });
-const policyCaption = (updates: ExtensionUpdatePolicy["updates"]): string => {
-    switch (updates) {
-        case `notify`:
-            return t(`sandbox.extensionUpdatePolicy.policyNotify`);
-        case `agent`:
-            return t(`sandbox.extensionUpdatePolicy.policyAgent`);
-        case `auto`:
-            return t(`sandbox.extensionUpdatePolicy.policyAuto`);
-    }
-};
 const POLICY_OPTIONS = computed(() => [
     { label: t(`sandbox.extensionUpdatePolicy.notify`), value: `notify` },
     { label: t(`sandbox.extensionUpdatePolicy.agentPrepared`), value: `agent` },
@@ -89,7 +80,35 @@ const revert = async (): Promise<void> => {
 
 <template>
     <RowGroup id="extension-updates" :label="t(`sandbox.extensionUpdatePolicy.updates`)">
-        <Row :title="t(`sandbox.extensionUpdatePolicy.newReleaseListed`)" :description="policyCaption(policy.updates)" wide-control>
+        <Row :title="t(`sandbox.extensionUpdatePolicy.newReleaseListed`)" wide-control>
+            <template #hint>
+                <HintLanes
+                    :title="t(`sandbox.extensionUpdatePolicy.hint.title`)"
+                    :lanes="[
+                        {
+                            name: t(`sandbox.extensionUpdatePolicy.notify`),
+                            steps: [
+                                { icon: `bell`, text: t(`sandbox.extensionUpdatePolicy.hint.badge`) },
+                                { icon: `user`, text: t(`sandbox.extensionUpdatePolicy.hint.youUpdate`) },
+                            ],
+                        },
+                        {
+                            name: t(`sandbox.extensionUpdatePolicy.agentPrepared`),
+                            steps: [
+                                { icon: `robot`, text: t(`sandbox.extensionUpdatePolicy.hint.reads`) },
+                                { icon: `user`, text: t(`sandbox.extensionUpdatePolicy.hint.youDecide`) },
+                            ],
+                        },
+                        {
+                            name: t(`sandbox.extensionUpdatePolicy.auto`),
+                            steps: [
+                                { icon: `download`, text: t(`sandbox.extensionUpdatePolicy.hint.watched`) },
+                                { icon: `undo`, text: t(`sandbox.extensionUpdatePolicy.hint.back`) },
+                            ],
+                        },
+                    ]"
+                />
+            </template>
             <!-- Where the answer comes from: the setting over the list, or this extension's own, with the way back. -->
             <template v-if="own !== undefined" #below>
                 <p class="flex flex-wrap items-center gap-x-1 text-2xs text-subtle">
@@ -111,7 +130,7 @@ const revert = async (): Promise<void> => {
                 />
             </template>
         </Row>
-        <Row :title="t(`sandbox.extensionUpdatePolicy.offIfFlagged`)" :description="t(`sandbox.extensionUpdatePolicy.offIfFlaggedWhen`)">
+        <Row :title="t(`sandbox.extensionUpdatePolicy.offIfFlagged`)">
             <template #control>
                 <!-- Compact, matching the switch at the head of the page: two switch sizes on one page read as two kinds of control. -->
                 <ToggleSwitch

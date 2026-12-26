@@ -1,6 +1,7 @@
 import type { GuardrailPosture, GuardrailRule, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { IconName, PickerOption } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import type { HintLane } from "../../../components/hint/hintLanes";
 
 // The guardrails in the reader's words: each answer, each posture, each use case, and the groups the page lists them in,
 // by the question a reader brings (what happens in the sandbox, on my computers, with my secrets…) rather than by the
@@ -32,7 +33,54 @@ export const ruleChoices = (
 // A use case's id holds a dot, which a catalog key cannot: `sandbox.commands` is `sandboxCommands` there.
 const wordKey = (useCase: GuardrailUseCase): string => useCase.replace(/\.(\w)/g, (_match, letter: string) => letter.toUpperCase());
 export const useCaseTitle = (useCase: GuardrailUseCase): string => t(`sandbox.guardrails.useCase.${wordKey(useCase)}.title`);
-export const useCaseNote = (useCase: GuardrailUseCase): string => t(`sandbox.guardrails.useCase.${wordKey(useCase)}.note`);
+
+// What each use case's card draws: the things that count as it, or what comes of an answer where the answer's own word
+// leaves that open.
+const USE_CASE_CARDS = {
+    "sandbox.commands": [`allow`, `ask`],
+    "sandbox.installs": [`counts`],
+    "sandbox.restart": [`allow`],
+    "devices.commands": [`counts`],
+    "devices.admin": [`counts`],
+    "secrets.newHost": [`counts`],
+    "connectors.requests": [`counts`],
+    "agents.questions": [`allow`],
+    "agents.nightQuestions": [`allow`, `queue`],
+    "agents.spawnAfterOutside": [`counts`],
+    "outward.actions": [`counts`],
+    "outside.strangers": [`counts`],
+    "outside.risky": [`counts`],
+    "capabilities.proposals": [`counts`, `allow`],
+    "capabilities.extensions": [`counts`],
+    "capabilities.deviceDefaults": [`counts`],
+    payments: [`allow`],
+    "work.starts": [`counts`],
+    "contacts.accept": [`counts`],
+} as const satisfies Record<GuardrailUseCase, readonly (GuardrailRule | `counts`)[]>;
+
+/** The card on a use case's name: its one line, and its lanes. The catalogs write a lane whole, its boxes apart by " · " or " → ". */
+export const useCaseCard = (useCase: GuardrailUseCase): { readonly title: string; readonly lanes: readonly HintLane[] } => {
+    const word = (part: string): string => t(`sandbox.guardrails.useCase.${wordKey(useCase)}.${part}`);
+    return {
+        title: word(`hint`),
+        lanes: USE_CASE_CARDS[useCase].map((lane) =>
+            lane === `counts`
+                ? {
+                      name: t(`sandbox.guardrails.countsAs`),
+                      apart: true,
+                      steps: word(lane)
+                          .split(` · `)
+                          .map((text) => ({ text })),
+                  }
+                : {
+                      name: ruleWord(lane),
+                      steps: word(lane)
+                          .split(` → `)
+                          .map((text) => ({ text })),
+                  },
+        ),
+    };
+};
 
 // Each row's mark, telling the rows of a group apart at a glance; never the answer's own glyph, which the picker draws.
 export const USE_CASE_ICONS = {

@@ -30,12 +30,7 @@ const mapTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.
         <template #actions><DetailSwitch v-model="level" :label="t(`sandbox.agentCodeSearch.codeSearch`)" /></template>
         <!-- Answers "what is this and where am I in it" before the agent searches for anything. -->
         <!-- `spine` hangs the measurement block off this row's name rather than the group's edge. -->
-        <Row
-            spine
-            icon="sitemap"
-            :title="t(`sandbox.agentCodeSearch.projectMap`)"
-            :description="t(`sandbox.agentCodeSearch.provideProjectStructureOverview`)"
-        >
+        <Row spine icon="sitemap" :title="t(`sandbox.agentCodeSearch.projectMap`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="settings?.workspaceMap ?? true"

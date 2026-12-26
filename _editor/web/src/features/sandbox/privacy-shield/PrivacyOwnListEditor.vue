@@ -71,8 +71,6 @@ const commitTitle = (): void => {
 const labels = computed(() => ({
     field: t(`sandbox.agentPrivacyShield.ownList.wordsField`, { list: list.title }),
     placeholder: t(`sandbox.agentPrivacyShield.ownList.wordsPlaceholder`),
-    empty: t(`sandbox.agentPrivacyShield.ownList.wordsEmpty`),
-    hint: t(`sandbox.agentPrivacyShield.ownList.wordsHint`),
 }));
 </script>
 
@@ -117,7 +115,6 @@ const labels = computed(() => ({
                 size="xs"
                 @update:model-value="(matching: PrivacyNameMatching) => emit(`write`, (current) => ({ ...current, matching }))"
             />
-            <span class="text-2xs text-subtle">{{ t(`sandbox.agentPrivacyShield.ownList.matchingNote`) }}</span>
         </div>
 
         <PrivacyValueList

@@ -20,7 +20,15 @@ const { canShip } = useTier();
 
 const MODES: readonly SealMode[] = [`everyone`, `chooses`, `private`];
 const label = (mode: SealMode): string => t(`sandbox.sealHouse.mode.${mode}`);
-const options = computed(() => MODES.map((mode) => ({ value: mode, label: label(mode), disabled: saving.value })));
+// Only `everyone` takes something away, and its label does not say so: its card does.
+const options = computed(() =>
+    MODES.map((mode) => ({
+        value: mode,
+        label: label(mode),
+        disabled: saving.value,
+        ...(mode === `everyone` ? { title: { title: label(mode), note: t(`sandbox.sealHouse.hint.everyone`) } } : {}),
+    })),
+);
 const changeable = computed(() => canShip.value && house.value?.locked !== true);
 // What is true now: who changes it, when the reader cannot, and how many are private. Empty draws no note.
 const note = computed((): string => {
@@ -57,7 +65,7 @@ const choose = async (mode: SealMode): Promise<void> => {
         <template #info>
             <SealExplainer :hosted="house.hosted" />
         </template>
-        <Row :title="t(`sandbox.sealHouse.rule`)" :description="t(`sandbox.sealHouse.hint.${house.mode}`)">
+        <Row :title="t(`sandbox.sealHouse.rule`)">
             <template #control>
                 <SegmentedControl v-if="changeable" wrap :model-value="house.mode" :options="options" @update:model-value="choose" />
                 <span v-else class="text-sm text-content" data-seal-mode>{{ label(house.mode) }}</span>

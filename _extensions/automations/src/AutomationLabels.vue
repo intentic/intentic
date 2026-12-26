@@ -30,7 +30,6 @@ const listId = useId();
                 :aria-label="t(`automationFields.note`)"
                 :class="ui.input()"
             />
-            <span class="text-2xs text-subtle">{{ t(`automationFields.noteHint`) }}</span>
         </label>
         <label class="ui-field w-56 max-w-full shrink-0">
             <span class="ui-field-label">{{ t(`automationLabels.groupOptional`) }}</span>
@@ -45,7 +44,6 @@ const listId = useId();
             <datalist :id="listId">
                 <option v-for="name in named" :key="name" :value="name" />
             </datalist>
-            <span class="text-2xs text-subtle">{{ t(`automationLabels.groupHint`) }}</span>
         </label>
     </div>
 </template>

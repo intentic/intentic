@@ -88,6 +88,7 @@ const confirmDelete = async (): Promise<void> => {
 <template>
     <div class="flex flex-col gap-6">
         <RowGroup v-if="analyticsAvailable()" data-setting="product-analytics" :label="t(`settings.analytics.title`)">
+            <!-- allow(row-lines): what leaves the browser, in sight beside its switch -->
             <Row icon="shield" :title="t(`settings.analytics.title`)" :description="t(`settings.analytics.description`)">
                 <template #control>
                     <ToggleSwitch :model-value="analyticsChoice === `allow`" @update:model-value="chooseAnalytics($event ? `allow` : `deny`)" />

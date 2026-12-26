@@ -13,7 +13,7 @@ const { settings, patch } = useSandboxSettings();
 
 <template>
     <RowGroup data-setting="agent-chat-pages" :label="t(`sandbox.agentChatPages.group`)">
-        <Row icon="globe" :title="t(`sandbox.agentChatPages.title`)" :description="t(`sandbox.agentChatPages.description`)">
+        <Row icon="globe" :title="t(`sandbox.agentChatPages.title`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="settings?.chatPages ?? true"

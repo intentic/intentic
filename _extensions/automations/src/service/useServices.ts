@@ -28,7 +28,7 @@ export const { share: shareServices, use: useServices } = sharedRead(`services`,
     const label = (id: string): string => services.value.find((service) => service.id === id)?.label ?? id;
     const summary = (id: string): string => {
         const service = services.value.find((entry) => entry.id === id);
-        return service === undefined ? (id === `` ? t(`service.authority`) : t(`service.unavailable`, { id })) : serviceSummary(service, profiles.data.value?.profiles ?? []);
+        return service === undefined ? t(`service.unavailable`, { id }) : serviceSummary(service, profiles.data.value?.profiles ?? []);
     };
     const options = (selected: string, inherit = false): readonly PickerOption[] => [
         { value: ``, label: inherit ? t(`service.inherit`) : t(`service.owner`) },

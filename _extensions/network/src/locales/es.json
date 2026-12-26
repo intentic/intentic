@@ -387,13 +387,11 @@
         "never": "aún no",
         "failedCheck": "falló una comprobación",
         "runNow": "Ejecutar ahora",
-        "awakeNote": "Los roles se ejecutan en la lectura programada y cada pocos minutos mientras este sandbox está despierto.",
         "guides": "Guías a las que este sandbox pregunta al leer (hosts o direcciones de puertas)",
         "refused": "Rechazados (uno por línea: id de autor o referencia inp:, una etiqueta, una nota)",
         "refusedPlaceholder": "ia… spam publica el mismo enlace en todas partes",
         "shelter": {
             "name": "Refugio",
-            "what": "acepta los envíos de los autores que admite y guarda su bandeja mientras duermen",
             "authors": "Autores que admite (ids de autor, hosts o dominios)",
             "held": "Refugiados ({count}) | Refugiados ({count})",
             "row": "{held} sobres, {mib} de {max} MiB · {author}",
@@ -403,7 +401,6 @@
         },
         "registry": {
             "name": "Registro",
-            "what": "guarda los autores de su ámbito, leídos de donde estén, y firma lo que guarda",
             "authors": "Autores que guarda además de los seguidos y refugiados (ids de autor, hosts o dominios)",
             "types": "Tipos de registro, encontrados a través de las guías",
             "typesPlaceholder": "Article BlogPosting",
@@ -418,7 +415,6 @@
         },
         "guide": {
             "name": "Guía",
-            "what": "lee los catálogos firmados de los custodios y responde quién guarda un autor o un tipo",
             "seeds": "Custodios de partida (hosts o direcciones de puertas)",
             "held": "Custodios ({holders}) · {authors} autores",
             "row": "{authors} autores · {roles} · leído {when}",

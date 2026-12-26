@@ -46,6 +46,7 @@ watch(
                 :title="t(`sandbox.exportBundleDialog.includeSecretValues`)"
                 class="cursor-pointer"
             >
+                <!-- allow(row-lines): secrets leave in the clear, said before the switch is on -->
                 <template #description>
                     {{ t(`sandbox.exportBundleDialog.keysTokensStoredLogins`) }}
                 </template>

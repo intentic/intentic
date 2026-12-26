@@ -23,6 +23,7 @@ import PrivacyTrustedProviders from "./PrivacyTrustedProviders.vue";
 import PrivacyTryShield from "./PrivacyTryShield.vue";
 import { shieldRefusal, usePrivacyShield, usePrivacySources } from "../../../models/sandbox/usePrivacyShield";
 import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // The privacy shield: whether personal data is kept from model providers the owner does not trust, and what the
 // gateway in front of them looks for. Off by default. What it did is Activity's (Personal data), with every other record of
@@ -153,11 +154,28 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                 >
 
                 <template v-else>
-                    <Row
-                        icon="eye-slash"
-                        :title="t(`sandbox.agentPrivacyShield.shieldPersonalData`)"
-                        :description="t(`sandbox.agentPrivacyShield.whatItKeeps`)"
-                    >
+                    <Row icon="eye-slash" :title="t(`sandbox.agentPrivacyShield.shieldPersonalData`)">
+                        <template #hint>
+                            <HintLanes
+                                :title="t(`sandbox.agentPrivacyShield.hint.title`)"
+                                :lanes="[
+                                    {
+                                        name: t(`sandbox.agentPrivacyShield.hint.sent`),
+                                        steps: [
+                                            { icon: `user`, text: t(`sandbox.agentPrivacyShield.hint.sample`) },
+                                            { icon: `eye-slash`, text: `⟦PERSON_3⟧`, mono: true },
+                                        ],
+                                    },
+                                    {
+                                        name: t(`sandbox.agentPrivacyShield.hint.back`),
+                                        steps: [
+                                            { icon: `eye-slash`, text: `⟦PERSON_3⟧`, mono: true },
+                                            { icon: `user`, text: t(`sandbox.agentPrivacyShield.hint.sample`), tone: `good` },
+                                        ],
+                                    },
+                                ]"
+                            />
+                        </template>
                         <template #control>
                             <SegmentedControl
                                 :model-value="mode"
@@ -184,11 +202,28 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                     </Row>
 
                     <template v-if="advanced">
-                        <Row
-                            icon="search"
-                            :title="t(`sandbox.agentPrivacyShield.lookFor`)"
-                            :description="t(`sandbox.agentPrivacyShield.lookForNote`)"
-                        >
+                        <Row icon="search" :title="t(`sandbox.agentPrivacyShield.lookFor`)">
+                            <template #hint>
+                                <HintLanes
+                                    :title="t(`sandbox.agentPrivacyShield.lookForHint.title`)"
+                                    :lanes="[
+                                        {
+                                            name: t(`sandbox.agentPrivacyShield.lookForHint.off`),
+                                            steps: [
+                                                { icon: `user`, text: t(`sandbox.agentPrivacyShield.hint.sample`) },
+                                                { icon: `send`, text: t(`sandbox.agentPrivacyShield.hint.sample`) },
+                                            ],
+                                        },
+                                        {
+                                            name: t(`sandbox.agentPrivacyShield.lookForHint.learned`),
+                                            steps: [
+                                                { icon: `database`, text: t(`sandbox.agentPrivacyShield.hint.sample`) },
+                                                { icon: `send`, text: t(`sandbox.agentPrivacyShield.lookForHint.sent`), tone: `faded` },
+                                            ],
+                                        },
+                                    ]"
+                                />
+                            </template>
                             <template #below>
                                 <!-- Checkboxes on a grid, not nine switch rows: the kinds are one choice made nine ways, read together. -->
                                 <div class="grid grid-cols-1 gap-x-6 gap-y-2 pointer-coarse:gap-y-4 @md:grid-cols-2 @3xl:grid-cols-3">
@@ -209,11 +244,21 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                             </template>
                         </Row>
 
-                        <Row
-                            icon="image"
-                            :title="t(`sandbox.agentPrivacyShield.images`)"
-                            :description="t(`sandbox.agentPrivacyShield.imagesDescription`)"
-                        >
+                        <Row icon="image" :title="t(`sandbox.agentPrivacyShield.images`)">
+                            <template #hint>
+                                <HintLanes
+                                    :title="t(`sandbox.agentPrivacyShield.imagesHint.title`)"
+                                    :lanes="[
+                                        {
+                                            steps: [
+                                                { icon: `image`, text: t(`sandbox.agentPrivacyShield.imagesHint.read`) },
+                                                { icon: `eye-slash`, text: t(`sandbox.agentPrivacyShield.imagesHint.painted`) },
+                                                { icon: `send`, text: t(`sandbox.agentPrivacyShield.imagesHint.sent`) },
+                                            ],
+                                        },
+                                    ]"
+                                />
+                            </template>
                             <template #control>
                                 <SegmentedControl
                                     :model-value="images"
@@ -229,11 +274,7 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                             </template>
                         </Row>
 
-                        <Row
-                            icon="user"
-                            :title="t(`sandbox.agentPrivacyShield.names`)"
-                            :description="t(`sandbox.agentPrivacyShield.namesDescription`)"
-                        >
+                        <Row icon="user" :title="t(`sandbox.agentPrivacyShield.names`)">
                             <template #control>
                                 <SegmentedControl
                                     :model-value="names"

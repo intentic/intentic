@@ -464,10 +464,6 @@
         },
         "channelLabel": "Channel",
         "channelNext": "{channel} from the next restart. Until then this computer stays on {current}.",
-        "channelHint": {
-            "stable": "Each version once it has run on beta",
-            "beta": "New versions first, before stable"
-        },
         "health": {
             "healthy": "healthy",
             "failing": "failing",
@@ -677,7 +673,6 @@
             "mouse": "Mouse",
             "tap": "Tap to click",
             "naturalScroll": "Natural scrolling",
-            "naturalScrollHint": "The page follows your fingers",
             "speed": "Speed",
             "slow": "Slow",
             "fast": "Fast",

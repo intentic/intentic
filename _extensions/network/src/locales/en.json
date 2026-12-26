@@ -387,13 +387,11 @@
         "never": "not yet",
         "failedCheck": "failed a spot check",
         "runNow": "Run now",
-        "awakeNote": "Roles run in the scheduled read and every few minutes while this sandbox is awake.",
         "guides": "Guides this sandbox asks when it reads (hosts or door addresses)",
         "refused": "Refused (one per line: author id or inp: reference, a label word, a note)",
         "refusedPlaceholder": "ia… spam posts the same link everywhere",
         "shelter": {
             "name": "Shelter",
-            "what": "takes pushes from the authors it admits and holds their inbox while they sleep",
             "authors": "Authors it admits (author ids, hosts or domains)",
             "held": "Sheltered ({count}) | Sheltered ({count})",
             "row": "{held} envelopes, {mib} of {max} MiB · {author}",
@@ -403,7 +401,6 @@
         },
         "registry": {
             "name": "Registry",
-            "what": "keeps the authors in its scope, read from wherever they are held, and signs what it holds",
             "authors": "Authors it keeps beside those this sandbox follows and shelters (author ids, hosts or domains)",
             "types": "Record types, found through the guides",
             "typesPlaceholder": "Article BlogPosting",
@@ -418,7 +415,6 @@
         },
         "guide": {
             "name": "Guide",
-            "what": "reads holders' signed catalogs and answers who holds an author or a type",
             "seeds": "Holders to start from (hosts or door addresses)",
             "held": "Holders ({holders}) · {authors} authors",
             "row": "{authors} authors · {roles} · read {when}",

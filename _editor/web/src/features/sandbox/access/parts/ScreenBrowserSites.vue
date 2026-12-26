@@ -108,7 +108,7 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
             <Row
                 v-if="sites.length > 0 || paused"
                 :title="t(`sandbox.screenBrowser.pause`)"
-                :description="paused ? t(`sandbox.screenBrowser.pausedLine`) : t(`sandbox.screenBrowser.pauseLine`)"
+                :description="paused ? t(`sandbox.screenBrowser.pausedLine`) : undefined"
                 data-screen-browser-pause
             >
                 <template #control>

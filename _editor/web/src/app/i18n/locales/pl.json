@@ -1,7 +1,7 @@
 {
     "organisations": {
         "accessPolicy": {
-            "credentials": "Poświadczenia",
+            "credentials": "Połączenia i sekrety",
             "profiles": "Wspólny dostęp",
             "add": "Dodaj dostęp",
             "empty": "Brak wspólnego dostępu od organizacji.",
@@ -25,16 +25,12 @@
             "sandbox": "Ustawienia piaskownicy",
             "allowed": "Dozwolone",
             "unlimited": "Bez limitu",
-            "listNote": "Klucze oddzielone przecinkami. Włączona pusta lista nie zezwala na żaden.",
             "aiAccounts": "Konta AI",
-            "accountNote": "Klucze dostawcy lub konta, na przykład claude lub claude:work.",
-            "localNote": "Foldery, dane uwierzytelniające i role używają identyfikatorów każdego sandboxa.",
             "areas": "Foldery",
             "capabilities": "Połączenia",
             "secrets": "Sekrety",
             "assistants": "Role, z którymi rozmawia",
             "ceiling": "Limit",
-            "credentialsNote": "Ograniczenie jednej listy ogranicza też drugą.",
             "explainer": {
                 "profiles": {
                     "title": "Jeden dostęp, dostarczony do każdego powiązanego sandboxa",
@@ -54,7 +50,9 @@
                     "service": "Bot"
                 }
             },
-            "phoneRules": "Reguły na każdym telefonie"
+            "phoneRules": "Reguły na każdym telefonie",
+            "idsExample": "Identyfikatory z każdego sandboxa, oddzielone przecinkami",
+            "listEmpty": "Nie zezwala na żaden"
         },
         "held": {
             "notice": "Tą częścią sandboxa zarządza {org}. Możesz ją przeglądać, ale zmiany wprowadza administrator Twojej organizacji."
@@ -62,7 +60,7 @@
         "console": {
             "couldntLoad": "Nie udało się wczytać Twoich organizacji",
             "couldntCreate": "Nie udało się założyć organizacji",
-            "fromWorkspace": "Organizacjami zarządza się w przestrzeni roboczej, która zna każdy sandbox, jaki mogą obejmować.",
+            "fromWorkspace": "Organizacjami zarządza się w przestrzeni roboczej",
             "openInWorkspace": "Otwórz w przestrzeni roboczej",
             "yours": "Twoje organizacje",
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxy | {role} · {count} sandboxów",
@@ -127,9 +125,8 @@
             "noSandboxes": "Żaden sandbox nie należy jeszcze do tej organizacji.",
             "pickSandbox": "Wybierz jeden ze swoich sandboxów",
             "bind": "Dodaj do organizacji",
-            "bindNote": "Tylko Twoje sandboxy. Zasady obowiązują, dopóki administrator go nie odłączy.",
-            "membersOnly": "Tylko osoby z tej organizacji",
-            "membersOnlyNote": "Dostęp mogą dostać tylko osoby z tej listy.",
+            "bindNote": "Zasady obowiązują, dopóki administrator nie odłączy sandboxa.",
+            "membersOnly": "Dawaj dostęp tylko osobom z tej listy",
             "policyReset": "{date} wrócił bez swojej kopii zasad i otrzymał ją ponownie",
             "policyScope": "Dotyczy każdego sandboxa w tej organizacji.",
             "legend": {
@@ -1894,7 +1891,7 @@
             "computers": "Komputery"
         },
         "capabilityRenameDialog": {
-            "nameAgentKnowsConnection": "Pod tą nazwą Twój agent zna to połączenie, więc jego skill i narzędzia zostaną przemianowane razem z nim. Cała reszta zostaje: zalogowana przeglądarka pozostaje zalogowana, podłączone urządzenie pozostaje sparowane, a wszystko, co wskazuje na to połączenie, jest aktualizowane, żeby za nim podążyć.",
+            "nameAgentKnowsConnection": "Skill i narzędzia zmieniają nazwę razem z nim. Logowania i sparowania zostają.",
             "renameConnection": "Zmień nazwę połączenia",
             "renamedTo": "Zmieniono nazwę na"
         },
@@ -6596,7 +6593,7 @@
         },
         "largerWindow": {
             "why": "{count} model ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modele mają tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modeli ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej.",
-            "copyHint": "Wybierz większe okno, a powstanie kopia modelu z takim oknem. Kopia korzysta z tych samych wag, więc nic się nie pobiera, ale w trakcie pracy zajmuje więcej pamięci.",
+            "copyHint": "Kopia korzysta z tych samych wag: bez pobierania, więcej pamięci w trakcie pracy.",
             "window": "okno {size}",
             "copyWith": "Kopia z oknem",
             "make": "Utwórz kopię {model} z oknem {size}",
@@ -6898,7 +6895,7 @@
     "sandbox": {
         "agentChangelog": {
             "changelog": "Dziennik zmian",
-            "offEverywhere": "Wyłączone we wszystkich repozytoriach. Wybierz te, których commity mają ją zawierać.",
+            "offEverywhere": "Wyłączone we wszystkich repozytoriach.",
             "onEverywhere": "Włączone we wszystkich repozytoriach.",
             "onInSome": "Włączone w {on} z {total} repozytoriów.",
             "releaseNoteWithEachCommit": "Informacja o wydaniu przy każdym commicie",
@@ -6906,38 +6903,41 @@
         },
         "agentClock": {
             "clock": "Zegar",
-            "scheduleTimesAreIn": "Harmonogramy działają według",
-            "whatAnAutomations": "Który zegar liczy „09:00” automatyzacji; na ekranie widzisz swój, uruchomienia idą według tej strefy.",
-            "yourOwnClockIs": "Co znaczy „09:00” w automatyzacji. Twój komputer jest w strefie {zone}, więc te godziny nie będą się zgadzać z tym, co na nim widzisz."
+            "scheduleTimesAreIn": "Strefa czasowa harmonogramów",
+            "yourOwnClockIs": "Twój zegar jest w strefie {zone}"
         },
         "agentProceed": {
             "group": "Działanie bez czekania",
             "title": "Działaj bez pytania",
-            "goesAhead": "Włączone w Bezpiecznikach: agenci idą za własną rekomendacją, zamiast czekać na twoją zgodę.",
-            "stops": "Wyłączone w Bezpiecznikach: agenci czekają na twoją zgodę, gdy jesteś.",
-            "changeInGuardrails": "Zmień w Bezpiecznikach"
+            "changeInGuardrails": "Zmień w Bezpiecznikach",
+            "on": "Wł.",
+            "off": "Wył."
         },
         "agentWhenAway": {
             "group": "Gdy cię nie ma",
-            "carryOn": "Działaj, gdy mnie nie ma",
-            "carryOnNote": "Tak długo nikogo w edytorze: pytania nie zatrzymują agentów.",
+            "carryOn": "Działaj, gdy nikogo nie ma w edytorze",
             "after": "Minuty bez nikogo w edytorze",
             "minutes": "min",
             "left": "Zgłoszone wyjście",
-            "leftNote": "Od {since}, z tablicy agentów. Kończy się, gdy wrócisz.",
+            "leftNote": "Od {since}",
             "stay": "Jeszcze jestem",
             "questions": "Gdy agent chciałby cię o coś zapytać",
             "stillAsks": "Uprawnienia, wstrzymane polecenia i plany, które chciałeś przejrzeć, nadal czekają na ciebie.",
             "decide": "Idź za jego wyborem",
-            "decideBrief": "Wybiera opcję, którą poleca, i w ostatniej wiadomości wypisuje, co zdecydował za ciebie.",
             "defer": "Zachowaj dla ciebie",
-            "deferBrief": "Kończy wszystko, co nie zależy od odpowiedzi, a na końcu zadaje pytanie.",
-            "fromGuardrails": "{answer}, z Bezpieczników: {brief}"
+            "hint": {
+                "question": "Pytanie agenta",
+                "decideTitle": "Po powrocie przeczytasz, co zdecydował",
+                "picks": "Opcja, którą poleca",
+                "lists": "Wypisana w ostatniej wiadomości",
+                "deferTitle": "Pytanie czeka na Ciebie na końcu",
+                "rest": "Wszystko, co od niego nie zależy",
+                "asks": "Kończy pytaniem"
+            }
         },
         "agentCodeSearch": {
             "codeSearch": "Wyszukiwanie kodu",
-            "projectMap": "Zarys projektu",
-            "provideProjectStructureOverview": "Dawaj nowym rozmowom przegląd struktury projektu.",
+            "projectMap": "Zaczynaj każdą rozmowę od zarysu projektu",
             "withMap": "Z zarysem"
         },
         "agentCommandOutput": {
@@ -6948,7 +6948,6 @@
             "ledgerFillsAssistantRuns": "Rejestr zapełnia się, gdy asystent uruchamia polecenia powłoki — jeden wiersz na polecenie.",
             "raw": "Surowe",
             "tokensSavedAllTime": "zaoszczędzonych tokenów, łącznie",
-            "trimNoisyShellOutput": "Przycinaj hałaśliwe wyjście powłoki, zanim dotrze do asystenta.",
             "nothingYet": "Jeszcze nic",
             "noCommandsCleaned": "jak dotąd nie wyczyszczono żadnego polecenia",
             "ofOutputRemoved": "wyjścia poleceń usunięto, łącznie",
@@ -6961,13 +6960,9 @@
             "runs": "{count} uruchomienie | {count} uruchomienia | {count} uruchomień"
         },
         "agentFinishedWork": {
-            "applyCompletedWorkDirectly": "Wprowadzaj skończoną pracę wprost do przestrzeni roboczej jako niezacommitowane zmiany.",
-            "commitWhatEachLanded": "Commituj to, co zmienił każdy scalony agent, pod tematem napisanym dla niego, oraz Twoje własne zmiany, zanim ruszy następny agent.",
             "finishedWork": "Skończona praca",
-            "followOrigin": "Nadążaj za zdalnym repozytorium",
-            "followOriginNote": "Co kilka minut pobieraj i scalaj to, co wypchnęli inni; pomijane są repozytoria z konfliktem lub niezacommitowanymi plikami. Nic nie jest wypychane.",
-            "backUpSaved": "Wysyłaj każdą zapisaną wersję",
-            "backUpSavedNote": "Kopiuj każdą zapisaną wersję tam, gdzie projekt żyje online, np. na GitHub.",
+            "followOrigin": "Co kilka minut scalaj to, co wypchnęli inni",
+            "backUpSaved": "Wysyłaj każdą zapisaną wersję do sieci",
             "backupDestination": "Dokąd trafiają kopie",
             "destinationBranch": "Śledzona gałąź",
             "destinationPullRequest": "Pull request",
@@ -6975,21 +6970,31 @@
             "destinationReview": "Najpierw do przejrzenia",
             "commitLanded": "Commituj wprowadzoną pracę",
             "pushEachCommit": "Wypychaj każdy commit",
-            "pushEachCommitNote": "Wypycha to, co zatwierdził każdy wprowadzony agent, z hookiem pre-push. Nigdy nie wymusza i nie publikuje nowej gałęzi.",
             "needsCommits": "Najpierw włącz „{rule}”: dopiero wtedy jest co wypchnąć.",
             "needsVersion": "Najpierw włącz „{rule}”: dopiero wtedy jest co wysłać.",
             "pushTo": "Wypychaj do",
-            "destinationBranchNote": "Commity trafiają prosto na gałąź śledzoną przez każde repozytorium, np. main.",
-            "destinationPullRequestNote": "Commity trafiają na gałąź do przeglądu (intentic/main dla main) z pull requestem do śledzonej gałęzi.",
-            "destinationStraightNote": "Każda kopia trafia prosto do projektu.",
-            "destinationReviewNote": "Każda kopia czeka, aż ktoś ją przejrzy i zaakceptuje."
+            "savedHint": {
+                "title": "Twoje własne zmiany też są zapisywane",
+                "landed": "To, co skończył agent",
+                "named": "Zapisana pod nazwą tego, co się zmieniło",
+                "edits": "Twoje własne zmiany",
+                "before": "Zapisane, zanim ruszy następny agent"
+            },
+            "destinationHint": {
+                "title": "Pull request czeka na Ciebie, zanim zmieni się main",
+                "commits": "Commity"
+            },
+            "followHint": {
+                "title": "Co nie scala się czysto, zostaje nietknięte",
+                "pushed": "Ktoś wypchnął zmiany",
+                "merged": "Scalone tutaj",
+                "unclear": "Konflikt lub niezacommitowane pliki",
+                "skipped": "Pominięte"
+            }
         },
         "agentCommitAuthor": {
             "group": "Autor commitów",
             "attribution": "Podpisuj osoby w commitach",
-            "namesYouAuthor": "Commity Twoich agentów podają Cię jako autora.",
-            "namesYouCoAuthor": "Commity Twoich agentów podają Cię jako współautora.",
-            "namesNobody": "Commity Twoich agentów podają tylko intentic.",
             "asAuthor": "Autor",
             "asCoAuthor": "Współautor",
             "nobody": "Nikt",
@@ -7018,17 +7023,14 @@
             "builtInPromptTo": "Który wbudowany prompt jest czytany",
             "builtInSystemPrompt": "Wbudowany prompt systemowy",
             "builtInSystemPrompts": "Wbudowane prompty systemowe",
-            "claudeCodesOwnPrompt": "Własny prompt Claude Code, tak jak jest dostarczany w CLI Twojego sandboxa.",
             "claudeCodesOwnPrompt2": "Własny prompt Claude Code, odczytany z CLI w Twoim sandboxie",
             "couldntReadBuiltinPrompt": "Nie udało się odczytać tego promptu systemowego z Twojego sandboxa.",
             "custom": "Własny",
             "eitherWayAppsOwn": "Tak czy inaczej własne wskazówki tej aplikacji o jej pytaniach, panelu listy zadań i narzędziach przeglądarki są dokładane na wierzch; tylko własny prompt to pomija.",
             "intenticsOwnPromptDefault": "Własny prompt Intentic: domyślny i ten, który dostrajamy do tej aplikacji. Wybierz Intentic, a będzie dalej aktualizowany razem z aplikacją; rozgałęź go, a od tej chwili należy do Ciebie.",
-            "intenticsOwnPromptTuned": "Własny prompt Intentic, dostrojony do tej aplikacji.",
             "notCopyKeptBy": ", nie kopia trzymana przez tę aplikację. Wybierz Claude, a będzie dalej aktualizowany razem z sandboxem; rozgałęź go, a od tej chwili należy do Ciebie.",
             "onAddedToPrompt": "Przy {adds} jest zamiast tego dokładany do ich promptu.",
             "onNotReached": "Nie dociera do: {ignores}; zachowują one własny prompt.",
-            "ownPromptAgentRuns": "Twój własny prompt: agent działa wyłącznie na tym tekście.",
             "promptReachAdds": "Dokładany do",
             "promptReachIgnores": "Nie czyta go",
             "promptReachReplaces": "Zastępuje",
@@ -7231,31 +7233,33 @@
         },
         "agentRecovery": {
             "consecutiveFailuresBeforeAutomation": "Kolejne niepowodzenia, zanim automatyzacja zostanie wyłączona",
-            "disableAutomationAfterConsecutive": "Wyłącz automatyzację po kolejnych niepowodzeniach (0 nigdy nie wyłącza).",
-            "limitPolicyNote": "Co się dzieje z turą, którą odrzucił wyczerpany limit użycia. Domyślne dla każdej rozmowy; własne ustawienie czatu decyduje tylko o tym czacie.",
-            "outagePolicyNote": "Co się dzieje z turą, którą zabiła awaria samego dostawcy modelu (błąd 500, brak przepustowości, zerwane połączenie).",
-            "pickUpInFlight": "Podejmij tury w locie, gdy sandbox się restartuje.",
             "resumeTurnsAfterRestart": "Wznawiaj tury po restarcie",
             "stopFailingAutomation": "Zatrzymaj automatyzację, która zawodzi",
-            "stopPolicyNote": "Co się dzieje z turą, która przerwała się bez niczego do naprawienia: zawieszony albo wysypany silnik.",
-            "contextContinues": "Kontynuuj mimo dużego kontekstu",
-            "contextContinuesNote": "Ile razy z rzędu rozmowa sama kontynuuje w nowej sesji, gdy jej tura zatrzymała się, bo kontekst urósł, a praca nie była skończona. Przy 0 jest to tylko odnotowane na czacie.",
+            "contextContinues": "Kontynuuj w nowej sesji, gdy kontekst się zapełni",
             "contextContinuesLabel": "Nowe sesje z rzędu",
             "turnBreaks": "Gdy tura się załamie",
             "memoryKillPolicyNote": "Tura przerwana, bo w sandboxie zabrakło pamięci, także po restarcie z tego powodu. Tura, której własny proces zużył pamięć, zawsze czeka na Ciebie.",
-            "handoff": "Przekazanie po wyczerpaniu limitu",
+            "handoff": "Po limicie kontynuuj",
             "handoffNote": "Jak wstrzymana tura po limicie idzie dalej po wystygnięciu cache; karta w czacie to ustawia (tu po resecie albo na innym koncie).",
             "handoffSuggested": "Sugerowane",
             "handoffSuggestedBrief": "Wybiera według wielkości rozmowy",
             "byMode": "Wg trybu: {answer}",
-            "byModeBrief": "Idzie za tym, jak działa sandbox, i zmienia się razem z nim"
+            "byModeBrief": "Idzie za tym, jak działa sandbox, i zmienia się razem z nim",
+            "inARow": "raz z rzędu | razy z rzędu | razy z rzędu",
+            "memoryKillHint": {
+                "title": "Tura, która zużyła pamięć, czeka na Ciebie",
+                "others": "Inna tura, przerwana przy okazji",
+                "asPicked": "To, co tu wybierzesz",
+                "culprit": "Tura, która ją zużyła",
+                "waits": "Czeka na Ciebie"
+            }
         },
         "agentRepoChecks": {
             "couldntReadWhatRepositories": "Nie udało się odczytać, co deklarują repozytoria.",
             "noRepositoryDeclaresOwn": "Żadne repozytorium nie deklaruje własnych sprawdzeń",
             "readingWhatWorkspacesRepositories": "Odczytywanie, co deklarują repozytoria tej przestrzeni roboczej…",
             "checksAfterEdits": "Sprawdzenia po zmianach",
-            "repositoryDeclaresOwnChecks": "Repozytorium deklaruje w .intentic/checks.json, co działa na jego własnym kodzie po każdej zmianie i raz pod koniec tury. Nic, co deklaruje, nigdy nie blokuje scalenia, commita ani pusha."
+            "repositoryDeclaresOwnChecks": "Deklarowane w .intentic/checks.json"
         },
         "agentSafetyJudge": {
             "changeInModels": "Zmień w Modelach",
@@ -7266,8 +7270,8 @@
         },
         "agentPrivacyShield": {
             "activity": "Działanie osłony",
-            "activityNote": "Dziennik przechowuje tokeny i zamaskowany tekst wokół nich, nigdy same wartości: każdą wartość odczytuje się z sejfu na tej maszynie, tylko dla Ciebie.",
-            "activityNoteMember": "Dziennik przechowuje tokeny i zamaskowany tekst wokół nich, nigdy same wartości; to, co oznacza każdy token, widzi tylko właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności.",
+            "activityNote": "Dziennik przechowuje tokeny i zamaskowany tekst, nigdy wartości.",
+            "activityNoteMember": "Dziennik przechowuje tokeny, nigdy wartości. Co oznacza każdy z nich, widzi właściciel, ktoś z pełnym dostępem albo zarządzający Osłoną prywatności.",
             "allow": "Wysyłaj bez zmian",
             "allowNote": "Obrazy są wysyłane bez zmian, więc zawarte w nich dane osobowe trafiają do dostawcy.",
             "classes": {
@@ -7285,13 +7289,12 @@
             "couldntForget": "Nie udało się zapomnieć tego zbioru danych.",
             "couldntSave": "Nie udało się zmienić osłony prywatności.",
             "datasets": "Wyuczone zbiory danych",
-            "datasetsNote": "Agent uczy osłonę zbioru danych poleceniem {command} i od tej pory każda jego wartość jest maskowana, w jakiejkolwiek postaci zostanie zapisana. Widać tu tylko, skąd pochodzą wartości i ile ich jest, nigdy same wartości.",
+            "datasetsNote": "Agent uczy osłonę zbioru danych poleceniem {command}.",
             "dictionary": "Słownik",
             "dictionaryAsWritten": "tylko w zapisanej formie",
             "dictionaryFound": "Napisane samodzielnie wielką literą, „{word}” jest maskowane jako imię lub nazwisko.",
             "dictionaryHandWritten": "spisane ręcznie",
             "dictionaryInflected": "w każdej formie odmiany",
-            "dictionaryIntro": "Imiona i nazwiska są rozpoznawane według tych list, na tym komputerze. Żadne słowo nie jest maskowane samo: imię jest maskowane tylko razem z nazwiskiem, które nie jest zwykłym słowem w żadnym języku, w dowolnej kolejności, tuż przed nazwiskiem z listy, które jest też słowem, gdy samo imię słowem nie jest (Aleksandra Wilk), albo po tytule (Pan, dr, Mr) lub w polu z imieniem. Wyłącz listę, której Twoje dane nie potrzebują, albo dodaj własne listy.",
             "dictionaryLists": {
                 "ambiguousEn": {
                     "note": "Dopełniają imię tylko tuż po imieniu, które nie jest słowem (Aleksandra Wilk); poza tym maskowane tylko po tytule lub w polu z imieniem.",
@@ -7369,7 +7372,6 @@
             "forget": "Zapomnij",
             "images": "Obrazy dla niezaufanych dostawców",
             "imagesCount": "{count} obraz | {count} obrazy | {count} obrazów",
-            "imagesDescription": "Czym staje się obraz, zanim zobaczy go niezaufany dostawca.",
             "imageAfter": "Po",
             "imageAfterNote": "Tak, jak zobaczył go dostawca.",
             "imageBefore": "Przed",
@@ -7381,25 +7383,19 @@
             "inImage": "Na obrazie:",
             "inRequests": "{count} zapytanie | {count} zapytania | {count} zapytań",
             "learnedValues": "Wyuczone wartości",
-            "localNote": "Działa na tym komputerze, więc jest zawsze zaufany.",
             "lookFor": "Czego szuka",
-            "lookForNote": "Wartość wyuczona ze zbioru danych należy do rodzaju, pod którym ją wyuczono, więc wyłączenie rodzaju przestaje maskować także takie wartości.",
             "mask": "Maskuj",
             "maskNote": "Każdy obraz jest odczytywany na tym komputerze, a każdy fragment jego tekstu zawierający dane osobowe jest zamalowywany tokenem przed wysłaniem. Model nadal widzi obraz.",
             "maskedBeforeSent": "Zamaskowane, zanim opuściło tę maszynę.",
             "model": "Model",
             "modelNote": "Listy oraz model rozpoznawania nazw własnych działający na tym komputerze.",
-            "names": "Rozpoznawanie nazwisk",
-            "namesDescription": "Jak osłona rozpoznaje imię i nazwisko osoby.",
+            "names": "Jak znajduje nazwiska",
             "neverMaskThis": "Nie maskuj",
             "neverMasked": "Nigdy nie maskuj",
             "neverMaskedCopy": "Kopiuj listę",
-            "neverMaskedEmpty": "Lista jest pusta: osłona maskuje wszystko, co znajdzie.",
             "neverMaskedField": "Dodaj lub znajdź wartość, której nie maskować",
-            "neverMaskedHint": "Wklej listę, jedną wartość w wierszu, by dodać wszystkie naraz. Kliknij wartość, by ją zmienić.",
-            "neverMaskedNote": "Twoja firma, osoba publiczna, słowo, które osłona wciąż bierze za nazwisko.",
             "neverMaskedNow": "Od teraz nie będzie maskowana",
-            "neverMaskedPlaceholder": "Dodaj wartość albo wpisz, by ją znaleźć",
+            "neverMaskedPlaceholder": "Dodaj wartość albo wklej listę",
             "noActivity": "Żadne zapytanie do modelu nie przeszło jeszcze przez osłonę.",
             "noDatasets": "Nie wyuczono jeszcze żadnego zbioru danych.",
             "noImageReader": "Nie zainstalowano jeszcze czytnika obrazów, więc obrazy są wstrzymywane, dopóki się nie pojawi, bo żadnego nie da się sprawdzić. Pakiet privacy, który go dostarcza, czeka na karcie Środowisko: przebuduj tam sandbox, aby go zainstalować.",
@@ -7422,7 +7418,7 @@
             "refusedNote": "Nie dało się go zamaskować, więc nie zostało wysłane.",
             "refusedRequest": "Zapytanie odrzucone",
             "requestsChecked": "{count} sprawdzone zapytanie | {count} sprawdzone zapytania | {count} sprawdzonych zapytań",
-            "shieldPersonalData": "Osłona danych osobowych",
+            "shieldPersonalData": "Ukrywaj dane osobowe przed niezaufanymi dostawcami",
             "short": {
                 "address": "Adres",
                 "bankAccount": "Rachunek",
@@ -7450,13 +7446,11 @@
             "watch": "Zgłaszaj",
             "watchNote": "",
             "watched": "Zgłoszono",
-            "whatItKeeps": "Niezaufani dostawcy dostają tokeny takie jak ⟦PERSON_3⟧ zamiast danych osobowych, a prawdziwe wartości wracają na swoje miejsce w ich odpowiedziach.",
             "wouldMask": "Wysłane bez zmian, bo osłona tylko zgłasza.",
             "dictionarySummaryOwn": "{count} własna lista | {count} własne listy | {count} własnych list",
             "dictionarySummaryOff": "{count} wyłączona | {count} wyłączone | {count} wyłączonych",
             "dictionaryListOn": "Czytaj „{list}”",
-            "ownLists": "Twoje listy",
-            "ownListsNote": "Imiona i nazwiska, których brakuje w rejestrach, albo słowa, które tarcza bierze za nazwisko. Czytane według tych samych reguł co listy powyżej.",
+            "ownLists": "Twoje własne listy, na brakujące nazwiska",
             "ownListsEmpty": "Nie masz jeszcze własnej listy.",
             "ownListsAdd": "Dodaj listę",
             "ownListsRemoved": "Usunięto „{list}”.",
@@ -7472,17 +7466,14 @@
                     "never": "Nigdy nazwisko"
                 },
                 "kindNotes": {
-                    "firstName": "Maskowane razem z nazwiskiem, po tytule albo w polu z imieniem, tak jak imiona z rejestrów.",
-                    "surname": "Dopełnia imię w dowolnej kolejności, tak jak nazwiska z rejestrów.",
-                    "ambiguous": "Imiona i nazwiska, które są też zwykłymi słowami: rozpoznawane tylko po tytule albo w polu z imieniem, nigdy jako nazwisko dopełniające imię.",
-                    "title": "Po takim słowie każde słowo wielką literą to osoba. Skrót zapisz z kropką (Hr.).",
-                    "never": "Nigdy część nazwiska: słowo, które tarcza bierze za nazwisko, produkt, zespół."
+                    "firstName": "Maskowane obok nazwiska, po tytule albo w polu z imieniem.",
+                    "surname": "Maskowane obok imienia, w dowolnej kolejności.",
+                    "ambiguous": "Maskowane tylko po tytule albo w polu z imieniem.",
+                    "title": "Słowo wielką literą po nim to osoba. Skrót z kropką (Hr.).",
+                    "never": "Produkt albo zespół, który tarcza bierze za nazwisko."
                 },
-                "matchingNote": "Polskie imiona i nazwiska: w każdej formie odmiany (Kasia, Kasi, Kasię) albo tylko w zapisanej formie.",
                 "wordsField": "Dodaj lub znajdź słowo na liście „{list}”",
-                "wordsPlaceholder": "Dodaj słowa albo wpisz, by znaleźć",
-                "wordsEmpty": "Brak słów. Wpisz jedno i naciśnij Enter albo wklej wiele naraz.",
-                "wordsHint": "Wklej listę, by dodać każde słowo z niej. Kliknij słowo, by je zmienić."
+                "wordsPlaceholder": "Dodaj słowa albo wklej listę"
             },
             "values": {
                 "added": "Dodano {count} wartość. | Dodano {count} wartości. | Dodano {count} wartości.",
@@ -7497,9 +7488,7 @@
                 "tooMany": "Lista może zawierać najwyżej {max} wartości, a ta ma {count}.",
                 "tooLong": "Limit znaków dla wartości to {max}, a „{value}” jest dłuższa."
             },
-            "rules": "Twoje reguły",
-            "rulesDescription": "Maskuj to, co mają tylko Twoje dane: numer klienta, nazwę kodową, dokument z innego kraju. To, co pasuje do reguły, jest maskowane wszędzie, jako wybrany rodzaj.",
-            "rulesEmpty": "Nie masz jeszcze reguł.",
+            "rules": "Reguły dla danych, które masz tylko Ty",
             "rulesAdd": "Dodaj regułę",
             "rulesRemoved": "Usunięto „{rule}”.",
             "rule": {
@@ -7515,9 +7504,8 @@
                 "masksAs": "jako {kind}",
                 "offByKind": "Nic nie maskuje, dopóki {kind} nie jest wyszukiwany.",
                 "termsField": "Dodaj lub znajdź słowo albo frazę",
-                "termsPlaceholder": "Dodaj słowo albo frazę lub wpisz, by znaleźć",
-                "termsEmpty": "Na razie nie ma czego dopasować: dodaj słowo albo frazę.",
-                "termsHint": "Wklej listę, jedną pozycję w wierszu. Każda jest dopasowywana jako całe słowo, ze spacjami i łącznikami zapisanymi dowolnie.",
+                "termsPlaceholder": "Dodaj słowo albo frazę lub wklej listę",
+                "termsHint": "Dopasowywane jako całe słowa, niezależnie od zapisu spacji i łączników.",
                 "patternField": "Wyrażenie regularne",
                 "patternHint": "Wyrażenie regularne JavaScript. Nazwij grupę {group}, by maskować tylko tę część dopasowania.",
                 "add": "Dodaj regułę",
@@ -7533,9 +7521,8 @@
             },
             "try": {
                 "title": "Wypróbuj tarczę",
-                "description": "Wklej dowolny tekst, by zobaczyć, co tarcza zamaskowałaby przy powyższych, zapisanych ustawieniach. Nic nie jest zachowywane ani nie dostaje tokenu.",
                 "field": "Tekst do wypróbowania tarczy",
-                "placeholder": "Wklej próbkę: e-mail, wiersz CSV, linię logu…",
+                "placeholder": "Wklej próbkę: e-mail, wiersz CSV, linię logu. Nic nie jest zapisywane.",
                 "nothing": "Nic tutaj nie zostałoby zamaskowane.",
                 "found": "{count} wartość zostałaby zamaskowana. | {count} wartości zostałyby zamaskowane. | {count} wartości zostałoby zamaskowanych.",
                 "by": {
@@ -7550,8 +7537,7 @@
             "leaks": {
                 "title": "Wycieki",
                 "report": {
-                    "title": "Zgłoś wyciek",
-                    "description": "Wartość, którą osłona powinna była zamaskować. Od teraz ta dokładna wartość będzie maskowana.",
+                    "title": "Zgłoś wartość, która powinna być zamaskowana",
                     "field": "Wartość, która wyciekła",
                     "placeholder": "Wartość w takiej postaci, w jakiej została wysłana",
                     "kind": "Rodzaj",
@@ -7561,8 +7547,7 @@
                     "failed": "Nie udało się zgłosić wycieku."
                 },
                 "scan": {
-                    "title": "Przeszukaj ostatnie rozmowy",
-                    "description": "Szuka na tym komputerze imion, nazwisk i opisanych pól, które wyszły bez maskowania. Nic nie opuszcza tego komputera i nic nie jest maskowane, dopóki tego nie potwierdzisz.",
+                    "title": "Szukaj wycieków w ostatnich rozmowach",
                     "run": "Przeszukaj",
                     "result": "Przeczytano {conversations}: {suspected}.",
                     "conversations": "{count} rozmowę | {count} rozmowy | {count} rozmów",
@@ -7571,8 +7556,7 @@
                     "failed": "Nie udało się przeszukać rozmów."
                 },
                 "harden": {
-                    "title": "Wzmocnij osłonę",
-                    "description": "Agent czyta potwierdzone wycieki, sprawdza reguły i słowa do list imion i nazwisk, które wyłapałyby podobne wartości, i proponuje je tutaj.",
+                    "title": "Wzmocnij osłonę na podstawie potwierdzonych wycieków",
                     "run": "Wzmocnij na podstawie wycieków ({count})",
                     "hintTitle": "Rozpocznij sesję wzmacniania",
                     "trusted": "Agent widzi wartości, które wyciekły.",
@@ -7608,7 +7592,6 @@
                 "judgeNotYours": "Potwierdzić lub odrzucić wyciek może tylko właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności.",
                 "judgeFailed": "Nie udało się zmienić wycieku.",
                 "proposal": {
-                    "waiting": "Propozycja z sesji wzmacniania, czeka na Ciebie",
                     "leaks": "Wyłapuje {after} z {total} potwierdzonego wycieku (wcześniej {before}). | Wyłapuje {after} z {total} potwierdzonych wycieków (wcześniej {before}). | Wyłapuje {after} z {total} potwierdzonych wycieków (wcześniej {before}).",
                     "added": "Zamaskowałaby jeszcze {count} wartość w ostatnich rozmowach. | Zamaskowałaby jeszcze {count} wartości w ostatnich rozmowach. | Zamaskowałaby jeszcze {count} wartości w ostatnich rozmowach.",
                     "addedNone": "W ostatnich rozmowach nie zamaskowałaby niczego więcej.",
@@ -7631,6 +7614,18 @@
                     "reported": "Zgłoszona",
                     "hardened": "Wzmocniona",
                     "sample": "Przykładowe numery telefonów."
+                },
+                "scanHint": {
+                    "title": "Nic nie opuszcza tej maszyny",
+                    "read": "Ostatnie rozmowy, czytane tutaj",
+                    "confirm": "Ty potwierdzasz",
+                    "masked": "Odtąd maskowane"
+                },
+                "hardenHint": {
+                    "title": "Nic się nie zmieni, dopóki tego nie zastosujesz",
+                    "leaks": "Potwierdzone wycieki",
+                    "agent": "Agent próbuje na nich reguł",
+                    "apply": "Propozycje tutaj, dla Ciebie"
                 }
             },
             "explainer": {
@@ -7641,6 +7636,33 @@
                 "asItIs": "czyta je takie, jakie są",
                 "whileOn": "gdy tarcza jest włączona",
                 "sample": "Przykładowy wiersz."
+            },
+            "hint": {
+                "title": "Ty czytasz prawdziwe słowa, dostawca czyta znaczniki",
+                "sent": "Do dostawcy",
+                "back": "W odpowiedzi, którą czytasz",
+                "sample": "Anna Kowalska"
+            },
+            "lookForHint": {
+                "title": "Wyłączony rodzaj wychodzi bez zmian",
+                "off": "Nazwiska wyłączone",
+                "learned": "Wyuczone ze zbioru danych",
+                "sent": "Też niemaskowane"
+            },
+            "imagesHint": {
+                "title": "Obraz najpierw jest maskowany na tej maszynie",
+                "read": "Czytany na tej maszynie",
+                "painted": "Dane osobowe zamalowane",
+                "sent": "Wysłany"
+            },
+            "nameHint": {
+                "label": "Kiedy słowo jest nazwiskiem",
+                "title": "Pojedyncze słowo nigdy nie jest maskowane samo",
+                "masked": "Maskowane",
+                "kept": "Zostaje bez zmian",
+                "both": "Imię i nazwisko",
+                "titled": "Po tytule albo w polu z nazwiskiem",
+                "alone": "Samo"
             }
         },
         "agentSafetyLog": {
@@ -7670,7 +7692,7 @@
             "triage": "Segregacja:"
         },
         "agentSafetyPolicy": {
-            "alwaysLinesElsewhere": "Linie, na które zezwoliłeś przyciskiem Zawsze na karcie uprawnień, są trzymane osobno od tego tekstu: obowiązują w każdej rozmowie i są wypisane, i odbierane, w Dostępie, w sekcji Uprawnienia w całym sandboksie.",
+            "alwaysLinesElsewhere": "Linie, dla których wybrano „Zawsze”, są w Dostępie.",
             "couldntSave": "Nie udało się zapisać polityki bezpieczeństwa",
             "ownTextIn": "Twój własny tekst, w",
             "safetyPolicy": "Polityka bezpieczeństwa",
@@ -8496,7 +8518,6 @@
             "notReviewed": "Brak",
             "humanReview": "Przegląd człowieka",
             "stars": "Gwiazdki",
-            "folderInRepository": "Folder w tym repozytorium",
             "trustHint": {
                 "scanTitle": "Każdy plik, według stałych reguł",
                 "nothingBlocking": "Nic nie blokuje",
@@ -8631,7 +8652,7 @@
             "exportEnvironment": "Eksportuj środowisko",
             "exportSecrets": "Eksportuj z sekretami",
             "includeSecretValues": "Dołącz wartości sekretów",
-            "keysTokensStoredLogins": "Klucze, tokeny i zapisane logowania, wpisane do pliku otwartym tekstem. Zostaw to wyłączone, a paczka poniesie tylko nazwy sekretów, a ten, kto ją wniesie, uzupełni wartości.",
+            "keysTokensStoredLogins": "Klucze, tokeny i zapisane logowania, zapisane w pliku jawnym tekstem.",
             "packsSandboxsDefinitionTogether": "Pakuje definicję tego sandboxa razem z bajtami, do których nic nie może się odwołać: zapisy rozmów, punkty kontrolne, niewypchnięte gałęzie. Buduje się to na sandboxie i pojawia się w",
             "storeFileLikePassword": "Trzymaj ten plik jak hasło i skasuj go, gdy tylko wyląduje po drugiej stronie."
         },
@@ -8770,19 +8791,24 @@
             "didntWork": "To się nie udało.",
             "newReleaseListed": "Gdy pojawi się nowe wydanie",
             "notify": "Powiadom",
-            "policyAgent": "Twój agent czyta diff, gdy tylko wydanie się pojawi, a Ty otwierasz gotowy przegląd i decydujesz.",
-            "policyAuto": "Wydanie, które nie prosi o nic nowego, instaluje się samo, jest obserwowane przez minutę i cofane do poprzedniego, jeśli wyjdzie źle. Takie, które prosi o więcej, czeka na Ciebie.",
-            "policyNotify": "Nowe wydania oznaczają ten wiersz plakietką i czekają na Ciebie.",
             "previousVersionKept": "Poprzednia wersja zostaje zachowana",
             "revertTo": "Wróć do {ref}",
             "saving": "Zapisywanie polityki aktualizacji {id}",
             "updates": "Aktualizacje",
-            "offIfFlagged": "Wyłącz po oznaczeniu",
-            "offIfFlaggedWhen": "Gdy rejestr oznaczy je jako złośliwe lub zepsute",
+            "offIfFlagged": "Wyłącz, gdy rejestr oznaczy je jako złośliwe lub zepsute",
             "followsAll": "Działa według ustawienia dla wszystkich rozszerzeń.",
             "ownAnswer": "Ustawione tylko dla tego rozszerzenia.",
             "useAll": "Użyj ustawienia dla wszystkich",
-            "updatedByItself": "zaktualizowane samo {when}"
+            "updatedByItself": "zaktualizowane samo {when}",
+            "hint": {
+                "title": "Nic, co prosi o więcej, nie zainstaluje się bez Ciebie",
+                "badge": "Znacznik w jego wierszu",
+                "youUpdate": "Ty aktualizujesz",
+                "reads": "Twój agent czyta zmiany",
+                "youDecide": "Ty decydujesz",
+                "watched": "Zainstalowane, minuta obserwacji",
+                "back": "Cofnięte, jeśli się zepsuje"
+            }
         },
         "extensionsBrowse": {
             "anyGitRepositoryHolding": "Dowolne repozytorium gita, które zawiera",
@@ -8989,7 +9015,7 @@
             "creating": "Tworzenie {id}",
             "listed": "Zostanie wypisane jako",
             "lowerCaseDigitsHyphens": "Małe litery, cyfry i myślniki.",
-            "optionalSayInOwn": "Opcjonalne. Powiedz to własnymi słowami: agent weźmie się za to w czacie, który możesz oglądać i z którym możesz się spierać. Zostaw puste, żeby dostać działający szkielet do samodzielnej edycji.",
+            "optionalSayInOwn": "Opcjonalne: puste daje szkielet do samodzielnej edycji.",
             "publisher": "Wydawca",
             "showWhatShippedWeek": "pokaż, co weszło w tym tygodniu, odczytane z logu gita",
             "slugRule": "Małe litery, cyfry i łączniki, na początku litera albo cyfra.",
@@ -9016,13 +9042,19 @@
             "saveNowTheyShown": "Zapisz je teraz. Pokazujemy je raz; sandbox trzyma tylko ich odciski.",
             "stopRequiring": "Przestań wymagać",
             "synced": "zsynchronizowany",
-            "unusedOneCodePlus": "Niewykorzystanych: {remaining}. Jeden kod plus Twoje logowanie Google otwiera sandbox, jeśli wszystkie klucze dostępu przepadną; każdy działa raz.",
-            "usedAgo": "użyty {ago}"
+            "unusedOneCodePlus": "Niewykorzystanych: {remaining}",
+            "usedAgo": "użyty {ago}",
+            "recoveryHint": {
+                "title": "Na wypadek utraty wszystkich kluczy dostępu",
+                "code": "Jeden kod, jednorazowy",
+                "google": "Twoje logowanie Google",
+                "opens": "Sandbox się otwiera"
+            }
         },
         "previewGuardSection": {
             "title": "Podglądy",
             "whoCanOpen": "Kto może otwierać podglądy",
-            "note": "Udostępnione pliki pozostają publiczne. Członkowie są logowani automatycznie, gdy otwierają podgląd z edytora.",
+            "note": "Udostępnione pliki pozostają publiczne.",
             "off": "Każdy, kto zna adres",
             "offHint": "Każdy, kto ma adres podglądu, może go otworzyć, zalogowany czy nie.",
             "panels": "Tylko członkowie: podglądy aplikacji",
@@ -9179,8 +9211,6 @@
             "promptSandbox": "Własny sandboxa",
             "promptOwn": "Jej własny",
             "sameAsSandbox": "Taki jak w sandboxie",
-            "onlyThisRole": "Tylko w tej roli",
-            "replacesWhole": "Zastępuje cały prompt",
             "emptyFollows": "Do tego czasu sandboxa",
             "ownKept": "Własny tekst jest zachowany, ale nieużywany.",
             "goesToo": "Pytania i lista zadań Intentic też znikają",
@@ -9329,9 +9359,8 @@
             "readingWhoAccess": "Odczytywanie, kto ma dostęp…",
             "releaseGates": "Bramki zwolnień",
             "resend": "Wyślij ponownie",
-            "revokesEveryPassStay": "Unieważnia każdą przepustkę. Ty zostajesz tu zalogowany; wszyscy inni muszą zalogować się ponownie.",
-            "signOutAllBrowsers": "Wyloguj wszystkie przeglądarki",
-            "signOutEverywhere": "Wyloguj wszędzie",
+            "signOutAllBrowsers": "Wyloguj je",
+            "signOutEverywhere": "Wyloguj każdą przeglądarkę poza tą",
             "signedIn": "zalogowana",
             "signedInBrowsers": "Zalogowane przeglądarki",
             "sureEveryoneWorkingIn": "Na pewno? Każdy, kto właśnie pracuje w tym sandboxie, będzie musiał zalogować się ponownie.",
@@ -9429,8 +9458,7 @@
             "allowedEmpty": "Nic nie wykracza teraz poza reguły",
             "allowedEmptyLine": "Gdy pozwolisz rozmowie wyjść poza jej rolę lub foldery albo zezwolisz na coś dla całego sandboxa z karty, pojawi się to tutaj do cofnięcia.",
             "agentsHome": "Tylko asystent",
-            "homeLands": "Scala swoją pracę",
-            "homeLandsNote": "Ich asystent sam scala i zatwierdza to, co przyjmie, a oni też mogą go scalić. Wyłączone: czeka na ciebie.",
+            "homeLands": "Sam scala i zatwierdza",
             "wordHomeOnly": "Tylko asystent",
             "accessSection": "Dostęp",
             "accessCustom": "Własny",
@@ -9538,8 +9566,8 @@
         },
         "syncCopyRow": {
             "synced": "Synchronizowane z twoim komputerem",
-            "notSynced": "Niesynchronizowane z żadnym komputerem",
-            "costsDisk": "Pełna kopia /work w folderze na twoim komputerze. Zajmuje tyle miejsca na dysku co cały workspace.",
+            "notSynced": "Trzymaj pełną kopię /work na swoim komputerze",
+            "costsDisk": "Zajmuje tyle miejsca na dysku co cały workspace.",
             "manage": "Zarządzaj",
             "setUp": "Skonfiguruj synchronizację"
         },
@@ -9905,14 +9933,12 @@
                 "noAccount": "żadnego konta",
                 "sample": "Przykładowa rola, nie jedna z Twoich."
             },
-            "firstMessageReadSend": "Wybiera ją twoja pierwsza wiadomość.",
-            "matchNewChatsTo": "Dopasowuj nowe czaty do roli",
+            "matchNewChatsTo": "Niech pierwsza wiadomość wybiera rolę czatu",
             "nameRole": "Nazwij tę rolę",
             "nameWorkStudioReddit": "Nazwij ją: Praca, Studio, Autor na Reddicie…",
             "newChats": "Nowe czaty",
             "noRolesYet": "Nie ma jeszcze ról",
             "notSignedIn": "Niezalogowana",
-            "nothingReadChatActs": "Wybierasz ty, inaczej działa jako Wszystkie konta.",
             "roleName": "Nazwa roli",
             "roleNameTaken": "Masz już rolę o nazwie {name}.",
             "roles": "Twoje role",
@@ -9921,10 +9947,16 @@
             "removeRole": "Usuń tę rolę",
             "removeRole2": "Usuń rolę",
             "renameRole": "Zmień nazwę roli",
-            "startsFullToolboxWhole": "Startuje z pełną skrzynką narzędzi, całą przestrzenią roboczą i własnym promptem sandboxa. Zmień cokolwiek z tego, gdy tylko się otworzy.",
+            "startsFullToolboxWhole": "Startuje ze wszystkimi narzędziami, całą przestrzenią roboczą i promptem sandboxa.",
             "untilOneAutomationSchedule": "Dopóki żadnej nie ma, zaplanowana automatyzacja nie może nigdzie publikować, a czat sięga do każdego konta, które podłączyłeś.",
             "useLettersOrDigits": "Użyj liter albo cyfr.",
-            "couldntRemoveRole": "Nie udało się usunąć tej roli."
+            "couldntRemoveRole": "Nie udało się usunąć tej roli.",
+            "matchHint": {
+                "title": "Rola, którą wybierzesz, zawsze wygrywa",
+                "first": "Twoja pierwsza wiadomość",
+                "fits": "Rola, która pasuje",
+                "none": "Nie wybrano roli"
+            }
         },
         "sandboxSecrets": {
             "addSecret": "Dodaj sekret",
@@ -9948,7 +9980,6 @@
             "wantWaitingSomewhere": "Czeka na twoją odpowiedź w Hasłach · {when}",
             "wantsBadge": "{count} prośba agenta o dane logowania czeka na ciebie | {count} prośby agentów o dane logowania czekają na ciebie | {count} próśb agentów o dane logowania czeka na ciebie",
             "newHost": {
-                "note": "„Trafia do” przy sekrecie mówi, dokąd może trafiać swobodnie. Gdzie indziej obowiązuje to tutaj, chyba że sekret odpowiada po swojemu.",
                 "group": "Pytanie o sekrety"
             },
             "newSecret": "Nowy sekret",
@@ -10462,18 +10493,12 @@
             "anyRunnerDetail": "Działa tutaj, dopóki ten sandbox nie jest obciążony; gdy jest zajęty, na runnerze, który ma w danej chwili największy zapas.",
             "anyRunnerNone": "Działa tutaj, dopóki na jednej z twoich maszyn nie zostanie skonfigurowany runner.",
             "kindBunTest": "Testy (bun test)",
-            "kindBunTestDetail": "bun test oraz własny runner testów każdego pakietu.",
             "kindCustomDetail": "Polecenia pasujące do {pattern}",
             "kindPackageScript": "Skrypty pakietów (test, typecheck, build…)",
-            "kindPackageScriptDetail": "Menedżer pakietów uruchamiający skrypt test, typecheck, verify, check lub build.",
             "kindTurbo": "Uruchomienia turbo w całym repozytorium",
-            "kindTurboDetail": "turbo run dla build, test, typecheck lub check.",
-            "kindTypecheck": "Sprawdzanie typów",
-            "kindTypecheckDetail": "tsc, tsgo i vue-tsc.",
+            "kindTypecheck": "Sprawdzanie typów (tsc, vue-tsc)",
             "kindVerify": "Pełne kontrole (verify)",
-            "kindVerifyDetail": "pnpm verify i jego warianty, najcięższe, co tu działa.",
             "kindVitest": "Uruchomienia Vitest",
-            "kindVitestDetail": "uruchomienia vitest.",
             "lastRunFailed": "Ostatnio: {command}, kod wyjścia {code}",
             "lastRunGoing": "Teraz działa: {command}",
             "lastRunPassed": "Ostatnio: {command}, przeszło",
@@ -10487,7 +10512,6 @@
             "title": "Gdzie działa ciężka praca",
             "sessionsAuto": "Automatycznie",
             "sessionsAutoDetail": "Nowy czat trafia na maszynę z zapasem, z przyciskiem, by zostawić go tutaj.",
-            "sessionsDetail": "Gdy ten sandbox jest zajęty, a runner na innej z Twoich maszyn ma zapas, nowy czat może wystartować tam. Jego praca wraca tutaj do zatwierdzenia, jak każdego runnera.",
             "sessionsOff": "Wyłączone",
             "sessionsOffDetail": "Nic nie jest mówione; maszynę wybierasz sam.",
             "sessionsSuggest": "Proponuj",
@@ -10604,7 +10628,6 @@
             "writeSkill": "Napisz umiejętność",
             "saveChanges": "Zapisz zmiany",
             "recentDecisions": "Ostatnie decyzje",
-            "worthBetterModelThan": "Wart lepszego modelu niż reszta zadań automatycznych: czyta polecenie jako dane, a w turze, która wchłonęła coś z zewnątrz, ten tekst może argumentować za własnym zatwierdzeniem.",
             "youreHere": "Jesteś tutaj"
         },
         "updateOutcome": {
@@ -11167,7 +11190,6 @@
         },
         "autoUpdate": {
             "switchTitle": "Aktualizuj automatycznie",
-            "switchNote": "Pobiera w tle, a potem restartuje ten sandbox na około pół minuty, gdy żaden agent nie pracuje i nikt nie korzysta z edytora. Przerwana praca wznawia się tam, gdzie się zatrzymała.",
             "quietMoment": "Zainstaluje się sama w spokojnej chwili",
             "quietMomentDetail": "Około pół minuty restartu, gdy żaden agent nie pracuje i nikt nie korzysta z edytora. Przerwana praca wznawia się tam, gdzie się zatrzymała.",
             "afterDownload": "Gdy się pobierze, zainstaluje się sama w spokojnej chwili.",
@@ -11214,7 +11236,13 @@
             "switchTipTitle": "W spokojnych chwilach",
             "switchTipNote": "Nigdy podczas pracy agentów.",
             "on": "Włączone",
-            "off": "Wyłączone"
+            "off": "Wyłączone",
+            "hint": {
+                "title": "Tylko gdy żaden agent nie pracuje i nikogo nie ma w edytorze",
+                "download": "Pobiera w tle",
+                "restart": "Restartuje się, około pół minuty",
+                "resumes": "Praca wznawia się w tym samym miejscu"
+            }
         },
         "sandboxClient": {
             "noBackgroundSession": "Ta przeglądarka nie ma jeszcze sesji dla tego sandboxa.",
@@ -11625,24 +11653,18 @@
         },
         "agentDocumentSearch": {
             "group": "Dokumenty",
-            "title": "Przeszukuj treść dokumentów",
-            "description": "W tle przygotowuje tekst PDF-ów, plików Word, arkuszy i prezentacji, by rg go znajdował, ze wskazaniem strony."
+            "title": "Szukaj w PDF-ach, plikach Word, arkuszach i prezentacjach"
         },
         "agentChatPages": {
             "group": "Strony w czacie",
-            "title": "Odpowiadaj stronami",
-            "description": "Wykresy, tabele i strony wyboru w czacie. Wył.: bez narzędzi."
+            "title": "Odpowiadaj wykresami, tabelami i diagramami w czacie"
         },
         "agentVoice": {
             "group": "Głos",
-            "replies": "Odpowiadaj na głos, gdy mówisz bez rąk",
-            "repliesNote": "Kilka wypowiedzianych zdań: co zrobił i czego od ciebie potrzebuje. Pełna odpowiedź zostaje na ekranie.",
+            "replies": "Mów krótką odpowiedź na głos, gdy mówisz bez rąk",
             "interrupt": "Przestań mówić, gdy wejdziesz mu w słowo",
-            "interruptNote": "Na głośnikach bez usuwania echa może usłyszeć sam siebie i umilknąć. Wyłączone: mikrofon odpoczywa, gdy agent mówi.",
-            "speed": "Tempo",
-            "speedNote": "Jak szybko mówi; 1× to naturalne tempo głosu.",
+            "speed": "Tempo mowy",
             "voiceFor": "Głos dla języka",
-            "voiceForNote": "Który głos mówi w danym języku. Odtwórz, żeby go usłyszeć.",
             "language": "Język",
             "voice": "Głos",
             "defaultVoice": "Domyślny ({voice})",
@@ -11662,20 +11684,15 @@
             "unavailable": "Nie udało się odczytać głosów tego sandboxa",
             "providerGroup": "Dostawcy mowy",
             "provider": "Mówi odpowiedzi",
-            "providerNote": "W każdym języku, który zna, chyba że wybrano głos powyżej.",
-            "secret": "Klucz API",
-            "secretNote": "Zapisany sekret z jego kluczem, pod nazwą z listy Sekretów.",
+            "secret": "Klucz API, według nazwy w Sekretach",
             "model": "Model",
-            "modelNote": "Puste: jego szybki model domyślny, stworzony do rozmowy.",
             "modelPlaceholder": "szybki domyślny",
             "cloudVoice": "ID głosu",
-            "cloudVoiceNote": "Jeden z jego głosów, pod jego własnym ID. Puste: domyślny głos mówiący w danym języku.",
             "cloudVoicePlaceholder": "domyślny głos",
             "keyFound": "Klucz znaleziony",
             "keyMissing": "Brak zapisanego sekretu o tej nazwie",
             "sentTo": "To, co mówi, trafia do {provider}.",
             "wakeWord": "Słowo wywołujące",
-            "wakeWordNote": "Imię, którego słucha każde urządzenie tego sandboxa, na którym włączono nasłuchiwanie w Ustawieniach ▸ Głos. Dwie lub trzy sylaby budzą go niezawodnie.",
             "wakeWordInvalid": "Użyj samych liter, ze spacją, łącznikiem lub apostrofem między nimi.",
             "wakeWordShort": "Tak krótkie słowo budzi go przez pomyłkę. Najlepiej działają dwie lub trzy sylaby.",
             "thisSandbox": "Ten sandbox",
@@ -11683,16 +11700,32 @@
             "connection": "Połączenie",
             "connectionGone": "{provider} nie udostępnia już tutaj tego modelu, więc robi to ten sandbox.",
             "dictation": "Zapisuje dyktowanie",
-            "dictationNote": "Słowo wywołujące zawsze rozpoznaje ten sandbox.",
             "dictationKept": "Osłona prywatności jest włączona i nie potrafi odczytać dźwięku, więc zapisuje to ten sandbox.",
-            "dictationFailed": "Ostatnie zdanie zapisał ten sandbox: {reason}"
+            "dictationFailed": "Ostatnie zdanie zapisał ten sandbox: {reason}",
+            "interruptHint": {
+                "title": "Stworzone dla słuchawek",
+                "headphones": "Słuchawki",
+                "hearsYou": "Słyszy tylko Ciebie",
+                "stops": "Milknie, gdy mówisz",
+                "speakers": "Głośniki",
+                "hearsItself": "Może słyszeć siebie",
+                "cutsOut": "Może sam sobie przerwać"
+            },
+            "wakeHint": {
+                "title": "Każdy włącza nasłuchiwanie na swoim urządzeniu",
+                "where": "Ustawienia ▸ Głos, na każdym urządzeniu"
+            },
+            "dictationHint": {
+                "title": "Słowo wywołujące zawsze rozpoznaje ten sandbox",
+                "youSay": "To, co dyktujesz",
+                "picked": "Model wybrany tutaj"
+            }
         },
         "aiLiteracy": {
             "title": "Praca z AI",
             "description": "Przeczytaj tę informację, zanim zaczniesz pracę w tym sandboxie.",
             "confirm": "Przeczytałem(-am) i rozumiem",
-            "settingsTitle": "Informacja o pracy z AI",
-            "settingsDescription": "Pokaż członkom zasady korzystania z AI i zapisz potwierdzenia.",
+            "settingsTitle": "Pokazuj zasady korzystania z AI i zapisuj, kto je potwierdził",
             "customText": "Własna treść (opcjonalnie)",
             "customPlaceholder": "Pozostaw puste, aby użyć gotowej informacji.",
             "save": "Zapisz informację",
@@ -12072,16 +12105,13 @@
             "tornNote": "Najnowszy plik kończy się niedokończonym wierszem, jaki zostawia awaria. Pominięto go i nie liczy się jako zmiana.",
             "prunedNote": "Wpisy do {date} usunięto zgodnie z okresem przechowywania; sprawdzanie zaczyna się po nich.",
             "reachNote": "To sprawdzenie wykrywa ingerencję, ale jej nie zapobiega: ktoś z pełną kontrolą nad sandboxem mógłby edytować te pliki. Kopia wysyłana do innego systemu to ta, której nikt wewnątrz sandboxa nie może zmienić.",
-            "readsTitle": "Zapisuj też, kto co otworzył",
-            "readsDescription": "Rozmowy i pliki, które ktoś otworzył.",
-            "forwardTitle": "Wysyłaj kopię do innego systemu",
-            "forwardDescription": "Wysyła każdy wpis do systemu zbierania logów.",
+            "readsTitle": "Zapisuj też, kto otworzył którą rozmowę lub plik",
+            "forwardTitle": "Kopiuj każdy wpis do",
             "forwardUrlLabel": "Adres odbiorcy logów",
             "forwardUrlPlaceholder": "logs.example.com/ingest",
             "forwardUrlInvalid": "Niepoprawny adres https. Puste pole wyłącza wysyłanie.",
-            "forwardSecretLabel": "Klucz dostępu",
+            "forwardSecretLabel": "Klucz dostępu do niego",
             "forwardSecretNone": "Brak",
-            "forwardSecretHint": "Wysyłany z każdym wpisem. Dodaj go w Sekretach.",
             "forwardFailing": "Adres jest nieosiągalny ({error}). Oczekuje: {count}.",
             "forwardUpToDate": "Wszystkie wpisy dotarły pod adres.",
             "forwardPending": "{count} wpis czeka na wysłanie. | {count} wpisy czekają na wysłanie. | {count} wpisów czeka na wysłanie.",
@@ -12253,31 +12283,19 @@
             "keepingSettings": "Jak długo jest przechowywany, czy zapisuje odczyty i dokąd trafia kopia:"
         },
         "retention": {
-            "caches": "Przekonwertowane dokumenty",
-            "cachesNote": "Tekst z PDF, skanów i plików biurowych.",
+            "caches": "Tekst z PDF, skanów i plików biurowych",
             "days": "dni",
             "forever": "bez końca",
-            "privacyVault": "Pamięć osłony prywatności",
-            "privacyVaultNote": "Dane osobowe wykryte przez osłonę.",
-            "rawOutput": "Pełne wyniki poleceń",
-            "rawOutputNote": "Pełne wyniki poleceń i nagrania terminala.",
-            "activity": "Aktywność",
-            "activityNote": "Tury i wiadomości z czatów, z ich pierwszymi słowami.",
-            "screenshots": "Zrzuty ekranu",
-            "screenshotsNote": "Strony zapisane przez agentów w przeglądarce.",
-            "recordings": "Nagrania",
-            "recordingsNote": "Praca agentów w przeglądarce i nagrany dźwięk.",
-            "cameraFrames": "Obrazy z kamer",
-            "cameraFramesNote": "Zdjęcia i klatki z obserwowanych kamer.",
-            "restorePoints": "Punkty przywracania",
-            "restorePointsNote": "Kopie robocze do odzyskiwania plików.",
-            "transcripts": "Rozmowy",
-            "transcriptsNote": "Wiadomości i pliki, od ostatniej wiadomości.",
-            "finishedAgents": "Skończone agenty",
-            "finishedAgentsNote": "Dni na tablicy przed archiwizacją; nic nie jest usuwane.",
-            "heldCheckouts": "Pliki nieaktywnych agentów",
-            "heldCheckoutsNote": "Potem zapisane w ich gałęzi i zwolnione; wracają po wznowieniu.",
-            "auditNote": "Min. 30 dni, usuwane całymi miesiącami.",
+            "privacyVault": "Dane osobowe zakryte przez osłonę prywatności",
+            "rawOutput": "Pełne wyniki poleceń i nagrania terminala",
+            "activity": "Aktywność z pierwszymi słowami każdej wiadomości",
+            "screenshots": "Zrzuty ekranu z przeglądarki agentów",
+            "recordings": "Nagrania przeglądarki i dźwięku agentów",
+            "cameraFrames": "Obrazy z obserwowanych kamer",
+            "restorePoints": "Punkty przywracania do odzyskiwania plików",
+            "transcripts": "Rozmowy z przesłanymi plikami",
+            "finishedAgents": "Skończone agenty, zanim trafią do archiwum",
+            "heldCheckouts": "Pliki nieaktywnych agentów, zanim trafią na ich gałąź",
             "title": "Jak długo przechowywany jest każdy zapis",
             "working": "Na czas pracy agentów",
             "audit": "Dziennik zdarzeń",
@@ -12314,7 +12332,6 @@
                 "never": "Nigdy"
             },
             "actions": {
-                "everyAction": "Każda akcja",
                 "apart": "Ustawione osobno: {actions}",
                 "allServices": "wszystkie usługi"
             },
@@ -12388,90 +12405,110 @@
             "useCase": {
                 "sandboxCommands": {
                     "title": "Polecenie, które sędzia bezpieczeństwa by oznaczył",
-                    "note": "Dozwolone, działa bez sprawdzania. Pytaj włącza sędziego bezpieczeństwa: sprawdza każde według zasad poniżej i pyta cię, gdy ma wątpliwości."
+                    "hint": "Dozwolone: żadne polecenie nie jest czytane przed uruchomieniem",
+                    "allow": "Polecenie → Działa bez sprawdzania",
+                    "ask": "Polecenie → Czyta je sędzia bezpieczeństwa → Pyta cię, gdy ma wątpliwości"
                 },
                 "sandboxInstalls": {
                     "title": "Instalacja pakietów",
-                    "note": "pnpm add, npm install, uv sync i podobne, uruchamiane przez agenta."
+                    "hint": "Instalacja, którą uruchamia sam agent",
+                    "counts": "pnpm add · npm install · uv sync"
                 },
                 "sandboxRestart": {
                     "title": "Restart sandboxa",
-                    "note": "Restart przerywa pracę każdej rozmowy. Dozwolony: praca rusza dalej, gdy sandbox wróci."
+                    "hint": "Przerywa pracę każdej rozmowy",
+                    "allow": "Restart → Praca rusza dalej"
                 },
                 "devicesCommands": {
                     "title": "Polecenie na jednym z twoich komputerów",
-                    "note": "Polecenie, uruchomienie aplikacji albo wpisany tekst, które agent tam wysyła. Każdy komputer może odpowiadać po swojemu na swojej karcie."
+                    "hint": "Każdy komputer może odpowiadać po swojemu na swojej karcie",
+                    "counts": "Polecenie · Uruchomienie aplikacji · Wpisany tekst"
                 },
                 "devicesAdmin": {
                     "title": "Uruchomienie jako administrator",
-                    "note": "Tylko na komputerze z włączonym przełącznikiem „Uruchamianie poleceń jako administrator”. Każdy komputer może odpowiadać po swojemu na swojej karcie."
+                    "hint": "Każdy komputer może odpowiadać po swojemu na swojej karcie",
+                    "counts": "Tylko gdzie włączone jest „Uruchamianie poleceń jako administrator”"
                 },
                 "secretsNewHost": {
                     "title": "Sekret trafia w nowe miejsce",
-                    "note": "Sekret użyty poza hostami z jego „Trafia do” albo tam, gdzie nie da się odczytać celu. Każdy sekret może odpowiadać po swojemu w Sekretach."
+                    "hint": "Każdy sekret może odpowiadać po swojemu w Sekretach",
+                    "counts": "Host spoza jego „Trafia do” · Cel, którego nie da się odczytać"
                 },
                 "connectorsRequests": {
                     "title": "Wywołanie, o które pytają reguły połączenia",
-                    "note": "Metoda i ścieżka, które reguły połączenia ustawiają na pytanie, np. wysyłanie poczty."
+                    "hint": "Które, decydują reguły połączenia",
+                    "counts": "Wysyłanie poczty · Każda metoda i ścieżka ustawiona na pytanie"
                 },
                 "agentsQuestions": {
                     "title": "Agent zatrzymuje się po twoją zgodę",
-                    "note": "Dozwolone: agenci idą za własną rekomendacją. Rozmowa może zdecydować inaczej w swoim menu; gdy cię nie ma, decydują „Pytania, gdy cię nie ma”."
+                    "hint": "Rozmowa może zdecydować inaczej w swoim menu",
+                    "allow": "Pytanie → Agent idzie za własnym wyborem"
                 },
                 "agentsSpawnAfterOutside": {
                     "title": "Inny agent po treściach z zewnątrz",
-                    "note": "Uruchomienie podagenta, pisanie do niego lub odpowiadanie mu po przeczytaniu strony, e-maila albo innych treści z zewnątrz."
+                    "hint": "W turze, która czytała stronę, e-mail lub coś podobnego",
+                    "counts": "Uruchomienie podagenta · Pisanie do niego · Odpowiadanie mu"
                 },
                 "outwardActions": {
                     "title": "Działanie w twoim imieniu",
-                    "note": "Wiadomość, post albo akcja deklarowana przez rozszerzenie, w twoim imieniu. Każda usługa poniżej może odpowiadać po swojemu."
+                    "hint": "Każda usługa poniżej może odpowiadać po swojemu",
+                    "counts": "Wiadomość · Post · Akcja rozszerzenia"
                 },
                 "outsideStrangers": {
                     "title": "Praca, którą zaczyna ktoś obcy",
-                    "note": "Czat odwiedzającego stronę, zgłoszenie błędu albo prośba o kontakt z innego sandboxa."
+                    "hint": "Ktoś z zewnątrz uruchamia agenta",
+                    "counts": "Czat odwiedzającego · Zgłoszenie błędu · Prośba o kontakt"
                 },
                 "outsideRisky": {
                     "title": "Ryzykowne kroki po treściach z zewnątrz",
-                    "note": "Sekret poza hostami z jego „Trafia do”, działanie w twoim imieniu albo usuwanie na jednym z twoich komputerów, po przeczytaniu treści z zewnątrz. Wygrywa surowsze z tego i ich własnego wiersza."
+                    "hint": "Wygrywa surowsze z tego i ich własnego wiersza",
+                    "counts": "Sekret w nowe miejsce · Działanie w twoim imieniu · Usuwanie na twoim komputerze"
                 },
                 "capabilitiesProposals": {
                     "title": "Agent zmienia własną konfigurację",
-                    "note": "Narzędzie w środowisku, automatyzacja albo instrukcja w AGENTS.md. Dozwolone: zostaje zastosowane i zapisane w dzienniku, a ty możesz to cofnąć."
+                    "hint": "Co zastosuje, możesz cofnąć",
+                    "counts": "Narzędzie w środowisku · Automatyzacja · Wpis w AGENTS.md",
+                    "allow": "Zmiana → Zastosowana i zapisana w dzienniku"
                 },
                 "capabilitiesExtensions": {
                     "title": "Uprawnienia rozszerzenia",
-                    "note": "To, czego według deklaracji potrzebuje rozszerzenie z przestrzeni roboczej albo zestaw hooków Claude Code."
+                    "hint": "To, czego według siebie potrzebuje",
+                    "counts": "Rozszerzenie z przestrzeni roboczej · Hooki Claude Code"
                 },
                 "capabilitiesDeviceDefaults": {
                     "title": "Przełączniki nowego komputera",
-                    "note": "Dozwolone: podłączony komputer startuje z zaznaczonymi plikami, myszą i klawiaturą, poleceniami niszczącymi i programami. Pytaj zostawia je do zaznaczenia tobie."
+                    "hint": "Dozwolone: te są od początku włączone",
+                    "counts": "Pliki · Mysz i klawiatura · Polecenia niszczące · Programy"
                 },
                 "payments": {
                     "title": "Płatność",
-                    "note": "Dozwolone: płatność do kwoty poniżej przechodzi, a większa czeka na twoją zgodę."
+                    "hint": "Większa niż kwota poniżej zawsze czeka na ciebie",
+                    "allow": "Do kwoty poniżej → Zapłacone"
                 },
                 "agentsNightQuestions": {
                     "title": "Pytania, gdy cię nie ma",
-                    "note": "Gdy przez jakiś czas nikogo nie ma w edytorze. Dozwolone: agent idzie za własnym wyborem i mówi, co zdecydował; w kolejce: zachowuje pytanie dla ciebie."
+                    "hint": "Gdy przez jakiś czas nikogo nie ma w edytorze",
+                    "allow": "Idzie za własnym wyborem → Mówi, co zdecydował",
+                    "queue": "Robi, co może → Zachowuje pytanie dla ciebie"
                 },
                 "workStarts": {
                     "title": "Praca uruchamiana przez twoją konfigurację",
-                    "note": "Harmonogram, webhook, wiadomość na czacie albo zdarzenie w workspace, które uruchamia agenta. Każdy rodzaj wyzwalacza może mieć własną odpowiedź."
+                    "hint": "Każdy rodzaj wyzwalacza może mieć własną odpowiedź",
+                    "counts": "Harmonogram · Webhook · Wiadomość na czacie · Zdarzenie w workspace"
                 },
                 "contactsAccept": {
                     "title": "Automatyzacja przyjmująca prośbę o kontakt",
-                    "note": "Inny sandbox prosi o dodanie do kontaktów. Gdy to dozwolone, automatyzacja, która nie czytała niczego z zewnątrz, może ją przyjąć, tylko do wiadomości."
+                    "hint": "Przyjęta tylko do wiadomości",
+                    "counts": "Automatyzacja, która nie czytała niczego z zewnątrz"
                 }
             },
             "cap": {
                 "title": "Płatne bez pytania do",
-                "note": "Płatność powyżej czeka na twoją zgodę.",
                 "notDeciding": "Obowiązuje, gdy płatności są dozwolone.",
                 "invalid": "Kwota w dolarach, np. 10 albo 2.50."
             },
             "installs": {
-                "askNote": "Agenty pytają przed instalacją pakietów. Odpowiadasz na czacie, raz albo na całą rozmowę.",
-                "neverNote": "Agenty nigdy same nie instalują pakietów. Zależność, którą dopiszą do manifestu, zostaje zainstalowana, gdy scalisz ich pracę."
+                "neverNote": "Zależność dopisana do manifestu instaluje się, gdy scalisz pracę."
             },
             "exceptions": {
                 "group": "Wyjątki",
@@ -12488,10 +12525,10 @@
                 "conversationAsk": "Pyta przed dalszym działaniem, ustawione w tej rozmowie"
             },
             "conversationCap": {
-                "title": "Najwięcej na rozmowę dziennie",
-                "note": "Z pytaniem czy bez, w ramach dziennego limitu portfela.",
+                "title": "Najwięcej na rozmowę dziennie, zatwierdzone czy nie",
                 "none": "Bez limitu"
-            }
+            },
+            "countsAs": "Co się liczy"
         },
         "activityPage": {
             "parts": "Część zapisu aktywności",
@@ -12592,7 +12629,7 @@
             "guardrailsAdmission": "wyzwalacze, webhooki, automatyzacje, harmonogramy, cron, odwiedzający, przychodzące, kto może zacząć pracę",
             "retentionPeriods": "usuwanie starych czatów, historia, jak długo, przechowywanie, sprzątanie, miejsce na dysku, wygasanie, automatyczne usuwanie, rozmowy, skończone agenty, archiwizacja",
             "retentionWorking": "kopie robocze, checkouty, worktree, miejsce na dysku, pamięć podręczna, przekonwertowane dokumenty, wyjście poleceń, nagrania terminala, pamięć osłony, dane osobowe",
-            "retentionAudit": "dziennik audytu, ślad audytowy, SIEM, przekazywanie logów, eksport logów, kto co otworzył, zgodność",
+            "retentionAudit": "dziennik audytu, ślad audytowy, SIEM, przekazywanie logów, eksport logów, kto co otworzył, zgodność, zbieranie logów",
             "dataProtectionDocuments": "RODO, rejestr czynności przetwarzania, ocena skutków, środki techniczne, dokumentacja zgodności, artykuł 30",
             "overviewMode": "automatycznie ręcznie hands-off hands-on kto zajmuje się kodem scalaj zapisuj wersje wysyłaj słownictwo",
             "guardrailsPosture": "wygoda, bezpieczny, pytaj przed, nie pytaj, w nocy, sen, zatwierdzenia",
@@ -12928,9 +12965,7 @@
                 "private": "Domyślnie prywatne"
             },
             "hint": {
-                "everyone": "Żadna nowa rozmowa nie może być prywatna.",
-                "chooses": "Każdy autor decyduje o każdej rozmowie.",
-                "private": "Nowe zaczynają się jako prywatne."
+                "everyone": "Żadna nowa rozmowa nie może być prywatna."
             },
             "locked": "Ustawiła to twoja organizacja, więc nie można tego tu zmienić.",
             "whoChanges": "Zmieniają to osoby z pełnym dostępem i właściciel.",
@@ -13153,7 +13188,7 @@
             "closeBody": "Wszystko, co w nim działa na {name}, zostanie zatrzymane.",
             "closeConfirm": "Zamknij terminal",
             "serviceTitle": "Ekran blokady i monity administratora",
-            "serviceNote": "Pozwala widzieć i obsługiwać ekran logowania i blokady, Ctrl+Alt+Del oraz monity administratora (UAC). Wymaga jednorazowej zgody administratora na tym komputerze. Pozwala też agentom uruchamiać polecenia jako administrator bez monitu, gdy włączone jest „Uruchamianie poleceń jako administrator”.",
+            "serviceNote": "Pozwala też agentom uruchamiać polecenia jako administrator bez monitu, gdy włączone jest „Uruchamianie poleceń jako administrator”.",
             "serviceNotSetUp": "Nieskonfigurowane",
             "serviceSetUp": "Skonfigurowane",
             "serviceOlder": "Skonfigurowane, starsza wersja",
@@ -13194,8 +13229,7 @@
             "isDefault": "Domyślne",
             "startHeader": "Słuchaj: {name}",
             "language": "Język",
-            "languagePlaceholder": "Wykrywany",
-            "languageNote": "Oznaczenie takie jak en lub pl-PL. Zostaw puste, aby został wykryty.",
+            "languagePlaceholder": "Wykryty albo en, pl-PL",
             "start": "Zacznij słuchać",
             "explainer": {
                 "title": "Słyszy tylko to, na co pozwalają przełączniki",
@@ -13593,10 +13627,15 @@
                 "offers": "Otwarty na",
                 "offersHeader": "Co może obcy, którego przyjmie",
                 "offersNone": "Nic nie obiecuje",
-                "offersHint": "Widoczne na jego wizytówce jako obietnica. Każda prośba o kontakt nadal czeka tu na człowieka.",
+                "offersHint": "Każda prośba o kontakt nadal czeka tu na człowieka.",
                 "personal": "Osobisty sandbox",
-                "personalOn": "Tylko dla Ciebie, do życia i prywatnych wiadomości. W katalogu widać go w grupie Ludzie.",
-                "personalOff": "Dla projektu, zespołu lub usługi. W katalogu widać go w grupie Projekty i usługi."
+                "personalHint": {
+                    "title": "Decyduje, gdzie pokaże go katalog",
+                    "yours": "Tylko dla Ciebie",
+                    "people": "Ludzie",
+                    "shared": "Projekt, zespół lub usługa",
+                    "projects": "Projekty i usługi"
+                }
             },
             "identity": {
                 "fingerprintHint": "To, co przypina kontakt. Przeczytaj go osobie, która dodaje ten sandbox, aby porównała go z tym, co pokazuje jej edytor.",
@@ -13690,7 +13729,6 @@
                 "noDescription": "Szukający nie widzą jeszcze opisu. Dodaj go w Karcie publicznej, żeby wiedzieli, o co pytać.",
                 "invite": {
                     "title": "Pozwól innym znaleźć ten sandbox",
-                    "line": "Wpisany pojawia się tutaj dla każdego, kto szuka kontaktów.",
                     "noDescription": "Szukający nie widzą jeszcze opisu, więc nie wiedzą, o co pytać.",
                     "describe": "Napisz go"
                 }
@@ -13724,8 +13762,7 @@
                 "mintFailed": "Nie udało się utworzyć klucza odzyskiwania",
                 "keepOff": "Przechowuj go poza sandboxem, w menedżerze haseł lub na papierze: jest pokazywany tylko ten jeden raz.",
                 "kept": "Zachowałem",
-                "recoverTitle": "Odzyskaj tę tożsamość",
-                "recoverLine": "Po utracie dysku tego sandboxa, kluczem odzyskiwania, który zachowałeś.",
+                "recoverTitle": "Odzyskaj tę tożsamość kluczem, który zachowałeś",
                 "recover": "Odzyskaj",
                 "paste": "Klucz odzyskiwania",
                 "recoverAsk": "Odzyskać tożsamość tego sandboxa?",
@@ -13963,8 +14000,7 @@
             "already": "{site} jest już dozwolona.",
             "empty": "Agenci nie mogą korzystać z tej przeglądarki, dopóki nie dodasz witryny.",
             "pause": "Wstrzymaj agentów w tej przeglądarce",
-            "pauseLine": "Od razu odbiera każdą stronę, którą trzyma tam agent, i zachowuje twoje witryny na później.",
-            "pausedLine": "Wstrzymane: żaden agent nie może korzystać z tej przeglądarki, a strony, które trzymali, zostały im odebrane.",
+            "pausedLine": "Żaden agent nie może korzystać z tej przeglądarki, a ich strony zostały im odebrane.",
             "allowedAt": "Dozwolona {when}",
             "remove": "Usuń {site}",
             "couldNotSave": "Nie udało się zapisać witryn tej przeglądarki.",
@@ -14104,18 +14140,18 @@
         "agentFromAnswers": {
             "group": "Z twoich odpowiedzi",
             "finished": "Gotowa praca",
-            "finishedOff": "Trafia dalej, zapisuje się i archiwizuje sama.",
-            "finishedOn": "Czeka, aż ją przejrzysz i włączysz.",
-            "finishedLands": "Trafia dalej sama, tak jak to ustawiłeś.",
-            "breaksOff": "Wysyłana dalej sama, najwyżej kilka prób.",
-            "breaksOn": "Czeka, aż wyślesz ją dalej.",
-            "breaksApart": "{count} przypadek ustawiony osobno. | {count} przypadki ustawione osobno. | {count} przypadków ustawionych osobno.",
+            "finishedOff": "Zapisuje się i kopiuje sama",
+            "finishedOn": "Czeka na twój przegląd",
+            "finishedLands": "Trafia dalej sama",
+            "breaksOff": "Wznawiana sama",
+            "breaksOn": "Czeka na ciebie",
+            "breaksApart": "{count} osobno | {count} osobno | {count} osobno",
             "questions": "Pytania agenta",
-            "questionsGo": "Agenci idą za własną rekomendacją.",
-            "questionsStop": "Agenci zatrzymują się po twoją zgodę.",
-            "awayWaits": "Pytanie czeka na ciebie, jak długo by cię nie było.",
-            "awayDecide": "Po {minutes} min: pytanie idzie za wyborem agenta.",
-            "awayDefer": "Po {minutes} min: pytanie jest zachowane dla ciebie."
+            "questionsGo": "Decyduje agent",
+            "questionsStop": "Czekają na ciebie",
+            "awayWaits": "Pytania czekają na ciebie",
+            "awayDecide": "Po {minutes} min decyduje agent",
+            "awayDefer": "Po {minutes} min zapisane dla ciebie"
         },
         "claudePlugins": {
             "title": "Wtyczki Claude"
@@ -14200,7 +14236,6 @@
             "statusBar": {
                 "group": "Tablica agentów",
                 "liveMetrics": "Metryki dla geeków",
-                "liveMetricsHint": "Wskaźniki i koszty na żywo na tablicy agentów.",
                 "hint": {
                     "header": "CPU, pamięć i dysk w nagłówku tablicy.",
                     "cards": "Na karcie każdego agenta: jego udział i koszt.",
@@ -14216,30 +14251,22 @@
                 "diffOpenImportsHint": "Pierwsza zmiana, która nie jest importem: nad nią jest już tylko lista importów",
                 "diffOpenTop": "Na górze",
                 "diffOpenTopHint": "Pierwsza zmiana w pliku, razem z importami",
-                "groupByModule": "Grupuj według modułu",
-                "groupByModuleHint": "Grupuj pliki według pakietu na listach do przeglądu.",
-                "largestFirst": "Najwięcej dodane najpierw",
-                "largestFirstHint": "Porządkuj listy do przeglądu według tego, ile każdy plik dodał, zamiast według ścieżki — w obrębie każdego pakietu."
-            },
-            "chat": {
-                "showToolCallsHint": "Pokazuj pojedyncze wywołania narzędzi w zapisie rozmowy."
+                "groupByModule": "Grupuj pliki według pakietu",
+                "largestFirst": "Najpierw pliki, w których dodano najwięcej"
             },
             "explorer": {
-                "fileNesting": "Zagnieżdżanie plików",
-                "fileNestingHint": "Zwijaj pliki folderu pod jego package.json w eksploratorze.",
+                "fileNesting": "Zwijaj pliki folderu pod jego package.json",
                 "group": "Drzewo plików"
             },
             "look": {
                 "group": "Wygląd",
                 "language": "Język",
-                "languageHint": "Język, w którym napisany jest ten interfejs. Twoje pliki, czaty i agenty pozostają nietknięte.",
                 "textSize": "Rozmiar tekstu",
                 "textSizeComfortableHint": "110% rozmiaru domyślnego",
                 "textSizeLarge": "Duży",
                 "textSizeNow": "Teraz {percent}%.",
                 "theme": "Motyw",
-                "wallpaper": "Tapeta",
-                "wallpaperHint": "Obraz za tablicą agentów, w jasnej lub ciemnej wersji Twojego motywu."
+                "wallpaper": "Tapeta za tablicą agentów"
             },
             "theme": {
                 "dark": "Ciemny",
@@ -14259,8 +14286,7 @@
                 "sunset": "Zachód słońca"
             },
             "plain": {
-                "languageHint": "Język, w którym napisany jest ten interfejs. Twoje pliki i rozmowy pozostają nietknięte.",
-                "wallpaperHint": "Obraz za tablicą asystentów, w jasnej lub ciemnej wersji Twojego motywu."
+                "wallpaper": "Tapeta za tablicą asystentów"
             }
         },
         "hostedHours": {
@@ -14381,8 +14407,7 @@
             "keptByMacos": "Zajęte przez macOS",
             "keptBySystem": "Zajęte przez system",
             "noCommandsMatch": "Żadne polecenie nie pasuje do „{query}”.",
-            "optionIsMeta": "Option jako klawisz Meta",
-            "optionIsMetaHint": "⌥B, ⌥F i ⌥. trafiają do powłoki jako skoki o słowo i ostatni argument, zamiast wpisywać ∫, ƒ i ≥.",
+            "optionIsMeta": "Option przeskakuje o słowo w terminalu",
             "pressKeysEsc": "Naciśnij klawisze… (Esc)",
             "recordShortcut": "Nagraj skrót",
             "recordShortcut2": "Nagraj skrót dla {label}",
@@ -14394,7 +14419,13 @@
             "unbind": "Odepnij",
             "unbind2": "Odepnij {label}",
             "unbound": "Nieprzypisane",
-            "worksInApp": "Działa w aplikacji"
+            "worksInApp": "Działa w aplikacji",
+            "optionHint": {
+                "title": "Wyłączone: Option wpisuje znaki specjalne",
+                "back": "Jedno słowo wstecz",
+                "forward": "Jedno słowo dalej",
+                "last": "Ostatni argument"
+            }
         },
         "settingsNotifications": {
             "notifyDevice": "Powiadamiaj to urządzenie",
@@ -14433,9 +14464,8 @@
             "updateFailed": "Aktualizacja profilu nie powiodła się.",
             "signIn": "Logowanie",
             "emailCode": "Kod z e-maila",
-            "emailCodeDetail": "intentic wysyła kod na adres {email} przy każdym logowaniu.",
             "google": "Google",
-            "googleLinked": "Połączone: możesz logować się także przez Google.",
+            "googleLinked": "Połączone",
             "googleNotLinked": "Niepołączone. Darmowy sandbox w chmurze wymaga logowania przez Google albo Gmail.",
             "linkGoogle": "Połącz konto Google"
         },
@@ -14471,7 +14501,7 @@
         },
         "analytics": {
             "title": "Analityka produktu",
-            "description": "Zdarzenia użycia i nagrania interfejsu podczas pracy, powiązane z Twoim kontem, żebyśmy widzieli, gdzie ludzie się zacinają. Treść Twojego obszaru roboczego jest w nich zamaskowana. Wyłączone — ta przeglądarka nie wysyła niczego."
+            "description": "Zdarzenia użycia i nagrania tego interfejsu, powiązane z Twoim kontem. Treść Twojego obszaru roboczego jest maskowana."
         },
         "settingsVoice": {
             "listen": "Słuchaj „{word}” na tym urządzeniu",
@@ -14530,8 +14560,7 @@
         },
         "conversations": {
             "title": "Rozmowy",
-            "startPrivate": "Zaczynaj moje rozmowy jako prywatne",
-            "startPrivateHint": "W {sandbox}. Nową rozmowę można jeszcze udostępnić przed pierwszą wiadomością.",
+            "startPrivate": "Zaczynaj moje rozmowy w {sandbox} jako prywatne",
             "saveFailed": "Nie udało się zapisać."
         },
         "settingsProjects": {
@@ -18829,8 +18858,7 @@
             "letGo": "Zwolnić ten telefon?",
             "letGoMeans": "Reguły zostają, ale użytkownik może je wyłączyć.",
             "letGoConfirm": "Zwolnij",
-            "code": "Kod odzyskiwania",
-            "codeUse": "Wpisany na telefonie zwalnia go",
+            "code": "Kod odzyskiwania, który zwalnia telefon",
             "show": "Pokaż",
             "kept": "Agenci osoby {person} nie mogą używać tego telefonu.",
             "letReach": "Pozwól"

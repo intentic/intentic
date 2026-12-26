@@ -380,10 +380,9 @@ const signInId = useId();
                     <div class="flex flex-col gap-2">
                         <SegmentedControl wrap :model-value="draft.agents" :options="AGENTS" :class="{ 'opacity-60': locked }" @update:model-value="pickAgents" />
                         <div v-if="advanced && draft.agents === `home`" class="flex items-center gap-3 py-1.5">
-                            <label :for="landsId" class="flex min-w-0 flex-1 cursor-pointer flex-col">
-                                <span class="text-sm text-content">{{ t(`sandbox.sandboxAccess.homeLands`) }}</span>
-                                <span class="text-xs text-muted">{{ t(`sandbox.sandboxAccess.homeLandsNote`) }}</span>
-                            </label>
+                            <label :for="landsId" class="min-w-0 flex-1 cursor-pointer text-sm text-content">{{
+                                t(`sandbox.sandboxAccess.homeLands`)
+                            }}</label>
                             <ToggleSwitch
                                 :input-id="landsId"
                                 :model-value="draft.lands === true"

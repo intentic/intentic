@@ -387,13 +387,11 @@
         "never": "noch nicht",
         "failedCheck": "Stichprobe nicht bestanden",
         "runNow": "Jetzt ausführen",
-        "awakeNote": "Rollen laufen beim geplanten Lesen und alle paar Minuten, solange diese Sandbox wach ist.",
         "guides": "Guides, die diese Sandbox beim Lesen fragt (Hosts oder Türadressen)",
         "refused": "Abgelehnt (eine pro Zeile: Autor-ID oder inp:-Referenz, ein Label-Wort, eine Notiz)",
         "refusedPlaceholder": "ia… spam postet überall denselben Link",
         "shelter": {
             "name": "Shelter",
-            "what": "nimmt Pushes der zugelassenen Autoren an und hält ihren Posteingang, während sie schlafen",
             "authors": "Zugelassene Autoren (Autor-IDs, Hosts oder Domains)",
             "held": "Beherbergt ({count}) | Beherbergt ({count})",
             "row": "{held} Umschläge, {mib} von {max} MiB · {author}",
@@ -403,7 +401,6 @@
         },
         "registry": {
             "name": "Registry",
-            "what": "bewahrt die Autoren in ihrem Umfang auf, liest sie von überall, wo sie liegen, und signiert, was sie hält",
             "authors": "Autoren, die sie neben den gefolgten und beherbergten aufbewahrt (Autor-IDs, Hosts oder Domains)",
             "types": "Datensatztypen, über die Guides gefunden",
             "typesPlaceholder": "Article BlogPosting",
@@ -418,7 +415,6 @@
         },
         "guide": {
             "name": "Guide",
-            "what": "liest die signierten Kataloge der Halter und beantwortet, wer einen Autor oder einen Typ hält",
             "seeds": "Halter für den Anfang (Hosts oder Türadressen)",
             "held": "Halter ({holders}) · {authors} Autoren",
             "row": "{authors} Autoren · {roles} · gelesen {when}",

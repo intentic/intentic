@@ -8,8 +8,8 @@ import PrivacyProviderMark from "./PrivacyProviderMark.vue";
 import TrustedProvidersExplainer from "./TrustedProvidersExplainer.vue";
 
 // Who may read personal data as it is: each provider by its own mark, what it is sent under the policy in force said
-// beside the switch that changes it, and a line on why only where its case is not the plain one (a model on this
-// machine, a runtime the gateway can't sit in front of). The writes go through the page, which owns the policy
+// beside the switch that changes it, and a line on why only where the shield can't cover it (a runtime the gateway can't
+// sit in front of). The writes go through the page, which owns the policy
 // and says a refusal beside the group that sent it.
 
 const t = useT();
@@ -32,14 +32,9 @@ const RECEIVES = computed<Record<ProviderReceives, { label: string; variant: Sta
     local: { label: t(`sandbox.agentPrivacyShield.receives.local`), variant: `neutral` },
 }));
 
-// A line under the name only where the provider's case is not the plain one: the pill already says what it is sent,
-// and the same sentence under every row is the repetition the list is for avoiding.
-const noteFor = (provider: PrivacyProvider): string | undefined => {
-    if (provider.local) {
-        return t(`sandbox.agentPrivacyShield.localNote`);
-    }
-    return provider.shieldable ? undefined : t(`sandbox.agentPrivacyShield.unshieldableNote`);
-};
+// A line under the name only where the shield can't cover the provider: the pill already says what every other is sent.
+const noteFor = (provider: PrivacyProvider): string | undefined =>
+    provider.local || provider.shieldable ? undefined : t(`sandbox.agentPrivacyShield.unshieldableNote`);
 
 const rows = computed(() =>
     providers.map((provider) => {

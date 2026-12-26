@@ -248,7 +248,6 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
         <section class="flex flex-col gap-3 py-4 @2xl:flex-row @2xl:gap-6">
             <div class="flex flex-col gap-0.5 @2xl:w-48 @2xl:shrink-0">
                 <SectionHeader :label="t(`automationFields.if`)" />
-                <span class="text-2xs text-subtle">{{ t(`automationFields.whatHasToBeTrue`) }}</span>
             </div>
             <!-- Its own root is the column, so it takes the column's sizing here instead of sitting in a wrapper. -->
             <ConditionFields :state="state" class="min-w-0 flex-1" />
@@ -324,7 +323,6 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
             <!-- “How” distinguishes the agent's behavior from where it runs. -->
             <div class="flex flex-col gap-0.5 @2xl:w-48 @2xl:shrink-0">
                 <SectionHeader :label="t(`automationFields.how`)" />
-                <span class="text-2xs text-subtle">{{ t(`automationFields.whoRunsWhatPays`) }}</span>
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-3">
                 <!-- Keep the same-shaped behavior and runtime pickers side by side. Only a new agent runs on a rung; a
@@ -509,7 +507,6 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                             :placeholder="t(`automationFields.readGrepGlob`)"
                             :aria-label="t(`automationFields.toolNamesJobMay`)"
                         />
-                        <p class="text-2xs text-subtle">{{ t(`automationFields.toolNamesCommaSeparated`) }}</p>
                     </div>
                 </details>
             </div>

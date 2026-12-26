@@ -57,7 +57,7 @@ const setKind = (kind: string, runner: string | undefined): void => {
         </RowNote>
 
         <!-- New chats, before the commands: the bigger move, and the one a person meets in the composer. -->
-        <Row icon="desktop" :title="t(`sandbox.agentOffload.sessionsTitle`)" :description="t(`sandbox.agentOffload.sessionsDetail`)">
+        <Row icon="desktop" :title="t(`sandbox.agentOffload.sessionsTitle`)">
             <template #control>
                 <Picker
                     :model-value="offload.sessions"

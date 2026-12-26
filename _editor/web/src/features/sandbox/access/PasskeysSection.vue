@@ -10,6 +10,7 @@ import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { selfMember, useMembers } from "../../../client/sandbox/useMembers";
 import { usePasskeys } from "./usePasskeys";
 import { useT } from "@intentic/ui/i18n";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // Passkeys on the Access tab: the sandbox is the relying party, so a passkey here opens THIS sandbox and no other.
 // Everyone manages their own; whoever runs people and access also sees members' (to reset one who is locked out), the
@@ -154,6 +155,20 @@ const codesText = computed(() => (codes.value ?? []).join(`\n`));
                 :title="t(`sandbox.passkeysSection.recoveryCodes`)"
                 :description="t(`sandbox.passkeysSection.unusedOneCodePlus`, { remaining: list.recovery?.remaining ?? 0 })"
             >
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.passkeysSection.recoveryHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { icon: `key`, text: t(`sandbox.passkeysSection.recoveryHint.code`) },
+                                    { icon: `google`, text: t(`sandbox.passkeysSection.recoveryHint.google`) },
+                                    { icon: `unlock`, text: t(`sandbox.passkeysSection.recoveryHint.opens`), tone: `good` },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <Button :label="t(`sandbox.passkeysSection.newCodes`)" size="small" tier="quiet" :disabled="busy" @click="regenerateCodes" />
                 </template>

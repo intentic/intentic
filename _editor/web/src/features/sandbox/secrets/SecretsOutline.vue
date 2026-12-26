@@ -26,7 +26,7 @@ const t = useT();
             <SkeletonRows :rows="2" description />
         </RowGroup>
         <RowGroup :label="t(`sandbox.sandboxSecrets.newHost.group`)">
-            <GuardrailRowOutline use-case="secrets.newHost" :note="t(`sandbox.sandboxSecrets.newHost.note`)" />
+            <GuardrailRowOutline use-case="secrets.newHost" />
         </RowGroup>
         <RowGroup>
             <template #label><span class="skeleton block h-2.5 w-28" aria-hidden="true" /></template>

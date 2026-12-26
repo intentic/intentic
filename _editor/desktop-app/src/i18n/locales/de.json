@@ -464,10 +464,6 @@
         },
         "channelLabel": "Kanal",
         "channelNext": "{channel} ab dem nächsten Neustart. Bis dahin bleibt dieser Computer bei {current}.",
-        "channelHint": {
-            "stable": "Jede Version, sobald sie im Beta-Kanal gelaufen ist",
-            "beta": "Neue Versionen zuerst, vor dem stabilen Kanal"
-        },
         "health": {
             "healthy": "in Ordnung",
             "failing": "fehlerhaft",
@@ -677,7 +673,6 @@
             "mouse": "Maus",
             "tap": "Zum Klicken tippen",
             "naturalScroll": "Natürliches Scrollen",
-            "naturalScrollHint": "Die Seite folgt deinen Fingern",
             "speed": "Geschwindigkeit",
             "slow": "Langsam",
             "fast": "Schnell",

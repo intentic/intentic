@@ -43,7 +43,7 @@ const setZone = (event: Event): void => {
         <Row
             icon="clock"
             :title="t(`sandbox.agentClock.scheduleTimesAreIn`)"
-            :description="readerDiffers ? t(`sandbox.agentClock.yourOwnClockIs`, { zone: localZone() }) : t(`sandbox.agentClock.whatAnAutomations`)"
+            :description="readerDiffers ? t(`sandbox.agentClock.yourOwnClockIs`, { zone: localZone() }) : undefined"
         >
             <template #control>
                 <select

@@ -9,6 +9,7 @@ import { here, page } from "../../../../lib/routes/links";
 import { useWhenAway } from "../../../../models/sandbox/guardrails/awayQuestions";
 import { SANDBOX_SETTINGS_KEY, useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import AwayMinutes from "../../../../parts/sandbox/AwayMinutes.vue";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 // WHEN THE OWNER IS AWAY (settings `whenAway`, contract schemas/when-away.ts): one switch, and how long nobody has to have
 // been at the editor. Until 2026-12-22 this was a night with hours on the sandbox's clock, which the wait beside it had
@@ -33,18 +34,34 @@ const stay = (): void => {
     }
 };
 
-const questionsLine = computed(() => {
-    const [answer, brief] =
-        questions.value === `defer`
-            ? [t(`sandbox.agentWhenAway.defer`), t(`sandbox.agentWhenAway.deferBrief`)]
-            : [t(`sandbox.agentWhenAway.decide`), t(`sandbox.agentWhenAway.decideBrief`)];
-    return t(`sandbox.agentWhenAway.fromGuardrails`, { answer, brief });
+// What a question gets then, in the guardrails' own words, and drawn on the row's name.
+const answer = computed(() => {
+    const question = { icon: `question-circle`, text: t(`sandbox.agentWhenAway.hint.question`) } as const;
+    return questions.value === `defer`
+        ? {
+              label: t(`sandbox.agentWhenAway.defer`),
+              title: t(`sandbox.agentWhenAway.hint.deferTitle`),
+              steps: [
+                  question,
+                  { icon: `play`, text: t(`sandbox.agentWhenAway.hint.rest`) },
+                  { icon: `user`, text: t(`sandbox.agentWhenAway.hint.asks`) },
+              ] as const,
+          }
+        : {
+              label: t(`sandbox.agentWhenAway.decide`),
+              title: t(`sandbox.agentWhenAway.hint.decideTitle`),
+              steps: [
+                  question,
+                  { icon: `check`, text: t(`sandbox.agentWhenAway.hint.picks`) },
+                  { icon: `list-check`, text: t(`sandbox.agentWhenAway.hint.lists`) },
+              ] as const,
+          };
 });
 </script>
 
 <template>
     <RowGroup v-if="away !== undefined" data-setting="agent-when-away" :label="t(`sandbox.agentWhenAway.group`)">
-        <Row icon="moon" :title="t(`sandbox.agentWhenAway.carryOn`)" :description="t(`sandbox.agentWhenAway.carryOnNote`)">
+        <Row icon="moon" :title="t(`sandbox.agentWhenAway.carryOn`)">
             <template #control>
                 <span class="flex items-center gap-3">
                     <AwayMinutes v-if="away.carryOn" :minutes="away.afterMinutes" @change="(afterMinutes: number) => change({ afterMinutes })" />
@@ -68,8 +85,10 @@ const questionsLine = computed(() => {
             </template>
         </Row>
         <template v-if="away.carryOn || away.leftAt !== undefined">
-            <Row icon="comments" :title="t(`sandbox.agentWhenAway.questions`)" :description="questionsLine" data-away-questions>
+            <Row icon="comments" :title="t(`sandbox.agentWhenAway.questions`)" data-away-questions>
+                <template #hint><HintLanes :title="answer.title" :lanes="[{ steps: answer.steps }]" /></template>
                 <template #control>
+                    <span class="text-xs text-muted">{{ answer.label }}</span>
                     <Button :as="RouterLink" :to="here(page.sandboxSettings(`guardrails`))" size="small" tier="quiet">
                         {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
                     </Button>

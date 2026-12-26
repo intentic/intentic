@@ -27,6 +27,7 @@ const pick = (next: PreviewGuardScope | undefined): void => {
 
 <template>
     <RowGroup v-if="!locked" data-setting="access-previews" :label="t(`sandbox.previewGuardSection.title`)">
+        <!-- allow(row-lines): who can read a file, which the picker beside it does not decide -->
         <Row icon="eye" :title="t(`sandbox.previewGuardSection.whoCanOpen`)" :description="t(`sandbox.previewGuardSection.note`)">
             <template v-if="current" #control>
                 <Picker

@@ -59,7 +59,7 @@ const time = computed(() => ledgerTime(proposal.at));
 </script>
 
 <template>
-    <Row icon="list-check" :title="proposal.title" :description="t(`sandbox.agentPrivacyShield.leaks.proposal.waiting`)">
+    <Row icon="list-check" :title="proposal.title">
         <template v-if="time !== undefined" #meta>
             <span v-tooltip.top="formatDateTime(time)">{{ formatDate(time) }}</span>
         </template>

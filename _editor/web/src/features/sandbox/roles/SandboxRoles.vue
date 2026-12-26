@@ -37,6 +37,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 import { useT } from "@intentic/ui/i18n";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // The roles this sandbox wears when it acts outside: which accounts it speaks through, where it opens, what it is told.
 // What a conversation wearing one may reach is access, changed on its Access tab. Not per-site: one role spans every platform under that name. Lives here, not on /capabilities, since it's a
@@ -437,16 +438,29 @@ const confirmRemove = async (): Promise<void> => {
 <template>
     <div class="flex flex-col gap-6">
         <DetailSwitch v-if="!detail.hosted && detail.offered.value" v-model="level" page class="self-end" :label="t(`shared.roles`)" />
-        <RowGroup
-            v-if="settings !== undefined && roles.length > 0"
-            data-setting="roles-new-chats"
-            :label="t(`sandbox.sandboxRoles.newChats`)"
-        >
-            <Row
-                icon="users"
-                :title="t(`sandbox.sandboxRoles.matchNewChatsTo`)"
-                :description="roleRouting ? t(`sandbox.sandboxRoles.firstMessageReadSend`) : t(`sandbox.sandboxRoles.nothingReadChatActs`)"
-            >
+        <RowGroup v-if="settings !== undefined && roles.length > 0" data-setting="roles-new-chats" :label="t(`sandbox.sandboxRoles.newChats`)">
+            <Row icon="users" :title="t(`sandbox.sandboxRoles.matchNewChatsTo`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.sandboxRoles.matchHint.title`)"
+                        :lanes="[
+                            {
+                                name: t(`sandbox.agentProceed.on`),
+                                steps: [
+                                    { icon: `comments`, text: t(`sandbox.sandboxRoles.matchHint.first`) },
+                                    { icon: `users`, text: t(`sandbox.sandboxRoles.matchHint.fits`) },
+                                ],
+                            },
+                            {
+                                name: t(`sandbox.agentProceed.off`),
+                                steps: [
+                                    { icon: `comments`, text: t(`sandbox.sandboxRoles.matchHint.none`) },
+                                    { icon: `users`, text: t(`sandbox.builtInRoles.fullAccess`) },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <ToggleSwitch
                         :model-value="roleRouting"

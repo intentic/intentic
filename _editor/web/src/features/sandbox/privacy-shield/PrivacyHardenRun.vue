@@ -9,6 +9,7 @@ import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { hardeningPrompt } from "../../../models/sandbox/privacyHardening";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // The press that starts a hardening session (privacyHardening.ts), on the run Fix with agent stands at and re-pointed
 // for this run alone by its caret, as every run button's is (AgentRunButton). What the agent will see depends on the
@@ -58,7 +59,21 @@ const run = (): void => {
 </script>
 
 <template>
-    <Row icon="sparkles" :title="t(`sandbox.agentPrivacyShield.leaks.harden.title`)" :description="t(`sandbox.agentPrivacyShield.leaks.harden.description`)">
+    <Row icon="sparkles" :title="t(`sandbox.agentPrivacyShield.leaks.harden.title`)">
+        <template #hint>
+            <HintLanes
+                :title="t(`sandbox.agentPrivacyShield.leaks.hardenHint.title`)"
+                :lanes="[
+                    {
+                        steps: [
+                            { icon: `exclamation-circle`, text: t(`sandbox.agentPrivacyShield.leaks.hardenHint.leaks`) },
+                            { icon: `robot`, text: t(`sandbox.agentPrivacyShield.leaks.hardenHint.agent`) },
+                            { icon: `user`, text: t(`sandbox.agentPrivacyShield.leaks.hardenHint.apply`) },
+                        ],
+                    },
+                ]"
+            />
+        </template>
         <template #control>
             <Button v-if="running !== undefined" size="small" tier="quiet" @click="show(running)">{{ t(`sandbox.agentPrivacyShield.leaks.harden.open`) }}</Button>
             <AgentRunButton

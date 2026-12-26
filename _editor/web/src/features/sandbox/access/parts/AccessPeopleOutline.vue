@@ -21,15 +21,14 @@ const access = useAccess();
                 <PersonCardSkeleton v-for="card in 3" :key="card" />
             </div>
         </Section>
-        <!-- The house rule's row (AccessConversations.vue): its fixed title, the hint as a bar, the three-way choice as a block. -->
+        <!-- The house rule's row (AccessConversations.vue): its fixed title, the three-way choice as a block. -->
         <RowGroup :label="t(`sandbox.sealHouse.title`)">
             <Row :title="t(`sandbox.sealHouse.rule`)" aria-hidden="true">
-                <template #description><span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-56 max-w-full" /></span></template>
                 <template #control><span class="skeleton block h-6 w-72 max-w-full rounded-lg" /></template>
             </Row>
         </RowGroup>
         <RowGroup v-if="canShip" :label="t(`sandbox.sandboxAccess.aiNotice`)">
-            <SkeletonRows :rows="1" description control />
+            <SkeletonRows :rows="1" control />
         </RowGroup>
     </div>
 </template>

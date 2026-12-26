@@ -149,7 +149,7 @@ const reveal = async (): Promise<void> => {
                     />
                 </template>
             </Row>
-            <Row v-if="config.managed || letting" icon="key" :title="t(`phoneRules.manage.code`)" :description="t(`phoneRules.manage.codeUse`)">
+            <Row v-if="config.managed || letting" icon="key" :title="t(`phoneRules.manage.code`)">
                 <template #control>
                     <Button v-if="code === undefined" size="small" tier="quiet" :label="t(`phoneRules.manage.show`)" @click="reveal" />
                     <span v-else class="flex items-center gap-1 font-mono text-sm tabular-nums text-content"

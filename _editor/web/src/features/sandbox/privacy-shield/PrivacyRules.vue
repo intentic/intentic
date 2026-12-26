@@ -77,14 +77,14 @@ const undo = (): void => {
 </script>
 
 <template>
-    <Row indent icon="filter" :title="t(`sandbox.agentPrivacyShield.rules`)" :description="t(`sandbox.agentPrivacyShield.rulesDescription`)">
+    <Row indent icon="filter" :title="t(`sandbox.agentPrivacyShield.rules`)">
         <!-- Adding one is the list's own action, top right where every list in the app keeps it. -->
         <template v-if="draft === undefined && rules.length < PRIVACY_RULES_MAX" #control>
             <Button size="small" tier="boring" :label="t(`sandbox.agentPrivacyShield.rulesAdd`)" :disabled="!ready" @click="startDraft">
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>
-        <template #below>
+        <template v-if="rows.length > 0 || draft !== undefined || removed !== undefined" #below>
             <div class="flex flex-col gap-2" :class="{ 'pointer-events-none opacity-60': !ready }">
                 <ul v-if="rows.length > 0 || draft !== undefined" class="flex flex-col divide-y divide-line-subtle">
                     <li v-for="row in rows" :key="row.rule.id" class="flex flex-col gap-2 py-1.5">
@@ -148,7 +148,6 @@ const undo = (): void => {
                         <PrivacyRuleEditor :rule="draft" draft :ready="ready" :kinds="kinds" @save="add" @cancel="draft = undefined" />
                     </li>
                 </ul>
-                <p v-else class="text-2xs text-subtle">{{ t(`sandbox.agentPrivacyShield.rulesEmpty`) }}</p>
 
                 <p v-if="removed !== undefined" aria-live="polite" class="flex items-baseline gap-1.5 text-2xs">
                     <span class="text-muted">{{ t(`sandbox.agentPrivacyShield.rulesRemoved`, { rule: removed.rule.title }) }}</span>

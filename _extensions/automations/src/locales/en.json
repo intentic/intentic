@@ -32,7 +32,7 @@
         "dailyMessageLimit": "Daily message limit",
         "decidePerPersonWho": "Decide per person who it answers",
         "decidePerPersonWho2": "Decide per person who it answers, and as whom",
-        "eachMessageRunsAgent": "Each message runs an agent turn on your account. Blank means {webchat_daily_max_default} a day.",
+        "eachMessageRunsAgent": "Each message runs an agent turn on your account.",
         "events": "Events",
         "every": "Every",
         "everyRepoChangeTouched": "every repo the change touched",
@@ -60,7 +60,6 @@
         "minutes2": "Minutes",
         "mon": "Mon",
         "monthly": "Monthly",
-        "n0FiresOnEvery": "0 fires on every occurrence. Short of the bar, a due run is recorded as skipped and says how far off it is.",
         "n0x4aaa": "0x4AAA…",
         "name": "Name",
         "nameWhoAnswers": "Name who it answers",
@@ -72,7 +71,6 @@
         "off": "Off",
         "onDay": "On day",
         "once": "Once",
-        "onePerLineScheme": "One per line, scheme and host only. www and the bare domain count separately.",
         "onlyAgentsWorkActually": "Only when an agent's work actually reaches your workspace.",
         "onlyAllowedSitesDaily": "Only the allowed sites and the daily limit are left.",
         "onlyRepoOptional": "Only this repo (optional)",
@@ -99,7 +97,6 @@
         "shownInYourClock": "Shown in your own clock; this schedule is set by {zone}.",
         "sitesOwnOauthClient": "Your site's own OAuth client. Add each allowed site to it as an authorized origin.",
         "source": "Source",
-        "standard5FieldCron": "Standard 5-field cron: minute hour day month weekday.",
         "starter": "Starter from {recipeNote}.",
         "staysInSandboxOnly": "Stays in your sandbox: only the site key is ever sent to a visitor's browser.",
         "strangersWritePromptsSaving": "Strangers write these prompts, so saving adds a read-only visitor chat to your roles.",
@@ -107,7 +104,6 @@
         "then": "Then",
         "theyTalkTo": "Speaks as",
         "thu": "Thu",
-        "toolNamesCommaSeparated": "Tool names, comma-separated. Empty leaves the role's own list alone.",
         "toolNamesJobMay": "Tool names this job may call",
         "tue": "Tue",
         "turnSettles": "A turn settles",
@@ -124,7 +120,6 @@
         "whatWakesAgent": "What wakes the agent.",
         "when": "When",
         "whoChat": "Who can chat",
-        "whoRunsWhatPays": "Who it runs as, and what pays for it.",
         "workLands": "Work lands",
         "workspace": "Workspace",
         "retired": "retired",
@@ -146,11 +141,9 @@
         "note": "Note",
         "noteOptional": "Note (optional)",
         "notePlaceholder": "Bun 1.4.3 is published",
-        "noteHint": "One line on what it is for. Its notifications lead with it.",
         "stopAfterFirstFire": "Stop after the first fire",
         "endsCaption": "It switches itself off {when} and tells you.",
         "if": "If",
-        "whatHasToBeTrue": "What has to be true first. No model runs to check it.",
         "conditionNone": "Always",
         "conditionGuard": "Command",
         "conditionUrl": "Web page",
@@ -161,10 +154,8 @@
         },
         "guardCommand": "Command that decides whether it goes ahead",
         "page": "Page",
-        "onlyWhatMatches": "Only what matches (optional)",
-        "pageCaption": "Blank watches the page's whole text. A regular expression narrows it to what it matches, its first group if it has one.",
+        "onlyWhatMatches": "Only what matches this regex (optional)",
         "checkNow": "Check now",
-        "checkNowHint": "Runs the check once, now. Nothing is saved.",
         "checkFailed": "Could not run the check.",
         "checkWaiting": "Not yet. It is still waiting:",
         "checkPassesFires": "Passes now, so its next check fires it. It sees:",
@@ -173,8 +164,7 @@
         "everyPass": "Every passing check",
         "onlyOnChange": "Only a change",
         "fireOnCaption": {
-            "pass": "Every check that passes sets it off.",
-            "change": "Only when what the check sees differs from last time. The first check just notes where things stand."
+            "change": "The first check only notes where things stand."
         },
         "targetAgent": "New agent",
         "targetConversation": "Continue a conversation",
@@ -432,7 +422,6 @@
         "failing": "Failing",
         "group": "Group",
         "groups": "Groups",
-        "howFiled": "Filed by the group each one names, else by the role it runs as.",
         "on": "On",
         "show": "Show",
         "total": "Total"
@@ -458,7 +447,6 @@
     },
     "automationLabels": {
         "group": "Group",
-        "groupHint": "Automations in one group share a shelf. Blank files it by its role.",
         "groupOptional": "Group (optional)",
         "groupPlaceholder": "Marketing"
     },
@@ -527,8 +515,7 @@
         "byRole": "From its role",
         "change": "Change group: {now}",
         "group": "Group",
-        "hint": "Leave blank to file it by its role.",
-        "placeholder": "Marketing"
+        "placeholder": "By its role"
     },
     "instructionsSection": {
         "copy": "Copy instructions",
@@ -552,7 +539,6 @@
     "service": {
         "runsAs": "Runs as",
         "owner": "Owner (limited only by its role)",
-        "authority": "Authority: the steward’s access, narrowed by its profile. Roles only narrow this further.",
         "inherit": "Same as automation",
         "steward": "Steward: {email}",
         "stewardLimits": "All steward access",

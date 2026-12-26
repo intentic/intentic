@@ -99,7 +99,6 @@ const shownProblem = computed(() => {
 const termLabels = computed(() => ({
     field: t(`sandbox.agentPrivacyShield.rule.termsField`),
     placeholder: t(`sandbox.agentPrivacyShield.rule.termsPlaceholder`),
-    empty: t(`sandbox.agentPrivacyShield.rule.termsEmpty`),
     hint: t(`sandbox.agentPrivacyShield.rule.termsHint`),
 }));
 

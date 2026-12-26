@@ -76,8 +76,13 @@ const save = async (): Promise<void> => {
         <PropertyPopover v-model="open" :anchor="anchor" :header="t(`groupProperty.group`)" :saving="saving" :error="error" @save="save">
             <label class="ui-field">
                 <span class="ui-field-label">{{ t(`groupProperty.group`) }}</span>
-                <input v-model="draft" maxlength="40" :placeholder="t(`groupProperty.placeholder`)" :class="ui.input()" @keydown.enter.prevent="save" />
-                <span class="text-xs text-subtle">{{ t(`groupProperty.hint`) }}</span>
+                <input
+                    v-model="draft"
+                    maxlength="40"
+                    :placeholder="t(`groupProperty.placeholder`)"
+                    :class="ui.input()"
+                    @keydown.enter.prevent="save"
+                />
             </label>
             <div v-if="named.length > 0" class="flex flex-wrap gap-1.5">
                 <button

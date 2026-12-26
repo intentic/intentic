@@ -107,6 +107,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
     <NavRail v-model="query" :groups="groups" filterable :placeholder="t(`sandbox.messages.list.filter`)" :aria-label="t(`sandbox.messages.list.label`)">
         <template #row="{ item }">
             <RouterLink v-if="item.kind === `request`" :to="linkTo(item.contact.id)" class="block rounded-md" :data-request="item.contact.id">
+                <!-- allow(row-lines): what waits on the reader, where a contact's last words stand on every other row -->
                 <Row
                     interactive
                     lead="face"

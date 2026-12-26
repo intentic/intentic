@@ -32,7 +32,7 @@
         "dailyMessageLimit": "Limite quotidienne de messages",
         "decidePerPersonWho": "Décider personne par personne à qui elle répond",
         "decidePerPersonWho2": "Décider personne par personne à qui elle répond, et en tant que qui",
-        "eachMessageRunsAgent": "Chaque message lance un tour d'agent sur votre compte. Vide signifie {webchat_daily_max_default} par jour.",
+        "eachMessageRunsAgent": "Chaque message lance un tour d'agent sur votre compte.",
         "events": "Événements",
         "every": "Chaque",
         "everyRepoChangeTouched": "chaque dépôt que le changement a touché",
@@ -60,7 +60,6 @@
         "minutes2": "Minutes",
         "mon": "Lun",
         "monthly": "Mensuel",
-        "n0FiresOnEvery": "0 déclenche à chaque occurrence. En dessous du seuil, une exécution due est notée comme sautée et indique de combien elle manque.",
         "n0x4aaa": "0x4AAA…",
         "name": "Nom",
         "nameWhoAnswers": "Nommez à qui elle répond",
@@ -72,7 +71,6 @@
         "off": "Désactivé",
         "onDay": "Le jour",
         "once": "Une fois",
-        "onePerLineScheme": "Un par ligne, schéma et hôte seulement. www et le domaine nu comptent séparément.",
         "onlyAgentsWorkActually": "Seulement quand le travail d'un agent atteint vraiment votre espace de travail.",
         "onlyAllowedSitesDaily": "Il ne reste que les sites autorisés et la limite quotidienne.",
         "onlyRepoOptional": "Ce dépôt uniquement (facultatif)",
@@ -99,7 +97,6 @@
         "shownInYourClock": "Affiché sur votre propre horloge ; cette planification suit {zone}.",
         "sitesOwnOauthClient": "Le client OAuth propre à votre site. Ajoutez-y chaque site autorisé comme origine autorisée.",
         "source": "Source",
-        "standard5FieldCron": "Cron standard à 5 champs : minute heure jour mois jour-de-semaine.",
         "starter": "Point de départ issu de {recipeNote}.",
         "staysInSandboxOnly": "Reste dans votre sandbox : seule la clé de site part vers le navigateur d'un visiteur.",
         "strangersWritePromptsSaving": "Ce sont des inconnus qui écrivent ces consignes : enregistrer ajoute donc un accueil en lecture seule à vos rôles.",
@@ -107,7 +104,6 @@
         "then": "Alors",
         "theyTalkTo": "Parle en tant que",
         "thu": "Jeu",
-        "toolNamesCommaSeparated": "Noms d'outils, séparés par des virgules. Vide laisse la liste propre du rôle telle quelle.",
         "toolNamesJobMay": "Noms d'outils que cette tâche peut appeler",
         "tue": "Mar",
         "turnSettles": "Un tour se stabilise",
@@ -124,7 +120,6 @@
         "whatWakesAgent": "Ce qui réveille l'agent.",
         "when": "Quand",
         "whoChat": "Qui peut discuter",
-        "whoRunsWhatPays": "En tant que qui elle tourne, et ce qui paie pour cela.",
         "workLands": "Du travail est intégré",
         "workspace": "Espace de travail",
         "retired": "retiré",
@@ -146,11 +141,9 @@
         "note": "Note",
         "noteOptional": "Note (facultative)",
         "notePlaceholder": "Bun 1.4.3 est publié",
-        "noteHint": "Une ligne sur son rôle. Ses notifications commencent par elle.",
         "stopAfterFirstFire": "S'arrêter après le premier déclenchement",
         "endsCaption": "Elle se désactive d'elle-même {when} et vous prévient.",
         "if": "Si",
-        "whatHasToBeTrue": "Ce qui doit être vrai d'abord. Aucun modèle ne tourne pour le vérifier.",
         "conditionNone": "Toujours",
         "conditionGuard": "Commande",
         "conditionUrl": "Page web",
@@ -161,10 +154,8 @@
         },
         "guardCommand": "Commande qui décide si elle se déclenche",
         "page": "Page",
-        "onlyWhatMatches": "Seulement ce qui correspond (facultatif)",
-        "pageCaption": "Vide, elle surveille tout le texte de la page. Une expression régulière la restreint à ce qui correspond, ou à son premier groupe s'il y en a un.",
+        "onlyWhatMatches": "Seulement ce qui correspond à cette regex (facultatif)",
         "checkNow": "Vérifier maintenant",
-        "checkNowHint": "Exécute la vérification une fois, maintenant. Rien n'est enregistré.",
         "checkFailed": "Impossible d'exécuter la vérification.",
         "checkWaiting": "Pas encore. Elle attend toujours :",
         "checkPassesFires": "Passe maintenant : sa prochaine vérification la déclenchera donc. Elle voit :",
@@ -173,8 +164,7 @@
         "everyPass": "Chaque vérification réussie",
         "onlyOnChange": "Seulement un changement",
         "fireOnCaption": {
-            "pass": "Chaque vérification réussie la déclenche.",
-            "change": "Seulement quand ce que voit la vérification diffère de la dernière fois. La première vérification note simplement l'état actuel."
+            "change": "La première vérification note simplement l'état actuel."
         },
         "targetAgent": "Nouvel agent",
         "targetConversation": "Poursuivre une conversation",
@@ -432,7 +422,6 @@
         "failing": "En échec",
         "group": "Groupe",
         "groups": "Groupes",
-        "howFiled": "Classées selon le groupe que chacune nomme, sinon selon le rôle sous lequel elle s'exécute.",
         "on": "Activées",
         "show": "Afficher",
         "total": "Total"
@@ -458,7 +447,6 @@
     },
     "automationLabels": {
         "group": "Groupe",
-        "groupHint": "Les automatisations d'un même groupe sont listées ensemble. Vide, elle est classée selon son rôle.",
         "groupOptional": "Groupe (facultatif)",
         "groupPlaceholder": "Marketing"
     },
@@ -527,8 +515,7 @@
         "byRole": "D'après son rôle",
         "change": "Changer de groupe : {now}",
         "group": "Groupe",
-        "hint": "Laisse vide pour la classer selon son rôle.",
-        "placeholder": "Marketing"
+        "placeholder": "Selon son rôle"
     },
     "instructionsSection": {
         "copy": "Copier les instructions",
@@ -552,7 +539,6 @@
     "service": {
         "runsAs": "Exécuter en tant que",
         "owner": "Propriétaire (limité uniquement par son rôle)",
-        "authority": "Autorité : accès du responsable, restreint par son profil. Les rôles le restreignent davantage.",
         "inherit": "Comme l’automatisation",
         "steward": "Responsable : {email}",
         "stewardLimits": "Tous les accès du responsable",

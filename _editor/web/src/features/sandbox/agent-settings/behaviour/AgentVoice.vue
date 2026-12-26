@@ -38,6 +38,7 @@ import {
 } from "./agentVoice";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
 import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 // How the agent's replies are spoken (SandboxSettings.voice, schemas/voice.ts): whether a hands-free turn is answered
 // out loud, which voice speaks each language, and a speech provider of the owner's own. The daemon reads these on every
@@ -283,7 +284,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
     <div class="flex flex-col gap-6">
         <RowGroup data-setting="agent-voice" :label="t(`sandbox.agentVoice.group`)">
             <template #actions><DetailSwitch v-model="level" :label="t(`sandbox.agentVoice.group`)" /></template>
-            <Row icon="volume-up" :title="t(`sandbox.agentVoice.replies`)" :description="t(`sandbox.agentVoice.repliesNote`)">
+            <Row icon="volume-up" :title="t(`sandbox.agentVoice.replies`)">
                 <template #control>
                     <ToggleSwitch
                         :model-value="voice.replies"
@@ -295,7 +296,28 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
             </Row>
 
             <!-- Off by default: a laptop's speakers without echo cancellation feed its own voice back as the person's. -->
-            <Row v-if="advanced" icon="microphone" :title="t(`sandbox.agentVoice.interrupt`)" :description="t(`sandbox.agentVoice.interruptNote`)">
+            <Row v-if="advanced" icon="microphone" :title="t(`sandbox.agentVoice.interrupt`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.agentVoice.interruptHint.title`)"
+                        :lanes="[
+                            {
+                                name: t(`sandbox.agentVoice.interruptHint.headphones`),
+                                steps: [
+                                    { icon: `microphone`, text: t(`sandbox.agentVoice.interruptHint.hearsYou`) },
+                                    { icon: `stop`, text: t(`sandbox.agentVoice.interruptHint.stops`), tone: `good` },
+                                ],
+                            },
+                            {
+                                name: t(`sandbox.agentVoice.interruptHint.speakers`),
+                                steps: [
+                                    { icon: `volume-up`, text: t(`sandbox.agentVoice.interruptHint.hearsItself`) },
+                                    { icon: `stop`, text: t(`sandbox.agentVoice.interruptHint.cutsOut`), tone: `faded` },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <ToggleSwitch
                         :model-value="voice.interrupt"
@@ -306,7 +328,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                 </template>
             </Row>
 
-            <Row icon="sliders-h" :title="t(`sandbox.agentVoice.speed`)" :description="t(`sandbox.agentVoice.speedNote`)">
+            <Row icon="sliders-h" :title="t(`sandbox.agentVoice.speed`)">
                 <template #control>
                     <select
                         class="ui-field-box ui-field-sm w-24"
@@ -321,7 +343,20 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
             </Row>
 
             <!-- The name every device of this sandbox listens for, where a reader switched listening on (Settings ▸ Voice). -->
-            <Row icon="microphone" :title="t(`sandbox.agentVoice.wakeWord`)" :description="t(`sandbox.agentVoice.wakeWordNote`)">
+            <Row icon="microphone" :title="t(`sandbox.agentVoice.wakeWord`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.agentVoice.wakeHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { icon: `microphone`, text: wakeShown },
+                                    { icon: `desktop`, text: t(`sandbox.agentVoice.wakeHint.where`) },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <input
                         type="text"
@@ -342,14 +377,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
             <RowNote v-else-if="wakeShort" icon="exclamation-triangle" tone="warning">{{ t(`sandbox.agentVoice.wakeWordShort`) }}</RowNote>
 
             <!-- One language at a time: the picker shows what speaks it now, and the list under it every language given a voice of its own. -->
-            <Row
-                v-if="view !== undefined"
-                icon="globe"
-                :title="t(`sandbox.agentVoice.voiceFor`)"
-                :description="t(`sandbox.agentVoice.voiceForNote`)"
-                wide-control
-                indent
-            >
+            <Row v-if="view !== undefined" icon="globe" :title="t(`sandbox.agentVoice.voiceFor`)" wide-control indent>
                 <template #control>
                     <div class="flex flex-wrap items-center gap-2">
                         <select
@@ -410,7 +438,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
 
         <!-- Speech off this sandbox: a model on one of its connections, or a service with a key of its own. -->
         <RowGroup v-if="advanced || away" data-setting="agent-speech-provider" :label="t(`sandbox.agentVoice.providerGroup`)">
-            <Row icon="volume-up" :title="t(`sandbox.agentVoice.provider`)" :description="t(`sandbox.agentVoice.providerNote`)">
+            <Row icon="volume-up" :title="t(`sandbox.agentVoice.provider`)">
                 <template #control>
                     <select
                         class="ui-field-box ui-field-sm w-60"
@@ -454,7 +482,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                 </Row>
             </template>
             <template v-if="cloud !== undefined">
-                <Row icon="key" :title="t(`sandbox.agentVoice.secret`)" :description="t(`sandbox.agentVoice.secretNote`)">
+                <Row icon="key" :title="t(`sandbox.agentVoice.secret`)">
                     <template #control>
                         <input
                             type="text"
@@ -474,7 +502,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                 </Row>
                 <RowNote v-if="keyFound === true" icon="check-circle" tone="success">{{ t(`sandbox.agentVoice.keyFound`) }}</RowNote>
                 <RowNote v-else-if="keyFound === false" icon="exclamation-triangle" tone="warning">{{ t(`sandbox.agentVoice.keyMissing`) }}</RowNote>
-                <Row icon="cpu" :title="t(`sandbox.agentVoice.model`)" :description="t(`sandbox.agentVoice.modelNote`)">
+                <Row icon="cpu" :title="t(`sandbox.agentVoice.model`)">
                     <template #control>
                         <input
                             type="text"
@@ -489,7 +517,7 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                         />
                     </template>
                 </Row>
-                <Row icon="waveform" :title="t(`sandbox.agentVoice.cloudVoice`)" :description="t(`sandbox.agentVoice.cloudVoiceNote`)">
+                <Row icon="waveform" :title="t(`sandbox.agentVoice.cloudVoice`)">
                     <template #control>
                         <input
                             type="text"
@@ -508,7 +536,26 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
             <RowNote v-if="speakerName !== undefined" icon="info-circle">{{ t(`sandbox.agentVoice.sentTo`, { provider: speakerName }) }}</RowNote>
 
             <!-- Only where a connection can hear: with none, this sandbox's own model is the only answer. -->
-            <Row v-if="hearing.length > 0" icon="microphone" :title="t(`sandbox.agentVoice.dictation`)" :description="t(`sandbox.agentVoice.dictationNote`)">
+            <Row v-if="hearing.length > 0" icon="microphone" :title="t(`sandbox.agentVoice.dictation`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.agentVoice.dictationHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { icon: `microphone`, text: t(`sandbox.agentVoice.wakeWord`) },
+                                    { icon: `box`, text: t(`sandbox.agentVoice.thisSandbox`) },
+                                ],
+                            },
+                            {
+                                steps: [
+                                    { icon: `align-left`, text: t(`sandbox.agentVoice.dictationHint.youSay`) },
+                                    { icon: `sparkles`, text: t(`sandbox.agentVoice.dictationHint.picked`) },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <select
                         class="ui-field-box ui-field-sm w-60"

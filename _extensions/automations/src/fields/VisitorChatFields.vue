@@ -42,7 +42,6 @@ const ANTI_BOT_OPTIONS = computed(
                     <Icon name="exclamation-triangle" class="text-2xs" />
                     {{ originsError }}
                 </span>
-                <p v-else class="text-2xs text-subtle">{{ t(`automationFields.onePerLineScheme`) }}</p>
             </label>
             <div class="ui-field">
                 <span class="text-xs text-subtle">{{ t(`automationFields.whoChat`) }}</span>
@@ -133,7 +132,7 @@ const ANTI_BOT_OPTIONS = computed(
                     :class="ui.input()"
                 />
                 <p class="text-2xs text-subtle">
-                    {{ t(`automationFields.eachMessageRunsAgent`, { webchat_daily_max_default: WEBCHAT_DAILY_MAX_DEFAULT }) }}
+                    {{ t(`automationFields.eachMessageRunsAgent`) }}
                 </p>
             </label>
         </div></div>

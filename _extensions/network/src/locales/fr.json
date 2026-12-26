@@ -387,13 +387,11 @@
         "never": "pas encore",
         "failedCheck": "a échoué à un contrôle",
         "runNow": "Lancer maintenant",
-        "awakeNote": "Les rôles tournent lors de la lecture programmée et toutes les quelques minutes tant que ce sandbox est éveillé.",
         "guides": "Guides que ce sandbox interroge quand il lit (hôtes ou adresses de portes)",
         "refused": "Refusés (un par ligne : id d’auteur ou référence inp:, un mot d’étiquette, une note)",
         "refusedPlaceholder": "ia… spam publie le même lien partout",
         "shelter": {
             "name": "Abri",
-            "what": "accepte les envois des auteurs qu’il admet et garde leur boîte de réception pendant qu’ils dorment",
             "authors": "Auteurs admis (ids d’auteur, hôtes ou domaines)",
             "held": "Abrités ({count}) | Abrités ({count})",
             "row": "{held} enveloppes, {mib} sur {max} Mio · {author}",
@@ -403,7 +401,6 @@
         },
         "registry": {
             "name": "Registre",
-            "what": "garde les auteurs de son périmètre, lus là où ils sont détenus, et signe ce qu’il détient",
             "authors": "Auteurs qu’il garde en plus de ceux suivis et abrités (ids d’auteur, hôtes ou domaines)",
             "types": "Types d’enregistrement, trouvés par les guides",
             "typesPlaceholder": "Article BlogPosting",
@@ -418,7 +415,6 @@
         },
         "guide": {
             "name": "Guide",
-            "what": "lit les catalogues signés des détenteurs et répond qui détient un auteur ou un type",
             "seeds": "Détenteurs de départ (hôtes ou adresses de portes)",
             "held": "Détenteurs ({holders}) · {authors} auteurs",
             "row": "{authors} auteurs · {roles} · lu {when}",

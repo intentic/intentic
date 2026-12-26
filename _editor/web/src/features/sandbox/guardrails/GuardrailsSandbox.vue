@@ -26,12 +26,7 @@ const judging = computed(() => guardrails.decide(`sandbox.commands`)?.rule === `
 const judgeChain = computed<readonly string[]>(() => judge.chain.value.map(modelChoiceLabel));
 
 const installs = computed(() => guardrails.decide(`sandbox.installs`)?.rule);
-const installsNote = computed(() => {
-    if (installs.value === `ask`) {
-        return t(`sandbox.guardrails.installs.askNote`);
-    }
-    return installs.value === `never` ? t(`sandbox.guardrails.installs.neverNote`) : undefined;
-});
+const installsNote = computed(() => (installs.value === `never` ? t(`sandbox.guardrails.installs.neverNote`) : undefined));
 </script>
 
 <template>

@@ -262,7 +262,7 @@ const generateOne = async (): Promise<void> => {
                      `secrets.newHost`, the same row Guardrails lists), so a sandbox that should never stop over a secret is not
                      set up a row at a time; each row can still answer for itself. Out of the way while a filter looks for one. -->
                 <RowGroup v-if="advanced && !filtering" :label="t(`sandbox.sandboxSecrets.newHost.group`)" data-setting="secrets-new-host">
-                    <GuardrailRow use-case="secrets.newHost" :note="t(`sandbox.sandboxSecrets.newHost.note`)" />
+                    <GuardrailRow use-case="secrets.newHost" />
                 </RowGroup>
 
                 <!-- A new secret is named here, above the groups: until it is stored the sandbox has not filed it anywhere. -->

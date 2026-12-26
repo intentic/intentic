@@ -74,7 +74,6 @@ const revokeSessions = async (): Promise<void> => {
             </Row>
 
             <Row icon="sign-out" tone="danger" :title="t(`sandbox.sandboxAccess.signOutEverywhere`)">
-                <template #description>{{ t(`sandbox.sandboxAccess.revokesEveryPassStay`) }}</template>
                 <template #control>
                     <!-- Clears the last run's receipt; the row says one thing at a time, not a stale result under a live confirm. -->
                     <Button

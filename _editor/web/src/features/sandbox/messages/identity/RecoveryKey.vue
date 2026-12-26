@@ -72,7 +72,7 @@ const recover = async (): Promise<void> => {
         </div>
     </RowNote>
 
-    <Row :title="t(`sandbox.messages.recovery.recoverTitle`)" :description="t(`sandbox.messages.recovery.recoverLine`)" data-recover>
+    <Row :title="t(`sandbox.messages.recovery.recoverTitle`)" data-recover>
         <template #control>
             <Button v-if="!recovering" :label="t(`sandbox.messages.recovery.recover`)" size="small" tier="quiet" @click="recovering = true" />
         </template>

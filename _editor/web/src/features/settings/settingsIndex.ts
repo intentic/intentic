@@ -55,7 +55,7 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         id: `start-private`,
         slug: `profile`,
         title: () => t(`settings.conversations.title`),
-        terms: () => [t(`settings.conversations.startPrivate`), t(`sandbox.sealHouse.mode.private`)],
+        terms: () => [t(`sandbox.sealHouse.mode.private`)],
     },
 
     // Appearance: its look one row at a time, since each row is a setting of its own that people name outright ("theme",

@@ -101,13 +101,11 @@ const failedUpdate = computed(() => {
 /* THE CHANNEL: the one the next boot runs, and the other at the reader's word. */
 const nextChannel = computed(() => (status.value === undefined ? `` : nextChannelOf(status.value)));
 const channelOptions = computed(() => CHANNELS.map((value) => ({ value, label: channelName(value) })));
-const channelHint = computed(() => {
+const channelPending = computed(() => {
     const now = status.value?.channel;
-    if (now !== undefined && nextChannel.value !== now) {
-        return t(`desktop.os.channelNext`, { channel: channelName(nextChannel.value), current: channelName(now) });
-    }
-    const channel: IntenticOsChannel | undefined = channelOf(nextChannel.value);
-    return channel === undefined ? undefined : t(`desktop.os.channelHint.${channel}`);
+    return now === undefined || nextChannel.value === now
+        ? undefined
+        : t(`desktop.os.channelNext`, { channel: channelName(nextChannel.value), current: channelName(now) });
 });
 const pickChannel = (value: string): void => {
     const channel = channelOf(value);
@@ -203,7 +201,7 @@ const isolation = computed(() => (status.value === undefined ? undefined : isola
         </RowGroup>
 
         <RowGroup>
-            <Row :title="t(`desktop.os.channelLabel`)" :description="channelHint">
+            <Row :title="t(`desktop.os.channelLabel`)" :description="channelPending">
                 <template #control>
                     <SegmentedControl
                         v-if="canSwitchChannel(status) && !running"

@@ -27,7 +27,8 @@ const { loaded, pending, adopt } = useRepoChecks();
                     :description="refreshError"
                 />
 
-                <!-- The empty state carries the whole feature for a workspace that has never used it: what the file is called and what it is for. -->
+                <!-- The empty state carries where to declare them; what they are for is the group's (i). -->
+                <!-- allow(row-lines): the file's name is the one thing a reader needs to start -->
                 <Row
                     v-else-if="repos.length === 0"
                     icon="shield"
@@ -53,7 +54,7 @@ const { loaded, pending, adopt } = useRepoChecks();
                 aria-busy="true"
                 :aria-label="t(`sandbox.agentRepoChecks.readingWhatWorkspacesRepositories`)"
             >
-                <SkeletonRows :rows="2" description control />
+                <SkeletonRows :rows="2" control />
             </RowGroup>
         </template>
         <template #failed="{ error, retry }">

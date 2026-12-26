@@ -13,7 +13,7 @@ const { settings, patch } = useSandboxSettings();
 
 <template>
     <RowGroup data-setting="agent-document-search" :label="t(`sandbox.agentDocumentSearch.group`)">
-        <Row icon="file-pdf" :title="t(`sandbox.agentDocumentSearch.title`)" :description="t(`sandbox.agentDocumentSearch.description`)">
+        <Row icon="file-pdf" :title="t(`sandbox.agentDocumentSearch.title`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="settings?.documentSearch ?? true"

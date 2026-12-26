@@ -1,21 +1,29 @@
 <!-- One use case of the guardrail posture as a row: what it is, what it answers now, and whether that is the posture's
      answer or one set for it alone. The picker offers only the answers the use case takes, after "follow the posture",
      which is worded as what it gives now ("Allow · Comfort") so the closed picker always says what happens. Each pick
-     saves on its own. -->
+     saves on its own. What counts as the use case is on its name. -->
 <script setup lang="ts">
 import { guardrailRulesOf, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { Notice, Picker, Row } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import HintLanes from "../../components/hint/HintLanes.vue";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
-import { FOLLOW, postureWord, type RuleChoice, ruleChoices, ruleWord, USE_CASE_ICONS, useCaseNote, useCaseTitle } from "../../models/sandbox/guardrails/guardrailWords";
+import {
+    FOLLOW,
+    postureWord,
+    type RuleChoice,
+    ruleChoices,
+    ruleWord,
+    USE_CASE_ICONS,
+    useCaseCard,
+    useCaseTitle,
+} from "../../models/sandbox/guardrails/guardrailWords";
 
-const { useCase, title, note } = defineProps<{
+const { useCase, title } = defineProps<{
     useCase: GuardrailUseCase;
     /** Its name in place of the use case's own, where the group it stands in already says that. */
     title?: string;
-    /** Said under the title in place of the use case's own note, where the page it stands on changes what is worth saying. */
-    note?: string;
 }>();
 
 const t = useT();
@@ -49,8 +57,7 @@ const pick = (next: RuleChoice | undefined): void => {
 
 <template>
     <Row v-if="guardrails.knows(useCase)" :icon="USE_CASE_ICONS[useCase]" :title="name" :data-guardrail="useCase">
-        <!-- In full, not clipped to a line: what each answer does here is the reason to read the row. -->
-        <template #description>{{ note ?? useCaseNote(useCase) }}</template>
+        <template #hint><HintLanes v-bind="useCaseCard(useCase)" /></template>
         <template #control>
             <Picker
                 v-if="canSet"

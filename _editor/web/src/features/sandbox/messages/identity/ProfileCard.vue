@@ -13,6 +13,7 @@ import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import ProfileField from "./ProfileField.vue";
 import { useListingPatch } from "./useListingPatch";
 import ProfileExplainer from "./ProfileExplainer.vue";
+import HintLanes from "../../../../components/hint/HintLanes.vue";
 
 // THIS SANDBOX'S PROFILE, what another one sees of it: its face, its name and the address a contact adds, copied in one
 // press, then its card's words (what it is for, the keywords and languages it is found by, what it is open to from a
@@ -234,12 +235,26 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
 
         <!-- compat(daemon<1.469.0): one from before the mark answers none, and would not keep one. -->
         <template v-if="listingServed() && listing?.personal !== undefined">
-            <Row
-                as="label"
-                :title="t(`sandbox.messages.profile.personal`)"
-                :description="personal ? t(`sandbox.messages.profile.personalOn`) : t(`sandbox.messages.profile.personalOff`)"
-                data-profile-personal
-            >
+            <Row as="label" :title="t(`sandbox.messages.profile.personal`)" data-profile-personal>
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.messages.profile.personalHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { icon: `user`, text: t(`sandbox.messages.profile.personalHint.yours`) },
+                                    { icon: `users`, text: t(`sandbox.messages.profile.personalHint.people`) },
+                                ],
+                            },
+                            {
+                                steps: [
+                                    { icon: `box`, text: t(`sandbox.messages.profile.personalHint.shared`) },
+                                    { icon: `folder`, text: t(`sandbox.messages.profile.personalHint.projects`) },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <ToggleSwitch :model-value="personal" :disabled="busy !== undefined" :aria-label="t(`sandbox.messages.profile.personal`)" @update:model-value="setPersonal" />
                 </template>

@@ -41,10 +41,8 @@ const {
         /** The field's accessible name, and the list's. */
         readonly field: string;
         readonly placeholder: string;
-        /** Said under the field while the list is empty. */
-        readonly empty: string;
-        /** Said under the field while nothing is typed. */
-        readonly hint: string;
+        /** Said under the field while nothing is typed: only what the placeholder cannot say. */
+        readonly hint?: string;
     };
 }>();
 
@@ -259,8 +257,7 @@ const cancelEdit = (): void => {
                     t(`sandbox.agentPrivacyShield.values.noMatch`, { value: query })
                 }}</span>
                 <span v-else-if="query !== ``" class="text-subtle">{{ t(`sandbox.agentPrivacyShield.values.addAnyway`, { value: query }) }}</span>
-                <span v-else-if="values.length === 0" class="text-subtle">{{ labels.empty }}</span>
-                <span v-else class="text-subtle">{{ labels.hint }}</span>
+                <span v-else-if="labels.hint !== undefined" class="text-subtle">{{ labels.hint }}</span>
             </p>
         </div>
 

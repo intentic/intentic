@@ -24,12 +24,6 @@ const ATTRIBUTION_OPTIONS = computed((): { label: string; value: CommitAttributi
     { label: t(`sandbox.agentCommitAuthor.nobody`), value: `intentic` },
 ]);
 
-const ATTRIBUTION_NOTES = {
-    person: () => t(`sandbox.agentCommitAuthor.namesYouAuthor`),
-    trailer: () => t(`sandbox.agentCommitAuthor.namesYouCoAuthor`),
-    intentic: () => t(`sandbox.agentCommitAuthor.namesNobody`),
-} satisfies Record<CommitAttribution, () => string>;
-
 // The three choices as a legend, then the one rule no row states. That a pushed commit publishes the address is said under
 // the field it is typed in, and that an unset one names nobody by the row itself, so neither is said again here.
 const hintFacts = computed((): HintFact[] => [
@@ -49,7 +43,7 @@ const hintFacts = computed((): HintFact[] => [
                 :facts="hintFacts"
             />
         </template>
-        <Row icon="users" :title="t(`sandbox.agentCommitAuthor.attribution`)" :description="ATTRIBUTION_NOTES[attribution]()">
+        <Row icon="users" :title="t(`sandbox.agentCommitAuthor.attribution`)">
             <template #control>
                 <SegmentedControl
                     :model-value="attribution"

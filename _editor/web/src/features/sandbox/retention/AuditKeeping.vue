@@ -113,7 +113,7 @@ const forwardingLine = computed(() => {
 
 <template>
     <RowGroup data-setting="retention-audit" :label="t(`sandbox.retention.auditKeeping`)">
-        <Row :icon="AUDIT_ROW.icon" :title="auditTitle" :description="t(AUDIT_ROW.note)">
+        <Row :icon="AUDIT_ROW.icon" :title="auditTitle">
             <template #control>
                 <DaysField
                     :days="audit?.retentionDays ?? AUDIT_RETENTION_DAYS_DEFAULT"
@@ -126,7 +126,7 @@ const forwardingLine = computed(() => {
                 />
             </template>
         </Row>
-        <Row icon="eye" :title="t(`sandbox.sandboxAudit.readsTitle`)" :description="t(`sandbox.sandboxAudit.readsDescription`)">
+        <Row icon="eye" :title="t(`sandbox.sandboxAudit.readsTitle`)">
             <template #control>
                 <ToggleSwitch
                     :model-value="audit?.recordReads ?? false"
@@ -137,11 +137,10 @@ const forwardingLine = computed(() => {
             </template>
         </Row>
         <!-- The address is the row's control, as every other setting on the page is: an empty box is "off". A refused address
-             takes the description's place, so the row stays the height it was and the reason sits beside the box. -->
+             is the row's one line, so the reason sits beside the box. -->
         <Row icon="external-link" :title="t(`sandbox.sandboxAudit.forwardTitle`)">
-            <template #description>
-                <span v-if="urlError !== undefined" :id="URL_ERROR_ID" :class="toneInk(`danger`)">{{ urlError }}</span>
-                <template v-else>{{ t(`sandbox.sandboxAudit.forwardDescription`) }}</template>
+            <template v-if="urlError !== undefined" #description>
+                <span :id="URL_ERROR_ID" :class="toneInk(`danger`)">{{ urlError }}</span>
             </template>
             <template #control>
                 <!-- The shell is the frame and takes the focus; the scheme is printed, never typed. -->
@@ -172,7 +171,7 @@ const forwardingLine = computed(() => {
                 </label>
             </template>
         </Row>
-        <Row icon="key" :title="t(`sandbox.sandboxAudit.forwardSecretLabel`)" :description="t(`sandbox.sandboxAudit.forwardSecretHint`)">
+        <Row icon="key" :title="t(`sandbox.sandboxAudit.forwardSecretLabel`)">
             <template #control>
                 <Picker
                     :model-value="audit?.forwardSecret === `` || audit === undefined ? NO_SECRET : audit.forwardSecret"

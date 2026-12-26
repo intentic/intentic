@@ -12,6 +12,7 @@ import PrivacyProposalCard from "./PrivacyProposalCard.vue";
 import { shortKindNames } from "../../../models/sandbox/privacyKinds";
 import { usePrivacyLeaks } from "../../../models/sandbox/usePrivacyLeaks";
 import { shieldRefusal } from "../../../models/sandbox/usePrivacyShield";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // Personal data that reached an untrusted provider as it was (schemas/privacy-leaks.ts): reported here or from a chat,
 // or suspected by a scan run on this machine. Reporting or confirming one masks its exact value from then on; the
@@ -139,11 +140,7 @@ const proposalNotice = (id: string) => {
             <template #info>
                 <LeaksExplainer />
             </template>
-            <Row
-                icon="shield"
-                :title="t(`sandbox.agentPrivacyShield.leaks.report.title`)"
-                :description="t(`sandbox.agentPrivacyShield.leaks.report.description`)"
-            >
+            <Row icon="shield" :title="t(`sandbox.agentPrivacyShield.leaks.report.title`)">
                 <template #below>
                     <div class="flex flex-col gap-1.5">
                         <form class="flex flex-wrap items-center gap-2" @submit.prevent="send">
@@ -177,11 +174,21 @@ const proposalNotice = (id: string) => {
                 </template>
             </Row>
 
-            <Row
-                icon="search"
-                :title="t(`sandbox.agentPrivacyShield.leaks.scan.title`)"
-                :description="t(`sandbox.agentPrivacyShield.leaks.scan.description`)"
-            >
+            <Row icon="search" :title="t(`sandbox.agentPrivacyShield.leaks.scan.title`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`sandbox.agentPrivacyShield.leaks.scanHint.title`)"
+                        :lanes="[
+                            {
+                                steps: [
+                                    { icon: `comments`, text: t(`sandbox.agentPrivacyShield.leaks.scanHint.read`) },
+                                    { icon: `user`, text: t(`sandbox.agentPrivacyShield.leaks.scanHint.confirm`) },
+                                    { icon: `eye-slash`, text: t(`sandbox.agentPrivacyShield.leaks.scanHint.masked`), tone: `good` },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <Button size="small" tier="boring" :disabled="scanning" @click="scan">{{
                         t(`sandbox.agentPrivacyShield.leaks.scan.run`)

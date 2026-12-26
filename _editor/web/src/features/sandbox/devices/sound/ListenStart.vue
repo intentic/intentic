@@ -66,7 +66,6 @@ const start = async (): Promise<void> => {
                     spellcheck="false"
                     :placeholder="t(`sandbox.deviceSound.languagePlaceholder`)"
                 />
-                <span class="text-2xs text-subtle">{{ t(`sandbox.deviceSound.languageNote`) }}</span>
             </label>
             <Notice v-if="failure" :of="noticeOf(failure)" />
             <div class="flex items-center justify-end gap-2 border-t border-line-subtle pt-3">

@@ -10,7 +10,7 @@ const t = useT();
 
 <template>
     <RowGroup :label="t(`sandbox.agentPrivacyShield.title`)">
-        <Row icon="eye-slash" :title="t(`sandbox.agentPrivacyShield.shieldPersonalData`)" :description="t(`sandbox.agentPrivacyShield.whatItKeeps`)">
+        <Row icon="eye-slash" :title="t(`sandbox.agentPrivacyShield.shieldPersonalData`)">
             <template #control><span class="skeleton block h-7 w-36 rounded-md" aria-hidden="true" /></template>
         </Row>
     </RowGroup>

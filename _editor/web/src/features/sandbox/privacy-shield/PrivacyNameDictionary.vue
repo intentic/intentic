@@ -6,7 +6,7 @@ import {
     type PrivacyOwnNameList,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, DisclosureRow, FilterBar, Icon, Notice, ToggleSwitch, ui, useRemembered } from "@intentic/ui";
+import { Button, DisclosureRow, FilterBar, Icon, InfoHint, Notice, ToggleSwitch, ui, useRemembered } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -14,6 +14,7 @@ import { dictionaryOf, inflects, listKindWords, mintId, newOwnList, withListOn, 
 import { type NameTrait, nameVerdict, shownWord, sourceHost, traitsOf } from "./privacyShield";
 import PrivacyOwnListEditor from "./PrivacyOwnListEditor.vue";
 import { usePrivacyDictionary } from "../../../models/sandbox/usePrivacyShield";
+import HintLanes from "../../../components/hint/HintLanes.vue";
 
 // What the shield's name dictionary holds, under "Finding names", and the sandbox's say over it: each built-in list with
 // how many words, how they are matched and where they come from, and a switch to stop reading it; the sandbox's own lists
@@ -232,7 +233,39 @@ const INERT = `pointer-events-none opacity-60`;
     >
         <template #below>
             <div class="flex flex-col gap-3 pb-1">
-                <p class="text-2xs text-muted">{{ t(`sandbox.agentPrivacyShield.dictionaryIntro`) }}</p>
+                <InfoHint
+                    class="self-start"
+                    :label="t(`sandbox.agentPrivacyShield.nameHint.label`)"
+                    :text="t(`sandbox.agentPrivacyShield.nameHint.label`)"
+                    wide
+                >
+                    <HintLanes
+                        :title="t(`sandbox.agentPrivacyShield.nameHint.title`)"
+                        :lanes="[
+                            {
+                                name: t(`sandbox.agentPrivacyShield.nameHint.both`),
+                                steps: [
+                                    { icon: `user`, text: `Anna Kowalska` },
+                                    { icon: `eye-slash`, text: t(`sandbox.agentPrivacyShield.nameHint.masked`), tone: `good` },
+                                ],
+                            },
+                            {
+                                name: t(`sandbox.agentPrivacyShield.nameHint.titled`),
+                                steps: [
+                                    { icon: `user`, text: `Dr Kowalska` },
+                                    { icon: `eye-slash`, text: t(`sandbox.agentPrivacyShield.nameHint.masked`), tone: `good` },
+                                ],
+                            },
+                            {
+                                name: t(`sandbox.agentPrivacyShield.nameHint.alone`),
+                                steps: [
+                                    { icon: `user`, text: `Anna` },
+                                    { icon: `eye`, text: t(`sandbox.agentPrivacyShield.nameHint.kept`), tone: `faded` },
+                                ],
+                            },
+                        ]"
+                    />
+                </InfoHint>
 
                 <Notice v-if="error !== undefined" tone="danger">{{ error }}</Notice>
 
@@ -268,10 +301,7 @@ const INERT = `pointer-events-none opacity-60`;
                 <div class="flex flex-col gap-2" :class="{ [INERT]: !ready }">
                     <!-- Adding one is the list's own action, top right of its heading where every list in the app keeps it. -->
                     <div class="flex items-start justify-between gap-3">
-                        <div class="flex min-w-0 flex-col gap-0.5">
-                            <p class="text-xs font-medium text-content">{{ t(`sandbox.agentPrivacyShield.ownLists`) }}</p>
-                            <p class="text-2xs text-muted">{{ t(`sandbox.agentPrivacyShield.ownListsNote`) }}</p>
-                        </div>
+                        <p class="min-w-0 text-xs font-medium text-content">{{ t(`sandbox.agentPrivacyShield.ownLists`) }}</p>
                         <Button
                             v-if="ownLists.length < PRIVACY_OWN_LISTS_MAX"
                             size="small"

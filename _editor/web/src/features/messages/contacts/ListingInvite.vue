@@ -33,7 +33,7 @@ const profile = computed(() => sandboxSectionPath(`messages`));
             <Row
                 as="label"
                 :title="t(`sandbox.messages.listing.invite.title`)"
-                :description="listed ? state.line : t(`sandbox.messages.listing.invite.line`)"
+                :description="listed ? state.line : undefined"
                 :data-listing-state="view.directory.state"
                 data-listing-invite
             >
