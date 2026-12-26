@@ -136,13 +136,14 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                         ownsNone ? t(`settings.settingsProjects.noSandbox`) : t(`settings.settingsProjects.none`)
                     }}</RowNote>
                     <div v-if="(claims.data.value ?? []).length > 0" class="divide-y divide-line-subtle">
-                        <Row
-                            v-for="row in claims.data.value"
-                            :key="row.project"
-                            icon="folder"
-                            :title="row.project"
-                            :description="t(`settings.settingsProjects.reportsLandIn`, { sandbox: nameOf(row) })"
-                        >
+                        <Row v-for="row in claims.data.value" :key="row.project" icon="folder" :title="row.project">
+                            <template #meta>
+                                <!-- The sandbox its reports land in, as the group's (i) draws it. -->
+                                <span class="flex min-w-0 items-center gap-1">
+                                    <Icon name="box" class="shrink-0" aria-hidden="true" />
+                                    <span class="min-w-0 truncate">{{ nameOf(row) }}</span>
+                                </span>
+                            </template>
                             <template #control>
                                 <Button
                                     :label="t(`settings.settingsProjects.release`)"
@@ -156,16 +157,11 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                         </Row>
                     </div>
                     <div v-if="suggestions.length > 0" class="divide-y divide-line-subtle" data-project-suggestions>
-                        <Row
-                            v-for="name in suggestions"
-                            :key="name"
-                            icon="folder"
-                            :title="name"
-                            :description="t(`settings.settingsProjects.suggested`, { sandbox: active?.name ?? `` })"
-                        >
+                        <!-- The press names the sandbox it claims for, which is what sets these apart from the claimed ones above. -->
+                        <Row v-for="name in suggestions" :key="name" icon="folder" :title="name">
                             <template #control>
                                 <Button
-                                    :label="t(`settings.settingsProjects.claim`)"
+                                    :label="t(`settings.settingsProjects.claimFor`, { sandbox: active?.name ?? `` })"
                                     size="small"
                                     tier="quiet"
                                     :disabled="busy"
@@ -177,7 +173,7 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                 </template>
                 <template #fallback>
                     <div role="status" aria-busy="true" class="divide-y divide-line-subtle">
-                        <SkeletonRows :rows="2" description meta />
+                        <SkeletonRows :rows="2" meta />
                     </div>
                 </template>
             </Await>

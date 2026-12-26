@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RepoCheckMoment, RepoChecksSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { Row, type Tip, timeAgo, ToggleSwitch } from "@intentic/ui";
-import { computed } from "vue";
+import { DisclosureRow, type Tip, timeAgo, ToggleSwitch } from "@intentic/ui";
+import { computed, ref } from "vue";
 import RuleCommand from "./RuleCommand.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -103,8 +103,8 @@ const waitingWhileRunning = computed((): number => {
 
 type Status = { tone: `success` | `warning` | `default`; words: string | undefined } | undefined;
 
-// What the switch means right now; a repository declaring nothing has nothing to switch. The healthy state has no words:
-// the switch standing on and the shield turning green already say it runs, so a line only appears when something is off.
+// What the switch means right now; a repository declaring nothing has nothing to switch. On and off have no words: the
+// switch and the shield's colour say which, so a line only appears when part of the file waits.
 const status = computed((): Status => {
     if (entry.checks.length === 0) {
         return undefined;
@@ -119,16 +119,30 @@ const status = computed((): Status => {
     }
     return entry.adopted
         ? { tone: `success`, words: undefined }
-        : { tone: `default`, words: t(`sandbox.repoCheckRow.declaredNotRunningNothing`) };
+        : { tone: `default`, words: undefined };
 });
 
 const STATUS_TEXT = { success: `text-success`, warning: `text-warning`, default: `text-subtle` } as const;
 
 const statusWords = computed((): string | undefined => status.value?.words);
+
+// The commands are read before they are agreed to, so they stand open until they run; once they do, the row is one line
+// that counts them. In a list of repositories only: a surface about one repository (`title`) always shows them.
+const pressed = ref<boolean>();
+const listed = computed(() => entry.error === undefined && groups.value.length > 0);
+const folds = computed(() => title === undefined && listed.value);
+const open = computed({
+    get: () => listed.value && (!folds.value || (pressed.value ?? !entry.adopted)),
+    set: (next) => {
+        if (folds.value) {
+            pressed.value = next;
+        }
+    },
+});
 </script>
 
 <template>
-    <Row indent icon="shield" :tone="status?.tone ?? `default`">
+    <DisclosureRow v-model:open="open" icon="shield" :tone="status?.tone ?? `default`" :disabled="!folds">
         <template #title>
             <span class="flex min-w-0 items-baseline gap-x-2">
                 <span class="min-w-0 truncate">{{ title ?? name }}</span>
@@ -143,6 +157,7 @@ const statusWords = computed((): string | undefined => status.value?.words);
             }}</span>
             <span v-else-if="status !== undefined" :class="STATUS_TEXT[status.tone]">{{ statusWords }}</span>
         </template>
+        <template v-if="folds && !open" #meta>{{ t(`sandbox.repoCheckRow.checkCount`, { count: entry.checks.length }, entry.checks.length) }}</template>
         <!-- Only a declaration has anything to adopt. -->
         <template v-if="entry.checks.length > 0" #control>
             <ToggleSwitch
@@ -155,7 +170,7 @@ const statusWords = computed((): string | undefined => status.value?.words);
         <!-- No surface of its own: `indent` starts the list under the title, which is what says it belongs to this row, as
              every other row's sub-block in the sandbox settings does. One line per check: the moment in a narrow leading
              column (named once per moment), the command, and its verdict at the trailing edge. -->
-        <template v-if="entry.error === undefined && groups.length > 0" #below>
+        <template #below>
             <div class="flex min-w-0 flex-col gap-1.5 text-xs">
                 <div v-for="group in groups" :key="group.when" class="flex min-w-0 items-baseline gap-3">
                     <p
@@ -195,5 +210,5 @@ const statusWords = computed((): string | undefined => status.value?.words);
                 </div>
             </div>
         </template>
-    </Row>
+    </DisclosureRow>
 </template>

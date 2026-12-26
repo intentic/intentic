@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, ToggleSwitch, Verdict } from "@intentic/ui";
-import { computed } from "vue";
+import { DisclosureRow, formatTokens, Notice, Row, RowGroup, RowNote, timeAgo, ToggleSwitch, Verdict } from "@intentic/ui";
+import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { useSavings } from "../../usage/useSavings";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
@@ -14,8 +14,8 @@ import CommandOutputExplainer from "./explainers/CommandOutputExplainer.vue";
 import { here, page } from "../../../../lib/routes/links";
 
 // Shell-output filter as one switch. What it saved sits under it; the per-cleaner switches, the commands no cleaner
-// covers and the measurement table are tuning, which the section's Advanced view draws. Simple says only the figure,
-// and a line when some cleaners are off, so a pruned list is never hidden by the simpler view.
+// covers and the measurement table are tuning, which the section's Advanced view draws as two rows that open. Simple
+// says only the figure, and a line when some cleaners are off, so a pruned list is never hidden by the simpler view.
 
 const t = useT();
 const level = useDetailLevel(`command-output`);
@@ -26,6 +26,11 @@ const { savings } = useSavings({});
 
 // `outputCleaners` is a spec string (`` = all, `off` = disabled); finer specs come from the checklist below.
 const cleaningOn = computed(() => (settings.value?.outputCleaners ?? ``) !== `off`);
+
+// What the switch bought and the cleaners behind it are drawn only while it is on; Advanced's two rows open on them.
+const shown = computed(() => settings.value !== undefined && cleaningOn.value);
+const effectOpen = ref(false);
+const cleanersOpen = ref(false);
 
 // Cleaner ids/labels live in savingsChart.ts, shared with the Usage tab's segments; names must match. Checklist
 // round-trips through the same `outputCleaners` spec string the daemon reads.
@@ -141,7 +146,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
     <RowGroup data-setting="agent-command-output" :label="t(`sandbox.agentCommandOutput.commandOutput`)">
         <template #info><CommandOutputExplainer /></template>
         <template #actions><DetailSwitch v-model="level" :label="t(`sandbox.agentCommandOutput.commandOutput`)" /></template>
-        <!-- One switch is the whole decision; what it saved hangs under its name, and the parts behind it are Advanced's. -->
+        <!-- One switch is the whole decision; what it saved hangs under its name in Simple, and is a row that opens in Advanced. -->
         <Row indent icon="bolt" :title="t(`sandbox.agentCommandOutput.cleanCommandOutput`)">
             <template #control>
                 <ToggleSwitch
@@ -150,63 +155,73 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
                     @update:model-value="(value: boolean) => patch({ outputCleaners: value ? `` : `off` })"
                 />
             </template>
-            <template v-if="settings !== undefined && cleaningOn" #below>
-                <div class="flex min-w-0 flex-col gap-3">
-                    <div v-if="summary !== undefined">
-                        <Verdict :value="summary.value" :unit="summary.unit" :tone="summary.tone" />
-                        <p v-if="advanced" class="mt-1 text-2xs text-subtle">
+            <template v-if="shown && !advanced && summary !== undefined" #below>
+                <Verdict :value="summary.value" :unit="summary.unit" :tone="summary.tone" />
+                <p v-if="prunedCleaners !== undefined" class="mt-1 text-2xs text-subtle">{{ prunedCleaners }}</p>
+            </template>
+        </Row>
+        <template v-if="shown && advanced">
+            <DisclosureRow v-if="summary !== undefined" v-model:open="effectOpen" icon="usage" :title="t(`sandbox.measurementPanel.effect`)">
+                <template #meta>
+                    <span v-if="summary.measured"
+                        ><span class="font-medium text-success">{{ summary.value }}</span> {{ summary.unit }}</span
+                    >
+                    <span v-else>{{ summary.value }}</span>
+                </template>
+                <template #below>
+                    <div class="flex min-w-0 flex-col gap-4">
+                        <p class="text-2xs text-subtle">
                             {{ summary.detail }}
                             <RouterLink v-if="summary.measured" :to="here(page.sandboxSettings(`usage`))" class="ml-1 whitespace-nowrap text-link hover:underline">{{
                                 t(`sandbox.agentCommandOutput.breakdown`)
                             }}</RouterLink>
                         </p>
-                        <p v-else-if="prunedCleaners !== undefined" class="mt-1 text-2xs text-subtle">{{ prunedCleaners }}</p>
-                    </div>
-
-                    <div v-if="advanced" class="flex min-w-0 flex-col gap-5">
-                        <!-- Capped like the measurement table under it, so a switch stays within reach of its name on a wide pane. -->
-                        <div class="@container/cleaners flex min-w-0 max-w-xl flex-col gap-2">
-                            <p class="flex flex-wrap items-baseline gap-x-2 text-2xs text-subtle">
-                                <span class="font-medium">{{ t(`sandbox.agentCommandOutput.cleaners`) }}</span>
-                                <!-- Per-switch savings turn twelve identical toggles into a list you can prune by impact. -->
-                                <span>{{ t(`sandbox.agentCommandOutput.tokensSavedAllTime`) }}</span>
-                            </p>
-                            <div class="grid grid-cols-1 gap-x-6 gap-y-1.5 @md/cleaners:grid-cols-2 pointer-coarse:gap-y-4">
-                                <label v-for="cleaner in cleanerOptions()" :key="cleaner.id" class="flex min-w-0 items-center justify-between gap-2">
-                                    <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                                        <span class="min-w-0 break-words text-xs text-content">{{ cleaner.label }}</span>
-                                        <!-- Absent means not yet measured, a different claim from zero. -->
-                                        <span v-if="savedTokens.get(cleaner.id) !== undefined" class="shrink-0 text-2xs tabular-nums text-success">
-                                            ~{{ formatTokens(savedTokens.get(cleaner.id) ?? 0) }}
-                                        </span>
-                                    </span>
-                                    <ToggleSwitch
-                                        class="shrink-0"
-                                        :model-value="enabledCleaners.has(cleaner.id)"
-                                        @update:model-value="(value: boolean) => toggleCleaner(cleaner.id, value)"
-                                    />
-                                </label>
-                            </div>
-                            <p v-if="gaps.length > 0" class="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-2xs">
-                                <span class="text-subtle">{{ t(`sandbox.agentCommandOutput.notCovered`) }}</span>
-                                <span
-                                    v-for="gap in gaps"
-                                    :key="gap.command"
-                                    v-tooltip.top="t(`sandbox.agentCommandOutput.runs`, { count: gap.commands }, gap.commands)"
-                                    tabindex="0"
-                                    class="inline-flex min-w-0 max-w-full cursor-help items-baseline gap-1"
-                                >
-                                    <code class="truncate-hover min-w-0 font-mono text-muted">{{ gap.command }}</code>
-                                    <span class="shrink-0 tabular-nums text-subtle">~{{ formatTokens(gap.tokens) }}</span>
-                                </span>
-                            </p>
-                        </div>
-
                         <MeasurementPanel :table="cleanerTable" :on-label="t(`sandbox.agentCommandOutput.cleaned`)" :off-label="t(`sandbox.agentCommandOutput.raw`)" />
                     </div>
-                </div>
-            </template>
-        </Row>
+                </template>
+            </DisclosureRow>
+            <DisclosureRow v-model:open="cleanersOpen" icon="sliders-h" :title="t(`sandbox.agentCommandOutput.cleaners`)">
+                <template #meta>{{ t(`sandbox.agentCommandOutput.cleanersOn`, { on: enabledCleaners.size, total: allCleanerIds().length }) }}</template>
+                <template #below>
+                    <!-- Capped like the measurement table under it, so a switch stays within reach of its name on a wide pane. -->
+                    <div class="@container/cleaners flex min-w-0 max-w-xl flex-col gap-2">
+                        <p class="text-2xs text-subtle">
+                            <!-- Per-switch savings turn twelve identical toggles into a list you can prune by impact. -->
+                            <span>{{ t(`sandbox.agentCommandOutput.tokensSavedAllTime`) }}</span>
+                        </p>
+                        <div class="grid grid-cols-1 gap-x-6 gap-y-1.5 @md/cleaners:grid-cols-2 pointer-coarse:gap-y-4">
+                            <label v-for="cleaner in cleanerOptions()" :key="cleaner.id" class="flex min-w-0 items-center justify-between gap-2">
+                                <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                                    <span class="min-w-0 break-words text-xs text-content">{{ cleaner.label }}</span>
+                                    <!-- Absent means not yet measured, a different claim from zero. -->
+                                    <span v-if="savedTokens.get(cleaner.id) !== undefined" class="shrink-0 text-2xs tabular-nums text-success">
+                                        ~{{ formatTokens(savedTokens.get(cleaner.id) ?? 0) }}
+                                    </span>
+                                </span>
+                                <ToggleSwitch
+                                    class="shrink-0"
+                                    :model-value="enabledCleaners.has(cleaner.id)"
+                                    @update:model-value="(value: boolean) => toggleCleaner(cleaner.id, value)"
+                                />
+                            </label>
+                        </div>
+                        <p v-if="gaps.length > 0" class="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-2xs">
+                            <span class="text-subtle">{{ t(`sandbox.agentCommandOutput.notCovered`) }}</span>
+                            <span
+                                v-for="gap in gaps"
+                                :key="gap.command"
+                                v-tooltip.top="t(`sandbox.agentCommandOutput.runs`, { count: gap.commands }, gap.commands)"
+                                tabindex="0"
+                                class="inline-flex min-w-0 max-w-full cursor-help items-baseline gap-1"
+                            >
+                                <code class="truncate-hover min-w-0 font-mono text-muted">{{ gap.command }}</code>
+                                <span class="shrink-0 tabular-nums text-subtle">~{{ formatTokens(gap.tokens) }}</span>
+                            </span>
+                        </p>
+                    </div>
+                </template>
+            </DisclosureRow>
+        </template>
         <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
     </RowGroup>
 </template>

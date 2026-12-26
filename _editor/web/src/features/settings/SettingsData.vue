@@ -12,6 +12,7 @@ import { useDeviceAccounts } from "../../client/auth/deviceAccounts";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useOperation } from "../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
+import HintLanes from "../../components/hint/HintLanes.vue";
 import ProgressMeter from "../../components/progress/ProgressMeter.vue";
 
 const t = useT();
@@ -111,13 +112,23 @@ const confirmDelete = async (): Promise<void> => {
                     <Notice v-else-if="exportError" :of="exportError" />
                 </template>
             </Row>
-            <Row
-                data-setting="delete-account"
-                icon="trash"
-                tone="danger"
-                :title="t(`settings.settingsData.deleteAccount`)"
-                :description="local ? t(`settings.settingsData.deleteFromWorkspace`) : t(`settings.settingsData.permanentlyRemovesAccountShared`)"
-            >
+            <!-- What goes is on the name, and said again in the question before anything does. -->
+            <Row data-setting="delete-account" icon="trash" tone="danger" :title="t(`settings.settingsData.deleteAccount`)">
+                <template #hint>
+                    <HintLanes
+                        :title="t(`settings.settingsData.deleteHint.title`)"
+                        :lanes="[
+                            {
+                                apart: true,
+                                steps: [
+                                    { icon: `user`, text: t(`settings.settingsData.deleteHint.account`), tone: `faded` },
+                                    { icon: `users`, text: t(`settings.settingsData.deleteHint.access`), tone: `faded` },
+                                    { icon: `credit-card`, text: t(`settings.settingsData.deleteHint.plans`), tone: `faded` },
+                                ],
+                            },
+                        ]"
+                    />
+                </template>
                 <template #control>
                     <Button
                         tier="quiet"
@@ -143,7 +154,7 @@ const confirmDelete = async (): Promise<void> => {
                 <template v-if="confirmingDelete || deleting || deleteError" #below>
                     <!-- The question takes a line of its own on a phone rather than a column beside its answers. -->
                     <div v-if="confirmingDelete || deleting" class="flex flex-wrap items-center justify-end gap-2">
-                        <span class="min-w-56 flex-1 text-2xs text-subtle">{{ t(`settings.settingsData.sureAccessRevokedBefore`) }}</span>
+                        <span class="min-w-56 flex-1 text-2xs text-subtle">{{ t(`settings.settingsData.sureDeletesForGood`) }}</span>
                         <Button :label="t(`ui.action.cancel`)" tier="quiet" size="small" :disabled="deleting" @click="confirmingDelete = false" />
                         <Button
                             tier="accent"

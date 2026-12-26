@@ -7,6 +7,8 @@ import {
     Button,
     Card,
     CopyButton,
+    Row,
+    RowGroup,
     SandboxLogo,
     toneHover,
     ui,
@@ -253,18 +255,16 @@ const stylizeLogo = (): void => {
 const removeWords = computed(() => {
     const row = sandbox.active.value;
     if (!isOwner.value) {
-        return { title: t(`sandbox.removeAsk.leaveThis`), lead: t(`sandbox.removeAsk.leadLeave`), press: t(`ui.action.leave`), icon: `sign-out` as const };
+        return { title: t(`sandbox.removeAsk.leaveThis`), press: t(`ui.action.leave`), icon: `sign-out` as const };
     }
     if (row !== undefined && connectedByAddress(row)) {
         return {
             title: t(`sandbox.removeAsk.disconnectThis`),
-            lead: t(`sandbox.removeAsk.leadDisconnect`),
             press: t(`ui.action.disconnect`),
             icon: `link-broken` as const,
         };
     }
-    const lead = hosted.value ? t(`sandbox.removeAsk.leadHosted`) : t(`sandbox.removeAsk.leadOwn`);
-    return { title: t(`sandbox.removeAsk.removeThis`), lead, press: t(`ui.action.remove`), icon: `trash` as const };
+    return { title: t(`sandbox.removeAsk.removeThis`), press: t(`ui.action.remove`), icon: `trash` as const };
 });
 const askRemove = (): void => {
     const row = sandbox.active.value;
@@ -448,22 +448,14 @@ const saveStyledLogo = async (image: string): Promise<void> => {
             <!-- WHAT IT RUNS: the version, the update on offer or the checkout rebuild, the way back. -->
             <SandboxUpdateCard v-if="!versionUrgent" />
 
-            <!-- Last on the page, and only a press away from its question: the dialog asks, counts down and can be undone. -->
-            <Card
-                v-if="sandbox.active.value"
-                data-setting="overview-remove"
-                class="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between"
-            >
-                <div class="flex min-w-0 flex-col gap-0.5">
-                    <h3 class="text-sm font-medium text-content">{{ removeWords.title }}</h3>
-                    <p class="text-xs text-muted">{{ removeWords.lead }}</p>
-                </div>
-                <div class="shrink-0">
-                    <Button size="small" tier="quiet" tone="danger" :label="removeWords.press" @click="askRemove">
-                        <template #icon><Icon :name="removeWords.icon" /></template>
-                    </Button>
-                </div>
-            </Card>
+            <!-- Last on the page, and only a press away from its question: the dialog says what goes, counts down and can be undone. -->
+            <RowGroup v-if="sandbox.active.value" data-setting="overview-remove">
+                <Row :icon="removeWords.icon" tone="danger" :title="removeWords.title">
+                    <template #control>
+                        <Button size="small" tier="quiet" tone="danger" :label="removeWords.press" @click="askRemove" />
+                    </template>
+                </Row>
+            </RowGroup>
         </template>
     </div>
 </template>

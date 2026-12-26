@@ -7,6 +7,8 @@ import { computed, ref } from "vue";
 import { selfMember, useMembers } from "../../../../client/sandbox/useMembers";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
+import HintFacts from "../../../../components/hint/HintFacts.vue";
+import type { RecordFact } from "../../../../components/hint/hintFacts";
 import { idFromName } from "../../../../lib/idFromName";
 import { ACCESS_WORDS, accessWord, draftProblem } from "../accessGrant";
 import { useRoleReach } from "../useRoleReach";
@@ -16,8 +18,8 @@ import ProfileAnswers from "../profiles/ProfileAnswers.vue";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 
 // ACCESS ▸ SHARED ACCESS: the access several holders share, named once (stored as access profiles,
-// schemas/access-profiles.ts). People, bots and roles hold one; each row says what its people do and who holds it, and
-// opens on its answers, Simple or Advanced as the Access page's one switch draws it (SandboxAccess.vue).
+// schemas/access-profiles.ts). People, bots and roles hold one; each row says what its people do and how many hold it,
+// names them on its own name, and opens on its answers, Simple or Advanced as the Access page's one switch draws it (SandboxAccess.vue).
 const t = useT();
 // Whoever runs people and access writes the sandbox's profiles; below Full access, never the one their own access comes
 // from, which the daemon refuses (access-profiles.routes.ts), since that would let them widen it.
@@ -70,25 +72,33 @@ const readOnlyLine = computed(() => {
 const notice = ref<ReturnType<typeof noticeFrom>>();
 const busy = computed(() => save.isPending.value || remove.isPending.value);
 // Who holds each profile, worked out once for them all: people, then bots, then the roles the profile itself lists.
-const holding = computed((): ReadonlyMap<string, string> => {
-    const held = new Map<string, string[]>(profiles.value.map((profile) => [profile.id, []]));
+const holding = computed((): ReadonlyMap<string, readonly RecordFact[]> => {
+    const held = new Map<string, RecordFact[]>(profiles.value.map((profile) => [profile.id, []]));
     for (const person of members.value) {
-        held.get(person.profile ?? ``)?.push(person.email);
+        held.get(person.profile ?? ``)?.push({ icon: `user`, text: person.email, verbatim: true });
     }
     for (const service of services.value) {
-        held.get(service.profile ?? ``)?.push(t(`sandbox.accessProfiles.heldBot`, { name: service.label ?? service.id }));
+        held.get(service.profile ?? ``)?.push({ icon: `robot`, text: t(`sandbox.accessProfiles.heldBot`, { name: service.label ?? service.id }) });
     }
     for (const profile of profiles.value) {
         const listed = new Set(profile.roles);
         for (const role of listed.size === 0 ? [] : roles.value) {
             if (listed.has(role.id)) {
-                held.get(profile.id)?.push(t(`sandbox.accessProfiles.heldRole`, { name: role.label ?? role.id }));
+                held.get(profile.id)?.push({ icon: `id-card`, text: t(`sandbox.accessProfiles.heldRole`, { name: role.label ?? role.id }) });
             }
         }
     }
-    return new Map([...held].map(([id, names]) => [id, names.join(`, `)]));
+    return held;
 });
-const holders = (id: string): string => holding.value.get(id) || t(`sandbox.accessProfiles.noHolders`);
+const holders = (id: string): readonly RecordFact[] => holding.value.get(id) ?? [];
+const held = (id: string): string => {
+    const count = holders(id).length;
+    return count === 0 ? t(`sandbox.accessProfiles.noHolders`) : t(`sandbox.accessProfiles.heldBy`, { count }, count);
+};
+const factsOf = (profile: AccessProfileEntry): readonly RecordFact[] => [
+    ...holders(profile.id),
+    ...(profile.origin === `org` ? [{ icon: `lock`, text: t(`sandbox.accessProfiles.org`) } as const] : []),
+];
 const start = (profile?: AccessProfileEntry): void => {
     notice.value = undefined;
     // The new one's words, if any, wait for its own button.
@@ -161,7 +171,7 @@ const destroy = async (id: string): Promise<void> => {
                         ><template #icon><Icon name="plus" /></template
                     ></Button>
                 </template>
-                <SkeletonRows :rows="2" :lead="false" description meta />
+                <SkeletonRows :rows="2" :lead="false" meta />
             </RowGroup>
         </template>
         <RowGroup data-setting="access-shared" :label="t(`sandbox.accessProfiles.title`)">
@@ -210,20 +220,14 @@ const destroy = async (id: string): Promise<void> => {
                     <p v-if="!valid && !readonly && !nameTaken && name !== ``" class="text-sm text-warning">{{ t(`sandbox.accessProfiles.incomplete`) }}</p>
                 </form>
             </RowNote>
-            <Row
-                v-for="profile in profiles"
-                :key="profile.id"
-                :title="profile.label ?? profile.id"
-                :description="
-                    [
-                        ACCESS_WORDS[accessWord(profileAccess(profile))](),
-                        holders(profile.id),
-                        profile.origin === `org` ? t(`sandbox.accessProfiles.org`) : undefined,
-                    ]
-                        .filter(Boolean)
-                        .join(` · `)
-                "
-            >
+            <Row v-for="profile in profiles" :key="profile.id" :title="profile.label ?? profile.id">
+                <template v-if="factsOf(profile).length > 0" #hint>
+                    <HintFacts :title="held(profile.id)" :facts="factsOf(profile)" />
+                </template>
+                <template #meta>
+                    <Icon v-if="profile.origin === `org`" name="lock" role="img" :aria-label="t(`sandbox.accessProfiles.org`)" />
+                    <span>{{ ACCESS_WORDS[accessWord(profileAccess(profile))]() }} · {{ held(profile.id) }}</span>
+                </template>
                 <template #control
                     ><Button
                         :label="editable(profile) ? t(`ui.action.edit`) : t(`sandbox.accessProfiles.view`)"

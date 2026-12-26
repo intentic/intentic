@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Notice, Row, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
-import { computed } from "vue";
+import { DisclosureRow, Notice, Row, RowGroup, RowNote, ToggleSwitch } from "@intentic/ui";
+import { computed, ref } from "vue";
 import { useSavings } from "../../usage/useSavings";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import MeasurementPanel from "../models/MeasurementPanel.vue";
@@ -12,7 +12,7 @@ import { type ResultTable, tableOf } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";
 
 // The project map, handed to the agent before there's a question. Simple draws the switch with one chip of what it
-// measured; Advanced adds the table.
+// measured; Advanced gives that finding a row of its own, which opens to the table.
 
 const t = useT();
 const level = useDetailLevel(`code-search`);
@@ -21,6 +21,7 @@ const advanced = computed(() => level.value === `advanced`);
 const { settings, patch, refusal } = useSandboxSettings();
 const { savings } = useSavings({});
 
+const effectOpen = ref(false);
 const mapTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.map));
 </script>
 
@@ -38,11 +39,14 @@ const mapTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.
                     @update:model-value="(value: boolean) => patch({ workspaceMap: value })"
                 />
             </template>
-            <template v-if="settings?.workspaceMap === true" #below>
-                <ResultChip v-if="!advanced" :table="mapTable" />
-                <MeasurementPanel v-else :table="mapTable" :on-label="t(`sandbox.agentCodeSearch.withMap`)" :off-label="t(`sandbox.measurementPanel.without`)" />
-            </template>
+            <template v-if="settings?.workspaceMap === true && !advanced" #below><ResultChip :table="mapTable" /></template>
         </Row>
+        <DisclosureRow v-if="settings?.workspaceMap === true && advanced" v-model:open="effectOpen" icon="usage" :title="t(`sandbox.measurementPanel.effect`)">
+            <template #meta><ResultChip :table="mapTable" /></template>
+            <template #below>
+                <MeasurementPanel :table="mapTable" :on-label="t(`sandbox.agentCodeSearch.withMap`)" :off-label="t(`sandbox.measurementPanel.without`)" />
+            </template>
+        </DisclosureRow>
 
         <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
     </RowGroup>

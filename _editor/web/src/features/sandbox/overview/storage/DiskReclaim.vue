@@ -24,28 +24,13 @@ const { scan, busy, loading } = defineProps<{
 const emit = defineEmits<{ clean: [categories: readonly StorageCategoryId[]] }>();
 
 const choices = computed(() => cleanChoices(scan.categories));
-const safeBytes = computed(() => choiceBytes(choices.value.filter((choice) => !choice.confirm)));
-const askedBytes = computed(() => choiceBytes(choices.value.filter((choice) => choice.confirm)));
 
 // Full enough, and with something to give back, that the clean-up is the step this card asks for: its button is lit.
 const urgent = computed(() => diskSpace(scan)?.near === true && choices.value.length > 0);
 
 const title = computed(() =>
-    choices.value.length === 0 ? t(`sandbox.diskReclaim.nothing`) : t(`sandbox.diskReclaim.title`, { bytes: formatBytes(safeBytes.value + askedBytes.value) }),
+    choices.value.length === 0 ? t(`sandbox.diskReclaim.nothing`) : t(`sandbox.diskReclaim.title`, { bytes: formatBytes(choiceBytes(choices.value)) }),
 );
-// How much of it goes without a second thought, and how much is worth reading about first.
-const summary = computed(() => {
-    if (choices.value.length === 0) {
-        return undefined;
-    }
-    if (askedBytes.value === 0) {
-        return t(`sandbox.diskReclaim.safe`);
-    }
-    if (safeBytes.value === 0) {
-        return t(`sandbox.diskReclaim.asked`);
-    }
-    return t(`sandbox.diskReclaim.both`, { safe: formatBytes(safeBytes.value), asked: formatBytes(askedBytes.value) });
-});
 
 const anchor = ref<HTMLElement>();
 const open = ref(false);
@@ -80,7 +65,8 @@ const go = (): void => {
 </script>
 
 <template>
-    <Row :description="summary" data-disk-reclaim>
+    <!-- Which of it is safe to clear and which costs something is said per item, in the list this opens. -->
+    <Row data-disk-reclaim>
         <template #title>
             <span class="flex min-w-0 items-center gap-2">
                 <!-- The full accent the map fills a tile with: this figure is that colour, added up. -->

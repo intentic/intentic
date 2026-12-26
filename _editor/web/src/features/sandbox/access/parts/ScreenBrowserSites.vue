@@ -124,12 +124,12 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
             <Row
                 v-for="entry in sites"
                 :key="entry.site"
-                :description="t(`sandbox.screenBrowser.allowedAt`, { when: timeAgo(Date.parse(entry.addedAt), { days: true }) })"
                 :data-screen-browser-site="entry.site"
             >
                 <template #title>
                     <span class="break-all font-mono" :class="paused ? `text-muted` : ``">{{ entry.site }}</span>
                 </template>
+                <template #meta>{{ t(`sandbox.screenBrowser.allowedAt`, { when: timeAgo(Date.parse(entry.addedAt), { days: true }) }) }}</template>
                 <template #control>
                     <Button
                         :label="t(`ui.action.remove`)"
@@ -142,7 +142,7 @@ const setPaused = (value: boolean): Promise<boolean> => change({ kind: `pause`, 
                     />
                 </template>
             </Row>
-            <template #fallback><SkeletonRows :rows="1" :lead="false" description meta /></template>
+            <template #fallback><SkeletonRows :rows="1" :lead="false" meta /></template>
         </Await>
         <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
     </RowGroup>

@@ -94,8 +94,6 @@ const answer = computed(() => {
                     </Button>
                 </template>
             </Row>
-            <!-- Its own line, never the tail of a description a narrow pane cuts off: what someone gone must be able to trust. -->
-            <RowNote>{{ t(`sandbox.agentWhenAway.stillAsks`) }}</RowNote>
         </template>
         <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
     </RowGroup>

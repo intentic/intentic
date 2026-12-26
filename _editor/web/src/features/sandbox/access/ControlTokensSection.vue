@@ -24,6 +24,8 @@ import {
 } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
+import HintFacts from "../../../components/hint/HintFacts.vue";
+import type { RecordFact } from "../../../components/hint/hintFacts";
 import ServicePicker from "./profiles/ServicePicker.vue";
 import { useServices } from "./profiles/useServices";
 import { useMintedTokens } from "../../../workbench/operations/useMintedTokens";
@@ -217,8 +219,8 @@ const now = ref(Date.now());
 
 const expired = (token: ControlTokenSummary): boolean => token.expiresAt !== undefined && token.expiresAt <= now.value;
 
-// One sentence under the label, not facts in the meta column, which doesn't shrink and would squeeze the row at a
-// phone's width. Only "expired" earns the meta column, as a single coloured word.
+// The row carries what a token may do and when it was last used, or that it is spent; who made it, whose access it runs
+// with and until when are on its name.
 const lifetime = (token: ControlTokenSummary): string => {
     if (expired(token)) {
         return t(`sandbox.controlTokensSection.expiredOn`, { date: formatDate(token.expiresAt ?? 0) });
@@ -233,17 +235,26 @@ const lastUsed = (token: ControlTokenSummary): string =>
         ? t(`sandbox.controlTokensSection.neverUsed`)
         : t(`sandbox.controlTokensSection.usedAgo`, { ago: timeAgo(token.lastUsedAt, { now: now.value, days: true }) });
 
-const describe = (token: ControlTokenSummary): string =>
-    [
-        `${token.scope} · ${
+const factsOf = (token: ControlTokenSummary): readonly RecordFact[] => [
+    {
+        icon: `plus`,
+        text:
             token.createdBy === undefined
                 ? t(`sandbox.controlTokensSection.mintedOn`, { date: formatDate(token.createdAt) })
-                : t(`sandbox.controlTokensSection.mintedOnBy`, { date: formatDate(token.createdAt), who: token.createdBy })
-        }`,
-        ...(servicesAvailable.value ? [t(`sandbox.accessServices.runsAsValue`, { name: token.runAs === undefined ? t(`sandbox.accessServices.owner`) : serviceName(token.runAs) })] : []),
-        lifetime(token),
-        lastUsed(token),
-    ].join(` · `);
+                : t(`sandbox.controlTokensSection.mintedOnBy`, { date: formatDate(token.createdAt), who: token.createdBy }),
+    },
+    ...(servicesAvailable.value
+        ? [
+              {
+                  icon: `user`,
+                  text: t(`sandbox.accessServices.runsAsValue`, {
+                      name: token.runAs === undefined ? t(`sandbox.accessServices.owner`) : serviceName(token.runAs),
+                  }),
+              } as const,
+          ]
+        : []),
+    { icon: `clock`, text: lifetime(token) },
+];
 </script>
 
 <template>
@@ -348,10 +359,12 @@ const describe = (token: ControlTokenSummary): string =>
              none. Making one never waits on it, and a list that did not load is said in the notice above. -->
         <Await :of="loaded" imprint="sandbox.access.tokens">
             <template #default="{ data: tokens }">
-                <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label" :description="describe(token)">
-                    <!-- Same tag the member roster uses for the same word, so "expired" doesn't get two spellings. -->
-                    <template v-if="expired(token)" #meta>
-                        <StatusBadge variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
+                <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label">
+                    <template #hint><HintFacts :title="token.label" :facts="factsOf(token)" /></template>
+                    <template #meta>
+                        <span>{{ token.scope }} · {{ lastUsed(token) }}</span>
+                        <!-- Same tag the member roster uses for the same word, so "expired" doesn't get two spellings. -->
+                        <StatusBadge v-if="expired(token)" variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
                     </template>
                     <template #control>
                         <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="asked = token" />
@@ -360,7 +373,7 @@ const describe = (token: ControlTokenSummary): string =>
                 <!-- No token, and none being made: what one is for, so the empty card is not a blank. -->
                 <RowNote v-if="tokens.length === 0 && !creating && !minted" variant="empty">{{ t(`sandbox.controlTokensSection.empty`) }}</RowNote>
             </template>
-            <template #fallback><SkeletonRows :rows="2" description meta /></template>
+            <template #fallback><SkeletonRows :rows="2" meta /></template>
             <template #failed />
         </Await>
         <ConfirmDialog

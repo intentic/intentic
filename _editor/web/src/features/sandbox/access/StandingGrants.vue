@@ -16,6 +16,7 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { useOperations } from "../../../workbench/operations/operations";
 import { agentDisplayTitle, agentStatusMeta } from "../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../models/fleet/useAgents";
+import HintFacts from "../../../components/hint/HintFacts.vue";
 import ConversationGrantsExplainer from "./explainers/ConversationGrantsExplainer.vue";
 import SandboxGrantsExplainer from "./explainers/SandboxGrantsExplainer.vue";
 import { useStandingGrants } from "./useStandingGrants";
@@ -41,8 +42,9 @@ interface Item {
     readonly label: string;
     // The two that reach furthest (every request, a secret anywhere) wear the warning hue; the rest name one thing.
     readonly wide?: boolean;
-    // Who allowed it and when, for a yes whose row has no conversation line to say so.
-    readonly note?: string;
+    // How much it reaches and since when, at the row's end; who allowed it, and for what, is in its drawer.
+    readonly meta?: string;
+    readonly allowed?: string | undefined;
     // An extension approved to start agent runs: the jobs it declares, each on the setup it spends, under its row.
     readonly runs?: { readonly extension: string; readonly jobs: readonly ModelRoleContribution[] | undefined } | undefined;
     // The exact inventory a compact row stands for, read on demand instead of overwhelming every closed row.
@@ -111,10 +113,8 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
             grant: { kind: grant.kind, what: grant.line },
             icon: `shield`,
             label: t(`needs.grants.commandPolicy`, { what: grant.line }),
-            note:
-                grant.by === undefined
-                    ? timeAgo(grant.at, { days: true })
-                    : t(`needs.grants.allowedBy`, { who: whoOf(grant.by), when: timeAgo(grant.at, { days: true }) }),
+            meta: timeAgo(grant.at, { days: true }),
+            allowed: grant.by === undefined ? undefined : t(`needs.grants.allowedBy`, { who: whoOf(grant.by), when: timeAgo(grant.at, { days: true }) }),
         };
     }
     if (grant.kind === `hook-set`) {
@@ -122,7 +122,7 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
             grant: { kind: grant.kind, what: grant.digest },
             icon: `wrench`,
             label: t(`needs.grants.hookSet`),
-            note: line(t(`needs.grants.hookCount`, { count: grant.hooks.length }), timeAgo(grant.at, { days: true })),
+            meta: line(t(`needs.grants.hookCount`, { count: grant.hooks.length }), timeAgo(grant.at, { days: true })),
             details: { values: grant.hooks },
         };
     }
@@ -139,8 +139,7 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
         icon: `box`,
         label: grant.id,
         runs,
-        note: line(
-            t(`needs.grants.explainer.extension`),
+        meta: line(
             powers.length === 0 ? undefined : t(`needs.grants.powerCount`, { count: powers.length }),
             timeAgo(grant.at, { days: true }),
         ),
@@ -155,11 +154,8 @@ const stackItemOf = (stack: StackGrant): Item => {
         grant: { kind: `stack`, repo: stack.repo, stack: stack.stack, device: stack.device },
         icon: `key`,
         label: t(`needs.grants.stack`, { stack: stack.stack, device: stack.device }),
-        note: line(
-            t(`needs.grants.secretCount`, { count: stack.secrets.length }),
-            stack.repo,
-            stack.grantedBy === undefined ? when : t(`needs.grants.allowedBy`, { who: whoOf(stack.grantedBy), when }),
-        ),
+        meta: line(t(`needs.grants.secretCount`, { count: stack.secrets.length }), when),
+        allowed: line(stack.repo, stack.grantedBy === undefined ? undefined : t(`needs.grants.allowedBy`, { who: whoOf(stack.grantedBy), when })),
         details: { label: t(`needs.grants.secretNames`), values: stack.secrets, mono: true },
     };
 };
@@ -187,9 +183,9 @@ const standingOf = (conversationId: string): Standing => {
     return live ? { kind: `live`, status: agentStatusMeta(agent.status).label } : { kind: `archived`, at: agent.archivedAt };
 };
 
-// The line under the conversation's name: its standing first, since that says whether anything below still matters,
-// then who last allowed something here and when.
-const lineOf = (conversation: StandingConversation, standing: Standing): string | undefined => {
+// The line under a conversation's name, only where it changes what the yeses under it are worth: put away, or nowhere to
+// be found.
+const lineOf = (standing: Standing): string | undefined => {
     if (standing.kind === `archived`) {
         return standing.at === undefined ? t(`needs.grants.archived`) : t(`needs.grants.archivedAt`, { when: timeAgo(standing.at, { days: true }) });
     }
@@ -197,12 +193,13 @@ const lineOf = (conversation: StandingConversation, standing: Standing): string 
         // Still being looked up in the archive, or the lookup could not say: nothing is claimed either way.
         return archiveLoading.value ? undefined : t(`needs.grants.notFound`);
     }
-    const allowed =
-        conversation.by !== undefined && conversation.updatedAt !== undefined
-            ? t(`needs.grants.lastAllowed`, { who: whoOf(conversation.by), when: timeAgo(conversation.updatedAt, { days: true }) })
-            : undefined;
-    return allowed === undefined ? standing.status : `${standing.status} · ${allowed}`;
+    return undefined;
 };
+// Who last allowed something here and when, on the name.
+const lastAllowed = (conversation: StandingConversation): string | undefined =>
+    conversation.by !== undefined && conversation.updatedAt !== undefined
+        ? t(`needs.grants.lastAllowed`, { who: whoOf(conversation.by), when: timeAgo(conversation.updatedAt, { days: true }) })
+        : undefined;
 
 // Live conversations first, as the daemon ordered them (the one a person just allowed leads); archived ones after,
 // since what they hold applies to nothing until they are brought back.
@@ -216,7 +213,8 @@ const rows = computed(() =>
                 conversation,
                 standing,
                 title: agent === undefined ? t(`needs.grants.untitled`) : agentDisplayTitle(agent),
-                line: lineOf(conversation, standing),
+                line: lineOf(standing),
+                allowed: lastAllowed(conversation),
                 items: itemsOf(conversation),
             };
         })
@@ -297,8 +295,7 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
                 v-for="item in ownerItems"
                 :key="keyOf(item.grant)"
                 :icon="item.icon"
-                :description="item.note"
-                :disabled="item.details === undefined && item.runs === undefined"
+                :disabled="item.details === undefined && item.runs === undefined && item.allowed === undefined"
                 :open="openOwner === keyOf(item.grant)"
                 body="drawer"
                 controls="under"
@@ -307,6 +304,7 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
                 <template #title>
                     <span class="break-words">{{ item.label }}</span>
                 </template>
+                <template v-if="item.meta !== undefined" #meta>{{ item.meta }}</template>
                 <template #control>
                     <Button
                         :label="t(`ui.action.revoke`)"
@@ -341,6 +339,7 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
                             :extension="item.runs.extension"
                             :jobs="item.runs.jobs"
                         />
+                        <p v-if="item.allowed !== undefined" class="m-0 block text-2xs text-subtle first-letter:uppercase">{{ item.allowed }}</p>
                     </div>
                 </template>
             </DisclosureRow>
@@ -349,12 +348,14 @@ const pageOf = (conversationId: string): string => here(page.agent(conversationI
             <template #info>
                 <ConversationGrantsExplainer />
             </template>
-            <Row v-for="row in rows" :key="row.conversation.conversationId" icon="comments" :description="row.line" indent>
+            <Row v-for="row in rows" :key="row.conversation.conversationId" icon="comments" :title="row.title" :description="row.line" indent>
                 <!-- An archived conversation's name steps back, since nothing under it is in use; its Revoke presses do not,
                      since clearing what it still holds is the one thing left to do about it. -->
                 <template #title>
                     <span :class="row.standing.kind === `archived` ? `text-muted` : ``">{{ row.title }}</span>
                 </template>
+                <template v-if="row.allowed !== undefined" #hint><HintFacts :title="row.title" :facts="[{ icon: `user`, text: row.allowed }]" /></template>
+                <template v-if="row.standing.kind === `live`" #meta>{{ row.standing.status }}</template>
                 <template #control>
                     <Button
                         v-if="row.standing.kind !== `unknown`"

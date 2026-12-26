@@ -7,6 +7,8 @@ import { useAuth } from "../../../../client/auth/useAuth";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useSandboxSession } from "../../../../client/session/sandboxSession";
+import HintFacts from "../../../../components/hint/HintFacts.vue";
+import type { RecordFact } from "../../../../components/hint/hintFacts";
 import { useOperation } from "../../../../workbench/operations/operations";
 import PasskeysSection from "../PasskeysSection.vue";
 import PreviewGuardSection from "../previews/PreviewGuardSection.vue";
@@ -34,12 +36,18 @@ const armRevoke = (): void => {
 };
 
 // A date, not a countdown: the expiry slides forward on renewal, so it reads as neglect risk, not a deadline.
-const thisBrowser = computed<string>(() => {
-    const who = user.value?.email ?? t(`sandbox.sandboxAccess.youFallback`);
+const thisBrowser = computed<readonly RecordFact[]>(() => {
+    const who = user.value?.email;
     const expires = sessionExpiresAt.value;
-    return expires === undefined
-        ? t(`sandbox.sandboxAccess.thisBrowserSignedIn`, { who })
-        : t(`sandbox.sandboxAccess.thisBrowserSignedInUntil`, { who, date: formatDate(expires) });
+    return [
+        ...(who === undefined ? [] : [{ icon: `user`, text: who, verbatim: true } as const]),
+        ...(expires === undefined
+            ? []
+            : [
+                  { icon: `clock`, text: t(`sandbox.sandboxAccess.signedInUntil`, { date: formatDate(expires) }) } as const,
+                  { icon: `refresh`, text: t(`sandbox.sandboxAccess.renewsOnUse`) } as const,
+              ]),
+    ];
 });
 
 const revokeSessions = async (): Promise<void> => {
@@ -69,7 +77,8 @@ const revokeSessions = async (): Promise<void> => {
         <!-- Credential revocation answers whether any access remains active. -->
         <RowGroup v-if="canShip" data-setting="access-signed-in-browsers" :label="t(`sandbox.sandboxAccess.signedInBrowsers`)">
             <!-- The one signed-in browser the app can name, because it is running in it. -->
-            <Row icon="desktop" :title="t(`sandbox.sandboxAccess.browser`)" :description="thisBrowser">
+            <Row icon="desktop" :title="t(`sandbox.sandboxAccess.browser`)">
+                <template v-if="thisBrowser.length > 0" #hint><HintFacts :title="t(`sandbox.sandboxAccess.browser`)" :facts="thisBrowser" /></template>
                 <template #meta><StatusBadge variant="success" :label="t(`sandbox.sandboxAccess.signedIn`)" size="xs" /></template>
             </Row>
 

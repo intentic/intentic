@@ -7987,7 +7987,6 @@
             "leftNote": "Since {since}",
             "stay": "I'm still here",
             "questions": "When an agent would ask you",
-            "stillAsks": "Permissions, held commands and plans you asked to review still wait for you.",
             "decide": "Go with its pick",
             "defer": "Save it for you",
             "hint": {
@@ -8022,7 +8021,8 @@
             "someCleanersOn": "{on} of {total} cleaners on",
             "breakdown": "Breakdown →",
             "notCovered": "No cleaner covers",
-            "runs": "{count} run | {count} runs"
+            "runs": "{count} run | {count} runs",
+            "cleanersOn": "{on} of {total} on"
         },
         "agentFinishedWork": {
             "finishedWork": "Finished work",
@@ -10071,7 +10071,8 @@
                 "code": "One code, used up",
                 "google": "Your Google sign-in",
                 "opens": "The sandbox opens"
-            }
+            },
+            "worksOn": "works on {host}"
         },
         "previewGuardSection": {
             "title": "Previews",
@@ -10471,7 +10472,6 @@
             "waitsForYou": "waits for you",
             "changedSinceSwitchedOn": "Paused: changed since you switched it on. Switch on again to accept it.",
             "checksFileCouldNot": "Its checks file could not be read: {error}",
-            "declaredNotRunningNothing": "Off. Nothing here runs until you switch it on.",
             "runChecksDeclares": "Run the checks {name} declares",
             "lastFlagged": "Last flagged",
             "neverFlagged": "Never flagged",
@@ -10481,7 +10481,8 @@
             "momentTurn": "Turn end",
             "momentLand": "On land",
             "momentTurnNote": "Said back once, never blocks",
-            "momentLandNote": "No longer runs"
+            "momentLandNote": "No longer runs",
+            "checkCount": "{count} check | {count} checks"
         },
         "restartWatch": {
             "deviceDidntRun": "That device didn't run the rebuild.",
@@ -10548,7 +10549,6 @@
             "otherWaysIn": "Other ways in",
             "owner": "owner",
             "pairedDevicesRunners": "Paired devices and runners",
-            "pairedLine": "{what}, each holding its own enrollment key. Revoke one on Devices.",
             "pairedBoth": "{devices} and {runners}",
             "pairedDevices": "{count} device | {count} devices",
             "pairedRunners": "{count} runner | {count} runners",
@@ -10567,9 +10567,6 @@
             "giveAssistantFolder": "Give one a starting folder",
             "writer": "Writer",
             "notReadableRightNow": "Not readable right now.",
-            "webhooksLine": "{count} event automation, each with its own webhook URL and token. Rotate or remove one on its row in Automations. | {count} event automations, each with its own webhook URL and token. Rotate or remove one on its row in Automations.",
-            "gatesLine": "{count} gated chain of steps, each answering a pipeline at its own URL and token. Managed in the Workflows designer's gate panel. | {count} gated chains of steps, each answering a pipeline at its own URL and token. Managed in the Workflows designer's gate panel.",
-            "ciLine": "{count} repository wired to a forge, {hooked} with a webhook the sandbox registered and signs with a per-sandbox secret. The rest are polled. Details on Pipelines. | {count} repositories wired to a forge, {hooked} with a webhook the sandbox registered and signs with a per-sandbox secret. The rest are polled. Details on Pipelines.",
             "couldntReadMemberAreas": "Couldn't read what each person may do, so nobody's access can be changed until the sandbox answers.",
             "couldntLoadAccessList": "Couldn't load the access list.",
             "deliveryUnconfigured": "Invited. Email isn't set up on this platform, so send them this link yourself:",
@@ -10578,8 +10575,6 @@
             "couldntGrantAccess": "Couldn't grant access on the sandbox: is it online?",
             "recordingInviteFailed": "The sandbox granted access, but recording the invite failed.",
             "couldntResendInvite": "Couldn't resend the invite.",
-            "thisBrowserSignedIn": "{who} · signed in",
-            "thisBrowserSignedInUntil": "{who} · signed in until {date}, and renews whenever you use it",
             "couldntSignOthersOut": "Couldn't sign other browsers out: is the sandbox online?",
             "couldntChangeRole": "Couldn't change their access on the sandbox: is it online?",
             "recordingRoleFailed": "The sandbox took the new access, but recording it on your account failed.",
@@ -10588,7 +10583,6 @@
             "invitingWhom": "Inviting {email}",
             "revokingWhom": "Taking access away from {email}",
             "signingOthersOut": "Signing other browsers out",
-            "youFallback": "You",
             "people": "People",
             "addPerson": "Add person",
             "emailLabel": "Email address",
@@ -10708,7 +10702,25 @@
             "lockedFull": "Full access is changed by the owner or someone else with Full access.",
             "aiAccountsOwnAlways": "Whoever connected an account themselves can always run on it, ticked or not.",
             "peopleManagedBy": "The owner, Full access, or someone given People and access invites people and changes access.",
-            "orgAdmin": "Admin of {org}"
+            "orgAdmin": "Admin of {org}",
+            "signedInUntil": "signed in until {date}",
+            "renewsOnUse": "renews whenever you use it",
+            "doorHint": {
+                "ownKey": "Its own URL and token",
+                "webhooksTitle": "Rotate or remove one in Automations",
+                "service": "A service calls",
+                "automation": "Its automation runs",
+                "gatesTitle": "Managed in Workflows, in the gate panel",
+                "pipeline": "A pipeline asks",
+                "steps": "Its steps answer",
+                "ciTitle": "Each repository is on Pipelines",
+                "signed": "{count} by signed webhook",
+                "polled": "{count} by polling",
+                "pairedTitle": "Revoke one in Devices",
+                "machine": "A device or runner",
+                "enrollment": "Its own enrollment key",
+                "here": "This sandbox"
+            }
         },
         "sandboxAgent": {
             "agentSettingsCategory": "Agent settings category",
@@ -11797,9 +11809,6 @@
         "diskReclaim": {
             "title": "Up to {bytes} can be freed",
             "nothing": "Nothing to free right now",
-            "safe": "Safe to clear: it comes back when it is needed",
-            "asked": "Each one says what clearing it costs",
-            "both": "{safe} is safe to clear, {asked} needs a look first",
             "cleanUp": "Clean up",
             "what": "What to clean",
             "upTo": "up to {bytes}",
@@ -13896,7 +13905,8 @@
             "heldBot": "the bot {name}",
             "connectionsCount": "{count} connection | {count} connections",
             "aiAccountsCount": "{count} AI account | {count} AI accounts",
-            "everyTool": "Every tool"
+            "everyTool": "Every tool",
+            "heldBy": "{count} holder | {count} holders"
         },
         "accessServices": {
             "title": "Bots",
@@ -15482,10 +15492,7 @@
             "deleteMyAccount": "Delete my account",
             "export": "Export",
             "exportMyData": "Export my data",
-            "permanentlyRemovesAccountShared": "Permanently removes your account, shared access, and every paid plan: the subscription is cancelled with it.",
-            "sureAccessRevokedBefore": "Are you sure? Access is revoked before anything is deleted.",
             "deleteInWorkspace": "Delete in workspace",
-            "deleteFromWorkspace": "Permanently removes your account, shared access, and every paid plan. It's done from the workspace, which takes your access off every sandbox first.",
             "workspaceNotOpened": "The workspace could not be opened.",
             "gatheringData": "Gathering your data",
             "accountDeletionFailed": "Account deletion failed.",
@@ -15493,7 +15500,14 @@
             "exportDownloaded": "Your data export downloaded",
             "deletingAccount": "Deleting your account",
             "exportingNote": "Gathering everything we store about your account. The download starts once it's all collected.",
-            "deletingNote": "Removing your access from every sandbox, then deleting the account. You'll be taken to the sign-in page when it's done."
+            "deletingNote": "Removing your access from every sandbox, then deleting the account. You'll be taken to the sign-in page when it's done.",
+            "sureDeletesForGood": "Your account, the access you shared and every paid plan go for good.",
+            "deleteHint": {
+                "title": "Gone for good",
+                "account": "Your account",
+                "access": "Access you shared",
+                "plans": "Paid plans, cancelled"
+            }
         },
         "settingsKeybindings": {
             "alsoOn": "Also on",
@@ -15663,9 +15677,7 @@
             "saveFailed": "Couldn't save that."
         },
         "settingsProjects": {
-            "suggested": "In {sandbox}'s repos, not claimed yet",
             "failed": "The project could not be changed",
-            "reportsLandIn": "Reports about it land in {sandbox}",
             "release": "Release",
             "project": "Project",
             "projectPlaceholder": "github.com/owner/repo",
@@ -15681,7 +15693,8 @@
                 "grouped": "Reports of the same problem are grouped as one.",
                 "isRepository": "A project is its repository: {example}",
                 "onePerProject": "One sandbox per project: claiming it again moves it."
-            }
+            },
+            "claimFor": "Claim for {sandbox}"
         },
         "accessMap": {
             "sandboxes": "{count} sandbox | {count} sandboxes",

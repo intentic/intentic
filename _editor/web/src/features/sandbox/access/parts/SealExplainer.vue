@@ -10,7 +10,11 @@ import { LANE } from "../../../../components/explainerAtoms";
 // the conversation sits on that machine's disk, and a shell there reaches the files from below, past the seal: drawn
 // only then, in the warning hue, since it is the one way round the seal. A sample conversation, and the caption says so.
 
-const { hosted } = defineProps<{ hosted: boolean }>();
+const { hosted, sealed = 0 } = defineProps<{
+    hosted: boolean;
+    /** How many conversations are private now. */
+    sealed?: number;
+}>();
 const t = useT();
 
 const KEPT_OUT = computed(
@@ -92,6 +96,7 @@ const SHELL = toneTint(`warning`, `strong`, `inline-flex shrink-0 items-center g
                 </div>
                 <figcaption class="text-2xs text-subtle">{{ t(`sandbox.sealHouse.explainer.sample`) }}</figcaption>
             </figure>
+            <p v-if="sealed > 0" class="m-0 text-muted">{{ t(`sandbox.sealHouse.count`, { count: sealed }, sealed) }}</p>
         </div>
     </InfoHint>
 </template>

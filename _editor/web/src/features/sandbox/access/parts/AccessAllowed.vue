@@ -53,7 +53,7 @@ const empty = computed(
             <StandingGrants v-else />
             <template #fallback>
                 <RowGroup :label="t(`needs.grants.title`)" role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)">
-                    <SkeletonRows :rows="2" description meta />
+                    <SkeletonRows :rows="2" meta />
                 </RowGroup>
             </template>
         </Await>

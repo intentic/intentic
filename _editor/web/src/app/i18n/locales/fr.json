@@ -7987,7 +7987,6 @@
             "leftNote": "Depuis {since}",
             "stay": "Je suis encore là",
             "questions": "Quand un agent vous poserait une question",
-            "stillAsks": "Les autorisations, les commandes retenues et les plans que vous avez demandé à relire vous attendent toujours.",
             "decide": "Suivre sa recommandation",
             "defer": "Vous la garder",
             "hint": {
@@ -8022,7 +8021,8 @@
             "someCleanersOn": "{on} nettoyeurs actifs sur {total}",
             "breakdown": "Détail →",
             "notCovered": "Aucun nettoyeur pour",
-            "runs": "{count} exécution | {count} exécutions"
+            "runs": "{count} exécution | {count} exécutions",
+            "cleanersOn": "{on} sur {total} actifs"
         },
         "agentFinishedWork": {
             "finishedWork": "Travail terminé",
@@ -10071,7 +10071,8 @@
                 "code": "Un code, à usage unique",
                 "google": "Votre connexion Google",
                 "opens": "Le sandbox s'ouvre"
-            }
+            },
+            "worksOn": "fonctionne sur {host}"
         },
         "previewGuardSection": {
             "title": "Aperçus",
@@ -10471,7 +10472,6 @@
             "waitsForYou": "vous attend",
             "changedSinceSwitchedOn": "En pause : modifié depuis votre activation. Réactivez pour l'accepter.",
             "checksFileCouldNot": "Son fichier de vérifications n'a pas pu être lu : {error}",
-            "declaredNotRunningNothing": "Désactivé. Rien ici ne tourne tant que vous ne l'activez pas.",
             "runChecksDeclares": "Lancer les vérifications que {name} déclare",
             "lastFlagged": "Dernier signalement",
             "neverFlagged": "Jamais signalé",
@@ -10481,7 +10481,8 @@
             "momentTurn": "Fin de tour",
             "momentLand": "À l'intégration",
             "momentTurnNote": "Signalé une fois, ne bloque jamais",
-            "momentLandNote": "Ne tourne plus"
+            "momentLandNote": "Ne tourne plus",
+            "checkCount": "{count} vérification | {count} vérifications"
         },
         "restartWatch": {
             "deviceDidntRun": "Cet appareil n'a pas lancé la reconstruction.",
@@ -10548,7 +10549,6 @@
             "otherWaysIn": "Autres façons d'entrer",
             "owner": "propriétaire",
             "pairedDevicesRunners": "Appareils et runners appairés",
-            "pairedLine": "{what}, chacun avec sa propre clé d'inscription. Révocable dans Appareils.",
             "pairedBoth": "{devices} et {runners}",
             "pairedDevices": "{count} appareil | {count} appareils",
             "pairedRunners": "{count} runner | {count} runners",
@@ -10567,9 +10567,6 @@
             "giveAssistantFolder": "Donner un dossier de départ à un assistant",
             "writer": "Rédacteur",
             "notReadableRightNow": "Illisible pour le moment.",
-            "webhooksLine": "{count} automatisation événementielle, avec sa propre URL de webhook et son jeton. Renouvelez-les ou supprimez-la depuis sa ligne dans Automatisations. | {count} automatisations événementielles, chacune avec sa propre URL de webhook et son jeton. Renouvelez-les ou supprimez-en une depuis sa ligne dans Automatisations.",
-            "gatesLine": "{count} chaîne d'étapes à point de contrôle, répondant à un pipeline avec sa propre URL et son jeton. Gérée dans le panneau de contrôle du concepteur Workflows. | {count} chaînes d'étapes à point de contrôle, chacune répondant à un pipeline avec sa propre URL et son jeton. Gérées dans le panneau de contrôle du concepteur Workflows.",
-            "ciLine": "{count} dépôt relié à une forge, dont {hooked} avec un webhook enregistré par le sandbox et signé avec un secret propre à celui-ci. Les autres sont interrogés régulièrement. Détails dans Pipelines. | {count} dépôts reliés à une forge, dont {hooked} avec un webhook enregistré par le sandbox et signé avec un secret propre à celui-ci. Les autres sont interrogés régulièrement. Détails dans Pipelines.",
             "couldntReadMemberAreas": "Impossible de lire les droits de chaque personne : aucun accès ne peut être modifié avant la réponse du sandbox.",
             "couldntLoadAccessList": "Impossible de charger la liste des accès.",
             "deliveryUnconfigured": "Invitation créée. L'envoi d'e-mails n'est pas configuré sur cette plateforme : transmettez ce lien vous-même :",
@@ -10578,8 +10575,6 @@
             "couldntGrantAccess": "Impossible d'accorder l'accès sur le sandbox : est-il en ligne ?",
             "recordingInviteFailed": "Le sandbox a accordé l'accès, mais l'enregistrement de l'invitation a échoué.",
             "couldntResendInvite": "Impossible de renvoyer l'invitation.",
-            "thisBrowserSignedIn": "{who} · connecté",
-            "thisBrowserSignedInUntil": "{who} · connecté jusqu'au {date}, renouvelé à chaque utilisation",
             "couldntSignOthersOut": "Impossible de déconnecter les autres navigateurs : le sandbox est-il en ligne ?",
             "couldntChangeRole": "Impossible de modifier cet accès sur le sandbox : est-il en ligne ?",
             "recordingRoleFailed": "Le sandbox a accepté le nouvel accès, mais son enregistrement sur votre compte a échoué.",
@@ -10588,7 +10583,6 @@
             "invitingWhom": "Invitation de {email}",
             "revokingWhom": "Révocation de l'accès de {email}",
             "signingOthersOut": "Déconnexion des autres navigateurs",
-            "youFallback": "Vous",
             "people": "Personnes",
             "addPerson": "Ajouter une personne",
             "emailLabel": "Adresse e-mail",
@@ -10708,7 +10702,25 @@
             "lockedFull": "L’accès complet est modifié par le propriétaire ou une autre personne ayant l’accès complet.",
             "aiAccountsOwnAlways": "Qui a connecté un compte lui-même peut toujours travailler dessus, coché ou non.",
             "peopleManagedBy": "Le propriétaire, une personne ayant l’accès complet ou à qui l’on a confié Personnes et accès invite des gens et change les accès.",
-            "orgAdmin": "Administrateur de {org}"
+            "orgAdmin": "Administrateur de {org}",
+            "signedInUntil": "connecté jusqu'au {date}",
+            "renewsOnUse": "se renouvelle à chaque utilisation",
+            "doorHint": {
+                "ownKey": "Sa propre URL et son jeton",
+                "webhooksTitle": "À renouveler ou supprimer dans Automatisations",
+                "service": "Un service appelle",
+                "automation": "Son automatisation s'exécute",
+                "gatesTitle": "Gérées dans Workflows, dans le panneau des portes",
+                "pipeline": "Un pipeline demande",
+                "steps": "Ses étapes répondent",
+                "ciTitle": "Chaque dépôt figure dans Pipelines",
+                "signed": "{count} par webhook signé",
+                "polled": "{count} par interrogation",
+                "pairedTitle": "À révoquer dans Appareils",
+                "machine": "Un appareil ou un runner",
+                "enrollment": "Sa propre clé d'enrôlement",
+                "here": "Ce sandbox"
+            }
         },
         "sandboxAgent": {
             "agentSettingsCategory": "Catégorie de paramètres de l'agent",
@@ -11797,9 +11809,6 @@
         "diskReclaim": {
             "title": "Jusqu'à {bytes} peuvent être libérés",
             "nothing": "Rien à libérer pour l'instant",
-            "safe": "Sans risque : revient quand il le faut",
-            "asked": "Chacun indique ce que coûte son nettoyage",
-            "both": "{safe} sans risque, {asked} à vérifier avant",
             "cleanUp": "Nettoyer",
             "what": "Que nettoyer",
             "upTo": "jusqu'à {bytes}",
@@ -13896,7 +13905,8 @@
             "heldBot": "le bot {name}",
             "connectionsCount": "{count} connexion | {count} connexions",
             "aiAccountsCount": "{count} compte d’IA | {count} comptes d’IA",
-            "everyTool": "Tous les outils"
+            "everyTool": "Tous les outils",
+            "heldBy": "{count} titulaire | {count} titulaires"
         },
         "accessServices": {
             "title": "Bots",
@@ -15482,10 +15492,7 @@
             "deleteMyAccount": "Supprimer mon compte",
             "export": "Exporter",
             "exportMyData": "Exporter mes données",
-            "permanentlyRemovesAccountShared": "Supprime définitivement votre compte, les accès partagés et tout plan payant : l'abonnement est résilié avec lui.",
-            "sureAccessRevokedBefore": "Vous êtes sûr ? L'accès est révoqué avant que quoi que ce soit ne soit supprimé.",
             "deleteInWorkspace": "Supprimer dans l'espace de travail",
-            "deleteFromWorkspace": "Supprime définitivement votre compte, les accès partagés et tout plan payant. Cela se fait depuis l'espace de travail, qui retire d'abord votre accès à chaque sandbox.",
             "workspaceNotOpened": "Impossible d'ouvrir l'espace de travail.",
             "gatheringData": "Collecte de vos données",
             "accountDeletionFailed": "La suppression du compte a échoué.",
@@ -15493,7 +15500,14 @@
             "exportDownloaded": "Export de vos données téléchargé",
             "deletingAccount": "Suppression de votre compte",
             "exportingNote": "Nous rassemblons tout ce que nous conservons sur votre compte. Le téléchargement démarre une fois tout collecté.",
-            "deletingNote": "Retrait de votre accès à chaque sandbox, puis suppression du compte. Vous serez redirigé vers la page de connexion une fois terminé."
+            "deletingNote": "Retrait de votre accès à chaque sandbox, puis suppression du compte. Vous serez redirigé vers la page de connexion une fois terminé.",
+            "sureDeletesForGood": "Votre compte, les accès que vous avez partagés et chaque forfait payant disparaissent définitivement.",
+            "deleteHint": {
+                "title": "Suppression définitive",
+                "account": "Votre compte",
+                "access": "Accès que vous avez partagés",
+                "plans": "Forfaits payants, résiliés"
+            }
         },
         "settingsKeybindings": {
             "alsoOn": "Aussi sur",
@@ -15663,9 +15677,7 @@
             "saveFailed": "Impossible d’enregistrer."
         },
         "settingsProjects": {
-            "suggested": "Dans les dépôts de {sandbox}, pas encore revendiqué",
             "failed": "Le projet n'a pas pu être modifié",
-            "reportsLandIn": "Les signalements le concernant arrivent dans {sandbox}",
             "release": "Libérer",
             "project": "Projet",
             "projectPlaceholder": "github.com/owner/repo",
@@ -15681,7 +15693,8 @@
                 "grouped": "Les signalements d'un même problème sont regroupés.",
                 "isRepository": "Un projet, c'est son dépôt : {example}",
                 "onePerProject": "Un sandbox par projet : le réattribuer le déplace."
-            }
+            },
+            "claimFor": "Attribuer à {sandbox}"
         },
         "accessMap": {
             "sandboxes": "{count} sandbox | {count} sandboxes",

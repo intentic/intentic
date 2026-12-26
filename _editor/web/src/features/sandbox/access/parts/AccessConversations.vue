@@ -30,15 +30,12 @@ const options = computed(() =>
     })),
 );
 const changeable = computed(() => canShip.value && house.value?.locked !== true);
-// What is true now: who changes it, when the reader cannot, and how many are private. Empty draws no note.
-const note = computed((): string => {
-    const answer = house.value;
-    if (answer === undefined) {
-        return ``;
+// Who changes it, said only to a reader who cannot. How many are private now is on the (i), beside what private means.
+const note = computed((): string | undefined => {
+    if (house.value?.locked === true) {
+        return t(`sandbox.sealHouse.locked`);
     }
-    const who = answer.locked ? t(`sandbox.sealHouse.locked`) : canShip.value ? undefined : t(`sandbox.sealHouse.whoChanges`);
-    const count = answer.sealed > 0 ? t(`sandbox.sealHouse.count`, { count: answer.sealed }, answer.sealed) : undefined;
-    return [who, count].filter((part) => part !== undefined).join(` `);
+    return canShip.value ? undefined : t(`sandbox.sealHouse.whoChanges`);
 });
 
 const saving = ref(false);
@@ -63,7 +60,7 @@ const choose = async (mode: SealMode): Promise<void> => {
     <RowGroup v-if="house !== undefined" data-setting="access-conversations" :label="t(`sandbox.sealHouse.title`)">
         <!-- What private means here, drawn: sealed in the app and from every agent, and on a machine of your own, not from its shell. -->
         <template #info>
-            <SealExplainer :hosted="house.hosted" />
+            <SealExplainer :hosted="house.hosted" :sealed="house.sealed" />
         </template>
         <Row :title="t(`sandbox.sealHouse.rule`)">
             <template #control>
@@ -74,6 +71,6 @@ const choose = async (mode: SealMode): Promise<void> => {
         <RowNote v-if="failure !== undefined"
             ><span role="alert" class="text-danger">{{ failure }}</span></RowNote
         >
-        <RowNote v-if="note !== ``">{{ note }}</RowNote>
+        <RowNote v-if="note !== undefined">{{ note }}</RowNote>
     </RowGroup>
 </template>

@@ -10,7 +10,9 @@ import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { selfMember, useMembers } from "../../../client/sandbox/useMembers";
 import { usePasskeys } from "./usePasskeys";
 import { useT } from "@intentic/ui/i18n";
+import HintFacts from "../../../components/hint/HintFacts.vue";
 import HintLanes from "../../../components/hint/HintLanes.vue";
+import type { RecordFact } from "../../../components/hint/hintFacts";
 
 // Passkeys on the Access tab: the sandbox is the relying party, so a passkey here opens THIS sandbox and no other.
 // Everyone manages their own; whoever runs people and access also sees members' (to reset one who is locked out), the
@@ -44,16 +46,16 @@ const ownCount = computed(() => list.value.passkeys.filter(mine).length);
 
 const now = ref(Date.now());
 
-// One sentence under the label, in the token rows' voice: when it was added, when it last answered, which editor host
-// it is bound to (a passkey made on one origin answers from no other).
-const describe = (passkey: PasskeySummary): string =>
-    [
-        t(`sandbox.passkeysSection.addedOn`, { date: formatDate(passkey.createdAt) }),
-        passkey.lastUsedAt === undefined
-            ? t(`sandbox.passkeysSection.neverUsed`)
-            : t(`sandbox.passkeysSection.usedAgo`, { ago: timeAgo(passkey.lastUsedAt, { now: now.value, days: true }) }),
-        passkey.rpId,
-    ].join(` · `);
+// When it last answered is the row's own fact: the one that says whether it is still somebody's. When it was added, and
+// the editor host it is bound to (a passkey made on one origin answers from no other), are on its name.
+const lastUsed = (passkey: PasskeySummary): string =>
+    passkey.lastUsedAt === undefined
+        ? t(`sandbox.passkeysSection.neverUsed`)
+        : t(`sandbox.passkeysSection.usedAgo`, { ago: timeAgo(passkey.lastUsedAt, { now: now.value, days: true }) });
+const factsOf = (passkey: PasskeySummary): readonly RecordFact[] => [
+    { icon: `plus`, text: t(`sandbox.passkeysSection.addedOn`, { date: formatDate(passkey.createdAt) }) },
+    { icon: `globe`, text: t(`sandbox.passkeysSection.worksOn`, { host: passkey.rpId }) },
+];
 
 // The form stands open while the reader has no passkey of their own, as adding one is what they came for; once they have
 // one it is asked for with the group's Add a passkey, and closes again on the next one added.
@@ -117,8 +119,10 @@ const codesText = computed(() => (codes.value ?? []).join(`\n`));
             </div>
         </RowNote>
 
-        <Row v-for="passkey in list.passkeys" :key="passkey.id" icon="key" :title="passkey.label" :description="describe(passkey)">
+        <Row v-for="passkey in list.passkeys" :key="passkey.id" icon="key" :title="passkey.label">
+            <template #hint><HintFacts :title="passkey.label" :facts="factsOf(passkey)" /></template>
             <template #meta>
+                <span>{{ lastUsed(passkey) }}</span>
                 <!-- Another member's passkey, in the list of whoever runs people: named so a reset removes the right one. -->
                 <StatusBadge v-if="!mine(passkey)" variant="neutral" icon="user" :label="passkey.email" size="xs" verbatim />
                 <StatusBadge v-if="passkey.backedUp" variant="neutral" icon="cloud" :label="t(`sandbox.passkeysSection.synced`)" size="xs" />
@@ -153,8 +157,8 @@ const codesText = computed(() => (codes.value ?? []).join(`\n`));
                 v-if="list.required"
                 icon="key"
                 :title="t(`sandbox.passkeysSection.recoveryCodes`)"
-                :description="t(`sandbox.passkeysSection.unusedOneCodePlus`, { remaining: list.recovery?.remaining ?? 0 })"
             >
+                <template #meta>{{ t(`sandbox.passkeysSection.unusedOneCodePlus`, { remaining: list.recovery?.remaining ?? 0 }) }}</template>
                 <template #hint>
                     <HintLanes
                         :title="t(`sandbox.passkeysSection.recoveryHint.title`)"
