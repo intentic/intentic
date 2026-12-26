@@ -12992,6 +12992,7 @@
             "records": "Records",
             "reading": "Reading the audit log.",
             "empty": "Nothing recorded yet.",
+            "nothingMatchesFilter": "Nothing matches that filter.",
             "refused": "Refused",
             "failed": "Failed",
             "action": "Action",

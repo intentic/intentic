@@ -186,6 +186,7 @@
         "noRunsYet2": "No runs yet",
         "noRunsYetRepo": "No runs yet for this repo.",
         "noWorkspaceRepoMaps": "No workspace repo maps to a connected GitHub/GitLab account: clone a repo from your connected host, or connect the matching capability on the + page.",
+        "noneInProject": "No repository in this project is connected to GitHub or GitLab.",
         "openPipelines": "Open {project} pipelines",
         "openRepo": "Open repo",
         "pipelines": "Pipelines",

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { Await, Button, Card, Icon, Modal, Notice, Row, SearchBar, Section, useDevice } from "@intentic/ui";
+import { Await, Button, Card, Icon, Modal, Notice, Row, SearchBar, Section, useDevice, useRemembered } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
@@ -35,9 +35,9 @@ const { enabled: enabledExtensions } = useExtensions();
 const { mobile } = useDevice();
 const router = useRouter();
 
-const query = ref(``);
+const query = useRemembered(`skills.query`, ``, `filter`);
 const filtering = computed(() => query.value.trim() !== ``);
-const filterable = computed(() => skills.value.length >= FILTERABLE_FROM);
+const filterable = computed(() => filtering.value || skills.value.length >= FILTERABLE_FROM);
 // The filter's own look and words, in the heading or under it (a phone).
 const search = computed(() => ({
     variant: `field` as const,

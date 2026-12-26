@@ -6,8 +6,8 @@ import { type EffectScope, effectScope, ref, shallowRef } from "vue";
 import { projectScope } from "../../../app/projectScope";
 import { childAgent, fleetAgent, idsOf } from "../../../testing/fleetAgent";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
-import { ownerFilter } from "../../agent-status/ownership";
 import { useBoardScope } from "./boardScope";
+import { ownerFilter } from "./ownerFilter";
 import { scopeFleet } from "./scopeFleet";
 
 const run = (runId: string, over: Partial<WorkflowRun> = {}): WorkflowRun => ({ runId, state: `running`, steps: [], ...over }) as unknown as WorkflowRun;

@@ -98,7 +98,7 @@ const voiceSpeakers = computed(() => {
 
         <!-- Activity scrolls with the page so the sticky section index stays reachable. -->
         <Section :label="t(`title`)" :heading="2">
-            <ActivityTimeline :episodes="visible" :source="selected" :window="window" :truncated="truncated" :loaded="loaded" />
+            <ActivityTimeline :episodes="visible" :source="selected" :window="window" :narrowed="source !== undefined || search.trim() !== ``" :truncated="truncated" :loaded="loaded" />
         </Section>
     </div>
 </template>

@@ -4,6 +4,7 @@
         "idleNoEnabledListener": "Untätig: für {label} gibt es noch keine aktivierte Listener-Automation, es wird also auf nichts gehört.",
         "loadingActivity": "Aktivität wird geladen",
         "nothingEntriesAppearMessage": "Nichts {window}. Einträge erscheinen, wenn eine Nachricht den Agenten weckt, wenn er einen verbundenen Anbieter aufruft, und bei jedem Zug, den er ausführt.",
+        "nothingMatches": "Nichts entspricht diesem Filter {window}.",
         "showingMostRecentEntries": "Es werden nur die neuesten Einträge gezeigt: dieses Fenster hält mehr, als der Verlauf auf einmal holt."
     },
     "activityView": {

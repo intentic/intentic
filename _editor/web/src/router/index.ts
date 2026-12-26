@@ -41,6 +41,7 @@ import { homeViewGuard } from "../lib/routes/homeDetour";
 import { setPageTitle } from "../shell/browser-tab/tabTitle";
 import { rememberRoute, resumeLastPageOnce, resumesLastPage } from "./recentRoute";
 import { afterPaint } from "../lib/afterPaint";
+import { installDoors } from "../workbench/navigation/doors";
 import { installNavigation } from "../workbench/navigation/navigation";
 import { HOME_PATH, rootLanding, sandboxLanding } from "../lib/routes/firstScreens";
 import { embedded } from "../app/environments/nativeApp";
@@ -396,3 +397,5 @@ router.afterEach((to, _from, failure) => {
 // Last, after the table's own hooks: everything below composition navigates through this registry, and the afterEach
 // hooks it queued run after the ones above, as they did when those modules imported this one.
 installNavigation(router);
+// Every page landed on is where its section's door leads next (workbench/navigation/doors.ts).
+installDoors(router);

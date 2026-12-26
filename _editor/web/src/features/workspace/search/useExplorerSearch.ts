@@ -1,3 +1,4 @@
+import { useRemembered } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useSearchOptions } from "../../../models/workspace/search/useSearchOptions";
 import { useWorkspaceSearch } from "../../../models/workspace/search/useWorkspaceSearch";
@@ -7,9 +8,11 @@ import { useWorkspaceSearch } from "../../../models/workspace/search/useWorkspac
 // text → literal or regex pattern, case-insensitive unless Aa; marks every occurrence.
 // Text searches the daemon and swaps the tree for a match list; `options` (text's switches) persist across both
 // explorers and must be shown wherever they apply.
-export const useExplorerSearch = () => {
-    const filter = ref(``);
-    const scope = ref<"name" | "text">(`name`);
+// `kept` for an explorer whose box is always on screen, so what it was left narrowed to is still there on the way back; a
+// phone's opens over the list (usePhoneFind.ts), where a query nobody sees would be searching.
+export const useExplorerSearch = ({ kept = false }: { readonly kept?: boolean } = {}) => {
+    const filter = kept ? useRemembered(`explorer.search`, ``, `filter`) : ref(``);
+    const scope = kept ? useRemembered<"name" | "text">(`explorer.scope`, `name`, `filter`, [`name`, `text`]) : ref<"name" | "text">(`name`);
     const contentMode = computed(() => scope.value === `text`);
 
     return {

@@ -19,6 +19,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { commandsWhileMounted } from "../workbench/commands/useCommands";
+import { doorTo } from "../workbench/navigation/doors";
 import { useAccount } from "../client/auth/useAccount";
 import type { SignedOutAs } from "../client/auth/deviceAccounts";
 import type { DeviceSession } from "../client/auth/useAuth";
@@ -54,7 +55,7 @@ const { planBadge } = useHostedPlan();
 const onSettings = computed(() => isPage(route, `account`));
 // The account's settings: in a window on a folder, its own shell's page (router/localRoutes.ts); in the workspace, in the
 // frame the reader is in.
-const settingsTo = computed(() => (account.local ? localPath(`account`) : here(page.account())));
+const settingsTo = computed(() => (account.local ? localPath(`account`) : doorTo(here(page.account()))));
 // The account's deleted sandboxes are its page too, so the avatar lights there as well.
 const onDeleted = computed(() => isPage(route, `deletedSandboxes`));
 const onAccountPage = computed(() => onSettings.value || onDeleted.value);

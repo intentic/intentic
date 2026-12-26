@@ -4,6 +4,7 @@
         "idleNoEnabledListener": "Idle: no enabled listener automation for {label} yet, so nothing is being listened for.",
         "loadingActivity": "Loading activity",
         "nothingEntriesAppearMessage": "Nothing {window}. Entries appear when a message wakes the agent, when it calls a connected provider, and on every turn it runs.",
+        "nothingMatches": "Nothing matches that filter {window}.",
         "showingMostRecentEntries": "Showing the most recent entries only: this window holds more than the feed fetches at once."
     },
     "activityView": {

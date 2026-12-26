@@ -12,6 +12,7 @@ import { arrangedSandboxes, sandboxOrder } from "../../../../models/home/sandbox
 import { restartWaiting } from "../../../../models/sandbox/live/sandboxRestart";
 import { GUEST_SECTION } from "../../../../models/sandbox/sandboxNav";
 import { pickedPath } from "../../../../models/sandbox/sandboxScreen";
+import { doorTo } from "../../../../workbench/navigation/doors";
 import type { SandboxPlacement } from "../../overview/placement";
 import { useSandboxPlacement } from "../../overview/useSandboxPlacement";
 import { useFolderPlace } from "../switcherPlace";
@@ -80,11 +81,12 @@ export function useSwitcherDuties(): SwitcherDuties {
 
 /**
  * The open sandbox's settings, the door its logo is: the hub a guest may open, and Environment while a rebuild waits there
- * for the owner's restart, so the press lands on the button that ends the wait.
+ * for the owner's restart, so the press lands on the button that ends the wait. Otherwise on the section last read there
+ * (workbench/navigation/doors.ts).
  */
 export const openSandboxSettings = (router: Router, active: SandboxSummary | undefined): void => {
     if (active !== undefined) {
         const section = active.tier === `guest` ? GUEST_SECTION : restartWaiting(active.id) === undefined ? undefined : `environment`;
-        void router.push(hereIn(active.id, page.sandboxSettings(section)));
+        void router.push(doorTo(hereIn(active.id, page.sandboxSettings(section))));
     }
 };

@@ -230,6 +230,8 @@ let app: App | undefined;
 const mount = (rows: Device[], at: Record<string, string> = {}): HTMLElement => {
     app?.unmount();
     document.body.innerHTML = ``;
+    // What the last test left the board narrowed to is kept, as a reader's is.
+    localStorage.clear();
     // A mount is an arrival at the tab; `at` is the deep link it arrived on.
     route.query = { ...at };
     devices.value = rows.map(listedDevice);

@@ -2,8 +2,8 @@ import { sandboxRef } from "@intentic/extension-api";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { computed, type Ref, ref, watch } from "vue";
 import { projectScope, setProjectScope } from "../../../app/projectScope";
-import { ownerFilter } from "../../agent-status/ownership";
 import { useAgents } from "../useAgents";
+import { ownerFilter } from "./ownerFilter";
 import { attentionHidden } from "./scopeFleet";
 
 // The rail badge counts the whole sandbox; the board shows the open project (and, if chosen, one person's work). So a

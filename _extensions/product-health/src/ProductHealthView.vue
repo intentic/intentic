@@ -16,9 +16,10 @@ import {
     ui,
     useAsyncAction,
     useNow,
+    useRemembered,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import FindingRow from "./FindingRow.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
@@ -41,22 +42,18 @@ const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.ti
 const connections = computed<readonly ConnectionState[]>(() => snapshot.value?.connections ?? []);
 const many = computed(() => connections.value.length > 1);
 const sections = computed(() => sectionsOf(snapshot.value?.findings ?? [], now.value));
-const showSnoozed = ref(false);
+const showSnoozed = useRemembered(`product-health.snoozed`, false, `look`);
 const visible = computed(() => sections.value.filter((section) => section.id !== `snoozed` || showSnoozed.value));
 const snoozedCount = computed(() => sections.value.find((section) => section.id === `snoozed`)?.findings.length ?? 0);
 const allClear = computed(() => sections.value.every((section) => section.id === `watch` || section.id === `snoozed`));
 
 // One row open at a time, kept as an accordion rather than a stack of open evidence. The Inbox's row opens its finding
-// here (`?finding=`), so a link lands on the row with its evidence.
-const opened = ref<string | undefined>(api.route.query()[`finding`]);
-watch(
-    () => api.route.query()[`finding`],
-    (linked) => {
-        if (linked !== undefined) {
-            opened.value = linked;
-        }
-    },
-);
+// here (`?finding=`), so a link lands on the row with its evidence, and the address says which is open, so the way back to
+// the page opens it again.
+const opened = computed<string | undefined>({
+    get: () => api.route.query()[`finding`],
+    set: (finding) => api.route.setQuery({ finding }),
+});
 
 // When PostHog was last read: the oldest connection's round, since that is how stale the page could be.
 const readWords = computed(() => {

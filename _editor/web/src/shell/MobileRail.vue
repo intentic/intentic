@@ -10,6 +10,7 @@ import TourMark from "../features/tour/TourMark.vue";
 import { askForAttention } from "../models/fleet/board/attentionOutside";
 import PresenceAvatars from "../workbench/presence/PresenceAvatars.vue";
 import { presenceOthers } from "../workbench/presence/usePresence";
+import { doorTo } from "../workbench/navigation/doors";
 import { railBands } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 import { RUNNING_MARK_CLASS } from "../workbench/views/viewBadge";
@@ -78,7 +79,7 @@ const frame = phoneRailFrame();
                 <RouterLink
                     v-for="tile in band.items"
                     :key="tile.to"
-                    :to="tile.to"
+                    :to="doorTo(tile.to)"
                     class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
                     :class="isNavActive(tile.to) ? `ui-row-select-on text-link` : `text-muted active:text-content`"
                     :data-tile="tile.id"

@@ -4,6 +4,7 @@
         "idleNoEnabledListener": "Inactif : aucune automatisation d'écoute activée pour {label} pour l'instant, donc rien n'est écouté.",
         "loadingActivity": "Chargement de l'activité",
         "nothingEntriesAppearMessage": "Rien {window}. Les entrées apparaissent quand un message réveille l'agent, quand il appelle un fournisseur connecté, et à chaque tour qu'il exécute.",
+        "nothingMatches": "Rien ne correspond à ce filtre {window}.",
         "showingMostRecentEntries": "Seules les entrées les plus récentes sont affichées : cette fenêtre en contient plus que ce que le fil récupère d'un coup."
     },
     "activityView": {

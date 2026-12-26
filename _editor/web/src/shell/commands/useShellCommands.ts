@@ -8,6 +8,7 @@ import { toggleBrowsersFloating, useBrowsersFloating } from "../../workbench/bro
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { useTerminalFloating } from "../../features/terminal/terminalFloating";
 import { useQuickOpen } from "../../workbench/commands/useQuickOpen";
+import { doorTo } from "../../workbench/navigation/doors";
 import { useHeldDoor } from "../../components/heldPlace";
 import { t } from "@intentic/ui/i18n";
 
@@ -36,7 +37,7 @@ export function useShellCommands(): void {
             mode.value = `commands`;
             isOpen.value = true;
         }),
-        registerBuiltin(`view.settings`, (): void => void router.push(here(page.account()))),
+        registerBuiltin(`view.settings`, (): void => void router.push(doorTo(here(page.account())))),
         registerBuiltin(`chat.toggleFloating`, () => toggleChatFloating(), { title: () => dockWord(chat.floats.value) }),
         // In-app counterpart to the pop-out: the chat folded into the strip at the window's edge, or back.
         registerBuiltin(`chat.toggleTucked`, () => toggleChatTucked(), {

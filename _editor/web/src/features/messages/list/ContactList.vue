@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Loaded } from "@intentic/extension-api";
-import { Avatar, Await, NavRail, type NavGroup, Row, RowNote, SkeletonRows } from "@intentic/ui";
+import { Avatar, Await, NavRail, type NavGroup, Row, RowNote, SkeletonRows, useRemembered } from "@intentic/ui";
 import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 import { formatAge } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { draftLine, messageDraft } from "../../../models/messages/messageDrafts";
@@ -32,7 +32,7 @@ const props = defineProps<{
 const t = useT();
 // Each row is a link to its conversation (`messages/<contact>`), so a modified click opens it elsewhere and hover says where.
 const linkTo = messagesPath;
-const query = ref(``);
+const query = useRemembered(`messages.query`, ``, `filter`);
 
 type Item =
     | { readonly kind: `request`; readonly contact: S2sContact }

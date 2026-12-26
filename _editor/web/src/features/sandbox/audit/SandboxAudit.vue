@@ -18,6 +18,7 @@ import {
     type Tip,
     toneInk,
     ui,
+    useRemembered,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatClock, formatTimestamp } from "@intentic/ui/format";
@@ -171,8 +172,13 @@ const runExport = async (): Promise<void> => {
 
 /* ---- The records ---- */
 
-const actorQuery = ref(``);
-const actionFilter = ref(``);
+const actorQuery = useRemembered(`audit.actor`, ``, `filter`);
+const actionFilter = useRemembered(`audit.action`, ``, `filter`);
+const filtering = computed(() => actorQuery.value.trim() !== `` || actionFilter.value !== ``);
+const clearFilters = (): void => {
+    actorQuery.value = ``;
+    actionFilter.value = ``;
+};
 const filters = computed(() => ({ actor: actorQuery.value.trim(), action: actionFilter.value === `` ? undefined : actionFilter.value }));
 const { records, error: listError, isLoading, hasOlder, loadingOlder, loadOlder } = useAuditLog(filters);
 const days = computed(() => byDay(toEntries(records.value)));
@@ -295,7 +301,10 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
         <section :aria-label="t(`sandbox.sandboxAudit.records`)">
             <Notice v-if="listError !== undefined" tone="danger">{{ listError }}</Notice>
             <AuditRecordsOutline v-else-if="isLoading" />
-            <p v-else-if="days.length === 0" :class="ui.emptyState(`py-10`)">{{ t(`sandbox.sandboxAudit.empty`) }}</p>
+            <div v-else-if="days.length === 0" :class="ui.emptyState(`flex flex-col items-center gap-2 py-10`)">
+                <span>{{ filtering ? t(`sandbox.sandboxAudit.nothingMatchesFilter`) : t(`sandbox.sandboxAudit.empty`) }}</span>
+                <Button v-if="filtering" tier="boring" size="small" :label="t(`ui.action.clearFilter`)" @click="clearFilters" />
+            </div>
             <!-- `overflow-clip`, not `hidden`: it rounds the rows' corners without becoming the scroller the day headings stick to. -->
             <div v-else class="overflow-clip rounded-xl bg-card shadow-sm">
                 <div v-for="day in days" :key="day.label">

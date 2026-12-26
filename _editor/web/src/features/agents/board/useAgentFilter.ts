@@ -1,7 +1,8 @@
 import { matchOf, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useQuery } from "@tanstack/vue-query";
 import { useSettled } from "@intentic/ui/async";
-import { computed, type Ref, ref } from "vue";
+import { useRemembered } from "@intentic/ui";
+import { computed, type Ref } from "vue";
 import { boolPreference } from "@intentic/ui/preference";
 import { heldDrafts } from "../../../models/conversations/drafts/composerDrafts";
 import { draftPreview } from "../../../models/conversations/drafts/draftPreview";
@@ -277,7 +278,7 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
 export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     const { archived, archiveLoading } = useAgents();
 
-    const query = ref(``);
+    const query = useRemembered(`agents.query`, ``, `filter`);
     // Folded once to whatever case rule is in force, so every tier runs a substring test against a haystack folded the
     // same way. Whitespace runs fold to one space, as every searched line is folded; spaces at the ends stay.
     const needle = computed(() => (matchCase.value ? searchTermOf(query.value) : searchTermOf(query.value).toLowerCase()));

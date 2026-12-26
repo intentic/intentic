@@ -8,7 +8,8 @@ import { presenceOthers } from "../../../workbench/presence/usePresence";
 import type { FleetLane } from "../../agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
 import { insideRun, runIdsInLedger } from "../useWorkflowRuns";
-import { boardOwners, type OwnerLook, ownerFilter } from "../../agent-status/ownership";
+import { boardOwners, type OwnerLook } from "../../agent-status/ownership";
+import { holdOwnerFilter, ownerFilter } from "./ownerFilter";
 import { heldWakeInProject, runInProject } from "./projectMembership";
 import { attentionHidden, scopeFleet } from "./scopeFleet";
 import { type ChildFold, foldChildren, steadyFold } from "./childFold";
@@ -86,6 +87,7 @@ export interface ScopeHost {
 export const useBoardScope = (host: ScopeHost) => {
     const { agents, roles } = host;
     const fleet = agents.fleet;
+    holdOwnerFilter();
     // Membership can change with the board closed. Never apply a filter whose control is unavailable.
     const owner = computed(() => (host.sharedAccess.value ? ownerFilter.value : undefined));
     const scopedFleet = computed(() =>

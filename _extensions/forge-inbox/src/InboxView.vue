@@ -21,7 +21,7 @@ import {
     useNow,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemRow from "./ItemRow.vue";
@@ -92,16 +92,12 @@ const groups = computed(() =>
 const allClear = computed(() => inView.value.every((item) => owedOf(item) === undefined));
 
 // One row open at a time, an accordion rather than a stack of open evidence. The Inbox's row opens its item here
-// (`?item=`), so a link lands on the row with what was written on it.
-const opened = ref<string | undefined>(api.route.query()[`item`]);
-watch(
-    () => api.route.query()[`item`],
-    (linked) => {
-        if (linked !== undefined) {
-            opened.value = linked;
-        }
-    },
-);
+// (`?item=`), so a link lands on the row with what was written on it, and the address says which is open, so the way back
+// to the board opens it again.
+const opened = computed<string | undefined>({
+    get: () => api.route.query()[`item`],
+    set: (item) => api.route.setQuery({ item }),
+});
 
 // When the forges were last read: the oldest repository's round, since that is how stale the page could be.
 const readWords = computed(() => {

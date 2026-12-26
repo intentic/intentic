@@ -1,5 +1,5 @@
 {
-    "version": "2.97.0",
+    "version": "2.98.0",
     "manifestSchema": "c1a09b8c677a60c227eea9131945dc7cadc67bcecce8771e900414c2b4b372a2",
     "since": {
         "manifest": {
@@ -377,6 +377,7 @@
             "useNoteDraft": "2.31.0",
             "useNow": "2.31.0",
             "useRailMemory": "2.31.0",
+            "useRemembered": "2.98.0",
             "useScrollReset": "2.31.0",
             "useStickyTop": "2.31.0",
             "useTheme": "2.31.0",

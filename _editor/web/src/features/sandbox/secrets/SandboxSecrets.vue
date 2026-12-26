@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await, BrandMark, Button, ui, type NoticeModel, NoticeStack, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Await, BrandMark, Button, ui, type NoticeModel, NoticeStack, Row, RowGroup, RowNote, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { SECRET_KEY_MAX, SECRET_KEY_RE } from "@intentic/sandbox-contract/schemas/secrets";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
@@ -54,10 +54,10 @@ const rows = computed<SecretRow[]>(() =>
     secretRows(inventory.value, { capabilities: capabilities.value, extensions: enabledExtensions.value }).filter((row) => row.group !== `provider`),
 );
 
-const query = ref(``);
-const scope = ref<SecretScope>(`all`);
+const query = useRemembered(`secrets.query`, ``, `filter`);
+const scope = useRemembered<SecretScope>(`secrets.scope`, `all`, `filter`, [`all`, `missing`, `unused`]);
 // One row open at a time: the list must not grow unpredictably under the pointer while it is being scanned.
-const opened = ref<string | undefined>(undefined);
+const opened = useRemembered<string | undefined>(`secrets.open`, undefined, `place`);
 const toggleRow = (key: string, open: boolean): void => {
     opened.value = open ? key : undefined;
 };
@@ -204,7 +204,7 @@ const generateOne = async (): Promise<void> => {
         <SecretsToolbar
             v-model:query="query"
             v-model:scope="scope"
-            :filter="filterable || loaded.state === `waiting`"
+            :filter="filterable || filtering || loaded.state === `waiting`"
             :counts="{ all: rows.length, missing: missingCount, unused: unusedCount }"
             :adding
             @add="openAdd"

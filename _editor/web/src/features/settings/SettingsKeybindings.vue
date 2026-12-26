@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, ToggleSwitch, toneRim, ui } from "@intentic/ui";
+import { Button, FilterBar, Row, RowGroup, RowNote, type Tip, ToggleSwitch, toneRim, ui, useRemembered } from "@intentic/ui";
 import { computed, onUnmounted, ref } from "vue";
 import { keymapCommands } from "../../workbench/commands/builtinCommands";
 import { commandLabel } from "../../workbench/commands/useCommands";
@@ -25,7 +25,7 @@ const isMac = isApplePlatform();
 const appWindow = inAppWindow();
 const { setKeybinding, unbindKeybinding, resetKeybinding, resetKeymap } = useKeymap();
 
-const query = ref(``);
+const query = useRemembered(`keybindings.query`, ``, `filter`);
 // The command id currently capturing a keystroke, or undefined when not recording.
 const recording = ref<string | undefined>(undefined);
 // A command's id (`view.agents`) is a developer's handle on it; a maker reads its name alone.

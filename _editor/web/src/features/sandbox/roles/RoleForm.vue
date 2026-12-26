@@ -3,7 +3,7 @@ import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/h
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
-import { Notice, type NoticeModel } from "@intentic/ui";
+import { Notice, type NoticeModel, useRemembered } from "@intentic/ui";
 import { ref } from "vue";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
 import RoleAccessFields from "./RoleAccessFields.vue";
@@ -53,8 +53,10 @@ const { draft, accounts, connected, error, showRepositories } = defineProps<{
     error?: NoticeModel;
 }>();
 
-// Storage links open the repository controls; other visits start with who the role is.
-const section = ref<RoleFormSection>(showRepositories ? `runs` : `identity`);
+// Storage links open the repository controls; other visits, the tab last read of this role, or who it is.
+const section = showRepositories
+    ? ref<RoleFormSection>(`runs`)
+    : useRemembered<RoleFormSection>(`roles.section.${draft.original}`, `identity`, `place`, [`identity`, `access`, `runs`, `told`]);
 </script>
 
 <template>

@@ -399,4 +399,11 @@
 // it, on their own domain once the sandbox answers at one. `AddressField` shows, copies and opens that one by itself, so
 // only a link an extension draws of its own needs it. Additive: an extension that imports it raises its `engines.intentic`
 // floor to here.
-export const extensionApiVersion = "2.97.0";
+// 2.98.0 (2026-12-26): `@intentic/extension-ui` gains `useRemembered` (and its type `Keep`), a ref that is still what its
+// reader left it at when they come back to the view: a filter for the working day, a place over a weekend, a look for good.
+// What a view says in its address needs none of it, since the shell now leads its tile back to the address last left there;
+// a key named repo, scope, shelf, filter, show, order, view, window, source, company or q is read as what the list is
+// narrowed to and stays when the tile is pressed again, any other as what is open and closes. `useRailMemory` takes the same
+// kinds as a fourth argument, keeps a place unless told otherwise, and keeps it per sandbox. Additive: an extension that
+// imports `useRemembered` raises its `engines.intentic` floor to here.
+export const extensionApiVersion = "2.98.0";

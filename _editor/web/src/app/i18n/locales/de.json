@@ -12992,6 +12992,7 @@
             "records": "Einträge",
             "reading": "Prüfprotokoll wird gelesen.",
             "empty": "Noch nichts festgehalten.",
+            "nothingMatchesFilter": "Nichts passt zu diesem Filter.",
             "refused": "Abgelehnt",
             "failed": "Fehlgeschlagen",
             "action": "Aktion",

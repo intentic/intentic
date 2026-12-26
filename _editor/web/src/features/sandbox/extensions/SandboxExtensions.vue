@@ -14,7 +14,7 @@ const NewExtensionDialog = defineAsyncComponent(() => import("./NewExtensionDial
 </script>
 
 <script setup lang="ts">
-import { Button, ContextMenu, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction } from "@intentic/ui";
+import { Button, ContextMenu, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction, useRemembered } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -104,8 +104,8 @@ const listings = computed(() => listed.value.map((entry) => toListing(entry, ext
 const toAdd = computed(() => (extensionsRead.value.state === `waiting` ? [] : listingsToAdd(listings.value)));
 const verifiedCount = computed(() => toAdd.value.filter((listing) => listing.entry.trust === `verified`).length);
 
-const query = ref(``);
-const trust = ref<`all` | `verified`>(`all`);
+const query = useRemembered(`extensions.query`, ``, `filter`);
+const trust = useRemembered<`all` | `verified`>(`extensions.trust`, `all`, `filter`, [`all`, `verified`]);
 // The entry whose page is asked for, handed to the list it belongs to.
 const asked = computed(() => openEntryOf(route.query));
 // Whether the open list has that page up in its place; the list says so itself, since only it knows whether `ext` names
@@ -130,7 +130,9 @@ const readNotices = computed(() => VIEWS.map((list) => (drawn(list) ? failed.val
 // Below this many altogether a search box would be more chrome than the lists themselves.
 const FILTERABLE_FROM = 8;
 // There while the list is being read, as nearly every one is long enough: arriving with it, it pushed the tiles down.
-const filterable = computed(() => extensionsRead.value.state === `waiting` || entries.value.length + toAdd.value.length >= FILTERABLE_FROM);
+const filterable = computed(
+    () => extensionsRead.value.state === `waiting` || query.value !== `` || trust.value !== `all` || entries.value.length + toAdd.value.length >= FILTERABLE_FROM,
+);
 
 const clearSearch = (): void => {
     query.value = ``;
@@ -376,7 +378,7 @@ const dismissWork = (notice: NoticeModel): void => {
             :aria-label="t(`sandbox.sandboxExtensions.search`)"
         >
             <!-- Hidden while nothing is verified: a filter that could only empty the page misrepresents the catalogue. -->
-            <template v-if="view === `browse` && !searching && verifiedCount > 0" #controls>
+            <template v-if="view === `browse` && !searching && (verifiedCount > 0 || trust !== `all`)" #controls>
                 <SegmentedControl
                     v-model="trust"
                     :options="[

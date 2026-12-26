@@ -37,6 +37,9 @@ const railScope = computed({
     set: (scope: string) => host().route.setQuery({ scope: scope === `` || scope === `all` ? undefined : scope }, { push: true }),
 });
 
+// Both at once: each change is made to the address as it stands, so of two in a row the first is lost.
+const showEverything = (): void => host().route.setQuery({ scope: undefined, q: undefined });
+
 // The sandbox's Settings page, on this extension's section. The Sources tab leads with what can't be read, so the
 // warning's press lands on the fix.
 const openSettings = (): void => {
@@ -107,6 +110,7 @@ const curateNotice = computed<NoticeModel | undefined>(() => {
                 @order="setOrder"
                 @query="setQuery"
                 @scope="(scope) => (railScope = scope)"
+                @clear="showEverything"
                 @curate="curateNow"
                 @starter="starter.mutate()"
                 @sources="openSettings"

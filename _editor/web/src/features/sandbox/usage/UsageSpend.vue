@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Await, formatCompact, Notice, type NoticeModel, Section, timeAgo, ui } from "@intentic/ui";
-import { computed, ref } from "vue";
+import { Await, formatCompact, Notice, type NoticeModel, Section, timeAgo, ui, useRemembered } from "@intentic/ui";
+import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { providerGroup, providerGroupLabel } from "../../../models/providers/providerCatalog";
@@ -49,9 +49,14 @@ const agentTitle = (id: string): string => fleet.value.find((agent) => agent.id 
 
 // filters: one row, above everything, scoping everything
 
-const preset = ref<RangePreset>(`30d`);
-const measure = ref<UsageMeasure>(`cost`);
-const providerFilter = ref<string>(`all`);
+const preset = useRemembered<RangePreset>(
+    `usage.range`,
+    `30d`,
+    `filter`,
+    rangePresets().map(({ value }) => value),
+);
+const measure = useRemembered<UsageMeasure>(`usage.measure`, `cost`, `look`, [`cost`, `tokens`]);
+const providerFilter = useRemembered<string>(`usage.provider`, `all`, `filter`);
 
 // Today in UTC: the ledger's own calendar, so the window bounds and the rows' days can't disagree.
 const today = computed(() => todayUtc());

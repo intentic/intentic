@@ -12060,6 +12060,7 @@
             "records": "Wpisy",
             "reading": "Wczytywanie dziennika zdarzeń.",
             "empty": "Nic jeszcze nie zapisano.",
+            "nothingMatchesFilter": "Nic nie pasuje do tego filtra.",
             "refused": "Odmówiono",
             "failed": "Nie powiodło się",
             "action": "Działanie",

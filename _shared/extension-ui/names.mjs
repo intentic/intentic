@@ -144,6 +144,7 @@ export const extensionUiNames = [
     "useLatest",
     "pairEdits",
     "useRailMemory",
+    "useRemembered",
     "useScrollReset",
     "useStickyTop",
     "useTheme",

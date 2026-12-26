@@ -186,6 +186,7 @@
         "noRunsYet2": "Jeszcze brak przebiegów",
         "noRunsYetRepo": "Jeszcze brak przebiegów dla tego repozytorium.",
         "noWorkspaceRepoMaps": "Żadne repozytorium przestrzeni roboczej nie odpowiada podłączonemu kontu GitHub/GitLab: sklonuj repozytorium ze swojego podłączonego hosta albo podłącz odpowiednią możliwość na stronie +.",
+        "noneInProject": "Żadne repozytorium w tym projekcie nie jest połączone z GitHubem ani GitLabem.",
         "openPipelines": "Otwórz pipeline'y: {project}",
         "openRepo": "Otwórz repo",
         "pipelines": "Pipeline'y",

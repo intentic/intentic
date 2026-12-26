@@ -14,6 +14,8 @@ import {
     useBackDismiss,
     useDevice,
     useNarrow,
+    recall,
+    remember,
 } from "@intentic/ui";
 import type { Loaded } from "@intentic/extension-api";
 import { isTestPath } from "@intentic/sandbox-contract/text/path-refs";
@@ -393,6 +395,8 @@ const visibleRows = computed<readonly AgentReviewFile[]>(() =>
 );
 
 const selectedKey = ref<string | undefined>(undefined);
+// The file last read here, by the reader's own press, which a desktop opens the review at again.
+const readingId = (): string => `review.file.${at ?? ``}.${agentId}`;
 // Resolved against filtered rows, not visible ones: collapsing a group frees space, not the open file.
 const selected = computed(() => filtered.value.find((file) => file.key === selectedKey.value));
 
@@ -407,6 +411,7 @@ const setRowEl = (key: string, el: unknown): void => {
 
 const select = (file: AgentReviewFile): void => {
     selectedKey.value = file.key;
+    remember(readingId(), `place`, file.key);
     rowEls.get(file.key)?.scrollIntoView({ block: `nearest` });
 };
 
@@ -449,8 +454,13 @@ watch(
         if (selectedKey.value !== undefined && rows.some((file) => file.key === selectedKey.value)) {
             return;
         }
-        const first = visible[0];
+        const kept = recall(readingId(), `place`);
+        const back = rows.find((file) => file.key === kept);
+        const first = back ?? visible[0];
         selectedKey.value = isMobile || first === undefined ? undefined : first.key;
+        if (back !== undefined && !isMobile) {
+            void nextTick(() => rowEls.get(back.key)?.scrollIntoView({ block: `nearest` }));
+        }
     },
     { immediate: true },
 );

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OrgDetail } from "@intentic/api-contract";
-import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, ui, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -25,8 +25,9 @@ const { local } = useAccount();
 const list = useOrgList(!local);
 const orgs = computed(() => list.data.value?.orgs ?? []);
 const canCreate = computed(() => list.data.value?.canCreate === true);
-const pickedId = ref<string>();
-const detail = useOrgDetail(pickedId);
+const pickedId = useRemembered<string | undefined>(`organisation.open`, undefined, `place`);
+// Read only while it is listed: one left since the reader was last here is nothing to read, and no failure either.
+const detail = useOrgDetail(computed(() => orgs.value.find(({ id }) => id === pickedId.value)?.id));
 // A departing admin's answer is null: their console closes along with the list's refresh.
 const picked = computed(() => (detail.data.value === null ? undefined : detail.data.value));
 

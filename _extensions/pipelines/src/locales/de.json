@@ -186,6 +186,7 @@
         "noRunsYet2": "Noch keine Läufe",
         "noRunsYetRepo": "Noch keine Läufe für dieses Repo.",
         "noWorkspaceRepoMaps": "Kein Workspace-Repo passt zu einem verbundenen GitHub-/GitLab-Konto: klonen Sie ein Repo von Ihrem verbundenen Host, oder verbinden Sie die passende Fähigkeit auf der +-Seite.",
+        "noneInProject": "Kein Repository in diesem Projekt ist mit GitHub oder GitLab verbunden.",
         "openPipelines": "{project}-Pipelines öffnen",
         "openRepo": "Repo öffnen",
         "pipelines": "Pipelines",

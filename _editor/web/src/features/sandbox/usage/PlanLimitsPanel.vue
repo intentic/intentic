@@ -2,7 +2,7 @@
 import type { AccountFix } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { useLoaded } from "@intentic/extension-api";
-import { Await, Card, SearchBar, Section, type Tip, ui } from "@intentic/ui";
+import { Await, Card, SearchBar, Section, type Tip, ui, useRemembered } from "@intentic/ui";
 import { computed, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
@@ -201,9 +201,9 @@ const attentionShown = computed(() =>
 
 // the roster
 
-const rosterOpen = ref(false);
-const rosterProvider = ref<string | undefined>(undefined);
-const rosterQuery = ref(``);
+const rosterOpen = useRemembered(`plan-limits.open`, false, `place`);
+const rosterProvider = useRemembered<string | undefined>(`plan-limits.provider`, undefined, `filter`);
+const rosterQuery = useRemembered(`plan-limits.query`, ``, `filter`);
 
 // Opens the one roster table rather than a second inline copy; every drill-in path lands in the same place.
 const openRoster = (provider: string): void => {

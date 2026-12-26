@@ -15,8 +15,9 @@ import {
     SplitView,
     ui,
     useDevice,
+    useRemembered,
 } from "@intentic/extension-ui";
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import BlockRow from "./blocked/BlockRow.vue";
 import { blockMatches } from "./blocked/blockWords";
 import { useBlocks } from "./blocked/useBlocks";
@@ -76,7 +77,13 @@ const createOpen = ref(false);
 // List-action errors (toggle/delete/run): the dialog carries its own submit error.
 const actionError = ref<string | undefined>(undefined);
 // Rows with their detail unfolded.
-const expanded = reactive(new Set<string>());
+const openRows = useRemembered<string[]>(`automations.open`, [], `place`);
+const expanded = computed(() => new Set(openRows.value));
+const expand = (id: string): void => {
+    if (!expanded.value.has(id)) {
+        openRows.value = [...openRows.value, id];
+    }
+};
 // A Visitor chat's embed code opens in the visitor-chat extension's own panel; without that extension on, the row says so.
 const openInstall = (id: string): void => {
     actionError.value = undefined;
@@ -88,8 +95,9 @@ const openInstall = (id: string): void => {
 const enabling = ref<string | undefined>(undefined);
 // Awaiting a confirmed delete: its whole run history goes too, and nothing restores it.
 const confirmRemoveId = ref<string | undefined>(undefined);
-const search = ref(``);
-const view = ref<View>(`all`);
+const search = useRemembered(`automations.query`, ``, `filter`);
+const view = useRemembered<View>(`automations.state`, `all`, `filter`, [`all`, `on`, `off`, `failing`]);
+const filtering = computed(() => search.value.trim() !== `` || view.value !== `all`);
 
 // Which lens, remembered per browser: somebody who plans by the week opens on the week. A phone starts on the list, since a
 // week's seven columns are not read at its width.
@@ -123,7 +131,7 @@ const lensOptions = computed(() => [
 const createAt = ref<number | undefined>(undefined);
 // The automation the calendar opened, drawn above it as its own row, open: every value of it is changed where it is shown,
 // exactly as in the list. The list opens its rows in place instead.
-const openedId = ref<string | undefined>(undefined);
+const openedId = useRemembered<string | undefined>(`automations.calendar.open`, undefined, `place`);
 const openedAutomation = computed(() => automations.value.find((automation) => automation.id === openedId.value));
 // The card the calendar opened, brought into view: the click that opened it may be a screen further down.
 const topCard = ref<HTMLElement>();
@@ -301,7 +309,7 @@ const toggle = async (automation: AutomationSummary, enabled: boolean): Promise<
 const runNow = async (automation: AutomationSummary): Promise<void> => {
     actionError.value = undefined;
     // Open the row, so the run appears where the user is already looking instead of behind a disclosure.
-    expanded.add(automation.id);
+    expand(automation.id);
     try {
         await run.mutateAsync(automation.id);
     } catch (err) {
@@ -347,8 +355,10 @@ const changeBlock = async (change: () => Promise<unknown>): Promise<void> => {
 };
 
 const toggleDetail = (id: string): void => {
-    if (!expanded.delete(id)) {
-        expanded.add(id);
+    if (expanded.value.has(id)) {
+        openRows.value = openRows.value.filter((open) => open !== id);
+    } else {
+        expand(id);
     }
 };
 </script>
@@ -382,7 +392,7 @@ const toggleDetail = (id: string): void => {
                         :prefill="createPrefill"
                         :at="createAt"
                         :listener-sources="listenerSources"
-                        @created="expanded.add($event)"
+                        @created="expand($event)"
                         @close="closeComposer"
                     />
                 </div>
@@ -414,7 +424,7 @@ const toggleDetail = (id: string): void => {
 
                 <div v-if="onBlocked" class="flex flex-col gap-6">
                     <SearchBar
-                        v-if="blocks.length >= FILTER_FROM"
+                        v-if="blocks.length >= FILTER_FROM || search !== ``"
                         v-model="search"
                         variant="field"
                         clearable
@@ -435,7 +445,12 @@ const toggleDetail = (id: string): void => {
                             @lift="(handOver: boolean) => changeBlock(() => liftBlock.mutateAsync({ id: block.id, handOver }))"
                         />
                     </RowGroup>
-                    <p v-else :class="ui.emptyState('py-5')">{{ t(`automationsView.nothingMatchesFilter`) }}</p>
+                    <div v-else :class="ui.emptyState('py-5')">
+                        {{ t(`automationsView.nothingMatchesFilter`) }}
+                        <button type="button" class="cursor-pointer text-link hover:underline" @click="search = ``">
+                            {{ t(`automationsView.showAll`, { count: blocks.length }) }}
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Skeletons distinguish the pending list from a true empty state. -->
@@ -496,7 +511,7 @@ const toggleDetail = (id: string): void => {
                     </div>
                     <div v-else class="flex flex-col gap-6">
                         <!-- Filter by words and by state, within the shelf the rail stands on. -->
-                        <div v-if="automations.length + standing.length >= FILTER_FROM" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <div v-if="automations.length + standing.length >= FILTER_FROM || filtering" class="flex flex-wrap items-center gap-x-3 gap-y-2">
                             <SearchBar
                                 v-model="search"
                                 variant="field"

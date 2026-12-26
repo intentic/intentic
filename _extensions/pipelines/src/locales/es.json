@@ -186,6 +186,7 @@
         "noRunsYet2": "Todavía sin ejecuciones",
         "noRunsYetRepo": "Todavía sin ejecuciones para este repo.",
         "noWorkspaceRepoMaps": "Ningún repo del espacio de trabajo se corresponde con una cuenta de GitHub/GitLab conectada: clona un repo de tu host conectado, o conecta la capacidad correspondiente en la página +.",
+        "noneInProject": "Ningún repositorio de este proyecto está conectado a GitHub o GitLab.",
         "openPipelines": "Abrir las pipelines de {project}",
         "openRepo": "Abrir repo",
         "pipelines": "Pipelines",

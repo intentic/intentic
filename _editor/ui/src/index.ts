@@ -438,8 +438,10 @@ export { scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/r
 // What a second sticky element must clear below the first; measured, since a filter bar's height depends on its
 // width.
 export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";
-// Remembers where a narrowing rail was left, since its choice lives only in the URL and a rail tile opens a view
-// at its bare address.
+// What a view keeps while its reader is somewhere else, each thing for as long as its kind says: a filter for the working
+// day, a place over a weekend, a look for good. `useRemembered` is a ref that is still what it was left at.
+export { type Keep, KEEP_MS, memoryScope, recall, remember, rememberPer, useRemembered } from "./composables/remembered.js";
+// The same for a narrowing rail whose choice lives in the URL: put back whenever the view stands on its bare address.
 export { useRailMemory } from "./composables/useRailMemory.js";
 // Shared wall clock and mutation-report shape, for any view with a live readout or a user-facing mutation.
 export { followClockVisibility, useNow } from "./composables/useNow.js";

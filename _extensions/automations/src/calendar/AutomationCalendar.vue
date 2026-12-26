@@ -14,6 +14,7 @@ import {
     ui,
     useNarrow,
     useNow,
+    useRemembered,
 } from "@intentic/extension-ui";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { addDays, calendarWeek, type CalendarEntry, type EntryState, instantAt, type LaneBar, layoutDay, minuteOfDay, weekStartOf } from "./calendarModel";
@@ -50,7 +51,7 @@ const sandboxZone = useSandboxZone();
 // Each minute is enough: it moves the now line and the split between ledger and rule, neither of which reads seconds.
 const now = useNow(true, 60_000);
 const weekStart = ref(weekStartOf(Date.now()));
-const showPaused = ref(false);
+const showPaused = useRemembered(`automations.calendar.paused`, false, `look`);
 
 const week = computed(() => calendarWeek(props.automations, weekStart.value, now.value, sandboxZone.value));
 const isCurrentWeek = computed(() => weekStart.value === weekStartOf(now.value));

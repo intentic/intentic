@@ -17,6 +17,7 @@ import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
 import { settingsDestinations } from "../../features/settings/settingsNav";
 import { GO_TO, SANDBOX, SETTINGS } from "../../workbench/commands/categories";
 import { commandsWhileMounted, registerCommand } from "../../workbench/commands/useCommands";
+import { doorTo } from "../../workbench/navigation/doors";
 import { t } from "@intentic/ui/i18n";
 import { useRequestAddSandbox } from "../../models/sandbox/addSandbox";
 
@@ -195,7 +196,7 @@ export function useNavigationCommands(): void {
         destinations.value.find((current) => current.command === destination.command)?.to ?? destination.to;
 
     commandsWhileMounted(
-        () => destinations.value.flatMap((destination) => registered(destination, (): void => void router.push(whereNow(destination)))),
+        () => destinations.value.flatMap((destination) => registered(destination, (): void => void router.push(doorTo(whereNow(destination))))),
         () => rowsOf(destinations.value),
     );
 }

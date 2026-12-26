@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Environment, EnvironmentItem, EnvironmentRuntimeDecision } from "@intentic/sandbox-contract/schemas/environment";
-import { Button, Code, ConfirmDialog, formatList, Notice, type NoticeModel, RowGroup, RowNote, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
+import { Button, Code, ConfirmDialog, formatList, Notice, type NoticeModel, RowGroup, RowNote, SegmentedControl, StatusBadge, ui, useRemembered } from "@intentic/ui";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 import { ENVIRONMENT_CONTENTS } from "../../../lib/queryKeys";
@@ -57,7 +57,7 @@ const { state, query, isFetching, proposal, pending, applied, recurring, slug, n
 
 // Named Recipe/Contents, not Source/Simplified: the plain view isn't the lesser one. The Recipe pill is the page's
 // Advanced side (SandboxEnvironment.vue): Simple reads, and approves, what the sandbox has.
-const picked = ref<`contents` | `recipe`>(`contents`);
+const picked = useRemembered<`contents` | `recipe`>(`environment.view`, `contents`, `place`, [`contents`, `recipe`]);
 const advanced = usePageAdvanced();
 const view = computed({
     get: () => (advanced.value ? picked.value : `contents`),

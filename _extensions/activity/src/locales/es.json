@@ -4,6 +4,7 @@
         "idleNoEnabledListener": "Inactivo: todavía no hay ninguna automatización de escucha activada para {label}, así que no se está escuchando nada.",
         "loadingActivity": "Cargando la actividad",
         "nothingEntriesAppearMessage": "Nada {window}. Las entradas aparecen cuando un mensaje despierta al agente, cuando llama a un proveedor conectado, y en cada turno que ejecuta.",
+        "nothingMatches": "Nada coincide con ese filtro {window}.",
         "showingMostRecentEntries": "Mostrando solo las entradas más recientes: esta ventana contiene más de lo que el registro trae de una vez."
     },
     "activityView": {

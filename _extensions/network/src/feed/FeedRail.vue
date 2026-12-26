@@ -3,7 +3,7 @@
      face its own cards do: a Nostr key its key's face, a publication its logo, or a face drawn for it when it has none.
      On a phone, a picker. -->
 <script setup lang="ts">
-import { Avatar, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, useDevice, useRailMemory } from "@intentic/extension-ui";
+import { Avatar, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, useDevice } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { FeedCounts, FeedScope, Source } from "../wire";
@@ -47,9 +47,6 @@ const faceOf = (source: Source): string => {
     return pictureOf(source.icon ?? undefined) ?? faceOfHash(identityHash(source.id));
 };
 
-// The last scope read, put back when the feed opens on its bare address; never one that no longer exists.
-const picked = useRailMemory(`network.scope`, selected, () => [...pinned.value, ...sourceRows.value, ...topicRows.value].map((row) => row.key));
-
 const { mobile } = useDevice();
 const options = computed<PickerOptions<string>>(() => [
     { options: pinned.value.map((row) => ({ value: row.key, label: row.label, description: String(row.count), icon: row.icon })) },
@@ -59,7 +56,7 @@ const options = computed<PickerOptions<string>>(() => [
 </script>
 
 <template>
-    <Picker v-if="mobile" v-model="picked" :options="options" :aria-label="t(`rail.label`)" :header="t(`rail.show`)" class="w-full text-xs" />
+    <Picker v-if="mobile" v-model="selected" :options="options" :aria-label="t(`rail.label`)" :header="t(`rail.show`)" class="w-full text-xs" />
 
     <NavRail v-else :aria-label="t(`rail.label`)" :groups="groups">
         <template #pinned>
@@ -71,9 +68,9 @@ const options = computed<PickerOptions<string>>(() => [
                     density="dense"
                     :icon="row.icon"
                     :title="row.label"
-                    :selected="picked === row.key"
+                    :selected="selected === row.key"
                     class="rounded-md"
-                    @click="picked = row.key"
+                    @click="selected = row.key"
                 >
                     <template #meta><span class="tabular-nums">{{ row.count }}</span></template>
                 </Row>
@@ -86,10 +83,10 @@ const options = computed<PickerOptions<string>>(() => [
                 as="button"
                 density="dense"
                 :title="row.label"
-                :selected="picked === row.key"
+                :selected="selected === row.key"
                 class="rounded-md"
                 :class="row.source !== undefined && !row.source.enabled ? `opacity-60` : ``"
-                @click="picked = row.key"
+                @click="selected = row.key"
             >
                 <template v-if="row.source !== undefined" #lead="{ mark }">
                     <Avatar :size="mark" :name="row.source.label" :src="faceOf(row.source)" />

@@ -12992,6 +12992,7 @@
             "records": "Entradas",
             "reading": "Leyendo el registro de auditoría.",
             "empty": "Aún no se ha registrado nada.",
+            "nothingMatchesFilter": "Nada coincide con ese filtro.",
             "refused": "Rechazado",
             "failed": "Fallido",
             "action": "Acción",

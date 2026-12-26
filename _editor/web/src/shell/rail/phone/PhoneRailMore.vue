@@ -13,6 +13,7 @@ import { useHeldDoor } from "../../../components/heldPlace";
 import { here, page } from "../../../lib/routes/links";
 import { tileShows } from "../tileShows";
 import { sandboxHubPath } from "../../../models/sandbox/sandboxNav";
+import { doorTo } from "../../../workbench/navigation/doors";
 import { railPolicy } from "../../../workbench/views/registry";
 import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
 import TourMark from "../../../features/tour/TourMark.vue";
@@ -60,7 +61,7 @@ const boxRows = computed<readonly BoxRow[]>(() => [
 
 const go = (to: string): void => {
     open.value = false;
-    void router.push(to);
+    void router.push(doorTo(to));
 };
 const pinLabel = (tile: SectionTile): string =>
     pins.isPinned(tile.to) ? t(`shell.mobileRail.unpin`, { label: tile.label }) : t(`shell.shellDesktop.keepOnRail`, { label: tile.label });

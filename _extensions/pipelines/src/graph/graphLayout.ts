@@ -13,7 +13,7 @@ const chosen = ref<GraphLayout | undefined>();
 
 // The layout every graph reads and the switch writes; columns until a reader has picked.
 export const useGraphLayout = (): WritableComputedRef<GraphLayout> => {
-    const remembered = useRailMemory(`pipelines.graphLayout`, chosen, () => LAYOUTS);
+    const remembered = useRailMemory(`pipelines.graphLayout`, chosen, () => LAYOUTS, `look`);
     return computed<GraphLayout>({
         get: () => remembered.value ?? `columns`,
         set: (next) => {

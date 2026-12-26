@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Loaded } from "@intentic/extension-api";
-import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui, useDevice } from "@intentic/ui";
-import { computed, ref } from "vue";
+import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui, useDevice, useRemembered } from "@intentic/ui";
+import { computed } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
 import PlacementBoard from "../../placement/PlacementBoard.vue";
@@ -44,11 +44,11 @@ const unread = (detail: string): NoticeModel => ({ tone: `danger`, title: t(`san
 const notice = computed(() => (loaded.state === `ready` && loaded.refreshError !== undefined ? unread(loaded.refreshError) : undefined));
 
 // Lower-cased once here rather than per comparison; blank until typed, so an empty filter never narrows.
-const query = ref(``);
+const query = useRemembered(`devices.query`, ``, `filter`);
 const needle = computed(() => query.value.trim().toLowerCase());
 
 // Which verdict the board is narrowed to; `all` until a count is pressed.
-const status = ref<MachineStatus | `all`>(`all`);
+const status = useRemembered<MachineStatus | `all`>(`devices.status`, `all`, `filter`, [`all`, `live`, `attention`, `offline`]);
 const counts = computed(() => fleetCounts(rows, readAt));
 // Each count is a pill, hidden at nought by the control itself; `all` carries the fleet's size.
 const statusOptions = computed(() => [
@@ -64,7 +64,11 @@ const { mobile } = useDevice();
 const facing = computed(() => !mobile.value || placing.value);
 // A handful of tiles is read faster than it is narrowed, and each says for itself what it wants.
 const PHONE_FILTER_FLOOR = 8;
-const filterable = computed(() => (mobile.value ? rows.length > PHONE_FILTER_FLOOR : showFilter(rows) || mixed.value || loaded.state === `waiting`));
+const narrowed = computed(() => needle.value !== `` || status.value !== `all`);
+// Wherever something is narrowed the bar stands, or a filter come back to would hide computers with nothing to clear it by.
+const filterable = computed(
+    () => narrowed.value || (mobile.value ? rows.length > PHONE_FILTER_FLOOR : showFilter(rows) || mixed.value || loaded.state === `waiting`),
+);
 // The pills only say something once the fleet holds two states; a board all of one verdict has nothing to narrow.
 const mixed = computed(() => Object.values(counts.value).filter((count) => count > 0).length > 1);
 
@@ -122,7 +126,7 @@ const inDesktopApp = desktopApp() !== undefined;
                     :aria-label="t(`sandbox.deviceBoard.filterDevices`)"
                     :clearable="true"
                 >
-                    <template v-if="mixed" #controls>
+                    <template v-if="mixed || status !== `all`" #controls>
                         <SegmentedControl v-model="status" :options="statusOptions" size="xs" :aria-label="t(`sandbox.deviceBoard.byState`)" />
                     </template>
                 </FilterBar>

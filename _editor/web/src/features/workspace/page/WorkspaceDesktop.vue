@@ -140,7 +140,7 @@ const historyPanel = ref<InstanceType<typeof HistoryPanel>>();
 const { sidebarMode, sidebarModeOptions, partRefresh } = useSidebarParts({ changes, refetchTree: refetch, treeLoading: isLoading, history: historyPanel });
 
 // State for the search box; the funnel beside it holds what the list leaves out (tree's Name, search's text).
-const explorerSearch = useExplorerSearch();
+const explorerSearch = useExplorerSearch({ kept: true });
 const { filter, scope: searchScope, contentMode, results, clear: clearFilter } = explorerSearch;
 const {
     groups: searchGroups,

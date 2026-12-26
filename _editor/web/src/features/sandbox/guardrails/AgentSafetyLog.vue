@@ -16,6 +16,7 @@ import {
     StatusBadge,
     type StatusVariant,
     timeAgo,
+    useRemembered,
 } from "@intentic/ui";
 import { computed, ref } from "vue";
 import SafetyLogOutline from "./SafetyLogOutline.vue";
@@ -96,8 +97,8 @@ const filterOptions = computed(() => [
     { label: t(`sandbox.agentSafetyLog.refused`), value: `refused` as const, badge: counts.value.refused },
 ]);
 
-const query = ref(``);
-const outcomeFilter = ref<OutcomeFilter>(`all`);
+const query = useRemembered(`safety-log.query`, ``, `filter`);
+const outcomeFilter = useRemembered<OutcomeFilter>(`safety-log.outcome`, `all`, `filter`, [`all`, `ran`, `asked`, `refused`]);
 // The empty state names the filter in the reader's language, lower-cased as it sits mid-sentence.
 const outcomeFilterWord = computed(() => (filterOptions.value.find((option) => option.value === outcomeFilter.value)?.label ?? ``).toLowerCase());
 

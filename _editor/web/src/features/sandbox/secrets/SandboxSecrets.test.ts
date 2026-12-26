@@ -136,6 +136,8 @@ const type = async (field: HTMLInputElement, value: string): Promise<void> => {
 };
 
 beforeEach(() => {
+    // The tab, the filter and the open row of the last test are kept, as a reader's are.
+    localStorage.clear();
     capabilities.value = [
         ...IDENTITIES.map((id) => capability(id, `identity`, { email: `${id}@gmail.com` })),
         capability(`github`, `cli`, { provider: `github` }),

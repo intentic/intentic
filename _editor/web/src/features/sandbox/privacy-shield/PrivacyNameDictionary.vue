@@ -6,7 +6,7 @@ import {
     type PrivacyOwnNameList,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, DisclosureRow, FilterBar, Icon, Notice, ToggleSwitch, ui } from "@intentic/ui";
+import { Button, DisclosureRow, FilterBar, Icon, Notice, ToggleSwitch, ui, useRemembered } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -31,7 +31,8 @@ const { policy, ready } = defineProps<{
 
 const emit = defineEmits<{ write: [change: (policy: PrivacyShieldPolicy) => PrivacyShieldPolicy] }>();
 
-const open = ref(false);
+const open = useRemembered(`privacy.dictionary`, false, `place`);
+// Never kept: what is typed here is somebody's name, tried against the lists.
 const query = ref(``);
 const { dictionary, answered, isFetching, error } = usePrivacyDictionary(query);
 

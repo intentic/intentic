@@ -3,6 +3,7 @@ import { type ComputedRef, computed, defineComponent, h, markRaw } from "vue";
 import type { HubTab } from "../hub/hubNav";
 import AreaIndex from "./AreaIndex.vue";
 import HubSectionSwitcher from "../hub/HubSectionSwitcher.vue";
+import { doorTo } from "../navigation/doors";
 
 /* AN AREA'S PLACES (2026-12-20): what the column beside the rail lists on every page of an area (the Inbox and its sources'
    boards, Asks and the boards that keep what was approved), drawn by <SplitView> through the kit's area context
@@ -50,7 +51,7 @@ export const splitAreaOf = (places: ComputedRef<AreaPlaces | undefined>): Comput
                     class: `max-w-full`,
                     groups: [{ key: `home`, items: [shown.home] }, ...shown.groups],
                     active: areaRows(shown).find((place) => place.slug === shown.open),
-                    linkTo: (row: HubTab) => areaRows(shown).find((place) => place.slug === row.slug)?.to ?? shown.home.to,
+                    linkTo: (row: HubTab) => doorTo(areaRows(shown).find((place) => place.slug === row.slug)?.to ?? shown.home.to),
                 });
             },
         }),

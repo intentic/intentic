@@ -435,8 +435,9 @@ const fixRun = async (
                             <RowNote v-if="standing.runs.length === 0" variant="empty" :label="t(`pipelinesView.noRunsYetRepo`)" />
                         </RowGroup>
 
+                        <!-- Hidden by the open project (the chip above says how many) is not the same as nothing connected. -->
                         <p v-if="repos.length === 0" class="py-8 text-center text-sm text-muted">
-                            {{ t(`pipelinesView.noWorkspaceRepoMaps`) }}
+                            {{ projectHidden > 0 ? t(`pipelinesView.noneInProject`) : t(`pipelinesView.noWorkspaceRepoMaps`) }}
                         </p>
 
                         <!-- Every connected repo is silent; distinct from 'nothing is connected' and must not read like it. -->

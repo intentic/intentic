@@ -207,6 +207,10 @@ export {
     useNarrow,
     // Remembers a rail's last pick across reopening a tile, which otherwise opens at the view's bare address.
     useRailMemory,
+    // A ref still what its reader left it at when they come back to the view: a filter for the working day, a place over a
+    // weekend, a look for good (`Keep`). For what the view does not say in its address, which the shell brings back itself.
+    type Keep,
+    useRemembered,
     // Resets the page scrollport to top when a rail selection changes; the other half of `scroll="page"`.
     useScrollReset,
     // Height the next pinned element must clear, for a page-scrolling view stacking pinned bars.

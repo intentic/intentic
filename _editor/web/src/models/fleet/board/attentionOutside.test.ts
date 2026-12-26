@@ -3,8 +3,8 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { effectScope, ref } from "vue";
 import { projectScope, setProjectScope } from "../../../app/projectScope";
 import { fleetAgent } from "../../../testing/fleetAgent";
-import { ownerFilter } from "../../agent-status/ownership";
 import type { FleetAgent } from "../useAgents-fleet";
+import { ownerFilter } from "./ownerFilter";
 
 const asking = (id: string, startIn: string, email = `me@example.com`): FleetAgent => fleetAgent(id, { status: `awaiting`, startIn, owner: { email, since: 1 } });
 const fleet = ref<readonly FleetAgent[]>([]);

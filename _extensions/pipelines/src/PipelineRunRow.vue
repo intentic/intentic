@@ -26,6 +26,7 @@ import {
     toneTint,
     useAgentRunPick,
     useDevice,
+    useRemembered,
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
 import type { CiFix } from "./fixes/ciFixes";
@@ -90,15 +91,17 @@ const stages = computed(() => pipelineStages(jobs.value));
 const stagesSkeleton = computed(() => `pipelines.stages:${props.run.repo}:${props.run.workflow ?? ``}`);
 const jobsSkeleton = computed(() => `pipelines.jobs:${props.run.repo}:${props.run.workflow ?? ``}`);
 
-// Seeded once from `autoOpen`, not bound: the row is keyed by its run (PipelinesView's `actionKey`), so later polls
-// re-render it without resetting this. A closed row stays closed; a run finishing mid-view keeps its graph open.
-// On a phone nothing arrives open: one run's jobs are a screen, and the row has already named the one that failed.
 const { mobile } = useDevice();
-const expanded = ref(props.autoOpen && !mobile.value);
 const fullscreen = ref(false);
 
 // Run's identity for the parent's in-flight action tracking; the row is keyed to one run.
 const actionKey = `${props.run.host}:${props.run.project}:${props.run.runId}`;
+
+// Seeded once from `autoOpen`, not bound: the row is keyed by its run (PipelinesView's `actionKey`), so later polls
+// re-render it without resetting this. A row stays as its reader left it, closed or open, and a run finishing mid-view keeps
+// its graph open. On a phone nothing arrives open by itself: one run's jobs are a screen, and the row has already named the
+// one that failed.
+const expanded = useRemembered(`pipelines.run.${actionKey}`, props.autoOpen && !mobile.value, `place`);
 
 const tone = computed(() => STATUS_TONE[props.run.status]);
 // Queued or going: the two states with something left to stop, so Cancel shows instead of Re-run.

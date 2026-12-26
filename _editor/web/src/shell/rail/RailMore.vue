@@ -6,6 +6,7 @@ import { AnchoredOverlay, browserOwnsClick, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
+import { doorTo } from "../../workbench/navigation/doors";
 import { tileShows } from "./tileShows";
 import RailIcon from "./RailIcon.vue";
 import { useRailPins } from "./railPins";
@@ -83,7 +84,7 @@ const keepOnRail = (tile: SectionTile): void => {
                 :class="{ 'ui-row-select-on': isNavActive(tile.to) }"
             >
                 <RouterLink
-                    :to="tile.to"
+                    :to="doorTo(tile.to)"
                     class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left"
                     :aria-current="isNavActive(tile.to) ? 'page' : undefined"
                     @click="dismissMore"

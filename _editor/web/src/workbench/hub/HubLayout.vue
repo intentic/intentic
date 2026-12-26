@@ -1,9 +1,21 @@
 <!-- Shared shell for a hub page — title, section index, and the active section's body — used by the sandbox hub and settings hub. -->
 <script setup lang="ts">
-import { type IconName, type NavGroup, NavRail, providePageBack, SegmentedControl, SplitView, useDevice, usePageBack } from "@intentic/ui";
+import {
+    type IconName,
+    type NavGroup,
+    NavRail,
+    providePageBack,
+    recall,
+    remember,
+    SegmentedControl,
+    SplitView,
+    useDevice,
+    usePageBack,
+} from "@intentic/ui";
 import { sectionIcon } from "@intentic/ui/icons";
 import { computed, useId, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { type RouteLocationRaw, useRoute, useRouter } from "vue-router";
+import { doorTo } from "../navigation/doors";
 import { hubDrills, hubNamedSection, hubSectionParam } from "./hubDrill";
 import { type HubTab, hubRowOf, hubRowSections } from "./hubNav";
 import HubIndex from "./HubIndex.vue";
@@ -115,9 +127,25 @@ const onIndex = computed(() => drill.value && named.value === undefined);
 // keep the `:tab` on screen where it names none.
 const linkTo = (slug: string) => ({ name: route.name, params: { tab: hubSectionParam(slug, defaultSlug, addressable || drill.value) } });
 const indexLink = () => ({ name: route.name, params: { tab: undefined } });
-// A row with parts opens its first; it is current while any of them is open, whichever the reader went to.
-const rowLink = (row: HubTab) => linkTo(hubRowSections(row)[0]?.slug ?? row.slug);
 const activeRow = computed<HubTab | undefined>(() => hubRowOf(rows.value, activeSlug.value));
+// A section's row leads back to what was last open in it, as a rail tile does (navigation/doors.ts); a row with parts to the
+// part last read, and to its first from itself. It is current while any of them is open, whichever the reader went to.
+const sectionDoor = (slug: string): RouteLocationRaw => doorTo(router.resolve(linkTo(slug)).fullPath);
+const partId = (row: HubTab): string => `hub.${routeName}.${row.slug}`;
+const rowLink = (row: HubTab): RouteLocationRaw => {
+    const sections = hubRowSections(row);
+    const last = sections.length > 1 && row.slug !== activeRow.value?.slug ? recall(partId(row), `place`) : undefined;
+    return sectionDoor((sections.find((section) => section.slug === last) ?? sections[0])?.slug ?? row.slug);
+};
+watch(
+    [activeRow, activeSlug],
+    ([row, slug]) => {
+        if (row !== undefined && hubRowSections(row).length > 1) {
+            remember(partId(row), `place`, slug);
+        }
+    },
+    { immediate: true },
+);
 const wide = computed(() => tabs.value.find((tab) => tab.slug === activeSlug.value)?.wide === true);
 
 // The tabs above a section whose row stands for several: the row's parts, in its order. A row down to one part (the
@@ -158,7 +186,7 @@ provideHubSection(computed(() => hubWorkKey(routeName, activeSlug.value)));
 
 // A row's tabs are controls, not links, so they navigate by hand.
 const select = (slug: string): void => {
-    void router.push(linkTo(slug));
+    void router.push(sectionDoor(slug));
 };
 
 // A section's own mark keeps the tab's chip; a run takes it only where there is none, turning, and says what it is in

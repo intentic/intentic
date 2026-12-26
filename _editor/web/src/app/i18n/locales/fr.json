@@ -12992,6 +12992,7 @@
             "records": "Entrées",
             "reading": "Lecture du journal d’audit.",
             "empty": "Rien n’a encore été noté.",
+            "nothingMatchesFilter": "Rien ne correspond à ce filtre.",
             "refused": "Refusé",
             "failed": "Échec",
             "action": "Action",

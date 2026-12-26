@@ -21,6 +21,7 @@ import RailTools from "./rail/tools/RailTools.vue";
 import { useNavigationCommands } from "./commands/useNavigationCommands";
 import { useProjectCommands } from "./commands/useProjectCommands";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
+import { doorTo } from "../workbench/navigation/doors";
 import { commandsWhileMounted } from "../workbench/commands/useCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
@@ -185,7 +186,7 @@ const cycleSection = (delta: number): void => {
     const from = index === -1 ? (delta > 0 ? -1 : 0) : index;
     const next = list[(from + delta + list.length) % list.length];
     if (next !== undefined) {
-        void router.push(next.to);
+        void router.push(doorTo(next.to));
     }
 };
 
@@ -385,7 +386,7 @@ useGettingStarted();
                             </span>
                             <RouterLink
                                 v-else
-                                :to="tile.to"
+                                :to="doorTo(tile.to)"
                                 class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
                                 :class="isNavActive(tile.to) ? `ui-row-select-on text-link` : `text-muted hover:text-content`"
                                 :data-rail-key="`section:${tile.to}`"
@@ -445,7 +446,7 @@ useGettingStarted();
                          sandbox took, a machine being worked on), in the corners every tile keeps them in. -->
                     <RouterLink
                         v-if="connects"
-                        :to="here(page.capabilities())"
+                        :to="doorTo(here(page.capabilities()))"
                         :class="[
                             ui.addTile(
                                 `icon-rail-tile ui-row-select-horizontal relative rounded-lg`,

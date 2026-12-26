@@ -1,8 +1,8 @@
 import { flattenQuery } from "@intentic/extension-api";
 import type { AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import type { IconName } from "@intentic/ui";
+import { type IconName, useRemembered } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import { computed, type Ref, ref } from "vue";
+import { computed, type Ref } from "vue";
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 import { blockWords, placeGlyph, placeName } from "./apps/appWords";
 import { appPlaceOfLane, dockOf } from "./apps/nativeApps";
@@ -36,7 +36,7 @@ interface IndexInput {
 }
 
 export function useRunIndex({ route, router, all, lanes, picked, state, read }: IndexInput) {
-    const search = ref(``);
+    const search = useRemembered(`apps.search`, ``, `filter`);
     const searching = computed(() => search.value.trim() !== ``);
 
     // A place that is gone (a computer unpaired) reads as everything, not as an empty page.

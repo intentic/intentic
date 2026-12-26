@@ -26,7 +26,7 @@ const { selection, sources, uncurated, canWrite, reading, curating } = definePro
     reading: boolean;
     curating: boolean;
 }>();
-const emit = defineEmits<{ order: [order: FeedOrder]; query: [q: string]; scope: [scope: string]; curate: []; starter: []; sources: [] }>();
+const emit = defineEmits<{ order: [order: FeedOrder]; query: [q: string]; scope: [scope: string]; clear: []; curate: []; starter: []; sources: [] }>();
 
 const { pages, items, fresh, showFresh, replace } = useFeed(() => selection, () => reading);
 const byId = computed(() => new Map(sources.map((source) => [source.id, source])));
@@ -205,7 +205,7 @@ const takeFresh = async (): Promise<void> => {
                 </RowNote>
                 <RowNote v-else-if="narrowed" variant="empty" class="flex flex-col items-center gap-2">
                     <span class="text-sm">{{ t(`stream.noMatch`) }}</span>
-                    <Button :label="t(`stream.clear`)" size="small" tier="quiet" @click="emit(`scope`, ``), emit(`query`, ``)" />
+                    <Button :label="t(`stream.clear`)" size="small" tier="quiet" @click="emit(`clear`)" />
                 </RowNote>
                 <RowNote v-else variant="empty" class="flex flex-col items-center gap-2">
                     <span class="text-sm">{{ t(`stream.empty`) }}</span>

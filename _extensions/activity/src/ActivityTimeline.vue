@@ -8,11 +8,13 @@ import { t } from "./i18n.js";
 
 /* The selected source's story, newest first. */
 
-const { episodes, source, window, truncated, loaded } = defineProps<{
+const { episodes, source, window, narrowed, truncated, loaded } = defineProps<{
     episodes: readonly Episode[];
     // The rail's selection resolved to its live facts; absent when every source is shown.
     source: Source | undefined;
     window: TimeWindow;
+    // A source or words are asked for, so an empty feed is the filter's doing before it is the window's.
+    narrowed: boolean;
     truncated: boolean;
     // The feed's read: the episodes above are drawn from it once it has answered.
     loaded: Loaded<unknown>;
@@ -54,7 +56,7 @@ const days = computed(() => byDay(episodes, Date.now()));
                     </div>
                 </template>
                 <p v-else :class="ui.emptyState('px-4 py-10')">
-                    {{ t(`activityTimeline.nothingEntriesAppearMessage`, { window: timeWindowWords(window) }) }}
+                    {{ t(narrowed ? `activityTimeline.nothingMatches` : `activityTimeline.nothingEntriesAppearMessage`, { window: timeWindowWords(window) }) }}
                 </p>
             </template>
             <template #fallback>

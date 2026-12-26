@@ -2,7 +2,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { modelPinKey, parsePinned } from "@intentic/sandbox-contract/models/model-pins";
-import { Button, Card, formatCompact, formatPercent, Section, SegmentedControl } from "@intentic/ui";
+import { Button, Card, formatCompact, formatPercent, Section, SegmentedControl, useRemembered } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { seriesColor } from "@intentic/ui/series";
 import { computed, ref, watch } from "vue";
@@ -25,7 +25,7 @@ const t = useT();
 const { current, measure } = defineProps<{ current: readonly UsageRollupRow[]; measure: UsageMeasure }>();
 const emit = defineEmits<{ agent: [id: string] }>();
 
-const dimension = ref<BreakdownDimension>(`model`);
+const dimension = useRemembered<BreakdownDimension>(`usage.breakdown`, `model`, `look`, [`model`, `agent`, `job`, `account`]);
 const dimensions = computed(() => [
     { label: t(`sandbox.usageBreakdown.model`), value: `model` as const },
     { label: t(`sandbox.usageBreakdown.agent`), value: `agent` as const },

@@ -255,6 +255,8 @@ const openTab = async (el: HTMLElement, label: string): Promise<void> => {
 };
 
 beforeEach(() => {
+    // The tab, the filter and the open row of the last test are kept, as a reader's are.
+    localStorage.clear();
     save.mockClear();
     saveProfile.mockClear();
     profiles.value = [];

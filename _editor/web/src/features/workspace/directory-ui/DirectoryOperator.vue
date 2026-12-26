@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SegmentedControl } from "@intentic/ui";
+import { recall, remember, SegmentedControl } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useDirectoryTabs } from "../../../models/workspace/tabs/useDirectoryTabs";
 import ExtensionView from "../../../core-views/ExtensionView.vue";
@@ -18,14 +18,14 @@ const activations = computed(() => tabsFor(dir));
 // Falls back to the first activation, so a single-panel directory needs no selection, and a vanished choice lands on
 // what remains.
 const activeId = ref<string>();
+const pickedId = (): string => `directory.${dir}`;
 // A caller that named a tab gets it, including when the panel was already open on another one; re-selecting by hand
-// afterwards wins, since that writes the same ref.
+// afterwards wins, since that writes the same ref. Unnamed, a directory opens on the tab last picked in it.
 watch(
-    () => view,
-    (named) => {
-        if (named !== undefined) {
-            activeId.value = named;
-        }
+    [() => dir, () => view],
+    ([, named]) => {
+        const kept = recall(pickedId(), `place`);
+        activeId.value = named ?? (typeof kept === `string` ? kept : undefined);
     },
     { immediate: true },
 );
@@ -33,7 +33,10 @@ const active = computed(() => activations.value.find(({ extension }) => extensio
 const options = computed(() => activations.value.map(({ extension }) => ({ label: extension.label, value: extension.id })));
 const selected = computed<string>({
     get: () => active.value?.extension.id ?? ``,
-    set: (id) => (activeId.value = id),
+    set: (id) => {
+        activeId.value = id;
+        remember(pickedId(), `place`, id);
+    },
 });
 </script>
 
