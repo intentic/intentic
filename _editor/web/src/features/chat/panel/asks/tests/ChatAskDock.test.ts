@@ -9,6 +9,7 @@ import type { ChatMessage } from "../../../../../models/conversations/transcript
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { provided } from "../../../../../testing/inSetup";
 import { mounting } from "../../../../../testing/mounting";
+import type { NeedReach } from "../../../../needs/needReach";
 
 // The asks in the dock above the composer: a line each in the order asked, the open one answered in place, a plan's
 // answers at the end of its line. The cards themselves are their own suites'; here each stands in as one answer.
@@ -19,7 +20,9 @@ const gateAsks = ref<readonly Need[]>([]);
 jest.doMock("../../../../../models/needs/useNeeds", () => ({
     useNeeds: () => ({ asks: gateAsks, openFor: () => computed(() => []), byId: () => undefined }),
 }));
-jest.doMock("../../../../needs/needReach", () => ({ useNeedReach: () => ({ mayAnswer: () => false, waiter: () => `maintainer` }) }));
+// Typed, so an answer the reach gains is a compile error here, never a card that fails to draw.
+const reach: NeedReach = { mayAnswer: () => false, waiter: () => `maintainer`, mayTakeBack: () => false };
+jest.doMock("../../../../needs/needReach", () => ({ useNeedReach: () => reach }));
 const fleet = ref<FleetAgent[]>([]);
 jest.doMock("../../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ fleet, agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }),
