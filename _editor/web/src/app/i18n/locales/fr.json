@@ -11028,6 +11028,8 @@
             "sleep": "Mettre en veille quand il est inutilisé",
             "sleepOn": "Quand il est inutilisé",
             "sleepOff": "Jamais",
+            "sleepKept": "Maintenu actif",
+            "sleepKeptBy": "{count} automatisation | {count} automatisations",
             "gpu": "GPU de l'hôte",
             "gpuOnRequest": "À la demande",
             "gpuAll": "Chaque commande",
@@ -15271,6 +15273,8 @@
             "sleep": {
                 "on": "Libère sa mémoire tant qu'il est inutilisé",
                 "off": "Garde sa mémoire en permanence",
+                "kept": "Une automatisation l'empêche de se mettre en veille",
+                "disabled": "Automatisation désactivée",
                 "nobody": "Personne ici",
                 "sleeps": "Se met en veille",
                 "runs": "Reste actif",

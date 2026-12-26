@@ -6,6 +6,7 @@ import { anyConnected } from "../ports/established.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
 import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
+import { keepsAwake } from "@intentic/sandbox-contract/schemas/automations";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
@@ -39,12 +40,7 @@ import { startUsageReports } from "../product-usage/usage-report.js";
 // memory. A hosted machine does not (sleep/idle-stop.ts): it would spend its month's hours in days, and sleeps with its
 // wake doors saved instead (sleep/wake-doors.ts), so a sender that retries is heard once a request has woken it.
 export const continuousReception = async (services: Pick<BootPhase["services"], "automations">): Promise<boolean> =>
-    (await services.automations.list()).some(
-        (automation) =>
-            automation.enabled &&
-            (automation.expiresAt === undefined || automation.expiresAt > Date.now()) &&
-            (automation.trigger.kind === "event" || automation.trigger.kind === "listener"),
-    );
+    (await services.automations.list()).some((automation) => keepsAwake(automation, Date.now()));
 
 // The wake doors a hosted machine sleeps with now (system/sleep/wake-doors.ts), from its automations, its enabled
 // extensions (each `wakes` route counted only for the provider its listener owns) and its door file.

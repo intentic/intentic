@@ -1,9 +1,13 @@
-// Pins who sees the sleep switch, what it says either way, and that flipping it writes `sleepWhenUnused` alone.
+// Pins who sees the sleep switch, what it says either way, that an automation keeping the sandbox awake is named on it, and
+// that flipping it writes `sleepWhenUnused` alone.
 // jsdom: mounts the row and reads rendered DOM.
 import "@intentic/testing/dom";
+import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 
 // A sandbox row: `hosted` present means Intentic runs the machine, whose idle stop is the plan's and not this switch's.
 const active = ref<{ hosted: { region: string } | null } | undefined>({ hosted: null });
@@ -22,6 +26,9 @@ jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
         save: { isPending: ref(false) },
     }),
 }));
+const automations = ref<Pick<Automation, "id" | "enabled" | "expiresAt" | "trigger">[]>([]);
+jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: computed(() => ({ automations: automations.value })) } }) }));
+const mail = { id: `translate-mail`, enabled: true, trigger: { kind: `listener`, provider: `google` } } as const;
 
 const { default: SandboxSleepRow } = await import("./SandboxSleepRow.vue");
 
@@ -32,12 +39,17 @@ const mount = async (): Promise<HTMLElement> => {
     app = createApp({ render: () => h(SandboxSleepRow) });
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
+    app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
     app.mount(el);
     await nextTick();
     return el;
 };
 const toggle = (el: HTMLElement): HTMLInputElement | null => el.querySelector<HTMLInputElement>(`input[type="checkbox"]`);
 
+// The links are addresses inside the sandbox that is open.
+beforeEach(() => {
+    activeSandboxId.value = `sbx-1`;
+});
 afterEach(() => {
     app?.unmount();
     app = undefined;
@@ -45,6 +57,7 @@ afterEach(() => {
     active.value = { hosted: null };
     canShip.value = true;
     sleepWhenUnused.value = true;
+    automations.value = [];
     patch.mockClear();
 });
 
@@ -62,4 +75,31 @@ test("a member below maintainer reads it without being able to flip it", async (
     const el = await mount();
     expect(toggle(el)).toBeNull();
     expect(el.textContent).toContain(`Sleep`);
+});
+
+test("an automation that waits for a message is named as what keeps it awake, and leads to the automations", async () => {
+    automations.value = [mail, { id: `nightly`, enabled: true, trigger: { kind: `schedule`, cron: `0 3 * * *` } }];
+    const el = await mount();
+    expect(el.textContent).not.toContain(`When unused`);
+    const link = el.querySelector(`[data-overview-sleep-kept]`);
+    expect(link?.textContent).toBe(`translate-mail`);
+    expect(link?.getAttribute(`href`)).toContain(`automations`);
+    // Several are counted.
+    automations.value = [mail, { ...mail, id: `hook`, trigger: { kind: `event` } }];
+    await nextTick();
+    expect(link?.textContent).toBe(`2 automations`);
+});
+
+test("one switched off or expired keeps nothing awake, and a sandbox set never to sleep blames no automation", async () => {
+    automations.value = [
+        { ...mail, enabled: false },
+        { ...mail, expiresAt: Date.now() - 1 },
+    ];
+    const el = await mount();
+    expect(el.textContent).toContain(`When unused`);
+    automations.value = [mail];
+    sleepWhenUnused.value = false;
+    await nextTick();
+    expect(el.textContent).toContain(`Never`);
+    expect(el.querySelector(`[data-overview-sleep-kept]`)).toBeNull();
 });

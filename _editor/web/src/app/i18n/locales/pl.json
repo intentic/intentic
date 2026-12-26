@@ -9958,6 +9958,8 @@
             "sleep": "Usypiaj, gdy nieużywany",
             "sleepOn": "Gdy nieużywany",
             "sleepOff": "Nigdy",
+            "sleepKept": "Nie zasypia",
+            "sleepKeptBy": "{count} automatyzacja | {count} automatyzacje | {count} automatyzacji",
             "gpu": "GPU hosta",
             "gpuOnRequest": "Na żądanie",
             "gpuAll": "Każde polecenie",
@@ -14335,6 +14337,8 @@
             "sleep": {
                 "on": "Zwalnia pamięć, gdy nieużywany",
                 "off": "Cały czas trzyma pamięć",
+                "kept": "Automatyzacja nie daje mu zasnąć",
+                "disabled": "Automatyzacja wyłączona",
                 "nobody": "Nikogo nie ma",
                 "sleeps": "Zasypia",
                 "runs": "Działa dalej",

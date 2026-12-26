@@ -11028,6 +11028,8 @@
             "sleep": "Dormir cuando no se usa",
             "sleepOn": "Cuando no se usa",
             "sleepOff": "Nunca",
+            "sleepKept": "Se mantiene despierto",
+            "sleepKeptBy": "{count} automatización | {count} automatizaciones",
             "gpu": "GPU del equipo",
             "gpuOnRequest": "A petición",
             "gpuAll": "Cualquier comando",
@@ -15271,6 +15273,8 @@
             "sleep": {
                 "on": "Libera su memoria mientras no se usa",
                 "off": "Conserva su memoria todo el tiempo",
+                "kept": "Una automatización lo mantiene despierto",
+                "disabled": "Automatización desactivada",
                 "nobody": "Nadie aquí",
                 "sleeps": "Duerme",
                 "runs": "Sigue en marcha",

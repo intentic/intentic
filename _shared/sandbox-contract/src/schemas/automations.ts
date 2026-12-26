@@ -449,6 +449,11 @@ export type Automation = z.infer<typeof AutomationSchema>;
 /** Whether its fires start a new agent (the default target), the one kind that spends models of its own. */
 export const startsAgent = (automation: Pick<Automation, "target">): boolean => (automation.target?.kind ?? "agent") === "agent";
 
+/** Whether it keeps a sandbox on somebody's own computer awake: switched on, not expired, and set off by a sender outside
+ *  that may not try twice (a webhook, a message), so there has to be something up to hear it. */
+export const keepsAwake = ({ enabled, expiresAt, trigger }: Pick<Automation, "enabled" | "expiresAt" | "trigger">, now: number): boolean =>
+    enabled && (expiresAt === undefined || expiresAt > now) && (trigger.kind === "event" || trigger.kind === "listener");
+
 // (2026-12-20) THE JOB AN AUTOMATION'S NEW AGENTS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its rung is stored under
 // (`roleSetups`) and its turns name (`AgentTurn.job`). How an id becomes a job's is models/job-ids.ts.
 export const AUTOMATION_JOB_PREFIX = "automation-";

@@ -11028,6 +11028,8 @@
             "sleep": "Schlafen, wenn ungenutzt",
             "sleepOn": "Wenn ungenutzt",
             "sleepOff": "Nie",
+            "sleepKept": "Wach gehalten",
+            "sleepKeptBy": "{count} Automatisierung | {count} Automatisierungen",
             "gpu": "Host-GPU",
             "gpuOnRequest": "Auf Anfrage",
             "gpuAll": "Jeder Befehl",
@@ -15271,6 +15273,8 @@
             "sleep": {
                 "on": "Gibt ihren Speicher frei, solange sie ungenutzt ist",
                 "off": "Behält ihren Speicher die ganze Zeit",
+                "kept": "Eine Automatisierung hält sie wach",
+                "disabled": "Automatisierung aus",
                 "nobody": "Niemand da",
                 "sleeps": "Schläft",
                 "runs": "Läuft weiter",
