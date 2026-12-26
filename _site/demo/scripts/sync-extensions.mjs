@@ -6,8 +6,11 @@
 //   node scripts/sync-extensions.mjs --local ../../../extensions   # from local checkouts, one directory per extension
 //
 // A pin is the registry's own commit for that extension: the demo runs exactly the bytes an install would.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 const here = import.meta.dirname;
 const vendor = join(here, "..", "vendor");
@@ -28,8 +31,9 @@ const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 const headers = token === undefined || token === "" ? {} : { authorization: `Bearer ${token}` };
 
 // A connection GitHub's CDN never answered (fetch throws) or a 5xx/429 is the network's moment, not the pin's fault. A
-// CDN out of connections (503) outlasted fifty seconds of asking, so allow two minutes; jitter keeps the jobs sharing a
-// runner from asking again in lockstep. A 404 or 403 is an answer and fails at once, and the last failure is the one thrown.
+// CDN out of connections (503) has outlasted two minutes of asking (run 51967253847), so each refusal is first taken to
+// github.com over git, and only when that fails too is there a pause; jitter keeps the jobs sharing a runner from asking
+// again in lockstep. A 404 or 403 is an answer and fails at once, and the CDN's last failure is the one thrown.
 const RETRY_PAUSES_MS = [1_000, 4_000, 15_000, 30_000, 60_000];
 const transientStatus = (status) => status === 429 || status >= 500;
 const pauseBeforeRetry = async (attempt) => {
@@ -37,27 +41,61 @@ const pauseBeforeRetry = async (attempt) => {
     await new Promise((resolve) => setTimeout(resolve, pause + Math.floor(Math.random() * Math.min(pause, 5_000))));
 };
 
-const fetchText = async (url) => {
-    for (let attempt = 0; ; attempt += 1) {
-        const retry = attempt < RETRY_PAUSES_MS.length;
-        let response;
-        try {
-            response = await fetch(url, { headers });
-        } catch (error) {
-            if (!retry) {
-                throw error;
-            }
-            console.warn(`${url}: ${error.cause?.code ?? error.message}, asking again`);
-            await pauseBeforeRetry(attempt);
-            continue;
-        }
+// The file at the pinned commit from github.com itself, which the CDN's outages leave standing. Git and not the API: the
+// API's anonymous quota is per IP and a build under turbo gets no token. `--git-dir` outranks a GIT_DIR a hook exported.
+const GIT_TIMEOUT_MS = 60_000;
+const run = promisify(execFile);
+const readOverGit = async ({ repo, sha }, path) => {
+    const dir = mkdtempSync(join(tmpdir(), "demo-extension-"));
+    const git = (...args) =>
+        run("git", [`--git-dir=${dir}`, ...args], {
+            env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+            maxBuffer: 64 * 1024 * 1024,
+            timeout: GIT_TIMEOUT_MS,
+        });
+    try {
+        await git("init", "--quiet", "--bare");
+        await git("fetch", "--quiet", "--depth=1", `https://github.com/${repo}`, sha);
+        return (await git("show", `${sha}:${path}`)).stdout;
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+};
+
+const askCdn = async (url) => {
+    let response;
+    try {
+        response = await fetch(url, { headers });
         if (response.ok) {
-            return response.text();
+            return { text: await response.text() };
         }
-        if (!retry || !transientStatus(response.status)) {
-            throw new Error(`${url}: ${response.status} ${response.statusText}`);
+    } catch (error) {
+        return { failure: error, reason: error.cause?.code ?? error.message };
+    }
+    const reason = `${response.status} ${response.statusText}`;
+    const failure = new Error(`${url}: ${reason}`);
+    if (!transientStatus(response.status)) {
+        throw failure;
+    }
+    return { failure, reason };
+};
+
+const readPinned = async (pin, path) => {
+    const url = `https://raw.githubusercontent.com/${pin.repo}/${pin.sha}/${path}`;
+    for (let attempt = 0; ; attempt += 1) {
+        const { text, failure, reason } = await askCdn(url);
+        if (failure === undefined) {
+            return text;
         }
-        console.warn(`${url}: ${response.status} ${response.statusText}, asking again`);
+        console.warn(`${url}: ${reason}, asking github.com over git`);
+        try {
+            return await readOverGit(pin, path);
+        } catch (error) {
+            console.warn(`${pin.repo}@${pin.sha.slice(0, 12)} over git: ${error.stderr?.trim() || error.message}`);
+        }
+        if (attempt >= RETRY_PAUSES_MS.length) {
+            throw failure;
+        }
         await pauseBeforeRetry(attempt);
     }
 };
@@ -75,10 +113,9 @@ const sourceFor = (id, pin) => {
     if (!SHA.test(pin.sha)) {
         return undefined;
     }
-    const raw = `https://raw.githubusercontent.com/${pin.repo}/${pin.sha}`;
     return {
         label: `${pin.repo}@${pin.sha.slice(0, 12)}`,
-        read: (path) => fetchText(`${raw}/${path}`),
+        read: (path) => readPinned(pin, path),
     };
 };
 
