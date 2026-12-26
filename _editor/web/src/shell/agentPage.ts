@@ -1,9 +1,8 @@
 import { sleep, within } from "@intentic/base/async";
 import { oneLine } from "@intentic/base/one-line";
 import { chunksLoading } from "@intentic/ui";
-import { useTheme } from "@intentic/ui/theme";
 import { queryClient } from "../lib/queryPersistence";
-import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "../skins/themeRow";
+import { THEME_ROW, type ThemeRow } from "../skins/themeRow";
 import { useSkin } from "../skins/useSkin";
 import { navigation, onNavigation } from "../workbench/navigation/navigation";
 import { elementNamed, onScreen, whereabouts } from "./agentNames";
@@ -170,24 +169,20 @@ interface LookWorn {
 
 /** Wears `look` as the Appearance row does, live, and answers once the page has settled in it; with none, only reads. */
 export const wearLook = async (look?: string): Promise<LookWorn> => {
-    const { choice: schemeChoice, set: setScheme } = useTheme();
-    const { skin, choice: skinChoice, setSkin } = useSkin();
+    const { row, setLook } = useSkin();
     let waitingOn: readonly string[] = [];
     if (look !== undefined) {
-        const row = THEME_ROW.find((each) => each === look);
-        if (row === undefined) {
+        const selected = THEME_ROW.find((each) => each === look);
+        if (selected === undefined) {
             throw new Error(`look is one of ${THEME_ROW.join(`, `)}, not "${look}"`);
         }
-        const pair = themeRowLook(row);
-        // The skin first, as the Appearance row does: pinning a skin drags the scheme dark with it.
-        setSkin(pair.skin);
-        setScheme(pair.scheme);
+        setLook(selected);
         ({ waitingOn } = await pageSettled());
     }
     const root = document.documentElement;
     return {
         waitingOn,
-        look: themeRowValue(schemeChoice.value, skinChoice.value, skin.value),
+        look: row.value,
         mode: root.getAttribute(`data-mode`),
         skin: root.getAttribute(`data-skin`),
         canvas: getComputedStyle(root).getPropertyValue(`--color-canvas`).trim(),

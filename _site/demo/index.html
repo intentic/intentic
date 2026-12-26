@@ -10,49 +10,7 @@
         <!-- Approximates the canvas token in each scheme (oklch(16% 0.007 65) dark, paper-tinted surface-100 light);
              repointed by the script below, since this page can hold a scheme that parts from the reader's OS. -->
         <meta name="theme-color" content="#f4f1ec" />
-<!-- The app's own pre-paint rule, minus the profile half no demo link carries: a stored choice, else Sunset. Keeping
-             this in step with _editor/web/index.html stops the demo painting one look and useTheme correcting it. -->
-        <script>
-            try {
-                // EVERY SETTING IS THE SIGNED-IN ACCOUNT'S, kept in its drawer as `intentic@<account>/<name>` for the account this
-                // browser points at (`intentic.signedInAs`; _editor/ui/src/lib/browserStorage.ts). One still kept for the whole
-                // browser (from before settings were the account's, or chosen signed out) is read until the editor moves it in.
-                var signedInAs = localStorage.getItem("intentic.signedInAs");
-                var drawer = signedInAs ? "intentic@" + (/^[\w-]+$/.test(signedInAs) ? signedInAs : encodeURIComponent(signedInAs)) + "/" : "";
-                var setting = function (name) {
-                    var own = localStorage.getItem(drawer + name);
-                    return own === null && drawer ? localStorage.getItem(name) : own;
-                };
-                // The isolated embedded demo opens in the app's Sunset default.
-                if (window.name === "intentic-demo-hero") {
-                    document.documentElement.setAttribute("data-mode", "dark");
-                    document.documentElement.setAttribute("data-skin", "sanctum-sunset");
-                } else {
-                    // THE DESK RECORDING IS READ IN DAYLIGHT, UNSKINNED, AS A MAKER.
-                    // Written here so the first frame is already in it; a `?mode=desk` link is this page's own, and the
-                    // stored mode is what a reload serves.
-                    var demoMode = new URL(window.location.href).searchParams.get("mode") || sessionStorage.getItem("intentic.demo.mode");
-                    if (demoMode === "desk") {
-                        localStorage.setItem(drawer + "ui-color-scheme", "light");
-                        localStorage.setItem(drawer + "ui-skin", "none");
-                        localStorage.setItem(drawer + "ui-audience", "maker");
-                        localStorage.setItem(drawer + "ui-diff-prose", "on");
-                    }
-                    var uiScheme = setting("ui-color-scheme");
-                    var uiSkin = setting("ui-skin");
-                    if (uiScheme === null && uiSkin === null) {
-                        uiScheme = "dark";
-                        uiSkin = "sanctum-sunset";
-                    }
-                    var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-                    if (dark) document.documentElement.setAttribute("data-mode", "dark");
-                    var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
-                    if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
-                    var themeMeta = document.querySelector('meta[name="theme-color"]');
-                    if (themeMeta) themeMeta.setAttribute("content", dark ? "#141210" : "#f4f1ec");
-                }
-            } catch (e) {}
-        </script>
+        <!-- intentic:appearance demo -->
 <!-- The runtime config the app reads synchronously at module-eval time (src/environments/environment.ts). -->
         <script>
             window.env = {

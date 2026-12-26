@@ -1,6 +1,4 @@
-// The languages the app ships, and the rule for picking one. No Vue and no vue-i18n here on purpose: index.html's
-// pre-paint script re-implements `negotiate` in five lines of ES5, and bootLocale.test.ts asserts the two agree —
-// that check can only read a module with no runtime behind it.
+// Keep this module independent of Vue. The editor also bundles it into the script that sets the language before paint.
 
 /** A shipped language: its BCP-47 tag is the key, its endonym is what the picker shows. */
 export interface LocaleEntry {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Script } from "node:vm";
 import { packageRoot } from "@intentic/constants/node";
 
-const page = readFileSync(join(packageRoot(import.meta.url), `public/offline.html`), `utf8`);
+const page = readFileSync(join(packageRoot(import.meta.url), `offline.html`), `utf8`);
 const script = [...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script\s*[^>]*>/gi)].at(-1)?.[1];
 if (script === undefined) {
     throw new Error(`offline.html must contain its recovery script`);

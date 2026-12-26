@@ -1,3 +1,4 @@
+import { lookName, type ThemeRow } from "../../skins/themeRow";
 import { removeStoredValue, storedValue, storeValue } from "../storage/browserStorage";
 
 // Android's warm WebView uses ?embed=native (&look=...) for non-native screens; hide web navigation and hand native routes back.
@@ -44,14 +45,8 @@ const SETTINGS_KEY = `intentic.embed.settings`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
 export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY, SHARE_KEY, SETTINGS_KEY];
 
-/** The looks the app can hand over: Settings ▸ Appearance's five (skins/themeRow.ts). */
-export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`, `sunset`] as const;
-export type NativeLook = (typeof NATIVE_LOOKS)[number];
-
-/** A look by name, as an address, the tab or the app spells it; undefined for any other word. `sanctum` is how app builds
- *  and tabs from before 2026-12-03 spell Dark, which it has been since. */
-export const nativeLookOf = (value: string | null | undefined): NativeLook | undefined =>
-    value === `sanctum` ? `dark` : NATIVE_LOOKS.find((look) => look === value);
+export type NativeLook = ThemeRow;
+export const nativeLookOf = lookName;
 
 /** A place a view adds to the open sandbox, as the app's More lists it (shell/rail/phone/nativeSections.ts). */
 export interface NativeSection {

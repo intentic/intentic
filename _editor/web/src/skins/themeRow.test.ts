@@ -1,22 +1,8 @@
 import type { SchemeChoice } from "@intentic/ui";
-import type { Skin, SkinChoice } from "./useSkin";
-import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "./themeRow";
-
-// The Theme row is one control over two preferences, so the mapping has to answer for pairs the row cannot make:
-// a scheme pinned from the design kit, the look a first hands-off sandbox gives, a value already in storage. The bug this pins is that one
-// of them — a dark scheme with the skin left following — wore sanctum while the row read the plain Dark. Since 2026-12-03
-// sanctum IS Dark, and the plain dark is gone: a "none" skin under a dark scheme wears sanctum.
-
-/** useSkin's own rule, so the cases below name the pair and the resolved skin comes out of one place. */
-const resolve = (scheme: SchemeChoice, skin: SkinChoice, os: "light" | "dark"): Skin => {
-    if (skin === `sanctum` || skin === `sanctum-sunset` || skin === `silver`) {
-        return skin;
-    }
-    return (scheme === `system` ? os : scheme) === `dark` ? `sanctum` : `none`;
-};
+import { type SkinChoice, THEME_ROW, type ThemeRow, themeRowLook, themeRowValue, wornSkin } from "./themeRow";
 
 const rowFor = (scheme: SchemeChoice, skin: SkinChoice, os: "light" | "dark" = `light`): ThemeRow =>
-    themeRowValue(scheme, skin, resolve(scheme, skin, os));
+    themeRowValue(scheme, skin, wornSkin(scheme === `system` ? os : scheme, skin));
 
 describe(`what the row shows`, () => {
     it(`reads System only while BOTH halves are still the system's to move`, () => {

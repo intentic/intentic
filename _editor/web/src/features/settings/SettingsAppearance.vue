@@ -7,7 +7,6 @@ import {
     ToggleSwitch,
     useDevice,
     useTextSize,
-    useTheme,
     type IconName,
 } from "@intentic/ui";
 import { activeLocale, type Locale, LOCALE_CODES, LOCALES, setLocale, useT } from "@intentic/ui/i18n";
@@ -20,7 +19,7 @@ import { useChangeWeight } from "../../models/workspace/changes/changeWeight";
 import { useFileNesting } from "../../models/workspace/tree/useFileNesting";
 import { useSkin } from "../../skins/useSkin";
 import { WALLPAPERS, useWallpaper } from "../../skins/useWallpaper";
-import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "../../skins/themeRow";
+import { THEME_ROW, type ThemeRow } from "../../skins/themeRow";
 import { useAudience } from "../../app/useAudience";
 import { embedded, nativeSetsLanguage, tellNative } from "../../app/environments/nativeApp";
 import { NAMED_TEXT_SIZES } from "@intentic/ui/text-size";
@@ -31,7 +30,6 @@ import { usePageDetail } from "../../parts/sandbox/pageDetail";
 // How the workspace looks: color scheme, what the file tree and the review list show. Each setting
 // re-renders the whole UI live, so the app is its own preview.
 
-const { choice: schemeChoice, handed: handedScheme, set: setScheme, hand: handScheme } = useTheme();
 const { textSize, setTextSize, percent: textPercent } = useTextSize();
 const { mobile } = useDevice();
 const { fileNesting } = useFileNesting();
@@ -90,10 +88,7 @@ const diffOpenOptions = computed(
         ] satisfies readonly { label: string; value: DiffOpen; title: string }[],
 );
 
-// A skin rides the Theme row instead of its own control, since two controls could show a light scheme under a dark skin
-// with no way back; the mapping between the row and the two preferences is themeRow.ts. To remove skins: delete this
-// block and the useSkin import, keep system/light/dark, and wire the row back to schemeChoice/setScheme.
-const { skin, choice: skinChoice, handed: handedSkin, setSkin, hand: handSkin } = useSkin();
+const { row: themeChoice, setLook, handLook } = useSkin();
 // Its own row rather than another look: a wallpaper is worn under any of them, in its dark or light version.
 const { wallpaper } = useWallpaper();
 // Light says what it is; the others explain themselves (Dark is Sanctum's stone and gold).
@@ -111,26 +106,13 @@ const themeOptions = computed(() =>
 );
 // Icon names the look, not the light level: what the row now chooses.
 const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, silver: `cloud`, sunset: `sunset` };
-// A look the window was handed (the Android app's, app/environments/nativeApp.ts) is the one on screen, so it is the one
-// the row shows.
-const themeChoice = computed<ThemeRow>(() =>
-    themeRowValue(handedScheme.value ?? schemeChoice.value, handedSkin.value ?? skinChoice.value, skin.value),
-);
 const setThemeChoice = (value: ThemeRow): void => {
-    const look = themeRowLook(value);
-    // INSIDE THE ANDROID APP the look is the app's: a press here is handed to it, which wears it on its own screens and
-    // keeps it, and worn on this page for as long as the app has it, never stored over this browser's own choice.
     if (inApp) {
         tellNative({ kind: `setLook`, look: value });
-        handSkin(look.skin);
-        handScheme(look.scheme);
-        return;
+        handLook(value);
+    } else {
+        setLook(value);
     }
-    // The skin goes first: pinning a skin drags the scheme dark with it, and the line below then says so outright.
-    setSkin(look.skin);
-    // The look never touches the wallpaper: that is its own row, worn under any look, and a pick made there stays put.
-    // Where none was ever made, Sunset brings its own picture (useWallpaper.ts).
-    setScheme(look.scheme);
 };
 const wallpaperOptions = computed(() => WALLPAPERS.map((value) => ({ label: t(`settings.appearance.wallpaper.${value}`), value })));
 // Labeled by effect, not percentage, so nobody sets this and the browser's 110% zoom together. Each rung is a share of

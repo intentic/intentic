@@ -29,10 +29,10 @@ const choice: Ref<Wallpaper | undefined> = definePreference<Wallpaper | undefine
     write: (value) => value ?? null,
 });
 
-const { skin } = useSkin();
+const { row } = useSkin();
 
 const wallpaper: WritableComputedRef<Wallpaper> = computed({
-    get: () => choice.value ?? (skin.value === `sanctum-sunset` ? `sunset` : `mist`),
+    get: () => choice.value ?? (row.value === `sunset` ? `sunset` : `mist`),
     set: (value) => {
         choice.value = value;
     },

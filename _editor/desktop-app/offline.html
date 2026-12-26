@@ -28,48 +28,7 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>Intentic</title>
-        <script>
-            // Before paint: the look the workspace was in. The app hands the window the look a page last announced
-            // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else Sunset is default.
-            (function () {
-                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"], sunset: ["dark", "sanctum-sunset"] };
-                // A setting is the signed-in account's, in its drawer (_editor/ui/src/lib/browserStorage.ts); one still kept for the
-                // whole browser is read until the editor moves it in.
-                function setting(name) {
-                    var who = localStorage.getItem("intentic.signedInAs");
-                    var own = who ? localStorage.getItem("intentic@" + (/^[\w-]+$/.test(who) ? who : encodeURIComponent(who)) + "/" + name) : null;
-                    return own !== null ? own : localStorage.getItem(name);
-                }
-                var scheme = null;
-                var skin = null;
-                try {
-                    scheme = setting("ui-color-scheme");
-                    skin = setting("ui-skin");
-                } catch (e) {}
-                var given = window.__INTENTIC_LOOK__;
-                if (typeof given === "string" && Object.prototype.hasOwnProperty.call(PAIRS, given)) {
-                    scheme = PAIRS[given][0];
-                    skin = PAIRS[given][1];
-                }
-                if (scheme === null && skin === null) {
-                    scheme = "dark";
-                    skin = "sanctum-sunset";
-                }
-                var os = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-                function look() {
-                    var dark = scheme === "dark" || (scheme !== "light" && !!os && os.matches);
-                    if (skin === "sanctum" || skin === "sanctum-sunset" || skin === "silver") return skin;
-                    if (!dark) return "light";
-                    return "sanctum";
-                }
-                document.documentElement.setAttribute("data-look", look());
-                if (os && os.addEventListener) {
-                    os.addEventListener("change", function () {
-                        document.documentElement.setAttribute("data-look", look());
-                    });
-                }
-            })();
-        </script>
+        <!-- intentic:appearance offline -->
         <style>
             @font-face {
                 font-family: "Public Sans";

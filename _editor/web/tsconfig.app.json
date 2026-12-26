@@ -3,5 +3,5 @@
     "compilerOptions": {
         "outDir": "./out-tsc/app"
     },
-    "include": ["./src/**/*.ts", "./src/**/*.vue", "./env.d.ts"]
+    "include": ["./src/**/*.ts", "./src/**/*.vue", "./env.d.ts", "./appearance.ts"]
 }

@@ -6,44 +6,7 @@
         <meta charset="utf-8" />
         <title>intentic</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <!-- The app's pre-paint rule (_editor/web/index.html): the reader's stored look and language, else Sunset and the system language. -->
-        <script>
-            try {
-                var signedInAs = localStorage.getItem("intentic.signedInAs");
-                var drawer = signedInAs ? "intentic@" + (/^[\w-]+$/.test(signedInAs) ? signedInAs : encodeURIComponent(signedInAs)) + "/" : "";
-                var setting = function (name) {
-                    var own = localStorage.getItem(drawer + name);
-                    return own === null && drawer ? localStorage.getItem(name) : own;
-                };
-                var uiTextSize = setting("ui-text-size");
-                var UI_TEXT_SIZES = ["90", "default", "large", "135", "150", "175", "200"];
-                if (UI_TEXT_SIZES.indexOf(uiTextSize) !== -1) document.documentElement.setAttribute("data-text-size", uiTextSize);
-                var UI_LOCALES = ["en", "de", "es", "fr", "pl"];
-                var uiLocale = setting("ui-locale");
-                if (UI_LOCALES.indexOf(uiLocale) === -1) {
-                    uiLocale = "en";
-                    var offered = navigator.languages || [navigator.language];
-                    for (var n = 0; n < offered.length; n++) {
-                        var primary = String(offered[n]).toLowerCase().split("-")[0];
-                        if (UI_LOCALES.indexOf(primary) !== -1) {
-                            uiLocale = primary;
-                            break;
-                        }
-                    }
-                }
-                document.documentElement.setAttribute("lang", uiLocale);
-                var uiScheme = setting("ui-color-scheme");
-                var uiSkin = setting("ui-skin");
-                if (uiScheme === null && uiSkin === null) {
-                    uiScheme = "dark";
-                    uiSkin = "sanctum-sunset";
-                }
-                var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-                if (dark) document.documentElement.setAttribute("data-mode", "dark");
-                var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
-                if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
-            } catch (e) {}
-        </script>
+        <!-- intentic:appearance copy -->
         <!-- The editor's runtime config. Its platform is the in-page stand-in (local/machineFace.ts); only this
              sandbox's own origin is reachable for daemon calls. vite.copy.config.ts fills the origin slot. -->
         <script>

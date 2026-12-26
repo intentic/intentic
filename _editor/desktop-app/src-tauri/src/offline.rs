@@ -474,7 +474,7 @@ mod tests {
         assert!(
             std::path::Path::new(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../public/offline.html"
+                "/../offline.html"
             ))
             .exists(),
             "the page this sends a window to ships in the bundle"

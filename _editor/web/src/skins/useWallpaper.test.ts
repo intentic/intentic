@@ -9,7 +9,7 @@ const load = () => freshImport<typeof import("./useWallpaper")>("./useWallpaper"
 const root = () => document.documentElement;
 
 beforeEach(() => {
-    useSkin().setSkin(`system`);
+    useSkin().setLook(`system`);
     localStorage.clear();
     root().removeAttribute(`data-wallpaper`);
 });
@@ -30,7 +30,7 @@ describe(`useWallpaper`, () => {
 
     // The Sunset look is made for the sunset picture, so it brings it along; a picture somebody picked is theirs.
     it(`wears the sunset picture under the Sunset look only until somebody picks one`, async () => {
-        useSkin().setSkin(`sanctum-sunset`);
+        useSkin().setLook(`sunset`);
         const { useWallpaper } = await load();
         const { wallpaper } = useWallpaper();
 

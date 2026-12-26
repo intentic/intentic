@@ -1,59 +1,50 @@
-import type { SchemeChoice } from "@intentic/ui";
-import type { Skin, SkinChoice } from "./useSkin";
+import type { ColorScheme, SchemeChoice } from "@intentic/ui/theme";
 
-// ONE ROW OVER TWO STORED CHOICES. The app's look is a scheme (`system`/`light`/`dark`) and a skin
-// (`system`/`none`/`sanctum`/`sanctum-sunset`/`silver`), but two controls could show a light scheme under a dark skin with no way back, so
-// Appearance offers five looks and this module is the map between them. DARK IS SANCTUM (2026-12-03): the plain dark
-// look is gone, the skin keeps its stored name `sanctum`, and the row calls it Dark. Kept out of the SFC because the mapping has
-// a side the row cannot show: pairs nobody picked here — a scheme pinned from the design kit, the look a first hands-off
-// sandbox gives, a value already in storage — still have to name a look, and naming the wrong one is invisible until someone reads
-// the row against the screen.
+// Also bundled into the inline script that runs before the first paint. Keep this module free of Vue and storage.
+const LOOKS = {
+    system: { scheme: `system`, skin: `system` },
+    light: { scheme: `light`, skin: `none` },
+    dark: { scheme: `dark`, skin: `sanctum` },
+    silver: { scheme: `dark`, skin: `silver` },
+    sunset: { scheme: `dark`, skin: `sanctum-sunset` },
+} as const;
 
-/** The five looks the Theme row offers. */
-export type ThemeRow = "system" | "light" | "dark" | "silver" | "sunset";
-
-/** The pair of preferences one look is made of. */
-export interface ThemeLook {
+export type ThemeRow = keyof typeof LOOKS;
+export type SkinChoice = (typeof LOOKS)[ThemeRow][`skin`];
+type Skin = Exclude<SkinChoice, "system">;
+interface ThemeLook {
     readonly scheme: SchemeChoice;
     readonly skin: SkinChoice;
 }
 
-export const THEME_ROW: readonly ThemeRow[] = [`system`, `light`, `dark`, `silver`, `sunset`];
+export const THEME_ROW = Object.keys(LOOKS) as readonly ThemeRow[];
+export const themeRowLook = (row: ThemeRow): ThemeLook => LOOKS[row];
 
-/**
- * Which look the row should show, given both stored choices and the skin they resolve to. `system` is the pair
- * left unpinned, and is read first because it is the only state in which either half can still move on its own.
- * Below it the row names what is actually WORN: sanctum is Dark, however that pair was arrived at.
- */
-export const themeRowValue = (scheme: SchemeChoice, skinChoice: SkinChoice, skin: Skin): ThemeRow => {
-    if (scheme === `system` && skinChoice === `system`) {
-        return `system`;
+/** Older native builds call Dark by the name of its skin. */
+export const lookName = (value: unknown): ThemeRow | undefined => (value === `sanctum` ? `dark` : THEME_ROW.find((row) => row === value));
+
+const rowForSkin = (skin: string | null) => THEME_ROW.find((row) => LOOKS[row].skin === skin);
+const isDarkSkin = (skin: SkinChoice): skin is Exclude<Skin, "none"> => skin !== `none` && skin !== `system`;
+
+/** Absence is distinct from an explicit System choice. Older browsers may have saved only a skin. */
+export const resolveLook = (scheme: string | null, skin: string | null): ThemeLook => {
+    if (scheme === null && skin === null) {
+        return LOOKS.sunset;
     }
-    if (skin === `sanctum`) {
-        return `dark`;
+    const selected = rowForSkin(skin);
+    const choice = selected === undefined ? `system` : LOOKS[selected].skin;
+    if (scheme === null && isDarkSkin(choice)) {
+        return { scheme: `dark`, skin: choice };
     }
-    if (skin === `silver`) {
-        return skin;
-    }
-    if (skin === `sanctum-sunset`) {
-        return `sunset`;
-    }
-    return scheme === `system` ? `system` : scheme;
+    return { scheme: scheme === `light` || scheme === `dark` ? scheme : `system`, skin: choice };
 };
 
-/** What pressing a look stores. Every press names BOTH halves, so no press can leave one of them following. */
-export const themeRowLook = (row: ThemeRow): ThemeLook => {
-    switch (row) {
-        case `system`:
-            return { scheme: `system`, skin: `system` };
-        // Every skin is built on a dark canvas PrimeVue keys off, so choosing one is choosing dark as well.
-        case `dark`:
-            return { scheme: `dark`, skin: `sanctum` };
-        case `silver`:
-            return { scheme: `dark`, skin: `silver` };
-        case `sunset`:
-            return { scheme: `dark`, skin: `sanctum-sunset` };
-        default:
-            return { scheme: row, skin: `none` };
+export const wornSkin = (scheme: ColorScheme, skin: SkinChoice): Skin =>
+    isDarkSkin(skin) ? skin : scheme === `dark` ? LOOKS.dark.skin : LOOKS.light.skin;
+
+export const themeRowValue = (scheme: SchemeChoice, choice: SkinChoice, skin: Skin): ThemeRow => {
+    if (scheme === `system` && choice === `system`) {
+        return `system`;
     }
+    return skin === `none` ? scheme : (rowForSkin(skin) ?? scheme);
 };

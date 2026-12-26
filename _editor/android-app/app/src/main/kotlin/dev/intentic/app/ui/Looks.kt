@@ -19,12 +19,13 @@ import dev.intentic.app.R
  * (`values-mcc998-night`): every colour, theme and drawable finds them by itself, as it finds the night's.
  */
 object Looks {
+    private const val DEFAULT = "sunset"
     private const val PREFS = "look"
     private const val KEY = "look"
     private const val DUSK = 998
     val NAMES = setOf("system", "light", "dark", "sanctum", "silver", "sunset")
 
-    @Volatile var name = "sunset"
+    @Volatile var name = DEFAULT
         private set
 
     /** Night over the phone's own setting, or null to follow it. */
@@ -35,7 +36,7 @@ object Looks {
         private set
 
     fun load(context: Context) {
-        choose(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "sunset") ?: "sunset", null)
+        choose(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, DEFAULT) ?: DEFAULT, null)
     }
 
     /** Wears [look] app-wide, and keeps it when [context] is given. A word not among [NAMES] is ignored. */

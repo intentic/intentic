@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTheme } from "@intentic/ui";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
     announceDesktopMode,
@@ -13,7 +13,6 @@ import { onOsScreen } from "../../app/environments/osScreen";
 import { announceBarReady } from "../../lib/windows/firstScreenDrawn";
 import { BAR, type BarEdges, cameOrWent, type Corner, CORNER_MARK, cornerHolders, OCCUPANT, SURFACE } from "./controlsReserve";
 import { handBackOwnPanel } from "./floating";
-import { themeRowValue } from "../../skins/themeRow";
 import { useSkin } from "../../skins/useSkin";
 import { domLayout, pressOf, windowGesture } from "./windowGesture";
 import { useT } from "@intentic/ui/i18n";
@@ -30,9 +29,8 @@ const maximized = ref(false);
 const controls = ref<HTMLElement>();
 /* The app's own screens follow this page's light; it cannot see this window's storage, so the scheme is announced, and
    the look the reader keeps here beside it, which the app's other pages adopt (desktop.ts `announceDesktopMode`). */
-const { scheme, choice: schemeChoice } = useTheme();
-const { skin, choice: skinChoice } = useSkin();
-const look = computed(() => themeRowValue(schemeChoice.value, skinChoice.value, skin.value));
+const { scheme } = useTheme();
+const { row: look } = useSkin();
 const route = useRoute();
 
 /* A floating panel's × is its dock (windows.rs), said as one, so the workspace takes the panel back without waiting. */

@@ -75,6 +75,18 @@ test(`a skin cut from another wears that one's roles, then its own, and leaves t
     ]);
 });
 
+test(`a skin variant inherits its family's declarations and overrides them in sheet order`, () => {
+    const css = `
+        [data-skin|="stone"] { --role-content: #123456; --role-line: #abcdef; }
+        [data-skin="stone"] { --role-content: #000; }
+        [data-skin="stone-blue"] { --role-line: #4466aa; }`;
+    const { dark } = roleColours(PRIMITIVES, SEMANTIC, { dark: [{ name: `stone-blue`, css }] });
+    assert.deepEqual(dark, [
+        [`content`, `#FF123456`],
+        [`line`, `#FF4466AA`],
+    ]);
+});
+
 test(`rgb() reads in both its syntaxes`, () => {
     assert.equal(argb(evaluate(`rgb(255 246 228 / 0.06)`, () => undefined)), `#0FFFF6E4`);
     assert.equal(argb(evaluate(`rgba(201, 160, 92, 0.1)`, () => undefined)), `#1AC9A05C`);

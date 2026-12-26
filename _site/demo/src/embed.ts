@@ -35,7 +35,7 @@ const SESSION_SEED = { "intentic.demo.mode": `hero` };
 // cap (chat.css, the 36rem `--chat-measure`), so the chat is as wide as it gets and every pixel past it is the board's.
 // The frame's 1792px width (live-demo.ts LOGICAL_WIDTH) is what leaves the board three lanes beside it.
 const HERO_CHAT_WIDTH = `644`;
-const LOCAL_SEED = { "ui-color-scheme": `dark`, "ui-skin": `sanctum-sunset`, "ui-wallpaper": `mist`, "ui-chat-width": HERO_CHAT_WIDTH };
+const LOCAL_SEED = { "ui-chat-width": HERO_CHAT_WIDTH };
 
 /** A Storage that lives as long as the page: the same methods, kept in a Map. */
 const memoryStorage = (seed: Record<string, string>) => {

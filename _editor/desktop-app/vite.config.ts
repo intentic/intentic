@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defaultClientConditions, defineConfig } from "vite";
+import { appearance } from "../web/vite.appearance.ts";
 import { fileSelectors } from "../web/vite.selectors.ts";
 
 // The launcher window's UI. Dev server port is pinned for tauri.conf.json's devUrl; the production
@@ -11,7 +12,7 @@ export default defineConfig({
         __POSTHOG_KEY__: JSON.stringify(process.env.POSTHOG_KEY ?? ``),
         __POSTHOG_HOST__: JSON.stringify(process.env.POSTHOG_HOST ?? `https://us.i.posthog.com`),
     },
-    plugins: [vue(), tailwindcss(), fileSelectors()],
+    plugins: [appearance(), vue(), tailwindcss(), fileSelectors()],
     resolve: {
         // Workspace libraries from source, as the editor's build reads them (../web/vite.shared.ts says why).
         conditions: [`@intentic/src`, ...defaultClientConditions],
@@ -25,6 +26,7 @@ export default defineConfig({
         proxy: { "/files": { target: `http://127.0.0.1:47147`, ws: true } },
     },
     build: {
+        rolldownOptions: { input: { index: `index.html`, offline: `offline.html` } },
         outDir: `dist`,
         emptyOutDir: true,
         target: `es2024`,

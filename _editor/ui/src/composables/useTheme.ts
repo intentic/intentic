@@ -1,12 +1,11 @@
-import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { choosePreference, definePreference, storedPreference } from "./preference.js";
+import { computed, ref, watch, type ComputedRef } from "vue";
+import { definePreference } from "./preference.js";
 
 export type ColorScheme = "light" | "dark";
-/** What the setting holds. `system` follows the OS when chosen; an untouched app starts in the Sunset look. */
+/** The stored scheme. System follows changes to the OS appearance. */
 export type SchemeChoice = "system" | ColorScheme;
 
 const STORAGE_KEY = `ui-color-scheme`;
-const SKIN_STORAGE_KEY = `ui-skin`;
 const DARK_ATTRIBUTE = `data-mode`;
 const SKIN_ATTRIBUTE = `data-skin`;
 
@@ -50,18 +49,15 @@ darkQuery?.addEventListener(`change`, (event) => {
 const announced = (globalThis as unknown as Record<string, unknown>)[`__INTENTIC_MODE__`];
 const given = ref<SchemeChoice | undefined>(announced === `light` || announced === `dark` ? announced : undefined);
 
-const choice: Ref<SchemeChoice> = definePreference<SchemeChoice>({
+// Keep the stored value separate so choosing the current default still persists an explicit choice.
+const stored = definePreference<SchemeChoice | null>({
     key: STORAGE_KEY,
-    // Both halves absent means no look has been chosen: Sunset is the app default. If only one half is present, let
-    // the missing half follow its old System behavior so a previously stored partial preference still reads the same.
-    read: (raw) => {
-        if (raw === `system` || raw === `light` || raw === `dark`) {
-            return raw;
-        }
-        return raw === null && storedPreference(SKIN_STORAGE_KEY) === null ? `dark` : `system`;
-    },
+    read: (raw) => (raw === null || raw === `light` || raw === `dark` ? raw : `system`),
     write: (value) => value,
 });
+const fallback = ref<SchemeChoice>(`system`);
+const storedChoice = computed(() => stored.value);
+const choice = computed(() => stored.value ?? fallback.value);
 
 /** The scheme actually on screen; `system` resolved, and read-only because the way to change it is `set`. */
 const scheme: ComputedRef<ColorScheme> = computed(() => {
@@ -77,13 +73,7 @@ const handed: ComputedRef<SchemeChoice | undefined> = computed(() => given.value
 watch(scheme, apply, { immediate: true, flush: `sync` });
 
 const set = (value: SchemeChoice): void => {
-    // Picking the implicit default leaves the ref unchanged. Persist it so the other half of the look
-    // cannot turn this missing scheme into System on reload.
-    if (value === `dark` && choice.value === value && storedPreference(STORAGE_KEY) === null) {
-        choosePreference(STORAGE_KEY, value);
-    } else {
-        choice.value = value;
-    }
+    stored.value = value;
 };
 
 /** Wears `value` over the setting without storing it; undefined hands the scheme back to the setting. */
@@ -97,5 +87,5 @@ const toggle = (): void => {
 };
 
 export function useTheme() {
-    return { scheme, choice, handed, set, hand, toggle, skinVersion };
+    return { scheme, choice, storedChoice, fallback, handed, set, hand, toggle, skinVersion };
 }

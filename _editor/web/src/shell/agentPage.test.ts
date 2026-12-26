@@ -6,7 +6,7 @@ import { QueryObserver } from "@tanstack/vue-query";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { queryClient } from "../lib/queryPersistence";
 import { installNavigation } from "../workbench/navigation/navigation";
-import { pageSettled, watchPage } from "./agentPage";
+import { pageSettled, watchPage, wearLook } from "./agentPage";
 
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)`, component: { render: () => null } }] });
 
@@ -75,4 +75,10 @@ it("a navigation still going is waited for", async () => {
     release.go();
     remove();
     expect((await pageSettled()).settled).toBe(true);
+});
+
+it("sets the same named looks as Appearance and reads the settled result", async () => {
+    expect(await wearLook(`dark`)).toMatchObject({ look: `dark`, mode: `dark`, skin: `sanctum`, waitingOn: [] });
+    expect(await wearLook(`sunset`)).toMatchObject({ look: `sunset`, mode: `dark`, skin: `sanctum-sunset`, waitingOn: [] });
+    expect((await wearLook()).look).toBe(`sunset`);
 });

@@ -1,6 +1,5 @@
 import { closeOverlays, leaveUnasked, overlayBackSettled, overlayEntries } from "@intentic/ui";
 import { receivePreferenceChange } from "@intentic/ui/preference";
-import { useTheme } from "@intentic/ui/theme";
 import { type DaemonSession, DaemonSessionSchema } from "@intentic/sandbox-contract/schemas/system";
 import { watch } from "vue";
 import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
@@ -25,7 +24,6 @@ import {
 } from "../app/environments/nativeApp";
 import { PHONE_KEYS } from "../app/accountPreferenceKeys";
 import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
-import { type ThemeRow, themeRowLook } from "../skins/themeRow";
 import { returnPath } from "../lib/routes/signIn";
 import { tellWhenDrawn } from "../lib/windows/nativeDrawn";
 import { legacyPathOf, legacySandbox, page, type PageLink, parseAppPath, topPath } from "@intentic/sandbox-contract/app-routes";
@@ -175,10 +173,7 @@ const historyPosition = (): number | undefined => HistoryEntrySchema.safeParse(g
 
 // Both halves of a look at once, as the Theme row stores them, but worn rather than stored.
 const wear = (look: NativeLook): void => {
-    const row: ThemeRow = look;
-    const pair = themeRowLook(row);
-    useSkin().hand(pair.skin);
-    useTheme().hand(pair.scheme);
+    useSkin().handLook(look);
 };
 
 // The phone's language and text size, as the app's own screens wear them: read as if nothing were stored here for either

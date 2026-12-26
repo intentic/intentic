@@ -266,8 +266,8 @@ const LANES = computed(laneHeads);
 const { wallpaper } = useWallpaper();
 const papered = computed(() => wallpaper.value !== `none`);
 // The Sunset skin lights its own picture (sunset.css). Not on a phone, whose cards cover all of it.
-const { skin } = useSkin();
-const lit = computed(() => skin.value === `sanctum-sunset` && wallpaper.value === `sunset` && !mobile.value);
+const { row: theme } = useSkin();
+const lit = computed(() => theme.value === `sunset` && wallpaper.value === `sunset` && !mobile.value);
 useAttentionAsk({
     board: boardEl,
     filtering,

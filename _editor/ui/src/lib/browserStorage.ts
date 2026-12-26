@@ -85,6 +85,16 @@ const rawKeys = (which: StorageArea): readonly string[] => {
     }
 };
 
+/** Reads a setting before startup can adopt its browser-wide copy. A page may need to distinguish that copy from an account choice. */
+export const peekSetting = (key: string): { readonly value: string | undefined; readonly fromAccount: boolean } => {
+    const name = physicalKey(key);
+    const value = rawValue(name, `local`);
+    if (name !== key && value === undefined && isSettingKey(key)) {
+        return { value: rawValue(key, `local`), fromAccount: false };
+    }
+    return { value, fromAccount: name !== key && value !== undefined };
+};
+
 export const storedValue = (key: string, which: StorageArea = `local`): string | undefined => {
     if (isSettingKey(key)) {
         adoptBrowserValue(key, which);
@@ -391,7 +401,10 @@ const cleared = (stored: string, { settings = false }: ClearOptions): boolean =>
 export const clearAccountStorage = async (account: string | undefined = accountPartition(), options: ClearOptions = {}): Promise<void> => {
     for (const which of [`local`, `session`] as const) {
         // What no drawer holds is nobody's: its settings (chosen signed out) wait for the next account in either way.
-        const keys = [...(account === undefined ? [] : drawerKeys(account, which).filter((key) => cleared(key, options))), ...unadopted(which).filter((key) => cleared(key, {}))];
+        const keys = [
+            ...(account === undefined ? [] : drawerKeys(account, which).filter((key) => cleared(key, options))),
+            ...unadopted(which).filter((key) => cleared(key, {})),
+        ];
         for (const key of keys) {
             rawRemove(key, which);
         }

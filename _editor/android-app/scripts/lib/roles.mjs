@@ -10,8 +10,11 @@ import { declarations, evaluate } from "./css.mjs";
 const ROLE = /^var\(--role-([\w-]+)\)$/;
 const DARK = `[data-mode="dark"]`;
 
-// The selectors a skin's sheet writes its root custom properties under.
-const rootsOf = (name) => [`[data-skin|="${name}"]`, `:root[data-skin|="${name}"]`, `[data-skin="${name}"]`];
+// A family selector matches variants too. An exact selector only matches the final skin, even in a shared sheet.
+const matchesRoot = (scope, skin) => {
+    const match = /^(?::root)?\[data-skin(\|?)="([\w-]+)"\]$/u.exec(scope);
+    return match && (skin === match[2] || (match[1] && skin.startsWith(`${match[2]}-`)));
+};
 
 /**
  * The custom properties each look sees on the root, as Maps of name to raw value: `light`, and one for every key of
@@ -22,7 +25,8 @@ export const schemes = (primitiveCss, semanticCss, skins = { dark: [] }) => {
     const light = new Map(all.filter(({ scope }) => scope !== DARK).map(({ name, value }) => [name, value]));
     const dark = all.filter(({ scope }) => scope === DARK);
     const wearing = (worn) => {
-        const skin = worn.flatMap(({ name, css }) => declarations(css).filter(({ scope }) => rootsOf(name).includes(scope)));
+        const variant = worn.at(-1)?.name;
+        const skin = worn.flatMap(({ css }) => declarations(css).filter(({ scope }) => matchesRoot(scope, variant)));
         return new Map([...light, ...[...dark, ...skin].map(({ name, value }) => [name, value])]);
     };
     return { light, ...Object.fromEntries(Object.entries(skins).map(([look, worn]) => [look, wearing(worn)])) };

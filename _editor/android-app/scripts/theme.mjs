@@ -45,15 +45,16 @@ const faces = faceColours(
 const canvas = (look) => roles[look].find(([name]) => name === `canvas`)[1];
 const starting = [`light`, `dark`, `sunset`].map((look) => [`start_${look}`, canvas(look)]);
 
+const resource = ([name, value]) => `    <color name="${name}">${value}</color>`;
 const xml = (colours, drawn, named = []) =>
     [
         `<?xml version="1.0" encoding="utf-8"?>`,
         banner(`theme.mjs`, SOURCE),
         `<resources>`,
-        ...colours.map(([name, value]) => `    <color name="${name}">${value}</color>`),
+        ...colours.map(resource),
         `    <!-- The faces' own colours (scripts/lib/faces.mjs says where each is read from). -->`,
         ...drawn.map(([name, colour]) => `    <color name="${name}">${argb(colour)}</color>`),
-        ...named.map(([name, value]) => `    <color name="${name}">${value}</color>`),
+        ...named.map(resource),
         `</resources>`,
         ``,
     ].join(`\n`);

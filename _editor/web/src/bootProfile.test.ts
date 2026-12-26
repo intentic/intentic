@@ -1,17 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PROFILE_COOKIE, PROFILE_IDS, PROFILE_PARAM, PROFILE_STORAGE_KEY } from "@intentic/constants";
-import { THEME_ROW, type ThemeRow, themeRowLook } from "./skins/themeRow";
-
-// index.html's pre-paint script, the shipped source run against a fake browser: it runs before any module, so it cannot
-// import the profiles and looks it knows, and it is right on the first frame or the page repaints on the second.
+import { THEME_ROW, type ThemeRow, themeRowLook, wornSkin } from "./skins/themeRow";
+import { bootScript } from "./bootScript.test-helper";
 
 const read = (path: string): string => readFileSync(resolve(import.meta.dirname, path), `utf8`);
 const html = read(`../index.html`);
-const SCRIPT =
-    [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/giu)]
-        .map((match) => match[1] ?? ``)
-        .find((body) => body.includes(`var PROFILE_IDS = `)) ?? ``;
+const SCRIPT = bootScript(`../index.html`);
 
 const APP = `https://app.intentic.dev`;
 const SCHEME = `ui-color-scheme`; // _editor/ui/src/composables/useTheme.ts
@@ -22,19 +17,22 @@ const AUDIENCE = `ui-audience`; // src/app/useAudience.ts
 interface Browser {
     readonly stored?: Record<string, string>;
     readonly cookie?: string;
+    readonly readOnly?: boolean;
     /** This tab's session storage, where the Android app's WebView is remembered (app/environments/nativeApp.ts). */
     readonly tab?: Record<string, string>;
     /** The Android app's own object, as it injects it before any script runs. */
     readonly app?: { readonly look: () => string };
     /** The look the desktop app hands every page it builds before any script runs (windows/mode.rs `look_init_script`). */
     readonly desktopLook?: string;
+    readonly carried?: { version: number; values: Record<string, string | null> };
+    readonly name?: string;
 }
 
 /** What the reader's OS says; `silent` is a browser with no `matchMedia` at all. */
 type Os = "light" | "dark" | "silent";
 
 /** Boots `path`: what is stored, what the first frame wears, the address replaced (if it was) and the manifest named. */
-const boot = (path: string, browser: Browser = {}, os: Os = `light`) => {
+const boot = (path: string, browser: Browser = {}, os: Os = `light`, script = SCRIPT) => {
     const stored = { ...browser.stored };
     // The served markup's own attributes: the script corrects these, it does not write them from nothing.
     const worn = new Map(
@@ -44,7 +42,12 @@ const boot = (path: string, browser: Browser = {}, os: Os = `light`) => {
     let manifest: string | undefined;
     const storageOver = (held: Record<string, string>) => ({
         getItem: (key: string) => held[key] ?? null,
-        setItem: (key: string, value: string) => void (held[key] = value),
+        setItem: (key: string, value: string) => {
+            if (browser.readOnly) {
+                throw new Error(`Storage is read-only`);
+            }
+            held[key] = value;
+        },
         removeItem: (key: string) => void delete held[key],
     });
     const document = {
@@ -60,14 +63,17 @@ const boot = (path: string, browser: Browser = {}, os: Os = `light`) => {
     const window = {
         location: { href: `${APP}${path}` },
         history: { replaceState: (_state: null, _title: string, next: string) => void (url = next) },
+        localStorage: storageOver(stored),
         sessionStorage: storageOver({ ...browser.tab }),
         intenticNative: browser.app,
         __INTENTIC_LOOK__: browser.desktopLook,
+        __INTENTIC_PREFS__: browser.carried,
+        name: browser.name,
         ...(os === `silent` ? {} : { matchMedia: (query: string) => ({ matches: os === `dark` && query.includes(`dark`) }) }),
     };
     // running our own checked-in script, with its globals shadowed by arguments
-    new Function(`localStorage`, `document`, `window`, SCRIPT)(storageOver(stored), document, window);
-    return { stored, url, manifest, look: [worn.get(`data-mode`), worn.get(`data-skin`)] };
+    new Function(`globalThis`, `document`, `window`, `navigator`, script)(window, document, window, { languages: [`en`] });
+    return { stored, url, manifest, offline: worn.get(`data-look`), look: [worn.get(`data-mode`), worn.get(`data-skin`)] };
 };
 
 const DAYLIGHT = [undefined, undefined];
@@ -78,7 +84,8 @@ const SUNSET = [`dark`, `sanctum-sunset`];
 const wornOf = (row: ThemeRow, os: Os) => {
     const { scheme, skin } = themeRowLook(row);
     const dark = scheme === `system` ? os === `dark` : scheme === `dark`;
-    return [dark ? `dark` : undefined, [`sanctum`, `sanctum-sunset`, `silver`].includes(skin) ? skin : dark ? `sanctum` : undefined];
+    const worn = wornSkin(dark ? `dark` : `light`, skin);
+    return [dark ? `dark` : undefined, worn === `none` ? undefined : worn];
 };
 const EVERY_LOOK = THEME_ROW.flatMap((row) => ([`light`, `dark`] as const).map((os) => [row, os] as const));
 
@@ -121,7 +128,7 @@ describe(`the light the first frame is painted in`, () => {
         [`light pinned over a dark system`, { [SCHEME]: `light` }, `dark`, DAYLIGHT],
         [`dark pinned over a light system`, { [SCHEME]: `dark` }, `light`, SANCTUM],
         [`no skin pinned under a dark system`, { [SKIN]: `none` }, `dark`, SANCTUM],
-        [`sanctum pinned under a light system`, { [SKIN]: `sanctum` }, `light`, [undefined, `sanctum`]],
+        [`sanctum pinned under a light system`, { [SKIN]: `sanctum` }, `light`, SANCTUM],
         // Every setting is the signed-in account's (_editor/ui/src/lib/browserStorage.ts), never another's on this browser.
         [
             `the signed-in account's own`,
@@ -186,8 +193,67 @@ describe(`the first frame of a page the desktop app built`, () => {
         expect([stored[SKIN], stored[AUDIENCE]]).toEqual([adopted ? `silver` : held[SKIN], held[AUDIENCE]]);
     });
 
+    it(`keeps the first frame in sync with the editor when a desktop look cannot be saved`, () => {
+        expect(boot(`/`, { readOnly: true, desktopLook: `light` })).toMatchObject({ stored: {}, look: SUNSET });
+    });
+
     it(`ignores a look it cannot name, and one handed to a page the Android app dresses`, () => {
         expect(boot(`/`, { desktopLook: `neon` }).stored).toEqual({});
         expect(boot(`/settings?embed=native&look=light`, { desktopLook: `sanctum` })).toMatchObject({ look: DAYLIGHT, stored: {} });
     });
+});
+
+it.each([`local`, `sandbox`, `browser`, `copy`, `offline`, `demo`])(`%s honors the default and saved choices before paint`, (page) => {
+    const script = bootScript(page === `demo` ? `../../../_site/demo/index.html` : `../../desktop-app/${page}.html`);
+    for (const [stored, expected] of [
+        [{}, SUNSET],
+        [{ [SCHEME]: `system`, [SKIN]: `system` }, DAYLIGHT],
+        [{ [SKIN]: `sanctum` }, SANCTUM],
+    ] as const) {
+        const first = boot(`/`, { stored }, `light`, script);
+        expect(first.stored).toEqual(stored);
+        if (page === `offline`) {
+            expect(first.offline).toBe(expected[1] ?? `light`);
+        } else {
+            expect(first.look).toEqual(expected);
+        }
+    }
+});
+
+it(`keeps an account's own look when the desktop offers another`, () => {
+    const stored = { "intentic.signedInAs": `a`, "intentic@a/ui-color-scheme": `light`, "intentic@a/ui-skin": `none` };
+    expect(boot(`/`, { stored, desktopLook: `sunset` })).toMatchObject({ stored, look: DAYLIGHT });
+});
+
+it(`replaces only the old browser-wide Desk seed, even for an account whose ID needs escaping`, () => {
+    const seeded = { ...DESK_SEEDED, "intentic.signedInAs": `a/b` };
+    const saved = { ...seeded, "intentic@a%2Fb/ui-color-scheme": `light`, "intentic@a%2Fb/ui-skin": `none` };
+    expect(boot(`/`, { stored: saved, desktopLook: `dark` })).toMatchObject({ stored: saved, look: DAYLIGHT });
+    const first = boot(`/`, { stored: seeded, desktopLook: `dark` });
+    expect(first.look).toEqual(SANCTUM);
+    expect(first.stored).toEqual({
+        "intentic.signedInAs": `a/b`,
+        "intentic@a%2Fb/ui-color-scheme": `dark`,
+        "intentic@a%2Fb/ui-skin": `sanctum`,
+        [PROFILE_STORAGE_KEY]: `desk`,
+        [AUDIENCE]: `maker`,
+    });
+});
+
+it(`paints the newer desktop preferences before considering the last window's look`, () => {
+    const script = bootScript(`../../desktop-app/local.html`);
+    const stored = { [SCHEME]: `light`, [SKIN]: `none`, "intentic.prefs-version": `12` };
+    const carried = { version: 13, values: { [SCHEME]: `dark`, [SKIN]: `sanctum` } };
+    expect(boot(`/`, { stored, carried, desktopLook: `sunset` }, `light`, script)).toMatchObject({
+        look: SANCTUM,
+        stored: { ...carried.values, "intentic.prefs-version": `13` },
+    });
+    expect(boot(`/`, { stored, carried: { ...carried, version: 12 } }, `light`, script)).toMatchObject({ stored, look: DAYLIGHT });
+});
+
+it(`opens the isolated hero in Sunset without changing the visitor's demo`, () => {
+    const script = bootScript(`../../../_site/demo/index.html`);
+    const stored = { [SCHEME]: `dark`, [SKIN]: `sanctum` };
+    expect(boot(`/?mode=desk`, { name: `intentic-demo-hero`, stored }, `light`, script)).toMatchObject({ stored, look: SUNSET });
+    expect(boot(`/?mode=desk`, { stored }, `light`, script).look).toEqual(DAYLIGHT);
 });

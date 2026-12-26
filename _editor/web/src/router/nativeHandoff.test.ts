@@ -87,15 +87,13 @@ const stage = (start = 3) => {
 };
 
 beforeEach(() => {
-    useTheme().set(`system`);
-    useSkin().setSkin(`system`);
+    useSkin().setLook(`system`);
     localStorage.clear();
     sessionStorage.removeItem(`intentic.embed.look`);
     sessionStorage.removeItem(`intentic.embed.back`);
     delete window.intenticNative;
     delete window.intenticEmbed;
-    useTheme().hand(undefined);
-    useSkin().hand(undefined);
+    useSkin().handLook(undefined);
 });
 
 const at = (fullPath: string) => {

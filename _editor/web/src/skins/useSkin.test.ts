@@ -2,6 +2,7 @@
 // jsdom: the composable writes directly to the document. A skin used to fetch a webfont as it was applied and these
 // also pinned that; every face is served from the app's own origin now, so there is no link left to assert on.
 import "@intentic/testing/dom";
+import { receivePreferenceChange } from "@intentic/ui/preference";
 import { freshImport, stubGlobal } from "@intentic/testing/bun";
 
 // Both modules are module-scope singletons. The theme is evaluated once, over a `prefers-color-scheme` this file can
@@ -44,7 +45,16 @@ beforeEach(() => {
 });
 
 describe(`useSkin`, () => {
+    it(`wears sanctum when System is selected and the OS is dark`, async () => {
+        systemIs(`dark`);
+        const { useSkin } = await load();
+
+        expect(useSkin().skin.value).toBe(`sanctum`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
+    });
+
     it(`wears Sunset when nobody has chosen and the system is dark`, async () => {
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: null });
         systemIs(`dark`);
         const { useSkin } = await load();
 
@@ -53,11 +63,12 @@ describe(`useSkin`, () => {
     });
 
     it(`keeps an explicit dark scheme when switching from the default to Silver`, async () => {
-        useTheme().set(`dark`);
-        localStorage.clear();
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: null });
         const { useSkin } = await load();
+        expect(useSkin().row.value).toBe(`sunset`);
+        expect(useTheme().scheme.value).toBe(`dark`);
 
-        useSkin().setSkin(`silver`);
+        useSkin().setLook(`silver`);
 
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
         expect(localStorage.getItem(`ui-skin`)).toBe(`silver`);
@@ -95,7 +106,7 @@ describe(`useSkin`, () => {
         systemIs(`light`);
         const { useSkin } = await load();
 
-        useSkin().setSkin(`sanctum`);
+        useSkin().setLook(`dark`);
 
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
@@ -107,22 +118,22 @@ describe(`useSkin`, () => {
         systemIs(`dark`);
         const { useSkin } = await load();
 
-        useSkin().setSkin(`sanctum-sunset`);
+        useSkin().setLook(`sunset`);
 
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
         expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum-sunset`);
     });
 
-    it(`stores "none" without moving the scheme, and keeps sanctum on while that scheme is dark`, async () => {
+    it(`receives "none" without moving the scheme, and keeps sanctum on while that scheme is dark`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `sanctum`);
         const { useSkin } = await load();
 
-        useSkin().setSkin(`none`);
+        receivePreferenceChange({ key: `ui-skin`, raw: `none` });
 
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
-        expect(localStorage.getItem(`ui-skin`)).toBe(`none`);
+        expect(useSkin().choice.value).toBe(`none`);
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
     });
 
@@ -132,7 +143,7 @@ describe(`useSkin`, () => {
         localStorage.setItem(`ui-skin`, `sanctum`);
         const { useSkin } = await load();
 
-        useSkin().setSkin(`system`);
+        useSkin().setLook(`system`);
 
         expect(useSkin().skin.value).toBe(`none`);
         expect(root().hasAttribute(`data-skin`)).toBe(false);
@@ -148,7 +159,7 @@ describe(`a skin the Android app handed over`, () => {
         localStorage.setItem(`ui-skin`, `sanctum`);
         const { useSkin } = await load();
 
-        useSkin().hand(`silver`);
+        useSkin().handLook(`silver`);
 
         expect(useSkin().skin.value).toBe(`silver`);
         expect(useSkin().handed.value).toBe(`silver`);
@@ -156,8 +167,42 @@ describe(`a skin the Android app handed over`, () => {
         expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum`);
         expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
 
-        useSkin().hand(undefined);
+        useSkin().handLook(undefined);
 
         expect(useSkin().skin.value).toBe(`sanctum`);
+    });
+});
+
+describe(`starting without a saved theme`, () => {
+    it.each([`dark`, `silver`, `sunset`, `system`, `light`] as const)(`stores both halves when choosing %s`, async (name) => {
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: null });
+        const { useSkin } = await load();
+        const { row, setLook } = useSkin();
+        expect(row.value).toBe(`sunset`);
+        expect(useTheme().scheme.value).toBe(`dark`);
+        expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
+        expect(localStorage.getItem(`ui-skin`)).toBeNull();
+
+        setLook(name);
+
+        const pair = { dark: `sanctum`, silver: `silver`, sunset: `sanctum-sunset`, light: `none`, system: `system` };
+        expect(localStorage.getItem(`ui-skin`)).toBe(pair[name]);
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(name === `light` || name === `system` ? name : `dark`);
+        expect(row.value).toBe(name);
+    });
+
+    it(`follows a partial preference arriving from another window and returns to Sunset on clear`, async () => {
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: null });
+        const { useSkin } = await load();
+        const { row } = useSkin();
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: `light` });
+        expect(row.value).toBe(`light`);
+        receivePreferenceChange({ key: `ui-color-scheme`, raw: null });
+        expect(row.value).toBe(`sunset`);
+        receivePreferenceChange({ key: `ui-skin`, raw: `silver` });
+        expect(row.value).toBe(`silver`);
+        expect(useTheme().scheme.value).toBe(`dark`);
+        receivePreferenceChange({ key: null, raw: null });
+        expect(row.value).toBe(`sunset`);
     });
 });

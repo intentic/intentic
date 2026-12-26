@@ -71,13 +71,15 @@ import {
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
+import { useSkin } from "../../skins/useSkin";
 import HintLanes from "../../components/hint/HintLanes.vue";
 import WakeKit from "../chat/wake/WakeKit.vue";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
 
-const { scheme, set: setScheme } = useTheme();
+const { scheme } = useTheme();
+const { setLook } = useSkin();
 const t = useT();
 const { textSize, setTextSize } = useTextSize();
 
@@ -234,7 +236,7 @@ const pickedTier = ref(`collaborator`);
                         { label: `Light`, value: `light` },
                         { label: `Dark`, value: `dark` },
                     ]"
-                    @update:model-value="setScheme"
+                    @update:model-value="setLook"
                 />
                 <SegmentedControl
                     :model-value="textSize"
