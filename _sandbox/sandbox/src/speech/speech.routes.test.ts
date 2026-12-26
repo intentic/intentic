@@ -28,6 +28,7 @@ const speechDeps = (speech: Partial<Speech>): SpeechRoutesDeps => ({
         transcribe: async () => "",
         hear: async () => "",
         guessable: () => false,
+        keep: () => () => {},
         subscribe: () => () => {},
         background: unstubbed("speech.background", {}),
         models: async () => [],
@@ -116,19 +117,43 @@ test("removing one asks whichever store holds it, answers with the list as it th
 
 /* The wake claim: two devices hearing one "Leon" open one session between them. */
 
-test("the first of a person's devices to claim a wake holds the others off, for as long as it asked and at least a few seconds", () => {
-    let now = 1_000_000;
-    const claims = createWakeClaims(() => now);
-    expect(claims.claim("ada@example.com", "laptop")).toBe(true);
-    now += 800;
-    expect(claims.claim("ada@example.com", "desktop")).toBe(false);
+// Claims on a clock the test moves: `during` is what happens while a claim waits to see whether the holder heard the wake too.
+const claimsAt = () => {
+    const at = { now: 1_000_000, during: async (): Promise<void> => {} };
+    const claims = createWakeClaims(
+        () => at.now,
+        async (ms) => {
+            await at.during();
+            at.now += ms;
+        },
+    );
+    return { at, claims };
+};
+
+test("the first of a person's devices to claim a wake holds the others off for a few seconds, and nobody else's", async () => {
+    const { at, claims } = claimsAt();
+    expect(await claims.claim("ada@example.com", "laptop")).toBe(true);
+    at.now += 800;
+    expect(await claims.claim("ada@example.com", "desktop")).toBe(false);
     // Another person's devices, and its own next wake, are never refused by it.
-    expect(claims.claim("grace@example.com", "desktop")).toBe(true);
-    expect(claims.claim("ada@example.com", "laptop", 60_000)).toBe(true);
-    now += 45_000;
-    expect(claims.claim("ada@example.com", "desktop")).toBe(false);
-    now += 15_000;
-    expect(claims.claim("ada@example.com", "desktop")).toBe(true);
+    expect(await claims.claim("grace@example.com", "desktop")).toBe(true);
+    expect(await claims.claim("ada@example.com", "laptop")).toBe(true);
+    at.now += 3000;
+    expect(await claims.claim("ada@example.com", "desktop")).toBe(true);
+});
+
+// 2026-12-26: a wake at the desktop was refused for as long as the laptop's exchange held, minutes after anyone spoke there.
+test("a wake a device mid-exchange did not hear goes to the device that did; one it claims too stays with it", async () => {
+    const { at, claims } = claimsAt();
+    await claims.claim("ada@example.com", "laptop", 120_000);
+    at.now += 45_000;
+    at.during = async () => void (await claims.claim("ada@example.com", "laptop", 120_000));
+    expect(await claims.claim("ada@example.com", "desktop")).toBe(false);
+    at.now += 45_000;
+    at.during = async () => {};
+    expect(await claims.claim("ada@example.com", "desktop", 120_000)).toBe(true);
+    at.now += 200;
+    expect(await claims.claim("ada@example.com", "laptop")).toBe(false);
 });
 
 test("POST /speech/wake grants the first device alone", async () => {

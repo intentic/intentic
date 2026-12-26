@@ -1,26 +1,36 @@
-import { WAKE_WORD_DEFAULT } from "@intentic/sandbox-contract/schemas/speech";
-import { computed, type ComputedRef, ref, shallowRef } from "vue";
+import { sleep } from "@intentic/base/async";
+import { type SpeechStatus, WAKE_WORD_DEFAULT } from "@intentic/sandbox-contract/schemas/speech";
+import { type Poll, usePoll } from "@intentic/ui/async";
+import { computed, type ComputedRef, effectScope, ref, shallowRef } from "vue";
 import { track } from "../../app/analytics";
 import { reloadOnHotUpdate } from "../../app/hotReload";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { onScreen } from "../../workbench/window/onScreen";
+import { createFrameTimers, type FrameTimers } from "./frameTimers";
+import { onMicsChanged } from "./micChoice";
 import { openSpeechLink, type SpeechLink, type SpeechLinkEvents } from "./speechLink";
 import { voiceUnsupported } from "./useVoiceInput";
-import { createSegmenter, type Segmenter } from "./voiceAudio";
-import { type Addressed, type HeardVerdict, PhraseGate, type WakeMode, type WakeRequest } from "./phraseGate";
+import { createSegmenter, type Segmenter, SPEECH_START_LEVEL } from "./voiceAudio";
+import { type Addressed, type HeardVerdict, PhraseGate, type WakeMiss, type WakeMode, type WakeRequest } from "./phraseGate";
 import { type OpenWakeMic, openWakeMic, type WakeMic } from "./wakeMic";
 import { playWakeSound, type WakeSound, wakeSoundMs } from "./wakeSounds";
 
-export type { HeardVerdict, WakeMode, WakeRequest } from "./phraseGate";
+export type { Addressed, HeardVerdict, WakeMode, WakeRequest } from "./phraseGate";
 
 // LISTENING FOR THE AGENT'S NAME, on a device whose reader switched it on: the microphone stays open, the silence
-// segmenter (voiceAudio.ts) cuts what it hears into phrases, and only a phrase that opens with the wake word becomes a
-// request (phraseGate.ts). Hearing is this sandbox's own model, the one dictation uses, over the same live wire
-// (speechLink.ts), with its running guesses, which name the agent while the person is still speaking (`addressed`).
-// Nothing heard is kept.
+// segmenter (voiceAudio.ts) cuts what it hears into phrases, and only a phrase that calls the agent becomes a request
+// (phraseGate.ts). Hearing is this sandbox's own model, the one dictation uses, over the same live wire (speechLink.ts),
+// with its running guesses, which name the agent while the person is still speaking (`addressed`). Nothing heard is kept.
+//
+// READY BEFORE IT IS CALLED (2026-12-26). The wire was dialled, and the model loaded, by the first phrase after a quiet
+// spell: on a busy sandbox "Leon" was answered 12, 19 and 58 seconds later, with nothing on screen to say why. It is dialled
+// as listening starts and kept for as long as it lasts, which is what keeps the model loaded on the sandbox (`for=wake`,
+// speech.routes.ts), and `readiness` says where that stands whenever it is not `ready`.
 //
 // What a phrase means is decided when it opens, by the listener's mode:
 // - `wake`: listening for the name. "Leon, fix the build" is a request; "Leon" alone moves to `called`.
 // - `called`: the name was said on its own, so the next phrase (within CALLED_MS) is the request, name or not.
+// - `adding`: a request is on the card (wakeDelivery.ts), so the next phrase is more of it, or a word to the card.
 // - `following`: an answer was just given (the delivery says so: wakeDelivery.ts), so the next phrase within the window
 //   goes on without the name, as a person answers back.
 // One window per browser listens (a Web Lock), and one device per person acts on a wake (POST /speech/wake): every
@@ -30,8 +40,16 @@ export type { HeardVerdict, WakeMode, WakeRequest } from "./phraseGate";
 export const CALLED_MS = 8000;
 /** How long after an answer the person may answer back without the name. */
 export const FOLLOWING_MS = 8000;
-/** How long the live wire is kept with nothing said, before it is let go (it is dialled again at the next phrase). */
-const LINK_IDLE_MS = 120_000;
+/** How long the card's last word stays when what was said went nowhere (`missed`). */
+export const MISSED_SHOWN_MS = 5000;
+/** Someone still speaking as a window closes keeps it open by this much at a time. */
+const STILL_SPEAKING_MS = 1000;
+/** A sandbox that could not be reached at all is asked again after this. */
+const REDIAL_MS = 15_000;
+/** A running microphone hands over frames many times a second; none for this long is one that died without saying so. */
+const DEAD_MIC_MS = 8000;
+/** A phrase not heard back for this long on a ready sandbox went into a dead socket. */
+const DEAD_WIRE_MS = 20_000;
 /** How long a mic that opened waits to run before the listener says it needs a click. */
 const BLOCKED_AFTER_MS = 1500;
 /** How long this device keeps the person's other devices off a wake it acted on: the exchange that usually follows. */
@@ -53,8 +71,46 @@ const LOCK_NAME = `intentic.wake`;
  * - `failed`: stopped on `error`.
  */
 export type WakePhase = `off` | `unsupported` | `elsewhere` | `starting` | `blocked` | `listening` | `failed`;
-/** `needs-rebuild`: a sandbox that cannot hear at all; `unavailable`: one too old for the live wire. */
-export type WakeError = `mic-blocked` | `no-mic` | `needs-rebuild` | `unavailable`;
+/** `needs-rebuild`: a sandbox that cannot hear at all. */
+export type WakeError = `mic-blocked` | `no-mic` | `needs-rebuild`;
+
+/**
+ * Whether the sandbox could hear a phrase right now. The microphone is open whatever this says, and what is said meanwhile
+ * is held and written down once it can.
+ * - `connecting`: the wire is being dialled, or again after it dropped.
+ * - `downloading`: the model is on its way to the sandbox, `share` (0…1) of it so far.
+ * - `loading`: the model is on disk and going into memory.
+ * - `ready`: heard at once.
+ * - `failed`: the model could not be fetched.
+ */
+export type WakeReadiness =
+    | { readonly state: `connecting` | `loading` | `ready` | `failed` }
+    | { readonly state: `downloading`; readonly share: number | undefined };
+
+/** Words said to the agent that went nowhere, for the card to say so: `timeout` is the name with nothing after it. */
+export interface MissedWake {
+    readonly why: WakeMiss | `timeout`;
+    readonly words: string;
+}
+
+const readinessOf = (status: SpeechStatus): WakeReadiness => {
+    switch (status.model) {
+        case `ready`:
+            return { state: status.loaded === false ? `loading` : `ready` };
+        case `failed`:
+            return { state: `failed` };
+        case `absent`:
+        case `downloading`:
+            return {
+                state: `downloading`,
+                share: status.total === undefined || status.total === 0 ? undefined : Math.min(1, (status.received ?? 0) / status.total),
+            };
+    }
+};
+
+// What the wake listener asks of the segmenter over dictation's defaults: bars that follow the room, room for a name as
+// short as "Leon", more of what came before the first loud frame (a soft L is most of it), and pauses by what is being said.
+const SEGMENTER = { adaptive: true, minSpeechMs: 160, prerollMs: 450 } as const;
 
 /**
  * The last phrase the model wrote down and what it came to, so the person can tell "it did not hear me" from "it heard
@@ -69,7 +125,7 @@ export interface LastHeard {
 /** The seams a test replaces. */
 export interface WakeDeps {
     readonly openMic: OpenWakeMic;
-    readonly openLink: (lang: string, events: SpeechLinkEvents) => SpeechLink;
+    readonly openLink: (lang: string, word: string, events: SpeechLinkEvents) => SpeechLink;
     /** Claims a wake for this device, keeping its other devices off for `holdMs`; false when another device holds it. */
     readonly claim: (device: string, holdMs: number) => Promise<boolean>;
     /** Calls `held` once this window is the one that listens, and lets go when `signal` aborts. */
@@ -81,6 +137,10 @@ export interface WakeDeps {
     readonly sound: (sound: WakeSound) => void;
     /** Waits for the next press or key on the page, which is what lets a browser start sound; returns the way to stop. */
     readonly onGesture: (listener: () => void) => () => void;
+    /** Calls back when a microphone is plugged in or out; returns the way to stop. */
+    readonly onMics: (changed: () => void) => () => void;
+    /** Looks every `everyMs` while started, and at once when the window is come back to. */
+    readonly poll: (everyMs: number, look: () => void) => Pick<Poll, `start` | `stop`>;
 }
 
 const mintDevice = (): string => Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(36).padStart(2, `0`)).join(``);
@@ -102,12 +162,23 @@ class Listener {
     readonly hearing = ref(0);
     /** The person is speaking to the agent now, and what they have said to it so far (phraseGate.ts). */
     readonly addressed = shallowRef<Addressed>();
+    readonly readiness = shallowRef<WakeReadiness>({ state: `connecting` });
+    /** Someone spoke while the sandbox could not hear yet: their words are held, and written down once it can. */
+    readonly held: ComputedRef<boolean> = computed(() => this.readiness.value.state !== `ready` && (this.speaking.value || this.hearing.value > 0));
+    /** The last words said to the agent that went nowhere, for a moment. */
+    readonly missed = shallowRef<MissedWake>();
+    /** How loud (RMS, 0…1) a sound has to be right now to be heard as speech. */
+    readonly opensAt = ref(SPEECH_START_LEVEL);
     /** The open microphone's name, as the browser gives it; undefined while none is open or it gives none. */
     readonly micLabel = ref<string>();
     readonly lastHeard = ref<LastHeard>();
     private readonly deafFor = shallowRef<ReadonlySet<string>>(new Set());
     /** The microphone is open but deaf: the agent's own voice speaks, a composer took the microphone, a sound plays. */
     readonly deaf: ComputedRef<boolean> = computed(() => this.deafFor.value.size > 0);
+    /** What it is deaf for: a composer taking dictation, or a voice speaking out of this page. */
+    readonly deafTo: ComputedRef<`dictation` | `voice` | undefined> = computed(() =>
+        this.deaf.value ? (this.deafFor.value.has(`hands-free`) ? `dictation` : `voice`) : undefined,
+    );
     /** This device's id, as its wake claims name it. */
     readonly device: string;
 
@@ -116,10 +187,18 @@ class Listener {
     private mic: WakeMic | undefined;
     private segmenter: Segmenter | undefined;
     private link: SpeechLink | undefined;
-    private linkIdle: ReturnType<typeof setTimeout> | undefined;
-    private modeTimer: ReturnType<typeof setTimeout> | undefined;
+    private stopRedial: () => void = () => {};
+    private stopMode: () => void = () => {};
+    private stopMissed: () => void = () => {};
     private pauseTimer: ReturnType<typeof setTimeout> | undefined;
     private releaseGesture: (() => void) | undefined;
+    private releaseMics: (() => void) | undefined;
+    private readonly watchdog: ReturnType<WakeDeps[`poll`]>;
+    private frameAt = 0;
+    private answeredAt = 0;
+    // Until when one of the listener's own sounds plays (epoch ms): what the microphone hears meanwhile opens no phrase.
+    private soundUntil = 0;
+    private readonly timers: FrameTimers;
     // Each start's own generation: an arm that resolves after a stop speaks for nobody.
     private generation = 0;
     // Whether the window this runs in listens at all (WakeListener.vue starts it): a surface that only reads where
@@ -130,26 +209,30 @@ class Listener {
     constructor(private readonly deps: WakeDeps) {
         const stored = (key: string): string | null => deps.storage?.getItem(key) ?? null;
         this.readStored();
+        this.timers = createFrameTimers(deps.now);
+        this.watchdog = deps.poll(DEAD_MIC_MS / 2, this.look);
         this.device = stored(DEVICE_KEY) ?? mintDevice();
         deps.storage?.setItem(DEVICE_KEY, this.device);
         this.gate = new PhraseGate({
             mode: () => this.mode.value,
             word: () => this.word.value,
+            now: deps.now,
             wire: this.wire,
             claim: () => deps.claim(this.device, WAKE_HOLD_MS),
             request: (request) => {
-                if (request.text.trim() !== ``) {
-                    this.handler?.(request);
-                }
+                // What was expected has come: the next phrase needs the name again, unless whoever takes this says otherwise.
+                this.setMode(`wake`);
+                this.handler?.(request);
             },
             called: this.called,
-            // Said while the person is still speaking: no rest, which would cut the very phrase it answers.
-            caught: () => deps.sound(`heard`),
-            missed: () => this.sound(`dropped`),
+            caught: () => {
+                this.missed.value = undefined;
+                this.sound(`heard`);
+            },
+            missed: (why, words) => this.miss(why, words),
             heard: (text, verdict) => {
                 this.lastHeard.value = { text: text.trim(), verdict, at: deps.now() };
             },
-            idle: this.idleLater,
             speaking: this.speaking,
             hearing: this.hearing,
             addressed: this.addressed,
@@ -162,6 +245,12 @@ class Listener {
     readonly start = (): void => {
         this.started = true;
         this.sync();
+    };
+
+    /** Listens from this window no more, however listening is set, until started again. */
+    readonly leave = (): void => {
+        this.started = false;
+        this.stop(`off`);
     };
 
     /** Takes up what another window of this browser switched (its storage changed under this one). */
@@ -220,6 +309,10 @@ class Listener {
 
     /** The next phrase within `ms` goes on without the name. */
     readonly follow = (ms: number): void => this.setMode(`following`, ms);
+    /** A request is on the card: the next phrase is more of it, or a word to the card, for `ms` or until told otherwise. */
+    readonly addTo = (ms?: number): void => this.setMode(`adding`, ms);
+    /** Calls `run` in `ms`, on time however far in the background this page is (frameTimers.ts); returns the way to call it off. */
+    readonly after = (ms: number, run: () => void): (() => void) => this.timers.after(ms, run);
     /** The next phrase is a request, as after the name alone ("Leon, new session" and nothing yet to put in it). */
     readonly expectRequest = (): void => this.called();
     /** Back to listening for the name alone. */
@@ -236,22 +329,24 @@ class Listener {
         this.sync();
     };
 
-    /** Drops what is in flight and the wire: the sandbox changed under it. */
+    /** Drops what is in flight and the wire: the sandbox changed under it, or the name did. */
     readonly reset = (): void => {
         this.segmenter?.discard();
         this.closeLink();
         this.setMode(`wake`);
+        if (this.phase.value === `listening`) {
+            this.wire();
+        }
     };
 
     readonly onRequest = (handler: (request: WakeRequest) => void): void => {
         this.handler = handler;
     };
 
-    /** Plays one of the listener's sounds, deaf for as long as it plays. */
+    /** Plays one of the listener's sounds; what the microphone hears while it plays opens no phrase, and is not lost. */
     readonly sound = (which: WakeSound): void => {
-        this.rest(`sound`, true);
+        this.soundUntil = this.deps.now() + wakeSoundMs(which);
         this.deps.sound(which);
-        setTimeout(() => this.rest(`sound`, false), wakeSoundMs(which));
     };
 
     readonly dispose = (): void => {
@@ -262,68 +357,88 @@ class Listener {
     /* ---- the wire ---- */
 
     private readonly wire = (): SpeechLink => {
-        clearTimeout(this.linkIdle);
-        this.link ??= this.deps.openLink(this.deps.lang(), {
-            status: () => {},
+        this.link ??= this.deps.openLink(this.deps.lang(), this.word.value, {
+            status: (status) => {
+                this.readiness.value = readinessOf(status);
+            },
+            dropped: () => {
+                this.readiness.value = { state: `connecting` };
+            },
             partial: (id, text) => this.gate.partial(id, text),
-            final: (id, text) => this.gate.final(id, text),
+            final: (id, text) => {
+                this.answeredAt = this.deps.now();
+                this.gate.final(id, text);
+            },
             failed: (id, failure) => {
                 if (failure === `phrase`) {
                     this.gate.failed(id);
-                    return;
+                } else if (failure === `unprovisioned`) {
+                    this.fail(`needs-rebuild`);
+                } else {
+                    this.redialLater();
                 }
-                this.fail(failure === `unprovisioned` ? `needs-rebuild` : `unavailable`);
             },
         });
         return this.link;
     };
 
-    // Let go of a wire nobody is speaking into, once it has been quiet a while.
-    private readonly idleLater = (): void => {
-        clearTimeout(this.linkIdle);
-        this.linkIdle = setTimeout(() => {
-            if (this.gate.quiet) {
-                this.closeLink();
+    // The sandbox did not answer at all (asleep, restarting, the network gone): listening stands, and it is asked again.
+    private redialLater(): void {
+        this.readiness.value = { state: `connecting` };
+        this.stopRedial();
+        this.stopRedial = this.timers.after(REDIAL_MS, () => {
+            this.closeLink();
+            if (this.phase.value === `listening`) {
+                this.wire();
             }
-        }, LINK_IDLE_MS);
-    };
+        });
+    }
 
     private closeLink(): void {
-        clearTimeout(this.linkIdle);
+        this.stopRedial();
         this.link?.close();
         this.link = undefined;
+        this.readiness.value = { state: `connecting` };
         this.gate.reset();
+    }
+
+    private miss(why: MissedWake[`why`], words: string): void {
+        this.stopMissed();
+        this.missed.value = { why, words };
+        this.stopMissed = this.timers.after(MISSED_SHOWN_MS, () => {
+            this.missed.value = undefined;
+        });
+        // Another device answered out loud already.
+        if (why !== `elsewhere`) {
+            this.sound(`dropped`);
+        }
     }
 
     /* ---- modes ---- */
 
     private setMode(next: WakeMode, ms?: number): void {
-        clearTimeout(this.modeTimer);
+        this.stopMode();
         this.mode.value = next;
         this.modeUntil.value = ms === undefined ? undefined : this.deps.now() + ms;
-        if (ms !== undefined) {
-            this.modeTimer = setTimeout(() => this.modeEnded(next), ms);
-        }
+        this.stopMode = ms === undefined ? () => {} : this.timers.after(ms, () => this.modeEnded(next));
     }
 
-    // A phrase being spoken when the window closes was opened inside it, and keeps its meaning.
     private modeEnded(ended: WakeMode): void {
-        if (this.mode.value !== ended) {
+        // Someone is speaking, or was a moment ago: their phrase was begun inside the window and keeps it open.
+        if (this.speaking.value || this.addressed.value !== undefined) {
+            this.setMode(ended, STILL_SPEAKING_MS);
             return;
         }
-        if (ended === `called`) {
-            this.sound(`dropped`);
-        }
         this.setMode(`wake`);
+        if (ended === `called`) {
+            this.miss(`timeout`, ``);
+        }
     }
 
     // `announced`: a running guess already caught the name and said so (phraseGate.ts), so the sound is not played twice.
     private readonly called = (announced = false): void => {
-        const promoted = this.gate.promote();
-        // A request already being spoken is kept rather than cut by the sound's rest: it is the one just asked for.
-        if (!announced && promoted) {
-            this.deps.sound(`heard`);
-        } else if (!announced) {
+        this.missed.value = undefined;
+        if (!announced) {
             this.sound(`heard`);
         }
         this.setMode(`called`, CALLED_MS);
@@ -333,6 +448,8 @@ class Listener {
     /* ---- the microphone ---- */
 
     private readonly heardFrame = (samples: Float32Array): void => {
+        this.frameAt = this.deps.now();
+        this.timers.tick();
         if (this.phase.value !== `listening` || this.segmenter === undefined) {
             return;
         }
@@ -340,7 +457,33 @@ class Listener {
             this.level.value = 0;
             return;
         }
-        this.level.value = this.segmenter.push(samples);
+        this.level.value = this.segmenter.push(samples, this.frameAt < this.soundUntil);
+        // Rounded, so a bar that follows the room moves whoever draws it only when it moved enough to see.
+        this.opensAt.value = Math.round(this.segmenter.opensAt() * 1000) / 1000;
+    };
+
+    // What dies without a word: a microphone whose frames stop (a laptop back from sleep, a driver reset), and a socket the
+    // other end of which is gone. Each is opened again rather than left listening to nothing.
+    private readonly look = (): void => {
+        const now = this.deps.now();
+        if (this.phase.value !== `listening`) {
+            return;
+        }
+        if (now - this.frameAt > DEAD_MIC_MS) {
+            track(`voice_wake_revived`, { what: `mic` });
+            this.reopen();
+            return;
+        }
+        if (this.hearing.value === 0 || this.readiness.value.state !== `ready`) {
+            this.answeredAt = now;
+        } else if (now - this.answeredAt > DEAD_WIRE_MS) {
+            track(`voice_wake_revived`, { what: `wire` });
+            if (this.addressed.value !== undefined) {
+                this.miss(`lost`, this.addressed.value.words);
+            }
+            this.closeLink();
+            this.wire();
+        }
     };
 
     private fail(code: WakeError): void {
@@ -353,18 +496,27 @@ class Listener {
         this.generation += 1;
         this.lockAbort?.abort();
         this.lockAbort = undefined;
+        this.watchdog.stop();
         this.releaseGesture?.();
         this.releaseGesture = undefined;
+        this.releaseMics?.();
+        this.releaseMics = undefined;
         this.segmenter?.discard();
         this.segmenter = undefined;
         this.mic?.close();
         this.mic = undefined;
         this.micLabel.value = undefined;
         this.lastHeard.value = undefined;
+        this.stopMissed();
+        this.missed.value = undefined;
         this.closeLink();
         this.setMode(`wake`);
         this.level.value = 0;
         this.phase.value = to;
+        if (this.error.value === `no-mic` && to === `failed`) {
+            // Plugged back in, it is listened to again without a word.
+            this.releaseMics = this.deps.onMics(() => this.sync());
+        }
     }
 
     private running(current: number): void {
@@ -375,6 +527,10 @@ class Listener {
         this.releaseGesture = undefined;
         this.phase.value = `listening`;
         this.error.value = undefined;
+        this.frameAt = this.answeredAt = this.deps.now();
+        this.watchdog.start();
+        // Dialled now, so the sandbox has its model in memory before anyone says the name.
+        this.wire();
         track(`voice_wake_listening`, {});
     }
 
@@ -413,7 +569,7 @@ class Listener {
                 this.fail(`no-mic`);
             }
         });
-        this.segmenter = createSegmenter(this.gate);
+        this.segmenter = createSegmenter(this.gate, { ...SEGMENTER, silenceMs: this.gate.pauseMs, maxUtteranceMs: this.gate.maxMs });
         // a context the browser will not start yet is the `blocked` phase, not a failure.
         void opened.resume().then(() => this.running(current), () => {});
         if (opened.running()) {
@@ -477,6 +633,7 @@ export type WakeListener = Pick<
     Listener,
     | `enabled`
     | `start`
+    | `leave`
     | `reload`
     | `word`
     | `phase`
@@ -488,15 +645,22 @@ export type WakeListener = Pick<
     | `speaking`
     | `hearing`
     | `addressed`
+    | `readiness`
+    | `held`
+    | `missed`
+    | `opensAt`
     | `micLabel`
     | `lastHeard`
     | `deaf`
+    | `deafTo`
     | `device`
     | `setEnabled`
     | `pause`
     | `resume`
     | `rest`
     | `follow`
+    | `addTo`
+    | `after`
     | `expectRequest`
     | `listenForName`
     | `hold`
@@ -510,6 +674,11 @@ export type WakeListener = Pick<
 export const createWakeListener = (deps: WakeDeps): WakeListener => new Listener(deps);
 
 /* ---- the page's own seams ---- */
+
+// The wire is kept for hours, so a socket whose other end is gone has to be found out within the pause between two requests.
+const WAKE_TIMING = { retryMs: 250, maxRetryMs: 8000, pingMs: 15_000, staleMs: 40_000 } as const;
+/** How much later a window nobody sees claims a wake it heard. */
+const HIDDEN_CLAIM_MS = 250;
 
 const pageLock: WakeDeps[`lock`] = (held, signal) => {
     if (!(`locks` in navigator)) {
@@ -550,13 +719,16 @@ const pageStorage = (): WakeDeps[`storage`] => {
 
 const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
-    openLink: (lang, events) => openSpeechLink(lang, events),
-    claim: (device, holdMs) =>
-        sandboxRpc.speech.claimWake({ device, holdMs }).then(
-            ({ granted }) => granted,
-            // A claim that could not be asked is held against nobody: act on the wake rather than drop what was said.
-            () => true,
-        ),
+    openLink: (lang, wakeWord, events) => openSpeechLink(lang, events, { wakeWord, timing: WAKE_TIMING }),
+    claim: async (device, holdMs) => {
+        // Of two windows hearing one "Leon", the one being looked at claims it first.
+        if (!onScreen.value) {
+            await sleep(HIDDEN_CLAIM_MS);
+        }
+        // A claim that could not be asked is held against nobody: act on the wake rather than drop what was said.
+        const { granted } = await sandboxRpc.speech.claimWake({ device, holdMs }).catch(() => ({ granted: true }));
+        return granted;
+    },
     lock: pageLock,
     storage: pageStorage(),
     now: Date.now,
@@ -564,6 +736,11 @@ const pageWakeDeps = (): WakeDeps => ({
     supported: () => voiceUnsupported() === undefined,
     sound: playWakeSound,
     onGesture: pageGesture,
+    onMics: onMicsChanged,
+    // In a scope of its own: the listener outlives whichever surface asked for it first.
+    poll: (everyMs, look) =>
+        // allow(product-polling): a microphone and a socket that died say nothing, so only a look finds them; ends with listening
+        effectScope(true).run(() => usePoll({ everyMs, check: look, immediate: false }))!,
 });
 
 // One listener per window, made by the first surface that asks (the shell's WakeListener.vue).

@@ -5,8 +5,7 @@ import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { postDesktopNotice } from "../../../app/environments/desktopNotices";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { homeChatOf } from "../../../lib/routes/homeDetour";
-import { here, page } from "../../../lib/routes/links";
+import { here, page, toHome } from "../../../lib/routes/links";
 import { onScreen } from "../../../workbench/window/onScreen";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
@@ -32,8 +31,8 @@ import { destinationLabel } from "./wakeWords";
 
 // The wake word, wired into this window: the listener (useWakeListener.ts) hears, the delivery (wakeDelivery.ts) decides
 // where the words go, and this hands both the chat they act on. Mounted once, above every route of a desktop-sized main
-// window (WorkspaceRuntime.vue), and on a phone's Home; a floating window has none, and the listener itself makes sure only one
-// window of the browser holds the microphone.
+// window (WorkspaceRuntime.vue), and on a phone's Home; a floating window has none, and the listener itself makes sure only
+// one window of the browser holds the microphone.
 
 const listener = useWakeListener();
 const { settings } = useSandboxSettings();
@@ -44,7 +43,12 @@ const player = useSpeechPlayer();
 watch(
     () => settings.value?.voice.wake.word,
     (word) => {
-        listener.word.value = word ?? WAKE_WORD_DEFAULT;
+        const next = word ?? WAKE_WORD_DEFAULT;
+        if (listener.word.value !== next) {
+            listener.word.value = next;
+            // The sandbox listens for the name by ear, so it is told the new one.
+            listener.reset();
+        }
     },
     { immediate: true },
 );
@@ -66,6 +70,10 @@ const router = useRouter();
 const assistant = computed(() => (route.name === `home` ? homeConversation.value : undefined));
 const open = (id: string): Conversation | undefined =>
     assistant.value?.conversationId === id ? assistant.value : conversations.value.find((conversation) => conversation.conversationId === id);
+// Words that wait on the card are still the assistant's once the person has left Home, so it is kept for them.
+let assistantMet: Conversation | undefined;
+watch(assistant, (now) => (assistantMet = now ?? assistantMet), { immediate: true });
+const boundFor = (id: string): Conversation | undefined => open(id) ?? (assistantMet?.conversationId === id ? assistantMet : undefined);
 
 const asWake = (conversation: Conversation): WakeConversation => ({
     id: conversation.conversationId,
@@ -85,20 +93,18 @@ const delivery = new WakeDelivery({
     focused: () => (onScreen.value ? asWake(active.value) : undefined),
     assistant: () => (assistant.value === undefined ? undefined : asWake(assistant.value)),
     // Never landing by itself: anyone in the room can say the name, so what it opens waits for a person to land it.
-    startNew: (text) => startAgent(text === `` ? undefined : text, undefined, undefined, { autoLand: false }),
+    startNew: (text) => startAgent(text === `` ? undefined : text, undefined, undefined, { autoLand: false, caret: false }),
     continueIn: (id, text) => {
         const conversation = open(id);
-        if (conversation === undefined) {
-            return;
+        if (conversation === undefined || conversation === assistant.value) {
+            // Home shows what is said to the assistant in its own list, so nothing is brought up for it.
+            void boundFor(id)?.turn.say(text);
+        } else {
+            summonTurn(conversation, text, undefined, undefined, false);
         }
-        if (conversation === assistant.value) {
-            void conversation.turn.say(text);
-            return;
-        }
-        summonTurn(conversation, text);
     },
     answer: (id, text) => {
-        const conversation = open(id);
+        const conversation = boundFor(id);
         const card = conversation === undefined ? undefined : spokenCardOf(conversation.transcript.messages.value, cardWords());
         const answer = card?.answer(text);
         if (conversation === undefined || card === undefined || answer === undefined) {
@@ -107,18 +113,31 @@ const delivery = new WakeDelivery({
         void conversation.requests.reply(card.requestId, answer);
         return true;
     },
+    reads: (id, text) => {
+        const conversation = boundFor(id);
+        const card = conversation === undefined ? undefined : spokenCardOf(conversation.transcript.messages.value, cardWords());
+        return card?.answer(text) === undefined ? undefined : card.picks(text) ? `choice` : `own`;
+    },
     unclear: () => void player.say(t(`chat.voiceCards.notUnderstood`), { key: `wake:unclear:${Date.now()}`, as: `plain`, lang: navigator.language }),
     expectRequest: listener.expectRequest,
+    expectMore: (ms) => {
+        if (ms === false) {
+            listener.listenForName();
+        } else {
+            listener.addTo(ms === true ? undefined : ms);
+        }
+    },
+    after: listener.after,
     hold: () => listener.hold(WAKE_HOLD_MS),
     sent: () => listener.sound(`sent`),
     dropped: () => listener.sound(`dropped`),
-    notify: (to, text) => {
+    notify: (what, to, text) => {
         if (onScreen.value) {
             return;
         }
         postDesktopNotice({
             key: `wake`,
-            kind: `finished`,
+            kind: what === `waiting` ? `asks` : `finished`,
             title: t(`chat.wake.notifyTitle`, { word: listener.word.value, destination: destinationLabel(to) }),
             body: text,
             path: assistant.value === undefined ? here(page.chat()) : route.path,
@@ -127,6 +146,8 @@ const delivery = new WakeDelivery({
     },
 });
 listener.onRequest(delivery.heard);
+// The words on the card wait while more of them are being said.
+watch(listener.addressed, (addressed) => delivery.keep(`speaking`, addressed !== undefined));
 
 // Another sandbox, another set of conversations: nothing in flight or under way carries over.
 watch(activeSandboxId, () => {
@@ -152,6 +173,8 @@ onBeforeUnmount(() => {
     listener.onRequest(() => {});
     delivery.dispose();
     stopDesktop();
+    // A phone listens on its Home alone: left, there is nobody here to act on what is heard.
+    listener.leave();
 });
 
 const threadConversation = computed(() => {
@@ -161,11 +184,8 @@ const threadConversation = computed(() => {
 
 const reveal = (id: string): void => {
     const conversation = open(id);
-    if (conversation === undefined) {
-        return;
-    }
-    if (conversation === assistant.value) {
-        void router.push(homeChatOf(route));
+    if (conversation === undefined || conversation === assistant.value) {
+        void router.push(toHome(activeSandboxId.value));
     } else {
         summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: id, caret: true });
     }

@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 import { chooseMic, chosenMic, listMics, type MicList, onMicsChanged } from "../../models/voice/micChoice";
 import { type LastHeard, useWakeListener } from "../../models/voice/useWakeListener";
-import { meterShare, SPEECH_START_LEVEL } from "../../models/voice/voiceAudio";
+import { meterShare } from "../../models/voice/voiceAudio";
 import LevelHint from "./hints/LevelHint.vue";
 import MicNamesHint from "./hints/MicNamesHint.vue";
 
@@ -62,7 +62,8 @@ const picked = computed({
 
 const listening = computed(() => listener.phase.value === `listening`);
 const share = computed(() => Math.round(meterShare(listener.level.value) * 100));
-const mark = `${Math.round(meterShare(SPEECH_START_LEVEL) * 100)}%`;
+// It follows the room: a voice has to stand clear of a fan, and of nothing at all in a quiet one.
+const mark = computed(() => `${Math.round(meterShare(listener.opensAt.value) * 100)}%`);
 const using = computed(() => {
     const mic = listener.micLabel.value;
     return mic === undefined ? t(`settings.settingsVoice.listeningWithBrowser`) : t(`settings.settingsVoice.listeningWith`, { mic });
@@ -107,7 +108,7 @@ const heardLine = computed(() => {
                     class="relative h-1.5 w-32 overflow-hidden rounded-full bg-content/10"
                 >
                     <div class="h-full rounded-full bg-primary-500" :style="{ width: `${share}%` }" />
-                    <div class="absolute inset-y-0 w-px bg-content/70" :style="{ left: mark }" />
+                    <div class="absolute inset-y-0 w-px bg-content/70 transition-[left] duration-300 ease-linear" :style="{ left: mark }" />
                 </div>
             </template>
         </Row>

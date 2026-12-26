@@ -35,6 +35,8 @@ export interface SpeechLinkEvents {
     readonly failed: (id: number | undefined, failure: SpeechLinkFailure) => void;
     /** Which transport took the link, once it is decided. */
     readonly transport?: (transport: SpeechTransport) => void;
+    /** The stream dropped after it was up, and is being dialled again; `transport` says when it is back. */
+    readonly dropped?: () => void;
 }
 
 export interface SpeechLink {
@@ -67,6 +69,8 @@ export interface SpeechLinkDeps {
     // Whether what is said goes into a message, whose phrases the owner may have set a connection to write down. Off
     // unless a caller says so: a microphone waiting for its name keeps its sound on the sandbox.
     readonly dictates: boolean;
+    // The name this microphone waits for, for a sandbox to listen for it by ear and keep its model loaded meanwhile.
+    readonly wakeWord: string | undefined;
     readonly socketUrl: (path: string, extra: Record<string, string>) => Promise<string | undefined>;
     readonly openSocket: (url: string) => WebSocket;
     readonly status: typeof sandboxRpc.speech.status;
@@ -81,6 +85,7 @@ export interface SpeechLinkDeps {
 
 const DEFAULT_DEPS: SpeechLinkDeps = {
     dictates: false,
+    wakeWord: undefined,
     socketUrl,
     openSocket: (url) => new WebSocket(url),
     status: (...call) => sandboxRpc.speech.status(...call),
@@ -94,8 +99,8 @@ const DEFAULT_DEPS: SpeechLinkDeps = {
 // What goes out on the stream: the protocol's messages as JSON, and a phrase's audio as the bytes themselves.
 type StreamOut = SpeechClientMessage | ArrayBuffer;
 
-// What a stream's address asks: its language, that it is dictation, and Opus where both ends speak it.
-type StreamAsk = { lang: string; for?: `message`; codec?: `opus` };
+// What a stream's address asks: its language, that it is dictation or waits for a name, and Opus where both ends speak it.
+type StreamAsk = { lang: string; for?: `message` | `wake`; word?: string; codec?: `opus` };
 
 // How a stream socket's ops become its frames.
 interface Framer {
@@ -131,6 +136,9 @@ const streamAddress = async (deps: SpeechLinkDeps, lang: string): Promise<{ read
     const asked: StreamAsk = { lang };
     if (deps.dictates) {
         asked.for = `message`;
+    } else if (deps.wakeWord !== undefined) {
+        asked.for = `wake`;
+        asked.word = deps.wakeWord;
     }
     if (opus) {
         asked.codec = `opus`;
@@ -219,7 +227,7 @@ const opusFramer = (send: (out: StreamOut) => void, encoderFor: SpeechLinkDeps["
 
 // What the daemon says on the stream, one text frame at a time. A frame that is not JSON, or not one of its messages, is
 // ignored.
-const heard = (text: string, events: SpeechLinkEvents, inFlight: Set<number>): void => {
+const heard = (text: string, events: SpeechLinkEvents, inFlight: Set<number>, ponged: () => void): void => {
     const message = SpeechServerMessageSchema.safeParse(parseJsonOr(text, undefined));
     if (!message.success) {
         return;
@@ -244,6 +252,9 @@ const heard = (text: string, events: SpeechLinkEvents, inFlight: Set<number>): v
                 inFlight.delete(said.id);
             }
             events.failed(said.id, `phrase`);
+            return;
+        case `pong`:
+            ponged();
             return;
     }
 };
@@ -403,7 +414,7 @@ export const openSpeechLink = (
             opusSocket = minted.opus;
             return minted.url;
         },
-        open: webSocketChannel<StreamOut>({ text: (text) => heard(text, events, inFlight), binary: () => undefined }, deps.openSocket),
+        open: webSocketChannel<StreamOut>({ text: (text) => heard(text, events, inFlight, () => live.ponged()), binary: () => undefined }, deps.openSocket),
         onOpen: () => {
             framer?.close();
             framer = opusSocket ? opusFramer((out) => live.send(out), deps.encoderFor) : pcmFramer((out) => live.send(out));
@@ -426,8 +437,9 @@ export const openSpeechLink = (
                 events.failed(id, `phrase`);
             }
             inFlight.clear();
+            events.dropped?.();
         },
-        // The speech route answers no ping, so silence says nothing about it.
+        // A daemon from before the speech route answered a ping never pongs, and its silence says nothing.
         staleCheck: `once-ponged`,
         timing: deps.timing,
     });

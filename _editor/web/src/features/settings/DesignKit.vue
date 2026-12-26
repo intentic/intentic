@@ -72,6 +72,7 @@ import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
 import HintLanes from "../../components/hint/HintLanes.vue";
+import WakeKit from "../chat/wake/WakeKit.vue";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
@@ -250,6 +251,7 @@ const pickedTier = ref(`collaborator`);
         <div class="flex flex-col gap-10 pb-16">
             <DesignKitAssistants />
             <DesignKitDock />
+            <WakeKit />
             <section class="flex flex-col gap-4">
                 <SectionHeader label="Type scale" :heading="2" />
                 <RowGroup>

@@ -1,8 +1,9 @@
 import { upgradeWebSocket } from "@hono/node-server";
+import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { binaryFrame } from "@intentic/base/ws-tcp-pump";
 import { speechContract } from "@intentic/sandbox-contract/contracts/speech.contract";
-import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage } from "@intentic/sandbox-contract/schemas/speech";
+import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
@@ -25,7 +26,8 @@ import { parseJsonOr } from "@intentic/base/json";
 // - `GET /speech/stream?lang=` is the composer's live wire (schemas/speech.ts): phrases stream in as they are spoken,
 //   running guesses and finals stream back, and the model's readiness with them. `for=message` says what is said goes into
 //   a message, whose finished phrases may be heard on a connection the owner chose (endpoints/connected/dictation.ts); nothing else says it,
-//   so a wake listener's sound never leaves.
+//   so a wake listener's sound never leaves. `for=wake&word=` is that listener: the model is kept loaded while its socket
+//   is open, and hears the name by ear.
 // - `POST /speech/wake` is a device claiming a wake word it heard: the first of one person's devices to claim within a
 //   few seconds acts on it, the rest stand down.
 
@@ -35,22 +37,46 @@ export type SpeechRoutesDeps = Pick<Services, "perf" | "speech">;
 // "Leon" claim within a decode of each other (they share this daemon's model, which hears phrases one at a time); a
 // second, separate wake from another device comes seconds later at the earliest.
 const WAKE_CLAIM_MS = 3000;
+// How long a device that is mid-exchange is given to claim a wake another device heard before that one is granted it: a
+// decode and a round trip behind, on a busy box.
+const WAKE_YIELD_MS = 1500;
+
+interface WakeClaim {
+    readonly device: string;
+    readonly at: number;
+    readonly until: number;
+}
 
 /**
  * Who holds the wake each person last claimed, kept in memory: losing it to a restart only lets one more device through
  * once. Keyed by the signed-in member, so two people calling the agent from two rooms never stand each other down; a
  * caller with no person behind it (a token) shares one key.
+ *
+ * A HOLD IS NOT A DEAF ROOM (2026-12-26). An exchange holds for minutes, and every other device's wake was refused for
+ * all of them: somebody who talked to the laptop and walked to the desktop was heard there and told nothing. A holder
+ * that heard the wake too claims it as well, so one that has said nothing by `WAKE_YIELD_MS` was out of earshot.
  */
-export const createWakeClaims = (now: () => number = Date.now) => {
-    const claims = new Map<string, { readonly device: string; readonly until: number }>();
+export const createWakeClaims = (now: () => number = Date.now, wait: (ms: number) => Promise<void> = sleep) => {
+    const claims = new Map<string, WakeClaim>();
+    const heldFrom = (person: string, device: string): WakeClaim | undefined => {
+        const held = claims.get(person);
+        return held !== undefined && held.device !== device && now() < held.until ? held : undefined;
+    };
     return {
-        claim: (person: string, device: string, holdMs = 0): boolean => {
-            const at = now();
-            const held = claims.get(person);
-            if (held !== undefined && held.device !== device && at < held.until) {
-                return false;
+        claim: async (person: string, device: string, holdMs = 0): Promise<boolean> => {
+            const held = heldFrom(person, device);
+            if (held !== undefined) {
+                if (now() < held.at + WAKE_CLAIM_MS) {
+                    return false;
+                }
+                await wait(WAKE_YIELD_MS);
+                const since = heldFrom(person, device);
+                if (since !== undefined && since !== held) {
+                    return false;
+                }
             }
-            claims.set(person, { device, until: at + Math.max(WAKE_CLAIM_MS, holdMs) });
+            const at = now();
+            claims.set(person, { device, at, until: at + Math.max(WAKE_CLAIM_MS, holdMs) });
             return true;
         },
     };
@@ -80,8 +106,8 @@ export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice" |
                     return await listed();
             }
         }),
-        claimWake: i.claimWake.handler(({ input, context }) => ({
-            granted: wakeClaims.claim(context.identity?.email.toLowerCase() ?? "", input.device, input.holdMs),
+        claimWake: i.claimWake.handler(async ({ input, context }) => ({
+            granted: await wakeClaims.claim(context.identity?.email.toLowerCase() ?? "", input.device, input.holdMs),
         })),
     };
 };
@@ -120,12 +146,20 @@ export const createTranscribeRoute = (services: SpeechRoutesDeps): RawRouteTable
     },
 });
 
-// A running guess is made at most this often, and never sooner than twice the last one took: a phrase heard in 100 ms
-// updates five times a second, and a box under load backs off on its own.
-const GUESS_EVERY_MS = 400;
-// Less than this much speech is too little to guess at: on half a second Parakeet cannot yet tell which language it is
-// hearing, and a Polish phrase flashes up as English words before it settles.
-const MIN_GUESS_SAMPLES = 19_200;
+// When a running guess is worth making.
+interface GuessPace {
+    // At most this often, and never sooner than twice the last one took: a phrase heard in 100 ms updates several times a
+    // second, and a box under load backs off on its own.
+    readonly everyMs: number;
+    // Less than this much speech is too little to guess at.
+    readonly from: number;
+}
+// On half a second Parakeet cannot yet tell which language it is hearing, and a Polish phrase flashes up as English words
+// before it settles.
+const DICTATION_PACE: GuessPace = { everyMs: 400, from: 19_200 };
+// A microphone waiting for its name shows no guess that does not call it, so an early wrong one costs nothing on screen,
+// and what the person said is up as they say it.
+const WAKE_PACE: GuessPace = { everyMs: 250, from: 14_400 };
 
 interface Phrase {
     readonly id: number;
@@ -142,19 +176,25 @@ interface Phrase {
     readonly samplesOf: (frame: Uint8Array) => Float32Array;
 }
 
-// What a stream's address asks: its language; `guesses=0`, finals alone (an editor's wake listener before it read them),
-// so no decode is spent on a running guess nobody reads; `for=message`, dictation into a message; and `codec=opus`, asked only where the hello named it (voiceCodecs), under which each
-// binary frame is one 20 ms Opus packet for its phrase's own decoder rather than 16 kHz s16le.
+// What a stream's address asks: its language; `guesses=0`, finals alone, so no decode is spent on a running guess nobody
+// reads; `for=message`, dictation into a message; `for=wake&word=`, a microphone waiting for that name; and `codec=opus`,
+// asked only where the hello named it (voiceCodecs), under which each binary frame is one 20 ms Opus packet for its
+// phrase's own decoder rather than 16 kHz s16le.
 const streamAsks = (url: string) => {
     const asked = new URL(url).searchParams;
     const opus = asked.get("codec") === "opus" && opusAvailable();
+    const wakes = asked.get("for") === "wake";
     return {
         locale: asked.get("lang") ?? undefined,
         guesses: asked.get("guesses") !== "0",
         dictates: asked.get("for") === "message",
+        wakes,
+        // A name no reader could have set is waited for as any other word is: unaided.
+        name: wakes ? WakeWordSchema.safeParse(asked.get("word") ?? "").data : undefined,
         samplesOf: (): Phrase["samplesOf"] => (opus ? opusDecoder(SPEECH_SAMPLE_RATE) : pcm16Samples),
     };
 };
+type StreamAsks = ReturnType<typeof streamAsks>;
 
 // A phrase just begun, its frames read through `samplesOf`.
 const begun = (id: number, samplesOf: Phrase["samplesOf"]): Phrase => ({
@@ -192,19 +232,25 @@ interface PhraseGuesser {
 // Running guesses at the phrase still being spoken: only when there is new speech to hear, the model is in memory and
 // idle, and the last guess is far enough behind. Each answer is the whole phrase so far, replacing the last. Weighed on
 // what could make one due, never on a clock: one too soon after the last waits out the gap on a single timer.
-const phraseGuesser = (speech: Speech, locale: string | undefined, spoken: () => Phrase | undefined, tell: (message: SpeechServerMessage) => void): PhraseGuesser => {
+const phraseGuesser = (
+    speech: Speech,
+    { locale, name, wakes }: StreamAsks,
+    spoken: () => Phrase | undefined,
+    tell: (message: SpeechServerMessage) => void,
+): PhraseGuesser => {
+    const pace = wakes ? WAKE_PACE : DICTATION_PACE;
     let lastGuessMs = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const guess = async (current: Phrase): Promise<void> => {
-        if (current.length < MIN_GUESS_SAMPLES || !speech.guessable(locale)) {
+        if (current.length < pace.from || !speech.guessable(locale)) {
             return;
         }
         current.guessing = true;
         current.guessedAt = Date.now();
         current.guessedLength = current.length;
         try {
-            const text = await speech.hear(joined(current), locale);
+            const text = await speech.hear(joined(current), locale, name);
             lastGuessMs = Date.now() - current.guessedAt;
             if (!stopped && spoken() === current && text !== "" && text !== current.guessed) {
                 current.guessed = text;
@@ -222,7 +268,7 @@ const phraseGuesser = (speech: Speech, locale: string | undefined, spoken: () =>
         if (stopped || timer !== undefined || current === undefined || current.guessing || current.length === current.guessedLength) {
             return;
         }
-        const wait = current.guessedAt + Math.max(GUESS_EVERY_MS, 2 * lastGuessMs) - Date.now();
+        const wait = current.guessedAt + Math.max(pace.everyMs, 2 * lastGuessMs) - Date.now();
         if (wait <= 0) {
             void guess(current);
             return;
@@ -249,13 +295,14 @@ interface Socket {
 export type SpeechStreamDeps = Pick<Services, "speech" | "dictation" | "auth" | "wsTickets" | "logger" | "perf">;
 
 // A finished phrase's words: a connection's where it goes into a message and the owner chose one, else this machine's.
-const wordsOf = async ({ speech, dictation, perf }: SpeechStreamDeps, samples: Float32Array, locale: string | undefined, dictates: boolean): Promise<string> =>
+const wordsOf = async ({ speech, dictation, perf }: SpeechStreamDeps, samples: Float32Array, { locale, dictates, name }: StreamAsks): Promise<string> =>
     (dictates ? await dictation.hear(samples, locale) : undefined) ??
-    (await perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale)));
+    (await perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale, name)));
 
 export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
     upgradeWebSocket((c) => {
-        const { locale, guesses, dictates, samplesOf } = streamAsks(c.req.url);
+        const asks = streamAsks(c.req.url);
+        const { locale } = asks;
         const speech: Speech = services.speech;
         let closed = false;
         let phrase: Phrase | undefined;
@@ -264,6 +311,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
         let guesser: PhraseGuesser | undefined;
         let unsubscribe: (() => void) | undefined;
         let unregisterAccess: (() => void) | undefined;
+        let letGo: (() => void) | undefined;
 
         const send = (ws: Socket, message: SpeechServerMessage): void => {
             if (!closed) {
@@ -281,7 +329,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
             const receivedAt = Date.now();
             finals = finals.then(async () => {
                 try {
-                    const text = await wordsOf(services, samples, locale, dictates);
+                    const text = await wordsOf(services, samples, asks);
                     send(ws, { type: "final", id: ended.id, text, decodeMs: Date.now() - receivedAt });
                 } catch (error) {
                     services.logger.warn({ err: error }, "speech stream could not hear a phrase");
@@ -297,6 +345,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
             guesser?.stop();
             unsubscribe?.();
             unregisterAccess?.();
+            letGo?.();
         };
 
         return {
@@ -317,11 +366,17 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
                     shut("unauthorized");
                     return;
                 }
-                guesser = guesses ? phraseGuesser(speech, locale, () => phrase, (message) => send(ws, message)) : undefined;
+                guesser = asks.guesses ? phraseGuesser(speech, asks, () => phrase, (message) => send(ws, message)) : undefined;
                 unsubscribe = speech.subscribe(() => {
                     void pushStatus(ws);
                     guesser?.consider();
                 });
+                if (asks.wakes) {
+                    // Nobody says their name to a model that is not there yet: it is loaded now and kept until they stop listening.
+                    letGo = speech.keep(locale);
+                    await pushStatus(ws);
+                    return;
+                }
                 // Opening the stream is the person reaching for the mic: fetch and load the model now, while they speak.
                 send(ws, { type: "status", status: await speech.prepare(locale, "press") });
             },
@@ -348,8 +403,12 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
                 if (!message.success) {
                     return;
                 }
+                if (message.data.type === "ping") {
+                    send(ws, { type: "pong" });
+                    return;
+                }
                 if (message.data.type === "begin") {
-                    phrase = begun(message.data.id, samplesOf());
+                    phrase = begun(message.data.id, asks.samplesOf());
                     return;
                 }
                 const current = phrase;

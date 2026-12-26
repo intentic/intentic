@@ -1,34 +1,23 @@
-<!-- THE WINDOW'S EDGE, LIT WHILE THE AGENT HEARS THE READER BY NAME: from the moment a running guess catches "Leon" (or the
-     name alone was said and it waits for the request) until the words are handed on, the edge of the window glows in the
-     accent and breathes with the voice it hears. It is the one signal that reads from across the room and from the corner
-     of an eye, where the card at the top (WakeCard.vue) needs a look; someone else talking lights nothing but the rail's
-     small dot. Still, at an even glow, where the reader asked for less motion. -->
+<!-- THE WINDOW ITSELF LISTENING: while the agent hears the reader by name, the window's edge is lit in the accent and swells
+     with their voice, brightest over the words (WakeSurface.vue). It is the one signal that reads from across the room and
+     from the corner of an eye; someone else talking lights nothing but the rail's small dot. Two fixed sheets of light whose
+     strength follows the voice, never their shape, so a window full of work is not painted again for every syllable.
+     Still, at an even strength, where the reader asked for less motion. -->
 <script setup lang="ts">
-import { useMotion } from "@intentic/ui";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { WakeListener } from "../../../models/voice/useWakeListener";
-import { meterShare } from "../../../models/voice/voiceAudio";
+import { useVoiceFrames, voiceOf } from "./useVoiceFrames";
 
-const props = defineProps<{ listener: WakeListener }>();
+const { listener } = defineProps<{ listener: Pick<WakeListener, `phase` | `mode` | `addressed` | `level` | `opensAt`> }>();
 
-const { reduced } = useMotion();
+const lit = computed(() => listener.phase.value === `listening` && (listener.addressed.value !== undefined || listener.mode.value === `called`));
 
-const lit = computed(
-    () => props.listener.phase.value === `listening` && (props.listener.addressed.value !== undefined || props.listener.mode.value === `called`),
+const swell = ref<HTMLElement>();
+useVoiceFrames(
+    voiceOf(listener),
+    () => lit.value,
+    ({ loud }) => swell.value?.style.setProperty(`opacity`, String(0.2 + loud * 0.8)),
 );
-
-// The voice as a share of the meter, read only while lit: the level moves with every frame the microphone hears.
-const voice = computed(() => (reduced.value ? 0.35 : meterShare(props.listener.level.value)));
-
-const ACCENT = `var(--color-primary-500)`;
-const glow = computed(() => {
-    const blur = Math.round(22 + voice.value * 44);
-    const spread = (1 + voice.value * 6).toFixed(1);
-    return {
-        boxShadow: `inset 0 0 ${blur}px ${spread}px color-mix(in srgb, ${ACCENT} 50%, transparent), inset 0 0 0 1.5px color-mix(in srgb, ${ACCENT} 80%, transparent)`,
-        background: `radial-gradient(80% 45% at 50% -6%, color-mix(in srgb, ${ACCENT} 14%, transparent), transparent 70%)`,
-    };
-});
 </script>
 
 <template>
@@ -38,12 +27,12 @@ const glow = computed(() => {
         leave-active-class="transition-opacity duration-500 ease-in"
         leave-to-class="opacity-0"
     >
-        <div
-            v-if="lit"
-            class="pointer-events-none fixed inset-0 z-50 transition-shadow duration-100 ease-linear"
-            :style="glow"
-            aria-hidden="true"
-            data-wake="glow"
-        ></div>
+        <div v-if="lit" class="pointer-events-none fixed inset-0 z-[1180]" aria-hidden="true" data-wake="glow">
+            <div class="absolute inset-0 shadow-[inset_0_0_1.75rem_0_color-mix(in_srgb,var(--color-primary-500)_38%,transparent),inset_0_0_0_1.5px_color-mix(in_srgb,var(--color-primary-500)_70%,transparent)]"></div>
+            <div
+                ref="swell"
+                class="absolute inset-0 bg-[radial-gradient(70%_38%_at_50%_0%,color-mix(in_srgb,var(--color-primary-500)_26%,transparent),transparent)] opacity-20 shadow-[inset_0_0_5rem_0.5rem_color-mix(in_srgb,var(--color-primary-500)_46%,transparent)] will-change-[opacity]"
+            ></div>
+        </div>
     </Transition>
 </template>

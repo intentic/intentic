@@ -29,6 +29,7 @@ const recorder = () => {
         final: (id, text) => said.push([`final`, id, text]),
         failed: (id, failure) => said.push([`failed`, id, failure]),
         transport: (chosen) => said.push([`transport`, chosen]),
+        dropped: () => said.push([`dropped`]),
     };
     return { said, events };
 };
@@ -286,11 +287,11 @@ describe(`on the live stream`, () => {
 });
 
 describe(`as a live socket`, () => {
-    it(`pings the open stream, which the daemon ignores, so an idle tunnel is not left to drop it`, async () => {
+    it(`pings the open stream, and leaves one whose daemon never pongs (an older one) alone however quiet it is`, async () => {
         const socket = new FakeSocket();
         const { said, events } = recorder();
         const link = openSpeechLink(`en`, events, {
-            timing: { ...FAST, pingMs: 40 },
+            timing: { ...FAST, pingMs: 10, staleMs: 20 },
             socketUrl: async () => `ws://daemon`,
             openSocket: () => {
                 queueMicrotask(() => socket.open());
@@ -298,8 +299,44 @@ describe(`as a live socket`, () => {
             },
         });
         await waitFor(() => expect(said).toContainEqual([`transport`, `stream`]));
-        await waitFor(() => expect(socket.sent).toContainEqual({ type: `ping` }));
+        await waitFor(() => expect(socket.sent.length).toBeGreaterThan(5));
+        expect(said).not.toContainEqual([`dropped`]);
         link.close();
+    });
+
+    // A microphone waits for its name for hours: a daemon that vanished under it left it deaf until somebody spoke.
+    it(`a socket whose daemon ponged once and went silent is given up and dialled again, and the drop is told`, async () => {
+        const sockets: FakeSocket[] = [];
+        const { said, events } = recorder();
+        const link = openSpeechLink(`en`, events, {
+            timing: { ...FAST, pingMs: 10, staleMs: 60 },
+            socketUrl: async () => `ws://daemon`,
+            openSocket: () => {
+                const socket = new FakeSocket();
+                sockets.push(socket);
+                queueMicrotask(() => socket.open());
+                return asSocket(socket);
+            },
+        });
+        await waitFor(() => expect(sockets[0]?.sent).toContainEqual({ type: `ping` }));
+        sockets[0]!.say({ type: `pong` });
+        await waitFor(() => expect(said.filter(([kind]) => kind === `transport` || kind === `dropped`)).toEqual([[`transport`, `stream`], [`dropped`], [`transport`, `stream`]]));
+        link.close();
+    });
+
+    it(`says what the microphone is for: a message, or the name it waits for`, async () => {
+        const asked: Record<string, string>[] = [];
+        const { events } = recorder();
+        const deps = { timing: FAST, openSocket: () => asSocket(new FakeSocket()), socketUrl: async (_path: string, extra: Record<string, string>) => void asked.push(extra) };
+        const links = [openSpeechLink(`en`, events, { ...deps, dictates: true }), openSpeechLink(`pl`, events, { ...deps, wakeWord: `Leon` })];
+        await waitFor(() => expect(asked).toHaveLength(2));
+        expect(asked).toEqual([
+            { lang: `en`, for: `message` },
+            { lang: `pl`, for: `wake`, word: `Leon` },
+        ]);
+        for (const link of links) {
+            link.close();
+        }
     });
 
     it(`dials again after a drop on its own, with nobody speaking, and holds what is said meanwhile`, async () => {
@@ -348,7 +385,7 @@ describe(`as a live socket`, () => {
         link.end(5, samples(10));
         await waitFor(() => expect(sockets).toHaveLength(4));
         await waitFor(() => expect(sockets[3]!.sent).toEqual([{ type: `begin`, id: 5 }, 20, { type: `end`, id: 5, keep: 10 }]));
-        expect(said).toEqual([[`transport`, `stream`], [`transport`, `stream`]]);
+        expect(said).toEqual([[`transport`, `stream`], [`dropped`], [`transport`, `stream`]]);
         link.close();
     });
 

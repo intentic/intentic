@@ -9,7 +9,8 @@ import type { SpeechAsk, SpeechSaid } from "./speech-worker.js";
 // three reasons: a loaded model holds about a gigabyte that only an exit reliably hands back to the box, sherpa-onnx
 // brings an ONNX Runtime of its own that should not share an address space with the one OCR loads, and a native crash
 // in either takes down only this. Started by the first phrase or `load`, and stopped once idle (model-process.ts). An
-// open listener's stream keeps it up however long it is quiet.
+// open listener's stream keeps it up however long it is quiet, and so does a microphone waiting for its name (`keep`),
+// memory short or not: somebody switched that on, and a name that waits for a gigabyte to load is a name nobody heard.
 //
 // ONE THING AT A TIME, A PERSON FIRST (2026-12-01). The process works through its asks in order, so a phrase someone is
 // waiting on would queue behind a listener's backlog if both went straight in. A `person` ask (dictation) goes at once,
@@ -29,7 +30,8 @@ export interface VadStream {
 
 export interface SpeechProcess {
     readonly load: (spec: RecognizerSpec) => Promise<void>;
-    readonly decode: (spec: RecognizerSpec, samples: Float32Array, priority?: SpeechPriority) => Promise<string>;
+    // `name` is a word to listen for (speech-recognizers.ts).
+    readonly decode: (spec: RecognizerSpec, samples: Float32Array, priority?: SpeechPriority, name?: string) => Promise<string>;
     // A voice to its embedding (speaker-embedding.ts), behind every phrase: only a listener asks.
     readonly embed: (spec: EmbedderSpec, samples: Float32Array) => Promise<Float32Array>;
     // Opens a stream through the detector; it holds the process up until it is closed.
@@ -38,8 +40,10 @@ export interface SpeechProcess {
     readonly loaded: (engine: SpeechEngine) => boolean;
     // Something is being heard, measured or loaded right now, or waits to be: what a running guess yields to.
     readonly busy: () => boolean;
-    // A listener's stream is open, whether or not anyone is speaking into it now.
+    // A listener's stream is open, whether or not anyone is speaking into it now, or something keeps the process (`keep`).
     readonly listening: () => boolean;
+    // Holds the process up, idle or not, until the answer is called; it starts and loads nothing.
+    readonly keep: () => () => void;
     readonly close: () => void;
 }
 
@@ -116,10 +120,11 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
     // The streams the running process has open: a fresh one, after the last died, has none of them.
     const opened = new Set<number>();
     let nextStream = 0;
+    let keeping = 0;
     const models = createModelProcess<SpeechAsk, SpeechSaid>(deps, {
         name: "speech",
         worker: new URL("./speech-worker", import.meta.url),
-        held: () => streams.size > 0 || order.waiting() > 0,
+        held: () => keeping > 0 || streams.size > 0 || order.waiting() > 0,
         ended: () => opened.clear(),
     });
     const order = personFirst(models.ask);
@@ -145,8 +150,8 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
                 models.holds(spec.engine);
             }
         },
-        decode: async (spec, samples, priority = "person") => {
-            const text = said(await order.ask(priority, { kind: "decode", spec, samples }), "text");
+        decode: async (spec, samples, priority = "person", name) => {
+            const text = said(await order.ask(priority, { kind: "decode", spec, samples, ...(name === undefined ? {} : { name }) }), "text");
             models.holds(spec.engine);
             return text;
         },
@@ -172,7 +177,18 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
         },
         loaded: models.loaded,
         busy: () => order.waiting() > 0 || models.pending().some(isWork),
-        listening: () => streams.size > 0,
+        listening: () => keeping > 0 || streams.size > 0,
+        keep: () => {
+            keeping += 1;
+            let kept = true;
+            return () => {
+                if (kept) {
+                    kept = false;
+                    keeping -= 1;
+                    models.rest();
+                }
+            };
+        },
         close: () => {
             order.refuse(new Error("the speech process was stopped"));
             models.stop();

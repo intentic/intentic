@@ -116,6 +116,7 @@ export const ANALYTICS_EVENTS = {
     voice_wake_heard: z.strictObject({ whole: flag, request: flag, early: flag.optional() }),
     voice_wake_retracted: nothing,
     voice_wake_yielded: nothing,
+    voice_wake_revived: z.strictObject({ what: token }),
     voice_wake_cancelled: nothing,
     voice_wake_routed: z.strictObject({ kind: token, why: token, switched: flag.optional(), empty: flag.optional() }),
 

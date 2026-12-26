@@ -11,7 +11,7 @@ import { createVadStreams, type StreamHeard, type VadSpec } from "./speech-vad.j
 
 export type SpeechAsk =
     | { readonly kind: "load"; readonly spec: RecognizerSpec }
-    | { readonly kind: "decode"; readonly spec: RecognizerSpec; readonly samples: Float32Array }
+    | { readonly kind: "decode"; readonly spec: RecognizerSpec; readonly samples: Float32Array; readonly name?: string }
     | { readonly kind: "embed"; readonly spec: EmbedderSpec; readonly samples: Float32Array }
     | { readonly kind: "open"; readonly stream: number; readonly spec: VadSpec }
     | { readonly kind: "push"; readonly stream: number; readonly at: number; readonly samples: Float32Array }
@@ -36,7 +36,7 @@ const saidTo = (ask: SpeechAsk): SpeechSaid => {
             recognizers.load(ask.spec);
             return {};
         case "decode":
-            return { text: recognizers.decode(ask.spec, ask.samples) };
+            return { text: recognizers.decode(ask.spec, ask.samples, ask.name) };
         case "embed":
             return { embedding: embedders.embed(ask.spec, ask.samples) };
         case "open":

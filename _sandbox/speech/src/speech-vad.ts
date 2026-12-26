@@ -68,12 +68,12 @@ interface SherpaVad {
     readonly Vad: new (config: VadConfig, bufferSizeInSeconds: number) => Detector;
 }
 
-const vadConfig = (spec: VadSpec): VadConfig => ({
+const vadConfig = (spec: VadSpec, { threshold = 0.5, minSpeechDuration = MIN_SPEECH_S } = {}): VadConfig => ({
     sileroVad: {
         model: join(spec.dir, VAD_MODEL.files[0]?.path ?? ""),
-        threshold: 0.5,
+        threshold,
         minSilenceDuration: MIN_SILENCE_S,
-        minSpeechDuration: MIN_SPEECH_S,
+        minSpeechDuration,
         windowSize: WINDOW,
         // Past this the detector lowers its bar for a pause; the flush above keeps it from ever getting there.
         maxSpeechDuration: 2 * (FLUSH_EVERY / VAD_SAMPLE_RATE),
@@ -238,5 +238,34 @@ export const createVadStreams = (): VadStreams => {
         push,
         tick: (stream, at, silence) => push(stream, at, new Float32Array(silence)),
         close: (stream) => void streams.delete(stream),
+    };
+};
+
+/** Whether anybody speaks anywhere in a phrase of 16 kHz samples. */
+export type SpeechPresence = (spec: VadSpec, samples: Float32Array) => boolean;
+
+/* A MODEL ASKED WHAT A NOISE SAID ANSWERS (2026-12-26). A door, a fan or a keyboard came back as "Yeah." or "Thank you.",
+   and in the middle of an exchange that was a request. So a phrase is looked through first, and one nobody speaks in has no
+   words. The bar is far below the listener's own, since a phrase wrongly refused is a person not heard: two windows of
+   anything like a voice. Over 873 clips, some a whisper and some across a room, it refused none, and it took no noise for
+   speech but a sung tone. About 2 ms per second of sound. */
+const PRESENT = { threshold: 0.35, minSpeechDuration: 0.064 };
+
+export const createSpeechPresence = (): SpeechPresence => {
+    let sherpa: SherpaVad | undefined;
+    let held: { readonly dir: string; readonly detector: Detector } | undefined;
+    return (spec, samples) => {
+        // SAFETY: as in createVadStreams above.
+        sherpa ??= createRequire(import.meta.url)("sherpa-onnx-node") as SherpaVad;
+        held = held?.dir === spec.dir ? held : { dir: spec.dir, detector: new sherpa.Vad(vadConfig(spec, PRESENT), 10) };
+        const { detector } = held;
+        detector.reset();
+        for (let at = 0; at + WINDOW <= samples.length; at += WINDOW) {
+            detector.acceptWaveform(samples.subarray(at, at + WINDOW));
+            if (detector.isDetected()) {
+                return true;
+            }
+        }
+        return false;
     };
 };

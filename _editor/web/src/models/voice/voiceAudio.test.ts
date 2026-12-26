@@ -1,4 +1,4 @@
-import { createSegmenter, resampleTo16k, TARGET_RATE, wavOf16k } from "./voiceAudio";
+import { createSegmenter, resampleTo16k, type Segmenter, TARGET_RATE, wavOf16k } from "./voiceAudio";
 
 // A frame of constant-amplitude 16kHz samples: RMS of a constant signal IS the amplitude, so the segmenter's
 // thresholds can be exercised with plain numbers.
@@ -136,5 +136,62 @@ describe(`createSegmenter`, () => {
         // Discarding while idle drops nothing: there is no segment.
         segmenter.discard();
         expect(said).toEqual([`begin`, `drop`, `begin`, `drop`]);
+    });
+});
+
+// A microphone left open: the bars follow the room.
+describe(`an adaptive segmenter`, () => {
+    // 100 ms frames, `ms` of them at `level`.
+    const feed = (segmenter: Segmenter, ms: number, level: number, muffled = false): void => {
+        for (let at = 0; at < ms; at += 100) {
+            segmenter.push(new Float32Array(1600).fill(level), muffled);
+        }
+    };
+    const standing = () => {
+        const said: string[] = [];
+        const segmenter = createSegmenter(
+            { begin: (opening) => said.push(`begin ${opening.length}`), end: () => said.push(`end`), drop: () => said.push(`drop`) },
+            { adaptive: true, silenceMs: 700, prerollMs: 400 },
+        );
+        return { segmenter, said };
+    };
+
+    test(`a quiet voice in a still room opens a phrase the fixed bar never heard`, () => {
+        const { segmenter, said } = standing();
+        feed(segmenter, 3000, 0.0005);
+        feed(segmenter, 600, 0.009);
+        feed(segmenter, 700, 0.0005);
+        expect(said).toEqual([expect.stringContaining(`begin`), `end`]);
+    });
+
+    test(`a steady hum stops counting as speech, and a voice over it still opens a phrase`, () => {
+        const { segmenter, said } = standing();
+        feed(segmenter, 20_000, 0.02);
+        const before = said.length;
+        expect(said.at(-1)).toMatch(/end|drop/u);
+        feed(segmenter, 10_000, 0.02);
+        expect(said).toHaveLength(before);
+        feed(segmenter, 600, 0.15);
+        expect(said.at(-1)).toMatch(/begin/u);
+    });
+
+    test(`a long sentence with its ordinary gaps does not raise the bar over itself`, () => {
+        const { segmenter, said } = standing();
+        feed(segmenter, 1000, 0.001);
+        for (let at = 0; at < 20; at += 1) {
+            feed(segmenter, 800, 0.05);
+            feed(segmenter, 200, 0.002);
+        }
+        expect(said).toHaveLength(1);
+    });
+
+    test(`what plays over the microphone opens nothing, and speech begun under it is kept`, () => {
+        const { segmenter, said } = standing();
+        feed(segmenter, 1000, 0.001);
+        feed(segmenter, 300, 0.1, true);
+        expect(said).toEqual([]);
+        feed(segmenter, 300, 0.1);
+        // The 400 ms before it, sound and all, and the frame that opened it.
+        expect(said).toEqual([`begin ${5 * 1600}`]);
     });
 });

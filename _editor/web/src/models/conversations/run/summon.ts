@@ -128,14 +128,15 @@ export const summonChat = (summons: Summons): void => {
 // `files` are staged chips the opening message carries; they ride only a turn run here, since a summons to another
 // window delivers words alone. `booking` holds the turn for a spent allowance's reopen (agentActions.ts openingBooking),
 // wherever it is sent from: booked, it waits in the queue drawn as scheduled, and nothing reaches the provider before.
-export const summonTurn = (conversation: Conversation, prompt: string, files?: readonly ChatAttachment[], booking?: TurnBooking): void => {
+// `caret` is off for words nobody pressed anything to send (a request said out loud): the reader may be typing elsewhere.
+export const summonTurn = (conversation: Conversation, prompt: string, files?: readonly ChatAttachment[], booking?: TurnBooking, caret = true): void => {
     const here = drawsChat.value;
     summonChat({
         kind: `reveal`,
         verb: `show`,
         entries: [conversation],
         focus: conversation.conversationId,
-        caret: true,
+        caret,
         ...(here ? {} : { deliver: prompt, deliverAt: booking }),
     });
     if (here) {

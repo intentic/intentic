@@ -23,6 +23,8 @@ export interface SpokenCard {
     readonly text: string;
     /** The card's reply for what they said back; undefined when it cannot be read as one (a mumble to a yes-or-no). */
     readonly answer: (heard: string) => CardAnswer | undefined;
+    /** What they said picks one of the card's own choices, rather than being words that could as well be about something else. */
+    readonly picks: (heard: string) => boolean;
 }
 
 // Lowercased, accents and punctuation gone, one space between words: how a heard phrase and a label are compared.
@@ -85,7 +87,7 @@ const spokenQuestion = (message: ChatMessage, words: CardWords): SpokenCard | un
     const only = asked.questions.length === 1 ? asked.questions[0] : undefined;
     if (only === undefined) {
         // Several questions at once are a form: said as one, and left for the screen.
-        return { requestId: asked.requestId, kind: `question`, text: words.questions(asked.questions.length), answer: () => undefined };
+        return { requestId: asked.requestId, kind: `question`, text: words.questions(asked.questions.length), answer: () => undefined, picks: () => false };
     }
     const labels = only.options.map((option) => option.label);
     return {
@@ -98,6 +100,7 @@ const spokenQuestion = (message: ChatMessage, words: CardWords): SpokenCard | un
             const picked = index === -1 || only.multiSelect ? heard.trim() : labels[index]!;
             return picked === `` ? undefined : { kind: `question`, answers: { [only.question]: [picked] } };
         },
+        picks: (heard) => optionHeard(heard, labels) !== -1,
     };
 };
 
@@ -117,6 +120,7 @@ const spokenPermission = (message: ChatMessage, words: CardWords): SpokenCard | 
             }
             return NO.test(said) ? { kind: `permission`, decision: `deny` } : undefined;
         },
+        picks: () => true,
     };
 };
 
@@ -139,6 +143,7 @@ const spokenPlan = (message: ChatMessage, words: CardWords): SpokenCard | undefi
                 ? { kind: `plan`, approve: true }
                 : { kind: `plan`, approve: false, feedback: heard.trim() };
         },
+        picks: (heard) => YES.test(plain(heard)) || NO.test(plain(heard)),
     };
 };
 

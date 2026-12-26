@@ -97,13 +97,19 @@ export type SpeechTranscript = z.infer<typeof SpeechTranscriptSchema>;
 // streams each one as it is spoken. A text frame `begin` opens phrase `id`; binary frames that follow are its audio,
 // 16 kHz mono s16le; `end` closes it, keeping its first `keep` samples (the trailing pause trimmed off); `drop`
 // abandons it. The daemon answers with `partial` text while the phrase is still being spoken, one `final` per ended
-// phrase, in order, and `status` whenever the model's readiness moves. The language is the socket's `lang` query;
-// `guesses=0` asks for finals alone, for a listener that reads no running guess (each one is a decode). The wake
-// listener reads them: a guess at a phrase's first seconds is what names the agent while the person is still speaking.
+// phrase, in order, `status` whenever the model's readiness moves, and `pong` to a `ping`, so a socket whose other end is
+// gone is found out while nobody speaks. The language is the socket's `lang` query; `guesses=0` asks for finals alone,
+// for a listener that reads no running guess (each one is a decode).
+//
+// `for=wake&word=<name>` is a microphone waiting for its name (THE WAKE WORD below). The model stays loaded for as long
+// as that socket is open, so the name is never what waits for it; it listens for the name by ear, since a name said alone
+// is a second of sound a model writes down as whatever word it resembles; and its first guess comes sooner than a
+// dictated phrase's, since a guess is what answers the person while they are still speaking.
 export const SpeechClientMessageSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("begin"), id: z.number() }),
     z.object({ type: z.literal("end"), id: z.number(), keep: z.number() }),
     z.object({ type: z.literal("drop"), id: z.number() }),
+    z.object({ type: z.literal("ping") }),
 ]);
 export type SpeechClientMessage = z.infer<typeof SpeechClientMessageSchema>;
 
@@ -117,6 +123,7 @@ export const SpeechServerMessageSchema = z.discriminatedUnion("type", [
         decodeMs: z.number().describe("How long hearing it took once its audio was in."),
     }),
     z.object({ type: z.literal("error"), id: z.number().optional(), message: z.string() }),
+    z.object({ type: z.literal("pong") }),
 ]);
 export type SpeechServerMessage = z.infer<typeof SpeechServerMessageSchema>;
 
@@ -137,7 +144,9 @@ export const WakeWordSchema = z
 // POST /speech/wake: one device's claim on a wake it just heard. Every device listening for the same person hears the
 // same "Leon", and each would open its own session; the first to claim within a few seconds is granted it and the rest
 // stand down. A device keeps its own claims, so its next wake a moment later is never refused by its last one, and a
-// device in the middle of an exchange holds it longer, so a follow-up the other devices also hear stays with it.
+// device in the middle of an exchange holds it longer, so a follow-up the other devices also hear stays with it. A hold
+// that long is not a deaf room elsewhere: a wake the holder does not claim within a moment is one it did not hear, and
+// goes to the device that did.
 export const WAKE_HOLD_MAX_MS = 10 * 60_000;
 export const SpeechWakeClaimSchema = z.object({
     device: z

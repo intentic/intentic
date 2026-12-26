@@ -1,4 +1,4 @@
-import { askedForNew, wakeHeard } from "./wakeWord";
+import { askedForNew, cardWord, wakeCalled, wakeHeard, wakeKept } from "./wakeWord";
 
 // Pins what counts as being called by name: the wake word first (after a "hey" at most), however the model spelled or
 // inflected it, and the request kept as the transcript wrote it; a name said in passing is talk, not a call.
@@ -74,6 +74,57 @@ describe(`wakeHeard`, () => {
         expect(wakeHeard(`Jarvus, deploy`, `Jarvis`)).toEqual({ request: `deploy` });
         expect(wakeHeard(`Jervus, deploy`, `Jarvis`)).toBeUndefined();
     });
+});
+
+describe(`wakeCalled`, () => {
+    test.each([
+        [`Leon, fix the build.`, `fix the build.`],
+        // As the sandbox's model wrote these down, 2026-12-26: a call after some thinking, and one after other talk.
+        [`Okay, so, um, Leon, what is the weather today?`, `what is the weather today?`],
+        [`No dobra, to może, Leon, jaka jest dzisiaj pogoda?`, `jaka jest dzisiaj pogoda?`],
+        [`That was a good idea. Leon run the tests again.`, `run the tests again.`],
+        [`To był dobry pomysł. Leon.`, ``],
+    ])(`"%s" calls the agent`, (text, request) => {
+        expect(wakeCalled(text, `Leon`)).toEqual({ request });
+    });
+
+    test.each([
+        `I told Leon about it yesterday.`,
+        `Mówiłem o tym Leonowi wczoraj.`,
+        `That was a good idea, Leon.`,
+        `Thanks, Leon, bye.`,
+        `Leonard called about the invoice.`,
+        `We met Anna and Leon at the station.`,
+    ])(`"%s" does not`, (text) => {
+        expect(wakeCalled(text, `Leon`)).toBeUndefined();
+    });
+});
+
+test(`a greeting the model misheard still calls the agent once the phrase is over, and nobody talked about does`, () => {
+    const whole = (text: string): boolean => wakeCalled(text, `Leon`, true) !== undefined;
+    expect([`Tay Leon.`, `Is Leon`, `Ech, Leon.`].map(whole)).toEqual([true, true, true]);
+    expect([`For Leon.`, `Dla Leona.`, `Is Leon coming?`, `Maybe Leon.`, `Is lemon.`].map(whole)).toEqual([false, false, false, false, false]);
+    expect(wakeCalled(`Is Leon`, `Leon`)).toBeUndefined();
+});
+
+// 2026-12-26: "Leon, co słychać?" was up on the screen, the last hearing wrote "No, co słychać.", and the request was thrown away.
+test(`a request already read off the screen stands when only its name was lost from the last hearing`, () => {
+    const kept: readonly [string, string, string | undefined][] = [
+        [`No, co słychać.`, `co słychać?`, `co słychać.`],
+        [`Play on, fix the build and run it.`, `fix the build`, `fix the build and run it.`],
+        [`Fix the build.`, `fix the build.`, `Fix the build.`],
+        [`No.`, ``, ``],
+        [``, ``, ``],
+        [`Lean on me when you're not strong.`, ``, undefined],
+        [`Lean on me when you're not strong.`, `on`, undefined],
+        [`Let us talk about something else entirely.`, `fix the build`, undefined],
+    ];
+    expect(kept.map(([text, guessed]) => wakeKept(text, guessed)?.request)).toEqual(kept.map(([, , request]) => request));
+});
+
+test(`a few words over the card are a word to it only when they are all that was said`, () => {
+    expect([`Send it.`, `Wyślij`, `never mind`, `Nieważne.`, `nowa sesja`].map(cardWord)).toEqual([`send`, `send`, `cancel`, `cancel`, `instead`]);
+    expect([`send it to Ada`, `stop the server`, `no tests yet`, ``].map(cardWord)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 describe(`askedForNew`, () => {

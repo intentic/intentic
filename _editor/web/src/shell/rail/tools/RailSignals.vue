@@ -27,10 +27,10 @@ const listener = useWakeListener();
 const now = useNow(computed(() => listener.pausedUntil.value !== undefined), 30_000);
 const wake = computed(() => wakeStatus(listener, now.value));
 // Someone talking is a grey dot like any live tool; the agent hearing the reader by name, the accent the window's edge
-// lights in (WakeGlow.vue); a stop is amber; quiet (paused, starting) none.
-const WAKE_DOT = { quiet: undefined, active: `live`, addressed: `heard`, warning: `warning` } as const satisfies Record<
+// lights in (WakeGlow.vue); a sandbox still getting ready to hear pulses; a stop is amber; quiet (paused, starting) none.
+const WAKE_DOT = { quiet: undefined, active: `live`, addressed: `heard`, readying: `busy`, warning: `warning` } as const satisfies Record<
     WakeTone,
-    `live` | `heard` | `warning` | undefined
+    `live` | `heard` | `busy` | `warning` | undefined
 >;
 const pressWake = (): void => {
     switch (wake.value?.press) {

@@ -6,8 +6,11 @@ import type { WakeListener } from "./useWakeListener";
 // Where listening stands, in the reader's words: one reading for the status bar's chip and the Voice settings, so the
 // two never say different things about the same microphone.
 
-/** `active`: someone is talking within earshot; `addressed`: to the agent, by name (or while it waits for a request). */
-export type WakeTone = `quiet` | `active` | `addressed` | `warning`;
+/**
+ * `active`: someone is talking within earshot; `addressed`: to the agent, by name (or while it waits for a request);
+ * `readying`: the microphone is open and the sandbox cannot hear yet.
+ */
+export type WakeTone = `quiet` | `active` | `addressed` | `readying` | `warning`;
 
 export interface WakeStatus {
     readonly icon: IconName;
@@ -19,7 +22,10 @@ export interface WakeStatus {
     readonly press: `pause` | `resume` | `settings` | `none`;
 }
 
-type Reading = Pick<WakeListener, `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `word` | `speaking` | `hearing` | `addressed` | `micLabel`>;
+type Reading = Pick<
+    WakeListener,
+    `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `word` | `speaking` | `hearing` | `addressed` | `readiness` | `deafTo` | `micLabel`
+>;
 
 const failure = (listener: Reading): WakeStatus => {
     const word = listener.word.value;
@@ -29,10 +35,33 @@ const failure = (listener: Reading): WakeStatus => {
         case `no-mic`:
             return { icon: `microphone`, label: t(`chat.wake.status.noMic`), detail: t(`chat.wake.status.noMicDetail`), tone: `warning`, press: `settings` };
         case `needs-rebuild`:
-        case `unavailable`:
             return { icon: `microphone`, label: t(`chat.wake.status.cannotHear`), detail: t(`chat.wake.status.cannotHearDetail`, { word }), tone: `warning`, press: `settings` };
         case undefined:
             return { icon: `microphone`, label: t(`chat.wake.status.unsupported`), detail: t(`chat.wake.status.unsupportedDetail`), tone: `warning`, press: `settings` };
+    }
+};
+
+// Listening with a sandbox that cannot hear yet: undefined once it can.
+const readying = (listener: Reading): WakeStatus | undefined => {
+    const word = listener.word.value;
+    const readiness = listener.readiness.value;
+    const getting = { icon: `microphone`, tone: `readying`, press: `pause` } as const;
+    switch (readiness.state) {
+        case `connecting`:
+            return { ...getting, label: t(`chat.wake.status.connecting`), detail: t(`chat.wake.status.connectingDetail`, { word }) };
+        case `loading`:
+            return { ...getting, label: t(`chat.wake.status.loading`), detail: t(`chat.wake.status.loadingDetail`, { word }) };
+        case `downloading`: {
+            const label =
+                readiness.share === undefined
+                    ? t(`chat.wake.status.loading`)
+                    : t(`chat.wake.status.downloading`, { percent: Math.floor(readiness.share * 100) });
+            return { ...getting, label, detail: t(`chat.wake.status.downloadingDetail`, { word }) };
+        }
+        case `failed`:
+            return { icon: `microphone`, label: t(`chat.wake.status.modelFailed`, { word }), detail: t(`chat.wake.status.modelFailedDetail`), tone: `warning`, press: `settings` };
+        case `ready`:
+            return undefined;
     }
 };
 
@@ -58,6 +87,15 @@ export const wakeStatus = (listener: Reading, now: number): WakeStatus | undefin
         case `unsupported`:
             return failure(listener);
         case `listening`: {
+            const unready = readying(listener);
+            if (unready !== undefined) {
+                return unready;
+            }
+            const deafTo = listener.deafTo.value;
+            if (deafTo !== undefined) {
+                const why = deafTo === `voice` ? t(`chat.wake.status.speakingDetail`, { word }) : t(`chat.wake.status.dictatingDetail`, { word });
+                return { icon: `microphone`, label: word, detail: why, tone: `quiet`, press: `pause` };
+            }
             const addressed = listener.addressed.value !== undefined || listener.mode.value === `called`;
             const busy = listener.speaking.value || listener.hearing.value > 0 || listener.mode.value !== `wake`;
             const label = listener.mode.value === `wake` ? word : t(`chat.wake.status.goOn`);

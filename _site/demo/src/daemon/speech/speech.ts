@@ -164,10 +164,15 @@ export const speechStreamSession: DemoSession = (socket: DemoSocket) => {
         if (!message.success) {
             return;
         }
-        if (message.data.type === `begin`) {
-            begin(message.data.id);
-        } else {
-            end(message.data.id, message.data.type === `end`);
+        switch (message.data.type) {
+            case `ping`:
+                socket.emit(streamFrame({ type: `pong` }));
+                return;
+            case `begin`:
+                begin(message.data.id);
+                return;
+            default:
+                end(message.data.id, message.data.type === `end`);
         }
     });
     socket.addEventListener(`close`, () => {

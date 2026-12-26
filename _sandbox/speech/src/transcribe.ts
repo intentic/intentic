@@ -12,6 +12,7 @@ import {
     type SpeechModelInfo,
     type SpeechStatus,
 } from "@intentic/sandbox-contract/schemas/speech";
+import { keepLoaded } from "./kept-loaded.js";
 import { type ListedModel, modelInfos, type ModelRemovalRefusal, removeListed } from "./held-models.js";
 import { createModelStore, type ModelState, type ModelStore } from "./model-store.js";
 import type { EmbedderSpec } from "./speaker-embedding.js";
@@ -45,8 +46,16 @@ export interface Speech {
     readonly prepare: (locale: string | undefined, why: SpeechPrepareReason) => Promise<SpeechStatus>;
     /** One WAV utterance to its text; empty when it held no words. Refuses while the model is not on disk yet. */
     readonly transcribe: (wav: Buffer, locale: string | undefined) => Promise<string>;
-    /** One phrase of 16 kHz mono samples to its text, waiting for the model however long it takes to arrive. */
-    readonly hear: (samples: Float32Array, locale: string | undefined) => Promise<string>;
+    /**
+     * One phrase of 16 kHz mono samples to its text, waiting for the model however long it takes to arrive. `name` is a word
+     * the person may be calling, which is listened for by ear rather than left to a model that knows no names.
+     */
+    readonly hear: (samples: Float32Array, locale: string | undefined, name?: string) => Promise<string>;
+    /**
+     * Fetches the locale's model, loads it and keeps it in memory until the answer is called, however quiet it is and
+     * however short memory gets: a microphone somebody left open for a name cannot say when it will be called.
+     */
+    readonly keep: (locale: string | undefined) => () => void;
     /** Whether a running guess at this locale's unfinished phrase is worth making, now: its model guesses cheaply and is idle. */
     readonly guessable: (locale: string | undefined) => boolean;
     /** Told whenever a status could have moved: a fetch's progress, a model loaded or let go. */
@@ -161,9 +170,17 @@ export const runtimePresent = (log: (message: string) => void): boolean => {
     }
 };
 
-const specFor = (engine: SpeechEngine, dir: string, locale: string | undefined): RecognizerSpec => {
+// Where the detector that tells speech from noise is: baked, or 2 MB the first phrase waits for, as it did for the model
+// itself. One that could not be fetched is done without: a phrase heard with a word too many beats one not heard.
+const detectorIn = async (store: ModelStore): Promise<string | undefined> =>
+    // the store logs a failed fetch, and its `failed` stands, so it is not asked for again with every phrase.
+    (await store.state(VAD_MODEL)).state === "failed" ? undefined : await store.ensure(VAD_MODEL).catch(() => undefined);
+
+const specFor = async (store: ModelStore, engine: SpeechEngine, locale: string | undefined): Promise<RecognizerSpec> => {
+    const dir = await store.ensure(SPEECH_MODELS[engine]);
     const language = engine === "whisper" ? speechLanguage(locale) : undefined;
-    return { engine, dir, threads: THREADS, ...(language === undefined ? {} : { language }) };
+    const vad = await detectorIn(store);
+    return { engine, dir, threads: THREADS, ...(language === undefined ? {} : { language }), ...(vad === undefined ? {} : { vad }) };
 };
 
 // What it hears with, for the page that lists what a sandbox runs; the detector's 2 MB is not worth a row.
@@ -196,7 +213,7 @@ const backgroundOf = (store: ModelStore, speechProcess: SpeechProcess, isProvisi
         return make();
     };
     return {
-        recognizer: (engine, locale) => runnable(async () => specFor(engine, await store.ensure(SPEECH_MODELS[engine]), locale)),
+        recognizer: (engine, locale) => runnable(() => specFor(store, engine, locale)),
         vad: () => runnable(async () => ({ dir: await store.ensure(VAD_MODEL) })),
         speaker: () => runnable(async () => ({ dir: await store.ensure(SPEAKER_MODEL), threads: THREADS })),
         stream: (spec) => speechProcess.stream(spec),
@@ -266,13 +283,27 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
         // the model store logs a failed fetch and keeps its error for the status to report
         store.ensure(SPEECH_MODELS[engine]).catch(() => undefined);
 
-    const hear = async (samples: Float32Array, locale: string | undefined): Promise<string> => {
+    const hear = async (samples: Float32Array, locale: string | undefined, name?: string): Promise<string> => {
         if (!isProvisioned()) {
             throw new SpeechUnprovisionedError();
         }
         const engine = speechEngineFor(locale);
-        const dir = await store.ensure(SPEECH_MODELS[engine]);
-        return spokenText(engine, await speechProcess.decode(specFor(engine, dir, locale), samples));
+        return spokenText(engine, await speechProcess.decode(await specFor(store, engine, locale), samples, "person", name));
+    };
+
+    // The model on disk, then in memory; a refusal is logged, or is the status's to tell, before it is thrown on.
+    const load = async (engine: SpeechEngine, locale: string | undefined): Promise<void> => {
+        const spec = await specFor(store, engine, locale);
+        try {
+            await speechProcess.load(spec);
+        } catch (error) {
+            log(`loading the ${engine} speech model failed: ${errorMessage(error)}`);
+            throw error;
+        }
+    };
+    const subscribe = (listener: () => void): (() => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
     };
 
     return {
@@ -292,17 +323,8 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
                 return statusOf(engine);
             }
             if (isProvisioned()) {
-                void (async () => {
-                    const dir = await fetchInBackground(engine);
-                    if (dir === undefined) {
-                        return;
-                    }
-                    try {
-                        await speechProcess.load(specFor(engine, dir, locale));
-                    } catch (error) {
-                        log(`loading the ${engine} speech model failed: ${errorMessage(error)}`);
-                    }
-                })();
+                // said by the store or `load` already; the phrase that follows tries again.
+                void load(engine, locale).catch(() => undefined);
             }
             return statusOf(engine);
         },
@@ -318,14 +340,23 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
             return hear(wavSamples(wav), locale);
         },
         hear,
+        keep: (locale) => {
+            if (!isProvisioned()) {
+                return () => {};
+            }
+            const engine = speechEngineFor(locale);
+            const free = speechProcess.keep();
+            const rest = keepLoaded({ load: () => load(engine, locale), loaded: () => speechProcess.loaded(engine), subscribe });
+            return () => {
+                rest();
+                free();
+            };
+        },
         guessable: (locale) => {
             const engine = speechEngineFor(locale);
             return SPEECH_MODELS[engine].partials && speechProcess.loaded(engine) && !speechProcess.busy();
         },
-        subscribe: (listener) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-        },
+        subscribe,
         background: backgroundOf(store, speechProcess, isProvisioned),
         models: async () => (isProvisioned() ? modelInfos(store, LISTED) : []),
         removeModel: async (id) => {

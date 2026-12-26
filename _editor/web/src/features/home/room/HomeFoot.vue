@@ -29,7 +29,7 @@ const listener = useWakeListener();
 const now = useNow(() => listener.pausedUntil.value !== undefined, 30_000);
 const status = computed(() => wakeStatus(listener, now.value));
 const word = computed(() => listener.word.value);
-const hears = computed(() => listener.phase.value === `listening`);
+const hears = computed(() => listener.phase.value === `listening` && listener.readiness.value.state === `ready`);
 const says = computed(() => {
     if (status.value === undefined) {
         return t(`home.room.listen`, { word: word.value });

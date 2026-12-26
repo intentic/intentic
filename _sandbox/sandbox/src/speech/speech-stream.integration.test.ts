@@ -24,12 +24,16 @@ const READY: SpeechStatus = { provisioned: true, model: "ready", engine: "parake
 interface Heard {
     readonly samples: number;
     readonly locale: string | undefined;
+    // The name it was listening for, on a wake listener's stream.
+    readonly name?: string;
 }
 
 // A model that hears a phrase as how many samples it had, so a test can read what reached it off the text.
 const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: (samples: number) => number } = {}) => {
     const heard: Heard[] = [];
     const prepared: string[] = [];
+    // The locales whose model is held loaded now.
+    const kept = new Set<string | undefined>();
     const listeners = new Set<() => void>();
     let status = READY;
     const speech: Speech = {
@@ -39,12 +43,16 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
             return status;
         },
         transcribe: async () => "",
-        hear: async (samples, locale) => {
-            heard.push({ samples: samples.length, locale });
+        hear: async (samples, locale, name) => {
+            heard.push({ samples: samples.length, locale, ...(name === undefined ? {} : { name }) });
             await new Promise((resolve) => setTimeout(resolve, options.delayMs?.(samples.length) ?? 0));
             return `heard ${samples.length}`;
         },
         guessable: () => options.guessable ?? false,
+        keep: (locale) => {
+            kept.add(locale);
+            return () => kept.delete(locale);
+        },
         subscribe: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);
@@ -60,7 +68,7 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
             listener();
         }
     };
-    return { speech, heard, prepared, move };
+    return { speech, heard, prepared, kept, move };
 };
 
 const opened: (() => void)[] = [];
@@ -167,7 +175,7 @@ test("a phrase streamed as Opus packets is heard as the samples they decode to, 
 // A guess is asked for as its speech arrives, so by the time the phrase's final is back every guess it earned was asked.
 test.each([
     ["a model that cannot spare it", { guessable: false }, "lang=pl-PL", 32_000],
-    ["a socket that asked for none (the wake listener's)", { guessable: true }, "lang=pl-PL&guesses=0", 32_000],
+    ["a socket that asked for none", { guessable: true }, "lang=pl-PL&guesses=0", 32_000],
     ["under 1.2 s of speech, too little to tell the language by", { guessable: true }, "lang=pl-PL", 16_000],
 ])("no guess is made for %s", async (_name, options, query, samples) => {
     const fake = fakeSpeech(options);
@@ -184,6 +192,40 @@ test("a phrase still being spoken is guessed at whole, again with each new stret
     await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 24000" }));
     wire.socket.send(frame(8_000));
     await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 7, text: "heard 32000" }));
+});
+
+// Its model is held for as long as it listens, which no press or idle spell does; its first guess comes before a dictated
+// phrase's would; and every phrase is heard with the name in mind.
+test("a microphone waiting for its name keeps the model loaded while its socket is open, and is guessed at sooner, name in mind", async () => {
+    const fake = fakeSpeech({ guessable: true });
+    const wire = await stand(fake.speech, "lang=pl-PL&for=wake&word=Leon");
+    await waitFor(() => expect(wire.said).toEqual([{ type: "status", status: READY }]));
+    expect([fake.prepared, [...fake.kept]]).toEqual([[], ["pl-PL"]]);
+    wire.send({ type: "begin", id: 1 });
+    wire.socket.send(frame(15_000));
+    await waitFor(() => expect(wire.said).toContainEqual({ type: "partial", id: 1, text: "heard 15000" }));
+    wire.send({ type: "end", id: 1, keep: 14_000 });
+    await waitFor(() => expect(finals(wire.said)).toEqual([{ id: 1, text: "heard 14000" }]));
+    expect(fake.heard).toEqual([
+        { samples: 15_000, locale: "pl-PL", name: "Leon" },
+        { samples: 14_000, locale: "pl-PL", name: "Leon" },
+    ]);
+    wire.socket.close();
+    await waitFor(() => expect([...fake.kept]).toEqual([]));
+});
+
+test("a name no reader could have set is listened for as any other word is", async () => {
+    const fake = fakeSpeech();
+    const wire = await stand(fake.speech, `lang=pl-PL&for=wake&word=${encodeURIComponent("Leon :9/x")}`);
+    wire.phrase(1, [frame(8_000)], 8_000);
+    await waitFor(() => expect(finals(wire.said)).toHaveLength(1));
+    expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL" }]);
+});
+
+test("a ping is answered, so a socket whose other end is gone is found out while nobody speaks", async () => {
+    const wire = await stand(fakeSpeech().speech);
+    wire.send({ type: "ping" });
+    await waitFor(() => expect(wire.said).toContainEqual({ type: "pong" }));
 });
 
 // The owner's connection hears a phrase only on a stream that says it goes into a message; `stand`'s own dictation throws

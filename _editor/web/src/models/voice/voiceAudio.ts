@@ -71,16 +71,22 @@ export const wavOf16k = (samples: Float32Array): ArrayBuffer => {
 // - Minimum speech: sub-blip segments (a cough, a key click) are dropped rather than sent.
 // - Trailing-silence trim: the pause that closed the segment is trimmed off before sending.
 // - Hard cap: matches the daemon's MAX_SPEECH_SAMPLES; a monologue is cut and sent rather than grown unbounded.
+// - Adaptive bars, for a microphone that stays open (the wake listener): the bars follow the room's own quiet, so a voice
+//   from across a still room opens a phrase, and a fan or a radio neither opens one nor keeps one open.
 // - Streamed as it goes: `begin` hands over the pre-roll as the segment opens and `audio` each frame after, so the
 //   daemon can guess at a phrase still being spoken; `end` hands over the whole phrase, trimmed, and `drop` a blip.
 export interface SegmenterTuning {
     readonly startThreshold: number;
     readonly sustainThreshold: number;
-    readonly silenceMs: number;
+    /** How long a quiet ends the segment; a function is asked again at every frame, for a pause that depends on what was said. */
+    readonly silenceMs: number | (() => number);
     readonly minSpeechMs: number;
     readonly prerollMs: number;
-    readonly maxUtteranceMs: number;
+    /** How long a segment may grow; a function as above. */
+    readonly maxUtteranceMs: number | (() => number);
     readonly keptTailMs: number;
+    /** The bars follow the room's quiet rather than standing where the thresholds put them. */
+    readonly adaptive: boolean;
 }
 
 /** How loud (RMS, 0…1) a frame must be to open a phrase: below it, nothing said is heard at all. */
@@ -95,6 +101,20 @@ export const meterShare = (level: number): number => {
     return Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
 };
 
+/* THE ROOM'S OWN QUIET (2026-12-26). One fixed bar was too high for a voice from the sofa, and too low for a room with a fan,
+   where gain control lifts the hum over it: a phrase then never closed, and the listener was deaf to a name said inside it
+   for up to a minute. The floor drops to a quieter frame quickly and climbs slowly, so the gaps between syllables hold it
+   down through a long sentence while a steady noise carries it up within seconds. */
+const FLOOR_FALL = 0.35;
+const FLOOR_DOUBLES_MS = 2500;
+const FLOOR_MIN = 0.0008;
+const START_OVER_FLOOR = 3.5;
+const SUSTAIN_OVER_FLOOR = 2;
+const ADAPTIVE_START = { min: 0.007, max: 0.05 } as const;
+const ADAPTIVE_SUSTAIN = { min: 0.004, max: 0.03 } as const;
+
+const within = (value: number, { min, max }: { readonly min: number; readonly max: number }): number => Math.min(max, Math.max(min, value));
+
 const SEGMENTER_DEFAULTS: SegmenterTuning = {
     startThreshold: SPEECH_START_LEVEL,
     sustainThreshold: 0.008,
@@ -103,11 +123,17 @@ const SEGMENTER_DEFAULTS: SegmenterTuning = {
     prerollMs: 300,
     maxUtteranceMs: 60_000,
     keptTailMs: 250,
+    adaptive: false,
 };
 
 export interface Segmenter {
-    /** Feed one frame of 16kHz mono samples; returns the frame's RMS level (0..1) for the meter. */
-    readonly push: (frame: Float32Array) => number;
+    /**
+     * Feed one frame of 16kHz mono samples; returns the frame's RMS level (0..1) for the meter. `muffled`: a sound of our
+     * own is playing, so this frame opens no segment, but it is kept, and speech begun under the sound loses nothing.
+     */
+    readonly push: (frame: Float32Array, muffled?: boolean) => number;
+    /** How loud (RMS, 0…1) a frame has to be right now to open a segment. */
+    readonly opensAt: () => number;
     /** Drop whatever is in flight; an unfinished segment is not a message. */
     readonly discard: () => void;
 }
@@ -148,12 +174,22 @@ export const createSegmenter = (listener: SegmentEvents | ((samples: Float32Arra
     const config = { ...SEGMENTER_DEFAULTS, ...tuning };
     const msOf = (samples: number): number => (samples / TARGET_RATE) * 1000;
 
+    const now = (limit: number | (() => number)): number => (typeof limit === `function` ? limit() : limit);
+
     // Idle: a rolling pre-roll ring. Speaking: the segment so far, its trailing silence, and how much was voiced.
     let frames: Float32Array[] = [];
     let framesMs = 0;
     let speaking = false;
     let silenceTailMs = 0;
     let voicedMs = 0;
+    let floor = config.startThreshold / START_OVER_FLOOR;
+
+    const opensAt = (): number => (config.adaptive ? within(floor * START_OVER_FLOOR, ADAPTIVE_START) : config.startThreshold);
+    const sustainsAt = (): number => (config.adaptive ? within(floor * SUSTAIN_OVER_FLOOR, ADAPTIVE_SUSTAIN) : config.sustainThreshold);
+    const hearRoom = (level: number, frameMs: number): void => {
+        const heard = Math.max(level, FLOOR_MIN);
+        floor = heard < floor ? floor + (heard - floor) * FLOOR_FALL : Math.min(heard, floor * 2 ** (frameMs / FLOOR_DOUBLES_MS));
+    };
 
     const reset = (): void => {
         frames = [];
@@ -177,39 +213,48 @@ export const createSegmenter = (listener: SegmentEvents | ((samples: Float32Arra
         }
     };
 
+    // One idle frame: a loud one opens the segment over the ring; a quiet or muffled one joins it, trimmed to pre-roll.
+    const idle = (frame: Float32Array, frameMs: number, level: number, muffled: boolean): void => {
+        frames.push(frame);
+        framesMs += frameMs;
+        if (!muffled && level >= opensAt()) {
+            speaking = true;
+            voicedMs = frameMs;
+            events.begin?.(concat(frames));
+            return;
+        }
+        while (frames.length > 1 && framesMs - msOf(frames[0]?.length ?? 0) >= config.prerollMs) {
+            framesMs -= msOf(frames.shift()?.length ?? 0);
+        }
+    };
+
     return {
-        push: (frame) => {
+        push: (frame, muffled = false) => {
             const level = rmsOf(frame);
             const frameMs = msOf(frame.length);
             if (!speaking) {
-                // A loud frame opens the segment over the ring; a quiet one joins it, trimmed back to pre-roll.
+                idle(frame, frameMs, level, muffled);
+            } else {
                 frames.push(frame);
                 framesMs += frameMs;
-                if (level >= config.startThreshold) {
-                    speaking = true;
-                    voicedMs = frameMs;
-                    events.begin?.(concat(frames));
+                events.audio?.(frame);
+                if (level >= sustainsAt()) {
+                    silenceTailMs = 0;
+                    voicedMs += frameMs;
                 } else {
-                    while (frames.length > 1 && framesMs - msOf(frames[0]?.length ?? 0) >= config.prerollMs) {
-                        framesMs -= msOf(frames.shift()?.length ?? 0);
-                    }
+                    silenceTailMs += frameMs;
                 }
-                return level;
+                if (silenceTailMs >= now(config.silenceMs) || framesMs >= now(config.maxUtteranceMs)) {
+                    close();
+                }
             }
-            frames.push(frame);
-            framesMs += frameMs;
-            events.audio?.(frame);
-            if (level >= config.sustainThreshold) {
-                silenceTailMs = 0;
-                voicedMs += frameMs;
-            } else {
-                silenceTailMs += frameMs;
-            }
-            if (silenceTailMs >= config.silenceMs || framesMs >= config.maxUtteranceMs) {
-                close();
+            // Our own sound says nothing about the room.
+            if (!muffled) {
+                hearRoom(level, frameMs);
             }
             return level;
         },
+        opensAt,
         discard: () => {
             if (speaking) {
                 events.drop?.();

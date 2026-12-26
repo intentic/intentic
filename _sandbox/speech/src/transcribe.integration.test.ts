@@ -7,7 +7,7 @@ import type { SpeechEngine } from "@intentic/sandbox-contract/schemas/speech";
 import type { DownloadFetch } from "@intentic/base/download";
 import type { SpeechProcess } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
-import { SPEECH_MODELS } from "./speech-models.js";
+import { PINNED_MODELS } from "./speech-models.js";
 import { createSpeech, type SpeechDeps, SpeechModelNotReadyError, SpeechUnprovisionedError, spokenText } from "./transcribe.js";
 import { wavOf } from "./wav.js";
 
@@ -19,8 +19,15 @@ import { wavOf } from "./wav.js";
 const fakeProcess = (heard: (spec: RecognizerSpec, samples: Float32Array) => string = () => "words") => {
     const asked: { readonly kind: "load" | "decode"; readonly spec: RecognizerSpec }[] = [];
     const inMemory = new Set<SpeechEngine>();
-    const make = (onChange: () => void): SpeechProcess =>
-        unstubbed<SpeechProcess>("speech process", {
+    const kept = { count: 0 };
+    let told: () => void = () => {};
+    const die = (): void => {
+        inMemory.clear();
+        told();
+    };
+    const make = (onChange: () => void): SpeechProcess => {
+        told = onChange;
+        return unstubbed<SpeechProcess>("speech process", {
             load: async (spec) => {
                 asked.push({ kind: "load", spec });
                 inMemory.add(spec.engine);
@@ -34,20 +41,25 @@ const fakeProcess = (heard: (spec: RecognizerSpec, samples: Float32Array) => str
             loaded: (engine) => inMemory.has(engine),
             busy: () => false,
             listening: () => false,
+            keep: () => {
+                kept.count += 1;
+                return () => (kept.count -= 1);
+            },
             close: () => inMemory.clear(),
         });
-    return { asked, make };
+    };
+    return { asked, make, kept, die };
 };
 
-// A baked image directory holding the named engines' files, at their pinned sizes (the store checks only size there).
+// A baked image directory holding the named models' files, at their pinned sizes (the store checks only size there).
 // Sparse: a file truncated up to its size reports that size without a byte written, where writing the zeros was up to 1.7 GB
 // of disk per directory.
-const bakedWith = (...engines: SpeechEngine[]): string => {
+const bakedWith = (...models: (SpeechEngine | "vad")[]): string => {
     const dir = mkdtempSync(join(tmpdir(), "speech-baked-"));
-    for (const engine of engines) {
-        mkdirSync(join(dir, engine), { recursive: true });
-        for (const file of SPEECH_MODELS[engine].files) {
-            const path = join(dir, engine, file.path);
+    for (const model of models) {
+        mkdirSync(join(dir, model), { recursive: true });
+        for (const file of PINNED_MODELS[model].files) {
+            const path = join(dir, model, file.path);
             writeFileSync(path, "");
             truncateSync(path, file.size);
         }
@@ -101,6 +113,30 @@ test("while memory is short a guessed prepare loads nothing, and a press loads t
     const roomy = fakeProcess();
     await speechWith({ process: roomy.make, short: async () => short }).prepare("pl-PL", "guess");
     await waitFor(() => expect(roomy.asked.map(({ kind }) => kind)).toEqual(["load"]));
+});
+
+// A microphone left open for a name: nobody presses anything, so nothing else would load the model before it is called.
+test("a kept model is loaded at once and again when its process dies, however short memory is, until it is let go", async () => {
+    const fake = fakeProcess();
+    const speech = speechWith({ process: fake.make, short: async () => true });
+    const release = speech.keep("pl-PL");
+    await waitFor(() => expect(fake.asked.map(({ kind }) => kind)).toEqual(["load"]));
+    fake.die();
+    await waitFor(() => expect(fake.asked.map(({ kind }) => kind)).toEqual(["load", "load"]), { timeout: 5000 });
+    expect(fake.kept.count).toBe(1);
+    release();
+    expect(fake.kept.count).toBe(0);
+});
+
+test("a phrase is heard with the voice detector where the image baked it, and without where it could not be fetched", async () => {
+    const without = fakeProcess();
+    const bare = speechWith({ process: without.make });
+    await bare.hear(new Float32Array(16), "pl");
+    await bare.hear(new Float32Array(16), "pl");
+    expect(without.asked.map(({ spec }) => spec.vad)).toEqual([undefined, undefined]);
+    const withIt = fakeProcess();
+    await speechWith({ process: withIt.make, bakedDir: bakedWith("parakeet", "vad") }).hear(new Float32Array(16), "pl");
+    expect(withIt.asked[0]?.spec.vad?.endsWith("/vad")).toBe(true);
 });
 
 test("an absent model starts fetching on the first status, tells its progress, and the transcribe door says wait meanwhile", async () => {

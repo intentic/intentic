@@ -66,12 +66,13 @@ const openingBooking = (conversation: Conversation): TurnBooking | undefined => 
 // own tree rather than a worktree of its own (`shared`: a fix to that tree's git state, agentFix.ts), which then
 // proposes its plan first as every turn on the shared tree does (startingMode). `box` opens it in another of the reader's
 // sandboxes instead (a redirect card sending a message where it was meant to go), where this one's open project means nothing.
-// `id` is the conversation it opens, for a session whose id says what it is about (startFix).
+// `id` is the conversation it opens, for a session whose id says what it is about (startFix). `caret: false` leaves the
+// caret where the reader has it, for a prompt that was spoken rather than typed.
 export const startAgent = (
     prompt?: string,
     actsAs?: string,
     run?: AgentRunChoice,
-    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string; readonly id?: string },
+    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string; readonly id?: string; readonly caret?: boolean },
 ): string => {
     const conversation = draftConversation(opening?.id);
     if (opening?.box !== undefined) {
@@ -102,7 +103,7 @@ export const startAgent = (
     // The prompt rides the summons, so the turn runs in the window drawing the chat rather than whichever one was
     // clicked (summonTurn).
     if (fitted === undefined && prompt !== undefined) {
-        summonTurn(conversation, prompt, opening?.files, openingBooking(conversation));
+        summonTurn(conversation, prompt, opening?.files, openingBooking(conversation), opening?.caret);
         revealConversation(conversation);
         return conversation.conversationId;
     }
@@ -118,7 +119,7 @@ export const startAgent = (
             console.warn(`startAgent: project role for ${project} was refused; the conversation runs unfenced`, error);
             conversation.selection.apply({ kind: `set`, picks: { actsAs: undefined } });
         })
-        .then(() => (prompt === undefined ? undefined : summonTurn(conversation, prompt, opening?.files, openingBooking(conversation))));
+        .then(() => (prompt === undefined ? undefined : summonTurn(conversation, prompt, opening?.files, openingBooking(conversation), opening?.caret)));
     return conversation.conversationId;
 };
 

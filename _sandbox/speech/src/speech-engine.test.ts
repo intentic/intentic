@@ -73,6 +73,13 @@ test("each phrase's text comes back to the one who asked, from one process, and 
     expect([children.length, speech.loaded("parakeet"), changes]).toEqual([1, true, 1]);
 });
 
+test("a word to listen for goes with the phrase it is listened for in, and no other", async () => {
+    const { speech, children } = speechOver(words);
+    await speech.decode(SPEC, phrase(3), "person", "Leon");
+    await speech.decode(SPEC, phrase(3));
+    expect(children[0]?.asks.map((ask) => ("name" in ask ? ask.name : undefined))).toEqual(["Leon", undefined]);
+});
+
 test("a crash fails what was in flight, says why, and the next phrase starts a fresh process", async () => {
     let hold = true;
     const { speech, children, logged } = speechOver((ask) => (hold ? undefined : words(ask)));
@@ -141,6 +148,19 @@ describe("an idle process", () => {
         expect(stopped()).toBe(true);
         expect(kinds()).toEqual([["load", "open", "push", "tick", "close"]]);
         await expect(stream.push(1536, phrase(1))).rejects.toThrow("the speech stream is closed");
+    });
+
+    // 2026-12-26: a name called two minutes after the last word waited 12 to 58 seconds for the model to load again.
+    test("is kept while a microphone waits for its name, memory short or not, until the last of them stops", async () => {
+        const { speech, stopped } = await loadedWith({ short: async () => true });
+        const [one, two] = [speech.keep(), speech.keep()];
+        one();
+        one();
+        await advanceTimersByTimeAsync(2 * WAITS.idleMs);
+        expect([stopped(), speech.listening()]).toEqual([false, true]);
+        two();
+        await advanceTimersByTimeAsync(WAITS.shortIdleMs);
+        expect([stopped(), speech.listening()]).toEqual([true, false]);
     });
 });
 
