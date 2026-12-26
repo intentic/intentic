@@ -134,6 +134,15 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
     for (const cut of CUTS.get(name) ?? []) {
         await encodeRungs(cut.name, await retouched(join(MASTERS, master), cut.retouch));
     }
+    // The Settings nameplate keeps the peak on the right, clear of the sandbox name.
+    if (name === `dusk-dark`) {
+        await sharp(join(MASTERS, master))
+            .extract({ left: 860, top: 560, width: 1700, height: 400 })
+            .modulate({ saturation: 0.86 })
+            .resize({ width: 1600 })
+            .avif({ quality: 55, effort: 5, bitdepth: 8 })
+            .toFile(join(OUT_DIR, `dusk-nameplate.avif`));
+    }
     const ground = GROUNDS.get(name);
     if (ground !== undefined) {
         const buffer = await sharp(join(MASTERS, master))

@@ -67,6 +67,32 @@
     background-image: none;
 }
 
+/* Settings keeps the mountain on the right as the card narrows. The sky fades into slate behind the name. */
+[data-skin="sanctum-sunset"] .sandbox-nameplate {
+    background:
+        linear-gradient(
+            90deg,
+            var(--sunset-pane-hi),
+            rgb(27 33 48 / 0.97) 10%,
+            rgb(27 33 48 / 0.88) 20%,
+            rgb(27 33 48 / 0.7) 30%,
+            rgb(27 33 48 / 0.44) 41%,
+            rgb(27 33 48 / 0.2) 52%,
+            rgb(27 33 48 / 0.05) 63%,
+            transparent 72%
+        ),
+        var(--sunset-pane-lo) url("/assets/wallpaper/dusk-nameplate.avif") right 42% / cover no-repeat;
+    box-shadow:
+        inset 0 1px 0 rgb(214 224 255 / 0.1),
+        0 1px 0 rgb(4 6 12 / 0.6);
+}
+[data-skin="sanctum-sunset"] .sandbox-nameplate [data-overview="image"] {
+    background-color: rgb(13 17 27 / 0.66);
+    border-color: rgb(214 224 255 / 0.09);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
 /* A picked card is the same slate in more light. Gold, Sanctum's wash, turned it olive. */
 [data-skin="sanctum-sunset"] .session-card.session-card-on {
     --card-tint: rgb(206 216 250 / 0.09);
