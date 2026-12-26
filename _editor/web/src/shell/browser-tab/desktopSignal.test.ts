@@ -84,6 +84,7 @@ const frame = (asks: Record<string, readonly string[]>): TabFrame => ({
     asks: new Map(Object.entries(asks).map(([source, keys]) => [source, new Set(keys)] as const)),
     working: new Set(),
     settled: new Set(),
+    landing: new Set(),
 });
 
 describe(`the asks to take down`, () => {
