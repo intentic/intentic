@@ -276,19 +276,6 @@ test "dockers events ask for a look and its absence is said" {
     }
 }
 
-test "the personal browser gets its own display where its folder is" {
-    provide { ic.fake.Device } {
-        let link = ic.os.screen.wayland.Display.connect()?
-        defer ic.os.screen.wayland.Display.close(move link)
-        let paths = ic.os.Paths { root: "/os" }
-        serve_browser(paths, mut link)?
-        ic.fake.file("/os/run/intentic-browser/.keep", "")
-        serve_browser(paths, mut link)?
-        assert ic.os.screen.wayland.Told.asked()
-            == ["listen /os/run/intentic-browser dev.intentic.browser chromium personal"]
-    }
-}
-
 test "a sway that cannot mark windows serves nobody" {
     provide { ic.fake.Device } {
         assert unmarked() == "The screen service could not ask sway its version: No such file or directory."

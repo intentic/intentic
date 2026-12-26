@@ -134,4 +134,5 @@ docker run --rm "${mounts[@]}" -w "$ROOT" \
     -e CARGO_TARGET_DIR=/desktop-target \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     -e TURBO_TELEMETRY_DISABLED=1 \
+    -e INTENTIC_BROWSER_PROGRAM \
     "$IMAGE" bash "$script_path" "$@"

@@ -81,9 +81,9 @@ int64_t ico_read(int32_t fd, uint8_t *out, size_t out_len);
 
 // Sockets.
 
-// A Unix socket at `name` in the folder `at` that takes connections, with `mode` from before it does. A `mode` of -1
-// leaves it to the umask. The name may be longer than an address has room for with its folder in front.
-int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len, int32_t mode);
+// A Unix socket at `name` in the folder `at` that takes connections. The name may be longer than an address has room for
+// with its folder in front.
+int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len);
 // Two sockets connected to each other: closing one is heard at the other.
 int32_t ico_pair(int32_t *one, int32_t *other);
 // Sends `bytes` with the descriptors `fds` over a Unix socket.

@@ -16,8 +16,6 @@ pub struct Context {
     engine: str
     app: str
     instance: str
-    /// The mode of the socket's file, where the umask's is not the one it needs.
-    mode: Option<u32> = .None
 }
 
 /// A socket sway accepts at, and the end that keeps it doing so.
@@ -218,10 +216,9 @@ pub layer Display.Live: Display needs {
             let gone = try ic.os.kernel.Native.remove(at, std.bytes.of_str(SOCKET))
             if gone is .Err(e) && e.code != std.os.ENOENT { fail e }
             step = "Could not listen at $path"
-            let mode: i32 = if who.mode is .Some(m) { m.to_i32() } else { -1 }
             // The name of a sandbox may be longer than a socket's address has room for behind its folder's, so it is
             // bound through the folder itself. The container connects through its own short path to the same socket.
-            let listener = ic.os.kernel.Native.listen(at, std.bytes.of_str(SOCKET), mode)?
+            let listener = ic.os.kernel.Native.listen(at, std.bytes.of_str(SOCKET))?
             // No copy of the socket is kept: once sway dies, a file left behind must refuse new connections.
             defer drop(listener)
             let theirs: i32 = -1

@@ -19,6 +19,7 @@ on:
       - _editor/browser-engine/Cargo.*
       - _editor/browser-engine/scripts/browser.sh
       - _editor/browser-engine/scripts/newest.sh
+      - _editor/browser-engine/scripts/program.sh
       - .github/workflows/browser-program.yml
 
 permissions:
@@ -42,15 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          _editor/browser-engine/scripts/newest.sh "$RUNNER_TEMP/engine"
-          if [ ! -d "$RUNNER_TEMP/engine" ]; then
-            echo "made=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           sudo apt-get update -q && sudo apt-get install -y -q ninja-build
-          _editor/browser-engine/scripts/browser.sh "$RUNNER_TEMP/engine" browser-program/intentic-browser
-          cp "$RUNNER_TEMP/engine.json" browser-program/engine.json
-          echo "made=true" >> "$GITHUB_OUTPUT"
+          _editor/browser-engine/scripts/program.sh browser-program
+          echo "made=$([ -d browser-program ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - if: steps.build.outputs.made == 'true'
         uses: ./.github/actions/upload-artifact-retry
         with:

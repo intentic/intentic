@@ -111,7 +111,6 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
             Reply.Opened { folder }
         }
         .Eject { device } => done(eject(device))
-        .Browse { page } => done(browse(page))
         .Attest { nonce } => match prove(nonce) { .Ok(proof) => Reply.Attested(proof), .Err(why) => Reply.Refused { why } }
         .Wifi { scan } => Reply.Wifi(wifi(scan))
         .JoinWifi { ssid, password } => join_wifi(ssid, password)

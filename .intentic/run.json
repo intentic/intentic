@@ -38,7 +38,7 @@
             "name": "os",
             "description": "Intentic OS from this checkout, desktop edition, in a VM: its screen is that computer's screen in Devices, the log its console. Each run is a new machine whose app opens this checkout's editor (OS_VIEW_KEEP=1 keeps the last). Needs /dev/kvm and Docker; the first run builds for about an hour.",
             "device": "z440",
-            "build": "bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
+            "build": "bash _editor/browser-engine/scripts/program.sh _editor/browser-engine/dist/program && INTENTIC_BROWSER_PROGRAM=_editor/browser-engine/dist/program bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {
                 "view": "_hosts/os/view",
                 "test": "_hosts/os/test",

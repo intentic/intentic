@@ -662,10 +662,9 @@ def test_desktop():
             print("    " + who.replace("\n", "\n    "))
             for program in ("sway", "pipewire", "wireplumber", "mako", "intentic-desktop"):
                 assert re.search(rf"^intentic +.*{program}", who, re.M), f"{program} does not run as the owner"
-            # The screen is Intentic Browser, and one that names its Chromium found it in the image, with nothing to fetch.
+            # The screen is Intentic Browser on our own Chromium, found in the image with nothing to fetch.
             assert '"name": "Intentic Browser"' in vm.run(f"{sway} -t get_tree"), "the screen is not Intentic Browser"
-            if vm.run("cat /proc/[0-9]*/environ 2> /dev/null | tr '\\0' '\\n' | grep -m 1 ^INTENTIC_BROWSER_ENGINE= || true").strip():
-                assert "intentic-browser-engine" in vm.run("cat /proc/[0-9]*/maps 2> /dev/null | grep -m 1 libcef.so || true"), "its Chromium does not draw it"
+            assert "intentic-browser-engine" in vm.run("cat /proc/[0-9]*/maps 2> /dev/null | grep -m 1 libcef.so || true"), "our Chromium does not draw it"
             print("    " + vm.run(owner("XDG_RUNTIME_DIR=/run/user/1000 /usr/lib/os/programs/bin/wpctl status"), check=False)[:1500].replace("\n", "\n    "))
             # What the settings of the app stand on: each `ic` command answers in JSON, and a change is there afterwards.
             session = "export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock"
@@ -686,13 +685,15 @@ def test_desktop():
             vm.run("pgrep -f '[s]waylock -f'")
             vm.type("4711\n")
             vm.until("! pgrep -f '[s]waylock -f'", 20)
-            # The browser is another account's, sees nobody's files, and draws through the one socket it is given.
-            vm.until("test -S /run/intentic-browser/wayland-0", 30)
-            vm.run(owner("os browse https://example.com/"))
-            vm.until(f"{sway} -t get_tree | grep -qi chromium", 60)
-            time.sleep(6)
+            # A website is a tab of that same browser: the image has no other, and no page process may see the machine's.
+            page = person.Page()
+            opens(vm, page)
+            assert "Chrome/" in page.wait("owner", "ready", timeout=60), page.seen
+            time.sleep(3)
             picture(vm, "browser")
-            assert re.search(r"^intentic-browser|^1001|^intentic", vm.run("ps -o user,args | grep '[c]hromium.*ozone' | head -1"), re.M)
+            assert not vm.run("ls -d /nix/store/*chromium* /nix/store/*firefox* 2> /dev/null || true"), "another browser is in the image"
+            apart = "for p in $(pgrep -f 'browser-engine/intentic-browser'); do echo $(readlink /proc/$p/ns/pid) $(awk '/^Seccomp:/ { print $2 }' /proc/$p/status); done | sort -u"
+            assert re.search(r" 2$", vm.run(apart), re.M) and len({line.split()[0] for line in vm.run(apart).splitlines()}) > 1, vm.run(apart)
         except Exception:
             picture(vm, "failed")
             print(vm.run(f"tail -n 40 /var/log/os/session.log /var/log/os/seat.log; {sway} -t get_tree | grep -E 'name|app_id' | head -20; dmesg | tail -20", check=False))
@@ -708,6 +709,13 @@ USB_ONLY = ["-machine", "i8042=off"]
 def session(command):
     """A command of the owner's, in their session."""
     return owner(f"export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock; {command}")
+
+
+def opens(vm, page):
+    """The probe's page as a tab of Intentic Browser, the way another program of the owner's opens a link."""
+    # What the session gives its programs, from the oldest of them that has the app's name.
+    given = 'tr "\\\\0" "\\\\n" < /proc/$(pgrep -o -f "[i]ntentic-desktop")/environ | grep -E "^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|INTENTIC_KIOSK|XDG_[A-Z_]*)="'
+    vm.run(session(f'export $({given}); intentic-desktop --browser "http://10.0.2.2:{page.port}/?who=owner"'), 60)
 
 
 def hears(path, what):
@@ -730,7 +738,7 @@ def windows(vm):
 
 
 def test_plugged():
-    """On the desktop `desktop` installed: a USB keyboard, mouse and headphones plugged into it, and the owner's browser with them."""
+    """On the desktop `desktop` installed: a USB keyboard, mouse and headphones plugged into it, and Intentic Browser with them."""
     folder = work / "desktop"
     page, sounds = person.Page(), [folder / "first.wav", folder / "second.wav"]
     for sound in sounds:
@@ -756,12 +764,10 @@ def test_plugged():
                     vm.type("4711\n")
                     vm.until("! pgrep -f '[s]waylock -f'", 20)
                 vm.run(session("wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4"))
-                person.press(vm, "meta_l", "b")
-                vm.until(f"{SWAY} -t get_tree | grep -qi chromium", 60)
-                time.sleep(5)
-                vm.run(owner(f"os browse http://10.0.2.2:{page.port}/?who=owner"))
-                page.wait("owner", "ready", timeout=30)
-                [at] = [rect for box, app, rect in windows(vm) if "chromium" in (app or "").lower()]
+                opens(vm, page)
+                page.wait("owner", "ready", timeout=60)
+                time.sleep(2)
+                [at] = [rect for box, app, rect in windows(vm) if app == "intentic-browser"]
                 vm.run(f"{SWAY} seat - cursor set {at['x'] + at['width'] // 2} {at['y'] + at['height'] // 2}")
                 person.move(vm, 30, 30)
                 page.wait("owner", "move")

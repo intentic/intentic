@@ -766,21 +766,6 @@ fn serve_session(paths: &Paths) -> Result<()> {
         );
     }
     let mut compositor = wayland::Compositor::connect()?;
-    // The setgid folder the base makes for it, outside all sandbox mounts. A machine without it has no such browser.
-    let browser = paths.at("/run/intentic-browser");
-    let _browser_listener = if browser.is_dir() {
-        let listener = compositor.browser(&browser)?;
-        fs::set_permissions(browser.join("wayland-0"), fs::Permissions::from_mode(0o620)).map_err(
-            |err| {
-                Fail(format!(
-                    "Could not grant the personal browser its display: {err}"
-                ))
-            },
-        )?;
-        Some(listener)
-    } else {
-        None
-    };
     let served: Served = Arc::default();
     let watching = Arc::new(AtomicBool::new(false));
     let (wake, woken) = mpsc::channel();

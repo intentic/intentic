@@ -123,7 +123,6 @@ fn serve_session(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
         let watch: Vec<ic.os.sway.Listening> = []
         defer { for one in move watch { ic.os.sway.Listening.stop(move one, mut hub) } }
         try {
-            serve_browser(paths, mut link)?
             listen_to(paths, mut hub, link, looks)
             served(mut s, mut hub, mut link, mut watch, looks, answers, { live =>
                 let _over = lives.send(live.clone())
@@ -238,22 +237,6 @@ fn listen_to(paths: ic.os.Paths, mut hub: ic.os.events.Hub, link: ic.os.screen.w
         )
     }
     ic.os.passes.ask(looks)
-}
-
-/// The personal browser's own display, in the setgid folder the base makes for it, outside all sandbox mounts. A machine
-/// without that folder has no such browser.
-fn serve_browser(paths: ic.os.Paths, mut link: ic.os.screen.wayland.Link)
-    needs { ic.os.screen.wayland.Display, std.sys.Fs } fails { ic.Fail }
-{
-    let folder = paths.at("/run/intentic-browser")
-    if !ic.files.is_dir(folder) { return }
-    let who = ic.os.screen.wayland.Context {
-        engine: "dev.intentic.browser",
-        app: "chromium",
-        instance: "personal",
-        mode: .Some(0o620),
-    }
-    ic.os.screen.wayland.Display.listen(mut link, folder, who)?
 }
 
 /// The service's one loop: until the compositor is gone, which is a failure. `watch` holds the watch on sway's windows

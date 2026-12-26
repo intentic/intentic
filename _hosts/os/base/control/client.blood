@@ -34,7 +34,6 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
             if words.len() != 3 { return usage() }
             match words[1] { "open" => Request.OpenDrive { device: words[2].clone() }, "eject" => Request.Eject { device: words[2].clone() }, _ => return usage() }
         }
-        "browse" => Request.Browse { page: if words.len() > 1 { words[1].clone() } else { "" } }
         "unlock" => Request.Unlock { words: typed() }
         "recovery-key" => Request.RecoveryKey
         "attest" => if words.len() == 2 { Request.Attest { nonce: words[1].clone() } } else { return usage() }
@@ -48,7 +47,7 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os drives [open <device>|eject <device>]\n       os browse [<address>]\n       os attest <random bytes in hexadecimal>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
     2
 }
 

@@ -37,8 +37,6 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     OpenDrive { device: str }
     /// Closes all of it and turns it off, to be pulled out.
     Eject { device: str }
-    /// Opens a web page, or nothing in particular, in the desktop's own browser.
-    Browse { page: str }
     /// The Wi-Fi networks in reach; `scan` listens first, which takes a few seconds.
     Wifi { scan: bool }
     /// The password may be empty for a network that has none or that this machine knows.

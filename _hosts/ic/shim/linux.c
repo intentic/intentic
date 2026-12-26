@@ -510,7 +510,7 @@ int64_t ico_read(int32_t fd, uint8_t *out, size_t out_len) {
   return got;
 }
 
-int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len, int32_t mode) {
+int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len) {
   struct name known;
   struct sockaddr_un to;
   if (named(&known, name, name_len) < 0) return -1;
@@ -524,9 +524,7 @@ int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len, int32_t mod
   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
   if (fd < 0) return -1;
   if (bind(fd, (struct sockaddr *)&to, sizeof to) < 0) return closed(fd);
-  int done = mode < 0 ? 0 : set_mode(at, known.text, S_IFSOCK, 0, (mode_t)mode);
-  if (done == 0) done = listen(fd, 128);
-  if (done == 0) return fd;
+  if (listen(fd, 128) == 0) return fd;
   int why = errno;
   unlinkat(at, known.text, 0);
   errno = why;
@@ -626,7 +624,7 @@ int32_t ico_inotify_add(int32_t fd, const uint8_t *folder, size_t folder_len, ui
 int32_t ico_uevents(void) NOT_HERE
 int64_t ico_uevent(int32_t fd, uint8_t *out, size_t out_len) NOT_HERE
 int64_t ico_read(int32_t fd, uint8_t *out, size_t out_len) NOT_HERE
-int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len, int32_t mode) NOT_HERE
+int32_t ico_listen(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE
 int32_t ico_pair(int32_t *one, int32_t *other) NOT_HERE
 int64_t ico_send_fds(int32_t socket, const uint8_t *bytes, size_t len, const int32_t *fds, size_t fds_len) NOT_HERE
 int32_t ico_local_time(int64_t seconds, int32_t *out, size_t out_len) NOT_HERE

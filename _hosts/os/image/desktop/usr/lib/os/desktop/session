@@ -1,7 +1,7 @@
 #!/bin/sh
 # The owner's session: one message bus and sway with this image's own config. `os` starts it and starts it again when it
 # ends (../../../../../../base/session.blood, which also says where everything is).
-export INTENTIC_KIOSK=1 MOZ_ENABLE_WAYLAND=1 FONTCONFIG_FILE=/usr/lib/os/programs/fonts.conf
+export INTENTIC_KIOSK=1 FONTCONFIG_FILE=/usr/lib/os/programs/fonts.conf
 export XDG_DATA_DIRS=/usr/lib/os/programs/share XDG_DESKTOP_PORTAL_DIR=/usr/lib/os/programs/share/xdg-desktop-portal/portals
 # A machine without a graphics driver of its own still gets a picture, drawn by the processor.
 export WLR_RENDERER_ALLOW_SOFTWARE=1

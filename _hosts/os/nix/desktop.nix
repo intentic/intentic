@@ -27,16 +27,15 @@ let
     installPhase = "mkdir -p $out; cp -r usr/* $out/; rm $out/bin/intentic-ic; ln -s /usr/bin/ic $out/bin/intentic-ic";
     preFixup = ''
       gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]})
-      ${lib.optionalString (engine != null) "gappsWrapperArgs+=(--set INTENTIC_BROWSER_ENGINE ${engine})"}
+      gappsWrapperArgs+=(--set INTENTIC_BROWSER_ENGINE ${engine})
     '';
   };
 
   # Our own Chromium (_editor/browser-engine), the one this version of the app was checked with. Elsewhere the app fetches
-  # it once the browser is opened; here the browser is the screen, so it is in the image. An app that names none, as one
-  # built from a checkout does, is drawn by WebKit.
+  # it once the browser is opened; here the browser is the screen, so it is in the image, and there is no other browser.
   named = "${unpacked}/usr/lib/Intentic/browser-engine/engine.json";
-  engine = if !builtins.pathExists named then null else let said = builtins.fromJSON (builtins.readFile named); in
-    pkgs.stdenv.mkDerivation {
+  engine = if !builtins.pathExists named then throw "this app names no engine: build it with INTENTIC_BROWSER_PROGRAM (_editor/browser-engine/scripts/program.sh)"
+    else let said = builtins.fromJSON (builtins.readFile named); in pkgs.stdenv.mkDerivation {
       pname = "intentic-browser-engine";
       version = said.chromium;
       src = pkgs.fetchurl { inherit (said) url sha256; };
@@ -63,7 +62,7 @@ let
   programs = with pkgs; [
     seatd dbus sway-unwrapped swaybg swaylock swayidle mako grim
     pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr
-    chromium bubblewrap app
+    app
   ];
 
   share = pkgs.buildEnv {
@@ -103,7 +102,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
     loads ${pkgs.mesa}/lib/libgallium*.so ${pkgs.mesa}/lib/libEGL_mesa.so.0 ${pkgs.mesa}/lib/gbm/*.so
     loads $out/bin/{pipewire,wireplumber,pipewire-pulse,xdg-desktop-portal,xdg-desktop-portal-wlr,mako,intentic-desktop}
     loads ${pkgs.webkitgtk_4_1}/libexec/webkit2gtk-4.1/{WebKitNetworkProcess,WebKitWebProcess}
-    ${lib.optionalString (engine != null) "loads ${engine}/libcef.so; ls ${engine}/{icudtl.dat,*.pak,v8_context_snapshot.bin}"}
+    loads ${engine}/libcef.so; ls ${engine}/{icudtl.dat,*.pak,v8_context_snapshot.bin}
     # What they find by looking in a folder, and is linked to nothing.
     find -L ${pkgs.pipewire}/lib/{spa-0.2,pipewire-0.3} ${pkgs.wireplumber}/{lib/wireplumber-0.5,share/wireplumber} \
       ${pkgs.fontconfig.out}/etc ${pkgs.libinput.out}/share/libinput ${pkgs.xkeyboard_config}/share/X11/xkb/{rules,symbols,compat,keycodes,types} \

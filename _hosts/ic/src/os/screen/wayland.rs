@@ -70,10 +70,6 @@ impl Compositor {
         )
     }
 
-    pub fn browser(&mut self, directory: &Path) -> Result<Listener> {
-        self.register(directory, "dev.intentic.browser", "chromium", "personal")
-    }
-
     fn register(
         &mut self,
         directory: &Path,

@@ -37,7 +37,7 @@ pub shareable extern service Native {
     fn uevents() -> i32 fails { std.os.Errno } = "ico_uevents";
     fn uevent(fd: i32, mut out: [u8]) -> i64 fails { std.os.Errno } = "ico_uevent";
     fn read(fd: i32, mut out: [u8]) -> i64 fails { std.os.Errno } = "ico_read";
-    fn listen(at: i32, name: [u8], mode: i32) -> i32 fails { std.os.Errno } = "ico_listen";
+    fn listen(at: i32, name: [u8]) -> i32 fails { std.os.Errno } = "ico_listen";
     fn pair(mut one: i32, mut other: i32) -> i32 fails { std.os.Errno } = "ico_pair";
     fn send_fds(socket: i32, bytes: [u8], fds: [i32]) -> i64 fails { std.os.Errno } = "ico_send_fds";
     fn local_time(seconds: i64, mut out: [i32]) -> i32 fails { std.os.Errno } = "ico_local_time";

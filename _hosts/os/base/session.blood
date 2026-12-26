@@ -1,4 +1,4 @@
-/// The desktop edition's screen: who sits at it, what runs there, and the browser kept apart from the rest.
+/// The desktop edition's screen: who sits at it and what runs there.
 ///
 /// The compositor and the app run as the owner on the first terminal. `seatd` holds the screen and the keyboards and
 /// lends them to the compositor, so nothing the owner runs opens those devices by itself.
@@ -6,8 +6,6 @@ namespace base
 
 /// What the desktop edition carries beyond the server's.
 pub const PROGRAMS: str = "/usr/lib/os/programs"
-const BROWSER: u64 = 1001
-const BROWSER_HOME: str = "/var/lib/intentic-browser"
 
 pub fn has_desktop() -> bool needs { Kernel } { exists("$PROGRAMS/bin/sway") }
 
@@ -17,10 +15,6 @@ pub fn session_service() needs { Kernel } {
     try {
         // Mesa's drivers, where the programs that draw look for them.
         if !exists("/run/opengl-driver") { symlink("$PROGRAMS/gl", "/run/opengl-driver")? }
-        // The owner's screen service listens here for the browser, which may reach the socket and see nothing else.
-        for d in ["/run/intentic-browser", "/run/intentic-browser-tmp", BROWSER_HOME] { mkdir(d, 0o700)?; chown(d, BROWSER, BROWSER)? }
-        chown("/run/intentic-browser", OWNER, BROWSER)?
-        chmod("/run/intentic-browser", 0o2710)?
         for d in ["/var/lib/intentic-os/etc/sway.d", "/var/lib/intentic-os/screen-lock"] {
             mkdir(d, 0o700)?
             chown(d, OWNER, OWNER)?
@@ -45,25 +39,4 @@ pub fn desktop_environment() -> Vec<str> {
         "DBUS_SESSION_BUS_ADDRESS=unix:path=$run/bus", "LIBSEAT_BACKEND=seatd"
         "XKB_CONFIG_ROOT=$PROGRAMS/xkb", "ALSA_CONFIG_UCM2=$PROGRAMS/alsa/ucm2"
     ]
-}
-
-/// Opens a page in the owner's browser. It has an account, a home and a screen socket of its own, and is started from
-/// here so that no program of the owner's needs the right to become somebody else.
-pub fn browse(page: str) -> Option<str> needs { Kernel } {
-    if !has_desktop() { return .Some("this machine has no screen of its own") }
-    if page != "" && !page.starts_with("https://") && !page.starts_with("http://") { return .Some("only web pages open in the browser") }
-    if !exists("/run/intentic-browser/wayland-0") { return .Some("the browser's display is not there yet") }
-    let f = fork_into(-1, 0) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
-    if f.pid == 0 {
-        setsid()
-        let null = open("/dev/null", O_RDWR, 0) catch { std.os.Errno { .. } => -1 }
-        for fd in 0..3 { let _ = try dup_to(null, fd.to_i32()) }
-        close_from(3)
-        let _ = try prctl(38, 1, 0)
-        become(BROWSER, BROWSER, [105]) catch { std.os.Errno { .. } => exit(1) }
-        let _ = try exec("/bin/sh", ["sh", "/usr/lib/os/desktop/browser", page.clone()], ["PATH=$PROGRAMS/bin:/usr/bin", "HOME=$BROWSER_HOME", "LANG=C.UTF-8"])
-        exit(127)
-    }
-    close(f.pidfd)
-    .None
 }

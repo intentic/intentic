@@ -104,7 +104,8 @@ const security = computed(() => securityOf(value));
 const parts = computed(() =>
     place === undefined ? addressParts(value) : { host: place.name, rest: place.page === undefined || place.page === place.name ? `` : ` / ${place.page}` },
 );
-// The drawn address stands over the input only while it is at rest; typing happens in the input itself.
+// The drawn address stands over the input only while it is at rest; typing happens in the input itself. What was selected in
+// it stays so when a page takes the keyboard, and Chromium would paint that text in the selection's own colour.
 const dressed = computed(() => !focused.value && parts.value !== undefined);
 
 // The glyph at the front says what Enter will do: a search while typing or on a blank page, otherwise how private the
@@ -191,7 +192,7 @@ defineExpose({ focus });
                 :placeholder="placeholder"
                 :aria-label="placeholder || undefined"
                 class="field-bare min-w-0 flex-1 truncate"
-                :class="[variant === 'hero' ? '' : 'md:text-xs', dressed ? 'text-transparent' : writable ? '' : 'text-muted']"
+                :class="[variant === 'hero' ? '' : 'md:text-xs', dressed ? 'text-transparent selection:bg-transparent selection:text-transparent' : writable ? '' : 'text-muted']"
                 @mousedown.left="press"
                 @mouseup.left="release"
                 @focus="field.onFocus"

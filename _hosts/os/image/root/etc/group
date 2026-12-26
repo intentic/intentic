@@ -7,5 +7,4 @@ input:x:104:
 kvm:x:36:intentic
 docker:x:990:intentic
 intentic:x:1000:
-intentic-browser:x:1001:
 nobody:x:65534:
