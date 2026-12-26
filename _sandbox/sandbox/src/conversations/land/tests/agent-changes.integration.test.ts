@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { observeGitCommands } from "@intentic/base/git";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -99,7 +100,7 @@ test("cached reviews refresh ignored deliverables without a checkout event and t
     await write(work, { "out/draft.mp4": "draft" });
     let generation = 1;
     useCheckoutFeed({ generation: async () => generation });
-    const readReview = createReviewReader(reviewDeps(worktrees));
+    const readReview = createReviewReader(reviewDeps(worktrees)).review;
     const paths = async (): Promise<string[]> => (await readReview(entry)).repos.flatMap((repo) => repo.changes.map((change) => change.path)).sort();
     expect(await paths()).toEqual(["app.ts"]);
     // Inside a folder an ignore rule names, which the feed does not watch: no count moves, and the walk still finds it.
@@ -114,6 +115,31 @@ test("cached reviews refresh ignored deliverables without a checkout event and t
     await write(cwd, { "feature.ts": "export {};\n" });
     generation += 1;
     expect(await paths()).toEqual([".gitignore", "app.ts", "feature.ts"]);
+});
+
+// What the panel asks of a finished conversation: its review, which says every file is committed, then where they went.
+// Neither checkout is counted here, as a copy nobody read lately is not, so nothing but the commits can vouch for the pass.
+test("where committed work went is told from the pass its review took, until main or the branch moves", async () => {
+    const { work, worktrees, cwd, entry } = await landConversation({ "app.ts": lines(), "other.ts": lines() });
+    await write(cwd, { "app.ts": lines({ 1: "AGENT" }), "other.ts": lines({ 2: "AGENT" }) });
+    const landed = isolatedAgent((await landAgent(worktrees, entry)).repos);
+    await sh(work, "add", "app.ts");
+    await sh(work, "commit", "-q", "-m", "take app");
+    useCheckoutFeed({ generation: async () => undefined });
+    const reader = createReviewReader(reviewDeps(worktrees));
+    const went = async (): Promise<string[]> =>
+        (await reader.history(landed)).repos.flatMap(({ commits }) => commits.map(({ subject, changes }) => `${subject}: ${changes.map(({ path }) => path).join(" ")}`));
+
+    const reviewed = await reader.review(landed);
+    expect([reviewed.absorbed, reviewed.repos.flatMap(({ changes }) => changes.map(({ path }) => path))]).toEqual([1, ["other.ts"]]);
+    const asked: string[] = [];
+    observeGitCommands(({ args }) => void asked.push(args.find((arg) => /^[a-z]/.test(arg)) ?? ""));
+    expect(await went()).toEqual(["take app: app.ts"]);
+    expect(asked.filter((command) => command === "log")).toHaveLength(1);
+    expect(asked.filter((command) => ["diff", "status", "ls-files"].includes(command))).toEqual([]);
+
+    await commitAll(work, "take other");
+    expect(await went()).toEqual(["take other: other.ts", "take app: app.ts"]);
 });
 
 // The review is where a dependency the work adds is approved, so it names exactly what the project takes on: names, not

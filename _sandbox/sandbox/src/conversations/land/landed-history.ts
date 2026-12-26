@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { isAncestor, mergeBaseOf } from "../../git/feed/ancestry.js";
+import { keptBySha } from "../../git/feed/by-sha.js";
 
 // Where absorbed agent work landed in the user's own history: once a path's content matches main's HEAD
 // (agent-changes.ts presentInMain), the newest commit in landedHead..HEAD to touch it is reported as the carrier, not
@@ -17,7 +19,8 @@ export interface HistoryCommit {
 }
 
 // Chunked so a large landing's pathspecs don't become one giant argv; a commit spanning chunks is merged by sha below.
-const PATH_CHUNK = 100;
+// Every chunk walks the whole span again, so as many to one as agent-changes.ts names to one `diff` (NAMED_PATHS).
+const PATH_CHUNK = 500;
 
 // landedHead if still an ancestor of head; otherwise the merge-base, the newest commit a rewritten main (amend, rebase)
 // still shares with it. Unresolvable returns undefined, never a guess.
@@ -56,18 +59,8 @@ const parseRecord = (record: string): { commit: Omit<HistoryCommit, "paths">; pa
     };
 };
 
-// Each commit holds only the paths it's the newest carrier of, so counts across commits sum to the work, not
-// double-count. `paths` must already be the absorbed set.
-export const commitsCarrying = async (
-    dir: string,
-    from: string,
-    head: string,
-    paths: readonly string[],
-    git: GitRunner = defaultGit,
-): Promise<readonly HistoryCommit[]> => {
-    if (paths.length === 0) {
-        return [];
-    }
+// Every commit in from..head naming one of `paths`, each holding only those it is the newest there to name.
+const walkSpan = async (dir: string, from: string, head: string, paths: readonly string[], git: GitRunner): Promise<readonly HistoryCommit[]> => {
     const format = `${RS}%H${US}%h${US}%an${US}%at${US}%s`;
     // `git log` answers newest first and no path is in two chunks, so the first commit to name a path is its carrier.
     const claimed = new Set<string>();
@@ -102,4 +95,58 @@ export const commitsCarrying = async (
         }
     }
     return [...carried.values()];
+};
+
+// What a span's last walk found, and at which head. Main gains a commit every few minutes, and a head that
+// descends from the last one is answered by walking only what it gained: 17 ms, where the whole span of a three-month-old landing took 1.5 s, and
+// 6 s off a cold disk (2026-12-26). Walked whole again after an hour, for what readBySha's own age is there for.
+interface Walked {
+    readonly head: string;
+    readonly at: number;
+    readonly commits: readonly HistoryCommit[];
+}
+const WALK_AGE_MS = 60 * 60_000;
+const WALKS_KEPT = 500;
+const walks = new Map<string, Walked>();
+
+// The commits main gained, then the ones found before, less the paths a gained commit has touched since.
+const newestFirst = (gained: readonly HistoryCommit[], before: readonly HistoryCommit[]): readonly HistoryCommit[] => {
+    const claimed = new Set(gained.flatMap(({ paths }) => paths));
+    return [
+        ...gained,
+        ...before.flatMap((commit) => {
+            const paths = commit.paths.filter((path) => !claimed.has(path));
+            return paths.length === 0 ? [] : [{ ...commit, paths }];
+        }),
+    ];
+};
+
+// Each commit holds only the paths it's the newest carrier of, so counts across commits sum to the work, not
+// double-count. `paths` must already be the absorbed set.
+export const commitsCarrying = async (
+    dir: string,
+    from: string,
+    head: string,
+    paths: readonly string[],
+    git: GitRunner = defaultGit,
+): Promise<readonly HistoryCommit[]> => {
+    if (paths.length === 0) {
+        return [];
+    }
+    if (!keptBySha([from, head], git)) {
+        return walkSpan(dir, from, head, paths, git);
+    }
+    const key = `${dir}\u0000${from}\u0000${createHash("sha1").update(paths.join("\u0000")).digest("hex")}`;
+    const held = walks.get(key);
+    const stands = held !== undefined && Date.now() - held.at < WALK_AGE_MS && (await isAncestor(dir, held.head, head, git));
+    const commits = stands
+        ? newestFirst(held.head === head ? [] : await walkSpan(dir, held.head, head, paths, git), held.commits)
+        : await walkSpan(dir, from, head, paths, git);
+    walks.delete(key);
+    walks.set(key, { head, at: stands ? held.at : Date.now(), commits });
+    const [oldest] = walks.keys();
+    if (walks.size > WALKS_KEPT && oldest !== undefined) {
+        walks.delete(oldest);
+    }
+    return commits;
 };

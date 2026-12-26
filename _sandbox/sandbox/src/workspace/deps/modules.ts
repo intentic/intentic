@@ -64,8 +64,9 @@ export const readModules = async (repoDir: string): Promise<WorkspaceModule[]> =
         const candidates = subdirs.filter((subdir) => !isCargoTarget(subdir, entries));
         const nested = await Promise.all(candidates.map((subdir) => hasGitEntry(subdir.path)));
         const inside = candidates.filter((_, index) => !nested[index]);
-        for (const subdir of inside) {
-            const name = await manifestName(subdir.path);
+        const names = await Promise.all(inside.map((subdir) => manifestName(subdir.path)));
+        for (const [index, subdir] of inside.entries()) {
+            const name = names[index];
             if (name !== undefined) {
                 modules.push({ dir: subdir.rel, name });
             }

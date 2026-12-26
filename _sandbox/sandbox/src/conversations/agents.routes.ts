@@ -22,7 +22,7 @@ import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-f
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
 import { askAgainstRef, askBetweenRefs } from "../git/changes/changes-diff.js";
 import { anchorOf } from "./land/agent-changes.js";
-import { historyOf, liveConflicts } from "./land/review/review.js";
+import { liveConflicts } from "./land/review/review.js";
 import { createReviewReader } from "./land/review/review-cache.js";
 import type { PersistedAgent } from "./registry/agents-store.js";
 import { MAX_REACTION_KINDS } from "./registry/agents-registry.js";
@@ -84,7 +84,7 @@ export const createAgentsRoutes = (services: Services) => {
     };
     // Every tab and panel showing a conversation asks for its review at once; one reading under way serves them all.
     const reviewsUnderway = new Map<string, Promise<AgentChanges>>();
-    const readReview = createReviewReader(services);
+    const reader = createReviewReader(services);
     // A conflict fix pressed mid-turn, asked by the sandbox once the turn ends (land/settle/queued-fixes.ts).
     const queuedFixes = createAgentQueuedFixes(services);
     const notRunning = (id: string): void => {
@@ -376,7 +376,7 @@ export const createAgentsRoutes = (services: Services) => {
             if (underway !== undefined) {
                 return underway;
             }
-            const reading = readReview(entry).finally(() => reviewsUnderway.delete(entry.id));
+            const reading = reader.review(entry).finally(() => reviewsUnderway.delete(entry.id));
             reviewsUnderway.set(entry.id, reading);
             return reading;
         }),
@@ -385,9 +385,9 @@ export const createAgentsRoutes = (services: Services) => {
             const conflicts = await liveConflicts(services, isolatedEntryOf(input.id, context));
             return conflicts.length > 0 ? { conflicts } : {};
         }),
-        // Reads the same rows `diff` filtered out to absorbed, from the same pass over the tree, so the two routes
-        // can't disagree. Span starts at the recorded `landedHead` when it still resolves, else the merge-base anchor.
-        history: i.history.handler(async ({ input, context }) => await historyOf(services, isolatedEntryOf(input.id, context))),
+        // Reads the same rows `diff` filtered out to absorbed, from the pass `diff` just took, so the two routes can't
+        // disagree and the history costs its `git log` alone.
+        history: i.history.handler(async ({ input, context }) => await reader.history(isolatedEntryOf(input.id, context))),
         // Diffs from the same cumulative anchor as the list above, so a file can't drop out of its own row when it
         // lands, and another agent's synced-in work can't appear as this one's.
         fileDiff: i.fileDiff.handler(async ({ input, context }) => {

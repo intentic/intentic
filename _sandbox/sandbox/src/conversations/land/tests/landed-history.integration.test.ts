@@ -1,3 +1,4 @@
+import { observeGitCommands } from "@intentic/base/git";
 import type { IsolatedAgent } from "../../registry/agents-store.js";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
@@ -49,6 +50,28 @@ test("a file history touched again is attributed to the newest commit that left 
     await commitFiles(landing.work, { "app.ts": EDITED }, "put it back");
 
     expect(await placed(landing)).toEqual([{ subject: "put it back", paths: ["app.ts"] }]);
+});
+
+test("asked again as main moves on, only what main gained is walked, and a file it touched again changes carrier", async () => {
+    const landing = await landed({ "app.ts": EDITED, "other.ts": lines({ 2: "EDITED" }) });
+    const taken = await commitAll(landing.work, "take both");
+    expect(await placed(landing)).toEqual([{ subject: "take both", paths: ["app.ts", "other.ts"] }]);
+
+    await commitFiles(landing.work, { "app.ts": `${EDITED}scratch\n` }, "an unrelated edit on top");
+    const back = await commitFiles(landing.work, { "app.ts": EDITED }, "put it back");
+    const spans: string[] = [];
+    observeGitCommands(({ args }) => void (args.includes("log") && spans.push(args.find((arg) => arg.includes("..")) ?? "")));
+    const moved = [
+        { subject: "put it back", paths: ["app.ts"] },
+        { subject: "take both", paths: ["other.ts"] },
+    ];
+    expect(await placed(landing)).toEqual(moved);
+    expect(await placed(landing)).toEqual(moved);
+    expect(spans).toEqual([`${taken}..${back}`]);
+
+    // Main reset behind the last walk: what it found is of a line that is gone.
+    await sh(landing.work, "reset", "-q", "--hard", taken);
+    expect(await placed(landing)).toEqual([{ subject: "take both", paths: ["app.ts", "other.ts"] }]);
 });
 
 test("a landing absorbed through a merge is found at the merge, not lost with it", async () => {

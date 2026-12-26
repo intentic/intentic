@@ -1,6 +1,7 @@
 import type {
     AgentChange,
     AgentChanges,
+    AgentHistory,
     AgentHistoryCommit,
     AgentRepoChanges,
     AgentRepoHistory,
@@ -20,10 +21,10 @@ import { branchLinesOf } from "../branch/branch-land.js";
 import { outsideCheckout } from "../../worktrees/outside-checkout.js";
 import { strayStandings } from "../../worktrees/stray-work.js";
 import { NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../../git/changes/ignored-outputs.js";
-import { agentIgnoredOutputs, agentRepoChanges, agentRepoModules, agentRepoReview, anchorOf, presentInMain } from "../agent-changes.js";
+import { agentIgnoredOutputs, agentRepoChanges, agentRepoModules, agentRepoReview, anchorOf, presentInMain, type ReviewChange } from "../agent-changes.js";
 import { intoOf, landTargetOf } from "../land-target.js";
 import { outstandingConflicts } from "../patch/outstanding-conflicts.js";
-import { commitsCarrying, historySpanStart } from "../landed-history.js";
+import { commitsCarrying, type HistoryCommit, historySpanStart } from "../landed-history.js";
 import { landingExtensionsOf } from "./review-extensions.js";
 
 // What a conversation's review reads, against main as it stands: the rows still its own, what main absorbed, the scratch
@@ -107,19 +108,19 @@ const takenByLastLand = async (
     }
 };
 
-// One repo's part of a review: its rows, how many main has absorbed, and the scratch its live copy keeps.
+// One repo's part of a review: its rows, the ones main has absorbed, and the scratch its live copy keeps.
 const repoReviewOf = async (
     deps: ReviewDeps,
     entry: IsolatedAgent,
     composed: RepoRecord,
-): Promise<{ readonly row?: AgentRepoChanges; readonly absorbed: number; readonly scratch: ScratchPath[] }> => {
+): Promise<{ readonly row?: AgentRepoChanges; readonly absorbed: readonly ReviewChange[]; readonly scratch: ScratchPath[] }> => {
     try {
         // Same reading agent-changes.ts uses for the land's totals, so the two cannot disagree.
         const review = await agentRepoReview(deps.agentWorktrees, entry, composed);
         // Before the empty check: a conversation that wrote nothing but scratch still has something to show.
         const { changes, scratch } = review;
         if (changes.length === 0) {
-            return { absorbed: 0, scratch };
+            return { absorbed: [], scratch };
         }
         const present = await presentInMain(
             deps.agentWorktrees,
@@ -128,6 +129,7 @@ const repoReviewOf = async (
             changes.map((change) => change.path),
         );
         const kept = changes.filter((change) => !present.absorbed.has(change.path));
+        const absorbed = changes.filter((change) => present.absorbed.has(change.path));
         const taken = await takenByLastLand(
             deps,
             entry,
@@ -139,7 +141,7 @@ const repoReviewOf = async (
             Object.assign(change, { landed: present.inWorkspace.has(change.path) || taken.has(change.path) }),
         );
         if (flagged.length === 0) {
-            return { absorbed: present.absorbed.size, scratch };
+            return { absorbed, scratch };
         }
         const [modules, added] = await Promise.all([
             // Reads the worktree's own layout; /workspace/modules walks /work, missing a new package.
@@ -152,11 +154,11 @@ const repoReviewOf = async (
         if (added.length > 0) {
             row.addedDependencies = added;
         }
-        return { row, absorbed: present.absorbed.size, scratch };
+        return { row, absorbed, scratch };
     } catch (error) {
         // One broken worktree (mid-repair, deleted dir) must not 500 the whole review.
         deps.logger.warn({ err: error, repo: composed.repo, id: entry.id }, "agents diff: repo skipped");
-        return { absorbed: 0, scratch: [] };
+        return { absorbed: [], scratch: [] };
     }
 };
 // Re-derived, not replayed: the stored refusal is from land time, rows may since be committed. Served as stored
@@ -167,33 +169,46 @@ export const liveConflicts = async (deps: ReviewDeps, entry: IsolatedAgent): Pro
         : entry.placement.repos.some(({ repo }) => deps.agentWorktrees.repoBusy(repo))
           ? entry.landing.conflicts
           : await outstandingConflicts(deps.agentWorktrees, entry, intoOf(await landTargetOf(deps, entry)), await branchLinesOf(deps, entry.placement));
-// What a conversation's review shows right now, its repos read side by side and kept in composition order.
-const reviewCore = async (deps: ReviewDeps, entry: IsolatedAgent): Promise<AgentChanges> => {
+// One pass over a conversation's work: its review, and per repo the rows that review leaves out because main's history
+// carries them, which are the history's own. Both routes read one pass (review-cache.ts): each derived its own until
+// 2026-12-26, so opening a finished conversation, whose every row is absorbed, counted its lines a second time to run a
+// `git log` of 30 ms (21 s for 98 files on a busy machine).
+export interface ReviewPass {
+    readonly review: AgentChanges;
+    readonly absorbed: readonly { readonly repo: string; readonly changes: readonly ReviewChange[] }[];
+}
+
+// How a reader comes by its pass: read here and now unless it holds one that still stands.
+export type PassReader = (read: () => Promise<ReviewPass>) => Promise<ReviewPass>;
+const readNow: PassReader = (read) => read();
+
+// The pass as the conversation stands right now, its repos read side by side and kept in composition order.
+const reviewPass = async (deps: ReviewDeps, entry: IsolatedAgent): Promise<ReviewPass> => {
     const parts = await Promise.all(entry.placement.repos.map((composed) => repoReviewOf(deps, entry, composed)));
     const repos = parts.flatMap((part) => (part.row === undefined ? [] : [part.row]));
-    const absorbed = parts.reduce((total, part) => total + part.absorbed, 0);
+    const absorbed = entry.placement.repos.flatMap(({ repo }, index) => {
+        const changes = parts[index]?.absorbed ?? [];
+        return changes.length === 0 ? [] : [{ repo, changes }];
+    });
     const scratch = entry.placement.repos.map((composed, index) => ({ repo: composed.repo, paths: parts[index]?.scratch ?? [] }));
     const conflicts = await liveConflicts(deps, entry);
     // Asked of the whole composition, not of the repos that produced rows: a conversation that did all its work
     // on a branch of its own leaves `agent/<id>` empty whenever the turn's carry could not copy it over.
     const elsewhere = await strayStandings(deps.agentWorktrees, entry.id, entry.placement.repos);
     // Tells apart an agent that wrote nothing from one whose every file is committed (AgentChangesSchema).
-    return {
+    const review: AgentChanges = {
         repos,
-        absorbed,
+        absorbed: absorbed.reduce((total, { changes }) => total + changes.length, 0),
         ...scratchField(scratch),
         ...opt("conflicts", conflicts.length > 0 ? conflicts : undefined),
         ...opt("elsewhere", elsewhere.length > 0 ? elsewhere : undefined),
     };
+    return { review, absorbed };
 };
 
-export const reviewOf = async (
-    deps: ReviewDeps,
-    entry: IsolatedAgent,
-    core: (read: () => Promise<AgentChanges>) => Promise<AgentChanges> = (read) => read(),
-): Promise<AgentChanges> => {
-    const [review, outputs, outside] = await Promise.all([
-        core(() => reviewCore(deps, entry)),
+export const reviewOf = async (deps: ReviewDeps, entry: IsolatedAgent, pass: PassReader = readNow): Promise<AgentChanges> => {
+    const [{ review }, outputs, outside] = await Promise.all([
+        pass(() => reviewPass(deps, entry)),
         Promise.all(
             entry.placement.repos.map(async (composed) => ({
                 repo: composed.repo,
@@ -213,59 +228,53 @@ export const reviewOf = async (
     };
 };
 
-// Reads the same rows the review filters out to absorbed, from the same pass over the tree, so the two can't disagree.
-// Span starts at the recorded `landedHead` when it still resolves, else the merge-base anchor.
-export const historyOf = async (deps: ReviewDeps, entry: IsolatedAgent): Promise<{ repos: AgentRepoHistory[]; unaccounted: number }> => {
-    const repos: AgentRepoHistory[] = [];
-    let unaccounted = 0;
-    for (const composed of entry.placement.repos) {
-        try {
-            const { changes } = await agentRepoReview(deps.agentWorktrees, entry, composed);
-            if (changes.length === 0) {
-                continue;
-            }
-            const present = await presentInMain(
-                deps.agentWorktrees,
-                entry,
-                composed,
-                changes.map((change) => change.path),
-            );
-            // Nothing of this repo's work is in history yet; the common case, and free to check.
-            const absorbed = changes.filter((change) => present.absorbed.has(change.path));
-            if (absorbed.length === 0) {
-                continue;
-            }
-            const main = deps.agentWorktrees.mainDir(composed.repo);
-            const head = await feedHeadSha(main);
-            if (head === undefined) {
-                unaccounted += absorbed.length;
-                continue;
-            }
+// Where one repo's absorbed rows went: the commits carrying them, and how many no commit accounts for. Span starts at the
+// recorded `landedHead` when it still resolves, else the merge-base anchor.
+const repoHistoryOf = async (
+    deps: ReviewDeps,
+    entry: IsolatedAgent,
+    composed: RepoRecord,
+    absorbed: readonly ReviewChange[],
+): Promise<{ readonly history?: AgentRepoHistory; readonly unaccounted: number }> => {
+    try {
+        const main = deps.agentWorktrees.mainDir(composed.repo);
+        const head = await feedHeadSha(main);
+        if (head === undefined) {
+            return { unaccounted: absorbed.length };
+        }
+        const byPath = new Map(absorbed.map((change) => [change.path, change]));
+        const carriers = async (): Promise<readonly HistoryCommit[]> => {
             // Anchor read only when the recorded head can't serve: rare, saves a merge-base spawn.
             const landed = composed.landedHead === undefined ? undefined : await historySpanStart(main, composed.landedHead, head);
             const from = landed ?? (await anchorOf(entry.placement, main, main, entry.placement.branch, undefined, composed.base));
-            const byPath = new Map(absorbed.map((change) => [change.path, change]));
-            const commits: AgentHistoryCommit[] = [];
-            let placed = 0;
-            for (const { paths, ...commit } of await commitsCarrying(main, from, head, [...byPath.keys()])) {
-                const rows = paths.flatMap((path) => byPath.get(path) ?? []);
-                if (rows.length === 0) {
-                    continue;
-                }
-                placed += rows.length;
-                commits.push({ ...commit, changes: rows });
-            }
-            // Absorbed but placed nowhere: reached main by a road other than a commit in this span.
-            unaccounted += absorbed.length - placed;
-            if (commits.length === 0) {
-                continue;
-            }
-            const modules = await agentRepoModules(deps.agentWorktrees, entry, composed.repo);
-            repos.push({ repo: composed.repo, commits, modules });
-        } catch (error) {
-            // One unreadable repo must not take down the others, same reasoning as the review above.
-            deps.logger.warn({ err: error, repo: composed.repo, id: entry.id }, "agents history: repo skipped");
-        }
+            return commitsCarrying(main, from, head, [...byPath.keys()]);
+        };
+        const [carried, modules] = await Promise.all([carriers(), agentRepoModules(deps.agentWorktrees, entry, composed.repo)]);
+        const commits = carried.flatMap(({ paths, ...commit }): AgentHistoryCommit[] => {
+            const changes = paths.flatMap((path) => byPath.get(path) ?? []);
+            return changes.length === 0 ? [] : [{ ...commit, changes }];
+        });
+        // Absorbed but placed nowhere: reached main by a road other than a commit in this span.
+        const unaccounted = absorbed.length - commits.reduce((total, { changes }) => total + changes.length, 0);
+        return commits.length === 0 ? { unaccounted } : { history: { repo: composed.repo, commits, modules }, unaccounted };
+    } catch (error) {
+        // One unreadable repo must not take down the others, same reasoning as the review above.
+        deps.logger.warn({ err: error, repo: composed.repo, id: entry.id }, "agents history: repo skipped");
+        return { unaccounted: 0 };
     }
-    return { repos, unaccounted };
+};
+
+// Reads the very rows the review filtered out to absorbed, from the same pass, so the two can't disagree.
+export const historyOf = async (deps: ReviewDeps, entry: IsolatedAgent, pass: PassReader = readNow): Promise<AgentHistory> => {
+    const { absorbed } = await pass(() => reviewPass(deps, entry));
+    const parts = await Promise.all(
+        entry.placement.repos.flatMap((composed) => {
+            const rows = absorbed.find(({ repo }) => repo === composed.repo)?.changes;
+            return rows === undefined ? [] : [repoHistoryOf(deps, entry, composed, rows)];
+        }),
+    );
+    return {
+        repos: parts.flatMap(({ history }) => (history === undefined ? [] : [history])),
+        unaccounted: parts.reduce((total, { unaccounted }) => total + unaccounted, 0),
+    };
 };

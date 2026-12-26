@@ -1,5 +1,5 @@
 import type { WorkspaceModule, AgentHistoryCommit } from "@intentic/sandbox-contract/schemas/git/git";
-import { computed, type Ref } from "vue";
+import { computed, type MaybeRefOrGetter, type Ref, toValue } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import type { AgentReviewFile } from "../review/useAgentChanges";
@@ -16,12 +16,16 @@ export interface AgentHistoryEntry extends AgentHistoryCommit {
     readonly repo: string;
 }
 
+// Named apart from the composable, so the background loader and the panel warm the same cache entry.
+export const agentHistoryQuery = (agentId: MaybeRefOrGetter<string>, at?: MaybeRefOrGetter<string | undefined>) =>
+    rpcQuery(`agents.history`, () => ({ id: toValue(agentId) }), { at });
+
 export function useAgentHistory(agentId: Ref<string>, enabled: Ref<boolean>, at?: Ref<string | undefined>) {
     const reach = computed(() => at?.value);
     // Stale whenever the review is: agentReviewKeys invalidates the two together.
     const { query, error, loaded } = useSandboxQuery(
         {
-            ...rpcQuery(`agents.history`, () => ({ id: agentId.value }), { at: reach }),
+            ...agentHistoryQuery(agentId, reach),
             enabled: computed(() => agentId.value !== `` && enabled.value),
         },
         reach,

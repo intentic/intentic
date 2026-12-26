@@ -16,7 +16,7 @@ import { reviewsToRead, type ReviewToRead } from "./reviewsToRead";
 // (windowFinished's window) in board order: attention, active, then finished; transcript before changes.
 // Skips cards with no registry entry (unregistered), since the daemon does not know their ids.
 
-// Caps board cards warmed; two reads each, kept well under the plan's cap so it can't crowd out review diffs.
+// Caps board cards warmed; two or three reads each, kept well under the plan's cap so it can't crowd out review diffs.
 const MAX_CARDS = 40;
 
 const { lanes } = useAgents();
