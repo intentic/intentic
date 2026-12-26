@@ -71,6 +71,8 @@ impl PageIn {
 /// browser/bar.rs); a build from before 2026-12-25 drops the link. The strip is that window's
 /// bar as well, so the page draws no title bar there; and the app hears a page's word on its
 /// processes from the workspace alone, so this one is told it has none.
+/// dock says this screen has a dock along its bottom (dock.rs), so the page says what its sandbox has for it
+/// (`intentic://dock`) and opens an app pressed there (`intentic-dock-open`).
 pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: PageIn) -> String {
     let in_browser = at == PageIn::Browser;
     let wake = matches!(at, PageIn::Frame { .. });
@@ -80,7 +82,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, inBrowser: {in_browser}, pageBar: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osSettings: true, presence: true, pinnedApps: true, inBrowser: {in_browser}, pageBar: {in_browser}, dock: {}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
@@ -89,6 +91,7 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         !in_browser,
         crate::machine::kiosk(),
         crate::machine::kiosk() && at == PageIn::Strip,
+        in_browser && crate::seams::screen().dock_room().is_some(),
         crate::launch::telemetry_internal()
     )
 }

@@ -22,6 +22,8 @@ export interface TabMenuActions {
     readonly openInYours?: (() => void) | undefined;
     // Present on a sandbox's own tab.
     readonly settings?: (() => void) | undefined;
+    // Present on a sandbox's tab on a screen with a dock: put into it, or taken out.
+    readonly dock?: { readonly held: boolean; readonly turn: () => void } | undefined;
     // Present on a tab of this computer's browser: the sandboxes its page can be opened in, by name.
     readonly openInSandbox?: readonly { readonly label: string; readonly run: () => void }[] | undefined;
     readonly close: () => void;
@@ -35,6 +37,8 @@ export interface TabMenuWords {
     readonly reload: string;
     readonly duplicate: string;
     readonly settings?: string | undefined;
+    readonly keepInDock?: string | undefined;
+    readonly removeFromDock?: string | undefined;
     readonly pin?: string | undefined;
     readonly unpin?: string | undefined;
     readonly takeOut?: string | undefined;
@@ -93,6 +97,9 @@ const windowRows = ({ words, act: { ownWindow } }: TabMenuInput): MenuItem[] =>
         ? []
         : [{ label: ownWindow.out ? words.putBack : words.takeOut, icon: `picture-in-picture`, command: ownWindow.move }];
 
+const dockRows = ({ words, act: { dock } }: TabMenuInput): MenuItem[] =>
+    dock === undefined ? [] : [{ label: dock.held ? words.removeFromDock : words.keepInDock, icon: `dock`, command: dock.turn }];
+
 // Where else its page can be opened: the reader's own browser, or a sandbox's.
 const elsewhereRows = ({ words, act }: TabMenuInput): MenuItem[] => [
     ...(act.openInYours === undefined ? [] : [{ label: words.openInYours, icon: `external-link`, command: act.openInYours }]),
@@ -111,6 +118,7 @@ const pageRows = (input: TabMenuInput): MenuItem[] => {
         ...(act.duplicate === undefined ? [] : [{ label: words.duplicate, icon: `clone`, command: act.duplicate }]),
         ...pinRows(input),
         ...windowRows(input),
+        ...dockRows(input),
         ...muteRows(input),
         { label: words.copyAddress, icon: `copy`, command: act.copyAddress },
         ...elsewhereRows(input),

@@ -94,6 +94,16 @@ it(`is the same over This computer, which is what is in front there and no tab i
     expect(acts).toEqual([{ do: `select`, id: 3 }, { do: `open` }, { do: `select`, id: 3 }]);
 });
 
+it(`leaves the bottom of the screen to the dock while something is in it`, async () => {
+    const { style } = document.documentElement;
+    const room = (): string => style.getPropertyValue(`--os-dock-room`);
+    await mount(BrowserStrip, { ...own, roster: { ...roster, dock: 84 }, state });
+    expect(room()).toBe(`84px`);
+    app?.unmount();
+    await mount(BrowserStrip, { ...own, roster: { ...roster, dock: 0 }, state });
+    expect(room()).toBe(``);
+});
+
 describe(`the machine's end of the bar`, () => {
     const wifi = { connected: true, kind: `wifi`, name: `Harbor`, signal: 80 };
     const running = async () => {

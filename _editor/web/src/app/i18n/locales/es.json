@@ -6740,6 +6740,11 @@
         }
     },
     "local": {
+        "dock": {
+            "label": "Dock",
+            "keep": "Mantener en el Dock",
+            "remove": "Quitar del Dock"
+        },
         "bringBackReview": {
             "header": "Traer del sandbox",
             "intro": "Elige los cambios que copiar a esta carpeta. Deshacer devuelve la carpeta a su estado anterior.",

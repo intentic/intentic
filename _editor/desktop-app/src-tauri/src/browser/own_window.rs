@@ -781,14 +781,20 @@ pub(super) fn carry(app: &AppHandle, from: &str, step: Carry) {
     match step {
         Carry::Lift { id, at, grip } => take_out(app, from, id, Some((at, grip))),
         Carry::Move { at, over } => {
-            let turned = {
+            {
                 let mut carried = browser.carried();
                 let Some(carried) = carried.as_mut().filter(|carried| carried.home == from) else {
                     return;
                 };
                 carried.at = at;
+            }
+            // The dock draws what is over it in the place it would have, as the strip does.
+            let docked = over_dock(app);
+            let over = over || docked.is_some();
+            crate::seams::screen().over_dock(app, docked, at.x);
+            let turned = browser.carried().as_mut().and_then(|carried| {
                 (std::mem::replace(&mut carried.over, over) != over).then(|| carried.label.clone())
-            };
+            });
             // Its window may still be on its way, and comes up as this left it (`come_up`).
             match turned.filter(|label| is_moved_in(&browser, label)) {
                 Some(label) if over && afloat::here() => afloat::put_away(&label),
@@ -804,6 +810,11 @@ pub(super) fn carry(app: &AppHandle, from: &str, step: Carry) {
             }
         }
         Carry::Drop { to } => {
+            // Let go of over the dock, a sandbox is in it from now on, and its tab is where it was.
+            if let Some(sandbox) = over_dock(app) {
+                crate::seams::screen().dock(app, sandbox, true);
+                return carry(app, from, Carry::Cancel);
+            }
             let Some(carried) = browser.carried().take() else {
                 return;
             };
@@ -814,11 +825,34 @@ pub(super) fn carry(app: &AppHandle, from: &str, step: Carry) {
             }
         }
         Carry::Cancel => {
+            crate::seams::screen().over_dock(app, None, 0.0);
             if let Some(carried) = browser.carried().take() {
                 back_once_up(app, &carried.label, None);
             }
         }
     }
+}
+
+/// The sandbox under the pointer that carries its tab, where that is past the bottom of the strip's window: only the dock
+/// is there (dock.rs).
+fn over_dock(app: &AppHandle) -> Option<String> {
+    if crate::seams::screen().dock_room().unwrap_or_default() == 0 {
+        return None;
+    }
+    let browser = app.state::<Browser>();
+    let (label, home, at) = {
+        let carried = browser.carried();
+        let carried = carried.as_ref()?;
+        (carried.label.clone(), carried.home.clone(), carried.at)
+    };
+    let strip = view::stood(app, &home)?;
+    if at.y * strip.scale < f64::from(strip.size.1) {
+        return None;
+    }
+    let hosts = browser.hosts();
+    let host = hosts.get(&label)?;
+    let tab = host.tab().and_then(|id| host.tabs.get(id))?;
+    tab.sandbox.clone().filter(|id| tab.is_sandbox(id))
 }
 
 /// Whether window `label` has what was taken out for it.

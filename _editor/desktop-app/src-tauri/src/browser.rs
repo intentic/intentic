@@ -473,6 +473,10 @@ fn tell(app: &AppHandle, label: &str) {
     let state = state_of(app, label);
     view::say(app, label, STATE_EVENT, state);
     own_window::retell(app, label);
+    // The dock says which of what is in it is open, and in front.
+    if screen::is(label) {
+        crate::seams::screen().tabs_changed(app);
+    }
 }
 
 /// The browser's own window is named after its page, as the taskbar and the window switcher show it. The screen has neither
@@ -1288,6 +1292,16 @@ pub enum Act {
     CloseNative {
         window: i64,
     },
+    /// A sandbox put in this screen's dock, where the pointer that carried it was, or taken out of it (dock.rs).
+    Dock {
+        sandbox: String,
+        on: bool,
+    },
+    /// One carried over the dock, at `x` of the screen's width; or none any more.
+    OverDock {
+        sandbox: Option<String>,
+        x: f64,
+    },
 }
 
 impl Act {
@@ -1326,6 +1340,14 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         }
         Act::CloseNative { window } => {
             native::close(window);
+            return None;
+        }
+        Act::Dock { sandbox, on } => {
+            crate::seams::screen().dock(app, sandbox, on);
+            return None;
+        }
+        Act::OverDock { sandbox, x } => {
+            crate::seams::screen().over_dock(app, sandbox, x);
             return None;
         }
         Act::Read { id, on } if is_own(app, label, id) => reading::turn(app, id, Some(on)),
@@ -1579,6 +1601,8 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::PinSandbox { .. }
             | Act::RaiseNative { .. }
             | Act::CloseNative { .. }
+            | Act::Dock { .. }
+            | Act::OverDock { .. }
             | Act::Read { .. }
             | Act::ReadLink { .. }
             | Act::ReadTo { .. }

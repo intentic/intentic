@@ -22,7 +22,7 @@ import type {
     LocalBrowserTab,
 } from "../../../app/environments/localHost";
 import LiveTabStrip from "../../../features/browsers/LiveTabStrip.vue";
-import { tabMenu } from "../../../features/browsers/pageTabMenu";
+import { type TabMenuActions, tabMenu } from "../../../features/browsers/pageTabMenu";
 import type { StripTab } from "../../../features/browsers/stripTab";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import { closedOf, nativeTabOf, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
@@ -113,6 +113,10 @@ const dockingTab = computed(() => (docking.value === undefined ? undefined : { i
 
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
 const sending = shallowRef<{ readonly sandbox: LocalBrowserSandbox; readonly tab: { readonly id: number; readonly url: string } }>();
+const dockOf = (sandbox: string): TabMenuActions[`dock`] => {
+    const held = boxOf(sandbox)?.docked === true;
+    return roster?.dock === undefined ? undefined : { held, turn: () => act({ do: `dock`, sandbox, on: !held }) };
+};
 const menuOf = (tab: StripTab): MenuItem[] => {
     const listed = pages.value.find((candidate) => candidate.id === tab.id);
     const id = idOf(tab);
@@ -142,6 +146,8 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             openInYours: t(`browsers.browsers.openInYourBrowser`),
             close: t(`browsers.browsers.closeTab`),
             settings: t(`shared.settings`),
+            keepInDock: t(`local.dock.keep`),
+            removeFromDock: t(`local.dock.remove`),
             closeOthers: t(`browsers.browsers.closeOtherTabs`),
             closeRight: t(`browsers.browsers.closeTabsRight`),
             reopen: t(`browsers.browsers.reopenClosedTab`),
@@ -155,6 +161,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             ownWindow: { out: tab.out !== undefined, move: () => act({ do: tab.out === undefined ? `takeOut` : `putBack`, id }) },
             copyAddress: () => void writeClipboard(listed.url),
             settings: own.drawn === `editor` && box !== undefined ? () => act({ do: `sandbox`, path: sandboxSettingsPath(box) }) : undefined,
+            dock: own.drawn === `editor` && box !== undefined ? dockOf(box) : undefined,
             // A sandbox has none of this computer's files, and is itself no page of another's browser.
             openInSandbox: (own.drawn !== undefined || listed.url.startsWith(`file:`) ? [] : sandboxes).map((sandbox) => ({
                 label: t(`local.browser.send.openIn`, { name: sandbox.name }),

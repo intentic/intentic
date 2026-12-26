@@ -304,7 +304,11 @@ export type LocalBrowserAct =
     | { readonly do: `takeOut`; readonly id: number }
     /** With no tab said, the one whose window this is; with no place, where it stood. */
     | { readonly do: `putBack`; readonly id?: number; readonly to?: number }
-    | { readonly do: `raiseNative` | `closeNative`; readonly window: number };
+    | { readonly do: `raiseNative` | `closeNative`; readonly window: number }
+    /** Kept in Intentic OS's dock, where the pointer let go of it if it was carried there, or taken out of it. */
+    | { readonly do: `dock`; readonly sandbox: string; readonly on: boolean }
+    /** One carried over the dock, `x` along this page; none where it is over it no more. */
+    | { readonly do: `overDock`; readonly sandbox?: string; readonly x: number };
 
 /** One of the person's sandboxes, as a new tab and the strip draw it. */
 export interface LocalBrowserListed {
@@ -318,6 +322,8 @@ export interface LocalBrowserListed {
     readonly working?: number;
     /** It runs on this computer, so what is opened of it is drawn here and not sent over the network. */
     readonly here?: boolean;
+    /** It is in Intentic OS's dock. */
+    readonly docked?: boolean;
     /** The person's choice, on every computer they sign in on: its tab leads the strip, and a new tab has its apps. */
     readonly pinned?: boolean;
     readonly apps?: readonly LocalBrowserSandboxApp[];
@@ -345,6 +351,8 @@ export interface LocalBrowserRoster {
     readonly signedIn: boolean;
     readonly account?: LocalBrowserAccount;
     readonly sandboxes: readonly LocalBrowserListed[];
+    /** How much of the bottom of Intentic OS's screen its dock has, which is none while nothing is in it. On its screen alone. */
+    readonly dock?: number;
 }
 
 /** The rectangle left for the page in front, in this page's CSS pixels. */

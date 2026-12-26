@@ -8,9 +8,11 @@ import type { LocalBrowserHost } from "../../app/environments/localHost";
 import { drawsOsBar } from "../../app/environments/osScreen";
 import { startAppI18n } from "../../app/i18n";
 import { installDocumentAppearance } from "../../features/settings/documentAppearance";
+import DockCarrier from "../dock/DockCarrier.vue";
 import OsBarEnd from "../../shell/os/OsBarEnd.vue";
 import { installTextZoom } from "../../workbench/window/textZoom";
 import BrowserWindow from "./BrowserWindow.vue";
+import { SYSTEM_DOCK } from "./newTab/systemDock";
 import { SYSTEM_END } from "./strip/systemEnd";
 import "../../styles.css";
 
@@ -30,6 +32,7 @@ export const openBrowserWindow = async (host: LocalBrowserHost): Promise<void> =
     app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:any(.*)*`, component: { render: () => null } }] }));
     if (drawsOsBar()) {
         app.provide(SYSTEM_END, OsBarEnd);
+        app.provide(SYSTEM_DOCK, DockCarrier);
     }
     installUi(app);
     app.mount(`#app`);

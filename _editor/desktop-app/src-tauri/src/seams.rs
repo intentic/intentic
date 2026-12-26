@@ -198,6 +198,26 @@ pub trait Screen: Sync {
     fn to_this_computer(&self, _app: &AppHandle) {}
     /// Its size may have changed: a window that fills it has another.
     fn resized(&self, _app: &AppHandle) {}
+    /// What is open, or how the person's sandboxes stand, is drawn anew.
+    fn tabs_changed(&self, _app: &AppHandle) {}
+
+    /* Its dock, along the bottom (dock.rs, on Intentic OS). */
+
+    /// How much of the screen's bottom that has now; none where a screen has no dock.
+    fn dock_room(&self) -> Option<u32> {
+        None
+    }
+    /// Whether `sandbox` is in it.
+    fn in_dock(&self, _app: &AppHandle, _sandbox: &str) -> bool {
+        false
+    }
+    /// Has `sandbox` in it, where the pointer that let go of it was, or no longer.
+    fn dock(&self, _app: &AppHandle, _sandbox: String, _on: bool) {}
+    /// `sandbox` is carried over it at `x` of the screen's width, or nothing is any more.
+    fn over_dock(&self, _app: &AppHandle, _sandbox: Option<String>, _x: f64) {}
+
+    /* What it opens. */
+
     /// Opens `url` where a link out of the app goes.
     fn open_link(&self, app: &AppHandle, url: &str) -> Result<(), String> {
         open_outside(app, url)

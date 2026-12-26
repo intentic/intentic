@@ -13,6 +13,7 @@ mod cli_path;
 mod commands;
 mod desktop_entry;
 mod device_pair;
+mod dock;
 mod drop_copy;
 mod engine;
 mod engine_keeper;
@@ -301,6 +302,11 @@ pub fn run() {
             windows::quit_card::quit_card_answer,
             // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
             windows::link_card::link_card_act,
+            // The dock of Intentic OS's screen (dock.rs), granted to its page alone (capabilities/dock.json).
+            dock::dock_state,
+            dock::dock_drawn,
+            dock::dock_reach,
+            dock::dock_press,
             // The system settings' opening from This device.
             windows::system_settings::system_settings_open,
             // The app's own file picker on Intentic OS (picker.rs): its card's three, and a page's own pick.

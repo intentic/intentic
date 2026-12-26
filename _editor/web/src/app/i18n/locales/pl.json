@@ -17183,6 +17183,11 @@
         }
     },
     "local": {
+        "dock": {
+            "label": "Dock",
+            "keep": "Zatrzymaj w Docku",
+            "remove": "Usuń z Docka"
+        },
         "bringBackReview": {
             "header": "Przenieś z powrotem z sandboxa",
             "intro": "Wybierz zmiany do skopiowania do tego folderu. Cofnij przywraca folder do poprzedniego stanu.",

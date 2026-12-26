@@ -7,6 +7,9 @@ pub const BROWSER: &str = "Intentic Browser";
 /// The window of Intentic OS's own settings (windows/system_settings.rs).
 pub const SYSTEM_SETTINGS: &str = "system-settings";
 
+/// The window of the dock along the bottom of Intentic OS's screen (dock.rs).
+pub const DOCK: &str = "dock";
+
 /// The label prefix of a window of the browser's own.
 pub const BROWSER_WINDOW: &str = "browser-";
 

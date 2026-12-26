@@ -6740,6 +6740,11 @@
         }
     },
     "local": {
+        "dock": {
+            "label": "Dock",
+            "keep": "Garder dans le Dock",
+            "remove": "Supprimer du Dock"
+        },
         "bringBackReview": {
             "header": "Récupérer depuis le sandbox",
             "intro": "Choisissez les modifications à copier dans ce dossier. Annuler remet le dossier dans son état initial.",

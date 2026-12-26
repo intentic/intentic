@@ -7,7 +7,7 @@ import { DEFAULT_TEXT_SIZE, TEXT_SIZES } from "@intentic/ui/text-size";
 // size nothing draws.
 
 const read = (path: string): string => readFileSync(resolve(import.meta.dirname, path), `utf8`);
-const PAGES = [`../index.html`, `../../desktop-app/local.html`, `../../desktop-app/sandbox.html`];
+const PAGES = [`../index.html`, `../../desktop-app/local.html`, `../../desktop-app/sandbox.html`, `../../desktop-app/dock.html`];
 const painted = TEXT_SIZES.filter((size) => size !== DEFAULT_TEXT_SIZE);
 
 describe(`the text size ladder before a module loads`, () => {

@@ -14,8 +14,9 @@ const fromRoot = (path: string): string => join(repoRoot(import.meta.url), path)
 const here = (path: string): string => join(packageRoot(import.meta.url), path);
 
 // Every document request answers with the one page, as the app's asset protocol does in a built app: the sandbox face
-// for `/files/sandbox`, the browser's own window for `/files/browser`, the folder face for everything else.
-const PAGES = [`sandbox`, `browser`] as const;
+// for `/files/sandbox`, the browser's own window for `/files/browser`, Intentic OS's dock for `/files/dock`, the folder face
+// for everything else.
+const PAGES = [`sandbox`, `browser`, `dock`] as const;
 const onePage = (): Plugin => ({
     name: `local-face-one-page`,
     configureServer: (server) => {
@@ -94,6 +95,8 @@ export const LOCAL_ALIASES = {
     "@intentic/web/local-host": fromRoot(`_editor/web/src/app/environments/localHost.ts`),
     // Intentic Browser's own window (local/browser.ts).
     "@intentic/web/browser-window": fromRoot(`_editor/web/src/local/browser/browserWindow.ts`),
+    // Intentic OS's dock (local/dock.ts).
+    "@intentic/web/dock-window": fromRoot(`_editor/web/src/local/dock/dockWindow.ts`),
     // The process list both faces draw (src/processes.ts).
     "@intentic/web/process-report": fromRoot(`_editor/web/src/app/environments/processes/processReport.ts`),
 };
@@ -121,7 +124,9 @@ export default defineConfig({
         modulePreload: false,
         cssCodeSplit: false,
         // The folder face, the sandbox face (local/sandbox.ts): this computer's sandboxes when the internet is out, and the
-        // browser's own window (local/browser.ts).
-        rolldownOptions: { input: { local: here(`local.html`), sandbox: here(`sandbox.html`), browser: here(`browser.html`) } },
+        // browser's own window (local/browser.ts) and Intentic OS's dock (local/dock.ts).
+        rolldownOptions: {
+            input: { local: here(`local.html`), sandbox: here(`sandbox.html`), browser: here(`browser.html`), dock: here(`dock.html`) },
+        },
     },
 });

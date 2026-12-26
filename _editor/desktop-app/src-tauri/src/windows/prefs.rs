@@ -213,7 +213,9 @@ fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
     let script = tell_script(version, &changed);
     for page in app.webviews().into_values() {
         let label = page.label();
-        let local = is_local_window(label) || crate::labels::is_document(label);
+        let local = is_local_window(label)
+            || crate::labels::is_document(label)
+            || label == crate::labels::DOCK;
         let wears = Some(label) != from && (local || (label == WORKSPACE && !is_accounts));
         if wears {
             let _ = page.eval(&script);

@@ -8,6 +8,7 @@
         "paths": {
             "@intentic/web/main": ["./local/editor-entry.d.ts"],
             "@intentic/web/browser-window": ["./local/browser-entry.d.ts"],
+            "@intentic/web/dock-window": ["./local/dock-entry.d.ts"],
             "@intentic/web/local": ["../../_editor/web/src/app/environments/local.ts"],
             "@intentic/web/local-host": ["../../_editor/web/src/app/environments/localHost.ts"],
             // The process list both faces draw (src/processes.ts mirrors it to the app).

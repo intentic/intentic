@@ -14,6 +14,8 @@ const words = {
     closeRight: `Close tabs to the right`,
     reopen: `Reopen closed tab`,
     recentlyClosed: `Recently closed`,
+    keepInDock: `Keep in Dock`,
+    removeFromDock: `Remove from Dock`,
 };
 
 const page = (id: string, extra: Partial<BrowserPage> = {}): BrowserPage => ({ id, url: `https://${id}.test/`, active: false, ...extra });
@@ -35,7 +37,11 @@ const actions = (): TabMenuActions & { readonly calls: string[] } => {
 
 // The menu as a line of its rows, a separator as `—` and a submenu's rows in brackets after its label.
 const rows = (items: readonly MenuItem[]): string =>
-    items.map((item) => (item.separator === true ? `—` : item.items === undefined ? String(item.label) : `${String(item.label)} [${rows(item.items)}]`)).join(` | `);
+    items
+        .map((item) =>
+            item.separator === true ? `—` : item.items === undefined ? String(item.label) : `${String(item.label)} [${rows(item.items)}]`,
+        )
+        .join(` | `);
 
 const run = (items: readonly MenuItem[], label: string): void => {
     const row = items.flatMap((item) => [item, ...(item.items ?? [])]).find((item) => item.label === label);
@@ -58,6 +64,22 @@ describe(`a web page tab's own menu`, () => {
         expect(act.calls).toEqual([`yours`]);
         const blank = page(`a`, { url: `about:blank` });
         expect(rows(tabMenu({ page: blank, pages: [blank], closed: [], words, act }))).toBe(`Reload | — | Close tab`);
+    });
+
+    test(`puts a sandbox's tab into the dock of a screen that has one, and takes it out`, () => {
+        const act = actions();
+        const menuFor = (held: boolean): readonly MenuItem[] =>
+            tabMenu({
+                page: page(`a`),
+                pages: [page(`a`)],
+                closed: [],
+                words,
+                act: { ...act, duplicate: undefined, dock: { held, turn: () => act.calls.push(`dock`) } },
+            });
+        expect(rows(menuFor(false))).toBe(`Reload | Keep in Dock | Copy address | — | Close tab`);
+        expect(rows(menuFor(true))).toBe(`Reload | Remove from Dock | Copy address | — | Close tab`);
+        run(menuFor(true), `Remove from Dock`);
+        expect(act.calls).toEqual([`dock`]);
     });
 
     test(`offers a page of this computer's browser in each paired sandbox, and a new tab in none`, () => {

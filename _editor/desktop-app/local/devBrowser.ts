@@ -28,7 +28,8 @@ import { type DevWindow, devWindow } from "./devOwnWindow";
    to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded. What is dropped
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
-   `?own=tab|app|sandbox` is a window with one of them in it, taken out of a strip; `?os` is Intentic OS's screen (devOs.ts). Any page but the front of its site is an article, and `?read` starts
+   `?own=tab|app|sandbox` is a window with one of them in it, taken out of a strip; `?os` is Intentic OS's screen (devOs.ts), and
+   `?dock=<id>,<id>` what is in its dock, which is a page of its own (devDock.ts). Any page but the front of its site is an article, and `?read` starts
    on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
@@ -201,6 +202,7 @@ const BOXES = [`Bright Harbor`, `Quiet Meadow`, `Tall Cedar`, `Warm Ember`, `Swi
 const PRESENCES = [`working`, `awake`, `asleep`, `fault`, `asleep`] as const;
 const logoOf = (at: number): string =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="hsl(${at * 67} 55% 52%)"/><circle cx="16" cy="16" r="8" fill="white" fill-opacity=".85"/></svg>`)}`;
+let docked: readonly string[] = (query.get(`dock`) ?? ``).split(`,`).filter((id) => id !== ``);
 const roster = (): LocalBrowserRoster => ({
     signedIn: !query.has(`signedOut`),
     ...(query.has(`signedOut`) ? {} : { account: { email: `mia@brightharbor.example`, name: `Mia Harbor` } }),
@@ -212,10 +214,12 @@ const roster = (): LocalBrowserRoster => ({
               ...(at % 4 === 2 ? {} : { image: logoOf(at) }),
               presence: PRESENCES[at % PRESENCES.length] ?? `asleep`,
               ...(at === 0 ? { here: true } : {}),
+              ...(docked.includes(`box${at + 1}`) ? { docked: true } : {}),
               ...(at === 1 || at === 6 ? { needsYou: 2 } : {}),
               ...(PRESENCES[at % PRESENCES.length] === `working` ? { working: 3 } : {}),
               ...(pins.includes(`box${at + 1}`) ? { pinned: true, apps: APPS.slice(0, Number(query.get(`apps`) ?? 5)) } : {}),
           })),
+    ...(query.has(`os`) ? { dock: docked.length === 0 ? 0 : 84 } : {}),
 });
 
 /* On Intentic OS's screen, a window an app of the sandbox on this computer drew itself: `?os`. */
@@ -560,6 +564,10 @@ const act = (asked: LocalBrowserAct): void => {
         case `raiseNative`:
             raise(undefined);
             natives = natives.map((native) => ({ ...native, front: native.window === asked.window }));
+            break;
+        case `dock`:
+            docked = [...docked.filter((id) => id !== asked.sandbox), ...(asked.on ? [asked.sandbox] : [])];
+            void emit(`browser://roster`, roster());
             break;
         case `closeNative`:
             natives = natives.filter((native) => native.window !== asked.window);

@@ -277,6 +277,35 @@ pub fn build_browser_window(
     Ok(window)
 }
 
+/// The dock's window on Intentic OS's screen (dock.rs), seen through where its page draws nothing, on a computer that can
+/// (rendering.rs). On screen at once, for sway to know it: its page has nothing drawn by then.
+#[cfg(target_os = "linux")]
+pub(crate) fn build_dock_window(
+    app: &AppHandle,
+    label: &str,
+    title: &str,
+    size: (f64, f64),
+) -> Result<WebviewWindow, String> {
+    let mut builder = local_page!(
+        WebviewWindowBuilder::new(app, label, WebviewUrl::App("files/dock".into())),
+        app,
+        label,
+        ""
+    )
+    .title(title)
+    .decorations(false)
+    .shadow(false)
+    .skip_taskbar(true)
+    .focused(false)
+    .inner_size(size.0, size.1);
+    if crate::rendering::see_through() {
+        builder = builder
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .transparent(true);
+    }
+    builder.build().map_err(|error| error.to_string())
+}
+
 /// How long a browser's window waits for its page to draw before it is on screen anyway: past it, an empty window says
 /// more than none does.
 pub(crate) const DRAWS_WITHIN: Duration = Duration::from_millis(600);

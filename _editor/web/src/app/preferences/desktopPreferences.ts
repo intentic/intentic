@@ -85,6 +85,22 @@ const sayAll = (): void => {
     }, SETTLE_MS);
 };
 
+/** Has `wear` put on what the app hands this page, now and later: all there is to it for a page nothing is chosen on, as
+ *  Intentic OS's dock is (local/dock/dockWindow.ts). local.html took the handover before it painted; a page without that
+ *  step (a dev server's) takes it here. */
+export const wearDesktopPreferences = (wear: Parameters<typeof take>[1] = adoptPreference): void => {
+    const given = handedOver();
+    if (given !== undefined) {
+        take(given, wear);
+    }
+    window.__INTENTIC_PREFS_IN__ = (carried) => {
+        const changed = read(carried);
+        if (changed !== undefined) {
+            take(changed, wear);
+        }
+    };
+};
+
 /**
  * Started once per page (main.ts), inside the desktop app only; the app's offline copy of the editor takes no part.
  * Returns the stop: the page no longer heard by the app nor speaking to it.
@@ -100,20 +116,9 @@ export const startDesktopPreferences = (): (() => void) => {
     };
     // THE WORKSPACE is the account's word: a choice made on This computer, while this page was up or not, is taken as made
     // here, and the whole set is said at the start and whenever any of it changes, from wherever. THIS COMPUTER wears the
-    // workspace's word and says each choice made here for the workspace to keep. local.html took the handover before it
-    // painted; a page without that step (a dev server's) takes it here.
+    // workspace's word and says each choice made here for the workspace to keep.
     const workspace = localFace() === undefined;
-    const wear = workspace ? choosePreference : adoptPreference;
-    const given = handedOver();
-    if (given !== undefined) {
-        take(given, wear);
-    }
-    window.__INTENTIC_PREFS_IN__ = (carried) => {
-        const changed = read(carried);
-        if (changed !== undefined) {
-            take(changed, wear);
-        }
-    };
+    wearDesktopPreferences(workspace ? choosePreference : adoptPreference);
     if (!workspace) {
         return stop(
             onPreferenceWrite((key, raw) => {

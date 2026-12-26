@@ -6740,6 +6740,11 @@
         }
     },
     "local": {
+        "dock": {
+            "label": "Dock",
+            "keep": "Keep in Dock",
+            "remove": "Remove from Dock"
+        },
         "bringBackReview": {
             "header": "Bring back from the sandbox",
             "intro": "Choose the changes to copy into this folder. Undo puts the folder back as it was.",

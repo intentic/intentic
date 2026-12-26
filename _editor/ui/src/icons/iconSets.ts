@@ -64,6 +64,7 @@ export const ICONS = {
     deployments: NAVIGATION_GLYPHS[`deployments`],
     desktop: OBJECT_GLYPHS[`desktop`],
     discord: BRAND_GLYPHS[`discord`],
+    dock: NAVIGATION_GLYPHS[`dock`],
     docker: OBJECT_GLYPHS[`docker`],
     download: ACTION_GLYPHS[`download`],
     ellipsis: NAVIGATION_GLYPHS[`ellipsis`],
