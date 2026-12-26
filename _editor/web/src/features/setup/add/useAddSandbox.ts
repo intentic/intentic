@@ -9,7 +9,6 @@ import { track } from "../../../app/analytics";
 import { operationRunning, runOperation } from "../../../workbench/operations/operations";
 import { type DesktopSetupArgs, desktopSetupLink, desktopSetupStopLink } from "../../../app/environments/desktop";
 import { arrivingMode, profileForMode } from "../../../app/useProfile";
-import { seedLookForHandsOff } from "./seedLook";
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 import { holdPosture } from "../../../models/sandbox/guardrails/heldPosture";
 import type { apiClient } from "../../../lib/useApi";
@@ -456,7 +455,6 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             row.created.value = made;
             row.createdHere.value = true;
             track(`sandbox_add_started`, { target: target === HERE || target === HOSTED || target === COMMAND ? target : `machine`, mode: flows.mode.value });
-            seedLookForHandsOff(flows.mode.value, host.sandbox.sandboxes.value.filter((each) => each.id !== made.id).length);
             holdPosture(made.id, flows.posture.value);
             await (target === HOSTED ? startHosted() : startWithCode(target, made.id, sandboxName));
         }, error);

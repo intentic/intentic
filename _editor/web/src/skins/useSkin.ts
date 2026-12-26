@@ -1,5 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { definePreference } from "@intentic/ui/preference";
+import { definePreference, storedPreference } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
 
 // A skin (`sanctum`, `sanctum-sunset`, `silver`) is the workspace's whole look, applied as one `data-skin` attribute on
@@ -11,10 +11,11 @@ import { useTheme } from "@intentic/ui/theme";
 
 /** What is on <html>. */
 export type Skin = "none" | "sanctum" | "sanctum-sunset" | "silver";
-/** What the setting holds; `system` is the default, and means "whatever the resolved scheme asks for". */
+/** What the setting holds; `system` follows the resolved scheme when chosen. */
 export type SkinChoice = "system" | Skin;
 
 const STORAGE_KEY = `ui-skin`;
+const SCHEME_STORAGE_KEY = `ui-color-scheme`;
 const ATTRIBUTE = `data-skin`;
 const SKINS: ReadonlySet<unknown> = new Set<Skin>([`none`, `sanctum`, `sanctum-sunset`, `silver`]);
 const isSkin = (value: unknown): value is Skin => SKINS.has(value);
@@ -31,7 +32,14 @@ const apply = (value: Skin): void => {
 
 const choice: Ref<SkinChoice> = definePreference<SkinChoice>({
     key: STORAGE_KEY,
-    read: (raw) => (isSkin(raw) ? raw : `system`),
+    // Both halves absent means no look has been chosen: Sunset is the app default. If only one half is present, let
+    // the missing half follow its old System behavior so a previously stored partial preference still reads the same.
+    read: (raw) => {
+        if (raw === `system` || isSkin(raw)) {
+            return raw;
+        }
+        return raw === null && storedPreference(SCHEME_STORAGE_KEY) === null ? `sanctum-sunset` : `system`;
+    },
     write: (value) => value,
 });
 

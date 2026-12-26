@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- No look in the tag, for the reason _editor/web/index.html carries none: this IS that app, and it opens in
-     the reader's own light. Both attributes spell their off state by being absent. -->
+<!-- No look in the tag, for the reason _editor/web/index.html carries none: the app applies Sunset before paint when
+     neither half has been chosen. Both attributes spell their off state by being absent. -->
 <html lang="en">
     <head>
         <meta charset="utf-8" />
@@ -10,9 +10,8 @@
         <!-- Approximates the canvas token in each scheme (oklch(16% 0.007 65) dark, paper-tinted surface-100 light);
              repointed by the script below, since this page can hold a scheme that parts from the reader's OS. -->
         <meta name="theme-color" content="#f4f1ec" />
-<!-- The app's own pre-paint rule, minus the profile half no demo link carries: a stored choice, else the OS,
-             else daylight — and sanctum is the dark look, so an unpinned skin follows the scheme. Keeping this in
-             step with _editor/web/index.html is what stops the demo painting one look and useTheme correcting it. -->
+<!-- The app's own pre-paint rule, minus the profile half no demo link carries: a stored choice, else Sunset. Keeping
+             this in step with _editor/web/index.html stops the demo painting one look and useTheme correcting it. -->
         <script>
             try {
                 // EVERY SETTING IS THE SIGNED-IN ACCOUNT'S, kept in its drawer as `intentic@<account>/<name>` for the account this
@@ -24,12 +23,10 @@
                     var own = localStorage.getItem(drawer + name);
                     return own === null && drawer ? localStorage.getItem(name) : own;
                 };
-                // The embedded demo follows the same media query as the surrounding page.
+                // The isolated embedded demo opens in the app's Sunset default.
                 if (window.name === "intentic-demo-hero") {
-                    if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-                        document.documentElement.setAttribute("data-mode", "dark");
-                        document.documentElement.setAttribute("data-skin", "sanctum");
-                    }
+                    document.documentElement.setAttribute("data-mode", "dark");
+                    document.documentElement.setAttribute("data-skin", "sanctum-sunset");
                 } else {
                     // THE DESK RECORDING IS READ IN DAYLIGHT, UNSKINNED, AS A MAKER.
                     // Written here so the first frame is already in it; a `?mode=desk` link is this page's own, and the
@@ -42,9 +39,13 @@
                         localStorage.setItem(drawer + "ui-diff-prose", "on");
                     }
                     var uiScheme = setting("ui-color-scheme");
+                    var uiSkin = setting("ui-skin");
+                    if (uiScheme === null && uiSkin === null) {
+                        uiScheme = "dark";
+                        uiSkin = "sanctum-sunset";
+                    }
                     var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
                     if (dark) document.documentElement.setAttribute("data-mode", "dark");
-                    var uiSkin = setting("ui-skin");
                     var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
                     if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
                     var themeMeta = document.querySelector('meta[name="theme-color"]');

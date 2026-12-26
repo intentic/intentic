@@ -31,8 +31,8 @@ const APP_KEPT: ReadonlySet<string> = new Set([...PHONE_APP_LOOK_KEYS, ...PHONE_
 
 const synced = (key: string): boolean => SYNCED.has(key) && !(APP_KEPT.has(key) && embedded());
 
-// `system` is how both halves of the look say nobody chose one (skins/themeRow.ts), and a profile link left it in many a
-// browser before 2026-11. Offered, it would undo a look the person did choose, on whichever device meets the account next.
+// System leaves the scheme with the OS; the no-choice default is Sunset. A profile link left System in many a browser
+// before 2026-11, and offering it would overwrite an account look on whichever device meets the account next.
 const UNCHOSEN: ReadonlyMap<string, string> = new Map([
     [`ui-color-scheme`, `system`],
     [`ui-skin`, `system`],

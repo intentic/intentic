@@ -7,7 +7,7 @@ import android.view.ContextThemeWrapper
 
 /**
  * The look the app wears, one of the web's (Settings ▸ Appearance): `system` follows the phone, `light` and `dark` pin a
- * scheme, and `sanctum`, `silver` and `sunset` are the web's dark skins. The native screens have one night look, Sanctum's
+ * scheme, and `sanctum`, `silver` and `sunset` are the web's dark skins; Sunset is the default. The native screens have one night look, Sanctum's
  * (scripts/theme.mjs), which `dark`, `sanctum`, `silver` and `sunset` all draw as. The web's settings change it (the
  * WebView's `setLook`), it is kept across starts, and the WebView is handed it on its first load.
  */
@@ -16,7 +16,7 @@ object Looks {
     private const val KEY = "look"
     val NAMES = setOf("system", "light", "dark", "sanctum", "silver", "sunset")
 
-    @Volatile var name = "system"
+    @Volatile var name = "sunset"
         private set
 
     /** Night over the phone's own setting, or null to follow it. */
@@ -27,7 +27,7 @@ object Looks {
         private set
 
     fun load(context: Context) {
-        choose(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "system") ?: "system", null)
+        choose(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "sunset") ?: "sunset", null)
     }
 
     /** Wears [look] app-wide, and keeps it when [context] is given. A word not among [NAMES] is ignored. */

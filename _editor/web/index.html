@@ -26,11 +26,10 @@
 <!-- Installable PWA: standalone display. A manifest has no media queries, and Chrome paints an installed app's
              Android navigation bar with its theme_color (its splash with background_color), so the script below points
              this at the dark twin (manifest-dark.webmanifest, the dark rail's and canvas's colours) when the page opens
-             dark. Chrome reads it when it installs the app or refreshes it (about daily); the light one is the default. -->
+             dark. Chrome reads it when it installs the app or refreshes it (about daily); the light file is the initial reference. -->
         <link rel="manifest" href="/manifest.webmanifest" />
 <!-- Approximates the canvas token in each scheme at the default accent (oklch(16% 0.007 65) dark, the paper-tinted
-             surface-100 light); the picked colour retints it. Repointed by the script below at the scheme it resolves,
-             since this app's scheme is the reader's choice and only follows the OS until they make one. -->
+             surface-100 light); the picked colour retints it. Repointed by the script below at the scheme it resolves. -->
         <meta name="theme-color" content="#f4f1ec" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -158,12 +157,15 @@
                     }
                 } catch (e) {}
                 var handed = embedLook === null ? null : EMBED_LOOKS[embedLook];
-                // THE LIGHT THIS PAGE PAINTS IN, decided before it paints. Anything but a pinned "light"/"dark"
-                // means nobody has chosen, so the OS answers — and `no-preference` matches neither query, so a
-                // browser that will not say reads as light. useTheme runs this same rule a module later, which is
-                // why the two can never disagree; without it here, useTheme arrives after the stylesheet has
-                // already painted one canvas under a reader who is owed the other.
                 var uiScheme = handed ? handed[0] : setting("ui-color-scheme");
+                var uiSkin = handed ? handed[1] : setting("ui-skin");
+                // With neither half chosen, the app opens in Sunset. A partial saved choice keeps the other half's
+                // previous System behavior; a handed look always wins, including an explicit System look.
+                if (!handed && uiScheme === null && uiSkin === null) {
+                    uiScheme = "dark";
+                    uiSkin = "sanctum-sunset";
+                }
+                // The light this page paints in is decided before it paints, matching useTheme one module later.
                 var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
                 if (dark) document.documentElement.setAttribute("data-mode", "dark");
                 else document.documentElement.removeAttribute("data-mode");
@@ -171,7 +173,6 @@
                 // look before the deep one lands — the worst flash of the three. Sanctum is the app's DARK look
                 // and has no daylight dress, and the plain look has no dark of its own (2026-12-03), so any skin but
                 // silver and sunset follows the scheme. A look named `sanctum` is an older spelling of `dark`. See src/skins/README.md.
-                var uiSkin = handed ? handed[1] : setting("ui-skin");
                 var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
                 if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
                 else document.documentElement.removeAttribute("data-skin");

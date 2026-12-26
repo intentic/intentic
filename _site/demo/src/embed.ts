@@ -27,7 +27,7 @@ const READY_MESSAGE = `intentic-demo:ready`;
 /** Whether this page load is the landing page's hero. */
 const embedded = window.name === EMBED_NAME;
 
-// Leave the colour scheme and skin unset so the editor follows system changes while the demo stays open.
+// The isolated hero opens in the same Sunset default as the editor, without taking a visitor's saved choices.
 const SESSION_SEED = { "intentic.demo.mode": `hero` };
 // Tool calls stay folded, as the app's own default: the hero shows the plan an agent wrote, not the files it read on the
 // way (until 2026-12-08 they were shown, and a Read row above the plan read as noise).
@@ -35,7 +35,7 @@ const SESSION_SEED = { "intentic.demo.mode": `hero` };
 // cap (chat.css, the 36rem `--chat-measure`), so the chat is as wide as it gets and every pixel past it is the board's.
 // The frame's 1792px width (live-demo.ts LOGICAL_WIDTH) is what leaves the board three lanes beside it.
 const HERO_CHAT_WIDTH = `644`;
-const LOCAL_SEED = { "ui-wallpaper": `mist`, "ui-chat-width": HERO_CHAT_WIDTH };
+const LOCAL_SEED = { "ui-color-scheme": `dark`, "ui-skin": `sanctum-sunset`, "ui-wallpaper": `mist`, "ui-chat-width": HERO_CHAT_WIDTH };
 
 /** A Storage that lives as long as the page: the same methods, kept in a Map. */
 const memoryStorage = (seed: Record<string, string>) => {

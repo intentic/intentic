@@ -17,7 +17,7 @@ pub(super) fn face_init_script(mode: Option<Mode>) -> String {
 
 /// What every page of the editor the app builds reads before it paints (web index.html, the app's local.html and
 /// sandbox.html): the reader's look as a page last announced it (state.rs `Look`), adopted there while that page's own
-/// origin holds no look the reader chose. Nothing when no page has said, and the page decides as a browser tab would.
+/// origin holds no look the reader chose. Nothing when no page has said, and the page opens in its default Sunset look.
 pub(super) fn look_init_script(look: Option<Look>) -> String {
     match look {
         Some(look) => format!("window.__INTENTIC_LOOK__ = \"{}\";", look.id()),

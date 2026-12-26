@@ -6,7 +6,7 @@
         <title>intentic</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
 <!-- The app's own pre-paint rule (_editor/web/index.html), minus what only a browser tab meets (an arriving profile, a
-             popped-out panel): the reader's stored look and language, else the OS's. Kept in step with that file, or the
+             popped-out panel): the reader's stored look and language, else Sunset and the system language. Kept in step with that file, or the
              window paints one look and useTheme corrects it a moment later. -->
         <script>
             try {
@@ -61,9 +61,13 @@
                     localStorage.setItem(drawer + "ui-skin", LOOK_PAIRS[appLook][1]);
                 }
                 var uiScheme = setting("ui-color-scheme");
+                var uiSkin = setting("ui-skin");
+                if (uiScheme === null && uiSkin === null) {
+                    uiScheme = "dark";
+                    uiSkin = "sanctum-sunset";
+                }
                 var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
                 if (dark) document.documentElement.setAttribute("data-mode", "dark");
-                var uiSkin = setting("ui-skin");
                 var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
                 if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
             } catch (e) {}

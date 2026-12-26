@@ -21,7 +21,7 @@
     app wears._
 
     It wears the reader's look (the app's `Look`, windows/mode.rs `look_init_script`, else what a local face stored on
-    this origin, else the OS), with each look's own canvas, inks and button plaques copied from the editor's tokens.
+    this origin, else Sunset), with each look's own canvas, inks and button plaques copied from the editor's tokens.
 -->
 <html lang="en">
     <head>
@@ -30,8 +30,7 @@
         <title>Intentic</title>
         <script>
             // Before paint: the look the workspace was in. The app hands the window the look a page last announced
-            // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else the OS decides, as
-            // the editor does (dark wears sanctum, light the plain look; the plain look has no dark of its own).
+            // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else Sunset is default.
             (function () {
                 var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"], sunset: ["dark", "sanctum-sunset"] };
                 // A setting is the signed-in account's, in its drawer (_editor/ui/src/lib/browserStorage.ts); one still kept for the
@@ -51,6 +50,10 @@
                 if (typeof given === "string" && Object.prototype.hasOwnProperty.call(PAIRS, given)) {
                     scheme = PAIRS[given][0];
                     skin = PAIRS[given][1];
+                }
+                if (scheme === null && skin === null) {
+                    scheme = "dark";
+                    skin = "sanctum-sunset";
                 }
                 var os = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
                 function look() {

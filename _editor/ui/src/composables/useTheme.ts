@@ -1,11 +1,12 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { definePreference } from "./preference.js";
+import { definePreference, storedPreference } from "./preference.js";
 
 export type ColorScheme = "light" | "dark";
-/** What the setting holds. `system` is the default, and the only value that can change without anyone choosing. */
+/** What the setting holds. `system` follows the OS when chosen; an untouched app starts in the Sunset look. */
 export type SchemeChoice = "system" | ColorScheme;
 
 const STORAGE_KEY = `ui-color-scheme`;
+const SKIN_STORAGE_KEY = `ui-skin`;
 const DARK_ATTRIBUTE = `data-mode`;
 const SKIN_ATTRIBUTE = `data-skin`;
 
@@ -51,7 +52,14 @@ const given = ref<SchemeChoice | undefined>(announced === `light` || announced =
 
 const choice: Ref<SchemeChoice> = definePreference<SchemeChoice>({
     key: STORAGE_KEY,
-    read: (raw) => (raw === `light` || raw === `dark` ? raw : `system`),
+    // Both halves absent means no look has been chosen: Sunset is the app default. If only one half is present, let
+    // the missing half follow its old System behavior so a previously stored partial preference still reads the same.
+    read: (raw) => {
+        if (raw === `system` || raw === `light` || raw === `dark`) {
+            return raw;
+        }
+        return raw === null && storedPreference(SKIN_STORAGE_KEY) === null ? `dark` : `system`;
+    },
     write: (value) => value,
 });
 
