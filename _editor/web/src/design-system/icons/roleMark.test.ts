@@ -94,7 +94,7 @@ it.each([
     ["translation", ["Tłumacz", "Traducteur", "Übersetzerin"]],
     ["other", ["Vega", "Cartographer", "Rocket", "Tea"]],
 ] as const)("recognises variants of %s", (kind, labels) => {
-    for (const label of labels) expect([label, named(label).kind]).toEqual([label, kind]);
+    for (const label of labels) {expect([label, named(label).kind]).toEqual([label, kind]);}
 });
 
 it("reads a missing title from the id and follows a rename without keeping the old job", () => {

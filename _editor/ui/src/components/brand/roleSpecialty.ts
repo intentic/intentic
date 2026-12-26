@@ -123,7 +123,7 @@ const generic = vocabulary(GENERIC);
 const phrases = new Map<string, RoleSpecialty>();
 for (const [kind, terms] of Object.entries(PHRASES)) {
     // SAFETY: PHRASES is checked against RoleSpecialty above.
-    for (const term of terms) phrases.set(term, kind as RoleSpecialty);
+    for (const term of terms) {phrases.set(term, kind as RoleSpecialty);}
 }
 
 type Vocabulary = ReturnType<typeof vocabulary>;
@@ -151,13 +151,13 @@ const rightmost = (words: readonly string[], known: Vocabulary): RoleSpecialty |
     for (let at = words.length - 1; at >= 0; at--) {
         const before = words[at - 1];
         if (known === specialties && before !== undefined) {
-            const pair = before + " " + words[at];
-            const phrase = (at > 1 ? phrases.get(words[at - 2] + " " + pair) : undefined) ?? phrases.get(pair);
-            if (phrase) return phrase;
+            const pair = `${before  } ${  words[at]}`;
+            const phrase = (at > 1 ? phrases.get(`${words[at - 2]  } ${  pair}`) : undefined) ?? phrases.get(pair);
+            if (phrase) {return phrase;}
         }
         const joined = before === undefined ? undefined : lookup(before + words[at]!, known, before.length);
         const found = joined ?? lookup(words[at]!, known);
-        if (found !== undefined) return found;
+        if (found !== undefined) {return found;}
     }
     return undefined;
 };
@@ -165,20 +165,20 @@ const rightmost = (words: readonly string[], known: Vocabulary): RoleSpecialty |
 // A role created by projectRoleId is labelled with the last path segment. A repo name like "studio"
 // says nothing about the job. Once renamed, the role gets the same matching as any other title.
 const namedAfterItsRepo = ({ id, label }: RoleLike): boolean => {
-    if (!id.startsWith("project-")) return false;
-    if (!label) return true;
+    if (!id.startsWith("project-")) {return false;}
+    if (!label) {return true;}
     const segment = label.replace(/[^a-zA-Z0-9_-]+/g, "-").toLowerCase();
     const path = id.slice("project-".length).toLowerCase();
     return segment !== "" && (path === segment || path.endsWith(`-${segment}`));
 };
 
 export function roleSpecialty(role: RoleLike): RoleSpecialty | "project" | "other" {
-    if (namedAfterItsRepo(role)) return "project";
+    if (namedAfterItsRepo(role)) {return "project";}
     const words = nameWords(role.label?.trim() || role.id);
     const family = words.some((word) =>
         /^(?:kids?|child|children|family|teens?|toddlers?|parents?|parental|sons?|daughters?|baby|babies|nanny)$/.test(word),
     );
     // Monitoring by itself can be an operations job. A tutor for kids still teaches.
-    if (family && words.some((word) => /^(?:monitor|supervis|guard|protect|watch|safety|care|minder)/.test(word))) return "nanny";
+    if (family && words.some((word) => /^(?:monitor|supervis|guard|protect|watch|safety|care|minder)/.test(word))) {return "nanny";}
     return rightmost(words, specialties) ?? (family ? "nanny" : rightmost(words, generic)) ?? "other";
 }
