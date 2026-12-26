@@ -5,8 +5,8 @@ import type { Services } from "../../../../composition.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { holdOf, waitingOf } from "../../../../conversations/actor/conversation-queue.js";
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
-import { BACK_ON, memorySeats, scriptedSeatCheck, STILL_OFF } from "../../../providers/claude/claude-seat-check.testing.js";
-import type { SeatProbe } from "../../../providers/claude/claude-seat-check.js";
+import type { SeatRefusal } from "../../../providers/claude/claude-seats.js";
+import { memorySeats } from "../../../providers/claude/claude-seats.testing.js";
 import { opt } from "../../../../opt.js";
 import { releaseAccountHolds } from "./account-refusal-release.js";
 
@@ -21,18 +21,19 @@ const TWO = [
     { id: "home", label: "home" },
     { id: "spare", label: "spare" },
 ] as OauthAccount[];
+const HOME_READS = { home: claudeReading({ five_hour: { utilization: 30 } }) };
 
 const setup = (params: {
     readonly accounts?: readonly OauthAccount[];
     readonly usage?: Record<string, AccountUsage>;
     readonly code?: string;
-    readonly probe?: SeatProbe;
+    // The accounts marked switched off; `home` unless a test lifts it, as an answered turn or a press to measure does.
+    readonly seats?: Record<string, SeatRefusal>;
     readonly turn?: { readonly account?: string; readonly accountPicked?: true };
     // Who sent the words, kept beside their turn as the queue keeps it (queued-message.ts queuedMessageOf).
     readonly speaker?: { readonly kind: "person"; readonly email: string };
 }) => {
     const { conversations } = memoryFleet();
-    const seats = { ...SEAT_OFF };
     const drained: string[] = [];
     const services = unstubbed<Services>("services", {
         conversations,
@@ -51,8 +52,7 @@ const setup = (params: {
             },
         }),
         claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", { list: async () => [...(params.accounts ?? TWO)] }),
-        claudeSeats: memorySeats(seats),
-        claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(seats), answer: () => params.probe ?? STILL_OFF }).check,
+        claudeSeats: memorySeats({ ...(params.seats ?? SEAT_OFF) }),
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => params.usage ?? {} }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), offPlan: async () => [], flapping: async () => new Set<string>() }),
         providerAccounts: async () => [],
@@ -91,10 +91,18 @@ test("an account with no fresh reading takes them when every account with one is
     expect(drained).toEqual([CONVERSATION]);
 });
 
-test("they go again on the same account once a re-test finds its seat back on", async () => {
-    const { services, drained } = setup({ accounts: TWO.slice(0, 1), probe: BACK_ON });
+test("they go again on the same account once its mark is lifted and it reads room", async () => {
+    const { services, drained } = setup({ accounts: TWO.slice(0, 1), seats: {}, usage: HOME_READS });
     await releaseAccountHolds(services, Date.now());
     expect(drained).toEqual([CONVERSATION]);
+});
+
+// No mark is not proof: only an account read with room is one the words are sent to unasked.
+test("they wait for a press on an account whose mark is gone but which nothing has read", async () => {
+    const { services, drained, held } = setup({ accounts: TWO.slice(0, 1), seats: {} });
+    await releaseAccountHolds(services, Date.now());
+    expect(drained).toEqual([]);
+    expect(held()).toBe(true);
 });
 
 test("with nowhere to serve them, a pick of the refused account, or another refusal, they wait for a press", async () => {
@@ -116,7 +124,7 @@ test("with nowhere to serve them, a pick of the refused account, or another refu
 });
 
 test("words on an account the person picked go again once that account serves again, never moved to another", async () => {
-    const { services, drained } = setup({ accounts: TWO.slice(0, 1), probe: BACK_ON, turn: { account: "home", accountPicked: true }, speaker: OWNER });
+    const { services, drained } = setup({ accounts: TWO.slice(0, 1), seats: {}, usage: HOME_READS, turn: { account: "home", accountPicked: true }, speaker: OWNER });
     await releaseAccountHolds(services, Date.now());
     expect(drained).toEqual([CONVERSATION]);
 });

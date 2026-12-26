@@ -22,21 +22,14 @@ const TO_CODEX: AgentPick = { agent: "codex", harness: "native", model: "gpt-6",
 // SAFETY: the ownership check and the verdict read only an account's id; the rest of a stored row is the store's own.
 const CLAUDES = [{ id: "acct-a", label: "a" }, { id: "acct-b", label: "b" }] as OauthAccount[];
 const sandbox = (over: { readonly usage?: Record<string, AccountUsage>; readonly refusals?: readonly ProviderRefusal[]; readonly list?: () => Promise<OauthAccount[]> } = {}) => {
-    const retested: string[] = [];
     const deps = services({
         claudeStore: { list: over.list ?? (async () => [...CLAUDES]) },
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => over.usage ?? {} }),
         claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => ({}) }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({ claude: over.refusals ?? [] }) }),
         cliProxy: { accounts: async () => ({ codex: [{ name: "codex-1.json", label: "me" }], gemini: [], grok: [], kimi: [] }) },
-        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", {
-            recheck: async (id) => {
-                retested.push(id);
-                return true;
-            },
-        }),
     });
-    return { deps, retested };
+    return deps;
 };
 
 // One turn on acct-a, its session `s-1`: running until `settled`.
@@ -81,7 +74,7 @@ describe("a pick is taken whatever the conversation is doing", () => {
         ["held by a spent allowance, an account of its provider moves it", heldBySpent, TO_B, moved],
         ["held by a spent allowance, another provider leaves its record", heldBySpent, TO_CODEX, stays],
     ])("%s", async (_name, arrange, pick, profile) => {
-        const { deps } = sandbox();
+        const deps = sandbox();
         await arrange(deps);
         await waits(deps);
         expect(await pickServing(deps, { conversationId: ID, ...pick }, T0 + 5)).toEqual({ kind: "picked", picked: pick });
@@ -99,7 +92,7 @@ describe("a pick is taken whatever the conversation is doing", () => {
 
     // The run is on its way and has read what it runs on, or reads the pick itself; either way nothing under it is moved.
     test("a run that has not begun yet is not moved under", async () => {
-        const { deps } = sandbox();
+        const deps = sandbox();
         await idle(deps);
         expect(deps.conversations.send(ID, { kind: "claim", run: "run-1" }, T0 + 2).reply).toBe("claimed");
         await pickServing(deps, { conversationId: ID, ...TO_B }, T0 + 5);
@@ -107,7 +100,7 @@ describe("a pick is taken whatever the conversation is doing", () => {
     });
 
     test("the running turn's session frame and its settling leave the pick standing", async () => {
-        const { deps } = sandbox();
+        const deps = sandbox();
         await running(deps);
         await pickServing(deps, { conversationId: ID, ...TO_B }, T0 + 5);
         deps.conversations.send(ID, { kind: "frame", frame: { kind: "session", sessionId: "s-1", account: "acct-a" } }, T0 + 6);
@@ -130,7 +123,7 @@ describe("a pick while a spent allowance holds the turn", () => {
         // Where it goes, not when: the hold is read as before, and sent again on the pick (pickedRouting).
         ["another provider leaves the hold as it was", {}, TO_CODEX, { reopensAt: FAR }],
     ])("%s", async (_name, over, pick, hold) => {
-        const { deps } = sandbox(over);
+        const deps = sandbox(over);
         await heldBySpent(deps);
         await pickServing(deps, { conversationId: ID, ...pick }, T0 + 5);
         const held = deps.conversations.state(ID)?.resume.held;
@@ -144,7 +137,7 @@ describe("a pick while a spent allowance holds the turn", () => {
     // Refused at the door on a provider its message named, before it began: the record still says the last one's, and an
     // account of that one pays nothing of what is held.
     test("a turn held on another provider than the record's is not pointed at the record's account", async () => {
-        const { deps } = sandbox();
+        const deps = sandbox();
         await idle(deps);
         const input = { conversationId: ID, prompt: "on codex", agent: "codex", harness: "native", model: "gpt-6" } as const;
         deps.conversations.send(ID, { kind: "turn-held", held: { input, reason: "limit", ran: false, reopensAt: FAR } }, T0 + 2);
@@ -159,7 +152,7 @@ test.each<[string, string, AgentPick, unknown]>([
     ["an account another provider lists", ID, { ...TO_CODEX, account: "acct-b" }, { kind: "elsewhere", owner: "claude", runsOn: "codex" }],
     ["a Claude pick naming a Codex account", ID, { ...TO_B, account: "codex-1.json" }, { kind: "elsewhere", owner: "codex", runsOn: "claude" }],
 ])("refuses %s, and writes nothing", async (_name, conversationId, pick, refusal) => {
-    const { deps } = sandbox();
+    const deps = sandbox();
     await idle(deps);
     await waits(deps);
     expect(await pickServing(deps, { conversationId, ...pick }, T0 + 5)).toEqual(refusal as never);
@@ -171,7 +164,7 @@ test.each<[string, string, AgentPick, unknown]>([
 test("two quick picks leave the later one standing, however their reads come back", async () => {
     let slow: (() => void) | undefined;
     let asked = 0;
-    const { deps } = sandbox({
+    const deps = sandbox({
         list: async () => {
             asked += 1;
             if (asked === 1) {
@@ -192,7 +185,7 @@ test("two quick picks leave the later one standing, however their reads come bac
 // An older editor's door on a conversation a newer one picked on: the person's newest word, whichever door it came by.
 test("switchAccount after a pick moves the pick too, or takes back one of another provider", async () => {
     for (const [pick, left] of [[{ ...TO_B, model: "claude-opus-5-5" }, { ...TO_B, model: "claude-opus-5-5", account: "acct-a" }], [TO_CODEX, undefined]] as const) {
-        const { deps } = sandbox();
+        const deps = sandbox();
         await idle(deps);
         await pickServing(deps, { conversationId: ID, ...pick }, T0 + 5);
         expect(await switchAccount(deps, { conversationId: ID, account: "acct-a" }, T0 + 6)).toEqual({ kind: "moved" });

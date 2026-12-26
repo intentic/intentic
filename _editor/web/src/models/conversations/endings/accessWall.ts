@@ -8,8 +8,7 @@ import { accountFacts, accountState, servesTurn } from "../../providers/usage/us
 /* WHEN A PERSON IS TRULY NEEDED. A provider refused the conversation's account outright (its organization or plan turned
    access off), and no other account of that provider can serve it. Where another one can, the card and the composer
    offer it beside the press (ChatContinueStrip.vue, scheduledSend.ts), and moving there is one press. Where none can,
-   pressing on only sends the message into the same refusal: the daemon re-tests the account with one tiny request and
-   holds the message again. The way on is then something only a person can do: connect another account, or pick a model
+   pressing on only sends the message into the same refusal, which costs nothing, and it is held again. The way on is then something only a person can do: connect another account, or pick a model
    of another provider. Every surface that offers a press after such a refusal reads this one answer, so the fix is the
    bright press and a retry never is (2026-10-28: a bright Continue would have re-sent into the wall). */
 

@@ -247,13 +247,11 @@ const NOT_ENTITLED_PHRASES = [ORG_DISABLED, "claude code is not available"].map(
 export const isEntitlementRefusalText = (text: string): boolean => NOT_ENTITLED_PHRASES.some((phrase) => text.toLowerCase().includes(phrase));
 
 /* Anthropic's API refusing a sign-in its organisation no longer lets through. Answering a Messages request, it is the
-   seat refused: the CLI reads exactly these words on a 401 or 403 (and before 2.1.352 printed ORG_DISABLED), so the raw body the
-   seat probe reads (claude-seat-check.ts) never holds the CLI's sentence. Answering the usage endpoint it is only a hint:
-   account d8561075… read it there at 2026-10-27 19:54 and served turns from 21:17. It came back at 10-28 06:58, two
-   hours before a turn was refused (08:48), so the headroom poll hands the account to the probe, whose request decides
-   (claude-usage.ts); the read itself never files a refusal.
-   allow(dependency-text): Anthropic's API, as the Claude CLI matches it; an unseen wording loses the probe's verdict and
-   the early hint, while a refused turn still files the mark through the CLI's category. */
+   seat refused: the CLI reads exactly these words on a 401 or 403 (and before 2.1.352 printed ORG_DISABLED). Answering the
+   usage endpoint it proves nothing: account d8561075… read it there at 2026-10-27 19:54 and served turns from 21:17, so
+   that read never files a refusal (claude-usage.ts). Only a refused turn does, through the CLI's category.
+   allow(dependency-text): Anthropic's API, as the Claude CLI matches it; an unseen wording leaves an account's own model
+   list asked for again (claude-models.ts) and nothing else. */
 const ORG_OAUTH_DISALLOWED = "oauth authentication is currently not allowed for this organization";
 
 // A plan that ran out as a whole, not its allowance: Z.ai's codes 1309 ("Your GLM Coding Plan package has expired and is

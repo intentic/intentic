@@ -7,7 +7,7 @@ import { beginTurn } from "../../../../conversations/actor/conversation-actors.t
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { messageConversation } from "../../../../conversations/recall/fleet-message.js";
 import { messageDaemon } from "../../../../conversations/recall/fleet-message.testing.js";
-import { memorySeats, scriptedSeatCheck, seededRefusals, STILL_OFF } from "../../../providers/claude/claude-seat-check.testing.js";
+import { memorySeats } from "../../../providers/claude/claude-seats.testing.js";
 import * as harnessCredentialsOriginal from "../../../providers/harness-credentials.js";
 import { planTurn } from "../turn-plan.js";
 import { context, harnessServices } from "../turn-plan.testing.js";
@@ -73,8 +73,6 @@ test("a peer's message to a conversation on a refused account runs on the accoun
             ],
         }),
         claudeSeats: seats,
-        // The re-test reads the same ledger, and the provider still says no.
-        claudeSeatCheck: scriptedSeatCheck({ seats, refusals: seededRefusals({ claude: [REFUSED] }), answer: () => STILL_OFF }).check,
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ work: roomy, personal: roomy }) }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({ claude: [REFUSED] }) }),
     });

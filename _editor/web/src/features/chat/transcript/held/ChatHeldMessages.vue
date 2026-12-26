@@ -65,7 +65,7 @@ const sendLater = (later: SendLater): void => {
     laterOpen.value = false;
     void conversation.value.turn.reschedule(bookingOf(later), heldIds.value);
 };
-// No account of the provider can serve these (accessWall.ts): sent again they are only re-tested and held once more, so
+// No account of the provider can serve these (accessWall.ts): sent again they are only refused and held once more, so
 // the press steps back to a quiet one and the card above the composer carries the fix (ChatContinueStrip). The same where
 // sending them again fails the same way (`wayOut`): the card over the composer lights the way out (ChatWayOutStrip).
 const accessWall = useAccessWall();

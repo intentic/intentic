@@ -10,8 +10,9 @@ import { openDocument } from "../store/open-document.js";
    at 2026-10-27 08:44, let it serve from 21:17 to 00:39, and switched it off again at 10-28 08:48.
 
    An instant here is a switch-off: an entitlement refusal filed for the account while none stood over it. Another one
-   filed while one stands (the next refused turn, a probe re-testing the seat) is the same switch-off. An account with
-   two in a week is flapping, and a pick ranks it behind every steady account of its tier (plan-pools.ts
+   filed while one stands (the next refused turn) is the same switch-off; one filed after a press to measure had lifted the
+   last (claude-seats.ts offerSeatsAgain) is another, so an account that stays off is not picked first after every press.
+   An account with two in a week is flapping, and a pick ranks it behind every steady account of its tier (plan-pools.ts
    preferredAccount), even once it serves again. The rule is the contract's (plan-pools.ts flappingAccounts) and the
    instants ride the refusals feed, so every window ranks the accounts as the daemon's pick does. */
 

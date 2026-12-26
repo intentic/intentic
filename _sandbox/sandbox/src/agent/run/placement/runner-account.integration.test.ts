@@ -7,7 +7,7 @@ import { collect } from "../../../harness/route-client.testing.js";
 import { realCheckout } from "../../../harness/route-fakes.testing.js";
 import { recordingTurnStores, services } from "../../../harness/route-services.testing.js";
 import type { SeatRefusal } from "../../providers/claude/claude-seats.js";
-import { memorySeats, scriptedSeatCheck, STILL_OFF } from "../../providers/claude/claude-seat-check.testing.js";
+import { memorySeats } from "../../providers/claude/claude-seats.testing.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { streamAgent } from "../stream-agent.js";
 
@@ -52,7 +52,6 @@ test("a runner's turn on a switched-off account is sent on another that can serv
             ],
         }),
         claudeSeats: memorySeats(marks),
-        claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(marks), answer: () => STILL_OFF }).check,
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ seatless: roomy, spare: roomy }) }),
     });
 

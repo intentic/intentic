@@ -1,7 +1,7 @@
 import { AgentHarnessSchema, type AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountReach } from "../../../secrets/credential-reach.js";
 import { offSpentAccount } from "../../providers/accounts/account-placement.js";
-import { type AccountRoute, type BlockedAccountDeps, offBlockedAccount } from "../../providers/accounts/blocked-account.js";
+import { type AccountRoute, offBlockedAccount } from "../../providers/accounts/blocked-account.js";
 import { type PlaceDeps, placementFor, type PlacementDeps } from "../../providers/accounts/placement.js";
 import type { CapacityPorts } from "../../../usage/serviceability/capacity-feed.js";
 import { routeWithinReach } from "../decide/account-reach.js";
@@ -15,17 +15,13 @@ type Remembering = Parameters<typeof offBlockedAccount>[1];
  * Off an account that cannot serve the turn, pinned or not: one its organisation switched off (blocked-account.ts), then
  * one the records call spent (account-placement.ts offSpentAccount). Kept where it can serve.
  */
-export const offUnservable = async (deps: BlockedAccountDeps, turn: Remembering): Promise<AccountRoute> => {
+export const offUnservable = async (deps: PlaceDeps, turn: Remembering): Promise<AccountRoute> => {
     const blocked = await offBlockedAccount(deps, turn);
     return blocked.kind === "keep" ? offSpentAccount(deps, turn) : blocked;
 };
 
-// A window asks far more often than a turn runs, and a seat's re-test spends a token and the rationed wait before the
-// next one, which is the turn's to spend (claude-seat-check.ts): the question is answered on the mark as it stands.
-const UNPROBED: BlockedAccountDeps["claudeSeatCheck"] = { recheck: () => Promise.resolve(false) };
-
 /**
- * The account a turn remembering `account` would run on now, by the turn's own rules and nothing written or probed: that
+ * The account a turn remembering `account` would run on now, by the turn's own rules and nothing written: that
  * account, unless the turn would be moved off it before it is sent, then the one it would move to, among those the asker
  * may run on (account-reach.ts, as the turn is held to them). With nowhere to go, or verdicts that cannot be read, it is
  * the account itself, whose own refusal then says why. A cold cache's re-placement (account-placement.ts placeCold) is
@@ -39,7 +35,7 @@ export const rememberedPlacement = async (
 ): Promise<string> => {
     const harness = AgentHarnessSchema.catch("native").parse(loop ?? "native");
     try {
-        const route = await offUnservable({ ...services, claudeSeatCheck: UNPROBED }, { provider, harness, named: undefined, remembered: account, model });
+        const route = await offUnservable(services, { provider, harness, named: undefined, remembered: account, model });
         if (route.kind !== "move") {
             return account;
         }

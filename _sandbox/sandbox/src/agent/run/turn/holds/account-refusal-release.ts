@@ -3,6 +3,7 @@ import { waitingOf } from "../../../../conversations/actor/conversation-queue.js
 import { carryingOn } from "../../../../conversations/actor/conversation-holdings.js";
 import type { Ending } from "../../../../conversations/registry/agents-store.js";
 import { routingFor } from "../../../../conversations/registry/routing.js";
+import { serviceability } from "../../../../usage/serviceability/serviceability.js";
 import { offBlockedAccount } from "../../../providers/accounts/blocked-account.js";
 import { requestOf } from "../queued-message.js";
 import { handPicked } from "./spent-door.js";
@@ -12,8 +13,10 @@ import { handPicked } from "./spent-door.js";
    for a press (turn-admission.ts handBack). The next turn is routed off the account (blocked-account.ts), but nothing
    sent one: 2026-11-17, the shinobi-society audit found conversations dead for hours beside a second account of the same
    provider that could have served them. The resume pass now asks the same route the turn would ask, and lets the words
-   go when it has somewhere to send them: another account to move to, or this one serving again. Anything else leaves
-   them for a press, so a refusal that would only repeat is never sent again by itself. */
+   go when it has somewhere to send them: another account to move to, or this one serving again. It serves again once the
+   mark its refusal left is lifted, by a turn answered on it or by a person's press to measure it again (claude-seats.ts
+   offerSeatsAgain), and its reading shows room. Anything else leaves them for a press, so a refusal that would only repeat
+   is never sent again by itself. */
 
 // The ending a refusal of the account leaves: the provider's own, or the daemon's held route (turn-decision.ts).
 const accountRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && ending.code === "claude-not-entitled";
@@ -36,7 +39,11 @@ const servableNow = async (services: Services, conversationId: string, turns: re
         return false;
     }
     const route = await offBlockedAccount(services, { provider, harness, named: undefined, remembered, model: turn.model });
-    return (route.kind === "move" && !turns.some(handPicked)) || (route.kind === "keep" && route.servable === true);
+    if (route.kind !== "keep") {
+        return route.kind === "move" && !turns.some(handPicked);
+    }
+    // Room read on it, not only no mark: an account that publishes no reading is unmarked by nothing but its refusal's age.
+    return (await serviceability(services, provider, remembered, turn.model === undefined ? undefined : { id: turn.model })).kind === "ready";
 };
 
 /** Lets go the words an account's refusal held, in every conversation where the provider can now serve them. */

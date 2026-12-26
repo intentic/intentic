@@ -12,14 +12,14 @@ import { offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { createApp } from "../../app.js";
 import { RESET_GRACE_MS } from "../../conversations/actor/limit-booking.js";
-import { clientFor, collect, errorCode } from "../../harness/route-client.testing.js";
+import { clientFor, collect, errorCode, proven } from "../../harness/route-client.testing.js";
 import { gitOut, realCheckout } from "../../harness/route-fakes.testing.js";
 import { codexConnectedProxy, services, withTranslator } from "../../harness/route-services.testing.js";
 import { attachedRows, runAgentTurn, startedRun } from "../../harness/route-turns.testing.js";
 import { fleetCapacityOf } from "../../usage/serviceability/serviceability.js";
 import type { TurnBase } from "../providers/agent-request.js";
-import { FIRST_RECHECK_MS } from "../providers/claude/claude-seat-check.js";
-import { BACK_ON, memorySeats, scriptedSeatCheck, seededRefusals, STILL_OFF } from "../providers/claude/claude-seat-check.testing.js";
+import { memoryProviderRefusalStore } from "../../usage/provider-refusals.js";
+import { memorySeats } from "../providers/claude/claude-seats.testing.js";
 import { withHoldouts } from "../run/decide/experiments.testing.js";
 import { ROOM_SETTLE_MS } from "../run/turn/holds/room-holds.js";
 import { createTurnResumeScheduler } from "../run/turn/turn-resume.js";
@@ -755,17 +755,16 @@ describe("a conversation on an account its organisation turned off", () => {
         measuredAt: Date.now(),
         groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]),
     };
-    // The seats are the test's record, and so is what the provider says when a marked account is re-tested (`probe`), on
-    // the clock the test moves. `refuses` plays the provider turning a turn away itself.
+    // The seats are the test's record. `refuses` plays the provider turning a turn away itself.
     const fleet = (ids: readonly string[], ready: readonly string[]) => {
         const seats: Record<string, typeof SEAT_OFF> = {};
-        const probe = { answer: STILL_OFF, now: Date.now() };
         const world = { refuses: "" };
         const tokens: string[] = [];
         const daemon = services({
+            // Signed in, so what is said is a person's.
+            auth: { authorize: async () => proven("owner@example.com", "owner"), authorizeOwner: async () => {} },
             claudeStore: claudeAccounts(...ids),
             claudeSeats: memorySeats(seats),
-            claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(seats), answer: () => probe.answer, now: () => probe.now }).check,
             accountUsage: {
                 read: async () => Object.fromEntries(ready.map((id) => [id, roomy])),
                 record: async () => {},
@@ -782,11 +781,10 @@ describe("a conversation on an account its organisation turned off", () => {
                 yield { kind: "done" };
             },
         });
-        const client = clientFor(createApp(daemon));
+        const client = clientFor(createApp(daemon), { bearer: "owner" });
         return {
             client,
             daemon,
-            probe,
             seats,
             tokens,
             world,
@@ -807,35 +805,24 @@ describe("a conversation on an account its organisation turned off", () => {
         expect(on()).toBe("acct-c");
     });
 
-    // An explicit pick with nowhere else to go is an attempt, not a hold; the attempt is the one-token re-test.
-    it("re-tests a marked account a turn names when no other can serve: held while refused, run once it answers", async () => {
-        const { say, seats, probe, tokens } = fleet(["acct-a"], []);
-        await say("start", { account: "acct-a" });
-        seats["acct-a"] = SEAT_OFF;
-        await say("try it again", { account: "acct-a" });
-        expect(tokens).toEqual(["tok-acct-a"]);
-        probe.answer = BACK_ON;
-        await say("and again", { account: "acct-a" });
-        expect(tokens).toEqual(["tok-acct-a", "tok-acct-a"]);
-        expect(seats).toEqual({});
-    });
-
     // THE FAILURE THIS PREVENTS: turns were kept off the marked account, so none ran there to lift the mark, and a user
-    // with one account stayed held after their admin turned access back on.
-    it("holds the words when no account can serve, and sends them once a re-test finds the access back", async () => {
-        const { client, say, seats, probe, tokens, held, account } = fleet(["acct-a"], []);
+    // with one account stayed held after their admin turned access back on. Their own message is the attempt, and nothing
+    // is asked of the provider before it: refused, it spends nothing and waits; answered, the account is back.
+    it.each([undefined, "acct-a"])("tries a person's message on a marked account when no other can serve: held while refused, run once it answers (naming %p)", async (account) => {
+        const { client, say, seats, world, tokens, held, account: on } = fleet(["acct-a"], []);
         await say("start", { account: "acct-a" });
         seats["acct-a"] = SEAT_OFF;
-        await say("carry on", { messageId: "m-back" });
+        world.refuses = "tok-acct-a";
+        await say("carry on", { messageId: "m-back", account });
         await held("m-back");
-        expect(tokens).toEqual(["tok-acct-a"]);
+        expect(tokens).toEqual(["tok-acct-a", "tok-acct-a"]);
+        expect(Object.keys(seats)).toEqual(["acct-a"]);
 
-        probe.answer = BACK_ON;
-        probe.now += 2 * FIRST_RECHECK_MS;
+        world.refuses = "";
         await client.agent.queueResume({ conversationId: "conv-seat" });
-        await waitFor(() => expect(tokens).toEqual(["tok-acct-a", "tok-acct-a"]), SETTLES);
-        expect(seats).toEqual({});
-        expect(account()).toBe("acct-a");
+        await waitFor(() => expect(tokens).toEqual(["tok-acct-a", "tok-acct-a", "tok-acct-a"]), SETTLES);
+        await waitFor(() => expect(seats).toEqual({}), SETTLES);
+        expect(on()).toBe("acct-a");
     });
 
     // The first refusal is the provider's: nothing had marked the seat yet.
@@ -874,7 +861,7 @@ test("an archived conversation takes the sandbox's words nowhere, and comes back
 // A native provider's accounts are picked by the daemon, so one account's spent allowance says nothing about the
 // sibling's: filed against the account that refused, whatever the wording.
 test("a rate-limited turn is filed as its account's limit even when the provider's wording is not one this daemon knows", async () => {
-    const providerRefusals = seededRefusals();
+    const providerRefusals = memoryProviderRefusalStore({});
     const client = clientFor(
         createApp(
             services({
@@ -945,7 +932,7 @@ test("a spent allowance on a native runtime carries the reset the translator alr
 // credential itself, so a routed refusal names no account and is a fact about the model.
 test("a routed spent allowance is filed against the model it refused, which every surface then reads spent", async () => {
     const reopensAt = Math.floor(Date.now() / 1000) + 7_200;
-    const providerRefusals = seededRefusals();
+    const providerRefusals = memoryProviderRefusalStore({});
     const daemon = codexRefusing(10, reopensAt, { providerRefusals });
     await runAgentTurn(clientFor(createApp(daemon)), {
         prompt: "carry on",

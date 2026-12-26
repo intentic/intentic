@@ -5,7 +5,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import { type LiveRun, RUNS } from "../../../conversations/actor/conversation-holdings.js";
 import { conversationAfter } from "../../../conversations/registry/agents-store.testing.js";
-import { BACK_ON, memorySeats, scriptedSeatCheck, STILL_OFF } from "../../providers/claude/claude-seat-check.testing.js";
+import { memorySeats } from "../../providers/claude/claude-seats.testing.js";
 import { harnessServices, turn } from "../turn/turn-plan.testing.js";
 import { runnerAccountRoute } from "./runner-account.js";
 
@@ -15,11 +15,9 @@ import { runnerAccountRoute } from "./runner-account.js";
 const SEAT_OFF = { at: 0, reason: "Your organization has disabled Claude Code." };
 const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
 
-const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" | "cursor"; readonly probe?: { answer: typeof STILL_OFF } }) => {
+const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" | "cursor" }) => {
     const moves: [string, string][] = [];
     const notes: TranscriptRow[] = [];
-    const marks = { seatless: SEAT_OFF };
-    const probe = params.probe ?? { answer: STILL_OFF };
     const services = harnessServices({
         agents: unstubbed<Services["agents"]>("agents", {
             entry: () => conversationAfter(3, { profile: { provider: params.provider ?? "claude", harness: "native", account: "seatless" } }),
@@ -31,8 +29,7 @@ const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" |
         claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", {
             list: async () => [{ id: "seatless", label: "seatless", connectedAt: 0 }, ...(params.spare ? [{ id: "spare", label: "spare", connectedAt: 1 }] : [])],
         }),
-        claudeSeats: memorySeats(marks),
-        claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(marks), answer: () => probe.answer }).check,
+        claudeSeats: memorySeats({ seatless: SEAT_OFF }),
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
             read: async () => (params.spare ? { seatless: { ...roomy, groups: [] }, spare: roomy } : { seatless: { ...roomy, groups: [] } }),
         }),
@@ -55,7 +52,7 @@ test("a turn bound for a runner is sent on a ready account, and the conversation
     expect(notes).toEqual([accountMovedRow({ why: "refused", from: "seatless", to: "spare", said: "Your organization has disabled Claude Code." })]);
 });
 
-test("a turn bound for a runner with no other account to take it is held here, before anything is sent", async () => {
+test("a turn the sandbox started, bound for a runner with no other account to take it, is held here before anything is sent", async () => {
     const { services, moves } = fleet({ spare: false });
 
     const routed = await runnerAccountRoute(services, onRunner());
@@ -65,10 +62,11 @@ test("a turn bound for a runner with no other account to take it is held here, b
     expect(moves).toEqual([]);
 });
 
-test("a turn bound for a runner names the account it is remembered on while that one can serve", async () => {
-    const { services, moves } = fleet({ spare: false, probe: { answer: BACK_ON } });
+test("a person's turn bound for a runner with no other account to take it is tried on the one it is remembered on", async () => {
+    const { services, moves } = fleet({ spare: false });
+    const speaker = { kind: "person", email: "owner@example.com" } as const;
 
-    expect(await runnerAccountRoute(services, onRunner({ account: "seatless" }))).toMatchObject({ ok: true, input: { account: "seatless" } });
+    expect(await runnerAccountRoute(services, onRunner({ account: "seatless", speaker }))).toMatchObject({ ok: true, input: { account: "seatless" } });
     expect(moves).toEqual([]);
 });
 

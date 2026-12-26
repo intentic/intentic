@@ -8,7 +8,7 @@ import type { HeldRecord } from "../../../../conversations/actor/conversation-st
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import type { StandingPick } from "../../../../conversations/registry/pick/standing-pick.js";
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
-import { memorySeats } from "../../../providers/claude/claude-seat-check.testing.js";
+import { memorySeats } from "../../../providers/claude/claude-seats.testing.js";
 import { keyMoveFor, movedOffKey, releaseKeyHolds } from "./key-move.js";
 
 // 2026-12-19: a chat's Anthropic key ran out of credit at 15:31, and the sandbox sent two subagent reports to the same key

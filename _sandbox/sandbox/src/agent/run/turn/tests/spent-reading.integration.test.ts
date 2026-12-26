@@ -17,8 +17,8 @@ import { HELD_ON_READING } from "../holds/spent-reading.js";
 
 /* 2026-12-26: Send now on a chat whose Codex accounts all read 100% took 62 seconds to say so, 54 of them spent cutting
    and rebasing worktrees. Through the real stream (stream-agent.ts): which usage is read, whether a workspace is set up,
-   whether the runtime starts, and what is held. No turn held here reaches the gateway its model is behind (`opened`), and
-   Claude's seat check throws on any use, so nothing was asked of a model to hold it. */
+   whether the runtime starts, and what is held. No turn held here reaches the gateway its model is behind (`opened`), so
+   nothing was asked of a model to hold it. */
 
 const ADA = { actor: "ada@example.com", speaker: { kind: "person" as const, email: "ada@example.com" } };
 const SECONDS = Math.floor(Date.now() / 1000);
@@ -301,7 +301,6 @@ describe("a person's turn on a Claude account refused for its allowance", () => 
             ...recordingTurnStores().overrides.providerRefusals,
             onFile: async () => ({ claude: [claudeLimitRefusal({ account: "default", resetsAt: TONIGHT, at: Date.now() - 600_000 })] }),
         } as Services["providerRefusals"],
-        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", {}),
     });
     const onClaude = { agent: "claude", model: "opus", account: "default" } as const;
 

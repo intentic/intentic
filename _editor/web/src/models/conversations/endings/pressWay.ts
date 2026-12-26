@@ -15,7 +15,7 @@ import { type PickUp, pickUpCooling, pickUpOfChat } from "./pickUp";
    makes trying now a quiet press beside a solid one at the reopen; a reading with no reopen (spent with none published,
    an account blocked) makes it a quiet Try now that names the reading, since readings lag the provider and a refused try
    costs nothing, the rule typed words already follow (composerIntent.ts accountCautionOf, 2026-10-26). Two walls keep
-   their own presses: an access wall's re-test and connect (accessWall.ts), and a flagged turn's retry or other model.
+   their own presses: an access wall's retry and connect (accessWall.ts), and a flagged turn's retry or other model.
    The bare Enter on an empty box is not this: it keeps composerIntent.ts's stricter offer (continueOffered). */
 
 /** What the press is weighed against: the pick-up the strip shows, and the account the press would run on. */

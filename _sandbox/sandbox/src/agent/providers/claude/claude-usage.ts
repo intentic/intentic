@@ -1,6 +1,5 @@
 import { allowanceGroups, type GroupSpec, idWords, type MeterSpec, type ModelRef, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AllowanceGroup, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { isOrgDisabledText } from "../../../engines/failure-sentences.js";
 import { type ClaudeStore, ensureFreshToken } from "./claude-credentials.js";
 import type { HeadroomSource } from "../../../usage/headroom.js";
 import { rateLimitParkMs } from "../../../usage/calls/direct-call.js";
@@ -195,14 +194,13 @@ const READ_TIMEOUT_MS = 8_000;
 const BACKGROUND_FLOOR_MS = 5 * 60_000;
 
 // `models` is what an account serves, where the catalog can say: a reading is checked against it (headroom.ts `served`).
-// `seatHint` hears each account whose read was refused in words that may mean its organisation switched Claude Code off
-// (isOrgDisabledText), on every such read: the seat check rations its own probe (claude-seat-check.ts `hinted`).
+// A read refused in the organisation's words marks no account: it is said on the row as why the reading stands still, and
+// only a refused turn proves the seat off (failure-sentences.ts ORG_OAUTH_DISALLOWED).
 export const claudeHeadroomSource = (
     store: ClaudeStore,
     fetchFn: typeof fetch = fetch,
     models?: (accountId: string) => Promise<readonly ModelRef[]>,
     watch?: AnswerWatch,
-    seatHint?: (accountId: string) => void,
 ): HeadroomSource => ({
     targets: async () =>
         (await store.list())
@@ -220,11 +218,7 @@ export const claudeHeadroomSource = (
                     if (token === undefined) {
                         return { groups: [], failure: "the sign-in could not be refreshed" };
                     }
-                    const reading = await readClaudeUsage(token, fetchFn, READ_TIMEOUT_MS, watch);
-                    if (reading.failure !== undefined && isOrgDisabledText(reading.failure)) {
-                        seatHint?.(account.id);
-                    }
-                    return reading;
+                    return readClaudeUsage(token, fetchFn, READ_TIMEOUT_MS, watch);
                 },
             })),
 });

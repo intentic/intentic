@@ -72,7 +72,7 @@ export interface ProviderRefusalStore {
     // can re-check yields to.
     readonly settle: (provider: string, answer: RefusalAnswer) => Promise<void>;
     // Drops what `which` picks of a provider's refusals, whatever answered them: an account disconnected, a mark a
-    // person took back, a seat a probe found restored. Answers whether anything was on file.
+    // person took back, a seat offered again on a press. Answers whether anything was on file.
     readonly drop: (provider: string, which: (refusal: LedgerRefusal) => boolean) => Promise<boolean>;
     // Somebody asked whether what they see still holds (a re-measure pressed), often because a plan changed: every refusal
     // of a model the plan lacks filed by `before` is let go, whoever's, so the model it hid is offered at once rather than a
@@ -252,7 +252,7 @@ const filedIn = (scopes: Map<string, LedgerRefusal>, provider: string, refusal: 
 
 // The account a refusal switches off (entitlement-history.ts): an entitlement refusal naming an account no entitlement
 // refusal of the provider's stood over when it was filed, whatever model either named. One filed while another stands
-// (the next turn refused, a probe re-testing the seat) is the same switch-off; one naming no account switches off none.
+// (the next turn refused) is the same switch-off; one naming no account switches off none.
 const switchedOff = (scopes: Map<string, LedgerRefusal>, provider: string, refusal: LedgerRefusal): string | undefined => {
     const { account } = refusal;
     if (refusal.kind !== "entitlement" || account === undefined) {

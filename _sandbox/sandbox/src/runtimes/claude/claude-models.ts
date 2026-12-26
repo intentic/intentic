@@ -162,7 +162,7 @@ const fetchApiModels = async (oauthToken: string, { fetchImpl, logger, failures 
     }
     if (!response.ok) {
         const body = await response.text().catch(() => "");
-        // Only this catalog read stops asking; the seat check and a turn's own refusal read the same words their own way.
+        // Only this catalog read stops asking; a turn's own refusal reads the same words its own way.
         const permanent = response.status === 403 && isOrgDisabledText(body);
         return failed(`${response.status}`, { status: response.status, body: body.slice(0, 300) }, "claude models: REST catalog refused", permanent);
     }

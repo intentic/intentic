@@ -21,7 +21,7 @@ const t = useT();
 // Only a kept turn carries this press: the conversation's queue holds the words of one a person sent (ChatHeldMessages).
 const { waiting, send } = useKeptTurn(() => props.message);
 // Where no account of the provider can serve (accessWall.ts), the card over the composer carries the retry, named for the
-// account it re-tests, beside the fix: this line would be a second press for the same attempt.
+// account it tries, beside the fix: this line would be a second press for the same attempt.
 const accessWall = useAccessWall();
 // So does the card of ways out of a wall a press would only hit again (wayOut.ts), whose quiet Try again is that press.
 const { wayOut, conversation, provider, model } = usePaneView();

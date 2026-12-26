@@ -25,7 +25,7 @@ import type { AccountRoute } from "../../providers/accounts/blocked-account.js";
 import { cacheCold, placeCold } from "../../providers/accounts/account-placement.js";
 import { offUnservable } from "../placement/remembered-account.js";
 import { type ReachedRoute, routeWithinReach } from "./account-reach.js";
-import { handPicked } from "../turn/holds/spent-door.js";
+import { handPicked, sandboxStarted } from "../turn/holds/spent-door.js";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type NoTurn, noTurnOf } from "../../../endpoints/endpoint-catalog.js";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
@@ -260,9 +260,9 @@ const conversationCold = (services: Pick<TurnFactsDeps, "conversations">, conver
 // A turn naming the account its conversation already runs on names nothing new (a re-run of a held turn, a Continue, a
 // composer still holding the pick it made), so it is moved off that account where another can serve, as the remembered
 // one is. Treated as a fresh attempt, a Continue after a refusal went back to the refused account and was refused again
-// (2026-10-28). With nowhere else to go it is still the attempt it was, made with the one-token re-test rather than a
-// whole turn (claude-seat-check.ts, forced): an answer lifts the mark and the turn runs there; the refusal again holds it
-// before anything spawns, in the provider's own words. Only a turn naming ANOTHER account skips this.
+// (2026-10-28). Only a turn naming ANOTHER account skips this. With nowhere else to go, a person's turn is tried where it
+// is: an answer lifts the mark, which is how access an admin gave back is found, and a refusal spends nothing. One the
+// sandbox started is held before anything spawns, in the provider's own words.
 //
 // Except a person's own pick (`accountPicked`): the records are not always right (a limit reset claimed, a plan
 // upgraded, a reading gone stale), and a turn moved off before anything was sent can never prove them wrong. A pick is
@@ -279,7 +279,7 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
         return await services.perf.track("turn.plan.account", { provider: input.agent }, async () => {
             // Off one that cannot serve, switched off or spent, by the one rule a window's question asks too (remembered-account.ts).
             const off = await offUnservable(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
-            if (off.kind === "held" && input.account === remembered && (await services.claudeSeatCheck.recheck(remembered, { force: true }))) {
+            if (off.kind === "held" && !sandboxStarted(input)) {
                 return { kind: "keep" };
             }
             if (off.kind !== "keep") {
@@ -372,7 +372,6 @@ export type TurnFactsDeps = ServiceabilityDeps &
     Services,
     | "agents"
     | "agentWorktrees"
-    | "claudeSeatCheck"
     | "areas"
     | "capabilities"
     | "config"

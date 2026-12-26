@@ -32,8 +32,9 @@ export interface ProviderTraits {
     readonly effortScale: "anthropic" | "standard" | "published";
     // It publishes an extended-thinking switch a person may turn off.
     readonly thinkingToggle: boolean;
-    // An account an admin held back is probed again for its seat (the seat check), so a lifted hold is found.
-    readonly seatProbe: boolean;
+    // An account its organisation switched off stays marked until a turn answers on it or a person presses to measure it
+    // again, so words waiting for it have an end somebody can bring.
+    readonly seatMark: boolean;
     // Which account an unnamed pick lands on depends on the model, so an unnamed model is judged as the catalog's default.
     readonly placesByModel: boolean;
     // Every model an account runs spends one allowance, and the provider publishes no reading that says so: a spent
@@ -77,7 +78,7 @@ const plain = {
     openWeight: false,
     effortScale: "standard",
     thinkingToggle: false,
-    seatProbe: false,
+    seatMark: false,
     placesByModel: false,
     oneAllowance: false,
     childPlacement: "pooled",
@@ -98,7 +99,7 @@ export const PROVIDER_TRAITS = {
         firstPartyAnthropic: true,
         effortScale: "anthropic",
         thinkingToggle: true,
-        seatProbe: true,
+        seatMark: true,
         placesByModel: true,
         childPlacement: "per-account",
         tellsSignIn: true,

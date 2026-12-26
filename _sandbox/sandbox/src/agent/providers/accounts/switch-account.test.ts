@@ -111,7 +111,6 @@ test("asked to run, a held turn runs again at once on the account named, carried
                 return { id: "run-2" } as never;
             },
         }),
-        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", { recheck: async () => true }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {}),
         ...verdictOf({}, []),
     };
@@ -226,7 +225,6 @@ const heldOnPick = (usage: Record<string, AccountUsage>, refusals: readonly Prov
                 return { id: "run-2" } as never;
             },
         }),
-        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", { recheck: async () => true }),
         ...verdictOf(usage, refusals),
     };
     return { deps, pressed, moved, sent };
@@ -301,7 +299,6 @@ const heldOnGemini = () => {
                 return { id: "run-2" } as never;
             },
         }),
-        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", { recheck: async () => true }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {}),
         ...verdictOf({}, []),
         // Gemini's one subscription, as the translator lists it; the Claude accounts are acct-a and acct-b (ACCOUNTS).

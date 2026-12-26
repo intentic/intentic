@@ -83,9 +83,9 @@ const accountBlock = computed(() => sendBlockOf(servingState.value));
 
 // No account of this conversation's provider can serve it (accessWall.ts), whatever else ended the turn: the card then
 // stands for that, with or without a pick-up. Its fix is the one bright press (connect another account, or a model of
-// another provider where one is connected), and trying the account again is a quiet one: the daemon only re-tests its
-// access with one tiny request and holds the message again if it is still off. A bright Continue there sent the message
-// back into the same refusal (2026-10-28).
+// another provider where one is connected), and trying the account again is a quiet one: a provider that still has it off
+// refuses the message, which costs nothing, and it is held again. A bright Continue there sent the message back into the
+// same refusal (2026-10-28).
 const accessWall = useAccessWall();
 const shown = computed(() => props.visible || accessWall.value !== undefined);
 // The provider as its accounts are named ("Claude", not the loop's "Claude Code"): it is an account of it that is missing.
@@ -109,8 +109,7 @@ const { holds } = useAccess();
 const mayConnect = computed(() => canShip.value || holds(`ownAccounts`));
 const connectTo = computed(() => modelsHref({ open: accessWall.value?.provider }));
 const retestHint = computed((): Tip => ({ title: t(`chat.accessWall.retestTitle`), note: t(`chat.accessWall.retestNote`) }));
-// Straight to the pane's view, not through the composer's Continue: here the person asks for exactly that attempt, and the
-// daemon answers it with the re-test rather than a whole turn.
+// Straight to the pane's view, not through the composer's Continue: here the person asks for exactly that attempt.
 const retest = (): void => {
     if (!continuing.value && reachable.value) {
         void continueTurn({ retest: true });
@@ -455,7 +454,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
                     resetting ? t(`chat.chatContinueStrip.resetting`) : t(`chat.chatContinueStrip.resetLimitNow`)
                 }}
             </Button>
-            <!-- A person is needed (accessWall.ts): the fix is bright, the re-test quiet, and nothing here sends into the same refusal.
+            <!-- A person is needed (accessWall.ts): the fix is bright, the retry quiet, so nothing bright here sends into the same refusal.
                  Words waiting in the queue carry their own quiet press beside them (ChatHeldMessages), so it is not drawn twice. -->
             <template v-if="accessWall !== undefined">
                 <Button v-if="waiting.length === 0" size="small" thumb tier="quiet" :disabled="!reachable || continuing" :loading="continuing" v-tooltip.top="retestHint" @click="retest">

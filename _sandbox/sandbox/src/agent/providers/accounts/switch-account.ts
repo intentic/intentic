@@ -1,4 +1,3 @@
-import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { keyedLock } from "@intentic/base/async";
 import type { AgentPick, PickServing } from "@intentic/sandbox-contract/schemas/agent-pick";
 import type { SwitchAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -19,7 +18,7 @@ import { pickedReading } from "../../run/turn/holds/held-verdict.js";
 // its own provider by the one function here (moveAccount).
 // Repoint a conversation's account; run resumes a held turn immediately, while a plain picker change starts nothing.
 // Carry the session to the chosen account unless `carry: false` or a summary hand-off says otherwise, and reroute usage
-// holds plus held/queued/booked messages to it. A person's pick also triggers a seat-marked Claude account's async recheck.
+// holds plus held/queued/booked messages to it.
 
 /* WHEN A PICKED ACCOUNT LETS THE HELD TURN THROUGH is read, not decided here: the pick reads the picked account's wall by
    the one reading the resume pass judges every hold with (held-verdict.ts pickedReading, over allowance-gate.ts
@@ -155,7 +154,7 @@ const moveAccount = async (
 };
 
 export const switchAccount = async (
-    services: Pick<Services, "agents" | "claudeSeatCheck" | "conversations" | "sandboxSettings" | "turns"> & WallDeps,
+    services: Pick<Services, "agents" | "conversations" | "sandboxSettings" | "turns"> & WallDeps,
     input: SwitchAccount,
     now: number = Date.now(),
 ): Promise<AccountSwitch> => {
@@ -170,9 +169,6 @@ export const switchAccount = async (
         return refused;
     }
     const carry = carriesSession(input, state);
-    if (providerHas(entry.profile.provider, "seatProbe")) {
-        void services.claudeSeatCheck.recheck(account, { force: true });
-    }
     const held = rerun === true ? state?.resume.held : undefined;
     if (held !== undefined) {
         const { agent, harness } = withRuntimeDefaults(held.input);
@@ -217,7 +213,7 @@ const oneByOne = keyedLock<string>();
    At rest, an account of the provider the conversation runs on moves it there at once, exactly as `switchAccount` does. In
    every case the person's waiting words follow. */
 export const pickServing = (
-    services: Pick<Services, "agents" | "claudeSeatCheck" | "conversations"> & WallDeps,
+    services: Pick<Services, "agents" | "conversations"> & WallDeps,
     { conversationId, agent, harness, model, effort, account }: PickServing,
     now: number = Date.now(),
 ): Promise<ServingPicked> =>
@@ -240,9 +236,6 @@ export const pickServing = (
         if (entry === undefined || account === undefined || entry.profile.provider !== agent || !atRest) {
             followPick(services, conversationId, picked);
             return { kind: "picked", picked };
-        }
-        if (providerHas(agent, "seatProbe")) {
-            void services.claudeSeatCheck.recheck(account, { force: true });
         }
         await moveAccount(services, entry, { ...picked, account }, { carry: carriesSession({}, state) }, now);
         return { kind: "picked", picked };

@@ -296,7 +296,6 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         logger,
         authRoot,
         workspaceRoot: config.workspaceRoot,
-        providerRefusals: () => whole().providerRefusals,
     });
     const cursor = createCursorSlice({ authRoot, logger });
     // The ACP pool serves Grok Build's turns, its model list and its usage, read when first asked as Devin's is.

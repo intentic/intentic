@@ -17,7 +17,7 @@ const sharedGate = (parked: Set<string> = new Set()) =>
     });
 
 // 2026-12-17: after a plan upgrade, the models refusals had taken off it stayed hidden for days whatever a press found.
-test("a pressed re-measure lets go what refusals took off a plan before it measures; an arriving screen does not", async () => {
+test("a pressed re-measure lets go what refusals took off a plan, then a switched-off account it read; an arriving screen does neither", async () => {
     const steps: string[] = [];
     const client = routesClient(
         usageContract,
@@ -32,12 +32,21 @@ test("a pressed re-measure lets go what refusals took off a plan before it measu
                         steps.push("models let go");
                         return ["kimi:kimi-k3"];
                     },
+                    onFile: async () => ({}),
+                    drop: async () => false,
                 }),
                 cliProxy: unstubbed("cliProxy", {
                     forgetRefusedModels: async () => {
                         steps.push("credentials let go");
                         throw new Error("translator store unwritable");
                     },
+                }),
+                // A read of an account switched off lands at once, so a press that measured lifts its mark (claude-seats.ts).
+                claudeStore: unstubbed("claudeStore", { list: async () => [{ id: "a", label: "a", connectedAt: 0 }] }),
+                accountUsage: unstubbed("accountUsage", { read: async () => ({ a: { measuredAt: Number.POSITIVE_INFINITY, groups: [] } }) }),
+                claudeSeats: unstubbed("claudeSeats", {
+                    read: async () => ({ a: { at: 1, reason: "switched off" } }),
+                    clear: async (id) => void steps.push(`${id} offered again`),
                 }),
                 logger: pino({ level: "silent" }),
             }),
@@ -48,7 +57,7 @@ test("a pressed re-measure lets go what refusals took off a plan before it measu
     expect(steps).toEqual(["measured"]);
     // A store that cannot let go costs only its own models: the press still lets the other go, and still measures.
     await client.refreshPlanLimits({ force: true });
-    expect(steps).toEqual(["measured", "models let go", "credentials let go", "measured, watched"]);
+    expect(steps).toEqual(["measured", "models let go", "credentials let go", "measured, watched", "a offered again"]);
 });
 
 test("usage.limitReset answers for an account the store has no credential for, rather than failing the strip that asked", async () => {

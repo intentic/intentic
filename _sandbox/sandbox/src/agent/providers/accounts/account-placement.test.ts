@@ -5,7 +5,7 @@ import type { Services } from "../../../composition.js";
 import { PROMPT_CACHE_1H_MS, PROMPT_CACHE_5M_MS } from "../../run/turn/prompt-cache.js";
 import { claudeReading } from "../claude/claude-usage.testing.js";
 import { cacheCold, type ColdTurn, NEAR_SPENT, offSpentAccount, placeCold, RENEW_GAP_HOURS, REPLACE_GAP } from "./account-placement.js";
-import type { BlockedAccountDeps } from "./blocked-account.js";
+import type { PlaceDeps } from "./placement.js";
 
 // Where a conversation runs once its cache has gone cold: kept where it is unless another account has clearly more room
 // and nobody pinned this one. Moving off an account that cannot serve is blocked-account.test.ts's.
@@ -13,10 +13,9 @@ import type { BlockedAccountDeps } from "./blocked-account.js";
 // A Claude account's five-hour pool, as the reader files it (rounded).
 const reading = (utilization: number): AccountUsage => claudeReading({ five_hour: { utilization } });
 
-const deps = (usage: Record<string, AccountUsage>): BlockedAccountDeps => ({
+const deps = (usage: Record<string, AccountUsage>): PlaceDeps => ({
     claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", { list: async () => [...TWO] }),
     claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => ({}) }),
-    claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", {}),
     accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => usage }),
     providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
     providerAccounts: async () => [],
@@ -116,7 +115,7 @@ describe("a conversation remembering an account the records call spent", () => {
         { id: "third", label: "third" },
     ] as OauthAccount[];
     const quota: ProviderRefusal = { at: Date.now(), kind: "limit", message: "Your weekly usage quota has been exhausted.", account: "spent", model: "swe-1-6-slow" };
-    const devin = (refusals: readonly ProviderRefusal[], accounts: readonly OauthAccount[] = DEVIN): BlockedAccountDeps => ({
+    const devin = (refusals: readonly ProviderRefusal[], accounts: readonly OauthAccount[] = DEVIN): PlaceDeps => ({
         ...deps({}),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({ devin: refusals }) }),
         providerAccounts: async (provider) => (provider === "devin" ? [...accounts] : []),
@@ -142,7 +141,7 @@ describe("a conversation remembering an account the records call spent", () => {
     });
 
     test("moves a Claude conversation onto proven room, or an unread account once every read one is refused", async () => {
-        const claude = (usage: Record<string, AccountUsage>): BlockedAccountDeps => ({
+        const claude = (usage: Record<string, AccountUsage>): PlaceDeps => ({
             ...deps(usage),
             providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
                 onFile: async () => ({ claude: [{ ...quota, account: "home", model: undefined }] }),

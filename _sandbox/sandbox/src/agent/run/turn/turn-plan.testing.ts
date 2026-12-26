@@ -83,12 +83,10 @@ export const context: TurnContext = {
 // here, so nothing is judged and the turn runs where routing points.
 const noClaudeAccounts = (): Pick<
     Services,
-    "claudeStore" | "claudeSeats" | "claudeSeatCheck" | "accountUsage" | "providerAccounts" | "providerRefusals"
+    "claudeStore" | "claudeSeats" | "accountUsage" | "providerAccounts" | "providerRefusals"
 > => ({
     claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", { list: async () => [] }),
     claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => ({}) }),
-    // Nothing is marked, so nothing is re-tested.
-    claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", {}),
     accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({}) }),
     providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
     // No provider's own door lists an account.

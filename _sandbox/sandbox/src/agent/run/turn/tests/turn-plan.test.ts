@@ -12,8 +12,7 @@ import type { Services } from "../../../../composition.js";
 import { unstubbed } from "@intentic/testing";
 import { conversationAfter } from "../../../../conversations/registry/agents-store.testing.js";
 import { testConfig } from "../../../../env.config.testing.js";
-import { FIRST_RECHECK_MS } from "../../../providers/claude/claude-seat-check.js";
-import { BACK_ON, memorySeats, scriptedSeatCheck, STILL_OFF } from "../../../providers/claude/claude-seat-check.testing.js";
+import { memorySeats } from "../../../providers/claude/claude-seats.testing.js";
 import type { AgentRequest, TurnPolicy, TurnSpec } from "../../../providers/agent-request.js";
 import { ownCheckoutNote } from "../../../prompt/turn-preamble.js";
 import type { TurnContext } from "../../../providers/adapter.js";
@@ -293,18 +292,12 @@ test.each<[string, number, string | undefined, string | undefined, string | unde
 // conversation remembering it would be sent back to it turn after turn, refused each time.
 describe("a conversation whose account can no longer serve it", () => {
     const REASON = "Your organization has disabled Claude Code.";
-    const seatless = (spare: boolean) => {
-        // The seat mark and what the provider says when the account is re-tested, both the test's to change.
-        const seat = { marks: { seatless: { at: 0, reason: REASON } }, answer: STILL_OFF, now: Date.now() };
-        const seats = memorySeats(seat.marks);
-        const at = conversationOn("seatless", ["seatless", ...(spare ? ["spare"] : [])], {
-            claudeSeats: seats,
-            claudeSeatCheck: scriptedSeatCheck({ seats, answer: () => seat.answer, now: () => seat.now }).check,
+    const seatless = (spare: boolean) =>
+        conversationOn("seatless", ["seatless", ...(spare ? ["spare"] : [])], {
+            claudeSeats: memorySeats({ seatless: { at: 0, reason: REASON } }),
             // The refused seat reads emptiest, as a seat nothing ran on does.
             accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ seatless: { ...roomy, groups: [] }, ...(spare ? { spare: roomy } : {}) }) }),
         });
-        return { ...at, seat };
-    };
 
     // Said on the turn's own run (2026-10-28: only logged, the chat found itself on another account with nothing said).
     // Naming the account the conversation already runs on names nothing new: a Continue, a held turn's re-run, a composer
@@ -317,16 +310,18 @@ describe("a conversation whose account can no longer serve it", () => {
     });
 
     // THE FAILURE THIS PREVENTS: turns kept off the marked account meant none ran there to lift the mark, so a user with
-    // one account stayed held after their admin turned access back on. A turn naming the account is re-tested at once.
-    test.each([undefined, "seatless"])("with no other to serve it, holds the turn for the provider's reason until a re-test finds access back, the turn naming %p", async (named) => {
+    // one account stayed held after their admin turned access back on. A person's own turn is tried there: an answer lifts
+    // the mark, and a refusal spends nothing.
+    test.each([undefined, "seatless"])("with no other to serve it, tries a person's turn on it, the turn naming %p", async (named) => {
         const at = seatless(false);
-        expect(await at.plan(opt("account", named))).toMatchObject({ ok: false, code: "claude-not-entitled", account: "seatless", message: expect.stringContaining(REASON) });
-        expect(credentials).not.toHaveBeenCalled();
+        await at.plan({ speaker: { kind: "person", email: "owner@example.com" }, ...opt("account", named) });
+        expect([credentialAccount(), at.moves]).toEqual(["seatless", []]);
+    });
 
-        at.seat.answer = BACK_ON;
-        at.seat.now += named === undefined ? 2 * FIRST_RECHECK_MS : 0;
-        await at.plan(opt("account", named));
-        expect([credentialAccount(), Object.keys(at.seat.marks), at.moves]).toEqual(["seatless", [], []]);
+    test("with no other to serve it, holds a turn the sandbox started for the provider's reason, before anything spawns", async () => {
+        const at = seatless(false);
+        expect(await at.plan({})).toMatchObject({ ok: false, code: "claude-not-entitled", account: "seatless", message: expect.stringContaining(REASON) });
+        expect(credentials).not.toHaveBeenCalled();
     });
 });
 

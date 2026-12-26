@@ -9,8 +9,6 @@ import { type ClaudeStore, fileClaudeStore } from "../../agent/providers/claude/
 import { startClaudeRefresh } from "../../agent/providers/claude/claude-refresh.js";
 import { type ClaudeCatalog, createClaudeCatalog } from "./claude-models.js";
 import { type ClaudeSeatStore, fileClaudeSeatStore } from "../../agent/providers/claude/claude-seats.js";
-import { type ClaudeSeatCheck, claudeSeatProbe, createClaudeSeatCheck } from "../../agent/providers/claude/claude-seat-check.js";
-import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
 import { claudeHeadroomSource } from "../../agent/providers/claude/claude-usage.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
@@ -27,8 +25,6 @@ export interface ClaudeSlice {
     readonly claudeStore: ClaudeStore;
     // Accounts an org switched Claude Code off for (claude/seats.json); apart, since the record rewrites whole.
     readonly claudeSeats: ClaudeSeatStore;
-    // The way back for a seat mark: a rationed probe of a marked account, which lifts the mark once access is back.
-    readonly claudeSeatCheck: ClaudeSeatCheck;
     // Claude's model catalog, held directly too so this module's row and the account routes share one instance.
     readonly claudeModels: ClaudeCatalog;
 }
@@ -38,25 +34,19 @@ export const createClaudeSlice = (input: {
     readonly authRoot: string;
     readonly workspaceRoot: string;
     readonly logger: Logger;
-    // Composed in the providers slice, after this one: read per call.
-    readonly providerRefusals: () => ProviderRefusalStore;
 }): ClaudeSlice => {
     const claudeStore = fileClaudeStore(join(input.authRoot, "claude"), input.logger);
     const claudeSeats = fileClaudeSeatStore(join(input.authRoot, "claude", "seats.json"), input.logger);
     return {
         claudeStore,
         claudeSeats,
-        claudeSeatCheck: createClaudeSeatCheck({ seats: claudeSeats, refusals: input.providerRefusals, probe: claudeSeatProbe(claudeStore), logger: input.logger }),
         claudeModels: createClaudeCatalog(claudeStore, input.config, input.workspaceRoot, join(input.authRoot, "claude", "models.json"), { logger: input.logger }),
     };
 };
 
-// Claude's half of the headroom service: every account's usage read, checked against what the catalog says it serves. A
-// read refused in its organisation's words is only a hint the seat is off, which the seat check's own probe decides.
+// Claude's half of the headroom service: every account's usage read, checked against what the catalog says it serves.
 export const claudeHeadroom = (claude: ClaudeSlice, watch: AnswerWatch): HeadroomSource =>
-    claudeHeadroomSource(claude.claudeStore, fetch, async (id) => (await claude.claudeModels.models(id)).models, watch, (id) => {
-        void claude.claudeSeatCheck.recheck(id, { hinted: true });
-    });
+    claudeHeadroomSource(claude.claudeStore, fetch, async (id) => (await claude.claudeModels.models(id)).models, watch);
 
 // What the Claude Code loop's adapter reads: the harness arm's own deps, and the stores its probes ask.
 export type ClaudeCodeDeps = HarnessPlanDeps & Pick<Services, "claudeStore" | "config" | "sessions">;

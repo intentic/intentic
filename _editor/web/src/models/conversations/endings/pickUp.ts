@@ -72,7 +72,7 @@ export interface PressedOn {
 export interface ContinueOptions {
     readonly carry?: boolean;
     readonly handoff?: HandoffMode;
-    /** Asks only whether the account serves again (accessWall.ts): the sandbox re-tests it with one tiny request first. */
+    /** Tries the refused account again (accessWall.ts): sent on it only where no other account can serve, held again if refused. */
     readonly retest?: true;
 }
 

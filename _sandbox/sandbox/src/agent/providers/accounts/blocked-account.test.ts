@@ -2,10 +2,9 @@ import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/s
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
-import { FIRST_RECHECK_MS, type SeatProbe } from "../claude/claude-seat-check.js";
-import { BACK_ON, memorySeats, scriptedSeatCheck, seededRefusals, STILL_OFF } from "../claude/claude-seat-check.testing.js";
 import type { SeatRefusal } from "../claude/claude-seats.js";
-import { type BlockedAccountDeps, offBlockedAccount } from "./blocked-account.js";
+import { offBlockedAccount } from "./blocked-account.js";
+import type { PlaceDeps } from "./placement.js";
 import { claudeReading } from "../claude/claude-usage.testing.js";
 
 // Which turns are moved off the account their conversation remembers, and which are left where routing points. The
@@ -19,18 +18,14 @@ const deps = (params: {
     readonly usage?: Record<string, AccountUsage>;
     readonly seats?: Record<string, SeatRefusal>;
     readonly refusal?: ProviderRefusal;
-    // What the provider says when the marked account is re-tested; the seat is still off unless a test says otherwise.
-    readonly probe?: SeatProbe;
     // Cursor's connected accounts, as its door lists them, and the refusals on file for them.
     readonly cursor?: readonly OauthAccount[];
     readonly cursorRefusals?: readonly ProviderRefusal[];
-}): BlockedAccountDeps => {
+}): PlaceDeps => {
     const refusals = { claude: params.refusal === undefined ? [] : [params.refusal], cursor: params.cursorRefusals ?? [] };
     return {
         claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", { list: async () => [...params.accounts] }),
         claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => params.seats ?? {} }),
-        claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats({ ...params.seats }), refusals: seededRefusals(refusals), answer: () => params.probe ?? STILL_OFF })
-            .check,
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => params.usage ?? {} }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => refusals }),
         providerAccounts: async (provider) => (provider === "cursor" ? [...(params.cursor ?? [])] : []),
@@ -89,35 +84,6 @@ test("a spent account, a revoked sign-in and a routed provider are not this rule
     const revoked = [{ id: "home", label: "home", needsReauth: true }, TWO[1]] as OauthAccount[];
     expect(await offBlockedAccount(deps({ accounts: revoked, usage: { spare: reading(30) } }), remembered)).toEqual({ kind: "keep" });
     expect(await offBlockedAccount(deps({ accounts: TWO, seats: SEAT_OFF }), { ...remembered, provider: "codex" })).toEqual({ kind: "keep" });
-});
-
-// Turns are kept off a marked account, so no turn runs there to lift the mark: a single-account user stayed held after
-// their admin turned access back on. THE FAILURE THIS PREVENTS: the mark had no way back but a turn on the account.
-test("a held account whose access came back is re-tested, its mark lifted, and the turn kept on it", async () => {
-    const seats = { ...SEAT_OFF };
-    const probe = { answer: STILL_OFF };
-    let now = Date.now();
-    const { check, probes } = scriptedSeatCheck({ seats: memorySeats(seats), answer: () => probe.answer, now: () => now });
-    const alone = { ...deps({ accounts: TWO.slice(0, 1) }), claudeSeats: memorySeats(seats), claudeSeatCheck: check };
-
-    expect(await offBlockedAccount(alone, remembered)).toMatchObject({ kind: "held", account: "home" });
-    // Not due again yet: held without asking.
-    expect(await offBlockedAccount(alone, remembered)).toMatchObject({ kind: "held", account: "home" });
-
-    // The admin turns access back on; the next due re-test finds it.
-    probe.answer = BACK_ON;
-    now += 2 * FIRST_RECHECK_MS;
-    // Marked servable: what lets the words its refusal held go again by themselves (account-refusal-release.ts).
-    expect(await offBlockedAccount(alone, remembered)).toEqual({ kind: "keep", servable: true });
-    expect([probes, Object.keys(seats)]).toEqual([["home", "home"], []]);
-});
-
-test("the re-test is made only for an account the rule would move a turn off", async () => {
-    const { check, probes } = scriptedSeatCheck({ seats: memorySeats({ ...SEAT_OFF }), answer: () => BACK_ON });
-    const seatless = { ...deps({ accounts: TWO, seats: SEAT_OFF, usage: { spare: reading(30) } }), claudeSeatCheck: check };
-    await offBlockedAccount(seatless, { ...remembered, named: "home" });
-    await offBlockedAccount(deps({ accounts: TWO, usage: { home: reading(10) } }), remembered);
-    expect(probes).toEqual([]);
 });
 
 // 2026-10-17: Cursor refused an account outright (`[role_forbidden]`), and the conversation kept being routed to it. Its

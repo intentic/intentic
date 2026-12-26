@@ -1,5 +1,4 @@
 import { randomInt } from "node:crypto";
-import { within } from "@intentic/base/async";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../composition.js";
 import type { AccountDoor } from "../../agent/providers/provider-module.js";
@@ -20,7 +19,7 @@ import {
     toAccount,
 } from "../../agent/providers/claude/claude-credentials.js";
 import { opt } from "../../opt.js";
-import type { SeatRefusal } from "../../agent/providers/claude/claude-seats.js";
+import { offerSeatsAgain, type SeatRefusal } from "../../agent/providers/claude/claude-seats.js";
 
 // Claude's account door (agent/provider-module.ts): subscription OAuth the sandbox owns, never the platform. Two ways
 // back, one exchange: where a device or browser of the owner's watches loopback (loopback-bridge.ts), Anthropic sends
@@ -36,7 +35,6 @@ export type ClaudeAccountDeps = Pick<
     Services,
     | "accountUsage"
     | "claudeModels"
-    | "claudeSeatCheck"
     | "claudeSeats"
     | "claudeStore"
     | "headroom"
@@ -201,20 +199,17 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
         // empty.
         list: async (force) => {
             const withinMs = force ? FORCED_USAGE_WAIT_MS : USAGE_WAIT_MS;
-            // A seat-marked account is re-tested too (claude-seat-check.ts), on its schedule, or at once when forced, so
-            // the row shows access that came back without a turn having to run there.
-            const marked = Object.keys(await services.claudeSeats.read());
-            await Promise.all([
-                services.headroom.refresh({
-                    scope: { providers: ["claude"] },
-                    // Forced is a person pressing re-measure and watching the age, the one caller allowed past the
-                    // endpoint's own read budget.
-                    ...(force ? { maxAgeMs: 0, watched: true } : {}),
-                    withinMs,
-                }),
-                // Waited for no longer than the reading; a recheck still running then lands on a later read.
-                within(Promise.all(marked.map((id) => services.claudeSeatCheck.recheck(id, { force }))), withinMs, undefined),
-            ]);
+            const askedAt = Date.now();
+            await services.headroom.refresh({
+                scope: { providers: ["claude"] },
+                // Forced is a person pressing re-measure and watching the age, the one caller allowed past the
+                // endpoint's own read budget.
+                ...(force ? { maxAgeMs: 0, watched: true } : {}),
+                withinMs,
+            });
+            if (force) {
+                await offerSeatsAgain(services, askedAt);
+            }
             // A duplicate left from before reconnects landed in place is the boot merge's (account-identity.ts), which
             // moves its pins to the survivor first; reading a list never deletes anything.
             const [accounts, usage, seats] = await Promise.all([services.claudeStore.list(), services.accountUsage.read(), services.claudeSeats.read()]);

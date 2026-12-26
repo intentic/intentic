@@ -1,6 +1,7 @@
 import { usageContract } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { implement, ORPCError } from "@orpc/server";
 import { claimAndSettle, readLimitReset } from "../runtimes/claude/claude-limit-reset.js";
+import { offerSeatsAgain } from "../agent/providers/claude/claude-seats.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { opt } from "../opt.js";
@@ -43,6 +44,7 @@ export const createUsageRoutes = (services: UsageRoutesDeps) => {
     return {
         rollup: i.rollup.handler(async ({ input }) => ({ rows: await services.usage.rollup(input) })),
         refreshPlanLimits: i.refreshPlanLimits.handler(async ({ input }) => {
+            const askedAt = Date.now();
             if (input.force) {
                 await forgetOffPlan(services);
             }
@@ -51,6 +53,10 @@ export const createUsageRoutes = (services: UsageRoutesDeps) => {
                 ...(input.force ? { maxAgeMs: 0, watched: true } : {}),
                 withinMs: input.force ? FORCED_WAIT_MS : ARRIVAL_WAIT_MS,
             });
+            // After the reads, which say whether each account still answers.
+            if (input.force) {
+                await offerSeatsAgain(services, askedAt);
+            }
             // Reported in seconds like every other instant on the wire, so a caller can say when the number can move.
             return {
                 ok: true as const,

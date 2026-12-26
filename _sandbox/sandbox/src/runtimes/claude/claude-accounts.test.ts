@@ -18,7 +18,9 @@ type Sweep = Parameters<ClaudeAccountDeps["headroom"]["refresh"]>[0];
 const doorOver = (stored: readonly StoredAccount[] = [], marks: Record<string, SeatRefusal> = {}, hubs: Parameters<typeof catchingServicesHubs>[0] = {}) => {
     const accounts = new Map(stored.map((account) => [account.id, account]));
     const seats = new Map(Object.entries(marks));
-    const asked = { sweeps: [] as Sweep[], rechecks: [] as unknown[], catalogForgets: 0 };
+    // When each account's usage was last read, by id.
+    const reads: Record<string, number> = {};
+    const asked = { sweeps: [] as Sweep[], catalogForgets: 0 };
     const { hostHub } = catchingServicesHubs(hubs);
     const claude = claudeAccountDoor(
         unstubbed<ClaudeAccountDeps>("claude deps", {
@@ -42,14 +44,10 @@ const doorOver = (stored: readonly StoredAccount[] = [], marks: Record<string, S
                     asked.catalogForgets += 1;
                 },
             }),
-            // The provider is never re-asked here (claude-seat-check.test.ts).
-            claudeSeatCheck: {
-                recheck: async (id, options) => {
-                    asked.rechecks.push([id, options?.force]);
-                    return false;
-                },
-            },
-            accountUsage: unstubbed<ClaudeAccountDeps["accountUsage"]>("accountUsage", { read: async () => ({}), clear: async () => {} }),
+            accountUsage: unstubbed<ClaudeAccountDeps["accountUsage"]>("accountUsage", {
+                read: async () => Object.fromEntries(Object.entries(reads).map(([id, measuredAt]) => [id, { measuredAt, groups: [] }])),
+                clear: async () => {},
+            }),
             claudeSeats: unstubbed<ClaudeAccountDeps["claudeSeats"]>("claudeSeats", {
                 read: async () => Object.fromEntries(seats),
                 clear: async (id) => {
@@ -62,13 +60,13 @@ const doorOver = (stored: readonly StoredAccount[] = [], marks: Record<string, S
                 },
                 clear: async () => {},
             }),
-            providerRefusals: unstubbed<ClaudeAccountDeps["providerRefusals"]>("providerRefusals", { drop: async () => false, forgetOffPlan: async () => [], settle: async () => {} }),
+            providerRefusals: unstubbed<ClaudeAccountDeps["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), drop: async () => false, forgetOffPlan: async () => [], settle: async () => {} }),
             hostHub,
             logger: pino({ level: "silent" }),
             webextHub: catchingServicesHubs({}).webextHub,
         }),
     );
-    return { claude, accounts, seats, asked };
+    return { claude, accounts, seats, asked, reads };
 };
 
 // Anthropic's token endpoint, the one request the door makes.
@@ -118,9 +116,9 @@ test("connecting an account, and disconnecting one, drops the cached model list"
 
 // An org-disabled account shows the provider's refusal instead of a reconnect prompt, since the credential itself is
 // healthy. Both marks ride on a revoked row; which one wins is the serviceability rule's call.
-test("an account its organization turned away says so, through a rename, until it is forgotten, and is re-tested where a person looks", async () => {
+test("an account its organization turned away says so, through a rename, until it is forgotten or a press to measure again reads it", async () => {
     const reason = "Your organization has disabled Claude subscription access for Claude Code";
-    const { claude, seats, accounts, asked } = doorOver(
+    const { claude, seats, accounts, reads } = doorOver(
         [
             { id: "a", label: "Work", connectedAt: 1, accessToken: "tok" },
             { id: "b", label: "Old", connectedAt: 2, accessToken: "tok", revokedAt: 5, revokedReason: "Signed out" },
@@ -138,9 +136,14 @@ test("an account its organization turned away says so, through a rename, until i
     // Forgetting clears the seat entry with the credential, and nothing of anyone else's.
     await claude.forget("a");
     expect([[...accounts.keys()], [...seats.keys()]]).toEqual([["b", "c"], ["b"]]);
-    // Only a marked account is re-tested, at once when a person presses re-measure.
+    // A press lifts the mark only of an account its own reading landed for (claude-seats.integration.test.ts).
     await claude.list(true);
-    expect(asked.rechecks).toEqual([["a", false], ["b", false], ["b", true]]);
+    expect([...seats.keys()]).toEqual(["b"]);
+    reads["b"] = Number.POSITIVE_INFINITY;
+    await claude.list(false);
+    expect([...seats.keys()]).toEqual(["b"]);
+    await claude.list(true);
+    expect([...seats.keys()]).toEqual([]);
 });
 
 test("rename writes the label through, blank restores the derived name, and a gone account is undefined", async () => {

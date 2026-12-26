@@ -284,20 +284,17 @@ test("a refused read answers no groups, never an empty measurement, and says why
 });
 
 // 2026-10-28: the read refused Claude account d8561075… in these words at 06:58, two hours before a turn on it was refused
-// for its seat. Not proof (at 10-27 19:54 the same words came, and turns served from 21:17): only the seat check's probe is.
-test("a read refused in the organisation's words hands the account to the seat check, and no other refusal does", async () => {
-    const hinted: string[] = [];
-    const hint = (id: string): void => void hinted.push(id);
+// for its seat. Not proof (at 10-27 19:54 the same words came, and turns served from 21:17), so it is said and nothing more:
+// until 2026-12-26 it sent a one-token request to find out.
+test("a read refused in the organisation's words says so, and asks the provider nothing else", async () => {
     const said = "OAuth authentication is currently not allowed for this organization.";
-    const [org] = await claudeHeadroomSource(memoryStore([account("a")]), endpoint({ type: "error", error: { message: said } }, false), undefined, undefined, hint).targets();
+    const asked: string[] = [];
+    const refused = endpoint({ type: "error", error: { message: said } }, false);
+    const counting = (async (url: string, init?: RequestInit) => {
+        asked.push(url);
+        return refused(url, init);
+    }) as unknown as typeof fetch;
+    const [org] = await claudeHeadroomSource(memoryStore([account("a")]), counting).targets();
     expect(await org!.read()).toEqual({ groups: [], failure: said });
-
-    const seat = endpoint({ type: "error", error: { message: "Your organization has disabled Claude subscription access for Claude Code." } }, false);
-    const [seatless] = await claudeHeadroomSource(memoryStore([account("b")]), seat, undefined, undefined, hint).targets();
-    await seatless!.read();
-
-    const scope = endpoint({ type: "error", error: { message: "OAuth token does not meet scope requirement" } }, false);
-    const [other] = await claudeHeadroomSource(memoryStore([account("c")]), scope, undefined, undefined, hint).targets();
-    await other!.read();
-    expect(hinted).toEqual(["a", "b"]);
+    expect(asked).toEqual(["https://api.anthropic.com/api/oauth/usage"]);
 });

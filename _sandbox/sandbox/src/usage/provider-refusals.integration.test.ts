@@ -305,7 +305,7 @@ test("an account switched off twice in a week is flapping even once it serves ag
     const off = (at: number, model?: string): AccountRefusalReport => refusal({ at, kind: "entitlement", message: said, account: "d8561075", ...opt("model", model) });
 
     await store.record("claude", off(offAt, "claude-opus-5-5"));
-    // The next turn refused, and a probe re-testing the seat, while the first still stands: the same switch-off.
+    // The next turns refused, while the first still stands: the same switch-off.
     await store.record("claude", off(offAt + 60_000, "claude-sonnet-5"));
     await store.record("claude", off(offAt + 120_000));
     // A refusal naming no account, or of another kind, switches no account off.
