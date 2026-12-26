@@ -89,7 +89,7 @@
            night) takes its brightness toward the ground; nothing takes its colour out, which read as grey and dead. */
         --wallpaper-veil: rgb(252 247 238 / 0.3);
         --wallpaper-ink-shadow: 0 0 2px rgb(255 252 246 / 0.95), 0 0 10px rgb(255 252 246 / 0.85);
-        --wallpaper-card-drop: 0 1px 2px rgb(74 56 30 / 0.1), 0 10px 24px -12px rgb(74 56 30 / 0.38);
+        --wallpaper-card-drop: 0 1px 2px rgb(74 56 30 / 0.1), 0 10px 20px -12px rgb(74 56 30 / 0.38);
         --wallpaper-tray: rgb(255 252 246 / 0.55);
     }
     [data-wallpaper][data-mode="dark"] {
@@ -98,7 +98,7 @@
             radial-gradient(130% 110% at 50% 30%, transparent 55%, rgb(0 0 0 / 0.32) 100%);
         --wallpaper-veil: rgb(0 0 0 / 0.3);
         --wallpaper-ink-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 10px rgb(0 0 0 / 0.6);
-        --wallpaper-card-drop: 0 2px 4px -1px rgb(0 0 0 / 0.55), 0 14px 30px -12px rgb(0 0 0 / 0.75);
+        --wallpaper-card-drop: 0 1px 3px rgb(0 0 0 / 0.45), 0 4px 10px -4px rgb(0 0 0 / 0.4), 0 14px 22px -14px rgb(0 0 0 / 0.75);
         --wallpaper-tray: rgb(0 0 0 / 0.32);
     }
 

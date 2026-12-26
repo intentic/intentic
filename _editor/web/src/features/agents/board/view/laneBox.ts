@@ -8,8 +8,10 @@ import type { FleetLane } from "../../../../models/agent-status/agentStatus-lane
 // (a narrow board, a phone), the lanes are one column and the page scrolls, as any page does.
 
 // A card's hover bar and drop shadow reach past its edge; the scrolling box gives them this much room inside its clip,
-// and at its foot room for the last card's drop (a wallpaper's reaches ~2.25rem down, skins/wallpapers.css). The room
-// above is 16px because the hover bar floats 14px over the card's top (CardHoverBar's `-top-3.5`): 12px cut its edge off.
+// and at its foot room for the last card's drop. Beside the cards that room is 8px and cannot be more, the gap between two
+// lanes being theirs and a scrollbar's, so no skin's card drop spreads further to the side (`--card-drop`, skins/
+// cardDrop.test.ts): a wider one was sliced into a straight dark line down both sides of a lane. The room above is
+// 16px because the hover bar floats 14px over the card's top (CardHoverBar's `-top-3.5`): 12px cut its edge off.
 // On the right the box reaches into the board's own padding by its scrollbar's width too (`barRoom`), so the bar stands
 // beside the cards: taken out of their column, it narrowed every card on the frame the lane opened, and rewrapped them. Its
 // gutter is kept whether or not a bar is drawn, or a tray that just fits widened the lane by the bar as it opened; the bar
@@ -22,36 +24,42 @@ const BLEED_PX = 8;
 // so the cards end at the header's foot; at the top it stays open, for the first card's hover bar. A clip, not a mask: a
 // mask only hides the band, and as a stacking context the masked box then sat over the unraised header and took every
 // press on the fold and Clear that fell in it, invisibly. A clipped-out band takes no pointer.
-// The clip cuts a hover bar as it cuts a card, so the bars are pinned to it: a bar may float its 14px over the first card
-// while the band is open (as far as the header leaves it: boardGrid.ts `barPin`), and stops at the header's foot
-// once it is shut (CardHoverBar's `--card-bar-pin`, measured from inside the box's top padding).
+// A bar may float its 14px over the first card while the band is open (as far as the header leaves it: boardGrid.ts
+// `barPin`). Once it is shut the bar stops under the head's fade (CardHoverBar's `--card-bar-pin`, measured from inside
+// the box's top padding), or it would dissolve with the card it belongs to.
 // Only the first card is ever near enough the top for the open band to matter, so it alone is handed the band: the pin is
 // inherited, and switching it on the box restyled every card in the lane on the frame a scroll began.
-const BAR_PIN = `[--card-bar-pin:0px]`;
 const OPEN_BAND = `[&_:is([data-fold-unit],[data-fit-unit]):first-child]:[--card-bar-pin:var(--card-bar-band)]`;
-const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)]`;
-// WHAT RUNS ON BELOW DISSOLVES ABOVE THE CORNER rather than being sliced at the box's foot, on the curve the chat's pinned
-// prompt lets the answer go by (`.fade-foot`, chat.css). A mask and not a band of the ground's colour, since the ground
-// may be a picture. Its length is what is left to scroll, up to FADE, so the last card stands clear once it is reached. A
-// masked box is a stacking context (see above), so at the top its open band is shut until a card in it is pointed at or
+const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)] [--fade-head-at:1rem]`;
+// WHAT RUNS ON DISSOLVES AT BOTH ENDS, under the title and above the corner, rather than being sliced at the box's edge,
+// on the curve the chat's pinned prompt lets the answer go by (`.fade-ends`, chat.css). A mask and not a band of the
+// ground's colour or a strip of glass, since the ground may be a picture, on which either is one more straight edge. Each
+// end's length follows what is scrolled past it, up to FADE, so the first and the last card stand clear once they are
+// reached. The head's grows twice as fast: the title is close above it, and a first card a few px up looked cut there.
+// A masked box is a stacking context (see above), so at the top its open band is shut until a card in it is pointed at or
 // focused, the only time a hover bar needs it, and the header's presses stay the header's.
-const FADE = `4rem`;
-// What a scroll brings into view lands clear of that fade, and of the band shut at the top (SCROLLED_CLIP).
-const SCROLL_CLEAR = `scroll-pt-4 scroll-pb-16`;
-// Longer than FADE at any type size.
+const FADE = { head: `2.5rem`, foot: `4rem` } as const;
+// What a scroll brings into view lands clear of those fades, and of the band shut at the top (SCROLLED_CLIP).
+const SCROLL_CLEAR = `scroll-pt-14 scroll-pb-16`;
+// Longer than either at any type size.
 const FADE_PX = 160;
 const RUNS_ON = `data-runs-on`;
-const FOOT_FADE = `fade-foot`;
+const ENDS_FADE = `fade-ends`;
 const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:[clip-path:inset(1rem_0_0_0)]`;
-const fadeFoot = (box: HTMLElement, scrolls: boolean): void => {
-    const over = scrolls ? box.scrollHeight - box.clientHeight : 0;
-    box.toggleAttribute(RUNS_ON, over > 1);
-    // Written only as it changes: past FADE_PX of cards below, scrolling leaves it alone.
-    const left = Math.max(0, over - box.scrollTop);
-    const fade = left > FADE_PX ? FADE : `min(${left}px, ${FADE})`;
-    if (box.style.getPropertyValue(`--fade-foot`) !== fade) {
-        box.style.setProperty(`--fade-foot`, fade);
+// Written only as it changes: with FADE_PX of cards past an end, scrolling leaves it alone.
+const dissolve = (box: HTMLElement, end: keyof typeof FADE, past: number): void => {
+    const name = `--fade-${end}`;
+    const fade = past > FADE_PX ? FADE[end] : `min(${Math.max(0, past)}px, ${FADE[end]})`;
+    if (box.style.getPropertyValue(name) !== fade) {
+        box.style.setProperty(name, fade);
     }
+};
+const fadeEnds = (box: HTMLElement, scrolls: boolean): void => {
+    const over = scrolls ? box.scrollHeight - box.clientHeight : 0;
+    const above = scrolls ? box.scrollTop : 0;
+    box.toggleAttribute(RUNS_ON, over > 1);
+    dissolve(box, `head`, above * 2);
+    dissolve(box, `foot`, over - above);
 };
 
 // Where a lane pinned in the grid stands and how tall it is: the scroller's height, less the grid's padding above and below
@@ -95,20 +103,20 @@ export const LANE_BOX = `flex min-h-0 flex-1 flex-col`;
 // How a box that scrolls is drawn: `scrolled` once it is off its top. What is left of a wheel at its end is not handed to
 // the page behind, which has nothing to scroll.
 export const scrollBox = (scrolled: boolean): string =>
-    `${LANE_BOX} overflow-y-auto overscroll-contain ${BLEED} ${SCROLL_CLEAR} ${FOOT_FADE} ${BAR_PIN} ${scrolled ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}`;
+    `${LANE_BOX} overflow-y-auto overscroll-contain ${BLEED} ${SCROLL_CLEAR} ${ENDS_FADE} ${scrolled ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}`;
 
 // The scrolling box's reach to the right (BLEED). Plain lengths on the box and not variables on the lane: a variable is
 // handed down, so writing one styled every card of the lane again.
 export const barBleed = ({ reach, pad }: BarRoom): CSSProperties => ({ marginRight: `${-reach}px`, paddingRight: `${pad}px` });
 
-// WHETHER THE CARD BOX IS SCROLLED OFF ITS TOP, and how far what runs on below it dissolves: read on every scroll, and
+// WHETHER THE CARD BOX IS SCROLLED OFF ITS TOP, and how far what runs on past its ends dissolves: read on every scroll, and
 // again (`read`) whenever what it holds has been fitted anew.
 export const useBoxScroll = (box: Readonly<Ref<HTMLElement | undefined>>, scrolls: Readonly<Ref<boolean>>) => {
     const scrolled = ref(false);
     const read = (): void => {
         scrolled.value = (box.value?.scrollTop ?? 0) > 0;
         if (box.value !== undefined) {
-            fadeFoot(box.value, scrolls.value);
+            fadeEnds(box.value, scrolls.value);
         }
     };
     watch(box, (el, was) => {
@@ -120,6 +128,26 @@ export const useBoxScroll = (box: Readonly<Ref<HTMLElement | undefined>>, scroll
     });
     onBeforeUnmount(() => box.value?.removeEventListener(`scroll`, read));
     return { scrolled, read };
+};
+
+/** Stacked under a wallpaper, no lane title is pinned and the page runs up under the board's header: dissolved there too. */
+export const usePageFade = (page: Readonly<Ref<HTMLElement | undefined>>, on: Readonly<Ref<boolean>>): void => {
+    const read = (): void => {
+        if (page.value !== undefined) {
+            page.value.toggleAttribute(RUNS_ON, on.value);
+            dissolve(page.value, `head`, on.value ? page.value.scrollTop * 2 : 0);
+        }
+    };
+    watch(
+        [page, on],
+        ([el], [was]) => {
+            was?.removeEventListener(`scroll`, read);
+            el?.addEventListener(`scroll`, read, { passive: true });
+            read();
+        },
+        { immediate: true, flush: `post` },
+    );
+    onBeforeUnmount(() => page.value?.removeEventListener(`scroll`, read));
 };
 
 export interface LaneBoxHost {

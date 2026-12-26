@@ -43,9 +43,9 @@ export interface CornerFitHost {
     readonly beside: () => string | undefined;
 }
 
-// How far the cut box lets its cards paint past its edge. A wallpaper's card drop reaches 2rem and more below the card
-// (skins/wallpapers.css, 14px down with a 30px blur), and this was 0.75rem, which sliced that drop into a hard-edged
-// band just above the corner. Past the box it falls into the corner's top padding and under the corner's opaque card.
+// How far the cut box lets its cards paint past its edge. A wallpaper's card drop reaches well below the card
+// (skins/wallpapers.css), and this was 0.75rem, which sliced that drop into a hard-edged band just above the corner. Past
+// the box it falls into the corner's top padding and under the corner's opaque card.
 // The same margin above lets the first card's hover bar float over the header, as it does in every other lane. Browsers
 // honour the margin only when BOTH axes are `clip`, so the box clips sideways too (`overflow-clip`, not
 // `overflow-y-clip`): clipped on one axis, the margin was ignored and the bar was cut off at the header's foot.

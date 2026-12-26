@@ -80,7 +80,7 @@ import type { LaneGroup } from "./view/laneGroups";
 import { barPin, CORNER_PAD, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
-import { scrollersIn, useLaneBoxes } from "./view/laneBox";
+import { scrollersIn, useLaneBoxes, usePageFade } from "./view/laneBox";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
@@ -343,6 +343,8 @@ const docksAt = (edge: Docked[`edge`], lane?: Docked[`lane`]): boolean =>
     docked.value?.edge === edge && !dragging.value && dockedTitle.value !== `` && (lane === undefined ? narrow.value : !narrow.value && docked.value.lane === lane);
 // The box each lane's cards scroll in, under its title (laneBox.ts).
 const laneBoxes = useLaneBoxes({ narrow, room }, { attach, look, bleed });
+// Not under the selection's strip, which stands on that edge and would dissolve with the cards it covers.
+usePageFade(scrollerEl, computed(() => narrow.value && papered.value && !mobile.value && !docksAt(`above`)));
 // What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
 const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal: fill.reveal, open: focusAgent, scrollers: () => scrollersIn(boardEl.value), mobile });
 useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
@@ -450,7 +452,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <!-- Scrolls only while the lanes are stacked; beside each other they are its height (laneBox.ts). No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
         <!-- Three empty lanes are no answer: with every hit off the board, the list of them takes their place, right under the search. -->
         <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
-        <div ref="scrollerEl" data-board-page class="relative" :class="[beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable min-h-0 flex-1 overflow-auto']">
+        <div ref="scrollerEl" data-board-page class="relative" :class="[beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable fade-ends min-h-0 flex-1 overflow-auto']">
             <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
             <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-8`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
             <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="GRID_INSET[fit]"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>

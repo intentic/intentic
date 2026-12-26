@@ -35,7 +35,8 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
 
 <template>
     <!-- The track the bar rides, the card's height: a card scrolled part way out of its lane keeps its whole bar in sight,
-         pinned where the lane's cards are cut (`--card-bar-pin`, which boardGrid.ts and cornerFit.ts state). -->
+         pinned under where the lane's cards dissolve (`--card-bar-pin`, which boardGrid.ts and laneBox.ts state). The pin
+         drops as the lane leaves its top, so it is one of what eases. -->
     <div class="pointer-events-none absolute z-10" :class="row ? `right-0.5 top-1/2 -translate-y-1/2` : `-top-3.5 right-3 bottom-0`">
         <!-- Frosted glass, so the card's corner it lies over reads as blurred light, not as a slab (2026-12-21, the owner).
              Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
@@ -47,7 +48,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
             role="toolbar"
             :aria-label="t(`ui.action.moreActions`)"
             data-card-bar
-            class="top-(--card-bar-pin) flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md transition-[opacity,backdrop-filter] group-focus-within:pointer-events-auto group-focus-within:sticky group-focus-within:opacity-100 group-focus-within:backdrop-blur-xl group-focus-within:backdrop-saturate-150 group-hover:pointer-events-auto group-hover:sticky group-hover:opacity-100 group-hover:backdrop-blur-xl group-hover:backdrop-saturate-150"
+            class="top-(--card-bar-pin) flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md transition-[opacity,backdrop-filter,top] group-focus-within:pointer-events-auto group-focus-within:sticky group-focus-within:opacity-100 group-focus-within:backdrop-blur-xl group-focus-within:backdrop-saturate-150 group-hover:pointer-events-auto group-hover:sticky group-hover:opacity-100 group-hover:backdrop-blur-xl group-hover:backdrop-saturate-150"
             @click.stop
             @dblclick.stop
             @pointerdown.stop

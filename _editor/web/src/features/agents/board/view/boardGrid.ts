@@ -52,11 +52,11 @@ const cardFit = (underCompact: boolean, underMini: boolean, underTile: boolean):
 export const LANE_GLYPH = { attention: `exclamation-circle`, active: `bolt`, finished: `check-circle` } satisfies Record<FleetLane, IconName>;
 
 // HOW FAR UP A HOVERED CARD'S BAR MAY RIDE (CardHoverBar) before it stops, so a card scrolled part way out keeps it whole.
-// `--card-bar-pin` is the board's top edge, or the foot of a pinned lane header, whose ground would paint over the bar.
+// `--card-bar-pin` is the foot of a pinned lane header, whose ground would paint over the bar, or, in a lane that scrolls
+// by itself and on a page under a wallpaper, where what scrolls up has not yet begun to dissolve (laneBox.ts): as far down.
 // `--card-bar-band` is the same for the first card of a lane that scrolls by itself, at its top (cornerFit.ts): 14px over
 // a header that paints nothing (`papered`, a wallpaper behind the board), none over one that does.
-export const barPin = (papered: boolean): string =>
-    papered ? `[--card-bar-band:-0.875rem] [--card-bar-pin:0.125rem]` : `[--card-bar-band:0px] [--card-bar-pin:2rem]`;
+export const barPin = (papered: boolean): string => `[--card-bar-pin:2rem] ${papered ? `[--card-bar-band:-0.875rem]` : `[--card-bar-band:0px]`}`;
 
 // The lane grid's padding by fit: a mini or tile board spends its few pixels on the cards rather than on the gutter.
 export const GRID_PAD = {

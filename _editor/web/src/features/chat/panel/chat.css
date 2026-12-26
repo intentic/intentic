@@ -41,17 +41,40 @@
     --fade-foot: var(--chat-pin-fade);
     pointer-events: none;
 }
-/* The band above, and any scroller whose content runs on past its foot (the board's Finished lane over Usage left,
-   cornerFit.ts): both dissolve on this one curve, `--fade-foot` long. */
+/* The band above, and any scroller whose content runs on past its ends (the agents board's lanes, laneBox.ts): all
+   dissolve on this one curve, `--fade-foot` long at the foot and `--fade-head` long at the head, which starts
+   `--fade-head-at` down. An end with no length is not faded. */
 @property --fade-foot {
-    /* Not inherited: a scroller rewrites it as it nears its end, which must not restyle every card inside it. */
+    /* Not inherited, none of the three: a scroller rewrites them as it nears an end, which must not restyle every card inside it. */
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-head {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-head-at {
     syntax: "<length>";
     inherits: false;
     initial-value: 0px;
 }
 .chat-prompt-pinned::before,
-.fade-foot[data-runs-on] {
+.fade-ends[data-runs-on] {
+    mask-composite: intersect;
     mask-image: linear-gradient(
+        to bottom,
+        transparent var(--fade-head-at),
+        rgb(0 0 0 / 0.038) calc(var(--fade-head-at) + var(--fade-head) * 0.125),
+        rgb(0 0 0 / 0.146) calc(var(--fade-head-at) + var(--fade-head) * 0.25),
+        rgb(0 0 0 / 0.309) calc(var(--fade-head-at) + var(--fade-head) * 0.375),
+        rgb(0 0 0 / 0.5) calc(var(--fade-head-at) + var(--fade-head) * 0.5),
+        rgb(0 0 0 / 0.691) calc(var(--fade-head-at) + var(--fade-head) * 0.625),
+        rgb(0 0 0 / 0.854) calc(var(--fade-head-at) + var(--fade-head) * 0.75),
+        rgb(0 0 0 / 0.962) calc(var(--fade-head-at) + var(--fade-head) * 0.875),
+        #000 calc(var(--fade-head-at) + var(--fade-head))
+    ), linear-gradient(
         to bottom,
         #000 calc(100% - var(--fade-foot)),
         rgb(0 0 0 / 0.962) calc(100% - var(--fade-foot) * 0.875),

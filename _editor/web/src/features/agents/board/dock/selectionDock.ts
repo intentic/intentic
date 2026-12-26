@@ -14,10 +14,11 @@ export interface Docked {
     readonly edge: `above` | `below`;
 }
 
-// A sliver of a card at the lane's edge, or one dissolving into its foot (laneBox.ts), is no card a reader has found. This
-// much of it has to be clear, or half of one that is hardly taller.
+// A sliver of a card at the lane's edge, or one dissolving there (laneBox.ts), is no card a reader has found. This much of
+// it has to be clear, or half of one that is hardly taller. The inset at the top spares a routine's 34px row, first in a
+// lane at rest: from 16px down, half of it still shows.
 const CLEAR_PX = 24;
-const INSET = { top: 16, bottom: 40 };
+const INSET = { top: 28, bottom: 40 };
 // Held back a moment, so a card on its way somewhere (the board opening, a lane closing ranks) docks nothing as it passes.
 const SETTLE_MS = 250;
 

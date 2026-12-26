@@ -469,7 +469,7 @@
         --wallpaper-scrim:
             linear-gradient(180deg, rgb(8 8 9 / 0.6) 0, rgb(8 8 9 / 0.24) 3.25rem, transparent 9rem),
             radial-gradient(130% 110% at 50% 30%, transparent 58%, rgb(4 4 5 / 0.36) 100%);
-        --wallpaper-card-drop: 0 2px 4px -1px rgb(0 0 0 / 0.35), 0 16px 34px -14px rgb(0 0 0 / 0.6);
+        --wallpaper-card-drop: 0 2px 4px -1px rgb(0 0 0 / 0.35), 0 14px 22px -14px rgb(0 0 0 / 0.6);
         --wallpaper-tray: rgb(12 12 13 / 0.34);
         /* A soft dark breath behind the words rather than a hard halo: over bright mist the hard one smeared them. */
         --wallpaper-ink-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 0 12px rgb(8 8 9 / 0.5);
@@ -494,6 +494,13 @@
     backdrop-filter: var(--silver-frost);
 }
 
+/* A STACKED BOARD KEEPS ITS FROST. Its page dissolves under the board's header in the other looks (laneBox.ts
+   `usePageFade`), but a mask over the page leaves the panes on it no picture to blur, and the trees stood sharp behind
+   their words. */
+[data-skin="silver"][data-wallpaper] .agents-board [data-board-page] {
+    mask-image: none;
+}
+
 /* Panes of glass are cut with a tighter corner than the plain look's 20px. */
 [data-skin="silver"] .session-card {
     border-radius: 14px;
@@ -503,7 +510,7 @@
    left it found only by looking twice. Flat and without an edge, as on every look (styles.css says why). */
 [data-skin="silver"] .session-card.session-card-on {
     --card-tint: rgb(255 255 255 / 0.065);
-    --card-drop: 0 1px 3px rgb(0 0 0 / 0.35), 0 14px 28px -14px rgb(0 0 0 / 0.65);
+    --card-drop: 0 1px 3px rgb(0 0 0 / 0.35), 0 15px 23px -15px rgb(0 0 0 / 0.75);
 }
 
 /* A CARD ON A GROUND KEEPS ITS GLASS UNDER THE POINTER. The plain look swaps the card's gradient for a flat fill on
