@@ -156,10 +156,9 @@ export const providerHas = (provider: string, trait: BooleanTrait): boolean => p
 
 type BooleanTrait = { [K in keyof ProviderTraits]-?: ProviderTraits[K] extends boolean ? K : never }[keyof ProviderTraits];
 
-// The providers whose row matches `P`, as a list typed by them. `P` and `test` must say the same thing; the contract's test
-// pins every list built with this to its literal.
+// The providers whose row matches `P`, as a list typed by them. `P` and `test` must say the same thing.
 const providersTyped = <P>(test: (traits: ProviderTraits) => boolean): readonly ProvidersWhere<P>[] =>
-    // SAFETY: the caller's `test` selects the rows `P` describes, pinned per list in provider-traits.test.ts.
+    // SAFETY: the caller's `test` selects the rows `P` describes.
     providersWhere(test) as readonly ProvidersWhere<P>[];
 
 // The loop a provider's models draw on, or undefined where none draws (any string no native provider answers to).

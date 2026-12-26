@@ -72,68 +72,37 @@ const grantAt = (now: number, over: Partial<KeyringGrant> = {}): KeyringGrant =>
 });
 
 describe("sealed boxes", () => {
-    test("open for their own key and purpose", () => {
+    const purpose = { kind: "release", sandbox: SANDBOX, secret: "VPN_FORTI", nonce: "abcdefghijklmnopqrstuv" } as const;
+
+    // Classical to a bare key, as every keyring sealed before post-quantum keys, and hybrid to one that showed a key.
+    test.each<[string, (pair: KeyringKeyPair) => Parameters<typeof seal>[0]]>([
+        ["classical", (pair) => ({ key: pair.publicKey })],
+        ["hybrid", recipientOf],
+    ])("a %s box opens for its own key and purpose alone, and is fresh every time", (kind, recipient) => {
         const pair = newSealKeyPair();
-        const purpose = { kind: "release", sandbox: SANDBOX, secret: "VPN_FORTI", nonce: grantNonce() } as const;
-        const box = seal({ key: pair.publicKey }, "hunter2-but-longer", purpose);
+        const box = seal(recipient(pair), "hunter2-but-longer", purpose);
+        expect(isHybridBox(box)).toBe(kind === "hybrid");
         expect(unseal(pair, box, purpose)).toBe("hunter2-but-longer");
-    });
-
-    test("refuse another key", () => {
-        const purpose = { kind: "inbox", sandbox: SANDBOX, secret: "X" } as const;
-        const box = seal({ key: newSealKeyPair().publicKey }, "value", purpose);
         expect(() => unseal(newSealKeyPair(), box, purpose)).toThrow();
-    });
-
-    test("refuse another purpose, so one release cannot stand in for another", () => {
-        const pair = newSealKeyPair();
-        const nonce = grantNonce();
-        const box = seal({ key: pair.publicKey }, "value", { kind: "release", sandbox: SANDBOX, secret: "A", nonce });
-        expect(() => unseal(pair, box, { kind: "release", sandbox: SANDBOX, secret: "B", nonce })).toThrow();
-        expect(() => unseal(pair, box, { kind: "type", sandbox: SANDBOX, secret: "A", nonce })).toThrow();
-    });
-
-    test("are fresh every time, so equal values do not look equal", () => {
-        const pair = newSealKeyPair();
-        const purpose = { kind: "inbox", sandbox: SANDBOX, secret: "X" } as const;
-        expect(seal({ key: pair.publicKey }, "same", purpose).data).not.toBe(seal({ key: pair.publicKey }, "same", purpose).data);
+        // One release cannot stand in for another.
+        expect(() => unseal(pair, box, { ...purpose, secret: "OTHER" })).toThrow();
+        expect(() => unseal(pair, box, { ...purpose, kind: "type" })).toThrow();
+        expect(() => unseal(pair, { ...box, tag: `${box.tag.startsWith("A") ? "B" : "A"}${box.tag.slice(1)}` }, purpose)).toThrow();
+        // Equal values do not look equal.
+        expect(seal(recipient(pair), "hunter2-but-longer", purpose).data).not.toBe(box.data);
     });
 });
-
-// A receiver as it stood before post-quantum keys: the strict box it reads, without `suite` or `kem`.
-const OldSealedBoxSchema = SealedBoxSchema.omit({ suite: true, kem: true }).strict();
 
 describe("post-quantum boxes (hkem/1)", () => {
     const purpose = { kind: "release", sandbox: SANDBOX, secret: "VPN_FORTI", nonce: "abcdefghijklmnopqrstuv" } as const;
 
-    test("seal hybrid to a recipient with a post-quantum key, in the v1 fields plus suite and kem", () => {
-        const pair = newSealKeyPair();
-        const box = seal(recipientOf(pair), "hunter2-but-longer", purpose);
-        expect(box).toMatchObject({ v: 1, suite: "hkem/1" });
-        expect(isHybridBox(box)).toBe(true);
-        expect(box.kem).toHaveLength(2091);
-        expect(unseal(pair, box, purpose)).toBe("hunter2-but-longer");
-    });
-
-    test("seal classical to a bare key, which a pair with a post-quantum half still opens", () => {
-        const pair = newSealKeyPair();
-        const box = seal({ key: pair.publicKey }, "value-at-rest", purpose);
-        expect(isHybridBox(box)).toBe(false);
-        expect(unseal(pair, box, purpose)).toBe("value-at-rest");
-    });
-
-    test("refuse another purpose, another key, and a changed ciphertext", () => {
+    test("the ML-KEM half alone holds the box shut", () => {
         const pair = newSealKeyPair();
         const box = seal(recipientOf(pair), "value", purpose);
-        expect(() => unseal(pair, box, { ...purpose, secret: "OTHER" })).toThrow();
-        expect(() => unseal(pair, box, { kind: "type", sandbox: SANDBOX, secret: "VPN_FORTI", nonce: purpose.nonce })).toThrow();
-        // Same X25519 key, another ML-KEM seed: the ML-KEM half alone must hold the box shut.
+        // Same X25519 key, another ML-KEM seed.
         expect(() => unseal({ ...pair, pq: newSealKeyPair().pq }, box, purpose)).toThrow();
-        expect(() => unseal(newSealKeyPair(), box, purpose)).toThrow();
         const kem = box.kem ?? "";
-        const flipped = `${kem.startsWith("A") ? "B" : "A"}${kem.slice(1)}`;
-        expect(() => unseal(pair, { ...box, kem: flipped }, purpose)).toThrow();
-        expect(() => unseal(pair, { ...box, tag: `${box.tag.startsWith("A") ? "B" : "A"}${box.tag.slice(1)}` }, purpose)).toThrow();
+        expect(() => unseal(pair, { ...box, kem: `${kem.startsWith("A") ? "B" : "A"}${kem.slice(1)}` }, purpose)).toThrow();
     });
 
     test("refuse a hybrid box to a pair that has no post-quantum half, and one missing its kem or suite", () => {
@@ -144,12 +113,6 @@ describe("post-quantum boxes (hkem/1)", () => {
         expect(() => unseal(pair, noKem, purpose)).toThrow();
         const { suite: _suite, ...noSuite } = box;
         expect(() => unseal(pair, noSuite, purpose)).toThrow();
-    });
-
-    test("is refused by a receiver that predates it, which is why only one that showed a key is sent one", () => {
-        const pair = newSealKeyPair();
-        expect(OldSealedBoxSchema.safeParse(seal(recipientOf(pair), "value", purpose)).success).toBe(false);
-        expect(OldSealedBoxSchema.safeParse(seal({ key: pair.publicKey }, "value", purpose)).success).toBe(true);
     });
 
     test("never seals to a post-quantum key that does not belong with its X25519 key", () => {
@@ -209,45 +172,28 @@ describe("the no-downgrade rule", () => {
 });
 
 describe("grants", () => {
-    test("verify under the signing key", () => {
-        const pair = newSignKeyPair();
-        const now = Date.now();
-        const verdict = verifyGrant(pair.publicKey, signGrant(pair, grantAt(now)), now + 1000);
-        expect(verdict.ok).toBe(true);
-        expect(verdict.ok && verdict.grant.secret).toBe("VPN_FORTI");
+    const pair = newSignKeyPair();
+    const now = 1_800_000_000_000;
+    const signed = signGrant(pair, grantAt(now));
+    // SAFETY: the payload is the grant signGrant just serialised, so it parses back to one.
+    const body = JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")) as KeyringGrant;
+    const changed = Buffer.from(JSON.stringify({ ...body, secret: "BANK" }), "utf8").toString("base64url");
+
+    test("hold under the signing key while they last", () => {
+        expect(verifyGrant(pair.publicKey, signed, now + 1000)).toMatchObject({ ok: true, grant: { secret: "VPN_FORTI" } });
     });
 
-    test("refuse another sandbox's key", () => {
-        const now = Date.now();
-        const verdict = verifyGrant(newSignKeyPair().publicKey, signGrant(newSignKeyPair(), grantAt(now)), now);
-        expect(verdict).toMatchObject({ ok: false, code: "bad-grant" });
-    });
-
-    test("refuse a payload changed after signing", () => {
-        const pair = newSignKeyPair();
-        const now = Date.now();
-        const signed = signGrant(pair, grantAt(now));
-        // SAFETY: the payload is the grant signGrant just serialised, so it parses back to one.
-        const body = JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")) as KeyringGrant;
-        const changed = Buffer.from(JSON.stringify({ ...body, secret: "BANK" }), "utf8").toString("base64url");
-        expect(verifyGrant(pair.publicKey, { ...signed, payload: changed }, now)).toMatchObject({ ok: false, code: "bad-grant" });
-    });
-
-    test("expire", () => {
-        const pair = newSignKeyPair();
-        const now = Date.now();
-        expect(verifyGrant(pair.publicKey, signGrant(pair, grantAt(now)), now + 61_000)).toMatchObject({ ok: false, code: "expired" });
+    test.each([
+        ["another sandbox's key", newSignKeyPair().publicKey, signed, now, "bad-grant"],
+        ["a payload changed after signing", pair.publicKey, { ...signed, payload: changed }, now, "bad-grant"],
+        ["one that ran out", pair.publicKey, signed, now + 61_000, "expired"],
+        ["one from far in the future", pair.publicKey, signGrant(pair, grantAt(now + 10 * 60_000)), now, "bad-grant"],
+    ])("refuse %s", (_name, key, grant, at, code) => {
+        expect(verifyGrant(key, grant, at)).toMatchObject({ ok: false, code });
     });
 
     test("are never signed for longer than two minutes", () => {
-        const now = Date.now();
-        expect(() => signGrant(newSignKeyPair(), grantAt(now, { expiresAt: now + 5 * 60_000 }))).toThrow();
-    });
-
-    test("from far in the future are not this sandbox's", () => {
-        const pair = newSignKeyPair();
-        const now = Date.now();
-        expect(verifyGrant(pair.publicKey, signGrant(pair, grantAt(now + 10 * 60_000)), now)).toMatchObject({ ok: false, code: "bad-grant" });
+        expect(() => signGrant(pair, grantAt(now, { expiresAt: now + 5 * 60_000 }))).toThrow();
     });
 });
 

@@ -1,9 +1,9 @@
-import { createPrivateKey, createPublicKey, randomBytes, sign as edSign, verify as edVerify } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { parseJsonWith } from "@intentic/base/json";
 import { z } from "zod";
 import { SANDBOX_ID } from "../ids/tunnel-ids.js";
 import type { HsigKeyPair, HsigPublicKey } from "../protocol/crypto/index.js";
-import { openHybridToken, signHybridToken } from "./platform-tokens/hybrid-token.js";
+import { openClassicalToken, openHybridToken, signClassicalToken, signHybridToken } from "./platform-tokens/hybrid-token.js";
 
 // The platform's signed word that a signed-in person controls an email address, spent on one sandbox's daemon. It is how
 // an address no identity provider vouches for (a custom domain on Fastmail, Proton, a company's own mail server) reaches
@@ -43,12 +43,6 @@ export interface IdentityAssertion {
     readonly nonce: string;
 }
 
-const base64url = (bytes: Buffer): string => bytes.toString("base64url");
-
-// The prefix is part of what is signed, so an assertion is never a valid signature over anything else the same key
-// might one day sign, and an owner ticket or a grant (which sign their bare payload) is never an assertion.
-const signedBytes = (payload: Buffer): Buffer => Buffer.concat([Buffer.from(`${ASSERTION_PREFIX}.`, "utf8"), payload]);
-
 export const isIdentityAssertion = (bearer: string): boolean => bearer.startsWith(`${ASSERTION_PREFIX}.`) || isIdentityAssertionPq(bearer);
 
 // Whether a bearer is the hsig/1 version, which only the platform's hybrid key verifies.
@@ -84,18 +78,14 @@ const assertionPayload = (claim: IdentityAssertionClaim): Buffer => {
             amr: claim.method,
             iat,
             exp,
-            jti: base64url(randomBytes(16)),
+            jti: randomBytes(16).toString("base64url"),
         }),
         "utf8",
     );
 };
 
-export const mintIdentityAssertion = (privateKeyPem: string, claim: IdentityAssertionClaim): string => {
-    const payload = assertionPayload(claim);
-    // allow(crypto-primitives): pa1, the classical assertion, minted for a daemon that has not announced it verifies pa2
-    const signature = edSign(null, signedBytes(payload), createPrivateKey(privateKeyPem));
-    return `${ASSERTION_PREFIX}.${base64url(payload)}.${base64url(signature)}`;
-};
+export const mintIdentityAssertion = (privateKeyPem: string, claim: IdentityAssertionClaim): string =>
+    signClassicalToken(ASSERTION_PREFIX, assertionPayload(claim), privateKeyPem);
 
 // The same assertion signed with the platform's hsig/1 key: `pa2.<payload>.<hybrid signature>`.
 export const mintIdentityAssertionPq = (keys: HsigKeyPair, claim: IdentityAssertionClaim): string =>
@@ -112,12 +102,10 @@ const AssertionPayloadSchema = z.object({
     jti: z.string().min(16),
 });
 
-const parsePayload = (payload: Buffer): z.infer<typeof AssertionPayloadSchema> | undefined => parseJsonWith(payload.toString("utf8"), AssertionPayloadSchema);
-
 // The claim a verified payload makes, at nowMs; undefined when it is malformed, expired, issued in the future, or living
 // longer than the daemon allows.
 const claimAt = (payload: Buffer, nowMs: number): IdentityAssertion | undefined => {
-    const claim = parsePayload(payload);
+    const claim = parseJsonWith(payload.toString("utf8"), AssertionPayloadSchema);
     if (claim === undefined) {
         return undefined;
     }
@@ -132,21 +120,8 @@ const claimAt = (payload: Buffer, nowMs: number): IdentityAssertion | undefined 
 // prefix, bad signature, malformed claim, expired, issued in the future, living longer than the daemon allows). The
 // caller checks sandboxId against its own id and spends the nonce. Version 1 only: `pa2` is verifyIdentityAssertionPq's.
 export const verifyIdentityAssertion = (publicKeyPem: string, token: string, nowMs: number): IdentityAssertion | undefined => {
-    const [prefix, encodedPayload, encodedSignature, ...rest] = token.split(".");
-    if (prefix !== ASSERTION_PREFIX || encodedPayload === undefined || encodedSignature === undefined || rest.length > 0) {
-        return undefined;
-    }
-    const payload = Buffer.from(encodedPayload, "base64url");
-    try {
-        // allow(crypto-primitives): pa1 is read until an announce answer hands the daemon the platform's hybrid key (refusesClassical)
-        if (!edVerify(null, signedBytes(payload), createPublicKey(publicKeyPem), Buffer.from(encodedSignature, "base64url"))) {
-            return undefined;
-        }
-    } catch {
-        // allow(silent-catch): a key or signature that does not parse verifies nothing: the assertion is invalid, said as undefined.
-        return undefined;
-    }
-    return claimAt(payload, nowMs);
+    const payload = openClassicalToken(ASSERTION_PREFIX, token, publicKeyPem);
+    return payload === undefined ? undefined : claimAt(payload, nowMs);
 };
 
 // Verifies a `pa2` assertion against the platform's hsig/1 public key, with every check verifyIdentityAssertion makes.

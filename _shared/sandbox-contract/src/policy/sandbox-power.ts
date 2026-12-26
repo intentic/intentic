@@ -238,23 +238,47 @@ const icAim = (op: SandboxPowerOp, { positionals, flags }: Operands): Aim => {
     return { stops: true, targets: positionals, all };
 };
 
-// Whether an OS op reboots the machine now, which stops every sandbox on it; undefined for a check that only asks the
-// registry, which manages nothing. A reboot always does; the rest stage for the next boot unless told `--apply`.
-const osStops = (op: SandboxPowerOp, { flags }: Operands): boolean | undefined => {
-    if (op === "os-update" && flags.has("--check")) {
-        return undefined;
-    }
-    return op === "os-reboot" || op === "os-shutdown" || flags.has("--apply");
-};
+// What an OS op does: undefined for a check that only asks the registry, which manages nothing. A reboot stops every
+// sandbox on the machine; the rest stage for the next boot unless told `--apply`. Each names the whole machine, so none
+// names a target.
+const osAim = (op: SandboxPowerOp, { flags }: Operands): Aim | undefined =>
+    op === "os-update" && flags.has("--check")
+        ? undefined
+        : { stops: op === "os-reboot" || op === "os-shutdown" || flags.has("--apply"), targets: [], all: true };
 
-// The OS ops in `command`, through `ic os` or bootc. Each names the whole machine, so none names a target.
-const osPowerCommands = (command: string, via: "ic" | "bootc", regions: readonly CommandSpan[]): SandboxPowerCommand[] =>
-    [...command.matchAll(via === "ic" ? IC_OS_INVOCATION : BOOTC_INVOCATION)].flatMap((invocation) => {
-        const op = (via === "ic" ? IC_OS_VERBS : BOOTC_VERBS).get((invocation[1] ?? "").toLowerCase());
-        const span = { start: invocation.index, end: invocation.index + invocation[0].length };
-        const stops = op === undefined ? undefined : osStops(op, operandsOf(wordsOf(command.slice(span.end)), OS_VALUE_FLAGS));
-        return op === undefined || stops === undefined ? [] : [{ via, op, stops, targets: [], unnamed: true, span, live: isLive(span, regions) }];
+const dockerAim = (_op: SandboxPowerOp, { positionals }: Operands): Aim => ({ stops: true, targets: positionals, all: false });
+
+// One place a pattern matched, and what follows it on the line.
+interface Mention {
+    readonly verb: string;
+    readonly rest: string;
+    readonly span: CommandSpan;
+    readonly live: boolean;
+}
+
+const mentionsOf = (command: string, pattern: RegExp, regions: readonly CommandSpan[]): Mention[] =>
+    [...command.matchAll(pattern)].map((match) => {
+        const span = { start: match.index, end: match.index + match[0].length };
+        return { verb: (match[1] ?? "").toLowerCase(), rest: command.slice(span.end), span, live: isLive(span, regions) };
     });
+
+const asWritten = <T extends { readonly span: CommandSpan }>(found: readonly T[]): T[] => found.toSorted((left, right) => left.span.start - right.span.start);
+
+// How each program spells the operations, and what one does with its operands.
+interface PowerProgram {
+    readonly via: SandboxPowerCommand["via"];
+    readonly invocation: RegExp;
+    readonly verbs: ReadonlyMap<string, SandboxPowerOp>;
+    readonly valueFlags: ReadonlySet<string>;
+    readonly aim: (op: SandboxPowerOp, operands: Operands) => Aim | undefined;
+}
+
+const POWER_PROGRAMS: readonly PowerProgram[] = [
+    { via: "ic", invocation: IC_INVOCATION, verbs: IC_VERBS, valueFlags: IC_VALUE_FLAGS, aim: icAim },
+    { via: "ic", invocation: IC_OS_INVOCATION, verbs: IC_OS_VERBS, valueFlags: OS_VALUE_FLAGS, aim: osAim },
+    { via: "bootc", invocation: BOOTC_INVOCATION, verbs: BOOTC_VERBS, valueFlags: OS_VALUE_FLAGS, aim: osAim },
+    { via: "docker", invocation: DOCKER_INVOCATION, verbs: DOCKER_VERBS, valueFlags: DOCKER_VALUE_FLAGS, aim: dockerAim },
+];
 
 /**
  * Every command in `command` that starts, stops or replaces a sandbox container, through `ic sandbox` or `docker`, or
@@ -264,34 +288,23 @@ const osPowerCommands = (command: string, via: "ic" | "bootc", regions: readonly
  */
 export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => {
     const regions = inertRegions(command);
-    const found: SandboxPowerCommand[] = [];
-    for (const invocation of command.matchAll(IC_INVOCATION)) {
-        const op = IC_VERBS.get((invocation[1] ?? "").toLowerCase());
-        if (op !== undefined) {
-            const span = { start: invocation.index, end: invocation.index + invocation[0].length };
-            const aim = icAim(op, operandsOf(wordsOf(command.slice(span.end)), IC_VALUE_FLAGS));
-            found.push({ via: "ic", op, stops: aim.stops, targets: aim.targets, unnamed: aim.targets.length === 0 || aim.all, span, live: isLive(span, regions) });
-        }
-    }
-    found.push(...osPowerCommands(command, "ic", regions), ...osPowerCommands(command, "bootc", regions));
-    for (const invocation of command.matchAll(DOCKER_INVOCATION)) {
-        const op = DOCKER_VERBS.get((invocation[1] ?? "").toLowerCase());
-        if (op !== undefined) {
-            const span = { start: invocation.index, end: invocation.index + invocation[0].length };
-            const { positionals } = operandsOf(wordsOf(command.slice(span.end)), DOCKER_VALUE_FLAGS);
-            found.push({ via: "docker", op, stops: true, targets: positionals, unnamed: positionals.length === 0, span, live: isLive(span, regions) });
-        }
-    }
-    return found.toSorted((left, right) => left.span.start - right.span.start);
+    return asWritten(
+        POWER_PROGRAMS.flatMap(({ via, invocation, verbs, valueFlags, aim: aimOf }) =>
+            mentionsOf(command, invocation, regions).flatMap(({ verb, rest, span, live }): SandboxPowerCommand[] => {
+                const op = verbs.get(verb);
+                const aim = op === undefined ? undefined : aimOf(op, operandsOf(wordsOf(rest), valueFlags));
+                return op === undefined || aim === undefined
+                    ? []
+                    : [{ via, op, stops: aim.stops, targets: aim.targets, unnamed: aim.targets.length === 0 || aim.all, span, live }];
+            }),
+        ),
+    );
 };
 
 // No machine tool may retrieve or acknowledge the recovery material. Check the same program, command and
 // keyboard entry points as screen trust, including direct sudo calls, where the agent environment mark is lost.
 const RECOVERY = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+recovery(?![\w-])|intentic-os-recovery|intentic-os\/recovery-(?:notice|console)|(?:^|\n)\s*\/recovery\s*(?=$|\n)/gi;
-export const touchesOsRecovery = (command: string): boolean => {
-    const regions = inertRegions(command);
-    return [...command.matchAll(RECOVERY)].some((hit) => isLive({ start: hit.index, end: hit.index + hit[0].length }, regions));
-};
+export const touchesOsRecovery = (command: string): boolean => mentionsOf(command, RECOVERY, inertRegions(command)).some((hit) => hit.live);
 
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
@@ -314,23 +327,21 @@ const IC_OS_SCREEN_ALLOW = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+screen\s+allow(
 const SCREEN_GRANTS_FILE = /screen-allowed\.json/gi;
 const NO_VALUE_FLAGS: ReadonlySet<string> = new Set();
 
-/** Every command in `command` that would trust a sandbox with the owner's screen, live or not, in the order written. */
-export const screenTrustCommands = (command: string): ScreenTrustCommand[] => {
+// The verb, where its operands grant something, and the list it writes, by any program.
+const ownerGrants = (command: string, verb: RegExp, listFile: RegExp, grants: (operands: Operands) => boolean): ScreenTrustCommand[] => {
     const regions = inertRegions(command);
-    const found: ScreenTrustCommand[] = [];
-    for (const invocation of command.matchAll(IC_OS_SCREEN_ALLOW)) {
-        const span = { start: invocation.index, end: invocation.index + invocation[0].length };
-        const { positionals, flags } = operandsOf(wordsOf(command.slice(span.end)), NO_VALUE_FLAGS);
-        if (flags.has("--trusted")) {
-            found.push({ via: "ic", targets: positionals, span, live: isLive(span, regions) });
-        }
-    }
-    for (const mention of command.matchAll(SCREEN_GRANTS_FILE)) {
-        const span = { start: mention.index, end: mention.index + mention[0].length };
-        found.push({ via: "file", targets: [], span, live: isLive(span, regions) });
-    }
-    return found.toSorted((left, right) => left.span.start - right.span.start);
+    return asWritten([
+        ...mentionsOf(command, verb, regions).flatMap(({ rest, span, live }): ScreenTrustCommand[] => {
+            const operands = operandsOf(wordsOf(rest), NO_VALUE_FLAGS);
+            return grants(operands) ? [{ via: "ic", targets: operands.positionals, span, live }] : [];
+        }),
+        ...mentionsOf(command, listFile, regions).map(({ span, live }): ScreenTrustCommand => ({ via: "file", targets: [], span, live })),
+    ]);
 };
+
+/** Every command in `command` that would trust a sandbox with the owner's screen, live or not, in the order written. */
+export const screenTrustCommands = (command: string): ScreenTrustCommand[] =>
+    ownerGrants(command, IC_OS_SCREEN_ALLOW, SCREEN_GRANTS_FILE, ({ flags }) => flags.has("--trusted"));
 
 /* A SANDBOX'S REACH INTO THIS COMPUTER'S HARDWARE IS THE OWNER'S TO GRANT (2026-12-07). `ic os devices allow <slug>
    --controllers` lets a sandbox read the game controllers plugged in here, `--kvm` lets it run virtual machines on
@@ -341,33 +352,15 @@ export const screenTrustCommands = (command: string): ScreenTrustCommand[] => {
    command marked as an agent's. `deny` and `status` stay the shell's. Read as the screen's trust is: by name,
    over-including, so a mention of the list that only reads it is refused too. */
 
-/** One command that would grant a sandbox this computer's controllers or KVM: the verb, or the list it writes named by any program. */
-export interface DeviceGrantCommand {
-    readonly via: "ic" | "file";
-    /** The slugs `ic os devices allow` names, as written; none for the list. */
-    readonly targets: readonly string[];
-    readonly span: CommandSpan;
-    readonly live: boolean;
-}
+/** One command that would grant a sandbox this computer's controllers or KVM, read as `ScreenTrustCommand` is. */
+export type DeviceGrantCommand = ScreenTrustCommand;
 
 const IC_OS_DEVICES_ALLOW = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+devices\s+allow(?![\w-])/gi;
 const DEVICE_GRANTS_FILE = /devices-allowed\.json/gi;
 
 /** Every command in `command` that would grant a sandbox this computer's controllers or KVM, live or not, in the order written. */
-export const deviceGrantCommands = (command: string): DeviceGrantCommand[] => {
-    const regions = inertRegions(command);
-    const found: DeviceGrantCommand[] = [];
-    for (const invocation of command.matchAll(IC_OS_DEVICES_ALLOW)) {
-        const span = { start: invocation.index, end: invocation.index + invocation[0].length };
-        const { positionals } = operandsOf(wordsOf(command.slice(span.end)), NO_VALUE_FLAGS);
-        found.push({ via: "ic", targets: positionals, span, live: isLive(span, regions) });
-    }
-    for (const mention of command.matchAll(DEVICE_GRANTS_FILE)) {
-        const span = { start: mention.index, end: mention.index + mention[0].length };
-        found.push({ via: "file", targets: [], span, live: isLive(span, regions) });
-    }
-    return found.toSorted((left, right) => left.span.start - right.span.start);
-};
+export const deviceGrantCommands = (command: string): DeviceGrantCommand[] =>
+    ownerGrants(command, IC_OS_DEVICES_ALLOW, DEVICE_GRANTS_FILE, () => true);
 
 // A word whose value exists only when the shell runs it: `$(docker ps -q)`, `$NAME`, `*`, PowerShell's `(…)` and `%X%`.
 const isExpansion = (word: string): boolean => /[$`*?%]|^\(/.test(word);

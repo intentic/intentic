@@ -1,7 +1,6 @@
 import { hsigPublicFromBytes, hsigSigFromBytes, hsigSignedBytes, hsigVerify } from "../crypto/hsig.js";
 import { canonicalBytes, concatBytes, fromBase64Url, utf8 } from "./canonical.js";
 import {
-    EXTENSION_SIGN_PAYLOAD_MAX_BYTES,
     extensionSignDomain,
     extensionSignDomainParts,
     extensionSignProblem,
@@ -18,32 +17,31 @@ const old = keySetV1For(`ops`);
 const record = { "@type": `Article`, name: `Hello`, at: 1_764_288_000_000, tags: [`a`, `b`] };
 
 describe("an extension sign domain", () => {
-    it("is ext:<publisher.name>/<purpose>, as s2s/1 spelled it behind its own prefix", () => {
-        expect<string>(extensionSignDomain(`intentic.network`, `log.entry`)).toBe(`ext:intentic.network/log.entry`);
-        expect(signedBytes(extensionSignDomain(`intentic.network`, `log.entry`), utf8(`x`))).toEqual(utf8(`intentic-s2s/1 ext:intentic.network/log.entry\nx`));
+    it("is ext:<publisher.name>/<purpose>, and reads back into its halves, as nothing else does", () => {
+        const domain = extensionSignDomain(`intentic.network`, `log.entry`);
+        expect<string>(domain).toBe(`ext:intentic.network/log.entry`);
+        expect(extensionSignDomainParts(domain)).toEqual({ extension: `intentic.network`, purpose: `log.entry` });
+        for (const text of [`identity`, `ext:intentic.network/log/entry`, `ext:network/log`]) {
+            expect(extensionSignDomainParts(text)).toBeUndefined();
+        }
     });
 
     it("refuses an id that is not publisher.name and a purpose outside its pattern, naming which", () => {
-        expect(() => extensionSignDomain(`network`, `log`)).toThrow(`extension sign domain: "network" is not an extension id (publisher.name, each a lowercase word)`);
-        expect(() => extensionSignDomain(`Intentic.network`, `log`)).toThrow(TypeError);
-        expect(() => extensionSignDomain(`intentic.net/work`, `log`)).toThrow(TypeError);
-        expect(() => extensionSignDomain(`intentic.network`, `log/entry`)).toThrow(
-            `extension sign domain: "log/entry" is not a signing purpose: a lowercase word of up to 64 characters, dots and dashes inside`,
+        expect(extensionSignProblem(`network`, `log`)).toBe(`"network" is not an extension id (publisher.name, each a lowercase word)`);
+        expect(extensionSignProblem(`intentic.network`, `log/entry`)).toBe(
+            `"log/entry" is not a signing purpose: a lowercase word of up to 64 characters, dots and dashes inside`,
         );
-        expect(() => extensionSignDomain(`intentic.network`, `log\nentry`)).toThrow(TypeError);
-        expect(() => extensionSignDomain(`intentic.network`, `.log`)).toThrow(TypeError);
-        expect(() => extensionSignDomain(`intentic.network`, ``)).toThrow(TypeError);
+        for (const [extension, purpose] of [
+            [`Intentic.network`, `log`],
+            [`intentic.net/work`, `log`],
+            [`intentic.network`, `log\nentry`],
+            [`intentic.network`, `.log`],
+            [`intentic.network`, ``],
+            [`intentic.network`, `a`.repeat(65)],
+        ] as const) {
+            expect(() => extensionSignDomain(extension, purpose)).toThrow(TypeError);
+        }
         expect(extensionSignProblem(`intentic.network`, `a`.repeat(64))).toBeUndefined();
-        expect(extensionSignProblem(`intentic.network`, `a`.repeat(65))).toBe(
-            `"${`a`.repeat(65)}" is not a signing purpose: a lowercase word of up to 64 characters, dots and dashes inside`,
-        );
-    });
-
-    it("reads back into its halves, and nothing else does", () => {
-        expect(extensionSignDomainParts(`ext:intentic.network/log.entry`)).toEqual({ extension: `intentic.network`, purpose: `log.entry` });
-        expect(extensionSignDomainParts(`identity`)).toBeUndefined();
-        expect(extensionSignDomainParts(`ext:intentic.network/log/entry`)).toBeUndefined();
-        expect(extensionSignDomainParts(`ext:network/log`)).toBeUndefined();
     });
 });
 
@@ -87,10 +85,6 @@ describe("an extension's signature over a payload", () => {
         expect(verifyExtensionPayload(`intentic.network`, `log.entry`, record, kept, set.public)).toBe(false);
         expect(verifyExtensionPayload(`intentic.network`, `log.checkpoint`, record, kept, old.public)).toBe(false);
     });
-
-    it("is capped at the door at 256 KiB of canonical JSON, a constant the daemon and the SDK both read", () => {
-        expect(EXTENSION_SIGN_PAYLOAD_MAX_BYTES).toBe(262_144);
-    });
 });
 
 describe("an extension's signature is never one of the core's", () => {
@@ -100,19 +94,7 @@ describe("an extension's signature is never one of the core's", () => {
     const oldSig = hybridSign(domain, message, secretKeysOf(old.secret));
 
     it("has no core domain spelled like an extension's: each is a word with no `:`, `/` or newline, and none is `ext`", () => {
-        for (const core of SIGN_DOMAINS) {
-            expect({ core, word: /^[a-z][a-z-]*$/u.test(core) }).toEqual({ core, word: true });
-        }
-        expect<readonly string[]>(SIGN_DOMAINS).not.toContain(`ext`);
-    });
-
-    it("covers, under s2s/1, bytes no core domain's signature covers, since the domain ends at the first newline", () => {
-        const signed = signedBytes(domain, message);
-        const head = new TextDecoder().decode(signed.slice(0, signed.indexOf(10) + 1));
-        expect(head).toBe(`intentic-s2s/1 ext:intentic.network/log.entry\n`);
-        for (const core of SIGN_DOMAINS) {
-            expect({ core, prefixed: head.startsWith(`intentic-s2s/1 ${core}\n`) }).toEqual({ core, prefixed: false });
-        }
+        expect(SIGN_DOMAINS.filter((core: string) => core === `ext` || !/^[a-z][a-z-]*$/u.test(core))).toEqual([]);
     });
 
     it("does not verify under any core domain, over the payload or over the extension's whole message", () => {

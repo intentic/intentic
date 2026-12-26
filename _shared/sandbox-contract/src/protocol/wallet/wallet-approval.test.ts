@@ -8,13 +8,14 @@ it("keys one payment by one digest however its fields are spelled", () => {
     expect(walletApprovalDigest({ ...payment, payTo: payment.payTo.toLowerCase(), amountUsd: "0.100000", host: "api.example.com" })).toBe(digest);
 });
 
-it("never lets an approval for one payment read as another", () => {
-    const digest = walletApprovalDigest(payment);
-    expect(walletApprovalDigest({ ...payment, amountUsd: "0.11" })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...payment, payTo: "0xAbCdEf0000000000000000000000000000000002" })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...payment, host: "evil.example.com" })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...payment, network: "eip155:84532" })).not.toBe(digest);
-    expect(walletApprovalDigest({ kind: "withdraw", network: payment.network, to: payment.payTo, amountUsd: "0.1" })).not.toBe(digest);
+it.each<[string, Parameters<typeof walletApprovalDigest>[0]]>([
+    ["amount", { ...payment, amountUsd: "0.11" }],
+    ["recipient", { ...payment, payTo: "0xAbCdEf0000000000000000000000000000000002" }],
+    ["host", { ...payment, host: "evil.example.com" }],
+    ["network", { ...payment, network: "eip155:84532" }],
+    ["kind", { kind: "withdraw", network: payment.network, to: payment.payTo, amountUsd: "0.1" }],
+])("never lets an approval for one payment read as one of another %s", (_name, other) => {
+    expect(walletApprovalDigest(other)).not.toBe(walletApprovalDigest(payment));
 });
 
 it("keeps a base58 recipient's case, where case is the address", () => {
@@ -35,13 +36,14 @@ it("keys one card purchase by one digest however its host and currency are spell
     expect(walletApprovalDigest({ ...card, merchantHost: "shop.example.com", currency: "eur" })).toBe(digest);
 });
 
-it("never lets an approval of one card purchase read as another", () => {
-    const digest = walletApprovalDigest(card);
-    expect(walletApprovalDigest({ ...card, amountMinor: 2341 })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...card, currency: "usd" })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...card, merchantHost: "evil.example.com" })).not.toBe(digest);
-    expect(walletApprovalDigest({ ...card, rail: "link" })).not.toBe(digest);
-    expect(walletApprovalDigest({ kind: "payment", network: "eip155:8453", payTo: "shop.example.com", amountUsd: "23.40", host: "shop.example.com" })).not.toBe(digest);
+it.each<[string, Parameters<typeof walletApprovalDigest>[0]]>([
+    ["amount", { ...card, amountMinor: 2341 }],
+    ["currency", { ...card, currency: "usd" }],
+    ["merchant", { ...card, merchantHost: "evil.example.com" }],
+    ["rail", { ...card, rail: "link" }],
+    ["kind", { kind: "payment", network: "eip155:8453", payTo: "shop.example.com", amountUsd: "23.40", host: "shop.example.com" }],
+])("never lets an approval of one card purchase read as one of another %s", (_name, other) => {
+    expect(walletApprovalDigest(other)).not.toBe(walletApprovalDigest(card));
 });
 
 it("parses a card subject in minor units and refuses a fractional or absent amount", () => {

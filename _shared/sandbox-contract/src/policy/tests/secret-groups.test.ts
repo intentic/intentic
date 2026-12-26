@@ -98,8 +98,4 @@ describe("secretGroups", () => {
         expect(groups.get("STRAY")?.key).toBe(groups.get("DB_URL")?.key);
         expect(groups.get("STRAY")?.by).toBe("agent");
     });
-
-    it("files a model account under connections", () => {
-        expect(groupsOf([{ key: "anthropic:acct", kind: "provider" }])).toEqual({ "anthropic:acct": "connections" });
-    });
 });

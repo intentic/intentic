@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { canonicalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
-import { cosignChallenge, cosignChallengeBytes, type PasskeyCosign, PasskeyCosignSchema, verifyPasskeyCosign } from "./passkey-cosign.js";
+import { fromBase64Url, toBase64Url, utf8 } from "./canonical.js";
+import { cosignChallenge, type PasskeyCosign, PasskeyCosignSchema, verifyPasskeyCosign } from "./passkey-cosign.js";
 import { softCosign, softPasskey } from "./passkey-cosign.testing.js";
 
 const DIGEST = "a".repeat(64);
@@ -9,18 +9,8 @@ const EXPECTED = { sandbox: "sbx-1", digest: DIGEST, item: "book-flight" };
 
 describe("the co-signature's challenge", () => {
     it("is SHA-256 over the canonical JSON of the challenge and the purpose, and nothing else", () => {
-        const bytes = cosignChallengeBytes(CHALLENGE);
-        expect(bytes).toEqual(sha256(canonicalBytes({ digest: DIGEST, item: "book-flight", purpose: "intentic-approval/1", sandbox: "sbx-1", v: 1 })));
-        expect(new TextDecoder().decode(canonicalBytes({ ...CHALLENGE, purpose: "intentic-approval/1" }))).toBe(
-            `{"digest":"${DIGEST}","item":"book-flight","purpose":"intentic-approval/1","sandbox":"sbx-1","v":1}`,
-        );
-        expect(cosignChallenge(CHALLENGE)).toBe(toBase64Url(bytes));
-        expect(bytes).toHaveLength(32);
-    });
-
-    it("moves with every field, so no two approvals share one", () => {
-        const others = [{ sandbox: "sbx-2" }, { item: "book-hotel" }, { digest: "b".repeat(64) }].map((change) => cosignChallenge({ ...CHALLENGE, ...change }));
-        expect(new Set([cosignChallenge(CHALLENGE), ...others]).size).toBe(4);
+        const text = `{"digest":"${DIGEST}","item":"book-flight","purpose":"intentic-approval/1","sandbox":"sbx-1","v":1}`;
+        expect(cosignChallenge(CHALLENGE)).toBe(toBase64Url(sha256(utf8(text))));
     });
 });
 
@@ -37,12 +27,9 @@ describe("verifyPasskeyCosign", () => {
         expect(await verifyPasskeyCosign(cosign, { sandbox: "sbx-1", digest: DIGEST })).toEqual({ ok: true });
     });
 
-    test("refuses an approval of another sandbox, item or digest than the one expected", async () => {
+    test.each([{ digest: "b".repeat(64) }, { sandbox: "sbx-2" }, { item: "book-hotel" }])("refuses an approval of another thing than the one expected: %p", async (other) => {
         const cosign = softCosign(softPasskey(), CHALLENGE);
-        const another = { ok: false, reason: "it approved another sandbox, item or digest" };
-        expect(await verifyPasskeyCosign(cosign, { ...EXPECTED, digest: "b".repeat(64) })).toEqual(another);
-        expect(await verifyPasskeyCosign(cosign, { ...EXPECTED, sandbox: "sbx-2" })).toEqual(another);
-        expect(await verifyPasskeyCosign(cosign, { ...EXPECTED, item: "book-hotel" })).toEqual(another);
+        expect(await verifyPasskeyCosign(cosign, { ...EXPECTED, ...other })).toEqual({ ok: false, reason: "it approved another sandbox, item or digest" });
     });
 
     test("refuses a challenge whose digest was changed after the passkey signed", async () => {

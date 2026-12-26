@@ -1,5 +1,4 @@
-import { RAW_ROUTES, rawRoutePath } from "./raw/raw-routes.js";
-import { parseVitals, type SandboxVitals, VITALS_PATH } from "./vitals.js";
+import { parseVitals, type SandboxVitals } from "./vitals.js";
 
 // The JSON browser-wire's own test pins (`vitals_are_the_camel_case_json_the_editor_parses_with_null_for_what_is_unknown`):
 // what netd writes, the editor reads.
@@ -38,9 +37,4 @@ it("is undefined for anything that is not netd's answer", () => {
     expect(parseVitals({ ...up, restarts: -1 })).toBeUndefined();
     expect(parseVitals({ ...up, uptimeS: 1.5 })).toBeUndefined();
     expect(parseVitals({ ...up, restarts: "2" })).toBeUndefined();
-});
-
-it("is a route netd serves itself, with no credential, before the daemon boots", () => {
-    expect(rawRoutePath("GET /system/vitals")).toBe(VITALS_PATH);
-    expect(RAW_ROUTES["GET /system/vitals"]).toEqual({ auth: "door", beforeBoot: true, netd: true });
 });

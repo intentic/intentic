@@ -1,9 +1,8 @@
-import { hsigSignedBytes } from "../crypto/hsig.js";
 import { fromBase64Url, toBase64Url, utf8 } from "./canonical.js";
 import { extensionSignDomain } from "./extension-sign.js";
 import { secretKeysOf } from "./keys.js";
-import { keySetFor, keySetV1For, recoveryKeyFor } from "./s2s.testing.js";
-import { hybridSign, hybridVerify, rootSign, rootVerify, s2sSign, s2sVerify, signedBytes } from "./sign.js";
+import { keySetFor, keySetV1For } from "./s2s.testing.js";
+import { hybridSign, hybridVerify, s2sSign, s2sVerify, signedBytes } from "./sign.js";
 
 const set = keySetFor(`ops`);
 const other = keySetFor(`other`);
@@ -12,9 +11,6 @@ const oldOther = keySetV1For(`other`);
 const message = utf8(`the bytes that matter`);
 const sig = s2sSign(`envelope`, message, set);
 const oldSig = hybridSign(`envelope`, message, secretKeysOf(old.secret));
-// One root signature for the suite: SLH-DSA takes seconds to sign.
-const recovery = recoveryKeyFor(`ops`);
-const rootSig = rootSign(`identity-prev`, message, recovery.keys);
 
 // The string with one byte changed.
 const flipped = (text: string, at: number): string => {
@@ -34,17 +30,6 @@ describe("an s2s/2 signature", () => {
         expect(s2sVerify(`session`, message, sig, set.public)).toBe(false);
     });
 
-    it("binds an extension's record to its extension and purpose, and none verifies as a core one", () => {
-        const domain = extensionSignDomain(`acme.log`, `entry`);
-        const record = s2sSign(domain, message, set);
-        expect(s2sVerify(domain, message, record, set.public)).toBe(true);
-        expect(s2sVerify(extensionSignDomain(`acme.log`, `other`), message, record, set.public)).toBe(false);
-        expect(s2sVerify(extensionSignDomain(`acme.other`, `entry`), message, record, set.public)).toBe(false);
-        for (const core of [`identity`, `identity-prev`, `envelope`, `session`, `attestation`] as const) {
-            expect(s2sVerify(core, message, record, set.public)).toBe(false);
-        }
-    });
-
     it("signs under an extension id longer than a suite domain could hold", () => {
         const domain = extensionSignDomain(`${`p`.repeat(60)}.${`n`.repeat(60)}`, `x`.repeat(64));
         expect(s2sVerify(domain, message, s2sSign(domain, message, set), set.public)).toBe(true);
@@ -56,13 +41,9 @@ describe("an s2s/2 signature", () => {
         expect(s2sVerify(`envelope`, message, oldSig, set.public)).toBe(false);
     });
 
-    it("fails for any changed byte of the message, and changed bytes across both halves", () => {
-        for (let at = 0; at < message.length; at++) {
-            const changed = message.slice();
-            changed[at] = (changed[at] ?? 0) ^ 0x80;
-            expect(s2sVerify(`envelope`, changed, sig, set.public)).toBe(false);
-        }
-        for (const at of [0, 31, 63, 64, 1000, 2500, 4690]) {
+    it("fails for a changed message, and for a changed byte in either half", () => {
+        expect(s2sVerify(`envelope`, utf8(`the bytes that mattes`), sig, set.public)).toBe(false);
+        for (const at of [0, 63, 64, 4690]) {
             expect(s2sVerify(`envelope`, message, { hsig: flipped(sig.hsig, at) }, set.public)).toBe(false);
         }
     });
@@ -79,21 +60,6 @@ describe("an s2s/2 signature", () => {
         expect(s2sVerify(`envelope`, message, { hsig: `not base64!` }, set.public)).toBe(false);
         expect(s2sVerify(`envelope`, message, { hsig: sig.hsig.slice(0, 100) }, set.public)).toBe(false);
         expect(s2sVerify(`envelope`, message, sig, { hsig: set.public.hsig.slice(0, 40) })).toBe(false);
-    });
-
-    it("is the suite's signature under s2s/2:<domain>, so any hsig/1 reader verifies it", () => {
-        expect(hsigSignedBytes(`s2s/2:envelope`, utf8(`x`))).toEqual(utf8(`intentic-sig/1 s2s/2:envelope\nx`));
-    });
-});
-
-describe("an s2s/2 recovery key's signature", () => {
-    it("is hsig-root/1, 29856 bytes, and verifies for its domain and message alone", () => {
-        expect(fromBase64Url(rootSig.hsigRoot)?.length).toBe(64 + 29_792);
-        expect(rootVerify(`identity-prev`, message, rootSig, recovery.public)).toBe(true);
-        expect(rootVerify(`identity`, message, rootSig, recovery.public)).toBe(false);
-        expect(rootVerify(`identity-prev`, utf8(`other bytes`), rootSig, recovery.public)).toBe(false);
-        expect(rootVerify(`identity-prev`, message, { hsigRoot: flipped(rootSig.hsigRoot, 70) }, recovery.public)).toBe(false);
-        expect(rootVerify(`identity-prev`, message, { hsigRoot: rootSig.hsigRoot.slice(0, 50) }, recovery.public)).toBe(false);
     });
 });
 

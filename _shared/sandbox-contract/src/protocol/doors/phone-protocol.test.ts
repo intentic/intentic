@@ -190,19 +190,14 @@ test("golden/phone-wire.json is the protocol's example, as the app reads it", ()
     expect(readFileSync(GOLDEN, "utf8")).toBe(expected);
 });
 
-test("a pairing round-trips as a code and as the link the QR carries", () => {
+test("a pairing round-trips as a code and as the link the QR carries, a watch's too, with or without a slash before its #", () => {
     const pairing = { url: "https://sandbox-abc.sbx.intentic.dev", token: "one-time" };
-    expect(parsePhonePairingCode(phonePairingCode(pairing))).toEqual(pairing);
-    expect(parsePhonePairingCode(phonePairingLink(pairing))).toEqual(pairing);
-    expect(phonePairingLink(pairing).startsWith("https://intentic.dev/phone/pair#ixp1_")).toBe(true);
-    expect(parsePhonePairingCode(phonePairingLink(pairing).replace("/pair#", "/pair/#"))).toEqual(pairing);
-});
-
-test("a watch's link carries the same code, under the path its phone hands on", () => {
-    const pairing = { url: "https://sandbox-abc.sbx.intentic.dev", token: "one-time" };
-    expect(watchPairingLink(pairing)).toBe(`https://intentic.dev/watch/pair#${phonePairingCode(pairing)}`);
-    expect(parsePhonePairingCode(watchPairingLink(pairing))).toEqual(pairing);
-    expect(parsePhonePairingCode(watchPairingLink(pairing).replace("/pair#", "/pair/#"))).toEqual(pairing);
+    const code = phonePairingCode(pairing);
+    expect([phonePairingLink(pairing), watchPairingLink(pairing)]).toEqual([`https://intentic.dev/phone/pair#${code}`, `https://intentic.dev/watch/pair#${code}`]);
+    for (const text of [code, phonePairingLink(pairing), watchPairingLink(pairing)]) {
+        expect(parsePhonePairingCode(text)).toEqual(pairing);
+        expect(parsePhonePairingCode(text.replace("/pair#", "/pair/#"))).toEqual(pairing);
+    }
 });
 
 test("a code that is not ours, or carries no usable url or token, is refused rather than attempted", () => {

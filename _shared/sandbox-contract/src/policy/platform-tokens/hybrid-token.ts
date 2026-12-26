@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createPrivateKey, createPublicKey, randomBytes, sign as edSign, verify as edVerify } from "node:crypto";
 import {
     HSIG_SEED_BYTES,
     HSIG_SUITE,
@@ -62,4 +62,33 @@ export const openHybridToken = (prefix: HybridTokenPrefix, token: string, key: H
     const signature = hsigSigFromBytes(HSIG_SUITE, Buffer.from(encodedSignature, "base64url"));
     const payload = Buffer.from(encodedPayload, "base64url");
     return signature !== undefined && hsigVerify(HSIG_SUITE, HYBRID_TOKEN_DOMAINS[prefix], payload, signature, key) ? payload : undefined;
+};
+
+// The version-1 tokens, Ed25519 alone under a PEM key. An assertion and a pass sign their prefix too, so neither is a valid
+// signature over anything else the same key signs; a grant and an owner ticket sign the bare payload.
+const CLASSICAL_SIGNS_PREFIX = { pa1: true, sp1: true, ig1: false, ot1: false } as const;
+export type ClassicalTokenPrefix = keyof typeof CLASSICAL_SIGNS_PREFIX;
+const classicalSigned = (prefix: ClassicalTokenPrefix, payload: Uint8Array): Uint8Array =>
+    CLASSICAL_SIGNS_PREFIX[prefix] ? Buffer.concat([Buffer.from(`${prefix}.`, "utf8"), payload]) : payload;
+
+export const signClassicalToken = (prefix: ClassicalTokenPrefix, payload: Uint8Array, privateKeyPem: string): string => {
+    // allow(crypto-primitives): version 1, minted for a peer that has not said it verifies version 2
+    const signature = edSign(null, classicalSigned(prefix, payload), createPrivateKey(privateKeyPem));
+    return `${prefix}.${base64url(payload)}.${base64url(signature)}`;
+};
+
+// As openHybridToken, for a version-1 token; a key that does not parse opens nothing.
+export const openClassicalToken = (prefix: ClassicalTokenPrefix, token: string, publicKeyPem: string): Buffer | undefined => {
+    const [tokenPrefix, encodedPayload, encodedSignature, ...rest] = token.split(".");
+    if (tokenPrefix !== prefix || encodedPayload === undefined || encodedSignature === undefined || rest.length > 0) {
+        return undefined;
+    }
+    const payload = Buffer.from(encodedPayload, "base64url");
+    try {
+        // allow(crypto-primitives): `ig1` is taken for good, a self-hosted container keeping its grant in its env for life; the rest are read until an announce answer hands the daemon the platform's hybrid key (refusesClassical)
+        return edVerify(null, classicalSigned(prefix, payload), createPublicKey(publicKeyPem), Buffer.from(encodedSignature, "base64url")) ? payload : undefined;
+    } catch {
+        // allow(silent-catch): a key or signature that does not parse verifies nothing: the token is invalid, said as undefined.
+        return undefined;
+    }
 };

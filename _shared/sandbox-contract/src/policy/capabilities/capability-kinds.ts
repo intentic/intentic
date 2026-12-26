@@ -42,7 +42,7 @@ const account = { ...off, group: "accounts", reachable: true, signedInAccount: t
 const tunnel = { ...off, group: "network", tunnel: true, tile: "catalog" } as const;
 const peer = { ...off, group: "machines", reachable: true, turnStartMount: true, tile: "card" } as const;
 
-// In CapabilityKindSchema's own order (a test holds it there).
+// In CapabilityKindSchema's own order.
 export const CAPABILITY_KIND_TRAITS = {
     mcp: { ...off, group: "services", reachable: true, credentialMount: true, turnStartMount: true, mintsServer: true, tile: "catalog" },
     cli: { ...off, group: "services", reachable: true, tile: "card" },
@@ -82,10 +82,9 @@ const KINDS = Object.keys(CAPABILITY_KIND_TRAITS) as CapabilityKind[];
 export const kindsWhere = (test: (traits: KindTraits) => boolean): readonly CapabilityKind[] =>
     KINDS.filter((kind) => test(CAPABILITY_KIND_TRAITS[kind]));
 
-// The kinds whose row matches `P`, as a list typed by them. `P` and `test` must say the same thing; the contract's test
-// pins every list built with this to its literal.
+// The kinds whose row matches `P`, as a list typed by them. `P` and `test` must say the same thing.
 const kindsTyped = <P>(test: (traits: KindTraits) => boolean): readonly KindsWhere<P>[] =>
-    // SAFETY: the caller's `test` selects the rows `P` describes, pinned per list in tests/capability-kinds.test.ts.
+    // SAFETY: the caller's `test` selects the rows `P` describes.
     kindsWhere(test) as readonly KindsWhere<P>[];
 
 // One kind's row, or undefined for a string no kind answers to (an older or newer peer's kind, an inherited name).

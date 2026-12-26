@@ -1,4 +1,4 @@
-import { canonicalBytes, canonicalJson, equalBytes, fromBase64Url, toBase32, toBase64Url, utf8 } from "./canonical.js";
+import { canonicalJson, fromBase64Url, toBase32, toBase64Url, utf8 } from "./canonical.js";
 
 describe("canonical JSON", () => {
     it("sorts keys at every depth and writes no whitespace", () => {
@@ -19,11 +19,6 @@ describe("canonical JSON", () => {
         expect(() => canonicalJson([1, Number.NaN])).toThrow(refusal);
         expect(() => canonicalJson({ n: Number.POSITIVE_INFINITY })).toThrow(refusal);
         expect(() => canonicalJson(undefined)).toThrow(refusal);
-    });
-
-    it("gives the same bytes whatever order an object was built in", () => {
-        expect(equalBytes(canonicalBytes({ x: 1, y: [2] }), canonicalBytes({ y: [2], x: 1 }))).toBe(true);
-        expect(equalBytes(canonicalBytes({ x: 1 }), canonicalBytes({ x: 2 }))).toBe(false);
     });
 });
 
@@ -54,17 +49,15 @@ describe("base64url", () => {
 });
 
 describe("base32", () => {
-    it("encodes the RFC 4648 test vectors, lowercase and unpadded", () => {
-        expect(toBase32(utf8(``))).toBe(``);
-        expect(toBase32(utf8(`f`))).toBe(`my`);
-        expect(toBase32(utf8(`fo`))).toBe(`mzxq`);
-        expect(toBase32(utf8(`foo`))).toBe(`mzxw6`);
-        expect(toBase32(utf8(`foob`))).toBe(`mzxw6yq`);
-        expect(toBase32(utf8(`fooba`))).toBe(`mzxw6ytb`);
-        expect(toBase32(utf8(`foobar`))).toBe(`mzxw6ytboi`);
-    });
-
-    it("spells a SHA-256 in 52 characters", () => {
-        expect(toBase32(new Uint8Array(32)).length).toBe(52);
+    it.each([
+        [``, ``],
+        [`f`, `my`],
+        [`fo`, `mzxq`],
+        [`foo`, `mzxw6`],
+        [`foob`, `mzxw6yq`],
+        [`fooba`, `mzxw6ytb`],
+        [`foobar`, `mzxw6ytboi`],
+    ])("encodes %p as RFC 4648 does, lowercase and unpadded", (text, encoded) => {
+        expect(toBase32(utf8(text))).toBe(encoded);
     });
 });

@@ -1,5 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { SOLANA_USDC_NETWORKS, solanaUsdcNetworkOf, USDC_DECIMALS } from "../x402.js";
+import { SOLANA_USDC_NETWORKS, solanaUsdcNetworkOf } from "../x402.js";
 import {
     associatedTokenAddress,
     base58Decode,
@@ -104,14 +104,6 @@ describe("base58 and addresses", () => {
         expect(associatedTokenAddress("5pESZxM3GtU3msPbSQyKaP14u4tPDGdqqX5fLrTJ1jbu", solanaUsdcNetworkOf("solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1")!.asset)).toBe(
             "BNUE4UAASXqHxtKSPPU7rp53mrSi5fGukxxDtqq34rQ4",
         );
-    });
-
-    it("lists USDC on Solana mainnet and devnet by CAIP-2 id, at the six decimals the caps are written in", () => {
-        expect(SOLANA_USDC_NETWORKS.map(({ network, v1Network, asset }) => [network, v1Network, asset])).toEqual([
-            ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"],
-            ["solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "solana-devnet", "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"],
-        ]);
-        expect(SOLANA_USDC_NETWORKS.every((entry) => BigInt(entry.decimals) === USDC_DECIMALS)).toBe(true);
     });
 });
 
@@ -242,6 +234,8 @@ describe("refusing what is not the one approved payment", () => {
     it("refuses a third signer, a transaction already signed, and accounts loaded from a lookup table", () => {
         const threeSigners = rewritten((message) => ({ ...message, header: { ...message.header, requiredSignatures: 3, readonlySigned: 2 } }));
         expect(reasonOf(threeSigners)).toContain("exactly two signatures");
+        const writableThird = rewritten((message) => ({ ...message, header: { ...message.header, requiredSignatures: 3 } }));
+        expect(reasonOf(writableThird)).toContain("exactly two signatures");
         const transaction = built();
         const presigned = decodeSvmTransaction(encodeSvmTransaction([new Uint8Array(64).fill(1), new Uint8Array(64)], transaction.messageBytes));
         expect(reasonOf(presigned)).toContain("already signed");

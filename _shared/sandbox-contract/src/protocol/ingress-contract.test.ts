@@ -34,20 +34,11 @@ const pemPair = (): { privateKey: string; publicKey: string } => {
 const SANDBOX_ID = "abc123def456";
 
 describe("reachability grant", () => {
-    it("round-trips through mint and verify", () => {
+    it("round-trips through mint and verify, and refuses another key or a tampered payload", () => {
         const keys = pemPair();
         const token = mintReachabilityGrant(keys.privateKey, SANDBOX_ID, 1_700_000_000_123);
         expect(verifyReachabilityGrant(keys.publicKey, token)).toEqual({ sandboxId: SANDBOX_ID, issuedAt: 1_700_000_000 });
-    });
-
-    it("refuses a grant signed by another key", () => {
-        const token = mintReachabilityGrant(pemPair().privateKey, SANDBOX_ID, Date.now());
         expect(verifyReachabilityGrant(pemPair().publicKey, token)).toBeUndefined();
-    });
-
-    it("refuses a tampered payload", () => {
-        const keys = pemPair();
-        const token = mintReachabilityGrant(keys.privateKey, SANDBOX_ID, Date.now());
         const [prefix, , signature] = token.split(".");
         const forged = Buffer.from(JSON.stringify({ sub: "000000000000", iat: 1 }), "utf8").toString("base64url");
         expect(verifyReachabilityGrant(keys.publicKey, `${prefix}.${forged}.${signature}`)).toBeUndefined();
@@ -72,17 +63,11 @@ describe("hybrid reachability grant (ig2)", () => {
     const classical = pemPair();
     const both = { publicKey: classical.publicKey, publicKeyPq: keys.public };
 
-    it("round-trips through mint and verify, three parts under its own prefix", () => {
-        const token = mintReachabilityGrantPq(keys, SANDBOX_ID, 1_700_000_000_123);
-        expect(token.split(".").map((part, index) => (index === 0 ? part : part.length > 0))).toEqual(["ig2", true, true]);
-        expect(verifyReachabilityGrantPq(keys.public, token)).toEqual({ sandboxId: SANDBOX_ID, issuedAt: 1_700_000_000 });
-        expect(verifyAnyReachabilityGrant(both, token)).toEqual({ sandboxId: SANDBOX_ID, issuedAt: 1_700_000_000 });
-    });
-
-    it("leaves ig1 verifying beside it, and each version only with its own key", () => {
+    it("round-trips through mint and verify beside ig1, each version only with its own key", () => {
+        const claim = { sandboxId: SANDBOX_ID, issuedAt: 1_700_000_000 };
         const v1 = mintReachabilityGrant(classical.privateKey, SANDBOX_ID, 1_700_000_000_000);
-        const v2 = mintReachabilityGrantPq(keys, SANDBOX_ID, 1_700_000_000_000);
-        expect(verifyAnyReachabilityGrant(both, v1)).toEqual({ sandboxId: SANDBOX_ID, issuedAt: 1_700_000_000 });
+        const v2 = mintReachabilityGrantPq(keys, SANDBOX_ID, 1_700_000_000_123);
+        expect([v1, v2].map((token) => verifyAnyReachabilityGrant(both, token))).toEqual([claim, claim]);
         expect(verifyReachabilityGrant(classical.publicKey, v2)).toBeUndefined();
         expect(verifyReachabilityGrantPq(keys.public, v1)).toBeUndefined();
         // A verifier without the hybrid key refuses ig2 rather than reading it as anything else.

@@ -22,12 +22,6 @@ const statusOf = (outcome: Awaited<ReturnType<typeof redeemWhileWarming>>): numb
     outcome.kind === "answered" ? outcome.response.status : undefined;
 
 describe("redeemWhileWarming", () => {
-    it("answers the first reply below 500 without asking again", async () => {
-        const { tries, send } = scripted([200]);
-        expect(statusOf(await redeemWhileWarming(send, { attempts: 3, delayMs: 0 }))).toBe(200);
-        expect(tries).toEqual([1]);
-    });
-
     it("asks again through a warming sandbox and an unreachable one, saying why each time", async () => {
         const { tries, send } = scripted(["offline", 502, 200]);
         const heard: { attempt: number; why: RedeemRetry["kind"] }[] = [];

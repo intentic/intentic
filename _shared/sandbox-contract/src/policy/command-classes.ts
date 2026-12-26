@@ -5,7 +5,7 @@ import { inertRegions, isLive } from "../text/shell-regions.js";
 import { readingsOf } from "./shell/command-normalise.js";
 import { diskWipes, realDiskWipes } from "./shell/disk-wipes.js";
 import { DYNAMIC, globally, segmentEnd, spansOf } from "./shell/spans.js";
-import { GIT_BRANCH_SWITCH } from "../text/git-branch-switch.js";
+import { GIT_BRANCH_SWITCH, GIT_GLOBALS } from "../text/git-branch-switch.js";
 
 // Classifies a shell command, shared by the sandbox gate and the machine agent's shell tool so they can't drift on what
 // a class means. A match now only means a judge should look, not a verdict, so tables should be over-inclusive, except
@@ -56,13 +56,13 @@ export const mergeSpans = (spans: readonly CommandSpan[]): CommandSpan[] => {
 };
 
 const GIT_DESTRUCTIVE = [
-    /\bgit\s+push\b[^|;&]*\s(?:-f\b|--force\b|--force-with-lease\b|--delete\b)/,
-    /\bgit\s+reset\b[^|;&]*\s--hard\b/,
+    String.raw`push\b[^|;&]*\s(?:-f\b|--force\b|--force-with-lease\b|--delete\b)`,
+    String.raw`reset\b[^|;&]*\s--hard\b`,
     // Any `clean` that forces: it deletes untracked files, which is work no history holds a copy of.
-    /\bgit\s+clean\b[^|;&]*\s-{1,2}[a-zA-Z]*f/,
-    /\bgit\s+branch\b[^|;&]*\s(?:-D\b|--delete\s+--force\b|--force\s+--delete\b)/,
-    /\bgit\s+filter-branch\b/,
-];
+    String.raw`clean\b[^|;&]*\s-{1,2}[a-zA-Z]*f`,
+    String.raw`branch\b[^|;&]*\s(?:-D\b|--delete\s+--force\b|--force\s+--delete\b)`,
+    String.raw`filter-branch\b`,
+].map((verb) => new RegExp(String.raw`\bgit${GIT_GLOBALS}\s+${verb}`));
 
 // The credential is IN the command, not in a file; there is nothing for a filesystem to fact-check here.
 const SECRET_REFERENCES = [SECRET_REFERENCE];

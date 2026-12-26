@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, verify } from "node:crypto";
 import {
     IDENTITY_ASSERTION_MAX_TTL_MS,
     IDENTITY_ASSERTION_TTL_MS,
@@ -11,7 +11,8 @@ import {
 } from "../identity-assertion.js";
 import { hybridSigningKeyOf, newHybridSigningKey } from "../platform-tokens/hybrid-token.js";
 import { mintOwnerTicket, mintOwnerTicketPq, publicKeyPemOf, verifyOwnerTicket } from "../owner-ticket.js";
-import { mintSandboxPassPq } from "../../protocol/doors/sandbox-pass.js";
+import { mintSandboxPass, mintSandboxPassPq } from "../../protocol/doors/sandbox-pass.js";
+import { mintReachabilityGrant } from "../../protocol/ingress-contract.js";
 
 // PEM strings straight from the generator, the form the platform's env and the machine's env carry.
 const pemPair = (): { privateKey: string; publicKey: string } =>
@@ -36,12 +37,8 @@ describe("identity assertion", () => {
             nonce: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
         });
         expect(verifyIdentityAssertion(publicPem, assertion, NOW + IDENTITY_ASSERTION_TTL_MS)).toBeUndefined();
-    });
-
-    it("gives every mint its own nonce, so a daemon can spend each once", () => {
-        const first = verifyIdentityAssertion(publicPem, mint(), NOW);
-        const second = verifyIdentityAssertion(publicPem, mint(), NOW);
-        expect(first?.nonce).not.toBe(second?.nonce);
+        // Every mint has its own nonce, so a daemon can spend each once.
+        expect(verifyIdentityAssertion(publicPem, mint(), NOW)?.nonce).not.toBe(verifyIdentityAssertion(publicPem, mint(), NOW)?.nonce);
     });
 
     it("verifies against the public half derived from the platform's private key", () => {
@@ -73,6 +70,19 @@ describe("identity assertion", () => {
         expect(verifyIdentityAssertion(publicPem, ticket, NOW)).toBeUndefined();
         expect(verifyIdentityAssertion(publicPem, `pa1.${ticket.slice("ot1.".length)}`, NOW)).toBeUndefined();
         expect(verifyOwnerTicket(publicPem, mint(), NOW)).toBeUndefined();
+    });
+
+    // Daemons and edges already out there check these bytes, so changing mint and verify together would still lock them out.
+    it.each([
+        ["pa1", mint(), "pa1."],
+        ["sp1", mintSandboxPass(privatePem, { from: SANDBOX, fromName: "ops", to: "ba9876543210", project: "p", issuedAtMs: NOW }), "sp1."],
+        ["ig1", mintReachabilityGrant(privatePem, SANDBOX, NOW), ""],
+        ["ot1", mintOwnerTicket(privatePem, { sandboxId: SANDBOX, email: "ada@example.org", issuedAtMs: NOW }), ""],
+    ])("a version-1 %s token signs its payload behind the prefix its readers expect", (kind, token, signedPrefix) => {
+        const [prefix, payload = "", signature = ""] = token.split(".");
+        expect(prefix).toBe(kind);
+        const signed = Buffer.concat([Buffer.from(signedPrefix), Buffer.from(payload, "base64url")]);
+        expect(verify(null, signed, publicPem, Buffer.from(signature, "base64url"))).toBe(true);
     });
 
     it("refuses to mint for anything but a real sandbox id, an address, and a short life", () => {
@@ -123,10 +133,5 @@ describe("hybrid identity assertion (pa2)", () => {
         expect(verifyIdentityAssertionPq(keys.public, ticket.replace(/^ot2/u, "pa2"), NOW)).toBeUndefined();
         const pass = mintSandboxPassPq(keys, { from: SANDBOX, fromName: "a", to: "ba9876543210", project: "p", issuedAtMs: NOW });
         expect(verifyIdentityAssertionPq(keys.public, pass.replace(/^sp2/u, "pa2"), NOW)).toBeUndefined();
-    });
-
-    it("refuses to mint what version 1 refuses", () => {
-        expect(() => mintPq({ sandboxId: "nope" })).toThrow("12-hex sandbox id");
-        expect(() => mintPq({ ttlMs: IDENTITY_ASSERTION_MAX_TTL_MS + 1 })).toThrow("lives at most");
     });
 });

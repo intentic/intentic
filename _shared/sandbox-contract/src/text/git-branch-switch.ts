@@ -7,10 +7,10 @@
 // git's own options may stand between `git` and the verb (`git -C /work checkout x`, `git -c k=v switch x`), and they are
 // read through, or naming a directory would be a way around the class.
 
-const GLOBALS = String.raw`(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager|--no-optional-locks|-P))*`;
+export const GIT_GLOBALS = String.raw`(?:\s+(?:-C\s+\S+|-c\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager|--no-optional-locks|-P))*`;
 
 export const GIT_BRANCH_SWITCH: readonly RegExp[] = [
-    new RegExp(String.raw`\bgit${GLOBALS}\s+switch\b`),
-    new RegExp(String.raw`\bgit${GLOBALS}\s+checkout\b(?![^|;&]*\s--\s+[^\s|;&])(?![^|;&]*\s\.(?:\s|$))`),
-    new RegExp(String.raw`\bgit${GLOBALS}\s+symbolic-ref\b[^|;&]*\sHEAD\s+refs\/`),
+    new RegExp(String.raw`\bgit${GIT_GLOBALS}\s+switch\b`),
+    new RegExp(String.raw`\bgit${GIT_GLOBALS}\s+checkout\b(?![^|;&]*\s--\s+[^\s|;&])(?![^|;&]*\s\.(?:\s|$))`),
+    new RegExp(String.raw`\bgit${GIT_GLOBALS}\s+symbolic-ref\b[^|;&]*\sHEAD\s+refs\/`),
 ];

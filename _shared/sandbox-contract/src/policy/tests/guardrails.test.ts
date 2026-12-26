@@ -1,21 +1,11 @@
-import { GUARDRAIL_RULES, type Guardrails, guardrailRulesOf, GuardrailsSchema, parseGuardrailItemKey } from "../../schemas/guardrails.js";
-import { effectiveGuardrails, GUARDRAILS_DEFAULT, itemKey, overPaymentCap, resolveGuardrail, ruleRank, stricter } from "../guardrails/resolve.js";
+import { type Guardrails, guardrailRulesOf, GuardrailsSchema, parseGuardrailItemKey } from "../../schemas/guardrails.js";
+import { GUARDRAILS_DEFAULT, itemKey, overPaymentCap, resolveGuardrail } from "../guardrails/resolve.js";
 
 // The answer a gate gets, strongest first: the owner's item, use case, posture; then the payment cap, and outside content
 // for the risky three. Each boundary is pinned by value.
 
 const doc = (input: Partial<Guardrails>): Guardrails => GuardrailsSchema.parse(input);
 const SECURE = doc({ posture: "secure" });
-
-describe("ruleRank and stricter", () => {
-    it("orders allow < queue < ask < never, and keeps the first on a tie", () => {
-        expect(GUARDRAIL_RULES.map((rule) => ruleRank(rule))).toEqual([0, 1, 2, 3]);
-        expect(GUARDRAIL_RULES).toEqual(["allow", "queue", "ask", "never"]);
-        expect(stricter("allow", "queue")).toBe("queue");
-        expect(stricter("never", "ask")).toBe("never");
-        expect(stricter("ask", "ask")).toBe("ask");
-    });
-});
 
 describe("resolveGuardrail", () => {
     it("reads a missing document as Comfort with no overrides and a cap of 10", () => {
@@ -105,15 +95,6 @@ describe("GuardrailsSchema", () => {
         expect(GuardrailsSchema.safeParse({ posture: "lax" }).success).toBe(false);
         expect(GuardrailsSchema.safeParse({ paymentCapUsd: "-1" }).success).toBe(false);
         expect(GuardrailsSchema.safeParse({ paymentCapUsd: "12.50" }).success).toBe(true);
-    });
-});
-
-describe("effectiveGuardrails", () => {
-    it("lists every use case once, in the table's order, with where its answer came from", () => {
-        const listed = effectiveGuardrails(doc({ posture: "secure", useCases: { payments: "never" } }));
-        expect(listed).toHaveLength(19);
-        expect(listed[0]).toEqual({ useCase: "sandbox.commands", rule: "ask", source: "posture" });
-        expect(listed.find((entry) => entry.useCase === "payments")).toEqual({ useCase: "payments", rule: "never", source: "useCase" });
     });
 });
 

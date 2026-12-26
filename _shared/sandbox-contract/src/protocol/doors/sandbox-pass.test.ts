@@ -79,10 +79,14 @@ describe("sandbox pass", () => {
 
     it("refuses a scope this build does not know, rather than reading it as another", () => {
         const [prefix, payload] = mint({ scope: "read", project: undefined, person: "ada@example.com" }).split(".");
-        const unknown = Buffer.from(Buffer.from(payload ?? "", "base64url").toString("utf8").replace(`"read"`, `"operate"`), "utf8").toString("base64url");
-        // Signed properly, by the right key: only the scope is one no build knows.
-        const signature = sign(null, Buffer.concat([Buffer.from(`${prefix}.`), Buffer.from(unknown, "base64url")]), createPrivateKey(privatePem)).toString("base64url");
-        expect(verifySandboxPass(publicPem, `${prefix}.${unknown}.${signature}`, NOW)).toBeUndefined();
+        // Signed properly, by the right key: only the scope differs.
+        const scoped = (scope: string): string => {
+            const bytes = Buffer.from(Buffer.from(payload ?? "", "base64url").toString("utf8").replace(`"read"`, `"${scope}"`), "utf8");
+            const signature = sign(null, Buffer.concat([Buffer.from(`${prefix}.`), bytes]), createPrivateKey(privatePem));
+            return `${prefix}.${bytes.toString("base64url")}.${signature.toString("base64url")}`;
+        };
+        expect(verifySandboxPass(publicPem, scoped("task"), NOW)).toMatchObject({ scope: "task" });
+        expect(verifySandboxPass(publicPem, scoped("operate"), NOW)).toBeUndefined();
     });
 
     it("refuses to mint a pass to itself or one that lives too long", () => {
@@ -99,7 +103,10 @@ describe("hybrid sandbox pass (sp2)", () => {
 
     it("round-trips the same claim as version 1, scopes and organisations included, under its own prefix", () => {
         const pass = mintPq();
-        expect([pass.split(".").length, isSandboxPass(pass), isSandboxPassPq(pass), isSandboxPassPq(mint())]).toEqual([3, true, true, false]);
+        expect([isSandboxPass(pass), isSandboxPassPq(pass), isSandboxPassPq(mint())]).toEqual([true, true, false]);
+        // Neither version passes for the other.
+        expect(verifySandboxPass(publicPem, pass, NOW)).toBeUndefined();
+        expect(verifySandboxPassPq(keys.public, mint(), NOW)).toBeUndefined();
         expect(verifySandboxPassPq(keys.public, pass, NOW + 1_000)).toEqual(verifySandboxPass(publicPem, mint(), NOW + 1_000));
         expect(verifySandboxPassPq(keys.public, pass, NOW + SANDBOX_PASS_TTL_MS)).toBeUndefined();
         const crossesOrg = { to: { id: "org_1", name: "Acme" } };
@@ -108,12 +115,6 @@ describe("hybrid sandbox pass (sp2)", () => {
             person: "ada@example.com",
             crossesOrg,
         });
-    });
-
-    it("leaves version 1 verifying, and neither version passes for the other", () => {
-        expect(verifySandboxPass(publicPem, mint(), NOW)).toMatchObject({ from: A, to: B });
-        expect(verifySandboxPass(publicPem, mintPq(), NOW)).toBeUndefined();
-        expect(verifySandboxPassPq(keys.public, mint(), NOW)).toBeUndefined();
     });
 
     it("refuses another key, a tampered claim, and the same key's identity assertion renamed", () => {

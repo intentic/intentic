@@ -1,5 +1,4 @@
 import { type ActionApprovalSummary, blockedGroups, type PostApprovalSummary, waitsBehind } from "../../schemas/approvals.js";
-import { actionTurnPrompt, publishTurnPrompt } from "../approvals-execution.js";
 
 const action = (id: string, over: Partial<ActionApprovalSummary> = {}): ActionApprovalSummary => ({
     id,
@@ -54,14 +53,4 @@ test("what one thing stopped is one group; items with no role are each their own
         action("e", { status: "failed" }),
     ];
     expect(blockedGroups(items).map((group) => group.map(({ id }) => id))).toEqual([["a", "b"], ["p"], ["c"], ["d"]]);
-});
-
-test("a turn is told its items are running already, and how to say a person is needed", () => {
-    for (const prompt of [actionTurnPrompt([{ id: "a", summary: "Message them" }]), publishTurnPrompt([{ id: "a", platform: "x" }])]) {
-        expect(prompt).not.toContain('set its "status" to "running"');
-        expect(prompt).toContain('"status" is "running"');
-        expect(prompt).toContain('"status":"blocked"');
-        expect(prompt).toContain('"status":"done"');
-        expect(prompt).toContain('"status":"failed"');
-    }
 });

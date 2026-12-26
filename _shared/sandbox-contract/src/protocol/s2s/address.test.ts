@@ -41,22 +41,16 @@ const serving = (doc: SandboxIdentity): FetchedIdentity => ({ ok: true, body: JS
 const record = (value: string): TxtAnswer => ({ kind: `records`, records: [[value]] });
 
 describe("an address", () => {
-    it("is normalized to lowercase punycode with no scheme, path, trailing dot or default port", () => {
-        expect(normalizeAddress(`  HTTPS://Ops.Acme.Example./s2s/identity `)).toBe(`ops.acme.example`);
-        expect(normalizeAddress(`bücher.example`)).toBe(`xn--bcher-kva.example`);
-        expect(normalizeAddress(`ops.acme.example:443`)).toBe(`ops.acme.example`);
-        expect(normalizeAddress(`localhost:8443`)).toBe(`localhost:8443`);
-        expect(normalizeAddress(`http://Ops.Acme.Example`)).toBe(`ops.acme.example`);
-    });
-
-    it("drops the path before looking for credentials, so an @ in the path is no user", () => {
-        expect(normalizeAddress(`https://ops.acme.example/u/@ada`)).toBe(`ops.acme.example`);
-    });
-
-    it("is refused when it is no host", () => {
-        for (const raw of [``, `ops`, `ada@ops.example`, `-bad.example`, `under_score.example`, `ops..example`, `http://`]) {
-            expect(normalizeAddress(raw)).toBeUndefined();
-        }
+    it.each([
+        [`  HTTPS://Ops.Acme.Example./s2s/identity `, `ops.acme.example`],
+        [`bücher.example`, `xn--bcher-kva.example`],
+        [`ops.acme.example:443`, `ops.acme.example`],
+        [`localhost:8443`, `localhost:8443`],
+        // The path goes first, so an @ in it is no user.
+        [`https://ops.acme.example/u/@ada`, `ops.acme.example`],
+        ...[``, `ops`, `ada@ops.example`, `-bad.example`, `under_score.example`, `ops..example`, `http://`].map((raw) => [raw, undefined] as const),
+    ])("%p is normalized to %p", (raw, address) => {
+        expect(normalizeAddress(raw)).toBe(address);
     });
 
     it("is a domain only without a port and not localhost", () => {
@@ -111,9 +105,7 @@ describe("a TXT record", () => {
         expect(txtLookupOf([[value], [formatTxtRecord({ fingerprint: FP, host: `fedcba987654.sandbox.example` })]])).toEqual({ kind: `conflict` });
     });
 
-    it("counts an s2s/1 record as ours, and not a word that only ends in the version", () => {
-        const oldFp = keySetV1For(`ops`).fingerprint;
-        expect(txtLookupOf([[formatTxtRecord({ fingerprint: oldFp, host: HOST })]])).toEqual({ kind: `record`, record: { fingerprint: oldFp, host: HOST } });
+    it("is not ours where a word only ends in the version", () => {
         expect(txtLookupOf([[`xv=isk2 fp=${FP} host=${HOST}`]])).toEqual({ kind: `none` });
     });
 });

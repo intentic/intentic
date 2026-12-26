@@ -1,7 +1,7 @@
-import { createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from "node:crypto";
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import { SANDBOX_ID } from "../ids/tunnel-ids.js";
 import type { HsigKeyPair, HsigPublicKey } from "../protocol/crypto/index.js";
-import { openHybridToken, signHybridToken } from "./platform-tokens/hybrid-token.js";
+import { openClassicalToken, openHybridToken, signClassicalToken, signHybridToken } from "./platform-tokens/hybrid-token.js";
 
 // The platform's signed word for who owns a HOSTED sandbox, so a signed-in browser skips a second Google prompt. A
 // hosted-only exception: the platform already controls the machine, so gains no new power by vouching for its owner
@@ -19,8 +19,6 @@ export const OWNER_TICKET_TTL_MS = 5 * 60_000;
 export const ENV_PLATFORM_PUBLIC_KEY = "PLATFORM_PUBLIC_KEY";
 // The hybrid key's public half (base64url), beside it.
 export const ENV_PLATFORM_PUBLIC_KEY_PQ = "PLATFORM_PUBLIC_KEY_PQ";
-
-const base64url = (bytes: Buffer): string => bytes.toString("base64url");
 
 // The signed claim, times in seconds like the grant's.
 export interface OwnerTicket {
@@ -55,12 +53,7 @@ const ticketPayload = (claim: OwnerTicketClaim): Buffer => {
     return Buffer.from(JSON.stringify({ sub: claim.sandboxId, email: claim.email.toLowerCase(), iat, exp }), "utf8");
 };
 
-export const mintOwnerTicket = (privateKeyPem: string, claim: OwnerTicketClaim): string => {
-    const payload = ticketPayload(claim);
-    // allow(crypto-primitives): ot1, the classical ticket, minted for a daemon that has not announced it verifies ot2
-    const signature = edSign(null, payload, createPrivateKey(privateKeyPem));
-    return `${TICKET_PREFIX}.${base64url(payload)}.${base64url(signature)}`;
-};
+export const mintOwnerTicket = (privateKeyPem: string, claim: OwnerTicketClaim): string => signClassicalToken(TICKET_PREFIX, ticketPayload(claim), privateKeyPem);
 
 // The same ticket signed with the platform's hsig/1 key: `ot2.<payload>.<hybrid signature>`.
 export const mintOwnerTicketPq = (keys: HsigKeyPair, claim: OwnerTicketClaim): string => signHybridToken(TICKET_PREFIX_PQ, ticketPayload(claim), keys);
@@ -93,19 +86,8 @@ const ticketAt = (payload: Buffer, nowMs: number): OwnerTicket | undefined => {
 // bad signature, malformed claim, expired). The caller checks sandboxId and email against its own facts. Version 1 only:
 // `ot2` is verifyOwnerTicketPq's.
 export const verifyOwnerTicket = (publicKeyPem: string, token: string, nowMs: number): OwnerTicket | undefined => {
-    const parts = token.split(".");
-    if (parts.length !== 3 || parts[0] !== TICKET_PREFIX) {
-        return undefined;
-    }
-    try {
-        const payload = Buffer.from(parts[1] as string, "base64url");
-        const signature = Buffer.from(parts[2] as string, "base64url");
-        // allow(crypto-primitives): ot1 is read until an announce answer hands the daemon the platform's hybrid key (refusesClassical)
-        return edVerify(null, payload, createPublicKey(publicKeyPem), signature) ? ticketAt(payload, nowMs) : undefined;
-    } catch {
-        // allow(silent-catch): a key or signature that does not parse verifies nothing: the ticket is invalid, said as undefined.
-        return undefined;
-    }
+    const payload = openClassicalToken(TICKET_PREFIX, token, publicKeyPem);
+    return payload === undefined ? undefined : ticketAt(payload, nowMs);
 };
 
 // Verifies an `ot2` ticket against the platform's hsig/1 public key, with every check verifyOwnerTicket makes.

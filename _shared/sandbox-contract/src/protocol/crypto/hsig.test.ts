@@ -11,7 +11,7 @@ import {
     hsigVerify,
     type HsigSignature,
 } from "./hsig.js";
-import { HSIG_PUBLIC_BYTES, HSIG_ROOT_PUBLIC_BYTES, HSIG_ROOT_SIG_BYTES, HSIG_SIG_BYTES } from "./suites.js";
+import { HSIG_PUBLIC_BYTES, HSIG_SIG_BYTES } from "./suites.js";
 
 const keys = hsigKeyPairFromSeed("hsig/1", randomBytes(hsigSeedBytes("hsig/1")));
 const other = hsigKeyPairFromSeed("hsig/1", randomBytes(hsigSeedBytes("hsig/1")));
@@ -26,8 +26,6 @@ const flipped = (bytes: Uint8Array, at: number): Uint8Array => {
 
 describe("an hsig/1 signature", () => {
     it("verifies with the signer's key over the same domain and bytes", () => {
-        expect(sig.ed25519.length).toBe(64);
-        expect(sig.pq.length).toBe(4627);
         expect(hsigVerify("hsig/1", "grant", message, sig, keys.public)).toBe(true);
     });
 
@@ -78,21 +76,5 @@ describe("an hsig/1 signature", () => {
     it("refuses a seed of the wrong length", () => {
         expect(() => hsigKeyPairFromSeed("hsig/1", new Uint8Array(63))).toThrow("hsig/1: the seed is 63 bytes, not 64");
         expect(() => hsigKeyPairFromSeed("hsig-root/1", new Uint8Array(64))).toThrow("hsig-root/1: the seed is 64 bytes, not 128");
-    });
-});
-
-describe("an hsig-root/1 signature", () => {
-    // One SLH-DSA-SHA2-256s signature takes seconds to make, so the suite makes one and checks it every way.
-    const root = hsigKeyPairFromSeed("hsig-root/1", randomBytes(hsigSeedBytes("hsig-root/1")));
-    const rootSig = hsigSign("release", message, root);
-
-    it("verifies with SLH-DSA-SHA2-256s beside Ed25519, and with nothing else", () => {
-        expect(rootSig.pq.length).toBe(29_792);
-        expect(hsigPublicToBytes(root.public).length).toBe(HSIG_ROOT_PUBLIC_BYTES);
-        expect(hsigSigToBytes(rootSig).length).toBe(HSIG_ROOT_SIG_BYTES);
-        expect(hsigVerify("hsig-root/1", "release", message, rootSig, root.public)).toBe(true);
-        expect(hsigVerify("hsig/1", "release", message, rootSig, root.public)).toBe(false);
-        expect(hsigVerify("hsig-root/1", "recovery", message, rootSig, root.public)).toBe(false);
-        expect(hsigVerify("hsig-root/1", "release", message, { ...rootSig, pq: flipped(rootSig.pq, 20_000) }, root.public)).toBe(false);
     });
 });

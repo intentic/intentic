@@ -1,20 +1,9 @@
-import { hasOfficialBase, invalidExtensionFragment, isOfficialSandboxImage, lintOverlay, overlayBase, rewriteOverlayBase } from "../overlay-lint.js";
+import { hasOfficialBase, invalidExtensionFragment, lintOverlay, overlayBase, rewriteOverlayBase } from "../overlay-lint.js";
 
-test("accepts a RUN/ENV-only fragment, comments and blank lines included", () => {
-    const fragment = `# install the postgres client\nRUN apt-get update && apt-get install -y postgresql-client\nENV PGCLIENT=1\n`;
-    expect(invalidExtensionFragment(fragment)).toBeUndefined();
-});
-
-test("accepts a line-continued RUN body", () => {
-    const fragment = `RUN set -eux; \\\n    apt-get update; \\\n    apt-get install -y whisper\n`;
-    expect(invalidExtensionFragment(fragment)).toBeUndefined();
-});
-
-test("rejects FROM in a fragment (the daemon owns the base pin)", () => {
+test("a fragment holds RUN and ENV alone, comments and continued lines included", () => {
+    expect(invalidExtensionFragment(`# the client\n\nRUN set -eux; \\\n    apt-get install -y whisper\nENV PGCLIENT=1\n`)).toBeUndefined();
+    // The daemon owns the base pin.
     expect(invalidExtensionFragment(`FROM ubuntu:24.04\nRUN echo hi`)).toBe(`FROM ubuntu:24.04`);
-});
-
-test("rejects a non-RUN/ENV instruction in a fragment", () => {
     expect(invalidExtensionFragment(`RUN echo ok\nCOPY x /x`)).toBe(`COPY x /x`);
     expect(invalidExtensionFragment(`USER root`)).toBe(`USER root`);
 });
@@ -33,26 +22,14 @@ test("rejects a privileged runtime directive, even hidden in a comment or a cont
     expect(invalidExtensionFragment(`RUN true \\\n    # intentic:runtime --cap-add=NET_ADMIN`)).toBe(`    # intentic:runtime --cap-add=NET_ADMIN`);
 });
 
-test("the official image is the published sandbox under any tag", () => {
-    expect(isOfficialSandboxImage(`ghcr.io/intentic/sandbox:stable`)).toBe(true);
-    expect(isOfficialSandboxImage(`ghcr.io/intentic/sandbox:1.52.0`)).toBe(true);
-    expect(isOfficialSandboxImage(`ghcr.io/intentic/sandbox:`)).toBe(false);
-    expect(isOfficialSandboxImage(`intentic-sandbox:dev`)).toBe(false);
-    expect(isOfficialSandboxImage(`ghcr.io/intentic/sandbox:stable extra`)).toBe(false);
-});
-
-test("overlayBase reads the first instruction's FROM and nothing else", () => {
-    expect(overlayBase(`# composed\n\nFROM ghcr.io/intentic/sandbox:stable\nRUN true\n`)).toBe(`ghcr.io/intentic/sandbox:stable`);
-    expect(overlayBase(`RUN true\nFROM ghcr.io/intentic/sandbox:stable\n`)).toBeUndefined();
-    expect(overlayBase(``)).toBeUndefined();
-});
-
 test("hasOfficialBase pins the first instruction to the official sandbox image", () => {
     expect(hasOfficialBase("FROM ghcr.io/intentic/sandbox:stable\nRUN true\n")).toBe(true);
     expect(hasOfficialBase("# comment\n\nFROM ghcr.io/intentic/sandbox:1.52.0\nRUN true\n")).toBe(true);
     expect(hasOfficialBase("FROM alpine:latest\n")).toBe(false);
     expect(hasOfficialBase("FROM ghcr.io/intentic/sandbox:\n")).toBe(false);
+    // Only the first instruction's FROM is read.
     expect(hasOfficialBase("RUN true\nFROM ghcr.io/intentic/sandbox:stable\n")).toBe(false);
+    expect(hasOfficialBase("FROM intentic-sandbox:dev\n")).toBe(false);
     expect(hasOfficialBase("")).toBe(false);
 });
 

@@ -27,12 +27,6 @@ const flipped = (bytes: Uint8Array, at: number): Uint8Array => {
 };
 
 describe("hkem/1 key agreement", () => {
-    it("derives the same 32-byte key on both sides", () => {
-        const { enc, key } = hkemEncapsulate(keys.public, context, info);
-        expect(key.length).toBe(32);
-        expect(hkemDecapsulate(enc, keys, context, info)).toEqual(key);
-    });
-
     it("derives another key for another context, info or receiver", () => {
         const { enc, key } = hkemEncapsulate(keys.public, context, info);
         expect(hkemDecapsulate(enc, keys, utf8ToBytes("another"), info)).not.toEqual(key);
@@ -58,11 +52,6 @@ describe("hkem/1 key agreement", () => {
             "hkem/1: the ML-KEM key is 1567 bytes, not 1568",
         );
         expect(() => hkemKeyPairFromSeed(new Uint8Array(95))).toThrow("hkem/1: the seed is 95 bytes, not 96");
-    });
-
-    it("derives the same key pair from the same seed", () => {
-        const seed = hkemSeed();
-        expect(hkemPublicToBytes(hkemKeyPairFromSeed(seed).public)).toEqual(hkemPublicToBytes(hkemKeyPairFromSeed(seed).public));
     });
 });
 

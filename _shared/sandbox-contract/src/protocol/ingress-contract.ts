@@ -1,6 +1,5 @@
-import { createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from "node:crypto";
 import { SANDBOX_ID } from "../ids/tunnel-ids.js";
-import { openHybridToken, signHybridToken } from "../policy/platform-tokens/hybrid-token.js";
+import { openClassicalToken, openHybridToken, signClassicalToken, signHybridToken } from "../policy/platform-tokens/hybrid-token.js";
 import type { HsigKeyPair, HsigPublicKey } from "./crypto/index.js";
 
 // A sandbox proves identity with a signed grant; a hostname's embedded id resolves ownership by parsing, not a registry
@@ -15,8 +14,6 @@ const GRANT_PREFIX = "ig1";
 // verifies one with the platform's key (`grants`, `grantKeyPq`). The edge accepts `ig1` for good: a self-hosted
 // container keeps the grant it was given in its env for its whole life.
 const GRANT_PREFIX_PQ = "ig2";
-
-const base64url = (bytes: Buffer): string => bytes.toString("base64url");
 
 // Signed claim; wire fields are `sub` (12-hex sandbox id) and `iat` (seconds). No expiry: the grant lives for a
 // container's whole life, and revocation is deleting the sandbox row.
@@ -34,12 +31,8 @@ const grantPayload = (sandboxId: string, issuedAtMs: number): Buffer => {
 };
 
 // Mints a grant: an Ed25519 signature over the JSON `{sub, iat}` payload, with a PEM/PKCS8 private key.
-export const mintReachabilityGrant = (privateKeyPem: string, sandboxId: string, issuedAtMs: number): string => {
-    const payload = grantPayload(sandboxId, issuedAtMs);
-    // allow(crypto-primitives): ig1, minted to an edge that has not said on /health it holds the platform's hybrid key
-    const signature = edSign(null, payload, createPrivateKey(privateKeyPem));
-    return `${GRANT_PREFIX}.${base64url(payload)}.${base64url(signature)}`;
-};
+export const mintReachabilityGrant = (privateKeyPem: string, sandboxId: string, issuedAtMs: number): string =>
+    signClassicalToken(GRANT_PREFIX, grantPayload(sandboxId, issuedAtMs), privateKeyPem);
 
 // The same grant signed with the platform's hsig/1 key: `ig2.<payload>.<hybrid signature>`, about 6.3 KB.
 export const mintReachabilityGrantPq = (keys: HsigKeyPair, sandboxId: string, issuedAtMs: number): string =>
@@ -62,19 +55,8 @@ const grantOf = (payload: Buffer): ReachabilityGrant | undefined => {
 // Verifies a grant against the platform's public key; any malformed shape returns undefined instead of throwing.
 // Version 1 only: `ig2` is verifyReachabilityGrantPq's, and verifyAnyReachabilityGrant takes either.
 export const verifyReachabilityGrant = (publicKeyPem: string, token: string): ReachabilityGrant | undefined => {
-    const parts = token.split(".");
-    if (parts.length !== 3 || parts[0] !== GRANT_PREFIX) {
-        return undefined;
-    }
-    try {
-        const payload = Buffer.from(parts[1] as string, "base64url");
-        const signature = Buffer.from(parts[2] as string, "base64url");
-        // allow(crypto-primitives): ig1 is taken for good: a self-hosted container keeps its grant in its env for life
-        return edVerify(null, payload, createPublicKey(publicKeyPem), signature) ? grantOf(payload) : undefined;
-    } catch {
-        // allow(silent-catch): a key or signature that does not parse verifies nothing: the grant is invalid, said as undefined.
-        return undefined;
-    }
+    const payload = openClassicalToken(GRANT_PREFIX, token, publicKeyPem);
+    return payload === undefined ? undefined : grantOf(payload);
 };
 
 // Verifies an `ig2` grant against the platform's hsig/1 public key.

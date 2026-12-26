@@ -1,6 +1,6 @@
 import type { AgentNext } from "../../schemas/agent-next.js";
 import { AgentStatusSchema } from "../../schemas/agents.js";
-import { type ChatOffer, type ChatSituation, ChatStateSchema, offerOf } from "../../schemas/chat-state.js";
+import { type ChatOffer, type ChatSituation, ChatStateSchema } from "../../schemas/chat-state.js";
 import type { TurnEnding } from "../../events/transcript.js";
 import { type ChatFacts, chatStateOf, wordsWait } from "./chat-situation.js";
 
@@ -25,15 +25,13 @@ const NEXTS: readonly (AgentNext | undefined)[] = [
     { kind: "land", after: "other", count: 1 },
 ];
 
+const WIRES: readonly Pick<ChatFacts, "run" | "asks" | "continues">[] = [{}, { run: "run-1" }, { asks: "ask-1" }, { run: "run-1", asks: "ask-1" }].flatMap(
+    (wire) => [wire, { ...wire, continues: { id: "turn-1" } }],
+);
+
 const everyFacts = (): readonly ChatFacts[] =>
     AgentStatusSchema.options.flatMap((status) =>
-        ENDINGS.flatMap((ending) =>
-            NEXTS.flatMap((next) =>
-                [undefined, "run-1"].flatMap((run) =>
-                    [undefined, "ask-1"].flatMap((asks) => [undefined, { id: "turn-1" }].map((continues): ChatFacts => ({ status, ending, next, run, asks, continues }))),
-                ),
-            ),
-        ),
+        ENDINGS.flatMap((ending) => NEXTS.flatMap((next) => WIRES.map((wire): ChatFacts => ({ status, ending, next, ...wire })))),
     );
 
 test("every combination has one situation, and offers only what works there", () => {
@@ -92,11 +90,4 @@ test.each<readonly [string, ChatFacts, ChatSituation, readonly ChatOffer["kind"]
 test("a message waits exactly while a turn runs, unwinds or is being brought back", () => {
     const waits = AgentStatusSchema.options.filter((status) => wordsWait(chatStateOf({ status })));
     expect(waits).toEqual(AgentStatusSchema.options.filter((status) => ["running", "awaiting", "stopping", "dismissing", "resuming"].includes(status)));
-});
-
-test("a press is found by its kind, with what it names", () => {
-    const chat = chatStateOf({ status: "error", ending: LIMIT, continues: { id: "turn-1", restsUntil: 5 } });
-    expect(offerOf(chat, "continue")).toEqual({ kind: "continue", id: "turn-1", restsUntil: 5 });
-    expect(offerOf(chat, "stop")).toBeUndefined();
-    expect(offerOf(undefined, "stop")).toBeUndefined();
 });

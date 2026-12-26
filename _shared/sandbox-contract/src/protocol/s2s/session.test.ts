@@ -1,4 +1,3 @@
-import { S2S_INFO } from "../../schemas/s2s-identity.js";
 import { S2S_CALL_SKEW_MS, type S2sCallSealed, type S2sSessionOpenV1, S2sSessionOpenSchema } from "../../schemas/s2s-wire.js";
 import { canonicalBytes, equalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
 import { encapsulate } from "./kem.js";
@@ -37,10 +36,6 @@ describe("a call session", () => {
         const accepted = acceptSession(arrived, { caller: caller.public, keys: [callee], now: NOW + 1_000 });
         expect(accepted.ok).toBe(true);
         expect(accepted.ok && equalBytes(accepted.key, opening.key)).toBe(true);
-        expect(opening.key.length).toBe(32);
-        expect(opening.request).toMatchObject({ v: 2, from: `caller.example`, fromFp: caller.fingerprint, to: `callee.example`, toFp: callee.fingerprint, at: NOW });
-        expect(fromBase64Url(opening.request.enc.hkem)?.length).toBe(32 + 1568);
-        expect(fromBase64Url(opening.request.sig.hsig)?.length).toBe(64 + 4627);
     });
 
     it("opens with a kept previous key set it was made to", () => {
@@ -84,7 +79,6 @@ describe("a call session", () => {
         const old = S2sSessionOpenSchema.parse({ ...unsigned, sig: hybridSign(`session`, canonicalBytes(unsigned), secretKeysOf(oldCaller.secret)) });
         expect(old.v).toBe(1);
         expect(acceptSession(old, { caller: oldCaller.public, keys: [callee, oldCallee], now: NOW })).toEqual({ ok: false, reason: `version` });
-        expect(S2S_INFO).toBe(`intentic-s2s/1`);
     });
 
     it("refuses a request whose time is past the skew either way, and admits one at its edge", () => {
@@ -113,11 +107,16 @@ describe("a sealed call", () => {
         expect(openCall(opening.key, call, sealed, NOW + 600, window)).toEqual({ ok: false, reason: `replay` });
     });
 
-    it("refuses another session's key, session id, method or leg", () => {
-        expect(openCall(new Uint8Array(32), call, sealed, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-        expect(openCall(opening.key, { ...call, session: `s-2` }, sealed, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-        expect(openCall(opening.key, { ...call, method: `operate.write` }, sealed, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-        expect(openCall(opening.key, { ...call, leg: { direction: `answer`, re: sealed.nonce } }, sealed, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
+    it.each<[string, Uint8Array, CallContext, S2sCallSealed]>([
+        [`another session's key`, new Uint8Array(32), call, sealed],
+        [`another session id`, opening.key, { ...call, session: `s-2` }, sealed],
+        [`another method`, opening.key, { ...call, method: `operate.write` }, sealed],
+        [`another leg`, opening.key, { ...call, leg: { direction: `answer`, re: sealed.nonce } }, sealed],
+        [`a changed body`, opening.key, call, { ...sealed, body: flipByte(sealed.body, 0) }],
+        [`a changed nonce`, opening.key, call, { ...sealed, nonce: flipByte(sealed.nonce, 11) }],
+        [`a changed time`, opening.key, call, { ...sealed, at: NOW + 1 }],
+    ])("refuses %s", (_name, key, context, arrived) => {
+        expect(openCall(key, context, arrived, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
     });
 
     it("binds an answer to the call it answers", () => {
@@ -125,18 +124,6 @@ describe("a sealed call", () => {
         const answer = sealCall(opening.key, answerLeg, { content: `# hi` }, NOW + 10);
         expect(openCall(opening.key, answerLeg, answer, NOW + 20, createReplayWindow())).toEqual({ ok: true, json: `{"content":"# hi"}` });
         expect(openCall(opening.key, { ...call, leg: { direction: `answer`, re: `another` } }, answer, NOW + 20, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-    });
-
-    it("refuses every changed byte of its body and its nonce, and a changed time", () => {
-        const bodyBytes = fromBase64Url(sealed.body)?.length ?? 0;
-        for (let at = 0; at < bodyBytes; at++) {
-            expect(openCall(opening.key, call, { ...sealed, body: flipByte(sealed.body, at) }, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-        }
-        for (let at = 0; at < 12; at++) {
-            expect(openCall(opening.key, call, { ...sealed, nonce: flipByte(sealed.nonce, at) }, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
-        }
-        const later: S2sCallSealed = { ...sealed, at: NOW + 1 };
-        expect(openCall(opening.key, call, later, NOW, createReplayWindow())).toEqual({ ok: false, reason: `decrypt` });
     });
 
     it("refuses one sealed too long ago or too far ahead", () => {

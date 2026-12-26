@@ -10,13 +10,7 @@ test("an open link says so and nothing about an outage it is not in", () => {
     expect(RunnerLinkReadingSchema.parse(reading)).toEqual(reading);
 });
 
-test("a failing link says since when, how many tries, and the work a restart would cut", () => {
-    const reading = runnerLinkReading({ state: () => "connecting", outage: () => ({ failures: 7, since: 500 }) }, PARENT, false, 2, 1_000);
-    expect(reading).toEqual({ at: 1_000, parent: PARENT, state: "connecting", since: 500, failures: 7, working: 2 });
-});
-
-test("a refused enrollment is said, since only re-pairing brings that runner back", () => {
-    const reading = runnerLinkReading({ state: () => "closed", outage: () => undefined }, PARENT, true, 0, 1_000);
-    expect(reading.revoked).toBe(true);
-    expect(reading.state).toBe("closed");
+test("a failing link says since when, how many tries, the work a restart would cut, and a refused enrollment", () => {
+    const reading = runnerLinkReading({ state: () => "connecting", outage: () => ({ failures: 7, since: 500 }) }, PARENT, true, 2, 1_000);
+    expect(reading).toEqual({ at: 1_000, parent: PARENT, state: "connecting", since: 500, failures: 7, revoked: true, working: 2 });
 });

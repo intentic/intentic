@@ -17,50 +17,62 @@ const waiting = (more: Partial<Environment> = {}): Environment => ({ approved: {
 const host = (more: Partial<HostSummary>): HostSummary => ({ id: "studio", platform: "linux", environments: [], online: false, ...more }) as HostSummary;
 const pressure = (level: DiskPressure["level"]): DiskPressure => ({ level, freeBytes: 5, totalBytes: 100, measuredAt: 1, using: [] });
 
-test("says nothing of a sandbox nothing was read of", () => {
-    expect(needsYouOf(BARE)).toEqual([]);
+const building = { state: "building" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
+const failedBuild = { ...building, state: "failed" as const };
+const ELIGIBLE = { liveApply: { eligible: true } as Environment["liveApply"] };
+const handed = (more: object): Partial<Environment> => ({ rebuildWhenIdle: { host: "studio", hash: "new", requestedAt: 1, waitingOn: [], ...more } as unknown as Environment["rebuildWhenIdle"] });
+const PROPOSAL = { hash: "p", content: "RUN true" } as Environment["proposal"];
+const RELEASED = { updateAvailable: true, latest: "2.0.0" };
+const STAGED = { ...RELEASED, staged: { version: "2.0.0", channel: "stable", at: 1 } };
+// A sandbox an `ic` can swap, so an environment and a release waiting together are one update.
+const NAMED = waiting({ container: "intentic-sandbox-demo" });
+
+test.each<[string, Partial<NeedsYouFacts>, string[]]>([
+    ["nothing was read", {}, []],
+    ["no AI account can run a turn", { providers: providers({}) }, ["noAccount"]],
+    ["one can", { providers: providers({ native: ["claude"] }) }, []],
+    ["an installed agent can", { providers: providers({ agents: [{ id: "goose", label: "Goose" }] }) }, []],
+    ["an endpoint can", { providers: providers({ endpoints: [{ id: "endpoint/gemini", label: "Gemini", kind: "endpoint" }] }) }, []],
+    ["weights that only take decisions", { providers: providers({ endpoints: [{ id: "endpoint/judge", label: "Judge", kind: "localmodel", produces: ["decisions"] }] }) }, ["noAccount"]],
+    ["an approved environment is not in", { environment: waiting() }, ["rebuild"]],
+    ["it is in", { environment: waiting({ appliedHash: "new" }) }, []],
+    ["the platform builds it", { environment: waiting(), build: { build: building, applied: null } }, ["building"]],
+    ["the platform builds some other recipe", { environment: waiting(), build: { build: { ...building, hash: "older" }, applied: null } }, ["rebuild"]],
+    ["the computer was handed it", { environment: waiting(handed({ phase: "rebuilding", live: true })) }, ["building"]],
+    ["it can go in without a restart", { environment: waiting(ELIGIBLE), appliesLive: true }, ["apply"]],
+    ["on a computer that cannot do that", { environment: waiting(ELIGIBLE), appliesLive: false }, ["rebuild"]],
+    ["a live apply was refused", { environment: waiting({ ...ELIGIBLE, ...handed({ phase: "failed", live: true }) }), appliesLive: true }, ["rebuild"]],
+    ["a proposal waits", { environment: { proposal: PROPOSAL } as Environment }, ["proposal"]],
+    ["the proposal is what was approved", { environment: { proposal: PROPOSAL, custom: PROPOSAL } as Environment }, []],
+    ["a disk is under a tenth free", { disk: pressure("low") }, ["disk"]],
+    ["the sandbox is still clearing it by itself", { disk: pressure("reaping") }, []],
+    ["work has nowhere to go", { remotes: { repos: [] }, names: [".intentic", "my-app"] }, ["noRemote"]],
+    ["nobody made any", { remotes: { repos: [] }, names: [".intentic", "refs"] }, []],
+    ["it has a remote", { remotes: { repos: [{ repo: "my-app", host: "github.com", project: "me/my-app" }] }, names: ["my-app"] }, []],
+    ["intentic runs the machine and nothing copies its files", { hosted: true, sync: { enrolled: false, syncing: false, available: true } }, ["noCopy"]],
+    ["the owner's own machine holds them", { sync: { enrolled: false, syncing: false, available: true } }, []],
+    // Never an apply beside a downloaded release: the computer refuses one then.
+    ["an environment and a release wait together", { environment: { ...NAMED, ...ELIGIBLE }, appliesLive: true, info: STAGED }, ["update"]],
+    ["the platform builds the environment, on the release", { hosted: true, environment: waiting(), info: RELEASED, build: { build: building, applied: null } }, ["building"]],
+    ["the recipe does not build, which holds back no release", { hosted: true, environment: waiting(), info: RELEASED, build: { build: failedBuild, applied: null } }, ["rebuild", "update"]],
+    [
+        "everything at once, what stops everything first",
+        { providers: providers({}), disk: pressure("critical"), settings: { gpu: { shells: "all", pausedFor: "Xid 79" } }, environment: waiting(), info: { updateAvailable: true } },
+        ["disk", "gpu", "noAccount", "rebuild", "update"],
+    ],
+])("asks for what is owed where %s", (_name, facts, rows) => {
+    const asked = rowsOf(facts);
+    expect(kinds(asked)).toEqual(rows);
+    expect(NeedsYouSchema.parse({ rows: asked })).toEqual({ rows: asked });
 });
 
-test("asks for an AI account only once the read says nothing here can run a turn", () => {
-    expect(kinds(rowsOf({ providers: providers({}) }))).toEqual(["noAccount"]);
-    expect(rowsOf({ providers: providers({ native: ["claude"] }) })).toEqual([]);
-    expect(rowsOf({ providers: providers({ agents: [{ id: "goose", label: "Goose" }] }) })).toEqual([]);
-    expect(rowsOf({ providers: providers({ endpoints: [{ id: "endpoint/gemini", label: "Gemini", kind: "endpoint" }] }) })).toEqual([]);
-    // Weights that only take decisions answer nobody.
-    expect(kinds(rowsOf({ providers: providers({ endpoints: [{ id: "endpoint/judge", label: "Judge", kind: "localmodel", produces: ["decisions"] }] }) }))).toEqual(["noAccount"]);
-});
-
-describe("an approved environment not in yet", () => {
-    const building = { state: "building" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
-
-    test("asks for the rebuild, and never while the platform is building it", () => {
-        expect(rowsOf({ environment: waiting() })).toEqual([{ kind: "rebuild", owed: true }]);
-        expect(rowsOf({ environment: waiting(), build: { build: building, applied: null } })).toEqual([{ kind: "building", owed: false }]);
-        // A build of some other recipe says nothing of this one.
-        expect(kinds(rowsOf({ environment: waiting(), build: { build: { ...building, hash: "older" }, applied: null } }))).toEqual(["rebuild"]);
-        expect(rowsOf({ environment: waiting({ appliedHash: "new" }) })).toEqual([]);
-    });
-
-    test("is building once the computer was handed the rebuild or the live apply", () => {
-        const wait = (more: object) => ({ host: "studio", hash: "new", requestedAt: 1, waitingOn: [], ...more }) as unknown as NonNullable<Environment["rebuildWhenIdle"]>;
-        expect(kinds(rowsOf({ environment: waiting({ rebuildWhenIdle: wait({ phase: "rebuilding" }) }) }))).toEqual(["building"]);
-        expect(kinds(rowsOf({ environment: waiting({ rebuildWhenIdle: wait({ phase: "rebuilding", live: true }) }) }))).toEqual(["building"]);
-        // Refused: the rebuild is the step left.
-        const refused = waiting({ liveApply: { eligible: true } as Environment["liveApply"], rebuildWhenIdle: wait({ phase: "failed", live: true }) });
-        expect(kinds(rowsOf({ environment: refused, appliesLive: true }))).toEqual(["rebuild"]);
-    });
-
-    test("is an apply where the change only adds and the computer can put it in without a restart", () => {
-        const eligible = waiting({ liveApply: { eligible: true } as Environment["liveApply"] });
-        expect(kinds(rowsOf({ environment: eligible, appliesLive: true }))).toEqual(["apply"]);
-        expect(kinds(rowsOf({ environment: eligible, appliesLive: false }))).toEqual(["rebuild"]);
-    });
-
-    test("a proposal waits beside it until it is the section already approved", () => {
-        const proposal = { hash: "p", content: "RUN true" } as Environment["proposal"];
-        expect(kinds(rowsOf({ environment: { proposal } as Environment }))).toEqual(["proposal"]);
-        expect(rowsOf({ environment: { proposal, custom: { hash: "p", content: "RUN true" } } as Environment })).toEqual([]);
-    });
+test("an update is owed only where it brings the environment too and is not still downloading, staged only for the release on offer", () => {
+    const update = (facts: Partial<NeedsYouFacts>) => rowsOf(facts)[0];
+    expect(update({ info: RELEASED })).toEqual({ kind: "update", owed: false, staged: false });
+    expect(update({ info: STAGED })).toEqual({ kind: "update", owed: false, staged: true });
+    expect(update({ info: { ...STAGED, latest: "2.1.0" } })).toMatchObject({ staged: false });
+    expect(update({ environment: NAMED, info: RELEASED })).toEqual({ kind: "update", owed: true, staged: false, environment: true });
+    expect(update({ environment: NAMED, info: { ...RELEASED, preparing: { phase: "pull", at: 1 } } as unknown as NeedsYouFacts["info"] })).toMatchObject({ owed: false, environment: true });
 });
 
 test("names each computer that is gone and each whose CI disk is not kept", () => {
@@ -71,57 +83,6 @@ test("names each computer that is gone and each whose CI disk is not kept", () =
     ]);
 });
 
-test("warns of a disk under a tenth free, not of one the sandbox is still clearing by itself", () => {
-    expect(rowsOf({ disk: pressure("low") })).toEqual([{ kind: "disk", owed: true, pressure: pressure("low") }]);
-    expect(rowsOf({ disk: pressure("reaping") })).toEqual([]);
-});
-
-test("says work has nowhere to go only once somebody made some, and its files are on one machine only where intentic runs it", () => {
-    expect(kinds(rowsOf({ remotes: { repos: [] }, names: [".intentic", "my-app"] }))).toEqual(["noRemote"]);
-    expect(rowsOf({ remotes: { repos: [] }, names: [".intentic", "refs"] })).toEqual([]);
-    expect(rowsOf({ remotes: { repos: [{ repo: "my-app", host: "github.com", project: "me/my-app" }] }, names: ["my-app"] })).toEqual([]);
-    const sync = { enrolled: false, syncing: false, available: true };
-    expect(kinds(rowsOf({ hosted: true, sync }))).toEqual(["noCopy"]);
-    expect(rowsOf({ sync })).toEqual([]);
-});
-
-test("an update is worth knowing, and says when it is only a restart away", () => {
-    expect(rowsOf({ info: { updateAvailable: true, latest: "2.0.0" } })).toEqual([{ kind: "update", owed: false, staged: false }]);
-    expect(rowsOf({ info: { updateAvailable: true, latest: "2.0.0", staged: { version: "2.0.0", channel: "stable", at: 1 } } })).toEqual([{ kind: "update", owed: false, staged: true }]);
-    // A newer release overtook the one downloaded.
-    expect(rowsOf({ info: { updateAvailable: true, latest: "2.1.0", staged: { version: "2.0.0", channel: "stable", at: 1 } } })).toEqual([{ kind: "update", owed: false, staged: false }]);
-});
-
-describe("an approved environment and a newer release waiting together", () => {
-    const named = (more: Partial<Environment> = {}): Environment => waiting({ container: "intentic-sandbox-demo", ...more });
-    const released = { updateAvailable: true, latest: "2.0.0" };
-    const staged = { ...released, staged: { version: "2.0.0", channel: "stable", at: 1 } };
-
-    test("are one row, the update that brings both, owed as the environment is", () => {
-        expect(rowsOf({ environment: named(), info: staged })).toEqual([{ kind: "update", owed: true, staged: true, environment: true }]);
-        expect(rowsOf({ environment: named(), info: released })).toEqual([{ kind: "update", owed: true, staged: false, environment: true }]);
-        expect(rowsOf({ hosted: true, environment: waiting(), info: released })).toEqual([{ kind: "update", owed: true, staged: false, environment: true }]);
-        // Never an apply beside it: the computer refuses one once the release is downloaded.
-        const eligible = named({ liveApply: { eligible: true } as Environment["liveApply"] });
-        expect(kinds(rowsOf({ environment: eligible, appliesLive: true, info: staged }))).toEqual(["update"]);
-    });
-
-    test("owe nothing while the release is still being downloaded", () => {
-        const downloading = { ...released, preparing: { phase: "pull", at: 1 } } as unknown as NeedsYouFacts["info"];
-        expect(rowsOf({ environment: named(), info: downloading })).toEqual([{ kind: "update", owed: false, staged: false, environment: true }]);
-    });
-
-    test("say only that the environment is building once the platform is at it, since that build is on the release", () => {
-        const build = { state: "building" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
-        expect(kinds(rowsOf({ hosted: true, environment: waiting(), info: released, build: { build, applied: null } }))).toEqual(["building"]);
-    });
-
-    test("stay two where the recipe does not build, so the release is not held back by it", () => {
-        const failed = { state: "failed" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
-        expect(kinds(rowsOf({ hosted: true, environment: waiting(), info: released, build: { build: failed, applied: null } }))).toEqual(["rebuild", "update"]);
-    });
-});
-
 test("extensions, contacts and a moved extension are a maintainer's to answer", () => {
     const facts: Partial<NeedsYouFacts> = {
         extensions: { pending: [{}, {}] },
@@ -130,19 +91,6 @@ test("extensions, contacts and a moved extension are a maintainer's to answer", 
     };
     expect(kinds(rowsOf(facts))).toEqual(["movedExtension", "extensions", "unread", "contacts"]);
     expect(rowsOf({ ...facts, maintains: false })).toEqual([{ kind: "unread", owed: true, count: 1 }]);
-});
-
-test("heads the list with what stops everything", () => {
-    const facts: Partial<NeedsYouFacts> = {
-        providers: providers({}),
-        disk: pressure("critical"),
-        settings: { gpu: { shells: "all", pausedFor: "Xid 79" } },
-        environment: waiting(),
-        info: { updateAvailable: true },
-    };
-    const rows = rowsOf(facts);
-    expect(kinds(rows)).toEqual(["disk", "gpu", "noAccount", "rebuild", "update"]);
-    expect(NeedsYouSchema.parse({ rows })).toEqual({ rows });
 });
 
 describe("the reads", () => {

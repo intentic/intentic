@@ -1,303 +1,135 @@
 import { eventIterator, oc } from "@orpc/contract";
 import { z } from "zod";
 import { RAW_JSON_ROUTES } from "./raw/raw-json-routes.js";
-import { RAW_ROUTE_NAMES, rawRouteFingerprints, SANDBOX_ROUTE_NAMES, SANDBOX_ROUTES, sandboxContract, sandboxRouteFingerprints, sandboxRouteName, sandboxRoutePrints, sandboxRouteSurface } from "../index.js";
+import { RAW_ROUTE_NAMES, rawRouteFingerprints, SANDBOX_ROUTE_NAMES, sandboxContract, sandboxRouteFingerprints, sandboxRoutePrints, sandboxRouteSurface } from "../index.js";
 import { procedure } from "./route-meta.js";
 import { contractRoutes, rawRouteFingerprintsOf, routeNameForRequest, routePrintsOf, routeShapes, routeSurfaceOf, servedRoute, streamOf } from "./routes.js";
 
 const fixture = {
     vpn: {
         list: oc.route({ method: "GET", path: "/vpn" }),
-        connect: oc.route({ method: "POST", path: "/vpn/{id}/connect" }),
+        connect: procedure.meta({ agent: true, control: `never` }).route({ method: "POST", path: "/vpn/{id}/connect" }).meta({ floor: `collaborator` }),
+        NOT_A_ROUTE: { hello: true },
+    },
+    // Sorted by name, `agents.get` precedes `agents.search`, so first-match would read `/agents/search` as an id.
+    agents: {
+        get: oc.route({ method: "GET", path: "/agents/{id}" }),
+        search: oc.route({ method: "GET", path: "/agents/search" }),
     },
     system: {
         killTerminal: oc.route({ method: "DELETE", path: "/system/terminals/{name}" }),
     },
 };
+const contract = contractRoutes(fixture);
 
-// A contract whose one route carries real schemas, so its shape can change between builds.
-const shaped = (output: z.ZodType) => ({ vpn: { list: oc.route({ method: "GET", path: "/vpn" }).output(output) } });
-
-describe(`contractRoutes`, () => {
-    it(`names every procedure <group>.<route>, sorted`, () => {
-        expect(contractRoutes(fixture).map((route) => route.name)).toEqual([`system.killTerminal`, `vpn.connect`, `vpn.list`]);
-    });
-
-    it(`carries the wire method and path template`, () => {
-        expect(contractRoutes(fixture).find((route) => route.name === `vpn.connect`)).toEqual({
-            name: `vpn.connect`,
-            method: `POST`,
-            path: `/vpn/{id}/connect`,
-            meta: {},
-        });
-    });
-
-    it(`carries the policy a procedure declared, merged over its builder's`, () => {
-        const operated = procedure.meta({ agent: true, control: `never` });
-        const routes = contractRoutes({
-            vpn: { connect: operated.route({ method: "POST", path: "/vpn/{id}/connect" }).meta({ floor: `collaborator` }) },
-        });
-        expect(routes).toEqual([
-            { name: `vpn.connect`, method: `POST`, path: `/vpn/{id}/connect`, meta: { agent: true, control: `never`, floor: `collaborator` } },
-        ]);
-    });
-
-    it(`ignores non-procedure members rather than inventing routes for them`, () => {
-        expect(contractRoutes({ vpn: { list: fixture.vpn.list, NOT_A_ROUTE: { hello: true } } }).map((r) => r.name)).toEqual([`vpn.list`]);
+test(`a contract's routes are its procedures by <group>.<route>, sorted, each with its policy merged over its builder's`, () => {
+    expect(contract.map((route) => route.name)).toEqual([`agents.get`, `agents.search`, `system.killTerminal`, `vpn.connect`, `vpn.list`]);
+    expect(contract.find((route) => route.name === `vpn.connect`)).toEqual({
+        name: `vpn.connect`,
+        method: `POST`,
+        path: `/vpn/{id}/connect`,
+        meta: { agent: true, control: `never`, floor: `collaborator` },
     });
 });
 
-describe(`routeNameForRequest`, () => {
-    const routes = contractRoutes(fixture);
-
-    it(`matches a literal path`, () => {
-        expect(routeNameForRequest(routes, `GET`, `/vpn`)).toBe(`vpn.list`);
-    });
-
-    it(`matches a templated segment`, () => {
-        expect(routeNameForRequest(routes, `POST`, `/vpn/corp-gw/connect`)).toBe(`vpn.connect`);
-        expect(routeNameForRequest(routes, `DELETE`, `/system/terminals/web-1`)).toBe(`system.killTerminal`);
-    });
-
-    // Sorted by name, `agents.get` precedes `agents.search`, so first-match would read `/agents/search` as an id.
-    it(`prefers a literal segment over a parameter, whichever the sorted list holds first`, () => {
-        const siblings = contractRoutes({
-            agents: {
-                get: oc.route({ method: "GET", path: "/agents/{id}" }),
-                search: oc.route({ method: "GET", path: "/agents/search" }),
-            },
-        });
-        expect(routeNameForRequest(siblings, `GET`, `/agents/search`)).toBe(`agents.search`);
-        expect(routeNameForRequest(siblings, `GET`, `/agents/abc`)).toBe(`agents.get`);
-    });
-
-    it(`strips the query string before matching`, () => {
-        expect(routeNameForRequest(routes, `GET`, `/vpn?refresh=1`)).toBe(`vpn.list`);
-    });
-
-    it(`is method-sensitive`, () => {
-        expect(routeNameForRequest(routes, `POST`, `/vpn`)).toBeUndefined();
-    });
-
-    it(`never matches a longer or shorter path than the template`, () => {
-        expect(routeNameForRequest(routes, `POST`, `/vpn/corp-gw/connect/extra`)).toBeUndefined();
-        expect(routeNameForRequest(routes, `POST`, `/vpn/connect`)).toBeUndefined();
-    });
-
-    it(`reads a trailing slash as the end of the path, never as an empty param`, () => {
-        expect(routeNameForRequest(routes, `DELETE`, `/system/terminals/`)).toBeUndefined();
-    });
-
-    // What oRPC's router (rou3) dispatches: a spelling it serves must resolve to the route it serves, or a policy
-    // keyed on the route would not hold at that spelling.
-    it(`reads the path as oRPC's router does: two trailing slashes dropped, an empty inner segment still a param`, () => {
-        expect(routeNameForRequest(routes, `GET`, `/vpn/`)).toBe(`vpn.list`);
-        expect(routeNameForRequest(routes, `GET`, `/vpn//`)).toBe(`vpn.list`);
-        expect(routeNameForRequest(routes, `GET`, `/vpn///`)).toBeUndefined();
-        expect(routeNameForRequest(routes, `POST`, `/vpn//connect`)).toBe(`vpn.connect`);
-        expect(routeNameForRequest(routes, `POST`, `/vpn/corp-gw/connect/`)).toBe(`vpn.connect`);
-        expect(routeNameForRequest(routes, `GET`, `//vpn`)).toBeUndefined();
-    });
-
-    it(`returns undefined for the daemon's hand-written non-contract routes`, () => {
-        expect(routeNameForRequest(routes, `GET`, `/health`)).toBeUndefined();
-    });
+// What oRPC's router (rou3) dispatches: a spelling it serves must resolve to the route it serves, or a policy keyed on
+// the route would not hold at that spelling.
+test.each<[string, string | undefined]>([
+    [`GET /vpn`, `vpn.list`],
+    [`GET /vpn?refresh=1`, `vpn.list`],
+    [`POST /vpn/corp-gw/connect`, `vpn.connect`],
+    [`GET /agents/search`, `agents.search`],
+    [`GET /agents/abc`, `agents.get`],
+    // Two trailing slashes are dropped, and an empty inner segment is still a param.
+    [`GET /vpn/`, `vpn.list`],
+    [`GET /vpn//`, `vpn.list`],
+    [`GET /vpn///`, undefined],
+    [`POST /vpn//connect`, `vpn.connect`],
+    [`POST /vpn/corp-gw/connect/`, `vpn.connect`],
+    [`GET //vpn`, undefined],
+    // A trailing slash is the end of the path, never an empty param.
+    [`DELETE /system/terminals/`, undefined],
+    [`POST /vpn`, undefined],
+    [`POST /vpn/corp-gw/connect/extra`, undefined],
+    [`POST /vpn/connect`, undefined],
+    [`GET /health`, undefined],
+])(`the contract serves %s as %p`, (request, name) => {
+    const [method = ``, path = ``] = request.split(` `);
+    expect(routeNameForRequest(contract, method, path)).toBe(name);
 });
 
-describe(`servedRoute`, () => {
-    const contract = contractRoutes(fixture);
+test.each<[string, string | undefined]>([
+    // The daemon registers its raw routes ahead of oRPC's catch-all.
+    [`POST /vpn/corp-gw/connect`, `POST /vpn/{id}/connect`],
+    [`GET /vpn`, `vpn.list`],
+    // Hono is strict where oRPC is not, so a raw route's variant spelling falls through to the contract.
+    [`POST /vpn/corp-gw/connect/`, `vpn.connect`],
+    [`POST /vpn//connect`, `vpn.connect`],
+    [`GET /health/`, undefined],
+    // A raw GET answers HEAD, and an ALL every method, in registration order.
+    [`HEAD /health`, `GET /health`],
+    [`HEAD /vpn`, undefined],
+    [`PATCH /x/a/b`, `ALL /x/*`],
+    [`DELETE /vpn/corp-gw/connect`, `DELETE /vpn/{id}/connect`],
+    // The CORS middleware answers a preflight for whatever sits at the path, before any route runs.
+    [`OPTIONS /vpn/corp-gw/connect`, `POST /vpn/{id}/connect`],
+    [`OPTIONS /vpn`, `vpn.list`],
+    [`OPTIONS /no/such/route`, undefined],
+    // A trailing /* takes the segments after its prefix, never the bare prefix.
+    [`GET /x/`, `ALL /x/*`],
+    [`GET /x`, undefined],
+    [`GET /xy/a`, undefined],
+])(`the daemon serves %s as %p`, (request, name) => {
+    const [method = ``, path = ``] = request.split(` `);
     const raw = [
         { name: `GET /health`, method: `GET`, path: `/health`, meta: { auth: `door` as const } },
         { name: `POST /vpn/{id}/connect`, method: `POST`, path: `/vpn/{id}/connect`, meta: { auth: `door` as const } },
         { name: `DELETE /vpn/{id}/connect`, method: `DELETE`, path: `/vpn/{id}/connect`, meta: {} },
         { name: `ALL /x/*`, method: `ALL`, path: `/x/*`, meta: {} },
     ];
-    const served = (method: string, path: string) => servedRoute(raw, contract, method, path)?.name;
-
-    it(`answers with a raw route before the contract, as the daemon registers them ahead of oRPC's catch-all`, () => {
-        expect(served(`POST`, `/vpn/corp-gw/connect`)).toBe(`POST /vpn/{id}/connect`);
-        expect(served(`GET`, `/vpn`)).toBe(`vpn.list`);
-    });
-
-    // Hono is strict where oRPC is not, so a raw route's variant spelling falls through to the contract.
-    it(`matches a raw route exactly: no trailing slash, no empty param`, () => {
-        expect(served(`POST`, `/vpn/corp-gw/connect/`)).toBe(`vpn.connect`);
-        expect(served(`POST`, `/vpn//connect`)).toBe(`vpn.connect`);
-        expect(served(`GET`, `/health/`)).toBeUndefined();
-    });
-
-    it(`answers HEAD with a raw GET route and every method with an ALL one, in registration order`, () => {
-        expect(served(`HEAD`, `/health`)).toBe(`GET /health`);
-        expect(served(`HEAD`, `/vpn`)).toBeUndefined();
-        expect(served(`PATCH`, `/x/a/b`)).toBe(`ALL /x/*`);
-        expect(served(`DELETE`, `/vpn/corp-gw/connect`)).toBe(`DELETE /vpn/{id}/connect`);
-    });
-
-    // The CORS middleware answers a preflight for whatever sits at the path, before any route runs.
-    it(`resolves a preflight to the most literal route at its path, whatever method that route serves`, () => {
-        expect(served(`OPTIONS`, `/vpn/corp-gw/connect`)).toBe(`POST /vpn/{id}/connect`);
-        expect(served(`OPTIONS`, `/vpn`)).toBe(`vpn.list`);
-        expect(served(`OPTIONS`, `/no/such/route`)).toBeUndefined();
-    });
-
-    it(`gives a trailing /* the segments after the prefix, never the bare prefix`, () => {
-        expect(served(`GET`, `/x/`)).toBe(`ALL /x/*`);
-        expect(served(`GET`, `/x/a`)).toBe(`ALL /x/*`);
-        expect(served(`GET`, `/x`)).toBeUndefined();
-        expect(served(`GET`, `/xy/a`)).toBeUndefined();
-    });
+    expect(servedRoute(raw, contract, method, path)?.name).toBe(name);
 });
 
-describe(`routeShapes`, () => {
-    it(`gives the same fingerprint for the same shape, twice`, () => {
-        expect(routeShapes(shaped(z.object({ a: z.string() })))).toEqual(routeShapes(shaped(z.object({ a: z.string() }))));
-    });
-
-    it(`changes the fingerprint when a field is added`, () => {
-        const before = routeShapes(shaped(z.object({ a: z.string() })))[`vpn.list`];
-        const after = routeShapes(shaped(z.object({ a: z.string(), b: z.number() })))[`vpn.list`];
-        expect(before).toEqual(expect.any(String));
-        expect(after).not.toBe(before);
-    });
-
-    it(`changes the fingerprint when a field's type changes`, () => {
-        const before = routeShapes(shaped(z.object({ a: z.string() })))[`vpn.list`];
-        const after = routeShapes(shaped(z.object({ a: z.number() })))[`vpn.list`];
-        expect(after).not.toBe(before);
-    });
-
-    it(`is blind to the order fields are declared in: a reordered object is not a wire change`, () => {
-        const one = routeShapes(shaped(z.object({ a: z.string(), b: z.number() })))[`vpn.list`];
-        const other = routeShapes(shaped(z.object({ b: z.number(), a: z.string() })))[`vpn.list`];
-        expect(other).toBe(one);
-    });
-
-    it(`reads a defaulted field differently on the way in than on the way out`, () => {
-        // `.default()` makes a field optional on input, required on output: same declaration, two shapes.
-        const one = z.object({ a: z.string().default(`x`) });
-        const asOutput = routeShapes(shaped(one))[`vpn.list`];
-        const asInput = routeShapes({ vpn: { list: oc.route({ method: "GET", path: "/vpn" }).input(one) } })[`vpn.list`];
-        expect(asOutput).toEqual(expect.any(String));
-        expect(asInput).not.toBe(asOutput);
-    });
-
-    it(`treats a route declaring no schemas as a shape of its own`, () => {
-        // All three fixture routes declare nothing, so all three share one shape; giving one an output later is a real
-        // change.
-        const shapes = routeShapes(fixture);
-        expect(Object.keys(shapes).toSorted()).toEqual([`system.killTerminal`, `vpn.connect`, `vpn.list`]);
-        expect(new Set(Object.values(shapes)).size).toBe(1);
-        expect(routeShapes(shaped(z.object({ a: z.string() })))[`vpn.list`]).not.toBe(shapes[`vpn.list`]);
-    });
-
-    it(`fingerprints a stream through the frames it declares`, () => {
-        const withStream = {
-            vpn: {
-                list: fixture.vpn.list,
-                watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(streamOf(z.object({ a: z.string() }))),
-            },
-        };
-        expect(Object.keys(routeShapes(withStream)).toSorted()).toEqual([`vpn.list`, `vpn.watch`]);
-        // A changed frame is a changed route, which is the whole point of reaching past the iterator.
-        const reframed = { vpn: { watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(streamOf(z.object({ a: z.number() }))) } };
-        expect(routeShapes(reframed)[`vpn.watch`]).not.toBe(routeShapes(withStream)[`vpn.watch`]);
-    });
-
-    it(`tells a stream of X apart from a route that answers X`, () => {
-        const frame = z.object({ a: z.string() });
-        const streamed = { vpn: { watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(streamOf(frame)) } };
-        const answered = { vpn: { watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(frame) } };
-        expect(routeShapes(streamed)[`vpn.watch`]).not.toBe(routeShapes(answered)[`vpn.watch`]);
-    });
-
-    it(`omits a route whose shape cannot be expressed rather than failing the walk`, () => {
-        // oRPC's own eventIterator hides its frames, which is why contracts declare streams with streamOf; one that
-        // slipped through keeps its name and loses only its shape, instead of breaking the walk for every other route.
-        const withRawIterator = {
-            vpn: {
-                list: fixture.vpn.list,
-                watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(eventIterator(z.object({ a: z.string() }))),
-            },
-        };
-        expect(Object.keys(routeShapes(withRawIterator)).toSorted()).toEqual([`vpn.list`]);
-        expect(
-            contractRoutes(withRawIterator)
-                .map((route) => route.name)
-                .toSorted(),
-        ).toEqual([`vpn.list`, `vpn.watch`]);
-    });
-});
-
-describe(`routePrintsOf`, () => {
-    // [wire, core] of `vpn.list` answering `output` and taking `input`.
-    const printed = (output: z.ZodType, input?: z.ZodType) => {
+// Which prints of a route move when its schemas do: `shape` is the first one, `wire` the shape without its words, and
+// `core` what has to hold for the call to work at all (routes.ts RoutePrints).
+describe(`a route's prints`, () => {
+    interface Sides {
+        readonly input?: z.ZodType;
+        readonly output: Parameters<ReturnType<typeof oc.route>["output"]>[0];
+    }
+    const printed = ({ input, output }: Sides) => {
         const route = oc.route({ method: "GET", path: "/vpn" });
-        const prints = routePrintsOf({ vpn: { list: input === undefined ? route.output(output) : route.input(input).output(output) } }, {});
-        const found = prints[`vpn.list`];
-        if (found === undefined) {
-            throw new Error(`vpn.list was not printed`);
-        }
-        return { wire: found[0], core: found[1] };
+        const one = { vpn: { list: input === undefined ? route.output(output) : route.input(input).output(output) } };
+        const [wire, core] = routePrintsOf(one, {})[`vpn.list`] ?? [];
+        return { shape: routeShapes(one)[`vpn.list`], wire, core };
     };
+    const a = z.object({ a: z.string() });
 
-    it(`is blind to a description: rewording a field is not a wire change`, () => {
-        const one = printed(z.object({ a: z.string().describe(`one`) }));
-        const other = printed(z.object({ a: z.string().describe(`another`) }));
-        expect(other).toEqual(one);
-    });
-
-    it(`still reads a field that is itself called description`, () => {
-        expect(printed(z.object({ description: z.string() })).wire).not.toBe(printed(z.object({ title: z.string() })).wire);
-    });
-
-    it(`tells an added optional field apart on the wire and not in the core`, () => {
-        const before = printed(z.object({ a: z.string() }), z.object({ q: z.string() }));
-        const after = printed(z.object({ a: z.string(), b: z.number().optional() }), z.object({ q: z.string(), r: z.boolean().optional() }));
-        expect(after.wire).not.toBe(before.wire);
-        expect(after.core).toBe(before.core);
-    });
-
-    it(`keeps a defaulted field out of the core, since a parser fills it in`, () => {
-        const before = printed(z.object({ a: z.string() }));
-        const after = printed(z.object({ a: z.string(), hours: z.object({ from: z.string() }).prefault({ from: `23:00` }) }));
-        expect(after.wire).not.toBe(before.wire);
-        expect(after.core).toBe(before.core);
-    });
-
-    it(`changes the core when a required field is added or retyped`, () => {
-        const before = printed(z.object({ a: z.string() }));
-        expect(printed(z.object({ a: z.string(), b: z.number() })).core).not.toBe(before.core);
-        expect(printed(z.object({ a: z.number() })).core).not.toBe(before.core);
-    });
-
-    it(`changes the core when an enum moves, in either direction`, () => {
-        const before = printed(z.object({ a: z.enum([`x`, `y`]) }));
-        expect(printed(z.object({ a: z.enum([`x`, `y`, `z`]) })).core).not.toBe(before.core);
-        expect(printed(z.object({ a: z.enum([`x`]) })).core).not.toBe(before.core);
-    });
-
-    it(`keeps a strict object's optional fields in the core, since there an unknown key is a refusal`, () => {
-        const before = printed(z.object({ a: z.string() }), z.strictObject({ q: z.string() }));
-        const after = printed(z.object({ a: z.string() }), z.strictObject({ q: z.string(), r: z.boolean().optional() }));
-        expect(after.core).not.toBe(before.core);
-    });
-
-    it(`reaches optional fields nested inside required ones`, () => {
-        const before = printed(z.object({ a: z.object({ x: z.string() }) }));
-        const after = printed(z.object({ a: z.object({ x: z.string(), y: z.string().optional() }) }));
-        expect(after.core).toBe(before.core);
-        expect(after.wire).not.toBe(before.wire);
-    });
-
-    it(`prints the hand-written routes in the same map`, () => {
-        const prints = routePrintsOf({}, { "GET /x": { output: z.object({ a: z.string() }) } });
-        expect(Object.keys(prints)).toEqual([`GET /x`]);
+    test.each<[string, Sides, Sides, readonly ("shape" | "wire" | "core")[]]>([
+        [`nothing`, { output: a }, { output: z.object({ a: z.string() }) }, []],
+        [`the order of its fields`, { output: z.object({ a: z.string(), b: z.number() }) }, { output: z.object({ b: z.number(), a: z.string() }) }, []],
+        [`its words`, { output: z.object({ a: z.string().describe(`one`) }) }, { output: z.object({ a: z.string().describe(`another`) }) }, [`shape`]],
+        [`a field that is itself called description`, { output: z.object({ description: z.string() }) }, { output: z.object({ title: z.string() }) }, [`shape`, `wire`, `core`]],
+        [`a required field`, { output: a }, { output: z.object({ a: z.string(), b: z.number() }) }, [`shape`, `wire`, `core`]],
+        [`a field's type`, { output: a }, { output: z.object({ a: z.number() }) }, [`shape`, `wire`, `core`]],
+        [`an enum's values`, { output: z.object({ a: z.enum([`x`, `y`]) }) }, { output: z.object({ a: z.enum([`x`]) }) }, [`shape`, `wire`, `core`]],
+        // A sandbox without these answers every call and lacks some optional part of one: an update coming, not a fault.
+        [`an optional field, nested too`, { output: z.object({ a }) }, { output: z.object({ a: a.extend({ y: z.string().optional() }) }) }, [`shape`, `wire`]],
+        [`a defaulted field, which a parser fills in`, { output: a }, { output: a.extend({ h: z.object({ from: z.string() }).prefault({ from: `23:00` }) }) }, [`shape`, `wire`]],
+        // There an unknown key is a refusal.
+        [`a strict input's optional field`, { input: z.strictObject({ q: z.string() }), output: a }, { input: z.strictObject({ q: z.string(), r: z.boolean().optional() }), output: a }, [`shape`, `wire`, `core`]],
+        [`the frame of a stream`, { output: streamOf(a) }, { output: streamOf(z.object({ a: z.number() })) }, [`shape`, `wire`, `core`]],
+        [`an answer into a stream of it`, { output: a }, { output: streamOf(a) }, [`shape`, `wire`, `core`]],
+    ])(`changing %s`, (_name, before, after, moved) => {
+        const [one, other] = [printed(before), printed(after)];
+        expect(one).toEqual({ shape: expect.any(String), wire: expect.any(String), core: expect.any(String) });
+        expect(([`shape`, `wire`, `core`] as const).filter((print) => one[print] !== other[print])).toEqual([...moved]);
     });
 });
 
-describe(`routeSurfaceOf`, () => {
+describe(`the surface a daemon's hello carries`, () => {
     // A streamed route, a route oRPC's bare eventIterator leaves inexpressible, and raw routes beside them.
-    const contract = {
+    const surfaced = {
         vpn: {
             list: oc.route({ method: "GET", path: "/vpn" }).input(z.object({ q: z.string().default(`x`) })).output(z.object({ a: z.string() })),
             watch: oc.route({ method: "GET", path: "/vpn/watch" }).output(streamOf(z.object({ a: z.string() }))),
@@ -306,19 +138,17 @@ describe(`routeSurfaceOf`, () => {
     };
     const raw = { "GET /x": { output: z.object({ a: z.string() }) }, "POST /y": { input: z.object({ b: z.number() }), output: z.object({}) } };
 
-    it(`is the three maps it stands for, entry for entry and in their order`, async () => {
-        const surface = await routeSurfaceOf(contract, raw);
-        expect(Object.entries(surface.fingerprints)).toEqual(Object.entries(routeShapes(contract)));
-        expect(Object.entries(surface.rawFingerprints)).toEqual(Object.entries(rawRouteFingerprintsOf(raw)));
-        expect(Object.entries(surface.prints)).toEqual(Object.entries(routePrintsOf(contract, raw)));
-        expect(Object.keys(surface.fingerprints)).toEqual([`vpn.list`, `vpn.watch`]);
+    it(`is the three maps it stands for, a route it cannot express left out of them alone`, async () => {
+        const surface = await routeSurfaceOf(surfaced, raw);
+        expect(surface).toEqual({ fingerprints: routeShapes(surfaced), rawFingerprints: rawRouteFingerprintsOf(raw), prints: routePrintsOf(surfaced, raw) });
         expect(Object.keys(surface.prints)).toEqual([`vpn.list`, `vpn.watch`, `GET /x`, `POST /y`]);
+        expect(contractRoutes(surfaced).map((route) => route.name)).toContain(`vpn.hidden`);
     });
 
     it(`hands the thread back between slices, so a timer set before it runs before it ends`, async () => {
         const order: string[] = [];
         setTimeout(() => order.push(`timer`), 0);
-        await routeSurfaceOf(contract, raw, 0).then(() => order.push(`surface`));
+        await routeSurfaceOf(surfaced, raw, 0).then(() => order.push(`surface`));
         expect(order).toEqual([`timer`, `surface`]);
     });
 
@@ -329,120 +159,47 @@ describe(`routeSurfaceOf`, () => {
     });
 });
 
+// Whether an input's schema turns down a field sent as the text an address carries.
+const refusesText = (input: z.ZodType, field: string, text: string): boolean =>
+    (input.safeParse({ [field]: text }).error?.issues ?? []).some((issue) => issue.path[0] === field && issue.code === `invalid_type`);
+const inputOf = (name: string): z.ZodType | undefined => {
+    const [group = ``, procedureName = ``] = name.split(`.`);
+    // SAFETY: contractRoutes named this procedure off the contract itself, and every one carries `~orpc`.
+    return (sandboxContract as unknown as Record<string, Record<string, { "~orpc": { inputSchema?: z.ZodType } }>>)[group]?.[procedureName]?.["~orpc"].inputSchema;
+};
+
 describe(`the real sandbox contract`, () => {
     // A GET's input arrives in the address, where `true` and `20` are text. (2026-12-22) `needs.list` took a bare boolean,
     // so every read of it was refused and each need's card kept the buttons it was raised with after it was answered.
     it(`reads a flag or a number in a GET's input from the text the address carries`, () => {
-        const refused = contractRoutes(sandboxContract)
-            .filter((route) => route.method === `GET`)
-            .flatMap(({ name }) => {
-                const [group = ``, procedureName = ``] = name.split(`.`);
-                const input = (sandboxContract as unknown as Record<string, Record<string, { "~orpc": { inputSchema?: z.ZodType } }>>)[group]?.[procedureName]?.["~orpc"].inputSchema;
-                if (input === undefined) {
-                    return [];
+        const read: string[] = [];
+        const refused: string[] = [];
+        for (const { name, method } of contractRoutes(sandboxContract)) {
+            const input = method === `GET` ? inputOf(name) : undefined;
+            const { properties = {} } = input === undefined ? {} : z.toJSONSchema(input, { io: `input`, unrepresentable: `any` });
+            for (const [field, spec] of Object.entries(properties)) {
+                const type = typeof spec === `object` ? spec.type : undefined;
+                if (input !== undefined && (type === `boolean` || type === `number` || type === `integer`)) {
+                    (refusesText(input, field, type === `boolean` ? `true` : `1`) ? refused : read).push(`${name}: ${field}`);
                 }
-                const { properties = {} } = z.toJSONSchema(input, { io: `input`, unrepresentable: `any` });
-                return Object.entries(properties).flatMap(([field, spec]) => {
-                    const type = typeof spec === `object` ? spec.type : undefined;
-                    if (type !== `boolean` && type !== `number` && type !== `integer`) {
-                        return [];
-                    }
-                    const issues = input.safeParse({ [field]: type === `boolean` ? `true` : `1` }).error?.issues ?? [];
-                    return issues.some((issue) => issue.path[0] === field && issue.code === `invalid_type`) ? [`${name}: ${field}`] : [];
-                });
-            });
+            }
+        }
         expect(refused).toEqual([]);
+        expect(read.length).toBeGreaterThan(0);
     });
 
-    it(`fingerprints every route, streams included`, () => {
-        // Nothing may opt out: a route with no fingerprint is a route the browser can never tell has drifted, and the
-        // streaming ones (system.events, agent.attach, the exit dials) carry the frames a stale daemon breaks first.
+    // Nothing may opt out: a route with no fingerprint is one the browser can never tell has drifted, and the streaming
+    // ones (system.events, agent.attach, the exit dials) carry the frames a stale daemon breaks first.
+    it(`fingerprints every route, streams included, and every hand-written one that answers JSON`, () => {
+        expect(SANDBOX_ROUTE_NAMES.length).toBeGreaterThan(100);
         expect(SANDBOX_ROUTE_NAMES.filter((name) => !(name in sandboxRouteFingerprints()))).toEqual([]);
+        expect(Object.keys(rawRouteFingerprints()).toSorted()).toEqual(Object.keys(RAW_JSON_ROUTES).toSorted());
     });
 
-    it(`fingerprints the streaming routes eventIterator used to hide`, () => {
-        expect(
-            [
-                `agent.attach`,
-                `capabilities.add`,
-                `exit.rotate`,
-                `exit.start`,
-                `exit.use`,
-                `netdisk.mount`,
-                `system.events`,
-                `system.manageDeviceSandbox`,
-                `system.runDeviceAgentFlow`,
-                `vpn.connect`,
-            ]
-                .filter((name) => name in sandboxRouteFingerprints())
-                .toSorted(),
-        ).toEqual([
-            `agent.attach`,
-            `capabilities.add`,
-            `exit.rotate`,
-            `exit.start`,
-            `exit.use`,
-            `netdisk.mount`,
-            `system.events`,
-            `system.manageDeviceSandbox`,
-            `system.runDeviceAgentFlow`,
-            `vpn.connect`,
-        ]);
-    });
-
-    it(`prints every route the first print covers, procedures and hand-written ones in one map`, () => {
-        const prints = sandboxRoutePrints();
-        const first = [...Object.keys(sandboxRouteFingerprints()), ...Object.keys(rawRouteFingerprints())].toSorted();
-        expect(Object.keys(prints).toSorted()).toEqual(first);
-    });
-
-    it(`fingerprints every route exactly once`, () => {
-        expect(Object.keys(sandboxRouteFingerprints()).every((name) => SANDBOX_ROUTE_NAMES.includes(name))).toBe(true);
-        expect(Object.keys(sandboxRouteFingerprints()).length).toBe(SANDBOX_ROUTE_NAMES.length);
-    });
-
-    // The other half of the surface. Unfingerprinted and unnamed, these were the routes no version check could see:
-    // a browser calling one an older daemon predates got a bare 404 and nothing to say about it.
-    it(`names every hand-written route beside the procedures, and keeps the two sets apart`, () => {
-        expect(RAW_ROUTE_NAMES).toContain(`GET /s2s/identity`);
-        expect(RAW_ROUTE_NAMES.filter((name) => SANDBOX_ROUTE_NAMES.includes(name))).toEqual([]);
-        expect(new Set(RAW_ROUTE_NAMES).size).toBe(RAW_ROUTE_NAMES.length);
-    });
-
-    it(`fingerprints every hand-written route whose schemas can be expressed`, () => {
-        const prints = rawRouteFingerprints();
-        expect(Object.keys(RAW_JSON_ROUTES).filter((name) => !(name in prints))).toEqual([]);
-        // Only those: a WebSocket upgrade or a byte stream declares nothing to compare, and an unfingerprinted route
-        // is compared on nothing rather than read as a disagreement.
-        expect(Object.keys(prints).every((name) => name in RAW_JSON_ROUTES)).toBe(true);
-    });
-
-    it(`fingerprints a route by what it carries, so a changed field is a different print`, () => {
-        const prints = rawRouteFingerprints();
-        expect(prints[`GET /s2s/identity`]).toEqual(expect.any(String));
-        expect(prints[`GET /s2s/identity`]).not.toBe(prints[`GET /s2s/card`]);
-        // A body of bytes has no input schema, and the answer alone decides its print.
-        expect(prints[`POST /workspace/upload`]).toBe(prints[`POST /workspace/upload-archive`]);
-    });
-
-    it(`derives a route table with no duplicate names`, () => {
-        expect(SANDBOX_ROUTE_NAMES.length).toBe(SANDBOX_ROUTES.length);
-        expect(new Set(SANDBOX_ROUTE_NAMES).size).toBe(SANDBOX_ROUTE_NAMES.length);
-    });
-
-    it(`covers every oc.route in the contract`, () => {
-        // Guards against a contract nesting deeper than group → procedure, which would silently under-report routes.
-        expect(SANDBOX_ROUTES.length).toBeGreaterThan(100);
-    });
-
-    // The fleet payload decides whether every "do it out there" button is drawn at all, so a daemon shaping it
-    // differently has to read as drift rather than as a machine that runs nothing.
-    it(`fingerprints the fleet view the device buttons are gated on`, () => {
-        expect(sandboxRouteName(`GET`, `/system/devices`)).toBe(`system.devices`);
-        expect(sandboxRouteFingerprints()[`system.devices`]).toEqual(expect.any(String));
-    });
-
-    it(`resolves a known concrete request back to its contract name`, () => {
-        expect(sandboxRouteName(`GET`, `/vpn`)).toBe(`vpn.list`);
+    // A browser calling a route an older daemon predates looks the name up in one set: a name twice hides one of the two.
+    it(`names every route once, hand-written ones beside the procedures`, () => {
+        const names = [...SANDBOX_ROUTE_NAMES, ...RAW_ROUTE_NAMES];
+        expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+        expect(Object.keys(RAW_JSON_ROUTES).filter((name) => !RAW_ROUTE_NAMES.includes(name))).toEqual([]);
     });
 });

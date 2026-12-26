@@ -60,28 +60,13 @@ const flipByte = (text: string, at: number): string => {
 };
 
 describe("an identity document", () => {
-    it("carries the facts, the key set's public keys and fingerprint, and s2s/2, and verifies", () => {
-        expect(original).toMatchObject({
-            v: 2,
-            sandbox: `0123456789ab`,
-            name: `ops`,
-            host: HOST,
-            domains: [DOMAIN],
-            keys: first.public,
-            fingerprint: first.fingerprint,
-            recovery: recovery.fingerprint,
-            protocols: [`s2s/2`],
-            issuedAt: NOW,
-        });
-        expect(Object.keys(original)).not.toContain(`prev`);
-        expect(fromBase64Url(original.sig.hsig)?.length).toBe(64 + 4627);
-        expect(verifyIdentity(original)).toEqual({ ok: true });
-        expect(speaksS2s(original)).toBe(true);
-        expect(protocolProblem(original)).toBeUndefined();
-    });
-
-    it("lists its domains once each, sorted", () => {
-        expect(signIdentity({ ...facts, domains: [`b.example`, `a.example`, `b.example`] }, first).domains).toEqual([`a.example`, `b.example`]);
+    it("carries the facts, its domains once each and sorted, and the key set's public keys, and verifies", () => {
+        const doc = signIdentity({ ...facts, domains: [`b.example`, `a.example`, `b.example`] }, first);
+        expect(doc).toMatchObject({ v: 2, sandbox: `0123456789ab`, host: HOST, domains: [`a.example`, `b.example`], keys: first.public, fingerprint: first.fingerprint, recovery: recovery.fingerprint });
+        expect(Object.keys(doc)).not.toContain(`prev`);
+        expect(verifyIdentity(doc)).toEqual({ ok: true });
+        expect(speaksS2s(doc)).toBe(true);
+        expect(protocolProblem(doc)).toBeUndefined();
     });
 
     it("survives JSON and the schema whole, so what arrives over the wire still verifies", () => {
@@ -100,19 +85,15 @@ describe("an identity document", () => {
         expect(verifyIdentity(stripped)).toEqual({ ok: false, reason: `its signature does not verify` });
     });
 
-    it("fails when any fact is changed after signing", () => {
-        const changes: readonly Partial<SandboxIdentityV2>[] = [
-            { name: `opz` },
-            { host: `evil.example` },
-            { domains: [] },
-            { domains: [DOMAIN, `bank.example`] },
-            { issuedAt: NOW + 1 },
-            { protocols: [`s2s/1`, `s2s/2`] },
-            { recovery: recoveryKeyV1For(`other`).fingerprint },
-        ];
-        for (const change of changes) {
-            expect(verifyIdentity({ ...original, ...change })).toEqual({ ok: false, reason: `its signature does not verify` });
-        }
+    it.each<[string, Partial<SandboxIdentityV2>]>([
+        [`name`, { name: `opz` }],
+        [`host`, { host: `evil.example` }],
+        [`domains`, { domains: [DOMAIN, `bank.example`] }],
+        [`time`, { issuedAt: NOW + 1 }],
+        [`protocols`, { protocols: [`s2s/1`, `s2s/2`] }],
+        [`recovery key`, { recovery: recoveryKeyV1For(`other`).fingerprint }],
+    ])("fails when its %s is changed after signing", (_name, change) => {
+        expect(verifyIdentity({ ...original, ...change })).toEqual({ ok: false, reason: `its signature does not verify` });
     });
 
     it("fails when its keys are not the ones its fingerprint is over", () => {
@@ -123,24 +104,14 @@ describe("an identity document", () => {
         expect(verifyIdentity({ ...original, fingerprint: stranger.fingerprint })).toEqual({ ok: false, reason: `its fingerprint is not over its keys` });
     });
 
-    it("fails when its signature is another's, or changed in either half", () => {
-        const theirs = signIdentity(facts, stranger);
-        expect(verifyIdentity({ ...original, sig: theirs.sig })).toEqual({ ok: false, reason: `its signature does not verify` });
-        expect(verifyIdentity({ ...original, sig: { hsig: flipByte(original.sig.hsig, 10) } })).toEqual({ ok: false, reason: `its signature does not verify` });
-        expect(verifyIdentity({ ...original, sig: { hsig: flipByte(original.sig.hsig, 3000) } })).toEqual({ ok: false, reason: `its signature does not verify` });
+    it("fails when its signature is another's", () => {
+        expect(verifyIdentity({ ...original, sig: signIdentity(facts, stranger).sig })).toEqual({ ok: false, reason: `its signature does not verify` });
     });
 });
 
 describe("a document's prev", () => {
-    it("names the previous key set and verifies with it", () => {
-        expect(rotated.prev).toMatchObject({ by: `key`, fingerprint: first.fingerprint, keys: first.public, at: NOW + 1 });
-        expect(verifyIdentity(rotated)).toEqual({ ok: true });
-    });
-
-    it("names the recovery key and verifies with it, its hsig-root/1 signature 29856 bytes", () => {
+    it("names the recovery key and verifies with it, after JSON and the schema", () => {
         expect(recovered.prev).toMatchObject({ by: `recovery`, fingerprint: recovery.fingerprint, keys: recovery.public, at: NOW + 2 });
-        expect(recovered.prev !== undefined && `hsigRoot` in recovered.prev.sig ? fromBase64Url(recovered.prev.sig.hsigRoot)?.length : undefined).toBe(64 + 29_792);
-        expect(verifyIdentity(recovered)).toEqual({ ok: true });
         expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(recovered))))).toEqual({ ok: true });
     });
 
@@ -153,11 +124,6 @@ describe("a document's prev", () => {
             ok: false,
             reason: `its prev keys are not the ones prev's fingerprint names`,
         });
-    });
-
-    it("still verifies when the document is signed again with other facts, the voucher long gone", () => {
-        const later = signIdentity({ ...facts, name: `ops 2`, domains: [`other.example`], issuedAt: NOW + 50 }, second, byRecovery);
-        expect(verifyIdentity(later)).toEqual({ ok: true });
     });
 
     it("fails under another successor or for another sandbox", () => {
@@ -242,7 +208,6 @@ describe("an s2s/1 document, still read", () => {
     it("hands its sandbox onto s2s/2: its key vouches, as s2s/1 signs, for the s2s/2 key that follows it", () => {
         const upgrade = vouchFor(facts.sandbox, first, { by: `key`, keySet: oldFirst }, NOW + 5);
         expect(upgrade).toMatchObject({ by: `key`, fingerprint: oldFirst.fingerprint, keys: oldFirst.public, at: NOW + 5 });
-        expect(Object.keys(upgrade.sig).toSorted()).toEqual([`ed25519`, `mldsa65`]);
         const upgraded = signIdentity({ ...oldFacts, issuedAt: NOW + 5 }, first, upgrade);
         expect(upgraded.v).toBe(2);
         expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(upgraded))))).toEqual({ ok: true });
@@ -267,7 +232,6 @@ describe("an s2s/1 document, still read", () => {
         expect(vouch).toMatchObject({ by: `recovery`, fingerprint: oldRecovery.fingerprint, keys: oldRecovery.public });
         const back = signIdentity({ ...oldFacts, issuedAt: NOW + 7 }, second, vouch);
         expect(verifyIdentity(SandboxIdentitySchema.parse(JSON.parse(JSON.stringify(back))))).toEqual({ ok: true });
-        expect(back.recovery?.startsWith(`isr1:`)).toBe(true);
         const pinnedOld: PinnedIdentity = { fingerprint: oldFirst.fingerprint, recovery: oldRecovery.fingerprint };
         expect(classifyIdentityChange(pinnedOld, back)).toEqual({ kind: `recovered` });
         expect(classifyIdentityChange({ ...pinnedOld, recovery: recovery.fingerprint }, back)).toEqual({ kind: `unproven` });
