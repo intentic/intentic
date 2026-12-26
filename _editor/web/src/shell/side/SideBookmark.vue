@@ -25,6 +25,8 @@ const emit = defineEmits<{
     revealChat: [];
     close: [id: string];
     contextmenu: [id: string | undefined, event: MouseEvent];
+    glance: [id: string, icon: HTMLElement, now: boolean];
+    unglance: [];
 }>();
 
 const tabsEl = useTemplateRef<InstanceType<typeof SideTucked>>(`tabsEl`);
@@ -47,6 +49,8 @@ defineExpose({ focusTabs: () => tabsEl.value?.focusActive(), focusChat: () => ch
             @reveal="(id) => emit('reveal', id)"
             @close="(id) => emit('close', id)"
             @contextmenu="(id, event) => emit('contextmenu', id, event)"
+            @glance="(id, icon, now) => emit('glance', id, icon, now)"
+            @unglance="emit('unglance')"
         />
         <div v-if="tabs.length > 0 && chat" class="h-px w-4 shrink-0 bg-line" aria-hidden="true"></div>
         <ChatTucked v-if="chat" ref="chatEl" @reveal="emit('revealChat')" />

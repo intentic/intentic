@@ -18,7 +18,7 @@ import {
 import type { LineJump } from "../../models/workspace/tabs/workspaceTabs";
 import { publishSlot, sideBrowsersSlot } from "../../workbench/window/panelSlots";
 import { closeTabs, openBeside, sideTabId, tabsOfView, type SideInput } from "../../workbench/side/sideTabs";
-import { shownSideActive, shownSideTabs } from "../../workbench/side/sideViews";
+import { drawnSideTab, glancedSideTab, shownSideTabs } from "../../workbench/side/sideViews";
 
 // Browsers beside the section: the one body every Browsers side tab shares (a `shared` side view). It publishes the view's
 // side slot and the one Browsers view a window has moves in (PoppablePanels.vue), drawn there without a strip of its own:
@@ -45,9 +45,7 @@ publishSlot(sideBrowsersSlot, () => slot.value);
 const route = useRoute();
 const shown = computed(
     () =>
-        !floats.value &&
-        !isPage(route, `browsers`) &&
-        shownSideTabs.value.find((tab) => tab.id === shownSideActive.value)?.view === BROWSERS_SIDE_VIEW,
+        !floats.value && !isPage(route, `browsers`) && shownSideTabs.value.find((tab) => tab.id === drawnSideTab.value)?.view === BROWSERS_SIDE_VIEW,
 );
 const sideKey = computed(() => tabKey(browsersTabOfInput(input)));
 const frontKey = computed(() => tabKey(browsersFront.value));
@@ -66,15 +64,20 @@ const replaceUnnamed = (key: string): void => {
     }
 };
 let looked = false;
+const glancing = computed(() => glancedSideTab.value !== undefined);
 watch(
-    [shown, sideKey, frontKey],
-    ([on, key, front], before) => {
+    [shown, sideKey, frontKey, glancing],
+    ([on, key, front, glance], before) => {
         if (!on) {
             return;
         }
-        const first = !looked;
+        const adopts = !looked && key === `` && front !== ``;
+        if (adopts && glance) {
+            // A glance at the tucked tab opens nothing, and adopting would bring the column back: left for the real look.
+            return;
+        }
         looked = true;
-        if (first && key === `` && front !== ``) {
+        if (adopts) {
             replaceUnnamed(key);
             return;
         }

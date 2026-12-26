@@ -10,7 +10,7 @@ import { useRemoteStatus } from "../../../../models/sandbox/devices/remote/remot
 import { openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW, ScreenAtSchema, type ScreenMoves } from "../../../../models/sandbox/devices/remote/screenPlaces";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { sideTabId, type SideInput } from "../../../../workbench/side/sideTabs";
-import { shownSideActive, shownSideTabs } from "../../../../workbench/side/sideViews";
+import { drawnSideTab, shownSideTabs } from "../../../../workbench/side/sideViews";
 import DeviceScreen from "./DeviceScreen.vue";
 
 // The side panel's contract for every body.
@@ -20,7 +20,7 @@ const at = computed(() => ScreenAtSchema.safeParse(input).data);
 const id = computed(() => sideTabId(SCREEN_SIDE_VIEW, input));
 // Drawn at all only while its tab is (not stepped aside for the full page); sending only while it is the tab in front.
 const held = computed(() => shownSideTabs.value.some((tab) => tab.id === id.value));
-const visible = computed(() => shownSideActive.value === id.value);
+const visible = computed(() => drawnSideTab.value === id.value);
 
 const { devices } = useDevices();
 // The name the page has for it now, else the one it was opened with.

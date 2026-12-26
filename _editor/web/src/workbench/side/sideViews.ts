@@ -1,6 +1,6 @@
 import type { Disposable } from "@intentic/extension-api";
 import type { IconName, Tip } from "@intentic/ui";
-import { type Component, computed, shallowRef } from "vue";
+import { type Component, computed, ref, shallowRef } from "vue";
 import { handOffToMainWindow } from "../window/mainWindow";
 import { type OpenBesideOptions, openBeside, type SideInput, type SideTab, sideDocked, sideTabId, useSidePanel } from "./sideTabs";
 
@@ -143,3 +143,13 @@ export const shownSideActive = computed<string | undefined>(() => {
     const shown = shownSideTabs.value;
     return shown.find((tab) => tab.id === panel.active.value)?.id ?? shown.at(-1)?.id;
 });
+
+// The tucked tab the pointer is looking at through its icon (shell/side/sideGlance.ts). A look opens nothing: the tab the
+// reader left on screen is still the active one.
+// a pointer's moment, which no sandbox switch outlives
+export const glancedSideTab = ref<string>();
+
+// The tab whose body is drawn: the one looked at, else the one on screen. What a body asks to know whether it is seen.
+export const drawnSideTab = computed<string | undefined>(
+    () => shownSideTabs.value.find((tab) => tab.id === glancedSideTab.value)?.id ?? shownSideActive.value,
+);

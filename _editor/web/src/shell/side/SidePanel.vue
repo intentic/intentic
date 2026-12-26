@@ -41,6 +41,7 @@ import {
 } from "../../workbench/side/sideTabs";
 import {
     describeTab,
+    drawnSideTab,
     homeOf,
     shownSideActive,
     shownSideTabs,
@@ -53,6 +54,7 @@ import SideBarActions from "./SideBarActions.vue";
 import SideBarSeat from "./SideBarSeat.vue";
 import PageSpine from "./PageSpine.vue";
 import { usePanelEdge } from "./sideEdge";
+import { useSideGlance } from "./sideGlance";
 import SideBookmark from "./SideBookmark.vue";
 import SideStrip, { type SideStripItem } from "./SideStrip.vue";
 import SideTucked from "./SideTucked.vue";
@@ -71,6 +73,9 @@ const t = useT();
 const layout = useLayout();
 const panel = useSidePanel();
 const uid = useId();
+
+// The panel's root: what a glance is placed from, and whose window's clipboard Copy Path writes to (a popped-out chat's, too).
+const rootEl = ref<HTMLElement>();
 
 const tabsOnScreen = computed(() => shownSideTabs.value.length > 0);
 // The chat beside the tabs: two columns, the tabs filling the middle or, split, their own width. Alone, either takes the
@@ -134,15 +139,41 @@ const chatSeamMax = computed(() =>
 // Tucked, the column keeps the width it had, out of sight behind the panel's edge: what is framed in it is never resized,
 // so it comes back exactly as it was.
 const tuckedWidth = (): number => (beside.value ? (panel.split.value ? layout.besideWidth.value : roomBesideChat()) : layout.chatWidth.value);
+// Looked at through its icon (sideGlance.ts), that same column is drawn scaled down in a card beside the icons, its bar
+// cropped off; still inert, so the card under it takes the pointer.
+const { frame: glance, look, stay, leave: unglance, end: endGlance } = useSideGlance(rootEl, tucked);
+const glanceStyle = computed(() => {
+    if (glance.value === undefined) {
+        return undefined;
+    }
+    const { x, y, scale, bar, radius } = glance.value.column;
+    return {
+        transformOrigin: `100% 0`,
+        transform: `translate(${x}px, ${y}px) scale(${scale})`,
+        clipPath: `inset(${bar}px 0 0 0 round 0 0 ${radius}px ${radius}px)`,
+    };
+});
+const glanceCard = computed(() => {
+    const item = glance.value === undefined ? undefined : items.value.find(({ id }) => id === drawnSideTab.value);
+    if (glance.value === undefined || item === undefined) {
+        return undefined;
+    }
+    const { left, top, width, height, title } = glance.value.card;
+    return { ...item, box: { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` }, titleHeight: `${title}px` };
+});
 const tabsStyle = computed(() =>
     tucked.value
-        ? { width: uiLength(tuckedWidth()) }
+        ? { width: uiLength(tuckedWidth()), ...glanceStyle.value }
         : beside.value && !fills.value
           ? { flex: `0 1 ${uiLength(layout.besideWidth.value)}` }
           : undefined,
 );
 const tabsClass = computed(() =>
-    tucked.value ? `absolute inset-y-0 right-full invisible` : beside.value && !fills.value ? `relative` : `relative flex-1`,
+    tucked.value
+        ? `absolute inset-y-0 right-full ${glance.value === undefined ? `invisible` : `z-40`}`
+        : beside.value && !fills.value
+          ? `relative`
+          : `relative flex-1`,
 );
 const chatStyle = computed(() => {
     if (chatFolded.value) {
@@ -221,7 +252,7 @@ const sharedBodies = computed<readonly SideBody[]>(() => {
     const views = [...new Set(panel.tabs.value.filter((tab) => sideViewOf(tab.view)?.shared === true).map((tab) => tab.view))];
     return views.flatMap((view) => {
         const ofView = panel.tabs.value.filter((tab) => tab.view === view);
-        const tab = ofView.find((candidate) => candidate.id === shownSideActive.value) ?? ofView[0];
+        const tab = ofView.find((candidate) => candidate.id === drawnSideTab.value) ?? ofView[0];
         return tab === undefined ? [] : [{ key: `shared:${view}`, tab }];
     });
 });
@@ -244,9 +275,6 @@ const toRightOf = (id: string): ReadonlySet<string> => {
     return new Set(at === -1 ? [] : shownSideTabs.value.slice(at + 1).map((tab) => tab.id));
 };
 
-// The panel's root, so Copy Path writes to the clipboard of the window it is drawn in (a popped-out chat's, too).
-const rootEl = ref<HTMLElement>();
-
 // Tucking from a press inside the column hands the keyboard to the icons (the strip's or the bookmark's), and a press on
 // one hands it to the tab it brought back, so the keyboard never lands on what just went out of sight.
 const stripEl = ref<InstanceType<typeof SideTucked>>();
@@ -259,6 +287,7 @@ const tuckAway = (): void => {
     }
 };
 const revealFromStrip = (id: string): void => {
+    endGlance();
     const hadFocus = rootEl.value?.querySelector(`.side-tucked`)?.contains(document.activeElement) === true;
     revealTab(id);
     if (hadFocus) {
@@ -326,6 +355,7 @@ const menuItems = computed<MenuItem[]>(() => {
 });
 // `id` is undefined for the strip's empty space; with nothing to offer there the browser's own menu is left alone.
 const onTabMenu = (id: string | undefined, event: MouseEvent): void => {
+    endGlance();
     menuTab.value = id === undefined ? undefined : shownSideTabs.value.find((tab) => tab.id === id);
     if (menuTab.value === undefined && tabStripMenu(`side`, stripActions.value).length === 0) {
         return;
@@ -433,8 +463,8 @@ commandsWhileMounted(() => [
                     role="tabpanel"
                     :aria-labelledby="domIdOf(tab.id)"
                     class="absolute inset-0 flex min-h-0 flex-col"
-                    :class="tab.id === shownSideActive ? `` : `invisible`"
-                    :inert="tab.id === shownSideActive ? undefined : true"
+                    :class="tab.id === drawnSideTab ? `` : `invisible`"
+                    :inert="tab.id === drawnSideTab ? undefined : true"
                 >
                     <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
@@ -450,8 +480,8 @@ commandsWhileMounted(() => [
                     role="tabpanel"
                     :aria-labelledby="domIdOf(tab.id)"
                     class="absolute inset-0 flex min-h-0 flex-col"
-                    :class="tab.id === shownSideActive ? `` : `invisible`"
-                    :inert="tab.id === shownSideActive ? undefined : true"
+                    :class="tab.id === drawnSideTab ? `` : `invisible`"
+                    :inert="tab.id === drawnSideTab ? undefined : true"
                 >
                     <!-- Per tab, and quiet while hidden, so a slow read in a hidden tab never speaks for the one shown. -->
                     <SideBarSeat :seat="sideBarSeatId(domIdOf(tab.id))">
@@ -463,6 +493,23 @@ commandsWhileMounted(() => [
             </div>
         </section>
 
+        <!-- The card a glance at a tucked tab is held in, the column above drawn over it, under the tab's name. Not in the
+             tab order nor read out: a press on it is the press on its icon. -->
+        <div
+            v-if="glanceCard"
+            class="side-glance absolute z-30 cursor-pointer rounded-lg border border-line-strong bg-card shadow-2xl"
+            :style="glanceCard.box"
+            aria-hidden="true"
+            @pointerenter="stay"
+            @pointerleave="unglance"
+            @click="revealFromStrip(glanceCard.id)"
+        >
+            <div class="flex min-w-0 items-center gap-2 px-3 text-xs text-content" :style="{ height: glanceCard.titleHeight }">
+                <Icon :name="glanceCard.label.icon" class="shrink-0" :class="glanceCard.label.iconClass ?? `text-muted`" />
+                <span class="truncate">{{ glanceCard.label.title }}</span>
+            </div>
+        </div>
+
         <!-- What was opened, tucked away beside the open chat: its tabs as icons in a strip where the column stood. -->
         <SideTucked
             v-if="tucked && !tabsBookmarked"
@@ -472,6 +519,8 @@ commandsWhileMounted(() => [
             @reveal="revealFromStrip"
             @close="closeTab"
             @contextmenu="onTabMenu"
+            @glance="look"
+            @unglance="unglance"
         />
 
         <!-- Whatever is folded onto the window's edge, in one bookmark halfway down it: the tabs tucked there, then the chat. -->
@@ -485,6 +534,8 @@ commandsWhileMounted(() => [
             @reveal-chat="revealChat"
             @close="closeTab"
             @contextmenu="onTabMenu"
+            @glance="look"
+            @unglance="unglance"
         />
 
         <!-- The page the chat covers, as its spine where it stood: what it is, and the press that brings it back. -->

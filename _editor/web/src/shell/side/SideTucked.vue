@@ -6,7 +6,8 @@ import type { SideStripItem } from "./SideStrip.vue";
 
 // WHAT WAS OPENED BESIDE, TUCKED AWAY: one icon per tab, in a strip where the tabs stood between the page and the open
 // chat, or, at the window's edge (`edge`), in the bookmark halfway down it (sideLayout.ts `sideTuckedStrip`). A press brings
-// the column back on that tab; the bodies never left, so it comes back as it was. A column of picks, so the tab on screen
+// the column back on that tab; the bodies never left, so it comes back as it was. Resting on one shows the tab itself in a
+// card beside it (sideGlance.ts), which is why an icon has no tooltip. A column of picks, so the tab on screen
 // wears the skin's picked-row mark at its leading edge, as an index column's row does. Presentational, like SideStrip: the
 // panel owns the list and answers every gesture. As a strip it keeps the band of the desktop window's own buttons clear
 // should it ever reach their corner (`--window-band`, workbench/window/controlsReserve.ts); the bookmark never does.
@@ -25,6 +26,9 @@ const emit = defineEmits<{
     reveal: [id: string];
     close: [id: string];
     contextmenu: [id: string | undefined, event: MouseEvent];
+    // The pointer rests on a tab's icon, or (`now`) the arrow keys landed on it; and nothing does any more.
+    glance: [id: string, icon: HTMLElement, now: boolean];
+    unglance: [];
 }>();
 
 const t = useT();
@@ -40,6 +44,10 @@ const setButtonEl = (id: string, el: Element | ComponentPublicInstance | null): 
 
 // Up and Down walk the icons, as the strip's arrows walk its tabs; only the focused tab's icon is a Tab stop.
 const onKeydown = (event: KeyboardEvent, id: string): void => {
+    if (event.key === `Escape`) {
+        emit(`unglance`);
+        return;
+    }
     const step = event.key === `ArrowDown` ? 1 : event.key === `ArrowUp` ? -1 : 0;
     if (step === 0) {
         return;
@@ -47,8 +55,21 @@ const onKeydown = (event: KeyboardEvent, id: string): void => {
     event.preventDefault();
     const at = tabs.findIndex((tab) => tab.id === id);
     const next = tabs[(at + step + tabs.length) % tabs.length];
-    if (next !== undefined) {
-        buttonEls.get(next.id)?.focus();
+    const icon = next === undefined ? undefined : buttonEls.get(next.id);
+    if (next !== undefined && icon !== undefined) {
+        icon.focus();
+        emit(`glance`, next.id, icon, true);
+    }
+};
+// A mouse at rest, not a finger (whose press opens the tab) nor something dragged across.
+const onPointerenter = (event: PointerEvent, id: string): void => {
+    if (event.pointerType !== `touch` && event.buttons === 0 && event.currentTarget instanceof HTMLElement) {
+        emit(`glance`, id, event.currentTarget, false);
+    }
+};
+const onFocusout = (event: FocusEvent): void => {
+    if (!(event.relatedTarget instanceof Node && root.value?.contains(event.relatedTarget) === true)) {
+        emit(`unglance`);
     }
 };
 
@@ -70,6 +91,7 @@ defineExpose({ focusActive });
         aria-orientation="vertical"
         :aria-label="t(`shell.sidePanel.tuckedTabs`)"
         @contextmenu.self="emit('contextmenu', undefined, $event)"
+        @focusout="onFocusout"
     >
         <button
             v-for="tab in tabs"
@@ -81,10 +103,11 @@ defineExpose({ focusActive });
             :aria-current="tab.id === active ? `true` : undefined"
             class="touch-target ui-row-select flex shrink-0 items-center justify-center rounded-md"
             :class="[edge ? `size-6` : `size-7`, tab.id === active ? `ui-row-select-on text-content` : `text-muted hover:text-content`]"
-            v-tooltip.left="tab.label.tip ?? tab.label.title"
             v-middleclick="() => emit('close', tab.id)"
             @click="emit('reveal', tab.id)"
             @keydown="onKeydown($event, tab.id)"
+            @pointerenter="onPointerenter($event, tab.id)"
+            @pointerleave="emit('unglance')"
             @contextmenu.prevent="emit('contextmenu', tab.id, $event)"
         >
             <!-- In the glyph's own colour (a file's type), as on the strip: on a column of icons alone, it tells them apart. -->

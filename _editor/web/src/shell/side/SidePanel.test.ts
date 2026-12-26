@@ -1,6 +1,7 @@
 // The side panel mounted for real: what it draws for what it holds, and the one invariant the chat depends on, that the
 // chat's slot is the same element whatever comes and goes beside it.
 import "@intentic/testing/dom";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { installUi } from "@intentic/ui";
 import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
 
@@ -124,6 +125,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    jest.useRealTimers();
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -304,6 +306,54 @@ describe(`tucked away`, () => {
         expect(strip(host)).toBeNull();
         expect(host.querySelector(`.side-tabs`)?.hasAttribute(`inert`)).toBe(false);
         expect(host.querySelector(`.stub-body`)).toBe(body);
+    });
+
+    it(`shows a tucked tab in a card while its icon is looked at, without opening it, and opens it on a press`, async () => {
+        openBeside(`stub`, { n: 1 }, { keep: true });
+        openBeside(`stub`, { n: 2 }, { keep: true });
+        setTucked(true);
+        const host = await mount();
+        const first = sideTabId(`stub`, { n: 1 });
+        const second = sideTabId(`stub`, { n: 2 });
+        const card = (): HTMLElement | null => host.querySelector<HTMLElement>(`.side-glance`);
+        const tabs = host.querySelector<HTMLElement>(`.side-tabs`);
+        const drawn = (): (string | undefined)[] =>
+            [...host.querySelectorAll(`[role="tabpanel"]`)]
+                .filter((body) => !body.classList.contains(`invisible`))
+                .map((body) => body.textContent?.trim());
+        const point = (type: string, at: HTMLElement | null, pointerType = `mouse`): boolean | undefined =>
+            at?.dispatchEvent(Object.assign(new MouseEvent(type), { pointerType }));
+        // Mounted on the real clock, which loads the bodies; from here on only the hover's own delays are waited for.
+        jest.useFakeTimers();
+
+        // A finger's press opens the tab, so it raises nothing on its way.
+        point(`pointerenter`, button(host, `Show Thing 1`), `touch`);
+        await advanceTimersByTimeAsync(300);
+        expect(card()).toBeNull();
+
+        point(`pointerenter`, button(host, `Show Thing 1`));
+        await advanceTimersByTimeAsync(300);
+        expect(card()?.textContent?.trim()).toBe(`Thing 1`);
+        expect(drawn()).toEqual([`body 1`]);
+        // Looked at, not opened: still tucked, still inert, the reader's tab still the active one.
+        expect(tabs?.classList.contains(`invisible`)).toBe(false);
+        expect(tabs?.hasAttribute(`inert`)).toBe(true);
+        expect(panel.tucked.value).toBe(true);
+        expect(panel.active.value).toBe(second);
+
+        point(`pointerleave`, button(host, `Show Thing 1`));
+        await advanceTimersByTimeAsync(250);
+        expect(card()).toBeNull();
+        expect(tabs?.classList.contains(`invisible`)).toBe(true);
+        expect(drawn()).toEqual([`body 2`]);
+
+        point(`pointerenter`, button(host, `Show Thing 1`));
+        await advanceTimersByTimeAsync(300);
+        card()?.click();
+        await nextTick();
+        expect(card()).toBeNull();
+        expect(panel.tucked.value).toBe(false);
+        expect(panel.active.value).toBe(first);
     });
 
     it(`never tucks in a popped-out chat's window`, async () => {
