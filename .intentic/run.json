@@ -56,7 +56,7 @@
         },
         {
             "name": "os-jurek",
-            "description": "Intentic OS from this checkout with the newest released app, desktop edition, on jurek itself: built here and put beside what the PC runs over the network. Its data, sign-ins and connection stay, and an image that does not work is given up. The first run builds for up to an hour, later ones about 15 minutes.",
+            "description": "Intentic OS from this checkout with the latest desktop release. Built here and installed over the network alongside jurek’s current system. Its data, sign-ins and connection stay, and failed images are discarded. The first run builds for up to an hour, later ones about 15 minutes.",
             "device": "jurek-intentic",
             "command": "python3 _hosts/os/metal/run.py jurek"
         }
