@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
@@ -85,6 +86,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     private val typed = HashMap<String, String>()
     private val presses = ArrayList<View>()
     private var pickOther: (() -> Unit)? = null
+    private var answerFoot: AnswerFoot? = null
     private val status = ui.text("", Ui.Type.META, R.color.danger).apply {
         visibility = View.GONE
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -123,6 +125,18 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
         }
         answers()
         if (callbacks.pinsAnswers) foot.addView(ui.spaced(status, top = 4), 0) else addView(ui.spaced(status, top = 4))
+    }
+
+    /**
+     * Whether [foot] stands at the end of the words' lines rather than under them, as wide as its answers: then the way to
+     * the chat is left out, and what went wrong with an answer is said over the words, where there is width for it.
+     */
+    fun beside(on: Boolean) {
+        val holder = if (on) this else foot
+        if (status.parent === holder) return
+        (status.parent as ViewGroup).removeView(status)
+        holder.addView(status, 0)
+        answerFoot?.bare = on
     }
 
     /** The composer's words changed, which a plan's Approve takes along: its label says so before it is pressed. */
@@ -346,6 +360,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
 
     private fun field(question: CardQuestion, changed: () -> Unit): EditText =
         ui.field(context.getString(R.string.chat_chat_question_card_type_answer), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
+            imeOptions = Ui.IN_PLACE
             isSingleLine = false
             maxLines = 4
             setText(typed[question.question].orEmpty())
@@ -379,7 +394,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             ui.button(context.getString(R.string.chat_ask_dock_show_in_chat), Ui.Tier.QUIET) { show(ask) }.apply { setPadding(0, 0, ui.dp(8), 0) }
         }
         // The 48dp targets stand 8dp past the 32dp plates: the row sits that much into the card's padding below.
-        val row = ui.spaced(AnswerFoot(ui, near, views.toList()), top = 4)
+        val row = ui.spaced(AnswerFoot(ui, near, views.toList()).also { answerFoot = it }, top = 4)
         if (callbacks.pinsAnswers) foot.addView(row) else addView(row)
     }
 

@@ -1,16 +1,21 @@
 package dev.intentic.app
 
-import android.content.Intent
+import android.view.View
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.accessibility.AccessibilityChecks
-import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResultUtils.matchesCheck
+import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResultUtils.matchesViews
+import com.google.android.apps.common.testing.accessibility.framework.checks.TouchTargetSizeCheck
 import dev.intentic.app.ui.MainActivity
+import kotlin.math.roundToInt
+import org.hamcrest.Description
+import org.hamcrest.Matchers.allOf
+import org.hamcrest.TypeSafeMatcher
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,11 +31,28 @@ class AccessibilityTest {
         @BeforeClass
         @JvmStatic
         fun checks() {
-            AccessibilityChecks.enable().setRunChecksFromRootView(true)
+            AccessibilityChecks.enable().setRunChecksFromRootView(true).setSuppressingResultMatcher(
+                allOf(matchesCheck(TouchTargetSizeCheck::class.java), matchesViews(betweenTwoOthers())),
+            )
+        }
+
+        /**
+         * Attach and More stand 2dp from a press at either side in the approved composer, 44 from one to the next: each has the
+         * full 48 in height and the 44 in width, and could have more only from a neighbour's own. No other view is let off.
+         */
+        private fun betweenTwoOthers() = object : TypeSafeMatcher<View>() {
+            private val names = listOf(R.string.chat_chat_pane_attach_files, R.string.chat_chat_pane_more_composer_settings).map(context::getString)
+
+            override fun matchesSafely(view: View): Boolean {
+                val dp = view.resources.displayMetrics.density
+                return view.contentDescription in names && (view.height / dp).roundToInt() >= 48 && (view.width / dp).roundToInt() >= 44
+            }
+
+            override fun describeTo(description: Description) {
+                description.appendText("Attach or More at 44 by 48dp")
+            }
         }
     }
-
-    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
     @Test
     fun signIn() {
@@ -59,9 +81,12 @@ class AccessibilityTest {
         }
     }
 
-    // The preview screens live in the preview source set (debug and bench builds only), named here rather than imported.
-    private fun preview(name: String): Intent = Intent().setClassName(context, "dev.intentic.app.$name")
-
-    // The core answers in milliseconds, but a first start also loads its library and opens its store.
-    private fun settle(ms: Long = 1_500) = Thread.sleep(ms)
+    /** The New agent sheet over the board: its box, its choices and its row of presses. */
+    @Test
+    fun newAgent() {
+        ActivityScenario.launch<android.app.Activity>(preview("PreviewBoard").putExtra("newagent", true)).use {
+            settle(2_500)
+            onView(isRoot()).perform(closeSoftKeyboard())
+        }
+    }
 }

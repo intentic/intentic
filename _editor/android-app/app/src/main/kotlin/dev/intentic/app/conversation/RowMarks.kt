@@ -67,24 +67,25 @@ private const val TOOL_SCALE = 0.9f
 /**
  * The marks for a row's span quads, read from [from] in `spans` (Core.row puts the view kind first). Each quad is
  * `[start, end, kind, arg]` in UTF-16 offsets; one is clipped to [length] and dropped if empty, so a span that reached
- * past a text the core changed in between draws nothing rather than throwing. Kinds this app does not know are skipped.
+ * past a text the core changed in between draws nothing rather than throwing. Kinds this app does not know are skipped, and
+ * so is what ends at [over] or before it. Without [ground] a code block's is left out, for a view that lays its own.
  */
-fun marksOf(spans: IntArray, from: Int, length: Int, inks: Inks): List<Mark> {
-    val marks = ArrayList<Mark>((spans.size - from) / 2)
+fun marksOf(spans: IntArray, from: Int, length: Int, inks: Inks, over: Int = 0, ground: Boolean = true): List<Mark> {
+    val marks = ArrayList<Mark>(if (over == 0) (spans.size - from) / 2 else 16)
     var at = from
     while (at + 3 < spans.size) {
         val start = spans[at].coerceIn(0, length)
         val end = spans[at + 1].coerceIn(start, length)
         val arg = spans[at + 3]
-        if (end > start) {
-            add(marks, start, end, spans[at + 2], arg, inks)
+        if (end > start && end > over) {
+            add(marks, start, end, spans[at + 2], arg, inks, ground)
         }
         at += 4
     }
     return marks
 }
 
-private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: Int, inks: Inks) {
+private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: Int, inks: Inks, ground: Boolean) {
     fun mark(style: Style, value: Int = 0, scale: Float = 1f) = marks.add(Mark(start, end, style, value, scale))
     when (kind) {
         Spans.BOLD -> mark(Style.BOLD)
@@ -96,7 +97,7 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
         Spans.BLOCK -> {
             mark(Style.MONO)
             mark(Style.SCALE, scale = CODE_SCALE)
-            mark(Style.BLOCK, inks.well)
+            if (ground) mark(Style.BLOCK, inks.well)
         }
         Spans.SYNTAX -> mark(Style.INK, inks.syntax(arg))
         Spans.LINK -> {

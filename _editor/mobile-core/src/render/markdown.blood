@@ -7,6 +7,10 @@ struct Flow {
     lists: Vec<Option<u64>> = []
     /// The text's length after the last list marker, which the item's first words follow on its line.
     marker: i32 = -1
+    /// The text starts at the next item of a list begun before it: its number, `.None` for one of bullets.
+    list: Option<Option<u64>> = .None
+    /// The number the next item of the last list ended would have.
+    next: Option<u64> = .None
 }
 
 /// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
@@ -19,8 +23,12 @@ pub fn markdown(text: str, locale: mobile.words.Locale) -> Rendered needs { mobi
 }
 
 /// Appends `text`, parsed as markdown, starting a block of its own if anything came before it.
-pub fn Builder.markdown(mut b: Builder, text: str) needs { mobile.syntax.Colours } {
-    let flow: Flow = Flow {}
+pub fn Builder.markdown(mut b: Builder, text: str) needs { mobile.syntax.Colours } { let _ = blocks(mut b, text, .None) }
+
+/// [[Builder.markdown]] of a `text` that may start at the next item of a list begun before it, whose number `list` holds unless
+/// it is one of bullets. Returns the number the last list's next item would have.
+fn blocks(mut b: Builder, text: str, list: Option<Option<u64>>) -> Option<u64> needs { mobile.syntax.Colours } {
+    let flow: Flow = Flow { list: list.clone() }
     // A last line of nothing but spaces is one whose words are still on their way.
     let end: u64 = text.len()
     while end > 0 && (text.byte(end - 1) == ' ' || text.byte(end - 1) == '\t') { end -= 1 }
@@ -33,6 +41,7 @@ pub fn Builder.markdown(mut b: Builder, text: str) needs { mobile.syntax.Colours
     stream.finish() { batch, mut inlines =>
         for i in 0..batch.events.len() { block(mut b, mut flow, batch, i, mut inlines) }
     }
+    flow.next
 }
 
 /// Starts a block, except where a list marker has just been written: an item's first words go on its line.
@@ -47,8 +56,12 @@ priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlin
         .EndQuote { count } => for _ in 0..count { b.end(SPAN_QUOTE) },
         .Item { kind, position, task } => {
             if position is .First { .. } {
-                if flow.lists.len() == 0 { b.block(false) }
-                flow.lists.push(if kind is .Ordered { start } { .Some(start) } else { .None })
+                if std.mem.take(mut flow.list) is .Some(number) {
+                    flow.lists.push(number)
+                } else {
+                    if flow.lists.len() == 0 { b.block(false) }
+                    flow.lists.push(if kind is .Ordered { start } { .Some(start) } else { .None })
+                }
             }
             item(mut b, mut flow)
             if task != .None { b.push(if task == .Checked { "[x] " } else { "[ ] " }) }
@@ -56,7 +69,7 @@ priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlin
         },
         .EndItem => (),
         .EndList { count, .. } => {
-            for _ in 0..count { let _ = flow.lists.try_pop() }
+            for _ in 0..count { flow.next = flow.lists.try_pop() ?? .None }
             // An empty last item leaves its line to nothing that comes after the list.
             flow.marker = -1
         },
@@ -206,7 +219,7 @@ priv fn fence(mut inlines: md.Inlines, info: [u8]) -> str {
 }
 
 /// The grammar a fence's language is read with. The bundled ones have no TypeScript; the JavaScript one reads it.
-priv fn grammar(language: str) -> str {
+fn grammar(language: str) -> str {
     match language {
         "ts" | "tsx" | "typescript" => "js",
         "" => "txt",
@@ -229,16 +242,39 @@ priv fn role(ink: mobile.syntax.Ink) -> i32 {
 fn code(mut b: Builder, language: str, text: [u8]) needs { mobile.syntax.Colours } {
     let start: i32 = b.at()
     let spans: u64 = b.spans.len()
+    let reading: mobile.syntax.Reading = mobile.syntax.Reading.new(grammar(language))
+    code_lines(mut b, mut reading, text)
+    end_code(mut b, start, spans)
+}
+
+/// More of a fenced block's `text`, whole lines but for the block's last, coloured on from where `reading` is.
+fn code_lines(mut b: Builder, mut reading: mobile.syntax.Reading, text: [u8]) needs { mobile.syntax.Colours } {
+    if text.len() == 0 { return }
     let source: str = std.text.from_utf8_lossy(text)
     let from: u64 = 0
-    for run in mobile.syntax.Colours.colour(grammar(language), source) {
+    for run in mobile.syntax.Colours.read(mut reading, source) {
         b.push_bytes(text[from..run.from])
         let at: i32 = b.at()
         b.push_bytes(text[run.from..run.to])
-        b.span(at, b.at(), SPAN_SYNTAX, role(run.role))
+        ink(mut b, at, role(run.role))
         from = run.to
     }
     b.push_bytes(text[from..])
+}
+
+/// A stretch of code from `start` to here in `role`: one span with the one before it where the two touch in the same role, as a
+/// comment's lines do.
+priv fn ink(mut b: Builder, start: i32, role: i32) {
+    let n: u64 = b.spans.len()
+    if n >= 4 && b.spans[n - 2] == SPAN_SYNTAX && b.spans[n - 1] == role && b.spans[n - 3] == start {
+        b.spans[n - 3] = b.at()
+    } else {
+        b.span(start, b.at(), SPAN_SYNTAX, role)
+    }
+}
+
+/// Ends the fenced block that began at `start`, its spans from `spans` on.
+fn end_code(mut b: Builder, start: i32, spans: u64) {
     trim_from(mut b, spans)
     b.span(start, b.at(), SPAN_BLOCK, 0)
 }
@@ -316,6 +352,19 @@ priv fn wide(cell: str) -> u64 {
 /// that cell and many short rows would be many times what was written.
 priv const ALIGNED: u64 = 1048576
 
+/// Whether `text` holds words read from the right: Hebrew, Arabic and the scripts beside them.
+priv fn from_the_right(text: str) -> bool {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len() {
+        let (c, width) = scalar(bytes, at)
+        if (c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefe) { return true }
+        if (c >= 0x10800 && c <= 0x10fff) || (c >= 0x1e800 && c <= 0x1efff) { return true }
+        at += width
+    }
+    false
+}
+
 /// A table as lines of text, its columns lined up by spaces.
 fn table(mut b: Builder, rows: Vec<Vec<str>>) {
     let widths: Vec<u64> = []
@@ -329,11 +378,15 @@ fn table(mut b: Builder, rows: Vec<Vec<str>>) {
     let across: u64 = 0
     for w in widths { across += w }
     let aligned: bool = across * rows.len() <= ALIGNED
+    // Two cells of Hebrew beside each other are one run of words read from the right, bar and all, which a line draws the second
+    // of first. A left-to-right mark at the bar ends the run: each cell stays in its column.
+    let turned: bool = false
+    for row in rows { for cell in row { turned = turned || from_the_right(cell) } }
     let start: i32 = b.at()
     for r in 0..rows.len() {
         let line: i32 = b.at()
         for i in 0..widths.len() {
-            if i > 0 { b.push(" │ ") }
+            if i > 0 { b.push(if turned { " \u{200E}│ " } else { " │ " }) }
             let filled: u64 = 0
             if i < rows[r].len() {
                 b.push(rows[r][i])

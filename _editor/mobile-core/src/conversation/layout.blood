@@ -79,10 +79,15 @@ struct Context {
 }
 
 /// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered again
-/// with every word.
+/// with every word. One that has just ended goes on from what it had a last time, read like any words that came since: they
+/// may say where a link in it goes.
 fn Context.settle(mut c: Context, row: mobile.wire.TranscriptRow, move had: Option<mobile.render.Settled>) needs { mobile.syntax.Colours } {
-    if c.live && row.role == .Assistant { c.settled = mobile.render.settled(move had, row.text, c.settings.locale) }
+    if row.role != .Assistant || !c.live && had is .None { return }
+    c.settled = mobile.render.settled(move had, row.text, c.settings.locale)
 }
+
+/// What is kept of [[Context.settled]] for the words that come next.
+fn Context.go_on(move c: Context) -> Option<mobile.render.Settled> { if c.live { c.settled } else { .None } }
 
 /// Another agent's words, a watch that fired, an answered need: something that arrived for the agent, drawn as what it is
 /// rather than as a prompt.

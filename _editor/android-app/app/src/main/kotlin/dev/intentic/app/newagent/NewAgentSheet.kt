@@ -37,6 +37,7 @@ import dev.intentic.app.core.RequestSendInner
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 
 /**
@@ -164,19 +165,28 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         clipToPadding = false
         // The head is a whole target tall; the rows round it are set back so its words keep the mock's rhythm.
         (head.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(HEAD_TOP)
-        composer.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        // The targets of the composer's row reach into the sheet's own room at its sides and under it.
+        composer.setPadding(ui.dp(SIDE), 0, ui.dp(SIDE), 0)
+        composer.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = -ui.dp(SIDE)
+            marginEnd = -ui.dp(SIDE)
+            bottomMargin = -composer.under
+        }
     }
 
-    // What the status bar and the keyboard take from the sheet's height.
+    // What the status bar and the keyboard take from the sheet's height, whether it is up, and whether it leaves the sheet low.
     private var taken = 0
+    private var typing = false
+    private var low = false
 
     // What lifts the sheet over the keyboard, apart from the sheet's own slide in and out. A sheet with no room for all it
     // holds (large type, a long message under a tall keyboard, the phone held sideways) keeps its rows and scrolls its
     // words, where it used to push its head off the top of the screen.
     private val lifter = object : FrameLayout(activity) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val room = (MeasureSpec.getSize(heightMeasureSpec) - taken).coerceAtLeast(0)
+            low(typing && room < ui.dp(LowColumn.LEAST))
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            val room = (measuredHeight - taken).coerceAtLeast(0)
             val tight = card.measuredHeight > room
             (composer.layoutParams as LinearLayout.LayoutParams).weight = if (tight) 1f else 0f
             composer.tight(tight)
@@ -240,14 +250,15 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             val edges = next.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             if (edges != bars) {
                 bars = edges
-                card.setPadding(ui.dp(SIDE) + edges.left, ui.dp(TOP), ui.dp(SIDE) + edges.right, ui.dp(FOOT) + edges.bottom)
+                pad()
             }
+            typing = next.isVisible(WindowInsetsCompat.Type.ime())
             val now = edges.top + covered(next)
             if (now != taken) {
                 // Only a sheet that has to shrink for it, or had to, is measured again.
                 val had = lifter.height - taken
                 taken = now
-                if (card.height >= minOf(had, lifter.height - now)) lifter.requestLayout()
+                if (low || card.height >= minOf(had, lifter.height - now)) lifter.requestLayout()
             }
             if (!animating) lift(next)
             next
@@ -500,6 +511,16 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         snapshot.board.orEmpty().firstOrNull { it.startedHere != null && it.id !in before }?.let { reveal(it.id) }
     }
 
+    private fun pad() = card.setPadding(ui.dp(SIDE) + bars.left, ui.dp(TOP), ui.dp(SIDE) + bars.right, ui.dp(if (low) LOW_FOOT else FOOT) + bars.bottom)
+
+    // A keyboard on a phone held sideways leaves a hand's breadth: the box shares its line with its presses, close over it.
+    private fun low(on: Boolean) {
+        if (on == low) return
+        low = on
+        composer.low(on)
+        pad()
+    }
+
     // The sheet over the keyboard: lifted by what the keyboard covers above the navigation bar the sheet already pads.
     private fun lift(insets: WindowInsetsCompat) {
         lifter.translationY = -covered(insets).toFloat()
@@ -585,6 +606,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         const val SIDE = 16
         const val TOP = 8
         const val FOOT = 26
+        const val LOW_FOOT = 8
         /** The grabber's 2 under it and the 12 gap, less what the head's target adds above its words. */
         const val HEAD_TOP = 0
         const val TARGET = 48

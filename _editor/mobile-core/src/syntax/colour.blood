@@ -135,12 +135,14 @@ priv fn flatten(mut g: Grammars, context: u64) needs { Onig } fails { Nowhere } 
 }
 
 /// The match that opened a context whose patterns name its groups.
+@derive(Eq)
 struct Opened {
     groups: Vec<i32>
     line: str
 }
 
 /// One context on the stack.
+@derive(Eq)
 struct Level {
     context: Place
     /// Contexts whose patterns come before every other's while this level or one above it stands.
@@ -149,8 +151,9 @@ struct Level {
 }
 
 /// What the parser is in the middle of between two lines.
+@derive(Eq)
 struct Parser {
-    levels: Vec<Level>
+    levels: Vec<Level> = []
     first_line: bool = true
     /// The heights at which a prototype's match pushed: prototypes below the last are not in force.
     floors: Vec<u64> = []
@@ -464,7 +467,7 @@ priv fn read_line(mut g: Grammars, mut p: Parser, mut best: Best, mut changes: V
 }
 
 /// What the scopes up to one height of the stack come to.
-@derive(Copy)
+@derive(Copy, Eq)
 struct Shade {
     ink: Ink
     /// The role of the highest scope that has one of its own, and its height; -1 for none.
@@ -476,6 +479,7 @@ struct Shade {
 }
 
 /// The scopes the text is under.
+@derive(Eq)
 struct Scopes {
     shades: Vec<Shade> = []
     cleared: Vec<Vec<Ink>> = []
@@ -522,24 +526,41 @@ priv fn role(s: Scopes) -> Ink {
     if !top.operator && top.word_at > top.role_at { .Keyword } else { top.role }
 }
 
-/// Cuts `code` into runs of one role, in order and end to end: `run(from, to, role)`, in bytes. `language` is what a fence
-/// says; code in a language no grammar here reads is plain text.
-pub fn Grammars.colour(mut g: Grammars, language: str, code: str, run: (u64, u64, Ink) -> ()) needs { Onig } {
-    let grammar: u64 = named(g, language) ?? named(g, "txt") ?? 0
+/// Where the reading of a block of code is at between two of its lines. A context is named by its place in the library's
+/// grammars, so any set of them reads on.
+@derive(Eq)
+pub struct Reading {
+    language: str
+    begun: bool = false
+    parser: Parser = Parser {}
+    scopes: Scopes = Scopes {}
+}
+
+/// Before the first line of code in `language`, which is what a fence says; code in a language no grammar here reads is plain
+/// text.
+pub fn Reading.new(move language: str) -> Reading { Reading { language } }
+
+priv fn begin(mut g: Grammars, mut r: Reading) needs { Onig } {
+    r.begun = true
+    let grammar: u64 = named(g, r.language) ?? named(g, "txt") ?? 0
     let _ = try unpacked(mut g, grammar)
-    let p: Parser = Parser { levels: [] }
     if g.grammars.len() > 0 && g.grammars[grammar].start is .Some(start) {
-        p.levels.push(Level { context: start, prototypes: [], opened: .None })
+        r.parser.levels.push(Level { context: start, prototypes: [], opened: .None })
     }
+}
+
+/// Cuts `code`, the block's next lines, into runs of one role, in order and end to end: `run(from, to, role)`, in bytes. All
+/// but the block's last line are whole.
+pub fn Grammars.colour(mut g: Grammars, mut r: Reading, code: str, run: (u64, u64, Ink) -> ()) needs { Onig } {
+    if !r.begun { begin(mut g, mut r) }
     let best: Best = Best {}
     let changes: Vec<Change> = []
-    let scopes: Scopes = Scopes {}
     let from: u64 = 0
     while from < code.len() {
         let to: u64 = std.text.find_byte_in(code, from, code.len(), '\n')
         if to < code.len() { to += 1 }
         let line: str = code[from..to].clone()
-        if (try read_line(mut g, mut p, mut best, mut changes, line)).is_err() {
+        if (try read_line(mut g, mut r.parser, mut best, mut changes, line)).is_err() {
             run(from, to, .Plain)
             from = to
             continue
@@ -548,12 +569,12 @@ pub fn Grammars.colour(mut g: Grammars, language: str, code: str, run: (u64, u64
         for c in changes {
             // A capture may end past the match that holds it, where it looked ahead.
             if from + c.at > at {
-                run(at, from + c.at, role(scopes))
+                run(at, from + c.at, role(r.scopes))
                 at = from + c.at
             }
-            apply(mut scopes, c.what)
+            apply(mut r.scopes, c.what)
         }
-        if at < to { run(at, to, role(scopes)) }
+        if at < to { run(at, to, role(r.scopes)) }
         from = to
     }
 }

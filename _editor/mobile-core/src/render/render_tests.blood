@@ -109,6 +109,14 @@ test "a bar in a table's code ends the cell" {
     } }
 }
 
+test "a table's cells read from the right stay in their columns" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert drawn("| שם | עיר |\n| - | - |\n| דנה | 12 |\n").text == "שם  \u{200E}│ עיר\n────┼────\nדנה \u{200E}│ 12 "
+        assert drawn("| a | مرحبا |\n| - | - |\n").text.contains("\u{200E}")
+        assert !drawn("| a | héllo → 😀 日本 |\n| - | - |\n").text.contains("\u{200E}")
+    } }
+}
+
 test "a few words never draw a row many times their size" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let deep: str = std.text.repeat("- ", 4000)

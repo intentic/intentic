@@ -112,6 +112,7 @@ impl Client {
             change: row_change(change),
             live: held.live(),
             more: held.more(),
+            first: held.from() as u32,
         });
     }
 

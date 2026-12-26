@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -25,6 +26,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -294,16 +296,18 @@ class Ui(val context: Context) {
      * ripple clips whatever it holds to its bounds and a plate's drop falls past them; and set in by layer insets rather
      * than an InsetDrawable, whose insets a view takes as its padding when it is given the drawable.
      */
-    fun press(face: Drawable?, radius: Float, insetX: Int = 0, insetY: Int = 0): Drawable {
-        val x = dp(insetX)
-        val y = dp(insetY)
+    fun press(face: Drawable?, radius: Float, insetX: Int = 0, insetY: Int = 0): Drawable =
+        press(face, radius, dp(insetX).let { x -> dp(insetY).let { y -> Rect(x, y, x, y) } })
+
+    /** The same, its target reaching past what it shows by [reach] px at each side. */
+    fun press(face: Drawable?, radius: Float, reach: Rect): Drawable {
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = px(radius)
         }
-        val ripple = RippleDrawable(ColorStateList.valueOf(color(R.color.primary_tint)), null, mask).apply { setLayerInset(0, x, y, x, y) }
+        val ripple = RippleDrawable(ColorStateList.valueOf(color(R.color.primary_tint)), null, mask).apply { setLayerInset(0, reach.left, reach.top, reach.right, reach.bottom) }
         if (face == null) return ripple
-        return LayerDrawable(arrayOf(face, ripple)).apply { setLayerInset(0, x, y, x, y) }
+        return LayerDrawable(arrayOf(face, ripple)).apply { setLayerInset(0, reach.left, reach.top, reach.right, reach.bottom) }
     }
 
     // A plate whose fill falls from a sheen at its top through the plain fill at [middle] to a shade at its foot (a
@@ -534,6 +538,12 @@ class Ui(val context: Context) {
         }
 
     companion object {
+        /**
+         * What every field asks of a keyboard: to stay under it. (2026-12-26) With the phone on its side a keyboard would
+         * else take the whole screen for a box of its own, over the words being answered and the ones just typed.
+         */
+        const val IN_PLACE = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+
         /** A code run's size in the words around it (the mock's `code`, 0.92em). */
         const val CODE_SIZE = 0.92f
 

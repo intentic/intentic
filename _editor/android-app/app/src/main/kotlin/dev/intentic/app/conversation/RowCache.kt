@@ -34,24 +34,17 @@ interface RowSource {
 
 /**
  * A run of a row's text laid out as one: most of a row is one piece wrapped at the list's width, but a code block, a
- * tool's output and a table are pieces of their own, laid out unwrapped ([wide]) and scrolled sideways (RowView).
- * [start] and [end] are offsets into the row's text, which the layout's own offsets are too. A row still being written is
- * cut into more of them (see [Growth]), so that what it already says is laid out and drawn once.
+ * tool's output and a table are laid out unwrapped ([wide]). [start] and [end] are offsets into the row's text, which the
+ * layout's own offsets are too. A row still being written is cut into more of them (see [Growth]), so that what it already
+ * says is laid out and drawn once.
  */
 class Piece(
     val layout: StaticLayout,
     val top: Int,
     val start: Int,
     val end: Int,
-    val wide: Boolean,
-    /** A fenced code block: it has a Copy, and stands on its [wash] with room around its text, as on the web. */
-    val code: Boolean,
-    /** Where its lines start (a hung output's indent): a wide piece scrolls under a clip from there. */
-    val indent: Int = 0,
-    /** Room above and below a code block's text, and before it. */
-    val pad: Int = 0,
-    val inset: Int = 0,
-    val wash: Int = 0,
+    /** Which of the row's [Wide]s it is of; -1 for wrapped words. */
+    val run: Int = -1,
     /** Cut after a newline: the empty line a layout ends with there is the next piece's first, and is left to it. */
     val cut: Boolean = false,
 ) {
@@ -59,33 +52,15 @@ class Piece(
 
     val bottom: Int get() = top + height
 
-    /** Where the next piece starts. */
-    val next: Int get() = bottom + pad
+    val wide: Boolean get() = run >= 0
 
     /** Kept from the version of the row before this one: it will most likely be drawn again as it is. Main thread only. */
     var settled = false
 
-    private var drawing: RenderNode? = null
+    private val drawing = Kept(clipped = false)
 
     /** Draws the text where [canvas] stands; a [settled] piece's is recorded once and only placed from then on. */
-    fun draw(canvas: Canvas) {
-        if (settled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated) {
-            val kept = drawing ?: RenderNode("piece").also { drawing = it }
-            if (!kept.hasDisplayList()) {
-                // Unclipped, as the text is without it: an italic's overhang draws past its line.
-                kept.setClipToBounds(false)
-                kept.setPosition(0, 0, layout.width, height)
-                try {
-                    lines(kept.beginRecording())
-                } finally {
-                    kept.endRecording()
-                }
-            }
-            canvas.drawRenderNode(kept)
-        } else {
-            lines(canvas)
-        }
-    }
+    fun draw(canvas: Canvas) = if (settled) drawing.draw(canvas, layout.width, height, ::lines) else lines(canvas)
 
     private fun lines(canvas: Canvas) {
         if (!cut) return layout.draw(canvas)
@@ -97,13 +72,66 @@ class Piece(
     }
 }
 
+/**
+ * Whole lines of a row laid out unwrapped and scrolled sideways as one (RowView): a code block, a tool's output, a table.
+ * They are the row's pieces [first] to [last], from [top] to [bottom] within it, the widest of them [width] across.
+ */
+class Wide(
+    val first: Int,
+    val last: Int,
+    val start: Int,
+    val end: Int,
+    val top: Int,
+    val bottom: Int,
+    val width: Int,
+    /** Where its lines start (a hung output's indent): it scrolls under a clip from there. */
+    val indent: Int,
+    /** A fenced code block: it has a Copy, and stands on its [wash] with room around its text, as on the web. */
+    val code: Boolean,
+    val wash: Int,
+    /** Room above and below a code block's text, and before it. */
+    val pad: Int,
+    val inset: Int,
+) {
+    /** Kept whole from the version of the row before this one, as a piece is. Main thread only. */
+    var settled = false
+
+    /** Its drawing, with all that stands round its text, unscrolled. */
+    val drawing = Kept(clipped = true)
+}
+
+/** Something drawn once and placed from then on. [clipped] when nothing of it lies outside its size. */
+class Kept(private val clipped: Boolean) {
+    private var node: RenderNode? = null
+
+    /** Draws it where [canvas] stands, [lines] saying how; again each time where the canvas cannot keep it. */
+    fun draw(canvas: Canvas, width: Int, height: Int, lines: (Canvas) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) return lines(canvas)
+        val kept = node ?: RenderNode("kept").also { node = it }
+        if (!kept.hasDisplayList()) {
+            // Words are unclipped, as text is without it: an italic's overhang draws past its line.
+            kept.setClipToBounds(clipped)
+            kept.setPosition(0, 0, width, height)
+            try {
+                lines(kept.beginRecording())
+            } finally {
+                kept.endRecording()
+            }
+        }
+        canvas.drawRenderNode(kept)
+    }
+}
+
 /** One row ready to draw: styled, broken into lines at the list's width, and its card's buttons' needs read. */
 class Built(
     val version: Int,
     val kind: Int,
-    val text: Spannable,
+    /** What it says. */
+    val words: String,
+    styled: () -> Spannable,
     /** Top to bottom; none for a hidden row. */
     val pieces: Array<Piece>,
+    val wides: Array<Wide>,
     val height: Int,
     val bubbleWidth: Int,
     val card: CardRow?,
@@ -113,21 +141,28 @@ class Built(
     val presses: IntArray,
     /** The date drawn above the row, where it opens on another day than the row before it. */
     val day: String? = null,
-    /** Where a prompt's own words are in [text], without its files, notes and clock; null for any other row. */
+    /** Where a prompt's own words are in [words], without its files, notes and clock; null for any other row. */
     val said: IntRange? = null,
-    /** What it was styled with, kept while it grows for its next version to compare with. */
-    val marks: List<Mark>? = null,
+    /** The spans it was styled with, kept while it grows for its next version to compare with. */
+    val spans: IntArray? = null,
 ) {
+    /** [words] with every style on them, for a view that lays them out itself: made when one first asks. */
+    val text: Spannable by lazy(styled)
+
     /** How far down the line [y] into this text stands in [now], the row's next version; 0 where it stayed or is gone. */
     fun moved(y: Int, now: Built): Int {
         val index = pieces.indexOfLast { it.top <= y }
-        val piece = pieces.getOrNull(index) ?: return 0
-        if (now.pieces.getOrNull(index) === piece) return 0
-        val line = piece.layout.getLineForVertical(y - piece.top)
-        val to = Growth.whereTo(text.toString(), piece.layout.getLineStart(line), now.text.toString()) ?: return 0
-        val into = now.pieces.lastOrNull { it.start <= to } ?: return 0
-        return into.top + into.layout.getLineTop(into.layout.getLineForOffset(to)) - (piece.top + piece.layout.getLineTop(line))
+        if (index < 0 || now.pieces.getOrNull(index) === pieces[index]) return 0
+        val line = lineAt(y)
+        val to = Growth.whereTo(words, line, now.words) ?: return 0
+        return (now.topOf(to) ?: return 0) - (topOf(line) ?: return 0)
     }
+
+    /** The character that starts the line [y] into this text; -1 above its first. */
+    fun lineAt(y: Int): Int = pieces.lastOrNull { it.top <= y }?.let { it.layout.getLineStart(it.layout.getLineForVertical(y - it.top)) } ?: -1
+
+    /** How far into this text the line holding character [at] is; null where it has none. */
+    fun topOf(at: Int): Int? = pieces.lastOrNull { it.start <= at }?.let { it.top + it.layout.getLineTop(it.layout.getLineForOffset(at)) }
 }
 
 /**
@@ -195,24 +230,18 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         // A row the core no longer has (a change the list has not been told yet) draws empty, at a version that is
         // never current, so the next bind asks again.
         val kind = spans?.firstOrNull() ?: Spans.VIEW_ASSISTANT
-        val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks)
-        val styled = styled(text, marks, look)
         val user = kind == Spans.VIEW_USER
         val grows = growing && !user && spans != null && index in 0 until set.size
         val available = (if (user) (width * USER_SHARE).toInt() - 2 * look.dp(BUBBLE_PADDING) else width - 2 * inset(kind)).coerceAtLeast(1)
         val paint = look.paintFor(kind)
-        var pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
-            if (spans != null) pushEnds(styled, marks, paint, available)
-            val before = if (grows) set.built[index]?.takeIf { it.kind == kind && it.marks != null } else null
-            val kept = before?.let { Kept(it.pieces, Growth.sameUntil(it.text.toString(), it.marks.orEmpty(), text, marks)) }
-            lay(styled, if (spans == null || user) null else spans, paint, available, if (kind == Spans.VIEW_NOTICE) noticeSpacing else bodySpacing, grows, kept)
-        }
+        val before = if (grows) set.built[index]?.takeIf { it.kind == kind && it.spans != null } else null
+        var laid = if (kind == Spans.VIEW_HIDDEN) NOTHING else lay(text, spans, kind, paint, available, grows, before)
         var widest = 0f
         if (user) {
             // Without a line's trailing newline, which getLineWidth counts as wide as a space: the bubble stood wider than
             // its words by it, and the selectable stand-in, given that width, broke its lines elsewhere.
             var fromRight = false
-            for (piece in pieces) for (line in 0 until piece.layout.lineCount) {
+            for (piece in laid.pieces) for (line in 0 until piece.layout.lineCount) {
                 widest = maxOf(widest, piece.layout.getLineMax(line))
                 fromRight = fromRight || piece.layout.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT
             }
@@ -220,82 +249,106 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             // wide. (2026-12-25) Laid out for the widest bubble, a short message in Arabic or Hebrew stood outside its
             // own, its first letters off the screen. No line is wider than this, so each breaks where it did.
             val narrow = ceil(widest).toInt().coerceAtLeast(1)
-            if (fromRight && narrow < available) pieces = lay(styled, null, paint, narrow, bodySpacing, grows = false, kept = null)
+            if (fromRight && narrow < available) laid = lay(text, spans, kind, paint, narrow, grows = false, before = null)
         }
         val card = if (kind == Spans.VIEW_CARD) source.card(index)?.let(Wire::decodeCard) else null
         val page = if (kind == Spans.VIEW_PAGE) source.pageId(index) else card?.pageId
-        val height = pieces.lastOrNull()?.next ?: 0
         val presses = if (spans == null) NO_PRESSES else pressesOf(spans, text.length)
         // The first row's date is news only when it is not today's; between two rows it always is.
         val opens = spans?.let { spanOf(it, Spans.DAY) }?.let { spans[it + 3] }?.takeIf { index > 0 || it != look.today() }
         val said = spans?.let { spanOf(it, Spans.SAID) }?.let { spans[it].coerceIn(0, text.length) until spans[it + 1].coerceIn(0, text.length) }
-        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) marks else null)
+        val row = Built(
+            if (spans == null) -1 else version, kind, text, laid.text?.let { { it } } ?: { whole(text, spans, kind, available) }, laid.pieces, laid.wides, laid.height,
+            ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) spans else null,
+        )
         if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
             set.built.set(index, row)
         }
         return row
     }
 
+    /** A row's lines: its pieces, the ones scrolled sideways, how high they stand together, and their [text] where that has every style. */
+    private class Laid(val pieces: Array<Piece>, val wides: Array<Wide>, val height: Int, val text: Spannable?)
+
     /**
-     * The row's pieces: the text wrapped at [available], except the lines a code block, an output or a table covers,
-     * each run of which is laid out at its widest line instead. Without such spans (or for a prompt, [spans] null) the
-     * row is one piece, as before. One that [grows] is also cut between its paragraphs, and takes the pieces its next
-     * version leaves as they were from [kept].
+     * The row's pieces: the text wrapped at [available], except the lines a code block, an output or a table covers, which
+     * are laid out at their widest instead ([Wide]). Without such spans, or for a prompt, the row is one piece. One that
+     * [grows] is also cut between its lines (Growth.cuts), and takes from the version [before] it the pieces that read
+     * the same in both: only what follows them is styled and laid out.
      */
-    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int, spacing: Float, grows: Boolean, kept: Kept?): Array<Piece> {
-        val wide = if (spans == null) null else wideRuns(text, spans)
-        if (wide == null && !grows) return arrayOf(Piece(layout(text, 0, text.length, paint, available, spacing), 0, 0, text.length, wide = false, code = false))
-        val runs = wide ?: NO_PRESSES
-        val pieces = ArrayList<Piece>(runs.size / 2 + 1)
-        var at = 0
+    private fun lay(text: String, spans: IntArray?, kind: Int, paint: TextPaint, available: Int, grows: Boolean, before: Built?): Laid {
+        val runs = if (spans == null || kind == Spans.VIEW_USER) NO_PRESSES else wideRuns(text, spans) ?: NO_PRESSES
+        val cuts = Growth.cuts(text, runs, grows)
+        val pieces = arrayOfNulls<Piece>(cuts.size / CUT)
+        val kept = if (before == null || spans == null) 0 else keep(before, cuts, runs, Growth.sameUntil(before.words, before.spans ?: NO_PRESSES, text, spans), pieces)
+        val styled = styledFrom(if (kept < pieces.size) cuts[CUT * kept] else text.length, text, spans, kind, paint, available)
+        val spacing = if (kind == Spans.VIEW_NOTICE) noticeSpacing else bodySpacing
+        val wides = ArrayList<Wide>(runs.size / RUN)
         var top = 0
-        fun add(start: Int, end: Int, isWide: Boolean, code: Boolean = false, wash: Int = 0, cut: Boolean = false) {
+        var first = 0
+        while (first < pieces.size) {
+            val run = cuts[CUT * first + 2]
+            var last = first
+            while (last + 1 < pieces.size && run >= 0 && cuts[CUT * (last + 1) + 2] == run) last++
+            val code = run >= 0 && runs[RUN * run + 2] == 1
             val pad = if (code) look.dp(CODE_PAD) else 0
-            kept?.piece(pieces.size, start, end, isWide, code, wash, cut, top + pad)?.let {
-                it.settled = true
-                top = it.next
-                pieces.add(it)
-                return
-            }
             val inset = if (code) look.dp(CODE_INSET) else 0
-            val indent = if (isWide) indentAt(text, start) else 0
-            val width = if (!isWide) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(text, start, end, paint)).toInt() + indent + look.dp(WIDE_END))
-            val piece = Piece(layout(text, start, end, paint, width, spacing, isWide), top + pad, start, end, isWide, code, indent, pad, inset, wash, cut)
-            top = piece.next
-            pieces.add(piece)
-        }
-        fun prose(from: Int, until: Int) {
-            var start = from
-            while (grows) {
-                val end = Growth.cutAfter(text, start, until)
-                if (end == until) break
-                add(start, end, isWide = false, cut = true)
-                start = end
+            top += pad
+            val start = cuts[CUT * first]
+            // Its first line's styles are there only where that line is laid out anew.
+            val was = before?.wides?.getOrNull(run)?.takeIf { first < kept }
+            val indent = if (run < 0) 0 else was?.indent ?: indentAt(styled, start)
+            val from = top
+            var widest = 0
+            for (at in first..last) {
+                val begin = cuts[CUT * at]
+                val end = cuts[CUT * at + 1]
+                val across = { if (run < 0) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(styled, begin, end, paint)).toInt() + indent + look.dp(WIDE_END)) }
+                val piece = pieces[at] ?: Piece(layout(styled, begin, end, paint, across(), spacing, run >= 0), top, begin, end, run, cut = cuts[CUT * at + 3] == 1)
+                pieces[at] = piece
+                widest = maxOf(widest, piece.layout.width)
+                top = piece.bottom
             }
-            add(start, until, isWide = false)
+            if (run >= 0) {
+                val end = runs[RUN * run + 1]
+                val whole = was?.takeIf { last < kept && it.last == last && it.end == end }?.also { it.settled = true }
+                wides.add(whole ?: Wide(first, last, start, end, from, top, widest, indent, code, runs[RUN * run + 3], pad, inset))
+            }
+            top += pad
+            first = last + 1
         }
-        var run = 0
-        while (run < runs.size) {
-            val start = runs[run]
-            val end = runs[run + 1]
-            // The newline before a run and the one after it end the lines around it: no piece draws them.
-            if (start > at) prose(at, start - 1)
-            add(start, end, isWide = true, code = runs[run + 2] == 1, wash = runs[run + 3])
-            at = end + 1
-            run += 4
-        }
-        if (at < text.length || pieces.isEmpty()) prose(at, text.length)
-        return pieces.toTypedArray()
+        return Laid(pieces.requireNoNulls(), wides.toTypedArray(), top, styled.takeIf { kept == 0 && wides.none(Wide::code) })
     }
 
-    /** The pieces of a row's version before, of which those over text that reads the [same] up to there still stand. */
-    private class Kept(private val pieces: Array<Piece>, private val same: Int) {
-        fun piece(at: Int, start: Int, end: Int, wide: Boolean, code: Boolean, wash: Int, cut: Boolean, top: Int): Piece? =
-            pieces.getOrNull(at)?.takeIf {
-                it.start == start && it.end == end && it.wide == wide && it.code == code && it.wash == wash && it.cut == cut && it.top == top &&
-                    // A piece not cut after its newline ends before one, which has to be there still.
-                    (if (cut) end <= same else end < same)
-            }
+    /**
+     * Puts into [pieces] those of the row's version [before] that still stand, over the text that reads the [same] in both,
+     * from its first on; how many. A piece's place follows from those above it, so none stands after one that does not.
+     */
+    private fun keep(before: Built, cuts: IntArray, runs: IntArray, same: Int, pieces: Array<Piece?>): Int {
+        for (at in pieces.indices) {
+            val piece = before.pieces.getOrNull(at) ?: return at
+            val end = cuts[CUT * at + 1]
+            val run = cuts[CUT * at + 2]
+            val wide = before.wides.getOrNull(run)
+            val stands = piece.start == cuts[CUT * at] && piece.end == end && piece.run == run && piece.cut == (cuts[CUT * at + 3] == 1) &&
+                (run < 0 || wide != null && wide.code == (runs[RUN * run + 2] == 1) && wide.wash == runs[RUN * run + 3]) &&
+                // A piece not cut after its newline ends before one, which has to be there still.
+                (if (piece.cut) end <= same else end < same)
+            if (!stands) return at
+            pieces[at] = piece.also { it.settled = true }
+        }
+        return pieces.size
+    }
+
+    // The row's text with the styles that touch what is from [from] on, as the row draws it: a code block's ground is its own (RowView).
+    private fun styledFrom(from: Int, text: String, spans: IntArray?, kind: Int, paint: TextPaint, available: Int): Spannable {
+        val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks, over = from, ground = kind == Spans.VIEW_USER)
+        return styled(text, marks, look).also { pushEnds(it, marks, paint, available) }
+    }
+
+    private fun whole(text: String, spans: IntArray?, kind: Int, available: Int): Spannable {
+        val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks)
+        return styled(text, marks, look).also { pushEnds(it, marks, look.paintFor(kind), available) }
     }
 
     /**
@@ -508,7 +561,9 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         private const val CODE_INSET = 12f
         /** A wide run's ints: start, end, code, wash. */
         private const val RUN = 4
-        private val NO_PIECES = emptyArray<Piece>()
+        /** A cut's ints (Growth.cuts): start, end, run, open. */
+        private const val CUT = 4
+        private val NOTHING = Laid(emptyArray(), emptyArray(), 0, null)
         private val NO_PRESSES = IntArray(0)
     }
 

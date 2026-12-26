@@ -12,6 +12,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
 import dev.intentic.app.board.AgeText
@@ -56,6 +58,7 @@ import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
 import dev.intentic.app.web.WebActivity
@@ -77,6 +80,7 @@ class ConversationScreen(
     private val agent: String,
     private val host: Host,
     private val frame: AssistantFrame? = null,
+    place: Place? = null,
 ) : DockHost, MessageHost {
     /** What the conversation asks of the place that shows it. The reads are the core's; a preview's fixture says its own. */
     interface Host {
@@ -97,6 +101,9 @@ class ConversationScreen(
 
     /** What the assistant-only shell puts round its one conversation: its [bar], and the [notice] of a link that is down. */
     class AssistantFrame(val bar: View, val notice: View)
+
+    /** Where its reader is, for the screen that takes this one's place; null at its end. */
+    val place: Place? get() = transcript.place
 
     /** The whole screen, for its place to add under a root the keyboard shrinks. */
     val view: View
@@ -144,6 +151,7 @@ class ConversationScreen(
 
     init {
         transcript = TranscriptList(activity, ui, RowLook(activity), this, agent, ::older, host::rowsDrawn, alone = frame != null)
+        place?.let(transcript::goBack)
         composer = Composer(activity, ui, ::send, ::stop, if (frame == null) Composer.Form.CONVERSATION else Composer.Form.ASSISTANT).apply {
             agent(this@ConversationScreen.agent)
             written = { dock.noted() }
@@ -170,7 +178,11 @@ class ConversationScreen(
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         reading = Reading(ui, transcript, frame?.bar ?: checkNotNull(header)).apply { lay(body) }
-        view = ui.column(*listOfNotNull(body, frame?.notice ?: link, dock, composer).toTypedArray())
+        view = LowColumn(ui, writing = { ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime()) == true }) { low ->
+            composer.low(low)
+            dock.low(low)
+            reading.low(low)
+        }.apply { listOfNotNull(body, frame?.notice ?: link, dock, composer).forEach(::addView) }
         // What the New agent sheet or a share handed this conversation on its way here.
         HandOver.collect(agent, composer)
         var board: Any? = null

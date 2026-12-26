@@ -3,6 +3,7 @@ package dev.intentic.app.conversation
 import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.ColorUtils
 import android.view.View
@@ -18,7 +19,7 @@ import kotlin.math.roundToInt
  * [RESERVED] rungs whatever the model offers, so a change of model or effort only repaints it.
  */
 @SuppressLint("ViewConstructor")
-class ComposerRungs(private val ui: Ui) : View(ui.context) {
+class ComposerRungs(private val ui: Ui, private val reach: Rect = Rect()) : View(ui.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bar = RectF()
     private val on = ui.color(R.color.effort_rung)
@@ -33,7 +34,7 @@ class ComposerRungs(private val ui: Ui) : View(ui.context) {
     private var lit = -1
 
     init {
-        background = ui.press(null, PRESS_RADIUS)
+        background = ui.press(null, PRESS_RADIUS, reach)
     }
 
     /** The ladder's [rungs] and the one in effect, [at] from 0; -1 lights none. No rungs leaves the press empty and inert. */
@@ -54,12 +55,13 @@ class ComposerRungs(private val ui: Ui) : View(ui.context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val shown = max(count, RESERVED)
-        setMeasuredDimension(2 * side + (shown * barWidth + (shown - 1) * gap).roundToInt(), ui.dp(HEIGHT))
+        val width = 2 * side + (shown * barWidth + (shown - 1) * gap).roundToInt()
+        setMeasuredDimension(reach.left + width + reach.right, reach.top + ui.dp(HEIGHT) + reach.bottom)
     }
 
     override fun onDraw(canvas: Canvas) {
-        var x = side.toFloat()
-        val y = (height - barHeight) / 2f
+        var x = (reach.left + side).toFloat()
+        val y = reach.top + (height - reach.top - reach.bottom - barHeight) / 2f
         for (index in 0 until count) {
             bar.set(x, y, x + barWidth, y + barHeight)
             paint.color = fills[index]

@@ -201,6 +201,6 @@ priv fn Core.work(c: Core, task: Task) needs { Means } {
 
 priv fn Core.warm(c: Core) needs { mobile.syntax.Onig } {
     provide { mobile.syntax.Colours.Of(c.grammars) } {
-        let _ = mobile.syntax.Colours.colour("ts", "export const a = async (b: string) => b;\n")
+        let _ = mobile.syntax.colour_all("ts", "export const a = async (b: string) => b;\n")
     }
 }

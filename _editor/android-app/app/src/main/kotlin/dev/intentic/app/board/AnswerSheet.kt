@@ -16,6 +16,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,6 +28,7 @@ import dev.intentic.app.conversation.AskCardView
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 import kotlin.math.abs
@@ -112,7 +114,9 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         setPadding(ui.dp(16), 0, ui.dp(4), 0)
     }
     private val pager = Pager()
-    private val body = ui.column(ui.handle(), head).apply {
+    private val body = LowColumn(ui, writing = { it.findFocus() is EditText }) { head.visibility = if (it) View.GONE else View.VISIBLE }.apply {
+        addView(ui.handle())
+        addView(head)
         addView(pager, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         setPadding(0, 0, 0, ui.dp(14))
         clipChildren = false
@@ -253,6 +257,11 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             clipToPadding = false
             addView(content)
             setPadding(ui.dp(16), ui.dp(4), ui.dp(16), 0)
+            // The keyboard took of its height: the box being written in stays, and what stands just over it.
+            addOnLayoutChangeListener { page, _, top, _, bottom, _, was, _, wasBottom ->
+                val box = page.findFocus() as? EditText
+                if (box != null && bottom - top < wasBottom - was) page.post { box.requestRectangleOnScreen(Rect(0, -ui.dp(48), box.width, box.height), true) }
+            }
         }
     }
 
@@ -407,7 +416,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
-            val cap = context.resources.displayMetrics.heightPixels * SHARE
+            val cap = minOf(context.resources.displayMetrics.heightPixels * SHARE, if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Float.MAX_VALUE else MeasureSpec.getSize(heightMeasureSpec).toFloat())
             val childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
             val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
             for (at in 0 until childCount) getChildAt(at).measure(childWidth, childHeight)

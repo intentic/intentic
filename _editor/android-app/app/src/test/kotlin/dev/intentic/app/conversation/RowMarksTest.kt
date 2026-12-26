@@ -41,6 +41,15 @@ class RowMarksTest {
     }
 
     @Test
+    fun aRowGoingOnIsMarkedFromWhereItDoesAndCodeStandsOnItsViewsGround() {
+        val spans = intArrayOf(Spans.VIEW_ASSISTANT, 0, 4, Spans.BOLD, 0, 2, 20, Spans.BLOCK, 0, 8, 12, Spans.ITALIC, 0)
+        val code = listOf(Mark(2, 20, Style.MONO), Mark(2, 20, Style.SCALE, scale = 0.88f))
+        // What ends before it is on words laid out already; what reaches it is said whole.
+        assertEquals(code + Mark(2, 20, Style.BLOCK, 9) + Mark(8, 12, Style.ITALIC), marksOf(spans, 1, 100, inks, over = 4))
+        assertEquals(code, marksOf(spans, 1, 100, inks, over = 12, ground = false))
+    }
+
+    @Test
     fun aToolLineIsInkedByItsState() {
         assertEquals(4, marks(0, 5, Spans.TOOL, 0).first().value)
         assertEquals(2, marks(0, 5, Spans.TOOL, 1).first().value)

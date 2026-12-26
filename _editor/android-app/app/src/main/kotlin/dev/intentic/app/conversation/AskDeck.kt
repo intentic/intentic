@@ -74,6 +74,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private var items: List<DeckItem> = emptyList()
     private var index = 0
     private var folded = false
+    private var low = false
     private var seen = HashSet<String>()
     // Answered here and taken by the core: hidden while the next read of the cards still names them.
     private val gone = HashSet<String>()
@@ -85,7 +86,9 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private var landChosen = false
     private var top: AskCard? = null
 
-    private class Built(val item: DeckItem, val view: View, val card: AskCardView? = null)
+    private class Built(val item: DeckItem, val view: View, val card: AskCardView? = null) {
+        fun low(on: Boolean) = (view as? AskRow)?.low(on)
+    }
 
     private val glyph = ImageView(context).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -147,6 +150,14 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         draw()
     }
 
+    /** No height for its head, and little for its card: what is being answered, over the box it is answered in. */
+    fun low(on: Boolean) {
+        if (on == low) return
+        low = on
+        built.values.forEach { it.low(on) }
+        if (items.isNotEmpty()) draw()
+    }
+
     /** From a card's stub in the transcript: opens the deck on it. */
     fun show(requestId: String) {
         val at = items.indexOfFirst { it.key == requestId }
@@ -173,7 +184,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     // made once the main thread is idle.
     private fun draw() {
         built.keys.retainAll(items.mapTo(HashSet()) { it.key })
-        visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        // The work to land is no words to answer: its row waits for the room.
+        visibility = if (items.isEmpty() || low && items[index] is DeckItem.Land) View.GONE else View.VISIBLE
         val now = (items.getOrNull(index) as? DeckItem.Ask)?.ask
         if (now != top) {
             top = now
@@ -181,8 +193,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         }
         if (items.isEmpty()) return
         val alone = items.size == 1 && items[0] is DeckItem.Land
-        head.visibility = if (alone) View.GONE else View.VISIBLE
-        pager.visibility = if (folded && !alone) View.GONE else View.VISIBLE
+        head.visibility = if (alone || low) View.GONE else View.VISIBLE
+        pager.visibility = if (folded && !alone && !low) View.GONE else View.VISIBLE
         (built[DeckItem.LAND]?.view as? LandRow)?.titled = alone
         say()
         pager.hold(viewAt(index), items.getOrNull(index - 1)?.let { built[it.key]?.view }, items.getOrNull(index + 1)?.let { built[it.key]?.view })
@@ -245,26 +257,53 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         })
     }
 
-    // A card scrolls over its answers, which stay in reach however long it is; it fades at an edge with more past it.
     private fun make(item: DeckItem): Built =
         when (item) {
-            is DeckItem.Ask -> {
-                val card = AskCardView(ui, item.ask, callbacks(item.ask))
-                val words = ScrollView(context).apply {
-                    isVerticalScrollBarEnabled = false
-                    isVerticalFadingEdgeEnabled = true
-                    setFadingEdgeLength(ui.dp(28))
-                    overScrollMode = View.OVER_SCROLL_NEVER
-                    clipToPadding = false
-                    addView(card)
-                    setPadding(ui.dp(14), 0, ui.dp(12), 0)
-                    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-                }
-                card.foot.setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
-                Built(item, ui.column(words, card.foot).apply { clipChildren = false }, card)
-            }
+            is DeckItem.Ask -> AskCardView(ui, item.ask, callbacks(item.ask)).let { Built(item, AskRow(it), it) }
             is DeckItem.Land -> Built(item, LandRow(item).apply { titled = items.size == 1 })
+        }.also { it.low(low) }
+
+    /**
+     * A card scrolls over its answers, which stay in reach however long it is; it fades at an edge with more past it. With
+     * the height of a line or two ([low]) its answers stand beside its words, which keep the whole of that height.
+     */
+    private inner class AskRow(private val card: AskCardView) : LinearLayout(context) {
+        private val words = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(ui.dp(28))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            addView(card)
         }
+
+        init {
+            addView(words)
+            addView(card.foot)
+            card.foot.setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
+            stand(beside = false)
+        }
+
+        fun low(on: Boolean) {
+            if (on != (orientation == HORIZONTAL)) stand(on)
+        }
+
+        private fun stand(beside: Boolean) {
+            orientation = if (beside) HORIZONTAL else VERTICAL
+            words.layoutParams = if (beside) LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f) else LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+            card.foot.layoutParams = LayoutParams(if (beside) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            card.beside(beside)
+            // Under the deck's head its words need no room above them; alone, they stand off the card's edge.
+            words.setPadding(ui.dp(14), if (beside) ui.dp(8) else 0, ui.dp(12), 0)
+        }
+
+        // Words that scroll are cut at their edges, for the answers are under them; shown whole, a picked choice throws its
+        // drop past them.
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            clipChildren = words.canScrollVertically(1) || words.canScrollVertically(-1)
+        }
+    }
 
     // The deck's answers are the screen's, and one the core took slides the next card in.
     private fun callbacks(ask: AskCard): AskCallbacks =
@@ -451,7 +490,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
             val room = MeasureSpec.getSize(heightMeasureSpec).takeIf { MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED && it > 0 }
-            val cap = (room ?: resources.displayMetrics.heightPixels) * SHARE
+            val cap = (room ?: resources.displayMetrics.heightPixels) * if (low) LOW_SHARE else SHARE
             val childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
             val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
             for (index in 0 until childCount) getChildAt(index).measure(childWidth, childHeight)
@@ -615,6 +654,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private companion object {
         /** The most of the room over the keyboard a card takes before it scrolls: the rest is the chat's and the box's. */
         const val SHARE = 0.5f
+        /** The same with next to no room: what the box and the space around it leave. */
+        const val LOW_SHARE = 0.4f
         /** How far across a card is dragged before letting go turns to its neighbour. */
         const val TURN = 0.3f
         /** A fling this many times the platform's least turns the card however short the drag. */

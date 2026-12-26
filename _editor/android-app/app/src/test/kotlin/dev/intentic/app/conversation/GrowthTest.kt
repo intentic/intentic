@@ -1,32 +1,70 @@
 package dev.intentic.app.conversation
 
+import dev.intentic.app.core.Spans
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GrowthTest {
-    private fun bold(start: Int, end: Int) = Mark(start, end, Style.BOLD)
+    // A row's ints as the core says them: its view kind, then `[start, end, kind, arg]` per span.
+    private fun spans(vararg quads: Int) = intArrayOf(Spans.VIEW_ASSISTANT, *quads)
+
+    private fun same(old: String, was: IntArray, new: String, now: IntArray) = Growth.sameUntil(old, was, new, now)
 
     @Test
     fun keepsWhatWasWrittenBefore() {
         val old = "One.\n\nTwo"
-        assertEquals(old.length, Growth.sameUntil(old, listOf(bold(0, 3)), "$old and more", listOf(bold(0, 3))))
-        assertEquals(0, Growth.sameUntil("", emptyList(), old, emptyList()))
-        assertEquals(3, Growth.sameUntil("One.", emptyList(), "One, two", emptyList()))
+        val bold = spans(0, 3, Spans.BOLD, 0)
+        assertEquals(old.length, same(old, bold, "$old and more", bold))
+        assertEquals(0, same("", spans(), old, spans()))
+        assertEquals(3, same("One.", spans(), "One, two", spans()))
     }
 
     @Test
     fun aMarkThatChangedTakesItsWordsWithIt() {
         val text = "One two three four"
-        // Grown at its end, coloured anew, gone and come: each from its own start on.
-        assertEquals(8, Growth.sameUntil(text, listOf(bold(0, 3), bold(8, 13)), text, listOf(bold(0, 3), bold(8, 18))))
-        assertEquals(4, Growth.sameUntil(text, listOf(bold(4, 7)), text, listOf(Mark(4, 7, Style.INK, 1))))
-        assertEquals(0, Growth.sameUntil(text, listOf(bold(0, 3)), text, emptyList()))
-        // One in front of others moves none of them, but which is which is not known: from the earliest on.
-        assertEquals(4, Growth.sameUntil(text, listOf(bold(0, 3), bold(8, 13)), text, listOf(bold(0, 3), bold(4, 7), bold(8, 13))))
-        // One over the whole row, as thinking's is, grows with it: nothing is kept.
-        assertEquals(0, Growth.sameUntil("One", listOf(bold(0, 3)), "One two", listOf(bold(0, 7))))
+        // Coloured anew, gone and come: each from its own start on.
+        assertEquals(4, same(text, spans(4, 7, Spans.BOLD, 0), text, spans(4, 7, Spans.SYNTAX, 1)))
+        assertEquals(0, same(text, spans(0, 3, Spans.BOLD, 0), text, spans()))
+        assertEquals(0, same(text, spans(), text, spans(0, 3, Spans.BOLD, 0)))
+        // One in front of others leaves those as they are.
+        val two = spans(0, 3, Spans.BOLD, 0, 8, 13, Spans.BOLD, 0)
+        assertEquals(4, same(text, two, text, spans(0, 3, Spans.BOLD, 0, 4, 7, Spans.BOLD, 0, 8, 13, Spans.BOLD, 0)))
+        // A press, a day and what a prompt said change nothing that is drawn of the words.
+        assertEquals(text.length, same(text, two, text, spans(0, 3, Spans.BOLD, 0, 0, 7, Spans.PRESS, 9, 8, 13, Spans.BOLD, 0, 0, 1, Spans.DAY, 3)))
+    }
+
+    @Test
+    fun aMarkThatWentOnFurtherLeavesWhatItCoveredBefore() {
+        val text = "One two three four"
+        assertEquals(13, same(text, spans(0, 3, Spans.BOLD, 0, 8, 13, Spans.BOLD, 0), text, spans(0, 3, Spans.BOLD, 0, 8, 18, Spans.BOLD, 0)))
+        assertEquals(8, same(text, spans(4, 13, Spans.BOLD, 0), text, spans(4, 8, Spans.BOLD, 0)))
+        // A code block being written: its last word was plain before the line's end showed what it is.
+        val old = "let a = 1\nlet b"
+        val new = "let a = 1\nlet b = 2"
+        val was = spans(0, 3, Spans.SYNTAX, 1, 8, 9, Spans.SYNTAX, 4, 10, 13, Spans.SYNTAX, 1, 0, old.length, Spans.BLOCK, 0)
+        val now = spans(0, 3, Spans.SYNTAX, 1, 8, 9, Spans.SYNTAX, 4, 10, 13, Spans.SYNTAX, 1, 18, 19, Spans.SYNTAX, 4, 0, new.length, Spans.BLOCK, 0)
+        assertEquals(old.length, same(old, was, new, now))
+    }
+
+    @Test
+    fun aGrowingRowsCodeIsCutBetweenItsLinesAndATableIsNot() {
+        val line = "x".repeat(59) + "\n"
+        val block = line.repeat(9).dropLast(1)
+        val text = "Said.\n\n$block\n\nEnd"
+        val runs = intArrayOf(7, 7 + block.length, 1, 0)
+        fun cuts(runs: IntArray, grows: Boolean) = Growth.cuts(text, runs, grows).toList().chunked(4)
+        // Three lines a piece, each open to the next but the last; the words round it on their own.
+        assertEquals(
+            listOf(listOf(0, 6, -1, 0), listOf(7, 187, 0, 1), listOf(187, 367, 0, 1), listOf(367, 546, 0, 0), listOf(547, 551, -1, 0)),
+            cuts(runs, grows = true),
+        )
+        val whole = listOf(listOf(0, 6, -1, 0), listOf(7, 546, 0, 0), listOf(547, 551, -1, 0))
+        assertEquals(whole, cuts(runs, grows = false))
+        // A table's columns are as wide as its widest line, and an output's lines hang as one.
+        assertEquals(whole, cuts(intArrayOf(7, 7 + block.length, 0, 0), grows = true))
+        assertEquals(listOf(listOf(0, 0, -1, 0)), Growth.cuts("", IntArray(0), true).toList().chunked(4))
     }
 
     @Test

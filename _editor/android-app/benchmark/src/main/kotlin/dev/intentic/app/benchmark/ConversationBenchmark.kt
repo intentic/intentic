@@ -47,7 +47,15 @@ class ConversationBenchmark(private val mode: CompilationMode) {
     @Test
     fun streamLong() = streamed(prose = 40)
 
-    private fun streamed(prose: Int) = rule.measureRepeated(
+    /** One block of code of some 500 lines, which nothing ends until the answer does. */
+    @Test
+    fun streamCode() = streamed(prose = 90, one = "code")
+
+    /** One list of some 170 entries: it may go on after each, so none is known to be its last. */
+    @Test
+    fun streamList() = streamed(prose = 170, one = "list")
+
+    private fun streamed(prose: Int, one: String? = null) = rule.measureRepeated(
         packageName = APP,
         metrics = listOf(FrameTimingMetric()),
         compilationMode = mode,
@@ -55,7 +63,7 @@ class ConversationBenchmark(private val mode: CompilationMode) {
         iterations = 3,
         setupBlock = { pressHome() },
     ) {
-        startActivityAndWait(conversation(stream = true, prose = prose))
+        startActivityAndWait(conversation(stream = true, prose = prose, one = one))
         rows()
         // The fixture streams from 1.5 s after opening for 10 s.
         SystemClock.sleep(12_000)

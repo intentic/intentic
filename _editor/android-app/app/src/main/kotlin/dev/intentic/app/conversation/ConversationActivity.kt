@@ -42,7 +42,7 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
         }
         agent = opening
         val ui = Ui(this)
-        val shown = ConversationScreen(this, ui, opening, this).also { screen = it }
+        val shown = ConversationScreen(this, ui, opening, this, place = Place.of(savedInstanceState)).also { screen = it }
         if (savedInstanceState == null) intent.getStringExtra(EXTRA_COMPOSE)?.let(shown::offer)
         ui.ground(this)
         setContentView(FrameLayout(this).apply {
@@ -69,7 +69,9 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (screen != null) outState.putString(AGENT, agent)
+        val screen = screen ?: return
+        outState.putString(AGENT, agent)
+        screen.place?.save(outState)
     }
 
     override fun onDestroy() {

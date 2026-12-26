@@ -51,7 +51,7 @@ pub fn read(rows: &std::sync::Mutex<Conversation>, index: usize) -> Option<Arc<(
     context.settle(&row, settled.as_ref());
     let drawn = Arc::new(row::render(&row, &context));
     if let Ok(mut held) = rows.lock() {
-        held.keep(index, stamp, drawn.clone(), context.settled);
+        held.keep(index, stamp, drawn.clone(), context.go_on());
     }
     Some(drawn)
 }
@@ -722,7 +722,7 @@ impl Conversation {
         context.settle(row, self.rendered[index].settled.as_ref());
         let drawn = Arc::new(row::render(row, &context));
         let stamp = self.rendered[index].stamp;
-        self.keep(index, stamp, drawn.clone(), context.settled);
+        self.keep(index, stamp, drawn.clone(), context.go_on());
         Some(drawn)
     }
 }

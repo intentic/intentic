@@ -54,7 +54,7 @@ priv fn tool(index: u64, name: str, target: str, move status: mobile.wire.ToolSt
 pub fn inflate(json: [u8], count: u64) -> (Vec<mobile.wire.TranscriptRow>, StreamSpec) fails { jsonx.Bad } {
     let fixture: Fixture = jsonx.decode<Fixture>(json)?
     let count: u64 = std.num.min(count, MOST_ROWS)
-    let rows: Vec<mobile.wire.TranscriptRow> = []
+    let rows: Vec<mobile.wire.TranscriptRow> = Vec.with_capacity(count)
     let copy: u64 = 0
     while rows.len() < count && fixture.rows.len() > 0 {
         for source in fixture.rows {

@@ -170,6 +170,7 @@ class FingersTest {
             onMain { Selection.setSelection(text.text as Spannable, 0, PICKED) }
             settle(1_500)
             assertEquals("the words picked", PICKED, onMain { text.takeIf(View::isAttachedToWindow)?.selectionEnd })
+            ours()
             assertTrue("a phone's back is taken", automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             settle(1_000)
             assertTrue("still in the conversation", front() === screen)
@@ -184,6 +185,7 @@ class FingersTest {
 
     /** Fingers put down at [from] one after the other, moved to [to] over [ms], and lifted. */
     private fun touch(from: List<PointF>, to: List<PointF>, ms: Long = 120) {
+        ours()
         val down = SystemClock.uptimeMillis()
         send(down, MotionEvent.ACTION_DOWN, from.take(1))
         if (from.size > 1) send(down, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), from)

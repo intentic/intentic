@@ -1,8 +1,8 @@
 /// What an answer still being written keeps (settled.blood) reads as the whole does. The Rust's twin: settled.rs.
 namespace mobile.render
 
-/// What an answer is made of, then what may trip a cut: lists that go on, fences in them and left open, HTML over empty lines,
-/// a definition used before it.
+/// What an answer is made of, then what may trip a cut: lists that go on, start under a line and hold others, fences in them and
+/// left open, HTML over empty lines, a definition used before it, lines of marks that are a rule or a table's.
 priv fn parts() -> Vec<str> {
     [
         "Reading the handler first, since the route and the job agree.\n\n",
@@ -37,6 +37,44 @@ priv fn parts() -> Vec<str> {
         "a [ref] b\n",
         "[ref]: https://ref.dev\n",
         "2024 was a year.\n",
+        "## Files\n- a\n- b\n",
+        "These:\n- one\n- two\n",
+        "1. one\n2. two\n3. three\n",
+        "5. on\n",
+        "1) once\n",
+        "- a\n  - b\n\t- c\n",
+        " - shifted\n",
+        "- - -\n",
+        "- | -\n",
+        "a | b\n",
+        "  <!-- in\n",
+        "```a`b\n",
+        "```c```\n",
+        "- [ref]: https://in.dev\n",
+        "words\n",
+        "    - deep\n",
+        "- a\n\n  more\n\n- b\n",
+        "\tcode\n",
+        "> - quoted\n",
+        "===\n",
+        "- ~~~\n",
+        "+ plus\n",
+        "- ```sh\n  a\n  ```\n- b\n",
+        "-\n",
+        "```rust\nfn a() -> u8 { 1 }\n/* on\n",
+        "over */\n\n",
+        "~~~js\nlet a = `x\n",
+        "```sh\ncat <<A\nb\n",
+        "  \n",
+        "- a\r\n",
+        "``` c++ x\n",
+        "```a&amp;b\n",
+        "10. ten\n",
+        "-     code\n",
+        "# \n",
+        "*emph* on\n",
+        "```\t\n",
+        "  set in\n",
     ]
 }
 
@@ -48,44 +86,78 @@ priv fn grown(had: Option<Settled>, text: str) -> Rendered needs { mobile.syntax
     b.finish()
 }
 
+/// Writes `text` a few characters at a time, each length read as the whole of it is; how often something was settled.
+priv fn write(text: str, step: u64) -> u64 needs { mobile.syntax.Colours } {
+    let had: Option<Settled> = .None
+    let some: u64 = 0
+    let to: u64 = 0
+    while to < text.len() {
+        to = std.num.min(to + step, text.len())
+        while to < text.len() && text.byte(to) & 0xc0 == 0x80 { to += 1 }
+        let now: str = text[..to].clone()
+        had = settled(move had, now, .En)
+        assert grown(had, now) == markdown(now, .En)
+        some += if had is .Some(_) { 1 } else { 0 }
+    }
+    some
+}
+
 test "an answer being written reads as the whole does at every length" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let parts: Vec<str> = parts()
         let seed: u64 = 20261225
         let some: u64 = 0
-        for round in 0..60 {
-            let of: u64 = if round % 2 == 0 { parts.len() } else { ORDINARY }
+        for round in 0..120 {
+            let of: u64 = if round % 3 != 0 { parts.len() } else { ORDINARY }
             let text: str = ""
             for _ in 0..12 {
                 seed = (seed * 48271) % 2147483647
                 text.push(parts[(seed / 7) % of])
             }
-            let had: Option<Settled> = .None
-            let to: u64 = 0
-            while to < text.len() {
-                to = std.num.min(to + 5, text.len())
-                while to < text.len() && text.byte(to) & 0xc0 == 0x80 { to += 1 }
-                let now: str = text[..to].clone()
-                had = settled(move had, now, .En)
-                assert grown(had, now) == markdown(now, .En)
-                some += if had is .Some(_) { 1 } else { 0 }
-            }
+            some += write(text, 3 + round % 4)
         }
-        assert some > 600
+        assert some > 1200
     } }
 }
 
 test "an answer being written keeps what is finished and reads the rest" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let text: str = "One.\n\nTwo **bold**.\n\n```\ncode\n\nmore\n```\n\nThree"
-        assert finished(text, 0) == .Some(text.len() - 5)
-        // A list may go on; a fence is open; a definition changes words before it.
-        assert finished("One.\n\n- a\n\n- b", 0) == .Some(0)
-        assert finished("One.\n\n```\na\n\nb", 0) == .Some(6)
-        assert finished("One [r].\n\nTwo\n\n[r]: x", 0) is .None
         let had: Option<Settled> = settled(.None, text, .En)
-        assert had is .Some(held) && held.rendered == markdown(text[..text.len() - 5], .En)
+        assert had is .Some(held) && held.source.len() == text.len() - 5 && held.rendered == markdown(text[..text.len() - 5], .En)
+        assert finished("One [r].\n\nTwo\n\n[r]: x", 0, .None) is .None
+        assert finished("One [r].\n\n- [r]: x", 0, .None) is .None
+        assert finished("One.\n\n- a\n\n  b", 0, .None) == .Some(Cut { at: 6 })
+        assert finished("One.\n\n- a\n\n- b", 0, .None) == .Some(Cut { at: 11, goes_on: .List('-') })
+        assert finished("One:\n2. a", 0, .None) == .Some(Cut { at: 0 })
+        assert finished("- | -\nOne\n\n- b", 0, .None) == .Some(Cut { at: 0 })
         // Another text in the row's place.
         assert settled(move had, "Else", .En) is .None
+    } }
+}
+
+test "a long list and a long code block settle as they are written" {
+    let list: str = ""
+    let loose: str = ""
+    let code: str = ""
+    for n in 1..100u64 {
+        list.push("$n. **step** $n\n    - part\n")
+        loose.push("$n. **step** $n\n\n    - part\n")
+        code.push("let a$n = \"b\"; /* $n\n */\n")
+    }
+    let texts: [(str, u64); 4] = [
+        ("Steps:\n$list", 40),
+        ("Steps:\n\n$loose", 40),
+        ("Code:\n```rust\n$code", 2),
+        ("Code:\n```rust\n$code```\nDone", 5),
+    ]
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        for (text, tail) in texts {
+            let had: Option<Settled> = settled(.None, text, .En)
+            assert had is .Some(held) && text.len() - held.source.len() < tail
+            assert grown(had, text) == markdown(text, .En)
+            // As it was written, not only at its end.
+            let _ = write(text[..2000], 37)
+        }
     } }
 }

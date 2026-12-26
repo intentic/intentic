@@ -9,6 +9,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.TouchDelegate
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
@@ -136,6 +137,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // A waiting card's answer, made the first time this view shows one (redesign area 5).
     private var ask: CardAsk? = null
     private var card: BoardCard? = null
+    private val reached = Rect()
     // The tray's riders whose corner is a clock, moved on with the card's own.
     private val riderClocks = ArrayList<Pair<BoardCard, TextView>>()
 
@@ -149,6 +151,20 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         addView(reactions)
         addView(tray)
         for (piece in listOf(title, age, chip, note, clock, evidence)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    // A title of one line with something under it is 36dp of press. What stands under it leaves the card's ground bare
+    // beside it (a pill's own row) or over it (a question's words), and the 48 a finger is promised are taken from that;
+    // a press standing there keeps its own.
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val finger = ui.dp(48)
+        if (head.height >= finger || height <= head.height) {
+            touchDelegate = null
+        } else if (reached.right != width || touchDelegate == null) {
+            reached.set(0, 0, width, finger)
+            touchDelegate = TouchDelegate(reached, head)
+        }
     }
 
     private fun side(topMargin: Int) = ImageView(context).apply {

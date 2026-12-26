@@ -55,7 +55,6 @@ class EmailSignIn(private val ui: Ui, private val stage: EmailStage) {
     }
     private val code = ui.field("", InputType.TYPE_CLASS_NUMBER).apply {
         id = View.generateViewId()
-        contentDescription = context.getString(R.string.auth_email_sign_in_code_label)
         // Both, so a code read off the mail notification or an SMS-style suggestion strip can fill it.
         setAutofillHints("emailOTPCode", "smsOTPCode")
         filters = arrayOf(DIGITS, InputFilter.LengthFilter(CODE_LENGTH))
@@ -92,6 +91,9 @@ class EmailSignIn(private val ui: Ui, private val stage: EmailStage) {
         ui.spaced(again, top = 4),
         different,
     ).apply { visibility = View.GONE }
+
+    /** The field the digits go in, for the heading over it, which names it. */
+    val digits: Int get() = code.id
 
     private val presses = listOf(send, signInButton, different)
     private var held = false

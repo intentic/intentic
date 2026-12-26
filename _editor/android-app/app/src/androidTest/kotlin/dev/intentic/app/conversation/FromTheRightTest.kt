@@ -47,6 +47,20 @@ class FromTheRightTest {
         }
     }
 
+    /** What the core writes at the bars of a table with Hebrew in it: a left-to-right mark, without which two cells change places. */
+    @Test
+    fun aTablesCellsStandInTheOrderOfItsColumns() {
+        fun at(bar: String): List<Float> {
+            val line = listOf("שם", "עיר", "גיל").joinToString(bar)
+            val layout = laid(Said(line, Spans.VIEW_ASSISTANT, 0, line.length, Spans.TABLE, 0)).pieces.single().layout
+            // The middle of each cell's first letter, which stands at the cell's right.
+            return listOf("שם", "עיר", "גיל").map { cell -> line.indexOf(cell).let { (layout.getPrimaryHorizontal(it) + layout.getSecondaryHorizontal(it + 1)) / 2 } }
+        }
+        val marked = at(" \u200E│ ")
+        assertEquals(marked.sorted(), marked)
+        assertTrue("the mark is what keeps them", at(" │ ").let { it != it.sorted() })
+    }
+
     @Test
     fun anOutputStartsAtItsLeft() {
         val text = "שלום\n" + "a line far wider than the screen, ".repeat(6)

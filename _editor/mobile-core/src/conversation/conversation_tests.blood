@@ -433,3 +433,21 @@ test "an answer reads the same while it streams in and once it has ended" {
         assert c.slots[0].settled is .None
     } }
 }
+
+test "an answer that ends with where its links go has them all" {
+    let words: str = "See [the docs][d].\n\nThen more.\n\nAnd"
+    let last: str = " on.\n\n[d]: https://docs.dev\n"
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, words.clone())])
+    let whole: Conversation = Conversation.new(Settings {})
+    let _ = whole.reset(page_of([of_run(.Assistant, "$words$last")], 0))
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let _ = c.rendered(0)
+        // Its last words and its end come before it is drawn again, as they do for a row off the screen.
+        let _ = c.apply(.Text { index: 0, text: last.clone() })
+        let _ = c.ended()
+        let drawn = c.rendered(0)
+        assert drawn is .Some(row) && row.rendered.targets == ["https://docs.dev"]
+        assert drawn == whole.rendered(0)
+    } }
+}

@@ -1,106 +1,440 @@
-/// An answer still being written, read block by block. Its finished blocks are rendered once and kept; each new word renders
-/// only what follows them, so a long answer's costs what a short one's does.
+/// An answer still being written, read block by block. What of it is finished is rendered once and kept: its blocks, the
+/// items of a list that goes on, the lines of a code block still open. Each new word renders only what follows, so a long
+/// answer's costs what a short one's does, and one that is a single long block or list too. The Rust's twin: settled.rs.
 namespace mobile.render
 
-/// The start of a text whose blocks nothing written after it can change, and what they read as.
-@derive(Eq)
+/// The start of a text that nothing written after it can change, and what it reads as.
 pub struct Settled {
     source: str
+    /// The line it goes on with, which it was told finished by.
+    next: str
     rendered: Rendered
+    within: Within
 }
 
-/// What `text` has settled, given what an earlier version of it `had`. `None` where nothing has, or where a part may still
-/// change what stands before it.
-pub fn settled(move had: Option<Settled>, text: str, locale: mobile.words.Locale) -> Option<Settled> needs { mobile.syntax.Colours } {
-    let b: Builder = Builder.new(locale)
-    let from: u64 = 0
-    if had is .Some(held) && text.starts_with(held.source) { from = held.source.len() }
-    let cut: u64 = finished(text, from)?
-    if cut == 0 { return .None }
-    if had is .Some(held) && from > 0 {
-        if cut == from { return move had }
-        b.append(held.rendered, 0)
-    }
-    b.markdown(text[from..cut])
-    .Some(Settled { source: text[..cut].clone(), rendered: b.finish() })
+/// What the text goes on in where a [[Settled]] ends.
+enum Within {
+    /// Nothing: a block starts there.
+    Between
+    /// A list, whose next item starts there: its mark, and that item's number unless it is one of bullets.
+    List { mark: u8, number: Option<u64> }
+    /// A fenced block, whose lines so far are drawn.
+    Code(OpenCode)
 }
 
-/// [[Builder.markdown]] of a `text` whose start is `settled` already.
-pub fn Builder.markdown_after(mut b: Builder, settled: Settled, text: str) needs { mobile.syntax.Colours } {
-    if !text.starts_with(settled.source) { return b.markdown(text) }
-    b.append(settled.rendered, 0)
-    b.markdown(text[settled.source.len()..])
+/// A fenced block at the margin that nothing has closed yet.
+struct OpenCode {
+    fence: Fence
+    /// Where it starts in the text drawn, and its first span.
+    start: i32
+    spans: u64
+    reading: mobile.syntax.Reading
 }
 
 /// A fence left open: its mark, how many of them, and how far in it stands.
-@derive(Copy)
+@derive(Copy, Eq)
 struct Fence {
     mark: u8
     length: u64
     margin: u64
 }
 
-/// How far `text` is finished from `from`, the start of a block outside any other: up to the last line that starts a block of
-/// its own whatever follows. That is one after an empty line, at the margin, that is no list item's, since a list may go on
-/// after an empty line and a fence or an HTML block runs over one. `None` with a link's definition in it, which changes words
-/// anywhere.
-fn finished(text: str, from: u64) -> Option<u64> {
+/// The fence `line` opens. Words between a mark and another on its line are code in a line of words.
+priv fn fence_of(line: [u8]) -> Option<Fence> {
+    let margin: u64 = 0
+    while margin < line.len() && line[margin] == ' ' { margin += 1 }
+    if margin == line.len() || (line[margin] != '`' && line[margin] != '~') { return .None }
+    let mark: u8 = line[margin]
+    let to: u64 = margin
+    while to < line.len() && line[to] == mark { to += 1 }
+    if to - margin < 3 { return .None }
+    if mark == '`' && std.bytes.find_byte(line, to, line.len(), '`') < line.len() { return .None }
+    .Some(Fence { mark, length: to - margin, margin })
+}
+
+fn Fence.closed_by(f: Fence, line: [u8]) -> bool {
+    let from: u64 = 0
+    while from < line.len() && line[from] == ' ' { from += 1 }
+    let to: u64 = from
+    while to < line.len() && line[to] == f.mark { to += 1 }
+    if to - from < f.length || from >= f.margin + 4 { return false }
+    while to < line.len() && (line[to] == ' ' || line[to] == '\t') { to += 1 }
+    to == line.len()
+}
+
+/// Up to where a text's lines are the open block's code, whole, and where what follows the line that closes it starts.
+struct Lines {
+    to: u64
+    after: Option<u64>
+}
+
+/// The [[Lines]] of `text` from `from`, in the block `f` opened. `.None` where a character stands in them that the parser reads
+/// as another.
+fn Fence.lines(f: Fence, text: [u8], from: u64) -> Option<Lines> {
+    let at: u64 = from
+    while at < text.len() {
+        let end: u64 = std.bytes.find_byte(text, at, text.len(), '\n')
+        if is_odd(text[at..end]) { return .None }
+        if end == text.len() { break }
+        if f.closed_by(text[at..end]) {
+            // Not every parser takes a tab after it for nothing.
+            if std.bytes.find_byte(text, at, end, '\t') < end { return .None }
+            return .Some(Lines { to: at, after: .Some(end + 1) })
+        }
+        at = end + 1
+    }
+    .Some(Lines { to: at, after: .None })
+}
+
+/// Whether a code block's text would not hold `text` as it is written.
+priv fn is_odd(text: [u8]) -> bool {
+    std.bytes.find_byte(text, 0, text.len(), '\r') < text.len() || std.bytes.find_byte(text, 0, text.len(), 0) < text.len()
+}
+
+/// What `text` has settled, given what an earlier version of it `had`. `.None` where nothing has, or where a part may still
+/// change what stands before it.
+pub fn settled(move had: Option<Settled>, text: str, locale: mobile.words.Locale) -> Option<Settled> needs { mobile.syntax.Colours } {
     let bytes: [u8] = text
-    let cut: u64 = from
+    let kept: Option<Settled> = if had is .Some(held) && held.starts(text) { move had } else { .None }
+    let at: u64 = if kept is .Some(held) { held.source.len() } else { 0 }
+    let within: Within = if kept is .Some(held) { held.within.clone() } else { .Between }
+    let b: Builder = Builder.new(locale)
+    // Built on once something is settled that was not.
+    let begun: bool = false
+    loop {
+        if within is .Code(held) {
+            let lines: Lines = held.fence.lines(text, at)?
+            if lines.to == at && lines.after is .None { break }
+            let open: OpenCode = held.clone()
+            begin(mut b, mut begun, kept)
+            code_lines(mut b, mut open.reading, bytes[at..lines.to])
+            at = lines.to
+            let .Some(after) = lines.after else {
+                within = .Code(open)
+                break
+            }
+            end_code(mut b, open.start, open.spans)
+            within = .Between
+            at = after
+            continue
+        }
+        let list: Option<u8> = if within is .List { mark, .. } { .Some(mark) } else { .None }
+        let cut: Cut = finished(text, at, list)?
+        if cut.at > at {
+            begin(mut b, mut begun, kept)
+            let number: Option<u64> = blocks(mut b, text[at..cut.at], within.number())
+            within = if cut.goes_on is .List(mark) { .List { mark, number } } else { .Between }
+            at = cut.at
+        }
+        let .Code(fence) = cut.goes_on else { break }
+        let line: u64 = std.text.find_byte_in(text, at, text.len(), '\n')
+        begin(mut b, mut begun, kept)
+        b.block(false)
+        let language: str = first_word(text[at + fence.length..line])
+        within = .Code(OpenCode {
+            fence,
+            start: b.at(),
+            spans: b.spans.len(),
+            reading: mobile.syntax.Reading.new(grammar(language)),
+        })
+        at = line + 1
+    }
+    if !begun { return move kept }
+    let end: u64 = if within is .Code(_) { at } else { std.num.min(std.text.find_byte_in(text, at, text.len(), '\n') + 1, text.len()) }
+    .Some(Settled { source: text[..at].clone(), next: text[at..end].clone(), rendered: b.finish(), within })
+}
+
+priv fn begin(mut b: Builder, mut begun: bool, kept: Option<Settled>) {
+    if begun { return }
+    begun = true
+    if kept is .Some(held) { b.append(held.rendered, 0) }
+}
+
+/// Whether `text` starts with what is settled, and goes on as it was told finished by.
+pub fn Settled.starts(s: Settled, text: str) -> bool {
+    text.starts_with(s.source) && text[s.source.len()..].starts_with(s.next)
+}
+
+/// The next item's number, for a text that starts in a list: `.None` in it for one of bullets.
+fn Within.number(w: Within) -> Option<Option<u64>> { if w is .List { number, .. } { .Some(number) } else { .None } }
+
+/// [[Builder.markdown]] of a `text` whose start is `settled` already.
+pub fn Builder.markdown_after(mut b: Builder, settled: Settled, text: str) needs { mobile.syntax.Colours } {
+    if !settled.starts(text) { return b.markdown(text) }
+    let from: u64 = settled.source.len()
+    let .Code(held) = settled.within else {
+        b.append(settled.rendered, 0)
+        let _ = blocks(mut b, text[from..], settled.within.number())
+        return
+    }
+    let .Some(lines) = held.fence.lines(text, from) else { return b.markdown(text) }
+    let bytes: [u8] = text
+    // A last line still being written may be the one that closes it already, and one of nothing but spaces has its words still
+    // on their way.
+    let last: [u8] = bytes[lines.to..]
+    let ends: bool = lines.after is .Some(_) || held.fence.closed_by(last)
+    if ends && lines.after is .None && std.bytes.find_byte(last, 0, last.len(), '\t') < last.len() { return b.markdown(text) }
+    let open: OpenCode = held.clone()
+    let start: i32 = b.at() + open.start
+    let spans: u64 = b.spans.len() + open.spans
+    b.append(settled.rendered, 0)
+    code_lines(mut b, mut open.reading, bytes[from..lines.to])
+    if !ends && !is_spaces(last) { code_lines(mut b, mut open.reading, last) }
+    end_code(mut b, start, spans)
+    if lines.after is .Some(after) { b.markdown(text[after..]) }
+}
+
+priv fn is_spaces(line: [u8]) -> bool {
+    for c in line { if c != ' ' && c != '\t' { return false } }
+    true
+}
+
+/// The first word of what a fence says, which is plain.
+priv fn first_word(info: str) -> str {
+    let from: u64 = 0
+    while from < info.len() && (info.byte(from) == ' ' || info.byte(from) == '\t') { from += 1 }
+    let to: u64 = from
+    while to < info.len() && info.byte(to) != ' ' && info.byte(to) != '\t' { to += 1 }
+    info[from..to].clone()
+}
+
+/// How far a text is finished, and what it goes on in there.
+@derive(Copy, Eq)
+struct Cut {
+    at: u64
+    goes_on: GoesOn = .Blocks
+}
+
+@derive(Copy, Eq)
+enum GoesOn {
+    Blocks
+    /// The next item of the list whose mark this is.
+    List(u8)
+    /// A fenced block at the margin, its first line whole.
+    Code(Fence)
+}
+
+/// Whether a list is open at the margin.
+@derive(Copy)
+enum Listed {
+    /// None is. `words`: the block being read is one that a list's item ends, a paragraph or a heading.
+    No { words: bool }
+    /// One is: its mark, and how far in its last item's own lines stand.
+    Open { mark: u8, inner: u64 }
+    /// One may be.
+    Unsure
+}
+
+/// How far `text` is finished from `from`, where a block starts outside any other, or the next item of the list marked `list`:
+/// up to the last line that starts a block of its own, or the list's next item, whatever follows. An HTML block may run over an
+/// empty line, so nothing after one is known to be on its own. `.None` with a link's definition in it, which changes words
+/// anywhere.
+fn finished(text: str, from: u64, list: Option<u8>) -> Option<Cut> {
+    let bytes: [u8] = text
+    let cut: Cut = Cut { at: from }
+    let listed: Listed = .No { words: false }
+    if list is .Some(mark) {
+        cut.goes_on = .List(mark)
+        listed = .Open { mark, inner: 0 }
+    }
+    // A fence that is not cut at: one set in, or in a list's item, which ends with the item.
     let fence: Option<Fence> = .None
-    let after_blank: bool = false
+    let in_item: bool = false
+    let after_blank: bool = true
     // The blocks from here on may hold an empty line: nothing after is known to be on its own.
     let lost: bool = false
     let next: u64 = from
     while next < bytes.len() {
         let start: u64 = next
         let end: u64 = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
+        let whole: bool = end < bytes.len()
         next = end + 1
         if end > start && bytes[end - 1] == '\r' { end -= 1 }
-        let at: u64 = start
-        while at < end && bytes[at] == ' ' { at += 1 }
-        if at == end {
+        let line: [u8] = bytes[start..end]
+        let indent: u64 = 0
+        while indent < line.len() && line[indent] == ' ' { indent += 1 }
+        if indent == line.len() {
             after_blank = true
             continue
         }
+        let first: u8 = line[indent]
         let opened: bool = after_blank
         after_blank = false
-        let indent: u64 = at - start
-        let first: u8 = bytes[at]
-        let past: u64 = at
-        while past < end && bytes[past] == first { past += 1 }
-        let run: u64 = past - at
+        let column: u64 = column(line)
+        let own: bool = listed is .Open { inner, .. } && inner > 0 && column >= inner
         if fence is .Some(open) {
-            if indent < open.margin {
-                // An item's fence that its item's end cut off, or was closed further out: which is not known here.
+            if in_item && !own {
+                // Its item's end cuts it off.
+                fence = .None
+            } else if !in_item && indent < open.margin {
+                // One in an item that is not known of, or closed further out.
                 lost = true
                 fence = .None
             } else {
-                while past < end && (bytes[past] == ' ' || bytes[past] == '\t') { past += 1 }
-                if first == open.mark && run >= open.length && indent < open.margin + 4 && past == end { fence = .None }
+                if open.closed_by(line) {
+                    fence = .None
+                    // As in [[Fence.lines]]: it may be open still.
+                    lost = lost || std.bytes.find_byte(line, 0, line.len(), '\t') < line.len()
+                }
                 continue
             }
         }
-        if first == '[' && std.bytes.find(bytes, at, end, b"]:") < end { return .None }
+        if defines(line) { return .None }
         if lost { continue }
-        if opened && indent == 0 && alone(bytes[at..end]) { cut = start }
-        if indent < 4 && (first == '`' || first == '~') && run >= 3 {
-            fence = .Some(Fence { mark: first, length: run, margin: indent })
-        } else if first == '<' {
-            lost = true
+        let fenced: Option<Fence> = fence_of(line)
+        if own {
+            fence = fenced
+            in_item = true
+            continue
         }
+        in_item = false
+        if column == 0 && fenced is .Some(opens) && whole && is_plain(line[opens.length..]) && !is_odd(bytes[start..]) {
+            return .Some(Cut { at: start, goes_on: .Code(opens) })
+        }
+        if column < 4 && item_of(line[indent..]) is .Some(is) {
+            let goes_on: Option<GoesOn> = match listed {
+                .Open { mark, .. } => .Some(if mark == is.mark { .List(mark) } else { .Blocks }),
+                .No { words } => if opened || (words && is.first) { .Some(.Blocks) } else { .None },
+                .Unsure => .None,
+            }
+            let .Some(into) = goes_on else {
+                listed = .Unsure
+                continue
+            }
+            if column == 0 { cut = Cut { at: start, goes_on: into } }
+            listed = .Open { mark: is.mark, inner: column + is.inner }
+            // One that its marker's line opens stands as far in as its own lines.
+            fence = if fence_of(line[indent + is.holds..]) is .Some(opens) { .Some(Fence { margin: column + is.inner, ..opens }) } else { .None }
+            in_item = true
+            continue
+        }
+        if column > 0 {
+            // Set in, but not as far as an item's own lines are; or a block of its own set in.
+            listed = if listed is .No { words } && !is_mark(first) && !std.text.is_ascii_digit(first) {
+                .No { words: is_words(line) && (if column < 4 { words || opened } else { words && !opened }) }
+            } else {
+                .Unsure
+            }
+            fence = if column < 4 { fenced } else { .None }
+            lost = first == '<'
+            continue
+        }
+        let by_itself: bool = opened && (listed is .No { .. } || alone(line))
+        if by_itself { cut = Cut { at: start } }
+        listed = if (is_mark(first) || std.text.is_ascii_digit(first)) && !alone(line) {
+            // Nothing but marks so far, an item it may be for all that.
+            .Unsure
+        } else if listed is .No { words } {
+            .No { words: is_words(line) && (words || opened || first == '#') }
+        } else if by_itself {
+            .No { words: is_words(line) }
+        } else {
+            .Unsure
+        }
+        fence = fenced
+        lost = first == '<'
     }
     .Some(cut)
 }
 
-/// Whether a line at the margin that starts so starts a block of its own, however it goes on: words, a heading, a quote, a
-/// table, a fence or words in bold, and not what may be a list's next item.
-priv fn alone(line: [u8]) -> bool {
-    match line[0] {
-        '*' => line.len() > 2 && line[1] == '*' && word(line[2]),
-        '-' | '+' | '<' | '[' | '\t' => false,
-        c => c < '0' || c > '9',
+/// How far in a line's words stand, a tab reaching to the next fourth column.
+priv fn column(line: [u8]) -> u64 {
+    let n: u64 = 0
+    for c in line {
+        if c == ' ' {
+            n += 1
+        } else if c == '\t' {
+            n += 4 - n % 4
+        } else {
+            break
+        }
     }
+    n
 }
 
-priv fn word(c: u8) -> bool { (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0x80 }
+/// Whether a line may define what a link elsewhere goes to, alone or in a quote or an item.
+priv fn defines(line: [u8]) -> bool {
+    for i in 0..line.len() {
+        match line[i] {
+            ' ' | '\t' | '>' | '-' | '+' | '*' | '.' | ')' => (),
+            '[' => return std.bytes.find(line, i, line.len(), b"]:") < line.len(),
+            c => if c < '0' || c > '9' { return false },
+        }
+    }
+    false
+}
+
+/// Whether what a fence says after its marks is read as it is written.
+priv fn is_plain(info: [u8]) -> bool {
+    for c in info { if (c < ' ' && c != '\t') || c >= 0x7f || c == '\\' || c == '&' || c == '`' { return false } }
+    true
+}
+
+/// A line of a paragraph's words or a heading, and of nothing they could be with a line after them.
+priv fn is_words(line: [u8]) -> bool {
+    let i: u64 = 0
+    while i < line.len() && line[i] == ' ' { i += 1 }
+    if i == line.len() { return false }
+    let starts: bool = match line[i] {
+        '*' | '_' | '`' | '#' | '(' | '"' | '\'' => true,
+        c => std.text.is_ascii_alnum(c) || c >= 0x80,
+    }
+    starts && std.bytes.find_byte(line, i, line.len(), '|') == line.len()
+}
+
+priv fn is_mark(c: u8) -> bool { c == '-' || c == '+' || c == '*' }
+
+priv fn digits(line: [u8]) -> u64 {
+    let n: u64 = 0
+    while n < line.len() && line[n] >= '0' && line[n] <= '9' { n += 1 }
+    n
+}
+
+/// A list's item.
+@derive(Copy)
+struct Item {
+    /// What it is marked with: a list goes on while the mark is the same.
+    mark: u8
+    /// Whether it may start a list right under a paragraph: a bullet, or the number one.
+    first: bool
+    /// How far in its own lines stand, and where on this one its words start.
+    inner: u64
+    holds: u64
+}
+
+/// The item a line at the margin is, once it has words that make it one however it goes on: a line of marks alone may turn out a
+/// rule, and one of a number a word.
+priv fn item_of(line: [u8]) -> Option<Item> {
+    let n: u64 = digits(line)
+    if n >= line.len() { return .None }
+    let mark: u8 = line[n]
+    if !(if n == 0 { is_mark(mark) } else { n <= 9 && (mark == '.' || mark == ')') }) { return .None }
+    let holds: u64 = n + 1
+    while holds < line.len() && line[holds] == ' ' { holds += 1 }
+    let spaces: u64 = holds - n - 1
+    if spaces == 0 || holds == line.len() || line[holds] == '\t' { return .None }
+    for c in line[holds..] {
+        match c {
+            ' ' | '\t' | '-' | '_' | '*' | '+' | '|' | ':' => (),
+            // Words further in than four are code, one space in.
+            _ => return .Some(Item {
+                mark,
+                first: n == 0 || (n == 1 && line[0] == '1'),
+                inner: n + 1 + (if spaces > 4 { 1 } else { spaces }),
+                holds,
+            }),
+        }
+    }
+    .None
+}
+
+/// Whether a line at the margin after an empty one starts a block of its own, however it goes on, though a list may be open: not
+/// one that may be the list's next item.
+priv fn alone(line: [u8]) -> bool {
+    let n: u64 = digits(line)
+    if n >= line.len() { return false }
+    let c: u8 = line[n]
+    if n == 0 && (c == '<' || c == '[') { return false }
+    if !(if n == 0 { is_mark(c) } else { c == '.' || c == ')' }) { return true }
+    n + 1 < line.len() && line[n + 1] != ' ' && line[n + 1] != '\t'
+}

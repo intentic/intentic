@@ -123,7 +123,7 @@ class BoardHeader(
             }
         }
         inputType = InputType.TYPE_CLASS_TEXT
-        imeOptions = EditorInfo.IME_ACTION_SEARCH
+        imeOptions = EditorInfo.IME_ACTION_SEARCH or Ui.IN_PLACE
         isSingleLine = true
         background = null
         ui.style(this, Ui.Type.LEAD)

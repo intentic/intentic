@@ -1,6 +1,7 @@
 package dev.intentic.app.shell
 
 import android.annotation.SuppressLint
+import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -13,6 +14,7 @@ import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.board.Sheet
 import dev.intentic.app.conversation.ChatHeader
 import dev.intentic.app.conversation.ConversationScreen
+import dev.intentic.app.conversation.Place
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
@@ -40,6 +42,7 @@ class AssistantShell(
     private val activity: ComponentActivity,
     private val host: ConversationScreen.Host,
     private val signOut: () -> Unit,
+    private var saved: Bundle? = null,
 ) : FrameLayout(activity) {
     private val ui = Ui(activity)
     private var snapshot = Snapshot()
@@ -71,7 +74,9 @@ class AssistantShell(
         val notice = LinkBanner(activity, ui).also { this.notice = it }
         val conversation = place.second
         val body = if (conversation == null) waiting(bar, notice) else {
-            ConversationScreen(activity, ui, conversation, host, ConversationScreen.AssistantFrame(bar, notice)).also { screen = it }.view
+            val was = saved?.takeIf { it.getString(CONVERSATION) == conversation }?.let(Place::of)
+            saved = null
+            ConversationScreen(activity, ui, conversation, host, ConversationScreen.AssistantFrame(bar, notice), was).also { screen = it }.view
         }
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         // The window's insets went round before these views were there.
@@ -108,6 +113,13 @@ class AssistantShell(
         menu.show()
     }
 
+    /** Where in the conversation its reader is, for the shell made after this one. */
+    fun save(state: Bundle) {
+        val place = screen?.place ?: return
+        state.putString(CONVERSATION, shown?.second)
+        place.save(state)
+    }
+
     /** What a share, a shortcut or a page hands over goes in the one box there is. */
     fun take(ask: Ask) {
         screen?.take(ask)
@@ -135,6 +147,7 @@ class AssistantShell(
     private fun switchTo(sandbox: SandboxRow) = Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox.id)))
 
     private companion object {
+        const val CONVERSATION = "assistant"
         // The web's pages, by the addresses the app opens them at (`app-routes.ts` `page.phones()`, `page.account()`).
         const val PHONES = "/phones"
         const val ACCOUNT = "/settings"

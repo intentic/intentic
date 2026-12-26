@@ -93,10 +93,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     /** What a tap on one of the row's presses does: its `Spans.ACT_*` and the value it acts on. */
     var onPress: ((action: Int, value: Int) -> Unit)? = null
 
-    // Which row this view shows (its adapter position), and how far each of its wide pieces is scrolled.
+    // Which row this view shows (its adapter position), and how far each of its [Wide]s is scrolled.
     private var at = RecyclerView.NO_POSITION
     private var scrolls = IntArray(0)
-    // The wide piece under the finger, and the one being dragged or flung, by index; -1 for none.
+    // The one under the finger, and the one being dragged or flung, by index; -1 for none.
     private var grabbed = -1
     private var dragging = -1
     private var flung = -1
@@ -130,8 +130,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
             val resized = field?.height != value?.height || field?.bubbleWidth != value?.bubbleWidth || field?.kind != value?.kind || (field?.day == null) != (value?.day == null)
             field = value
             pressed = -1
-            val pieces = value?.pieces?.size ?: 0
-            if (scrolls.size != pieces) scrolls = scrolls.copyOf(pieces)
+            val wides = value?.wides?.size ?: 0
+            if (scrolls.size != wides) scrolls = scrolls.copyOf(wides)
             val hidden = value?.kind == Spans.VIEW_HIDDEN
             importantForAccessibility = if (hidden) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_YES
             isFocusable = !hidden
@@ -154,7 +154,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), height)
     }
 
-    // Where the text starts, and how wide its column is: what a wide piece is clipped to and scrolls under.
+    // Where the text starts, and how wide its column is: what a [Wide] is clipped to and scrolls under.
     private fun left(row: Built): Int = when {
         inBubble -> width - paddingRight - row.bubbleWidth - padding
         boxed -> paddingLeft + boxPadding
@@ -169,8 +169,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
 
     private fun column(): Int = width - paddingLeft - paddingRight - if (boxed) 2 * boxPadding else 0
 
-    // How far a wide piece scrolls: until its widest line's end shows, clear of a code block's Copy.
-    private fun farthest(piece: Piece): Int = (piece.inset + piece.layout.width + (if (piece.code) copyRoom else 0) - column()).coerceAtLeast(0)
+    // How far a [Wide] scrolls: until its widest line's end shows, clear of a code block's Copy.
+    private fun farthest(wide: Wide): Int = (wide.inset + wide.width + (if (wide.code) copyRoom else 0) - column()).coerceAtLeast(0)
 
     override fun onDraw(canvas: Canvas) {
         val row = row ?: return
@@ -195,29 +195,55 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val left = left(row).toFloat()
         val top = top().toFloat()
         val column = column().toFloat()
-        for (index in row.pieces.indices) {
+        var index = 0
+        while (index < row.pieces.size) {
+            val piece = row.pieces[index]
+            val wide = row.wides.getOrNull(piece.run)
+            canvas.save()
+            if (wide == null) {
+                canvas.translate(left, top + piece.top)
+                if (pressed >= 0) drawPressed(canvas, row, piece)
+                piece.draw(canvas)
+            } else {
+                canvas.translate(left, top + wide.top - wide.pad)
+                if (wide.settled && pressed < 0 && scrolls[piece.run] == 0) {
+                    wide.drawing.draw(canvas, column.toInt(), blockHeight(wide)) { drawWide(it, row, wide, 0, column) }
+                } else {
+                    drawWide(canvas, row, wide, scrolls[piece.run], column)
+                }
+                index = wide.last
+            }
+            canvas.restore()
+            index++
+        }
+    }
+
+    private fun blockHeight(wide: Wide): Int = wide.bottom - wide.top + 2 * wide.pad
+
+    // A code block, an output or a table, from its own top left corner, scrolled by [scroll] under its column.
+    private fun drawWide(canvas: Canvas, row: Built, wide: Wide, scroll: Int, column: Float) {
+        val height = blockHeight(wide).toFloat()
+        canvas.save()
+        // Scrolled under a clip from its indent, so a hung output's indent stays clear as it moves.
+        canvas.clipRect(wide.indent.toFloat(), 0f, column, height)
+        if (wide.code) {
+            wash.color = wide.wash
+            canvas.drawRoundRect(wide.indent.toFloat(), 0f, column, height, wellRadius, wellRadius, wash)
+        }
+        for (index in wide.first..wide.last) {
             val piece = row.pieces[index]
             canvas.save()
-            canvas.translate(left, top + piece.top)
-            if (piece.wide) {
-                // Scrolled under a clip from its indent, so a hung output's indent stays clear as it moves.
-                canvas.clipRect(piece.indent.toFloat(), -piece.pad.toFloat(), column, (piece.layout.height + piece.pad).toFloat())
-                if (piece.code) {
-                    wash.color = piece.wash
-                    canvas.drawRoundRect(piece.indent.toFloat(), -piece.pad.toFloat(), column, (piece.layout.height + piece.pad).toFloat(), wellRadius, wellRadius, wash)
-                }
-                canvas.translate((piece.inset - scrolls[index]).toFloat(), 0f)
-            }
+            canvas.translate((wide.inset - scroll).toFloat(), (wide.pad + piece.top - wide.top).toFloat())
             if (pressed >= 0) drawPressed(canvas, row, piece)
             piece.draw(canvas)
             canvas.restore()
-            if (piece.code) {
-                val blockTop = top + piece.top - piece.pad
-                drawCopy(canvas, piece, left + column, blockTop)
-                val half = edge.strokeWidth / 2
-                block.set(left + piece.indent + half, blockTop + half, left + column - half, blockTop + piece.layout.height + 2 * piece.pad - half)
-                canvas.drawRoundRect(block, wellRadius - half, wellRadius - half, edge)
-            }
+        }
+        canvas.restore()
+        if (wide.code) {
+            drawCopy(canvas, wide, column, height)
+            val half = edge.strokeWidth / 2
+            block.set(wide.indent + half, half, column - half, height - half)
+            canvas.drawRoundRect(block, wellRadius - half, wellRadius - half, edge)
         }
     }
 
@@ -235,16 +261,16 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     // block's own ground, its lines going out in a fade before it (the mock's mask) rather than running under it. The
     // fade runs the block's height, so no line is cut part way down a letter; a line longer than that scrolls clear. It
     // is rounded as the block is, so its solid end keeps the block's corners.
-    private fun drawCopy(canvas: Canvas, piece: Piece, right: Float, top: Float) {
+    private fun drawCopy(canvas: Canvas, wide: Wide, right: Float, height: Float) {
         val glyph = look.glyph(Glyphs.COPY) ?: return
-        fade.shader = look.copyFade(piece.wash, fadeWidth)
+        fade.shader = look.copyFade(wide.wash, fadeWidth)
         val from = right - copyRoom
         canvas.save()
-        canvas.translate(from, top)
-        canvas.drawRoundRect(0f, 0f, copyRoom.toFloat(), (piece.layout.height + 2 * piece.pad).toFloat(), wellRadius, wellRadius, fade)
+        canvas.translate(from, 0f)
+        canvas.drawRoundRect(0f, 0f, copyRoom.toFloat(), height, wellRadius, wellRadius, fade)
         canvas.restore()
         val x = (right - copyInset - (copyChip + copySize) / 2f).toInt()
-        val y = (top + copyInset + (copyChip - copySize) / 2f).toInt()
+        val y = (copyInset + (copyChip - copySize) / 2f).toInt()
         glyph.setBounds(x, y, x + copySize, y + copySize)
         glyph.setTint(look.inks.muted)
         glyph.draw(canvas)
@@ -285,7 +311,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 val dx = event.x - touchX
                 if (abs(dx) > slop || abs(event.y - touchY) > slop) pressed = -1
                 if (dragging < 0 && grabbed >= 0 && abs(dx) > slop && abs(dx) > abs(event.y - touchY)) {
-                    // Sideways over a wide piece: this row scrolls it, and the list and the long press stand aside.
+                    // Sideways over one: this row scrolls it, and the list and the long press stand aside.
                     dragging = grabbed
                     parent?.requestDisallowInterceptTouchEvent(true)
                     cancelLongPress()
@@ -294,7 +320,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                     cancel.recycle()
                 }
                 if (dragging >= 0 && row != null) {
-                    scrolls[dragging] = (grabbedAt - dx.toInt()).coerceIn(0, farthest(row.pieces[dragging]))
+                    scrolls[dragging] = (grabbedAt - dx.toInt()).coerceIn(0, farthest(row.wides[dragging]))
                     invalidate()
                     return true
                 }
@@ -330,7 +356,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val speed = tracker.xVelocity.toInt()
         if (abs(speed) < configuration.scaledMinimumFlingVelocity) return
         flung = index
-        scroller.fling(scrolls[index], 0, -speed, 0, 0, farthest(row.pieces[index]), 0, 0)
+        scroller.fling(scrolls[index], 0, -speed, 0, 0, farthest(row.wides[index]), 0, 0)
         postInvalidateOnAnimation()
     }
 
@@ -344,14 +370,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         }
     }
 
-    // The wide piece at the view's height [y] that has more than its column to show, or -1.
+    // The [Wide] at the view's height [y] that has more than its column to show, or -1.
     private fun wideAt(row: Built, y: Float): Int {
         val local = y - top()
-        for (index in row.pieces.indices) {
-            val piece = row.pieces[index]
-            if (piece.wide && local >= piece.top - piece.pad && local < piece.next && farthest(piece) > 0) return index
-        }
-        return -1
+        return row.wides.indexOfFirst { local >= it.top - it.pad && local < it.bottom + it.pad && farthest(it) > 0 }
     }
 
     // A tap: a code block's Copy, else the press nearest the finger. Whether it did anything.
@@ -359,11 +381,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val left = left(row)
         val top = top()
         val right = left + column()
-        for (index in row.pieces.indices) {
-            val piece = row.pieces[index]
-            val pieceTop = top + piece.top - piece.pad
-            if (piece.code && x >= right - target && x <= right && y >= pieceTop - reach && y <= pieceTop + target) {
-                copy(row, piece)
+        for (wide in row.wides) {
+            val above = top + wide.top - wide.pad
+            if (wide.code && x >= right - target && x <= right && y >= above - reach && y <= above + target) {
+                copy(row, wide)
                 return true
             }
         }
@@ -394,12 +415,11 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     }
 
     private fun pressAtPoint(row: Built, x: Float, y: Float): Int {
-        for (index in row.pieces.indices) {
-            val piece = row.pieces[index]
+        for (piece in row.pieces) {
             if (y < piece.top || y >= piece.bottom) continue
             val layout = piece.layout
             val line = layout.getLineForVertical((y - piece.top).toInt())
-            val along = x + if (piece.wide) scrolls[index] - piece.inset else 0
+            val along = x + if (piece.wide) scrolls[piece.run] - row.wides[piece.run].inset else 0
             if (along < 0 || along > layout.width) return -1
             val offset = layout.getOffsetForHorizontal(line, along)
             val lineStart = layout.getLineStart(line)
@@ -420,8 +440,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         return -1
     }
 
-    private fun copy(row: Built, piece: Piece) {
-        val code = row.text.subSequence(piece.start, piece.end).toString().trimEnd('\n')
+    private fun copy(row: Built, wide: Wide) {
+        val code = row.words.substring(wide.start, wide.end).trimEnd('\n')
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.ui_code_copy_code), code))
         // From Android 13 the system says what was copied itself.
@@ -429,21 +449,25 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     }
 
     // Asked only when an accessibility service reads the row, so a row redrawn every frame of a stream costs nothing.
+    override fun getContentDescription(): CharSequence? {
+        val row = row?.takeIf { it.kind != Spans.VIEW_HIDDEN } ?: return null
+        val words = spoken(row.words, 0, row.words.length)
+        return row.day?.let { "$it. $words" } ?: words
+    }
+
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         val row = row ?: return
         if (row.kind == Spans.VIEW_HIDDEN) return
-        val words = spoken(row.text, 0, row.text.length)
-        info.contentDescription = row.day?.let { "$it. $words" } ?: words
         // "Double-tap and hold to …" what the long press opens.
         info.addAction(AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, context.getString(R.string.ui_action_more_actions)))
         for (press in 0 until row.presses.size / 3) {
-            val label = spoken(row.text, row.presses[3 * press], row.presses[3 * press + 1])
+            val label = spoken(row.words, row.presses[3 * press], row.presses[3 * press + 1])
             if (label.isNotEmpty()) info.addAction(AccessibilityAction(R.id.row_action + press, label))
         }
         val copyLabel = context.getString(R.string.ui_code_copy_code)
-        for (index in row.pieces.indices) {
-            if (row.pieces[index].code) info.addAction(AccessibilityAction(R.id.row_action + COPIES + index, copyLabel))
+        for (index in row.wides.indices) {
+            if (row.wides[index].code) info.addAction(AccessibilityAction(R.id.row_action + COPIES + index, copyLabel))
         }
     }
 
@@ -455,8 +479,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 act(row.presses[3 * n + 2])
                 true
             }
-            n - COPIES in row.pieces.indices && row.pieces[n - COPIES].code -> {
-                copy(row, row.pieces[n - COPIES])
+            n - COPIES in row.wides.indices && row.wides[n - COPIES].code -> {
+                copy(row, row.wides[n - COPIES])
                 true
             }
             else -> super.performAccessibilityAction(action, arguments)

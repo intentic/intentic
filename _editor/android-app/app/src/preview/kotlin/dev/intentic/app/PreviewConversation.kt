@@ -40,8 +40,9 @@ internal const val FIXTURE = "soft-deletes.json"
  * core opens and streams itself (OpenFixture), so no sandbox or sign-in is needed. It takes the spike bench's extras
  * and says `SPIKE_READY` as the spike's arms do, so the bench can measure the real app as one more arm:
  * `adb shell am start -S -W -n dev.intentic.app.debug/dev.intentic.app.PreviewConversation --ei rows 2000 --ez stream true`. With
- * `--ei prose 30` each streamed answer is that many times as long, and with `--ez asks true` the fixture also waits on a
- * card of each kind a person answers, for the deck over the composer.
+ * `--ei prose 30` each streamed answer is that many times as long, with `--es one code` (or `list`) it is one block of code (or
+ * one list) of that many entries, and with `--ez asks true` the fixture also waits on a card of each kind a person answers, for
+ * the deck over the composer.
  *
  * With `--ez specimen true` it shows the core's specimen instead (`_editor/mobile-core/fixtures/specimen.json`): one of
  * every kind of row a transcript has, to look at in light and dark. `--ez odd true` shows words that break layouts
@@ -114,7 +115,16 @@ class PreviewConversation : ConversationActivity() {
         }
         val json = assets.open(FIXTURE).use { it.readBytes().decodeToString() }.let { fixture ->
             val times = intent.getIntExtra("prose", 1)
-            if (times == 1) fixture else JSONObject(fixture).apply { getJSONObject("stream").run { put("prose", "${getString("prose")}\n\n".repeat(times)) } }.toString()
+            val one = intent.getStringExtra("one")
+            if (times == 1 && one == null) fixture else JSONObject(fixture).apply {
+                getJSONObject("stream").run {
+                    put("prose", when (one) {
+                        "code" -> "```ts\n${(1..times).joinToString("") { CODE.format(it) }}```\n"
+                        "list" -> (1..times).joinToString("\n") { "- Entry $it: `liveUsers()` filters on `deleted_at`, so every **read path** skips a retired row." }
+                        else -> "${getString("prose")}\n\n".repeat(times)
+                    })
+                }
+            }.toString()
         }
         val stream = intent.getBooleanExtra("stream", false)
         val request = RequestOpenFixtureInner(
@@ -142,6 +152,8 @@ class PreviewConversation : ConversationActivity() {
     private companion object {
         const val TAG = "Spike"
         const val SPECIMEN = "specimen.json"
+        /** One entry of the long block of code. */
+        const val CODE = "// Step %1\$d: rows older than the date go.\nexport const purge%1\$d = async (before: Date) => {\n    const rows = await db.select().from(users);\n    return rows.filter((row) => row.age > %1\$d);\n};\n\n"
         const val FIXTURE_AGENT = "fixture"
         const val SANDBOX = "preview"
         const val TITLE = "Migrate the users table to soft deletes"

@@ -1063,7 +1063,10 @@ data class EventRowsInner (
 	/// A run is streaming in.
 	val live: Boolean,
 	/// Older rows can be read with [`Request::OlderRows`].
-	val more: Boolean
+	val more: Boolean,
+	/// Where the first of them stands in the whole conversation: a row's place there stays the same as older rows
+	/// come in above it, and from one start of the app to the next.
+	val first: UInt
 )
 
 /// Generated type representing the anonymous struct variant `Counts` of the `Event` Rust enum

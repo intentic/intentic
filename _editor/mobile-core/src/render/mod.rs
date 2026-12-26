@@ -9,9 +9,9 @@ use pulldown_cmark::{
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
 use syntect::highlighting::{
-    Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
+    Color, HighlightState, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
 };
-use syntect::parsing::SyntaxSet;
+use syntect::parsing::{ParseState, SyntaxSet};
 
 #[rustfmt::skip]
 pub mod catalog;
@@ -461,30 +461,70 @@ fn language(fence: &str) -> &str {
     }
 }
 
-fn code_block(builder: &mut Builder, fence: &str, code: &str) {
-    let highlighting = highlighting();
-    let syntax = highlighting
-        .syntaxes
-        .find_syntax_by_token(language(fence))
-        .unwrap_or_else(|| highlighting.syntaxes.find_syntax_plain_text());
-    let mut lines = HighlightLines::new(syntax, &highlighting.theme);
-    let start = builder.utf16;
-    let spans = builder.spans.len();
-    for line in syntect::util::LinesWithEndings::from(code) {
-        match lines.highlight_line(line, &highlighting.syntaxes) {
-            Ok(ranges) => {
-                for (style, piece) in ranges {
-                    let from = builder.utf16;
-                    builder.push(piece);
-                    builder.syntax(from, i32::from(style.foreground.r));
-                }
-            }
-            Err(_) => builder.push(line),
-        }
+/// Where the reading of a code block is at between two of its lines.
+#[derive(Debug, Clone, PartialEq)]
+struct CodeInk {
+    highlight: HighlightState,
+    parse: ParseState,
+}
+
+// SAFETY: a parse state keeps the groups of the matches that opened its contexts, whose Oniguruma regions are plain memory
+// each of them owns alone: no thread's in particular, and only read through a shared reference. Oniguruma's bindings say
+// so of a compiled regex and not of a region.
+unsafe impl Send for CodeInk {}
+unsafe impl Sync for CodeInk {}
+
+impl CodeInk {
+    fn new(fence: &str) -> CodeInk {
+        let highlighting = highlighting();
+        let syntax = highlighting
+            .syntaxes
+            .find_syntax_by_token(language(fence))
+            .unwrap_or_else(|| highlighting.syntaxes.find_syntax_plain_text());
+        let (highlight, parse) = HighlightLines::new(syntax, &highlighting.theme).state();
+        CodeInk { highlight, parse }
     }
-    // The last line's colour runs over the newline that is not drawn.
-    builder.trim_from(spans);
-    builder.span(start, builder.utf16, SPAN_BLOCK, 0);
+}
+
+impl Builder {
+    /// More of a code block's `text`, whole lines but for the block's last, coloured on from where `ink` is.
+    fn code_lines(&mut self, ink: &mut CodeInk, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let highlighting = highlighting();
+        let mut lines = HighlightLines::from_state(
+            &highlighting.theme,
+            ink.highlight.clone(),
+            ink.parse.clone(),
+        );
+        for line in syntect::util::LinesWithEndings::from(text) {
+            match lines.highlight_line(line, &highlighting.syntaxes) {
+                Ok(ranges) => {
+                    for (style, piece) in ranges {
+                        let from = self.utf16;
+                        self.push(piece);
+                        self.syntax(from, i32::from(style.foreground.r));
+                    }
+                }
+                Err(_) => self.push(line),
+            }
+        }
+        (ink.highlight, ink.parse) = lines.state();
+    }
+
+    /// Ends the code block that began at `start`, its spans from `spans` on.
+    fn end_code(&mut self, start: usize, spans: usize) {
+        // The last line's colour runs over the newline that is not drawn.
+        self.trim_from(spans);
+        self.span(start, self.utf16, SPAN_BLOCK, 0);
+    }
+}
+
+fn code_block(builder: &mut Builder, fence: &str, code: &str) {
+    let (start, spans) = (builder.utf16, builder.spans.len());
+    builder.code_lines(&mut CodeInk::new(fence), code);
+    builder.end_code(start, spans);
 }
 
 /// The longest a table is drawn with its columns lined up. One long cell sets the width of every row, so a table of that
@@ -493,6 +533,14 @@ const ALIGNED: usize = 1 << 20;
 
 /// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
 const DEEPEST: usize = 32;
+
+/// Whether `text` holds words read from the right: Hebrew, Arabic and the scripts beside them.
+fn from_the_right(text: &str) -> bool {
+    text.chars().any(|c| {
+        matches!(c, '\u{590}'..='\u{8FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFE}'
+            | '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}')
+    })
+}
 
 /// A table as lines of text, its columns lined up by spaces.
 fn table(builder: &mut Builder, rows: &[Vec<String>]) {
@@ -508,12 +556,19 @@ fn table(builder: &mut Builder, rows: &[Vec<String>]) {
         .sum::<usize>()
         .checked_mul(rows.len())
         .is_some_and(|size| size <= ALIGNED);
+    // Two cells of Hebrew beside each other are one run of words read from the right, bar and all, which a line draws the
+    // second of first. A left-to-right mark at the bar ends the run: each cell stays in its column.
+    let bar = if rows.iter().flatten().any(|cell| from_the_right(cell)) {
+        " \u{200E}│ "
+    } else {
+        " │ "
+    };
     let start = builder.utf16;
     for (index, row) in rows.iter().enumerate() {
         let line_start = builder.utf16;
         for (column, width) in widths.iter().enumerate() {
             if column > 0 {
-                builder.push(" │ ");
+                builder.push(bar);
             }
             let cell = row.get(column).map_or("", String::as_str);
             builder.push(cell);
@@ -565,7 +620,14 @@ fn is_words(event: &Event) -> bool {
 impl Builder {
     /// Appends `text`, parsed as markdown, starting a block of its own if anything came before it.
     pub fn markdown(&mut self, text: &str) {
+        self.blocks(text, None);
+    }
+
+    /// [`Builder::markdown`] of a `text` that may start at the next item of a list begun before it, whose number `list`
+    /// holds unless it is one of bullets. Returns the number the last list's next item would have.
+    fn blocks(&mut self, text: &str, mut list: Option<Option<u64>>) -> Option<u64> {
         let builder = self;
+        let mut next = None;
         let mut lists: Vec<Option<u64>> = Vec::new();
         let mut code: Option<(String, String)> = None;
         let mut cells: Option<Vec<Vec<String>>> = None;
@@ -652,14 +714,17 @@ impl Builder {
                     };
                     code = Some((fence, String::new()));
                 }
-                Event::Start(Tag::List(first)) => {
-                    if lists.is_empty() {
-                        builder.block(false);
+                Event::Start(Tag::List(first)) => match list.take() {
+                    Some(number) => lists.push(number),
+                    None => {
+                        if lists.is_empty() {
+                            builder.block(false);
+                        }
+                        lists.push(first);
                     }
-                    lists.push(first);
-                }
+                },
                 Event::End(TagEnd::List(_)) => {
-                    lists.pop();
+                    next = lists.pop().flatten();
                     // An empty last item leaves its line to nothing that comes after the list.
                     marker = usize::MAX;
                 }
@@ -719,6 +784,7 @@ impl Builder {
                 _ => {}
             }
         }
+        next
     }
 }
 
@@ -743,6 +809,19 @@ mod tests {
         assert_eq!(rendered.text, "Done — 4 files → agent/soft-deletes");
         assert_eq!(spans_of(&rendered, SPAN_BOLD), ["4 files"]);
         assert_eq!(spans_of(&rendered, SPAN_CODE), ["agent/soft-deletes"]);
+    }
+
+    #[test]
+    fn a_tables_cells_read_from_the_right_stay_in_their_columns() {
+        // Every line's strong characters in the order they are drawn in: a mark between two cells keeps them apart.
+        let rendered = markdown("| שם | עיר |\n| - | - |\n| דנה | 12 |\n");
+        assert_eq!(
+            rendered.text,
+            "שם  \u{200E}│ עיר\n────┼────\nדנה \u{200E}│ 12 "
+        );
+        let drawn = |cell| markdown(&format!("| a | {cell} |\n| - | - |\n")).text;
+        assert!(drawn("مرحبا").contains('\u{200E}'));
+        assert!(!drawn("héllo → 😀 日本").contains('\u{200E}'));
     }
 
     #[test]

@@ -132,8 +132,14 @@ pub fn words_of(prompt: str) -> Option<AgentWords> {
 /// `row` as a reader draws it: another sandbox's words as a notice that keeps its place, its moment and the point the chat
 /// can go back to above it. A row a signed-in person or this sandbox itself spoke, and every other row, stays.
 pub fn as_read(move row: TranscriptRow) -> TranscriptRow {
-    if !(row.role is .User) || row.speaker is .Some(.Person { .. }) | .Some(.Sandbox { .. }) { return row }
-    let .Some(words) = words_of(row.text) else { return row }
+    put_as_read(mut row)
+    row
+}
+
+/// [[as_read]] where the row stands: a row is some 3.7 KB wide, and a page of them moved out and in again is copied each time.
+pub fn put_as_read(mut row: TranscriptRow) {
+    if !(row.role is .User) || row.speaker is .Some(.Person { .. }) | .Some(.Sandbox { .. }) { return }
+    let .Some(words) = words_of(row.text) else { return }
     let task: bool = words.sandbox is .Some(sandbox) && sandbox.sent == "task"
     let from: str = words.title.clone() ?? words.from.clone()
     row.role = .Notice
@@ -143,5 +149,4 @@ pub fn as_read(move row: TranscriptRow) -> TranscriptRow {
     row.speaker = .None
     row.errand = .None
     row.agent_words = .Some(words)
-    row
 }

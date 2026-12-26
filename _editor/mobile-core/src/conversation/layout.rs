@@ -68,11 +68,17 @@ pub struct Context {
 
 impl Context {
     /// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered
-    /// again with every word.
+    /// again with every word. One that has just ended goes on from what it had a last time, read like any words that came
+    /// since: they may say where a link in it goes.
     pub fn settle(&mut self, row: &TranscriptRow, had: Option<&Arc<Settled>>) {
-        if self.live && row.role == Role::Assistant {
+        if row.role == Role::Assistant && (self.live || had.is_some()) {
             self.settled = Settled::of(had, &row.text);
         }
+    }
+
+    /// What is kept of [`Context::settled`] for the words that come next.
+    pub fn go_on(self) -> Option<Arc<Settled>> {
+        self.settled.filter(|_| self.live)
     }
 
     pub fn is_open(&self, part: u32) -> bool {

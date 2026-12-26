@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
@@ -57,6 +58,8 @@ class TranscriptList(
     var agent: String? = agent
         set(value) {
             field = value
+            back = null
+            follow.reset()
             cache?.close()
             cache = null
         }
@@ -81,6 +84,52 @@ class TranscriptList(
 
     private val follow = Follow()
 
+    // Where the conversation's first row here stands in the whole of it (Event.Rows).
+    private var first = 0
+    // Where the reader was, while the rows to go back to it are on their way, and when that is given up.
+    private var back: Place? = null
+    private var backUntil = 0L
+
+    /** Where the reader is, to go back to ([goBack]); null at the bottom, where a conversation opens by itself. */
+    val place: Place? get() {
+        back?.let { return it }
+        if (follow.following) return null
+        val index = layout.findFirstVisibleItemPosition()
+        val shown = layout.findViewByPosition(index) ?: return null
+        val top = shown.top - view.paddingTop
+        val line = (shown as? RowView)?.let { it.row?.lineAt(-top - it.top()) } ?: -1
+        return Place(first + index, line, top + if (line < 0) 0 else (shown as RowView).row?.topOf(line) ?: 0)
+    }
+
+    /** Shows [place] once its row is here, asking for the pages above until it is; unless the reader goes anywhere meanwhile. */
+    fun goBack(place: Place) {
+        owe(place)
+        goBack()
+    }
+
+    private fun owe(place: Place) {
+        back = place
+        backUntil = SystemClock.uptimeMillis() + BACK_WITHIN
+    }
+
+    private fun goBack() {
+        val place = back ?: return
+        if (rows.count == 0) return
+        val index = place.among(first, rows.count, more)
+        when {
+            // Too late to move what is being read by now.
+            SystemClock.uptimeMillis() > backUntil -> back = null
+            index == Place.OLDER -> askOlder(true)
+            // Not of the rows this phone kept: those the sandbox has are on their way.
+            index == Place.GONE -> Unit
+            else -> {
+                leave()
+                val line = if (place.at < 0) 0 else rowsFor().get(index).topOf(place.at) ?: 0
+                layout.scrollToPositionWithOffset(index, place.down - line)
+            }
+        }
+    }
+
     /** The list is at its bottom, and stays there as rows come. */
     val following: Boolean get() = follow.following
 
@@ -98,7 +147,10 @@ class TranscriptList(
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(view: RecyclerView, newState: Int) {
                 when (newState) {
-                    RecyclerView.SCROLL_STATE_DRAGGING -> follow.dragged()
+                    RecyclerView.SCROLL_STATE_DRAGGING -> {
+                        back = null
+                        follow.dragged()
+                    }
                     RecyclerView.SCROLL_STATE_IDLE -> follow.settled()
                 }
             }
@@ -202,18 +254,16 @@ class TranscriptList(
         asking = false
         val notice = counter.apply(event)
         val cache = rowsFor()
-        // A row the stream changes is gathered and rebuilt once at the next frame, however many patches reach it before.
         if (notice is Notice.Changed && live) {
-            cache.changed(notice.at, notice.count)
             for (index in notice.at until notice.at + notice.count) streamed.add(index)
-            if (!framing) {
-                framing = true
-                Choreographer.getInstance().postFrameCallback(frame)
-            }
+            goOn()
             return
         }
         settle()
         val pinned = follow.following
+        // Every row said anew, as the sandbox's newest page is over the one this phone kept, is no reason to lose the reader's place.
+        if (notice is Notice.All && back == null) place?.let(::owe)
+        first = event.first.toInt()
         if (!pinned && notice !is Notice.All) layout.still()
         val before = rows.count
         rows.shifted(notice)
@@ -230,9 +280,13 @@ class TranscriptList(
                 cache.inserted(notice.at, notice.count)
                 rows.notifyItemRangeInserted(notice.at, notice.count)
             }
-            // A change outside a stream (a card answered): laid out again when the list binds it.
+            // A change outside a stream (a card answered): laid out again when the list binds it. An answer that has just
+            // ended and is on the screen is from what it had, as each of its words was: a long one's whole would be a late frame.
             is Notice.Changed -> {
                 cache.changed(notice.at, notice.count)
+                for (index in layout.findFirstVisibleItemPosition()..layout.findLastVisibleItemPosition()) {
+                    if (index in notice.at until notice.at + notice.count && cache.latest(index)?.spans != null) cache.build(index, growing = true)
+                }
                 if (!pinned) layout.findFirstVisibleItemPosition().takeIf { it in notice.at until notice.at + notice.count }?.let { rebuilt(it) { cache.get(it) } }
                 rows.notifyItemRangeChanged(notice.at, notice.count, REBUILT)
             }
@@ -253,8 +307,9 @@ class TranscriptList(
             fresh += (notice.at until notice.at + notice.count).count { cache.get(it).kind != Spans.VIEW_HIDDEN }
             reader?.moved()
         }
+        goBack()
         if (notice !is Notice.Changed) reader?.changed()
-        main.post(::askOlder)
+        main.post { askOlder() }
     }
 
     // Whether the list still follows its bottom after it moved by [dy]; one that follows yet was left short of it by
@@ -280,6 +335,7 @@ class TranscriptList(
 
     // The reader went somewhere in the conversation themselves: the list stops following until it is back at the bottom.
     private fun leave() {
+        back = null
         if (follow.leave()) reader?.moved()
     }
 
@@ -292,6 +348,7 @@ class TranscriptList(
 
     /** Back to the newest row, following it again: the "↓ 3 new" pill's press. Far off, it jumps most of the way first. */
     fun toBottom() {
+        back = null
         val last = rows.count - 1
         if (last < 0) return
         val shown = (view.layoutManager as LinearLayoutManager).findLastVisibleItemPosition()
@@ -318,31 +375,63 @@ class TranscriptList(
      */
     fun promptText(index: Int): String {
         val row = rowsFor().get(index)
-        val words = row.said?.let { row.text.substring(it.first, it.last + 1) }?.takeIf { it.isNotBlank() } ?: row.text.toString()
+        val words = row.said?.let { row.words.substring(it.first, it.last + 1) }?.takeIf { it.isNotBlank() } ?: row.words
         return words.replace(GLYPH_PLACE, "").replace(SPACES, " ").trim()
     }
 
+    // The rows the stream changed since they were last laid out, and those laid out since they were last drawn. A row is laid
+    // out once however many patches reach it before, on this thread and between two frames, so that the frame it is then
+    // drawn in has only that to do. (2026-12-26) Within the frame it was a quarter of the frame's time. What comes while a
+    // frame is due waits for it. Not on a thread of its own: on a Galaxy S10, with the spike's bench, one beside the
+    // frame cost 8.4 s of CPU against 6.3 s here, and the background workers, on the little cores, landed rows frames late.
     private val streamed = java.util.TreeSet<Int>()
-    private var framing = false
+    private val laid = java.util.TreeSet<Int>()
+    private var going = false
+    private val layOut = Runnable {
+        lay()
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
     private val frame = Choreographer.FrameCallback {
-        framing = false
-        settle()
+        going = false
+        put()
+        if (streamed.isNotEmpty()) goOn()
     }
 
-    // The streamed rows gathered since the last frame, each rebuilt once, here on the main thread in this frame before it
-    // is drawn. Measured on a Galaxy S10 with the spike's bench (stream scenario, no late frames either way): a thread of
-    // their own beside the frame cost 8.4 s of CPU, against 6.3 s here; the background workers, on the little cores,
-    // landed rows frames late (the spike's finding).
-    private fun settle() {
-        if (streamed.isEmpty()) return
+    private fun goOn() {
+        if (going) return
+        going = true
+        // After the patches that wait on this thread already.
+        main.post(layOut)
+    }
+
+    private fun lay() {
         val cache = rowsFor()
-        if (!follow.following && streamed.first() <= layout.findLastVisibleItemPosition()) layout.still()
         for (index in streamed) {
             if (index >= rows.count) continue
-            rebuilt(index) { cache.build(index, growing = live) }
-            rows.notifyItemChanged(index, REBUILT)
+            cache.changed(index, 1)
+            cache.build(index, growing = live)
+            laid.add(index)
         }
         streamed.clear()
+    }
+
+    // The rows laid out go on the list, which draws them in its next frame.
+    private fun put() {
+        if (laid.isEmpty()) return
+        val cache = rowsFor()
+        if (!follow.following && laid.first() <= layout.findLastVisibleItemPosition()) layout.still()
+        for (index in laid) {
+            if (index >= rows.count) continue
+            rebuilt(index) { cache.get(index) }
+            rows.notifyItemChanged(index, REBUILT)
+        }
+        laid.clear()
+    }
+
+    // Everything the stream changed so far, before a change that moves rows.
+    private fun settle() {
+        lay()
+        put()
     }
 
     // Row [index] laid out anew by [build]. The line a reader up the list has at its top stays there, though something came
@@ -355,6 +444,8 @@ class TranscriptList(
     }
 
     fun close() {
+        main.removeCallbacks(layOut)
+        Choreographer.getInstance().removeFrameCallback(frame)
         cache?.close()
     }
 
@@ -374,9 +465,9 @@ class TranscriptList(
 
     // The page above, once the top is in view: older rows go in at 0, and the list keeps its place because it lays out
     // from its end (stackFromEnd), so rows put above what is on screen move nothing.
-    private fun askOlder() {
+    private fun askOlder(now: Boolean = false) {
         if (agent == null || !more || asking) return
-        if ((view.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() in 0..OLDER_WITHIN) {
+        if (now || (view.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() in 0..OLDER_WITHIN) {
             asking = true
             older()
         }
@@ -416,6 +507,8 @@ class TranscriptList(
         const val OLDER_WITHIN = 2
         /** How many rows from the bottom "↓" scrolls smoothly; from further off it jumps to this far first. */
         const val NEAR = 12
+        /** How long the rows of the reader's last place may take to come before the list stays where it is, ms. */
+        const val BACK_WITHIN = 15_000L
         val REBUILT = Any()
     }
 }

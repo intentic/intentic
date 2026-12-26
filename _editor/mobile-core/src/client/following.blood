@@ -27,6 +27,7 @@ fn say_rows(agent: str, c: mobile.conversation.Conversation, change: mobile.conv
         }
         live: c.is_live()
         more: c.has_more()
+        first: c.first().to_u32()
     })
 }
 

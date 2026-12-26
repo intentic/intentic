@@ -89,6 +89,8 @@ class Reading(private val ui: Ui, private val transcript: TranscriptList, privat
         // The bar takes the presses that land on it, rather than the rows under it.
         header.isClickable = true
         transcript.reader = this
+        // The rows are laid out before the bar over them: whose turn is at its foot is known once it is in its place too.
+        slide.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom -> if (top != oldTop || bottom != oldBottom) pinned() }
     }
 
     /** Puts the chrome over [body], the frame the list fills, and pads the list under the bar once the insets are known. */
@@ -119,6 +121,11 @@ class Reading(private val ui: Ui, private val transcript: TranscriptList, privat
             body.requestLayout()
             insets
         }
+    }
+
+    /** A keyboard leaves the rows a few lines: the bar and the pin give theirs up until it goes. */
+    fun low(on: Boolean) {
+        slide.visibility = if (on) View.INVISIBLE else View.VISIBLE
     }
 
     override fun scrolled(dy: Int) {

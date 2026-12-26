@@ -9,11 +9,21 @@ import kotlin.math.max
 /**
  * A card's answers along its foot: against the far edge, the bright one last, with [near] (a way to the chat) at the near
  * edge of the same line. Where they do not fit one line, as with large type or a longer language, [near] takes a line of
- * its own over them, and answers still too wide for one break into more, so none is ever cut.
+ * its own over them, and answers still too wide for one break into more, so none is ever cut. A holder that leaves it the
+ * width gets it as wide as its answers.
  */
 @SuppressLint("ViewConstructor")
 class AnswerFoot(ui: Ui, private val near: View?, private val answers: List<View>) : ViewGroup(ui.context) {
     private val gap = ui.dp(8)
+
+    /** The answers with no [near] before them. */
+    var bare: Boolean = false
+        set(value) {
+            field = value
+            near?.visibility = if (value) GONE else VISIBLE
+        }
+
+    private val beside: View? get() = near?.takeIf { !bare }
 
     init {
         // The answers' plates throw a drop past their own bounds.
@@ -41,7 +51,7 @@ class AnswerFoot(ui: Ui, private val near: View?, private val answers: List<View
 
     private fun wide(line: List<View>) = line.sumOf { it.measuredWidth } + gap * (line.size - 1)
 
-    private fun apart(lines: List<List<View>>, room: Int) = near != null && (lines.size > 1 || near.measuredWidth + gap + wide(lines.first()) > room)
+    private fun apart(lines: List<List<View>>, room: Int) = beside?.let { lines.size > 1 || it.measuredWidth + gap + wide(lines.first()) > room } ?: false
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val room = MeasureSpec.getSize(widthMeasureSpec)
@@ -53,8 +63,11 @@ class AnswerFoot(ui: Ui, private val near: View?, private val answers: List<View
         }
         val lines = lines(room)
         val rows = lines.sumOf { line -> line.maxOf { it.measuredHeight } }
-        val height = if (near != null && apart(lines, room)) near.measuredHeight + rows else max(rows, near?.measuredHeight ?: 0)
-        setMeasuredDimension(room, height)
+        val near = beside
+        val apart = apart(lines, room)
+        val height = if (near != null && apart) near.measuredHeight + rows else max(rows, near?.measuredHeight ?: 0)
+        val own = lines.maxOf(::wide) + if (near != null && !apart) near.measuredWidth + gap else 0
+        setMeasuredDimension(if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) room else own.coerceAtMost(room), height)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -65,7 +78,7 @@ class AnswerFoot(ui: Ui, private val near: View?, private val answers: List<View
             view.layout(x, y, x + view.measuredWidth, y + view.measuredHeight)
         }
         var y = 0
-        near?.let {
+        beside?.let {
             val apart = apart(lines, width)
             put(it, 0, if (apart) 0 else (height - it.measuredHeight) / 2)
             if (apart) y = it.measuredHeight

@@ -28,18 +28,20 @@ fun modes(): List<Array<Any>> =
     }
 
 /**
- * The conversation screen over the spike's fixture (2000 rows), as the spike's bench opens it; [stream] has the core
- * stream rows into it after 1.5 s for 10 s, as the bench's stream scenario does, each answer [prose] times its length.
+ * The conversation screen over the spike's fixture ([rows] of them), as the spike's bench opens it; [stream] has the core
+ * stream rows into it after 1.5 s for 10 s, as the bench's stream scenario does, each answer [prose] times its length, or
+ * [one] block of `code` (or one `list`) of that many entries.
  */
-fun MacrobenchmarkScope.conversation(stream: Boolean = false, prose: Int = 1): Intent =
-    Intent().setClassName(packageName, "dev.intentic.app.PreviewConversation").putExtra("rows", 2000).putExtra("stream", stream).putExtra("prose", prose)
+fun MacrobenchmarkScope.conversation(stream: Boolean = false, prose: Int = 1, one: String? = null, rows: Int = 2000): Intent =
+    Intent().setClassName(packageName, "dev.intentic.app.PreviewConversation").putExtra("rows", rows).putExtra("stream", stream).putExtra("prose", prose).putExtra("one", one)
 
 /**
- * The conversation's list, once it has drawn rows: the tallest scrollable view on screen, since the composer's
- * multi-line field reads as scrollable too.
+ * The conversation's list, once it has drawn rows: the app's tallest scrollable view on screen, since the composer's
+ * multi-line field reads as scrollable too. The app's own, for what a fling lands on: with another in front there is none.
  */
 fun MacrobenchmarkScope.rows(): UiObject2 {
-    device.wait(Until.hasObject(By.scrollable(true)), 5_000)
-    val list = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: error("the conversation drew no rows")
+    val scrolls = By.pkg(packageName).scrollable(true)
+    device.wait(Until.hasObject(scrolls), 5_000)
+    val list = device.findObjects(scrolls).maxByOrNull { it.visibleBounds.height() } ?: error("the conversation drew no rows")
     return list.apply { setGestureMargin(device.displayWidth / 5) }
 }

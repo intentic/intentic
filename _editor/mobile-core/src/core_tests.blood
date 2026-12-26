@@ -100,7 +100,7 @@ test "a specimen's rows open, draw, fold and close" {
         defer Bench.release(move b)
         assert b.ask(.OpenSpecimen { agent: "a", json: "{}" }) == [failing("the specimen does not read")]
         let json: str = "[{\"role\":\"user\",\"text\":\"hello\"},{\"role\":\"assistant\",\"text\":\"world\",\"thinking\":\"let me see\"}]"
-        assert b.ask(.OpenSpecimen { agent: "a", json }) == [.Rows { agent: "a", count: 2, change: .Reset, live: false, more: false }, done()]
+        assert b.ask(.OpenSpecimen { agent: "a", json }) == [.Rows { agent: "a", count: 2, change: .Reset, live: false, more: false, first: 0 }, done()]
         assert b.ask(.Fold { agent: "a", index: 1, part: 0 }).len() == 2
         assert b.ask(.Fold { agent: "b", index: 0, part: 0 }) == [done()]
         assert b.ask(.Fold { agent: "a", index: 9, part: 0 }) == [done()]
@@ -179,7 +179,7 @@ test "a fixture shows its rows at once, then streams its turn to the end" {
         let b = bench()?
         defer Bench.release(move b)
         let said = b.ask(.OpenFixture { agent: "a", json, rows: 50, stream_ms: 2000, stream_delay_ms: 100 })
-        assert said[0] == .Rows { agent: "a", count: 50, change: .Reset, live: false, more: false }
+        assert said[0] == .Rows { agent: "a", count: 50, change: .Reset, live: false, more: false, first: 0 }
         assert said[1] == done()
         assert said[2] is .Rows { live, .. } && live
         assert said[said.len() - 1] is .Rows { live, count, .. } && !live && count > 50

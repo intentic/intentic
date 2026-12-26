@@ -413,6 +413,9 @@ pub enum Event {
         live: bool
         /// Older rows can be read with [`Request::OlderRows`].
         more: bool
+        /// Where the first of them stands in the whole conversation: a row's place there stays the same as older rows
+        /// come in above it, and from one start of the app to the next.
+        first: u32
     }
     /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
     /// of the counts changes.

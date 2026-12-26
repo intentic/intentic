@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -50,6 +51,7 @@ import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 
 /**
@@ -129,8 +131,8 @@ class Composer(
     private val input = Field(activity).apply {
         inputType = FIELD
         // Enter is a new line on a phone; only Send sends.
-        imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION
-        maxLines = 6
+        imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION or Ui.IN_PLACE
+        maxLines = LINES
         minimumHeight = ui.dp(48)
         ui.style(this, Ui.Type.COMPOSER)
         setTextColor(ui.color(R.color.content))
@@ -142,18 +144,34 @@ class Composer(
     private val pills = ui.row()
     // The sheet's worded pills over the row (the mock's `.pills`), wrapped in a scroller so they never break the row.
     private val labels = ui.row()
+    // The row's presses are the mock's 42dp squares, and the target of each is a finger's 48 all the same, as far as the presses
+    // beside it leave room: up into the room over the row and down into the room under it, and sideways into the gap
+    // before it, or into the empty room at the row's ends. More, between two others, stays 44 wide, and so does Attach
+    // after a conversation's choices (AccessibilityTest names both).
+    private val short = ui.dp(TARGET) - ui.dp(TOOL)
+    private val gap = ui.dp(TOOL_GAP)
+    // The sheet's pills reach down to 2dp over the row.
+    private val above = if (sheet) ui.dp(SHEET_GAP - PILL_SLACK) else short / 2
+    private fun reach(left: Int = gap, right: Int = 0) = Rect(left, above, right, short - above)
+
+    /** How far the row's targets reach under what it shows, px: room its holder already leaves there, in the sheet. */
+    val under: Int get() = short - above
+
     // The model, as its provider's mark in the link's ink (the web's ProviderLogo, `text-link`); a press opens the picker.
     // The sheet's is 36 wide, as the mock's `.cbtn.model`.
-    private val modelPress = tool(null, "", width = if (sheet) MODEL_SHEET else TOOL) { menus.model(opening) }
+    private val modelReach = reach(left = ui.dp(TARGET) - ui.dp(if (sheet) MODEL_SHEET else TOOL) - gap, right = gap)
+    private val modelPress = tool(null, "", modelReach, width = if (sheet) MODEL_SHEET else TOOL) { menus.model(opening) }
     private var markShown = 0
     // Its effort, as rungs; a press opens the effort sheet, as the web's meter does on a touch pointer.
-    private val rungs = ComposerRungs(ui).apply {
+    private val rungs = ComposerRungs(ui, reach(left = 0)).apply {
         isClickable = true
         setOnClickListener { menus.effort(opening) }
     }
     private var chipsShown: Any? = null
-    private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files)) { attachments.open() }
-    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) {
+    // Nothing stands before it but a conversation's choices.
+    private val attachReach = reach(left = if (form == Form.CONVERSATION) gap else short)
+    private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files), attachReach) { attachments.open() }
+    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings), reach()) {
         // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
         menus.more(opening, later = ::book.takeIf { bookable }, elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet())
     }
@@ -161,6 +179,7 @@ class Composer(
     // reader's words, dictation while the box is empty and Send (the fill's plate, an arrow up) once there are some, and
     // the place before it is Stop while a turn runs, else dictation again beside words already there. Each face is made
     // once; changing state repaints.
+    private val endReach = reach(right = short - gap)
     private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
     private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
     private val steerFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.chat_composer_intent_hint_steer)
@@ -176,7 +195,8 @@ class Composer(
 
         init {
             scaleType = ScaleType.CENTER
-            layoutParams = LayoutParams(ui.dp(TOOL), ui.dp(TOOL))
+            setPadding(endReach.left, endReach.top, endReach.right, endReach.bottom)
+            layoutParams = LayoutParams(endReach.left + ui.dp(TOOL) + endReach.right, endReach.top + ui.dp(TOOL) + endReach.bottom)
             setOnClickListener {
                 if (!presses.takes(action, SystemClock.uptimeMillis())) return@setOnClickListener
                 when (action) {
@@ -204,8 +224,8 @@ class Composer(
             ui.press(GradientDrawable().apply {
                 cornerRadius = ui.px(TOOL_RADIUS)
                 setColor(ui.color(it))
-            }, TOOL_RADIUS)
-        } ?: ui.press(null, TOOL_RADIUS)
+            }, TOOL_RADIUS, endReach)
+        } ?: ui.press(null, TOOL_RADIUS, endReach)
         val said = words(label)
     }
 
@@ -220,6 +240,12 @@ class Composer(
             override fun onDestroy(owner: LifecycleOwner) = launcher.unregister()
         })
     }
+
+    // The words over their row of presses, or beside it ([low]).
+    private val toolbar: LinearLayout
+    private val line: LinearLayout
+    private var low = false
+    private var tight = false
 
     private val keep = Runnable { keepDraft() }
     private var searching: Runnable? = null
@@ -240,36 +266,48 @@ class Composer(
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
         // The mock's `.ctools`: 8 in from the sides, 4 under the words and 8 above the box's foot, 2 between presses; the
-        // sheet's is flush, 6 past its padding on either side.
+        // sheet's is flush, 6 past its padding on either side. That is where what they show stands: their targets reach
+        // into it all.
         val presses = if (assistant) arrayOf(scroller, attach, beside, go) else arrayOf(modelPress, rungs, scroller, attach, more, beside, go)
-        val toolbar = ui.row(*presses).apply {
-            if (!sheet) setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8))
-            for (index in 0 until childCount) (getChildAt(index).layoutParams as LayoutParams).marginEnd = ui.dp(TOOL_GAP)
+        toolbar = ui.row(*presses).apply {
+            if (!sheet) setPadding(ui.dp(8) - (if (assistant) 0 else modelReach.left), ui.dp(4) - above, ui.dp(8) - endReach.right, ui.dp(8) - under)
+            (scroller.layoutParams as LayoutParams).marginEnd = gap - attachReach.left
             // Stop and Send are both plates, and opposites: apart enough that a thumb after one never lands on the other.
-            (beside.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP)
-            (go.layoutParams as LayoutParams).marginEnd = 0
+            (beside.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP) - endReach.right - endReach.left
         }
         // When it goes, held behind Send as the web keeps it on Send's caret; More lists it too, for who never holds.
         go.setOnLongClickListener { bookable.also { if (it) menus.later(::book) } }
         go.isLongClickable = false
         if (sheet) {
             // The sheet is the face (the mock's `.sheet.compose`): its files, the words, the pills and the row, 12 apart.
+            // Its row's targets run on past the words at either side, inside the line that holds them both.
+            val near = ui.dp(SHEET_FLUSH) + modelReach.left
+            val far = ui.dp(SHEET_FLUSH) + endReach.right
+            line = ui.column().apply {
+                setPadding(near, 0, far, 0)
+                addView(input, gapped(0))
+                addView(HorizontalScrollView(activity).apply {
+                    isHorizontalScrollBarEnabled = false
+                    // The pills are 28 tall inside 48dp targets: the rows round them keep the mock's 12dp rhythm.
+                    addView(labels)
+                }, gapped(SHEET_GAP - PILL_SLACK).apply { bottomMargin = -ui.dp(PILL_SLACK) })
+                addView(toolbar, gapped(SHEET_GAP).apply {
+                    topMargin -= above
+                    marginStart = -near
+                    marginEnd = -far
+                })
+            }
             addView(attachments.strip, gapped(0))
-            addView(input, gapped(0))
-            addView(HorizontalScrollView(activity).apply {
-                isHorizontalScrollBarEnabled = false
-                // The pills are 28 tall inside 48dp targets: the rows round them keep the mock's 12dp rhythm.
-                addView(labels)
-            }, gapped(SHEET_GAP - PILL_SLACK).apply { bottomMargin = -ui.dp(PILL_SLACK) })
-            addView(toolbar, gapped(SHEET_GAP).apply {
-                marginStart = -ui.dp(SHEET_FLUSH)
-                marginEnd = -ui.dp(SHEET_FLUSH)
+            addView(line, gapped(0).apply {
+                marginStart = -near
+                marginEnd = -far
             })
             (attachments.strip.layoutParams as LayoutParams).bottomMargin = ui.dp(SHEET_GAP)
         } else {
             // The room's ground shows round the tray (Ui.ground); the tray's drop falls into this padding.
             setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(14))
-            addView(ui.column(attachments.strip, input, toolbar).apply {
+            line = ui.column(input, toolbar)
+            addView(ui.column(attachments.strip, line).apply {
                 background = ui.composerFace()
             })
         }
@@ -608,7 +646,42 @@ class Composer(
      * what remains, and the rows round them stay whole. Set while the parent measures, so nothing is asked to lay out.
      */
     fun tight(on: Boolean) {
-        (input.layoutParams as LayoutParams).weight = if (on) 1f else 0f
+        tight = on
+        share()
+    }
+
+    /**
+     * Next to no height left ([LowColumn]): the words and their presses stand on one line, two lines of words at most, and the
+     * sheet's pills wait, so that what is written, and what it answers, stay in sight over the keyboard.
+     */
+    fun low(on: Boolean) {
+        if (on == low) return
+        low = on
+        line.orientation = if (on) HORIZONTAL else VERTICAL
+        line.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
+        input.maxLines = if (on) LOW_LINES else LINES
+        for (index in 0 until line.childCount) line.getChildAt(index).let { if (it !== input && it !== toolbar) it.visibility = if (on) View.GONE else View.VISIBLE }
+        (toolbar.layoutParams as LayoutParams).apply {
+            width = if (on) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT
+            if (sheet) {
+                topMargin = if (on) 0 else ui.dp(SHEET_GAP) - above
+                marginStart = if (on) ui.dp(SHEET_GAP) else -line.paddingLeft
+            }
+        }
+        if (!sheet) {
+            input.setPadding(ui.dp(17), ui.dp(if (on) 8 else 13), ui.dp(if (on) 8 else 17), ui.dp(if (on) 8 else 4))
+            toolbar.setPadding(toolbar.paddingLeft, if (on) 0 else ui.dp(4) - above, toolbar.paddingRight, if (on) 0 else ui.dp(8) - under)
+        }
+        share()
+    }
+
+    // Who gives and takes: the words, of the height where the sheet is [tight] and of the line where they share it.
+    private fun share() {
+        (input.layoutParams as LayoutParams).apply {
+            width = if (low) 0 else LayoutParams.MATCH_PARENT
+            weight = if (low || tight) 1f else 0f
+        }
+        (line.layoutParams as LayoutParams).weight = if (tight) 1f else 0f
     }
 
     /** The open sandbox lets the words go, then [then] opens the one they go along to ([sandboxChanged]). */
@@ -712,11 +785,11 @@ class Composer(
         chipsShown = chips to private
         pills.removeAllViews()
         chips.forEach { (control, value) ->
-            pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value") { menus.open(control) })
+            pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value", reach(left = 0)) { menus.open(control) })
         }
         if (house != null && private != null) {
             val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
-            pills.addView(tool(ui.icon(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, R.color.link), "${words(R.string.chat_seal_who)}: $said") {
+            pills.addView(tool(ui.icon(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, R.color.link), "${words(R.string.chat_seal_who)}: $said", reach(left = 0)) {
                 menus.seal(house.startsPrivate)
             })
         }
@@ -775,17 +848,18 @@ class Composer(
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) }
         }
 
-    // One of the row's presses (the mock's `.cbtn`): its glyph at 20dp in a 42dp square, 13 round, named for TalkBack.
-    private fun tool(glyph: android.graphics.drawable.Drawable?, label: String, width: Int = TOOL, onClick: () -> Unit): android.widget.ImageView =
+    // One of the row's presses (the mock's `.cbtn`): its glyph at 20dp in a 42dp square, 13 round, inside the target
+    // it [reach]es past it to, named for TalkBack.
+    private fun tool(glyph: android.graphics.drawable.Drawable?, label: String, reach: Rect, width: Int = TOOL, onClick: () -> Unit): android.widget.ImageView =
         android.widget.ImageView(activity).apply {
             setImageDrawable(glyph)
             contentDescription = label
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             val inset = ui.dp((TOOL - GLYPH) / 2)
             val side = ui.dp((width - GLYPH) / 2)
-            setPadding(side, inset, side, inset)
-            background = ui.press(null, TOOL_RADIUS)
-            layoutParams = LayoutParams(ui.dp(width), ui.dp(TOOL))
+            setPadding(reach.left + side, reach.top + inset, reach.right + side, reach.bottom + inset)
+            background = ui.press(null, TOOL_RADIUS, reach)
+            layoutParams = LayoutParams(reach.left + ui.dp(width) + reach.right, reach.top + ui.dp(TOOL) + reach.bottom)
             setOnClickListener { onClick() }
         }
 
@@ -1164,6 +1238,7 @@ class Composer(
         const val FIELD = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         /** The row's presses (the mock's `.cbtn`): 42dp squares, 13 round, 2 apart, their glyphs 20dp. */
         const val TOOL = 42
+        const val TARGET = 48
         const val TOOL_RADIUS = 13f
         const val TOOL_GAP = 2
         const val SIDE_GAP = 8
@@ -1175,6 +1250,9 @@ class Composer(
         /** The sheet's rhythm (the mock's `.sheet.compose` gap), and its row's reach past the sheet's padding. */
         const val SHEET_GAP = 12
         const val SHEET_FLUSH = 6
+        /** How far the box grows, in lines, before its words scroll; and where it has little height ([low]). */
+        const val LINES = 6
+        const val LOW_LINES = 2
         /** A pill's plate, its glyph, and the room above and below it that makes its target a finger's. */
         const val PILL = 28
         const val PILL_GLYPH = 13

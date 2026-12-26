@@ -125,6 +125,7 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
         back.isEnabled = sent != null
         ways.visibility = if (sent == null) View.VISIBLE else View.GONE
         agreement.visibility = ways.visibility
+        title.labelFor = if (sent == null) View.NO_ID else email.digits
         title.text = activity.getString(
             when {
                 sent != null -> R.string.auth_email_sign_in_code_label
@@ -229,9 +230,11 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
             line.append(activity.getString(name), Page("https://intentic.dev/$page/"), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         line.append(pattern, from, pattern.length)
-        return ui.spaced(ui.text(line, Ui.Type.META, R.color.subtle), top = 32).apply {
+        // Its links' 48dp reach up into the room over it.
+        return ui.spaced(ui.text(line, Ui.Type.META, R.color.subtle), top = 16).apply {
             this as TextView
-            gravity = Gravity.CENTER
+            minHeight = ui.dp(48)
+            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
             breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
             movementMethod = LinkMovementMethod.getInstance()
             highlightColor = ui.color(R.color.primary_tint)

@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         shell?.save(outState)
+        assistant?.save(outState)
         signIn?.save(outState)
         sheet?.let { outState.putBundle(SHEET, it.save()) }
         askedRaw?.let { outState.putParcelable(ASKED, it) }
@@ -259,8 +260,9 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     private fun renderAssistant(snapshot: Snapshot) {
         closeShell()
+        val was = saved
         saved = null
-        val shown = assistant ?: AssistantShell(this, this, ::signOut).also {
+        val shown = assistant ?: AssistantShell(this, this, ::signOut, was).also {
             assistant = it
             show(it)
             it.front(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))

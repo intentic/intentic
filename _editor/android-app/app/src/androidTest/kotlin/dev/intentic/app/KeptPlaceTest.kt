@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.intentic.app.conversation.PinnedPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -45,8 +46,8 @@ class KeptPlaceTest {
             settle(3_000)
             val chat = front()
             val list = onMain { chat.shown<RecyclerView>() }
-            repeat(6) { onMain { list.scrollBy(0, -list.height / 2) } }
-            settle(500)
+            repeat(6) { onMain { list.drag(list.height / 2) } }
+            settle(2_000)
             val place = onMain { (list.layoutManager as LinearLayoutManager).findLastCompletelyVisibleItemPosition() }
             for (way in listOf(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)) {
                 onMain { chat.requestedOrientation = way }
@@ -56,6 +57,42 @@ class KeptPlaceTest {
             assertEquals(Configuration.ORIENTATION_PORTRAIT, chat.resources.configuration.orientation)
             val now = onMain { (list.layoutManager as LinearLayoutManager).findLastCompletelyVisibleItemPosition() }
             assertTrue("read at $place, back at $now", now in place - 3..place + 3)
+        }
+    }
+
+    /** As when Android closed the app meanwhile, or the look changed: the screen is made anew from what it kept. */
+    @Test
+    fun aConversationMadeAnewOpensWhereItWasRead() = madeAnew(up = 6)
+
+    @Test
+    fun aConversationMadeAnewAtItsEndOpensAtItsEnd() = madeAnew(up = 0)
+
+    private fun madeAnew(up: Int) {
+        ActivityScenario.launch<Activity>(preview("PreviewConversation").putExtra("rows", 200).putExtra("state", "idle")).use { scenario ->
+            settle(3_000)
+            val read = front()
+            val before = onMain { read.shown<RecyclerView>() }
+            repeat(up) { onMain { before.drag(before.height / 2) } }
+            settle(2_000)
+            fun RecyclerView.place() = getChildAt(0).let { Triple(getChildAdapterPosition(it), it.top, canScrollVertically(1)) }
+            fun Activity.asked() = shown<PinnedPrompt>().contentDescription
+            val was = onMain { before.place() }
+            val question = onMain { read.asked() }
+            assertEquals("up the conversation", up > 0, was.third)
+            scenario.recreate()
+            settle(3_000)
+            val anew = front()
+            val after = onMain { anew.shown<RecyclerView>() }
+            assertTrue("a list of its own", after !== before)
+            assertEquals("the row at the top, how far down it stands, and whether more is below", was, onMain { after.place() })
+            assertEquals("the question pinned over the answer being read", question, onMain { anew.asked() })
+            if (up > 0) return
+            // Read off the rows once more, as any scroll does: the one pinned on opening was already that of the turn in sight.
+            onMain { after.drag(after.height / 4) }
+            onMain { after.drag(-after.height / 2) }
+            settle(1_000)
+            assertEquals(was, onMain { after.place() })
+            assertEquals(question, onMain { anew.asked() })
         }
     }
 

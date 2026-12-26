@@ -704,3 +704,27 @@ fn an_answer_reads_the_same_while_it_streams_in_and_once_it_has_ended() {
     assert_eq!(streamed, conversation.rendered(0));
     assert!(conversation.rendered[0].settled.is_none());
 }
+
+#[test]
+fn an_answer_that_ends_with_where_its_links_go_has_them_all() {
+    let words = "See [the docs][d].\n\nThen more.\n\nAnd";
+    let last = " on.\n\n[d]: https://docs.dev\n";
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::Assistant, words, Some("r"))]);
+    conversation.rendered(0);
+    // Its last words and its end come before it is drawn again, as they do for a row off the screen.
+    conversation.apply(TranscriptPatch::Text {
+        index: 0,
+        text: last.into(),
+    });
+    conversation.ended();
+    let mut whole = Conversation::default();
+    whole.reset(page(
+        vec![row(Role::Assistant, &format!("{words}{last}"), Some("r"))],
+        0,
+        false,
+    ));
+    let drawn = conversation.rendered(0).unwrap();
+    assert_eq!(drawn.1.targets, ["https://docs.dev"]);
+    assert_eq!(drawn, whole.rendered(0).unwrap());
+}

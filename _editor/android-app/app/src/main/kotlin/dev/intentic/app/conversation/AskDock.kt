@@ -18,6 +18,7 @@ import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.EndingKind
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.core.SessionJob
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
 
@@ -130,6 +131,13 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
             "conflict" -> add(strip(R.drawable.ic_status_warning, R.color.warning, context.getString(R.string.agents_agent_status_land_conflict), null,
                 quiet(R.string.agents_agent_status_see_what_blocked) { host.review() }))
         }
+    }
+
+    /** A keyboard leaves next to no height ([LowColumn]): of all that waits, only the words of the card on top stay over the box. */
+    fun low(on: Boolean) {
+        aloud.visibility = if (on) GONE else VISIBLE
+        strips.visibility = aloud.visibility
+        deck.low(on)
     }
 
     /** The cards waiting, oldest first. */

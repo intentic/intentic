@@ -11,7 +11,7 @@ import org.junit.Test
 class RowCountTest {
     private val rows = RowCount()
 
-    private fun event(count: Int, change: RowChange) = EventRowsInner(agent = "a", count = count.toUInt(), change = change, live = false, more = false)
+    private fun event(count: Int, change: RowChange) = EventRowsInner(agent = "a", count = count.toUInt(), change = change, live = false, more = false, first = 0u)
     private fun inserted(at: Int, count: Int) = RowChange.Inserted(RowChangeInsertedInner(at.toUInt(), count.toUInt()))
     private fun changed(at: Int, count: Int) = RowChange.Changed(RowChangeChangedInner(at.toUInt(), count.toUInt()))
     private fun removed(at: Int, count: Int) = RowChange.Removed(RowChangeRemovedInner(at.toUInt(), count.toUInt()))

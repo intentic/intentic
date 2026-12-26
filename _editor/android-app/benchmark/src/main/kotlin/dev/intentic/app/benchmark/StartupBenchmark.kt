@@ -34,11 +34,15 @@ class StartupBenchmark(private val mode: CompilationMode) {
     @Test
     fun conversation() = started(StartupMode.COLD)
 
+    /** A conversation as one opens: its last ten turns, nine rows each in the fixture, the rest asked for further up. */
+    @Test
+    fun conversationTail() = started(StartupMode.COLD, rows = 90)
+
     /** The same screen with the app already up, as a press on a card or a notification opens it. */
     @Test
     fun conversationWarm() = started(StartupMode.WARM)
 
-    private fun started(from: StartupMode) = rule.measureRepeated(
+    private fun started(from: StartupMode, rows: Int = 2000) = rule.measureRepeated(
         packageName = APP,
         metrics = listOf(StartupTimingMetric()),
         compilationMode = mode,
@@ -47,13 +51,13 @@ class StartupBenchmark(private val mode: CompilationMode) {
         setupBlock = {
             // Android writes the shaders a start compiled some four seconds after it, longer than a timed start lives.
             if (iteration == 0) {
-                startActivityAndWait(conversation())
+                startActivityAndWait(conversation(rows = rows))
                 SystemClock.sleep(SHADERS_KEPT)
             }
             pressHome()
         },
     ) {
-        startActivityAndWait(conversation())
+        startActivityAndWait(conversation(rows = rows))
         rows()
     }
 }
