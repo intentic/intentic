@@ -22,7 +22,7 @@ const StoredSchema = z.record(z.string(), z.enum([`simple`, `advanced`]));
 
 // One map for every page and section, read once: every switch writes through it. A page's own level is kept under
 // `page:<name>`, beside the sections' keys.
-// allow(module-state): this browser's detail preferences, shared across sandboxes like the theme
+// this browser's detail preferences, shared across sandboxes like the theme
 const stored = ref<Record<string, DetailLevel>>(storedJson(KEY, StoredSchema) ?? {});
 
 const write = (key: string, level: DetailLevel): void => {

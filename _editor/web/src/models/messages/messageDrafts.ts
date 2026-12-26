@@ -46,9 +46,9 @@ const QUOTED_CHARS = 240;
 const nameOf = ({ sandbox, contact }: DraftPlace): string => `${sandbox}/${contact}`;
 
 // This page's drafts by name; undefined for one emptied here, so storage is not asked for it again.
-// allow(module-state): unsent words per contact, outliving the composer that holds them and emptied by the send that took them
+// unsent words per contact, outliving the composer that holds them and emptied by the send that took them
 const held = shallowReactive(new Map<string, MessageDraft | undefined>());
-// allow(module-state): each sandbox's stored drafts as this page first found them, parsed once
+// each sandbox's stored drafts as this page first found them, parsed once
 const found = new Map<string, Stored>();
 
 const stored = (sandbox: string): Stored => storedJson(messageDraftsKey(sandbox), StoredSchema) ?? {};

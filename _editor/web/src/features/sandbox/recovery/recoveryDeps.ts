@@ -32,7 +32,7 @@ const health = async (daemonUrl: string): Promise<{ readonly sandboxId: string |
         const parsed = DaemonHealthReadingSchema.safeParse(await response.json());
         return { sandboxId: parsed.success ? parsed.data.sandboxId : undefined };
     } catch {
-        // allow(silent-catch): DNS, TLS, CORS and a dead tunnel all mean the same thing here: nothing answers.
+        // DNS, TLS, CORS and a dead tunnel all mean the same thing here: nothing answers.
         return undefined;
     }
 };
@@ -48,7 +48,7 @@ const relink = async (entry: RememberedSandbox, bearer: SandboxBearer, request: 
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(RELINK_BUDGET_MS),
     });
-    // allow(silent-catch): a body that is not JSON is a refusal without a reason, named by its status below.
+    // a body that is not JSON is a refusal without a reason, named by its status below.
     const body: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
         const refusal = RefusalSchema.safeParse(body);

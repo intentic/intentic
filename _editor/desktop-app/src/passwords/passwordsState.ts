@@ -87,7 +87,7 @@ const readCounts = async (): Promise<void> => {
             await Promise.all([own.list(), own.requests()]);
         }
     } catch {
-        // allow(silent-catch): a tile with nothing to say says nothing; the page itself shows why when opened
+        // a tile with nothing to say says nothing; the page itself shows why when opened
     }
 };
 

@@ -98,7 +98,7 @@ const cronOf = (rule: string, zone: Zone): Cron | undefined => {
     try {
         return new Cron(rule, cronOptions(zone));
     } catch {
-        // allow(silent-catch): no fires is what an invalid cron has.
+        // no fires is what an invalid cron has.
         return undefined;
     }
 };

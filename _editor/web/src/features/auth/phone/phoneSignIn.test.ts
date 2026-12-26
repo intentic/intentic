@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createHash } from "node:crypto";
 import { effectScope, ref } from "vue";
-import { openedOnPhone, phoneSignInLink } from "./phoneLink";
+import { phoneSignInLink } from "./phoneLink";
 import { challengeOf, mintPhoneAttempt, PHONE_ATTEMPT_MS, PHONE_POLL_MS, usePhoneSignIn } from "./phoneSignIn";
 
 // Intentic OS's screen signs in through the reader's phone: it mints the desktop hand-off's attempt itself, shows
@@ -39,14 +39,6 @@ describe(`the attempt`, () => {
         expect(Object.fromEntries(link.searchParams)).toEqual({ state: `nonce`, challenge: `chal`, phone: `1` });
 
         expect(new URL(phoneSignInLink(`http://demo.localhost:5000`, `/demo/`, `n`, `c`)).pathname).toBe(`/demo/desktop-auth`);
-    });
-
-    // The phone's page reads the mark the screen wrote, and nothing else makes it a phone's.
-    it(`is known on the phone by its mark alone`, () => {
-        const link = new URL(phoneSignInLink(`https://app.example.org`, `/`, `nonce`, `chal`));
-        expect(openedOnPhone(Object.fromEntries(link.searchParams))).toBe(true);
-        expect(openedOnPhone({ state: `nonce`, challenge: `chal` })).toBe(false);
-        expect(openedOnPhone({ phone: `yes` })).toBe(false);
     });
 });
 

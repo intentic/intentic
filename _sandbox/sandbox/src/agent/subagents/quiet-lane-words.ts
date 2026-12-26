@@ -110,7 +110,7 @@ export const laneReaderOf = (actors: Pick<ConversationActors, "holdings">, conve
 
 /** The lane as it stands, or undefined where it could not be read: a spawn or a wait never fails over it. */
 export const quietLaneNow = (): Promise<QuietLane | undefined> =>
-    // allow(silent-catch): the lane line is advice beside a spawn or a wait; an unreadable /proc only leaves it out
+    // the lane line is advice beside a spawn or a wait; an unreadable /proc only leaves it out
     readQuietLane().catch(() => undefined);
 
 /** A started child's spawn answer line about the quiet lane, read now. */

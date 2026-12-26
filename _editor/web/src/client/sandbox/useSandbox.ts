@@ -88,10 +88,10 @@ export const askListAhead = (): void => {
             },
         },
     });
-    // allow(silent-catch): read by the fetch below, where a failed early ask is the platform asked again.
+    // read by the fetch below, where a failed early ask is the platform asked again.
     early.catch(() => undefined);
     const listAhead = async (entered: string): Promise<SandboxSummary[]> => {
-        // allow(silent-catch): a failed early ask is no answer; the platform is asked again just below.
+        // a failed early ask is no answer; the platform is asked again just below.
         const rows = (await early.catch(() => undefined))?.sandboxes;
         return listed(rows !== undefined && answer.account === entered ? rows : (await apiClient.sandbox.list()).sandboxes);
     };
@@ -99,7 +99,7 @@ export const askListAhead = (): void => {
         if (directMode.value || Date.now() - askedAt > AHEAD_KEPT_MS) {
             return;
         }
-        // allow(silent-catch): the reads that join this fetch own its failure; one that finds it failed asks again.
+        // the reads that join this fetch own its failure; one that finds it failed asks again.
         queryClient.fetchQuery({ ...sandboxListQuery, queryFn: async () => listAhead(id) }).catch(() => undefined);
     });
 };
@@ -107,9 +107,9 @@ export const askListAhead = (): void => {
 // A QueryCache subscription, not a QueryObserver (which detaches on queryClient.clear() at logout): mirrors the
 // entry into a ref so callers outside a component setup can read it synchronously.
 const SANDBOX_LIST_HASH = hashKey(SANDBOX_LIST_KEY);
-// allow(module-state): the account's sandbox list, which a switch chooses from
+// the account's sandbox list, which a switch chooses from
 const sandboxes = ref<SandboxSummary[]>([]);
-// allow(module-state): whether the list has answered at all, so an empty one can be told from one still on its way
+// whether the list has answered at all, so an empty one can be told from one still on its way
 const listAnswered = ref(false);
 queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash === SANDBOX_LIST_HASH) {
@@ -123,7 +123,7 @@ nameSandboxesFrom(sandboxes);
 
 // Browser-owned connection state machine (see connection.ts); starts idle so a not-yet-ready sandbox never
 // renders as live.
-// allow(module-state): the connection machine, which crosses a switch through its own `switched` signal
+// the connection machine, which crosses a switch through its own `switched` signal
 const connection = ref<ConnectionState>(initialConnection);
 
 // Single writer: every transition goes through the pure reducer so the sequencing rules live in one place.
@@ -189,7 +189,7 @@ const select = (id: string): void => {
     // Asleep, hosted or on its own computer (wake/sandboxAnswer.ts): the wake is asked now rather than after the first dial fails.
     const box = sandboxes.value.find((row) => row.id === id);
     if (box !== undefined && sleepOfSandbox(box) !== undefined) {
-        // allow(silent-catch): wake() already recorded the refusal for the gate and sent sandbox_wake with its outcome
+        // wake() already recorded the refusal for the gate and sent sandbox_wake with its outcome
         void wake(id, `switch`).catch(() => undefined);
     }
 };
@@ -257,7 +257,7 @@ const WAKE_REFUSED_MS = 10 * 60_000;
 const wakeAfter = new Map<string, number>();
 export type WakeRefusalKind = "hours" | "suspended";
 // The sandbox whose last wake the platform refused, why, and in the platform's own words.
-// allow(module-state): a refused wake, stamped with the sandbox it names
+// a refused wake, stamped with the sandbox it names
 const wakeRefused = ref<{ readonly sandboxId: string; readonly kind: WakeRefusalKind; readonly message: string } | undefined>(undefined);
 const refusalKind = (outcome: unknown): WakeRefusalKind | undefined => {
     if (!(outcome instanceof ORPCError)) {
@@ -303,7 +303,7 @@ watch(
         if (box !== undefined) {
             noteUnreachable(box);
         }
-        // allow(silent-catch): wake() already recorded the refusal for the gate and sent sandbox_wake with its outcome
+        // wake() already recorded the refusal for the gate and sent sandbox_wake with its outcome
         void wake(id, `switch`).catch(() => undefined);
     },
 );

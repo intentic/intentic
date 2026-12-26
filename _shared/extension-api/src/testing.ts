@@ -385,14 +385,14 @@ const fakeTurn = (options: FakeExtensionOptions, declared: readonly string[]) =>
         try {
             job.stream.enqueue(encoder.encode(`${JSON.stringify(body)}\n`));
         } catch {
-            // allow(silent-catch): a stream the extension already let go of takes no more frames
+            // a stream the extension already let go of takes no more frames
         }
     };
     const close = (job: RunningFakeJob): void => {
         try {
             job.stream.close();
         } catch {
-            // allow(silent-catch): already closed by the extension's side, which is the state being reached
+            // already closed by the extension's side, which is the state being reached
         }
     };
     const startJob = async (request: Request): Promise<Response> => {
@@ -520,7 +520,7 @@ const fakeIdentity = (id: string, declared: ExtensionDeclaredReach) => {
         if (!declared.identity.includes("sign")) {
             return json({ error: `extension "${id}" did not declare permissions.identity ["sign"], so it signs nothing as this sandbox` }, 403);
         }
-        // allow(silent-catch): a body that is not JSON is no record to sign, which the schema refuses just below
+        // a body that is not JSON is no record to sign, which the schema refuses just below
         const asked = ExtensionIdentitySignSchema.safeParse(await request.json().catch(() => undefined));
         if (!asked.success) {
             return json({ error: "not a record to sign: the body is { purpose, payload }, the payload any JSON value" }, 400);
@@ -579,7 +579,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         try {
             stream.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         } catch {
-            // allow(silent-catch): a stream the extension already let go of is no longer one to write to
+            // a stream the extension already let go of is no longer one to write to
             streams.delete(stream);
         }
     };
@@ -881,7 +881,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
                 try {
                     stream.close();
                 } catch {
-                    // allow(silent-catch): already closed by the extension's side, which is the state being reached
+                    // already closed by the extension's side, which is the state being reached
                 }
             }
             streams.clear();

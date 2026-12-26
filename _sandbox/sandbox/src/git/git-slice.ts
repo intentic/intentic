@@ -196,7 +196,7 @@ const createGitSlice = ({ whole }: CompositionCore): GitSlice => {
     };
 };
 
-// allow(silent-catch): a file this cannot read is git's to read, which answers or fails as it always did.
+// a file this cannot read is git's to read, which answers or fails as it always did.
 const headFromFiles = (dir: string): Promise<string | undefined> => headShaFromFiles(dir).catch(() => undefined);
 
 // How git abbreviates a commit of the checkout at `dir`, asked once per commit: the few extensions and plugins installed,

@@ -54,7 +54,7 @@ export const createTurnTickets = (): TurnTickets => {
     };
 };
 
-// allow(module-state): the tickets of this daemon's calls and jobs in flight, which end with the process.
+// the tickets of this daemon's calls and jobs in flight, which end with the process.
 export const turnTickets: TurnTickets = createTurnTickets();
 
 export type ToolGrantsDeps = Pick<Services, "capabilities"> & Partial<Pick<Services, "accountSignInUrls">> & ExtensionHost;
@@ -66,7 +66,7 @@ const accountOf = async (deps: ToolGrantsDeps, capability: Capability): Promise<
         return undefined;
     }
     const urls = await (deps.accountSignInUrls?.(capability) ?? Promise.resolve([]))
-        // allow(silent-catch): a card whose extension is gone names no site, and an account with none is driven nowhere.
+        // a card whose extension is gone names no site, and an account with none is driven nowhere.
         .catch((): readonly string[] => []);
     return { id: capability.id, kind: capability.kind, sites: accountSites(urls) };
 };

@@ -68,7 +68,7 @@ export const keeperScope = (
 // listing when Docker answers (it alone knows a removed sandbox is gone, and which side keeps the rest), else this
 // environment's records, which are all there is while Docker is down.
 export const hostedSlugs = async (listing: () => Promise<readonly ListedSandbox[]>, records: () => Promise<readonly string[]>): Promise<string[]> => {
-    // allow(silent-catch): a listing that fails is Docker being down, which is exactly when the records answer instead
+    // a listing that fails is Docker being down, which is exactly when the records answer instead
     const listed = await listing().catch(() => undefined);
     return listed === undefined ? [...(await records())] : listed.filter((row) => row.keptElsewhere === undefined).map((row) => row.slug);
 };

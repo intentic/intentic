@@ -50,7 +50,7 @@ const programOf = async (pid: string): Promise<string | undefined> => {
     try {
         return basename(await readlink(`/proc/${pid}/exe`));
     } catch {
-        // allow(silent-catch): a process the daemon may not inspect still names itself in comm.
+        // a process the daemon may not inspect still names itself in comm.
         const comm = (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "")).trim();
         return comm === "" ? undefined : comm;
     }

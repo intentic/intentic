@@ -113,7 +113,7 @@ const makeAndKeep = async (sandboxId: string): Promise<Kept | undefined> => {
     try {
         return await keep(sandboxId, await make(false));
     } catch {
-        // allow(silent-catch): a browser that cannot store an unreadable key throws here, and stores its number instead
+        // a browser that cannot store an unreadable key throws here, and stores its number instead
         return await keep(sandboxId, await make(true));
     }
 };
@@ -143,7 +143,7 @@ const signerOf = async (kept: Kept): Promise<DeviceSigner> => {
 };
 
 // The signers this page has loaded, so a call's proof costs a signature and no read of the disk.
-// allow(module-state): per sandbox id, for as long as the account is signed in
+// per sandbox id, for as long as the account is signed in
 const loaded = new Map<string, Promise<DeviceSigner | undefined>>();
 onAccountCleared(() => loaded.clear());
 

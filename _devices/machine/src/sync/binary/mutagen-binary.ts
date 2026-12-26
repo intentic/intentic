@@ -113,12 +113,12 @@ const INSTALL_LEFTOVER = /^(?:\.mutagen-staging-\d+-\d+|mutagen-\d+-\d+\.tar\.gz
 const LEFTOVER_AGE_MS = 60 * 60_000;
 
 const sweepInstallLeftovers = async (dir: string, now: number): Promise<void> => {
-    // allow(silent-catch): a folder that does not list yet holds nothing to sweep
+    // a folder that does not list yet holds nothing to sweep
     const names = (await readdir(dir).catch(() => [])).filter((name) => INSTALL_LEFTOVER.test(name));
     await Promise.all(
         names.map(async (name) => {
             const path = join(dir, name);
-            // allow(silent-catch): a leftover that went meanwhile has nothing left to sweep
+            // a leftover that went meanwhile has nothing left to sweep
             const info = await stat(path).catch(() => undefined);
             if (info !== undefined && now - info.mtimeMs > LEFTOVER_AGE_MS) {
                 await discard(path);

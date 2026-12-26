@@ -39,7 +39,7 @@ export interface RemovalDoor {
     readonly slug: string | undefined;
 }
 
-// allow(module-state): where each removal in this window deletes, for its retry, read by the dialog shown again on it
+// where each removal in this window deletes, for its retry, read by the dialog shown again on it
 const doors = shallowReactive(new Map<string, RemovalDoor>());
 
 /** Where the removal of `id` deletes, as it was when it began; undefined before one began here. */

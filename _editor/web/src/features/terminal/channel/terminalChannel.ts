@@ -47,7 +47,7 @@ const inflater = (): ((message: Uint8Array<ArrayBuffer>) => Promise<Uint8Array>)
             throw new Error(`a deflated pane message that unpacks to ${length} bytes`);
         }
         // Not awaited: the write settles as the bytes are read out below.
-        // allow(silent-catch): a write that fails errors the stream, and the read below rejects with that same error
+        // a write that fails errors the stream, and the read below rejects with that same error
         writer.write(message.subarray(4)).catch(() => undefined);
         const unpacked = new Uint8Array(length);
         let filled = 0;

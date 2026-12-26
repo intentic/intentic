@@ -255,7 +255,7 @@ const ledgerEntry = <D extends AnyDocument<"entries", false>>(spec: D, line: str
         // SAFETY: parsed by the document's own schema, whose output is DocumentUnit<D>.
         return parsed.success ? (parsed.data as DocumentUnit<D>) : undefined;
     } catch {
-        // allow(silent-catch): an unreadable line is one lost entry by design, the rest of the ledger still reads
+        // an unreadable line is one lost entry by design, the rest of the ledger still reads
         return undefined;
     }
 };

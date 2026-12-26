@@ -50,7 +50,7 @@ const height = computed(() => Math.min(PAGE_MAX_HEIGHT, Math.max(MIN_HEIGHT, rep
 const build = async (): Promise<void> => {
     try {
         const source = await (await bytes.read(props.message, props.name)).text();
-        // allow(silent-catch): a file the page names that cannot be read draws as missing, as a broken link does on the web.
+        // a file the page names that cannot be read draws as missing, as a broken link does on the web.
         const load = (path: string): Promise<Blob | undefined> => (props.beside.includes(path) ? bytes.read(props.message, path).catch(() => undefined) : Promise.resolve(undefined));
         srcdoc.value = await buildMessagePage(source, props.name, load, theme.value);
     } catch {

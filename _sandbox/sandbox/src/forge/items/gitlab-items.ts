@@ -296,7 +296,7 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
                 method: "PUT",
             });
             if (MERGE_REFUSALS.has(response.status)) {
-                // allow(silent-catch): a refusal whose body cannot be read is still a refusal, said by its status.
+                // a refusal whose body cannot be read is still a refusal, said by its status.
                 const said = RefusalSchema.safeParse(await response.json().catch(() => ({})));
                 return { merged: false, message: refusalWords(said.success ? said.data : undefined, response.status) };
             }

@@ -24,6 +24,6 @@ export const wakeDeferred = (entry: PageRecord | undefined): void => {
     entry.url = deferred.url;
     entry.title = deferred.title;
     entry.favicon = deferred.favicon;
-    // allow(silent-catch): an address that no longer answers is Chromium's own error page, which the tab then shows.
+    // an address that no longer answers is Chromium's own error page, which the tab then shows.
     void entry.page.goto(deferred.url, { waitUntil: "commit" }).catch(() => undefined);
 };

@@ -83,7 +83,7 @@ const standingChoice = (role: string): AgentRunChoice => {
 };
 
 // Worked out once for a job, not by each of the run buttons a list has on its rows.
-// allow(module-state): derived from the sandbox's settings and catalogs, made again when they move; one for each job.
+// derived from the sandbox's settings and catalogs, made again when they move; one for each job.
 const choices = new Map<string, ComputedRef<AgentRunChoice>>();
 export const agentRunChoice = (role: string): AgentRunChoice => {
     const held = choices.get(role) ?? computed(() => standingChoice(role));

@@ -26,10 +26,10 @@ export const applyNow = async ({ current, apply, fresh }: ApplyNowDeps, lenient 
         await apply();
     } catch (error) {
         if (lenient) {
-            // allow(silent-catch): lenient by design; the daemon settles the need itself once the connection is live.
+            // lenient by design; the daemon settles the need itself once the connection is live.
             return;
         }
-        // allow(silent-catch): a re-read that fails proves nothing either way, so the press's own refusal is what it says.
+        // a re-read that fails proves nothing either way, so the press's own refusal is what it says.
         const now = await fresh?.().catch(() => undefined);
         if (now !== undefined && !isOpenNeed(now)) {
             return;

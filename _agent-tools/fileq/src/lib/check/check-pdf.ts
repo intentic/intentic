@@ -115,7 +115,7 @@ const fontOf = (page: PdfPage, id: string | undefined): UsedFont | undefined => 
     try {
         font = page.commonObjs.get(id);
     } catch {
-        // allow(silent-catch): pdf.js throws for a font it never resolved, and a font never loaded drew nothing.
+        // pdf.js throws for a font it never resolved, and a font never loaded drew nothing.
         return undefined;
     }
     return { name: (font?.name ?? "").replace(/^[A-Z]{6}\+/, ""), missing: font?.missingFile === true };
@@ -156,7 +156,7 @@ const linkFindings = async (pdf: PdfDocument, page: PdfPage, number: number): Pr
             continue;
         }
         const named = String(dest);
-        // allow(silent-catch): pdf.js throws where the file's destination tree is damaged, and then the link goes nowhere too.
+        // pdf.js throws where the file's destination tree is damaged, and then the link goes nowhere too.
         const target = await pdf.getDestination(named).catch(() => null);
         if (target === null) {
             findings.push(

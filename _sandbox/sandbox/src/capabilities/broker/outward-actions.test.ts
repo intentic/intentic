@@ -13,7 +13,7 @@ const cardsOf = (dir: string): DeclaringCard[] => {
     try {
         text = readFileSync(join(dir, "intentic-extension.json"), "utf8");
     } catch {
-        // allow(silent-catch): a folder with no manifest (a package's leftover node_modules) is not an extension.
+        // a folder with no manifest (a package's leftover node_modules) is not an extension.
         return [];
     }
     const manifest = ExtensionManifestSchema.parse(JSON.parse(text));

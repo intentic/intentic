@@ -177,7 +177,7 @@ watch(
             @wheel="onWheel"
             @contextmenu="emit('contextmenu', undefined, $event)"
         >
-            <!-- allow(substitutes): open files' tabs, each closable and middle-clickable: documents, not the parts of one view -->
+            <!-- open files' tabs, each closable and middle-clickable: documents, not the parts of one view -->
             <!-- The open tab is the kit's pick: its glyph and name inked over the tab rule, no plate of its own. -->
             <div
                 v-for="tab in tabs"

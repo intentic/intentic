@@ -15,7 +15,7 @@ export const publishCiFeed = (event: CiFeedEvent): void => {
         try {
             listener(event);
         } catch {
-            // allow(silent-catch): a reader that went away is dropped by its own stream's abort; the publisher carries on
+            // a reader that went away is dropped by its own stream's abort; the publisher carries on
         }
     }
 };

@@ -14,19 +14,19 @@ const icOnPath = async (platform: NodeJS.Platform): Promise<string | undefined> 
         platform === "win32"
             ? execBounded(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "where.exe"), ["ic"], { timeoutMs: 30_000 })
             : execBounded("sh", ["-c", "command -v ic"], { timeoutMs: 30_000 });
-    // allow(silent-catch): no `ic` on PATH is the answer "none", which shadows nothing
+    // no `ic` on PATH is the answer "none", which shadows nothing
     const first = (await lookup.catch(() => ({ stdout: "" }))).stdout.split(/\r?\n/)[0]?.trim();
     return first === undefined || first === "" ? undefined : first;
 };
 
 const versionOf = async (binary: string): Promise<string> =>
-    // allow(silent-catch): an ic that will not say its version is reported as such
+    // an ic that will not say its version is reported as such
     icVersionFrom((await execBounded(binary, ["--version"], { timeoutMs: 30_000 }).catch(() => ({ stdout: "" }))).stdout) ?? "unknown";
 
 // One path as the platform compares it: through links (a user install links ~/.local/bin/ic to the agent's own), and
 // case-folded on Windows.
 const canonical = async (path: string, platform: NodeJS.Platform): Promise<string> => {
-    // allow(silent-catch): a path that will not resolve is compared as written
+    // a path that will not resolve is compared as written
     const real = await realpath(path).catch(() => path);
     return platform === "win32" ? real.toLowerCase() : real;
 };

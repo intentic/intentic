@@ -145,7 +145,7 @@ watch(serialized, (json) => {
 // Whether this window has a side panel to open things in: the desktop shell of a main window, or a popped-out chat's
 // window (FloatingSection.vue). A phone, and a popped-out terminal or Browsers, have none, and a reference there does
 // what it did before the panel existed.
-// allow(module-state): whether the desktop shell is mounted in this window, which no sandbox switch changes
+// whether the desktop shell is mounted in this window, which no sandbox switch changes
 export const sideDocked = ref(false);
 
 // --- Opening and closing ---------------------------------------------------------------------------------------

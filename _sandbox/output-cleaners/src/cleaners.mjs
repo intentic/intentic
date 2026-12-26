@@ -245,7 +245,7 @@ const atRestKeys = (env) =>
                 const key = atRestKeyAt(path);
                 return key === undefined ? [] : [key];
             } catch {
-                // allow(silent-catch): a key this process cannot read is the fenced case, which masks by names alone
+                // a key this process cannot read is the fenced case, which masks by names alone
                 return [];
             }
         });
@@ -259,7 +259,7 @@ export const openAtRest = (text, purpose, env = process.env) => {
     try {
         envelope = JSON.parse(text.slice(AT_REST_MAGIC.length));
     } catch {
-        // allow(silent-catch): a torn envelope holds no value to mask, and a command never fails over masking
+        // a torn envelope holds no value to mask, and a command never fails over masking
         return undefined;
     }
     for (const key of atRestKeys(env)) {
@@ -275,7 +275,7 @@ export const openAtRest = (text, purpose, env = process.env) => {
             decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
             return Buffer.concat([decipher.update(Buffer.from(envelope.data, "base64")), decipher.final()]).toString("utf8");
         } catch {
-            // allow(silent-catch): a key with the right fingerprint that does not open the store means a changed file, masked by names
+            // a key with the right fingerprint that does not open the store means a changed file, masked by names
             return undefined;
         }
     }

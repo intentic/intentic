@@ -68,7 +68,7 @@ export const ListSandboxesInputSchema = z.object({
 
 export const listSandboxes = async (scopes: DeviceScopes, { movedAway: withMovedAway = false }: z.infer<typeof ListSandboxesInputSchema> = {}): Promise<string> => {
     assertReadable(scopes, "sandboxes");
-    // allow(silent-catch): the kept copies only annotate the listing; an ic that cannot say them still lists its sandboxes
+    // the kept copies only annotate the listing; an ic that cannot say them still lists its sandboxes
     const [sandboxes, kept] = await Promise.all([fleet(), withMovedAway ? movedAway().catch(() => undefined) : undefined]);
     return JSON.stringify(listingAnswer(sandboxes, withMovedAway, kept), undefined, 2);
 };

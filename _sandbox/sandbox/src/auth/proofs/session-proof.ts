@@ -70,7 +70,7 @@ export const createSessionProofs = (now: () => number = Date.now): SessionProofs
             // allow(crypto-primitives): the browser holds this key where no script can read it, and ECDSA P-256 is what every browser keeps one for
             return verify("sha256", Buffer.from(message), { key: imported(key), dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"));
         } catch {
-            // allow(silent-catch): a point that is not on the curve is no key, and signed nothing
+            // a point that is not on the curve is no key, and signed nothing
             return false;
         }
     };

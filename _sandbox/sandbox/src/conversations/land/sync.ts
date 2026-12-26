@@ -141,7 +141,7 @@ const settleAfterSync = async (repo: string, worktree: string, rows: readonly st
     }
     try {
         await settleWorktreeUnhidden(repo, worktree, rows, beforeTip, await standingAt(worktree, git), git);
-        // allow(silent-catch): the rebase stands either way; a file left on show is what every sync did before this.
+        // the rebase stands either way; a file left on show is what every sync did before this.
     } catch {}
 };
 
@@ -157,7 +157,7 @@ const reopenRemainder = async (worktree: string, remainder: string, git: GitRunn
         if (made === carried) {
             await git(worktree, ["reset", "--mixed", "-q", "HEAD~1"]);
         }
-        // allow(silent-catch): the rebase stands and the edits are safe in the commit; a land takes them from there.
+        // the rebase stands and the edits are safe in the commit; a land takes them from there.
     } catch {}
 };
 
@@ -192,7 +192,7 @@ const fastForwarded = async (worktree: string, head: string, git: GitRunner): Pr
     try {
         await git(worktree, [...identity(AGENT_GIT_AUTHOR), "merge", "--ff-only", "--no-autostash", "--quiet", head]);
         return true;
-        // allow(silent-catch): as said above.
+        // as said above.
     } catch {
         return false;
     }
@@ -211,7 +211,7 @@ const replayed = async (
     const worktree = worktrees.worktreeDir(id, repo);
     const moved = async (move: () => Promise<boolean>): Promise<{ readonly ok: boolean; readonly beforeTip: string }> => {
         const beforeTip = await standingAt(worktree, git);
-        // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
+        // an unread listing only skips the settling after the rebase, which then changes nothing.
         const beforeIgnored = await ignoredUnderFolders(worktree, touched.filter(isIgnoreFile), git).catch((): readonly string[] => []);
         const ok = await move();
         if (ok) {

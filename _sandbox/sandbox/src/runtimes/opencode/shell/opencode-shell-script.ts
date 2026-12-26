@@ -35,7 +35,7 @@ const CLIENT = [
     `                process.stdout.write("\\n" + reply.note + "\\n");`,
     `            }`,
     `        })`,
-    // allow(silent-catch): a `/done` that did not land leaves the daemon holding the run's route until it expires
+    // a `/done` that did not land leaves the daemon holding the run's route until it expires
     // (RUN_HELD_MS); the command's own exit code must still reach OpenCode.
     `        .catch(() => undefined)`,
     `        .then(() => process.exit(code));`,

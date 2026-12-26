@@ -112,7 +112,7 @@ export class TurnMove {
                     { conversationId: host.conversationId, run: at, routing: heldRouting(settings, host.session.value, {}) },
                     { context: { at: host.box.value } },
                 ),
-                // allow(silent-catch): a sandbox out of reach moved nothing, so the turn goes on where it was, as after a refusal.
+                // a sandbox out of reach moved nothing, so the turn goes on where it was, as after a refusal.
             ).catch(() => undefined);
             if (answer === undefined || answer instanceof SandboxHttpError) {
                 // Called back and not started again, the turn's words wait in the queue, and what it said going is true.

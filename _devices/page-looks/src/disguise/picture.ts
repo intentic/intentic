@@ -99,7 +99,7 @@ export const disguisePictures = (patches: Patches, seed: () => Uint32Array): voi
                 try {
                     copy = copied(self);
                 } catch {
-                    // allow(silent-catch): one that may not be read, by its site or at its size: the real one says so.
+                    // one that may not be read, by its site or at its size: the real one says so.
                 }
                 return apply(real, copy ?? self, args);
             });

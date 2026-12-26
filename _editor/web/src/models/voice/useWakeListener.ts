@@ -385,7 +385,7 @@ class Listener {
         }
         this.phase.value = `blocked`;
         this.releaseGesture = this.deps.onGesture(() => {
-            // allow(silent-catch): a press the browser still does not count leaves it blocked, waiting for the next.
+            // a press the browser still does not count leaves it blocked, waiting for the next.
             void opened.resume().then(() => this.running(current), () => {});
         });
     }
@@ -414,7 +414,7 @@ class Listener {
             }
         });
         this.segmenter = createSegmenter(this.gate);
-        // allow(silent-catch): a context the browser will not start yet is the `blocked` phase, not a failure.
+        // a context the browser will not start yet is the `blocked` phase, not a failure.
         void opened.resume().then(() => this.running(current), () => {});
         if (opened.running()) {
             this.running(current);
@@ -521,7 +521,7 @@ const pageLock: WakeDeps[`lock`] = (held, signal) => {
             held();
             await new Promise<void>((resolve) => signal.addEventListener(`abort`, () => resolve(), { once: true }));
         })
-        // allow(silent-catch): the request aborts when listening is switched off before this window got its turn, which is the point of the signal.
+        // the request aborts when listening is switched off before this window got its turn, which is the point of the signal.
         .catch(() => {});
 };
 
@@ -548,7 +548,7 @@ const pageStorage = (): WakeDeps[`storage`] => {
     }
 };
 
-export const pageWakeDeps = (): WakeDeps => ({
+const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
     openLink: (lang, events) => openSpeechLink(lang, events),
     claim: (device, holdMs) =>

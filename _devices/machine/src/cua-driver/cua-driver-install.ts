@@ -187,7 +187,7 @@ export const removeCuaDriver = async (bin: string = binDir): Promise<boolean> =>
     const path = cuaDriverPath(bin);
     const there = await stat(path).then(
         () => true,
-        // allow(silent-catch): a missing or dangling copy is the outcome a removal wants, said by the false answer
+        // a missing or dangling copy is the outcome a removal wants, said by the false answer
         () => existsSync(path),
     );
     await rm(path, { force: true });

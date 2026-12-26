@@ -122,7 +122,7 @@ const verdictOf = (ended: Ended, timeoutMs: number, queued: boolean): RunResult 
     if (signal !== null) {
         return { failure: ended.timedOut ? `the checker did not answer within ${String(Math.round(timeoutMs / 1000))}s` : `the checker was killed by ${signal}` };
     }
-    // allow(dependency-text): the Go runtime's crash, whose exit status is TypeScript 7.1's own for errors; worded otherwise, it is refused unless errors it had already printed parse.
+    // the Go runtime's crash, whose exit status is TypeScript 7.1's own for errors; worded otherwise, it is refused unless errors it had already printed parse.
     if (code === 0 || code === 1 || (code === 2 && !GO_CRASH.test(stderr))) {
         return { output, code };
     }

@@ -14,7 +14,7 @@ export const placeOf = (url: string): string => {
     try {
         const parsed = new URL(url.includes("://") ? url : `https://${url}`);
         return oneLine(`${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`, 60);
-        // allow(silent-catch): what does not parse is shown as it was given
+        // what does not parse is shown as it was given
     } catch {
         return oneLine(url, 60);
     }

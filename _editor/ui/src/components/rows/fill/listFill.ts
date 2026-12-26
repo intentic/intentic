@@ -42,7 +42,7 @@ const LIST_FLAGS = 128 | UNKEYED;
 // ONE SCREENFUL FOR EVERYTHING DRAWN TOGETHER, not one for each list: a page of five days, or of four groups, drew five
 // screenfuls of rows for the one in sight. The lists of one pass over the page take their rows out of the same height,
 // in the order they are drawn, which is top to bottom; the next pass starts over.
-// allow(module-state): the height taken in the pass running now, about the window's own drawing and not a sandbox.
+// the height taken in the pass running now, about the window's own drawing and not a sandbox.
 let taken = 0;
 const takeRows = (fresh: number, pitch: number): number => {
     if (taken === 0) {

@@ -69,7 +69,7 @@ const codeScanningOf = (alert: z.infer<typeof CodeScanningSchema>): ForgeAlert =
 // found", and 403 in the words matched below (seen 2026-12-22, and in GitHub's REST reference).
 const switchedOff = (error: Error): boolean =>
     error instanceof CiRefused &&
-    // allow(dependency-text): GitHub answers a scanner switched off and a token that may not read it with the same 403; only the message tells them apart, and an unmatched wording is thrown as the refusal it is.
+    // GitHub answers a scanner switched off and a token that may not read it with the same 403; only the message tells them apart, and an unmatched wording is thrown as the refusal it is.
     (error.status === 404 || (error.status === 403 && /not enabled|must be enabled|disabled|archived/iu.test(error.body)));
 
 export const githubAlerts = async (fetchFn: FetchFn, project: ForgeProject): Promise<ForgeAlert[]> => {

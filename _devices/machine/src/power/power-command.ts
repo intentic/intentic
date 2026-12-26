@@ -110,10 +110,10 @@ const status = buildCommand<StatusFlags>({
         }
         const ui = answeringUi(this.process, flags.json);
         const here = await readHere();
-        // allow(silent-catch): an unreadable snapshot is one restore could not use either, so it reads as none
+        // an unreadable snapshot is one restore could not use either, so it reads as none
         const restorable = here.kind === "windows" && (await readPowerSnapshot().catch(() => undefined)) !== undefined;
         if (flags.json) {
-            // allow(terminal-output): the --json document, HostPowerSchema's shape plus ok and restorable
+            // the --json document, HostPowerSchema's shape plus ok and restorable
             this.process.stdout.write(`${JSON.stringify({ ok: true, ...here.power, restorable })}\n`);
             return;
         }

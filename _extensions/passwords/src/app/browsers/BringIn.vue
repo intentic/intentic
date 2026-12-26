@@ -23,7 +23,7 @@ const copyAddress = async (page: string, from: Element | undefined): Promise<boo
         await clipboardOf(from).writeText(page);
         return true;
     } catch {
-        // allow(silent-catch): refused or unavailable is the `false` this answers; the address is on screen to copy.
+        // refused or unavailable is the `false` this answers; the address is on screen to copy.
         return false;
     }
 };

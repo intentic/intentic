@@ -18,7 +18,7 @@ const DROPPED = `${REFS}intentic/dropped/`;
 // Every ref under `prefixes` off the repository's files (store/git/ref-listing.ts), undefined where git must be asked: for a
 // runner that is not the daemon's own, and a store this cannot read.
 const listedRefs = async (main: string, prefixes: readonly string[], git: GitRunner): Promise<RefListing | undefined> =>
-    // allow(silent-catch): files this cannot read are git's to read.
+    // files this cannot read are git's to read.
     git === defaultGit || git === politeGit ? refsFromFiles(main, prefixes).catch(() => undefined) : undefined;
 
 // The same, from git where the files cannot say.
@@ -44,7 +44,7 @@ const refsUnder = async (main: string, prefixes: readonly string[], git: GitRunn
 // any other name the files do not hold is asked of git, which also matches what lies under the name.
 export const branchSha = async (main: string, branch: string, git: GitRunner): Promise<string | undefined> => {
     if (git === defaultGit || git === politeGit) {
-        // allow(silent-catch): a ref file this cannot read is git's to read.
+        // a ref file this cannot read is git's to read.
         const files = async (name: string): Promise<string | undefined> => refShaFromFiles(main, name).catch(() => undefined);
         const read = (await files(parkedRef(branch))) ?? (await files(`${HEADS}${branch}`));
         if (read !== undefined) {
@@ -68,7 +68,7 @@ export interface AgentTips {
 // roster read asks this of every repo, and a reading kept per change netd counted lasted no longer than the next commit
 // anywhere in the repo or a minute, so it spawned 18,700 times a day. An unreadable repo has no tips rather than throwing.
 export const agentBranchTips = async (main: string, git: GitRunner): Promise<AgentTips> => {
-    // allow(silent-catch): an unreadable repo has no agent tips to name, as before; the next pass asks again.
+    // an unreadable repo has no agent tips to name, as before; the next pass asks again.
     const refs = await refsUnder(main, [`${HEADS}${AGENT}`, parkedRef(AGENT)], git).catch(() => new Map<string, string>());
     return { get: (branch) => refs.get(parkedRef(branch)) ?? refs.get(`${HEADS}${branch}`) };
 };
@@ -167,12 +167,12 @@ export const dropAgentRef = async (main: string, branch: string, git: GitRunner)
     const listed = await listedRefs(main, [`${HEADS}${AGENT}`, parkedRef(AGENT), CARRIED, DROPPED], git);
     const held = (ref: string): boolean => listed === undefined || listed.get(ref) !== undefined;
     if (held(`${HEADS}${branch}`)) {
-        // allow(silent-catch): a branch that is not there, or that a checkout still stands on, is git's to refuse.
+        // a branch that is not there, or that a checkout still stands on, is git's to refuse.
         await git(main, ["branch", "-D", branch]).catch(() => undefined);
     }
     for (const ref of [parkedRef(branch), carriedRef(branch), droppedRef(branch)]) {
         if (held(ref)) {
-            // allow(silent-catch): where the files could not say, most of these were never there to delete.
+            // where the files could not say, most of these were never there to delete.
             await git(main, ["update-ref", "-d", ref]).catch(() => undefined);
         }
     }

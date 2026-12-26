@@ -22,7 +22,7 @@ const viaOf = (sandboxUrl: string): string => {
     try {
         return new URL(sandboxUrl).hostname.split(".")[0] ?? sandboxUrl;
     } catch {
-        // allow(silent-catch): an address that does not parse is still a name a person recognises
+        // an address that does not parse is still a name a person recognises
         return sandboxUrl.slice(0, 200);
     }
 };

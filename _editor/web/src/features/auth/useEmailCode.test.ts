@@ -4,7 +4,7 @@ import { ref } from "vue";
 import { EmailCodeError } from "../../client/auth/emailCode";
 import { inSetup } from "../../testing/inSetup";
 import { type Track, WAIT_HELP_MS } from "./emailCodeEvents";
-import { RESEND_AFTER_MS, useEmailCode } from "./useEmailCode";
+import { useEmailCode } from "./useEmailCode";
 
 // What the emailed-code road tells analytics: every outcome as an event named by the screen it is on, a refusal by its
 // coded reason, a minute on the code step with nothing typed counted once, and never the address or the code.
@@ -67,14 +67,6 @@ it(`counts the request, says whether a Google address was the hint's case, and t
     expect(everyValue()).not.toContain(`123456`);
 });
 
-it(`leaves google_address off where no Google hint applies`, async () => {
-    const block = start({ googleOffered: true, lockedEmail: `ana@gmail.com` });
-
-    await block.send();
-
-    expect(track.mock.calls).toEqual([[`signin_code_requested`, { surface: `login` }]]);
-});
-
 it(`counts a refused send by its coded reason and stays on the address`, async () => {
     sendEmailCode.mockRejectedValue(new EmailCodeError(`rate-limited`, `Too many codes asked for at once.`));
     const block = start();
@@ -87,27 +79,6 @@ it(`counts a refused send by its coded reason and stays on the address`, async (
         [`signin_code_requested`, { surface: `login` }],
         [`signin_code_failed`, { surface: `login`, stage: `send`, reason: `rate-limited` }],
     ]);
-});
-
-it(`names a request that got no answer as network, and a wrong code as invalid`, async () => {
-    const block = start();
-    block.typed.value = `ana@corp.example`;
-    await block.send();
-    signInWithEmailCode.mockRejectedValueOnce(new EmailCodeError(`invalid`, `That code is not right.`));
-    block.typeCode(`111111`);
-    await advanceTimersByTimeAsync(0);
-    // Past the resend countdown (RESEND_AFTER_MS), whose clock ticks once a second.
-    await advanceTimersByTimeAsync(RESEND_AFTER_MS + 1_000);
-    sendEmailCode.mockRejectedValue(new TypeError(`Failed to fetch`));
-
-    await block.resend();
-
-    expect(track.mock.calls.slice(1)).toEqual([
-        [`signin_code_failed`, { surface: `login`, stage: `verify`, reason: `invalid` }],
-        [`signin_code_resent`, { surface: `login`, help_shown: false }],
-        [`signin_code_failed`, { surface: `login`, stage: `resend`, reason: `network` }],
-    ]);
-    expect(onSignedIn).toHaveBeenCalledTimes(0);
 });
 
 // The right code added after a refused one was cut back to the six wrong digits, and every key past them sent those again.

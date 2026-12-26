@@ -119,7 +119,7 @@ const stores = shallowRef<readonly PasswordStore[] | undefined>(undefined);
 const found = computed(() => foundLine(stores.value ?? []));
 watch(step, async (next) => {
     if (next === `import` && stores.value === undefined) {
-        // allow(silent-catch): no browser counted leaves the import as it was: Firefox and the file picker
+        // no browser counted leaves the import as it was: Firefox and the file picker
         stores.value = (await port.stores?.().catch(() => [])) ?? [];
     }
 });

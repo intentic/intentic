@@ -280,7 +280,7 @@ const READ_TIMEOUT_MS = 30_000;
 // Reads it, on Windows' own side only. Throws when PowerShell fails or answers something that is not the shape above.
 export const readWindowsPower = async (now: () => number = Date.now, includeReach = false): Promise<WindowsPowerReading> => {
     const assembly = powerAssemblyPath();
-    // allow(silent-catch): a folder that cannot be made leaves the compile to fail inside the script, which then compiles in memory
+    // a folder that cannot be made leaves the compile to fail inside the script, which then compiles in memory
     await mkdir(dirname(assembly), { recursive: true }).catch(() => undefined);
     const { stdout } = await execBounded("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand(windowsPowerScript(assembly, includeReach))], {
         timeoutMs: READ_TIMEOUT_MS,

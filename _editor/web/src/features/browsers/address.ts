@@ -56,7 +56,7 @@ const parsed = (address: string): URL | undefined => {
     try {
         return new URL(address);
     } catch {
-        // allow(silent-catch): not an address at all (empty, a bare word) has no parts to draw.
+        // not an address at all (empty, a bare word) has no parts to draw.
         return undefined;
     }
 };

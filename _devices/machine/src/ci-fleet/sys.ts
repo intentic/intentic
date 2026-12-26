@@ -31,7 +31,7 @@ const orUndefined = async <T>(work: () => Promise<T>): Promise<T | undefined> =>
     try {
         return await work();
     } catch {
-        // allow(silent-catch): a missing or unreadable file is an answer here, not a fault
+        // a missing or unreadable file is an answer here, not a fault
         return undefined;
     }
 };

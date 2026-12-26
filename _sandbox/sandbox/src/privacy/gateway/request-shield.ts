@@ -140,7 +140,7 @@ const fetchRemote = async (url: string, accepts: (type: string) => boolean, limi
         const { bytes, truncated } = await readCappedBytes(response, limit);
         return truncated ? undefined : { mediaType: type.split(";")[0]?.trim() ?? type, data: Buffer.from(bytes).toString("base64") };
     } catch {
-        // allow(silent-catch): what cannot be fetched cannot be checked, which the caller answers by holding it back.
+        // what cannot be fetched cannot be checked, which the caller answers by holding it back.
         return undefined;
     }
 };
@@ -273,7 +273,7 @@ const maskImage = async (
     // side, since a picture the owner could not peek at later costs the request nothing.
     const kept = painted !== undefined && archive !== undefined && found.spans.length > 0 ? paintKey : undefined;
     if (kept !== undefined && painted !== undefined) {
-        // allow(silent-catch): the archive is the owner's peek, never a reason to hold the request back
+        // the archive is the owner's peek, never a reason to hold the request back
         void archive?.keep(kept, { mediaType: source.mediaType, data: source.data }, painted).catch(() => undefined);
     }
     addFound(tally, found.found, { id: kept });

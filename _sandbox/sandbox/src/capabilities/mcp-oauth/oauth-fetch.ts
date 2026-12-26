@@ -200,7 +200,7 @@ const carriesCredential = (request: RequestInit): boolean =>
 // `work`, or a rejection with `reason()` once `signal` aborts.
 const untilAborted = <T>(work: Promise<T>, signal: AbortSignal, reason: () => Error): Promise<T> => {
     if (signal.aborted) {
-        // allow(silent-catch): the caller already has its answer (aborted); the abandoned work's own failure says nothing more
+        // the caller already has its answer (aborted); the abandoned work's own failure says nothing more
         void work.catch(() => undefined);
         return Promise.reject(reason());
     }
@@ -309,7 +309,7 @@ export const secureOAuthFetch = (options: SecureOAuthFetchOptions): OAuthFetch =
             if (location === null && response.type !== "opaqueredirect" && response.status !== 0) {
                 return await bounded(response, next.url.origin, deadline);
             }
-            // allow(silent-catch): a redirect's own body is never read; a cancel that fails has nothing left to stop
+            // a redirect's own body is never read; a cancel that fails has nothing left to stop
             await response.body?.cancel().catch(() => undefined);
             if (location === null) {
                 // A redirect whose target the transport hides cannot be checked, so it is not followed.

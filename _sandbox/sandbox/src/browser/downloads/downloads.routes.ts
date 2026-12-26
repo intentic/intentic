@@ -43,7 +43,7 @@ const freeName = async (folder: string, name: string): Promise<string> => {
     const stem = name.slice(0, name.length - ext.length);
     for (let n = 0; n < 1000; n += 1) {
         const candidate = n === 0 ? name : `${stem} (${String(n)})${ext}`;
-        // allow(silent-catch): a name with nothing at it is the free one.
+        // a name with nothing at it is the free one.
         if ((await stat(join(folder, candidate)).catch(() => undefined)) === undefined) {
             return candidate;
         }
@@ -103,7 +103,7 @@ export const createDownloadsRoutes = (services: DownloadsRoutesDeps) => {
                 throw new ORPCError("NOT_FOUND", { message: "That tab is no longer open." });
             }
             const printed = await entry.cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true });
-            // allow(silent-catch): a page navigating as it prints has no title to read; its host names the file instead.
+            // a page navigating as it prints has no title to read; its host names the file instead.
             const title = (await page.title().catch(() => "")) || new URL(page.url()).hostname || "page";
             const download = await addFinishedDownload({
                 root: services.workspace.root,
@@ -126,7 +126,7 @@ export const downloadFileRoute =
         if (record?.state !== "done" || record.file === undefined) {
             return c.json({ error: "this download link has expired; save it again" }, 401);
         }
-        // allow(silent-catch): a file removed under the ticket is the 404 below.
+        // a file removed under the ticket is the 404 below.
         const info = await stat(record.file).catch(() => undefined);
         if (info === undefined) {
             return c.json({ error: "that download is gone" }, 404);

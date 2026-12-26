@@ -15,10 +15,10 @@ interface AlertDraft {
     readonly touched: boolean;
 }
 
-// allow(module-state): the drafts of the alerts this window holds, forgotten as each alert goes
+// the drafts of the alerts this window holds, forgotten as each alert goes
 const drafts = shallowReactive(new Map<string, AlertDraft>());
 
-// allow(module-state): the last ask to put the caret in the card, one per press of its shortcut
+// the last ask to put the caret in the card, one per press of its shortcut
 export const alertFocusAsked = shallowRef(0);
 
 const NOTHING: ReadonlyMap<string, string> = new Map();

@@ -10,7 +10,7 @@ const usable = (path: string): boolean => {
         const value: unknown = JSON.parse(readFileSync(path, "utf8"));
         return value !== null && Object.getPrototypeOf(value) === Object.prototype;
     } catch {
-        // allow(silent-catch): malformed or unreadable history is ignored so tests still run
+        // malformed or unreadable history is ignored so tests still run
         return false;
     }
 };
@@ -44,7 +44,7 @@ export const timingArgs = (directory: string | undefined, packageName: string, k
         }
         return [`--timings=${current}`, ...selected.map((path) => `--timings=${path}`), "--update-timings"];
     } catch {
-        // allow(silent-catch): timing I/O is optional and must never prevent the test run
+        // timing I/O is optional and must never prevent the test run
         return [];
     }
 };

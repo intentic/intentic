@@ -254,7 +254,7 @@ export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
             () => saveOnce(ripe),
             () => saveOnce(ripe),
         );
-        // allow(silent-catch): only the chain's order is kept here; whoever asked for this save hears its failure.
+        // only the chain's order is kept here; whoever asked for this save hears its failure.
         running = next.catch(() => undefined);
         return next;
     };

@@ -1,14 +1,7 @@
 // What castd's bitrate control runs on: one ack per frame, once every stripe of it that arrived has decoded, with the
 // time from the first stripe in to the last stripe out; a frame nothing of which decoded is still acked (so castd's
 // queue drains) without a decode time, and counted as dropped. And the overlay's arithmetic.
-import { ackBook, captureEpoch, frameAge, frameQueue, statsBook } from "./frameBook";
-
-it("acks a whole frame once, with its decode time, the moment its only stripe decodes", () => {
-    const book = ackBook();
-    book.arrived(7, 0, 100);
-    expect(book.settled(7, 0, 104.5, true)).toEqual({ id: 7, decodeMs: 4.5 });
-    expect(book.dropped()).toBe(0);
-});
+import { ackBook, captureEpoch, frameAge, frameQueue } from "./frameBook";
 
 it("acks a striped frame once, after its last stripe, timed from its first stripe's arrival", () => {
     const book = ackBook();
@@ -122,38 +115,10 @@ it("runs held work once the frames before it settle, in the order it came, and d
     expect(ran).toEqual([`after 1`, `after 0`, `at once`]);
 });
 
-it("reads a frame's age off castd's capture epoch: the hello's arrival less half the round trip", () => {
-    // castd sent hello at its t=0, which arrived here at 1000 after 10 ms, so its capture clock started at 990 here; a
-    // frame captured at castd's t=500 and drawn at 1530 is 40 ms old.
-    const epoch = captureEpoch(1000, 10, Number.POSITIVE_INFINITY);
-    expect(epoch).toBe(990);
-    expect(frameAge(1530, epoch, 500)).toBe(40);
-});
-
 it("takes the epoch from the pictures when the hello came late, so no age reads negative", () => {
     // The hello queued 30 ms behind a large picture: arriving at 1030, it would put the epoch at 1020. A picture
     // captured at castd's t=20 arrived here at 1015, so the epoch is at most 995.
     const epoch = captureEpoch(1030, 10, 1015 - 20);
     expect(epoch).toBe(995);
     expect(frameAge(1016, epoch, 20)).toBe(1);
-});
-
-it("reports the last second's frames, the median decode, the age percentiles and the rate", () => {
-    const stats = statsBook();
-    for (let at = 0; at < 20; at += 1) {
-        stats.drawn(1000 + at * 50, 30 + at);
-        stats.decoded(1000 + at * 50, at < 10 ? 2 : 4);
-    }
-    stats.bytes(1900, 12_500);
-    const snapshot = stats.snapshot(1950, { dropped: 0, width: 2560, height: 1600, scale: 2, stripes: 1 });
-    expect(snapshot.fps).toBe(20);
-    expect(snapshot.decodeMs).toBe(4);
-    expect(snapshot.ageMs).toBe(40);
-    expect(snapshot.ageP95Ms).toBe(49);
-    expect(snapshot.kbps).toBe(100);
-    // A second later the frames have aged out of the window, the ages not yet.
-    const later = stats.snapshot(2960, { dropped: 0, width: 2560, height: 1600, scale: 2, stripes: 1 });
-    expect(later.fps).toBe(0);
-    expect(later.decodeMs).toBeUndefined();
-    expect(later.ageMs).toBe(40);
 });

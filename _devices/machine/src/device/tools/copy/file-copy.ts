@@ -72,7 +72,7 @@ const drop = async (id: string): Promise<void> => {
         return;
     }
     copies.delete(id);
-    // allow(silent-catch): a copy being thrown away has nothing left to say if its handle is already closed
+    // a copy being thrown away has nothing left to say if its handle is already closed
     await copy.handle.close().catch(() => undefined);
     const leftover = copy.way === "put" ? copy.part : copy.packed;
     if (leftover !== undefined) {

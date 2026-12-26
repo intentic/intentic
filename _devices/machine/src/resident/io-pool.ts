@@ -33,7 +33,7 @@ export const capIoPool = (
     env[IO_POOL_ENV] = IO_POOL_THREADS;
     return (
         start()
-            // allow(silent-catch): the stat only starts the pool; whether the file answered changes nothing
+            // the stat only starts the pool; whether the file answered changes nothing
             .catch(() => undefined)
             .then(() => {
                 delete env[IO_POOL_ENV];

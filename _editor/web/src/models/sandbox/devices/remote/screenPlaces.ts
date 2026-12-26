@@ -169,7 +169,7 @@ export const openerWindow = (): Window | undefined => {
         // Reading its origin throws for another site's window, which is no window of the app's.
         return opener !== null && !opener.closed && opener.location.origin === window.location.origin ? opener : undefined;
     } catch {
-        // allow(silent-catch): the throw is the answer itself: a window of another site, which is no window of the app's to hand anything to.
+        // the throw is the answer itself: a window of another site, which is no window of the app's to hand anything to.
         return undefined;
     }
 };

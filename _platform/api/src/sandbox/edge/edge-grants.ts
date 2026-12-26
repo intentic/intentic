@@ -32,7 +32,7 @@ export const edgeTakesHybridGrants = (health: EdgeHealth | undefined, config: Co
 };
 
 // The last answer, read by every grant minted (reachability.ts grantFor); no until the edge has said otherwise.
-// allow(module-state): one edge per platform process, asked on a timer; a grant is minted synchronously from it.
+// one edge per platform process, asked on a timer; a grant is minted synchronously from it.
 let takesHybrid = false;
 
 export const edgeVerifiesHybridGrants = (): boolean => takesHybrid;

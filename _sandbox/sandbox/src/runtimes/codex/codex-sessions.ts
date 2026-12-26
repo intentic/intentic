@@ -10,7 +10,7 @@ const ownsRollout = (fileName: string, threadId: string): boolean => fileName.st
 
 const findRollout = async (home: string, threadId: string): Promise<string | undefined> => {
     const walk = async (dir: string): Promise<string | undefined> => {
-        // allow(silent-catch): a directory that cannot be listed holds no rollout this lookup could name, the same as one that is absent
+        // a directory that cannot be listed holds no rollout this lookup could name, the same as one that is absent
         for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
             const path = join(dir, entry.name);
             if (entry.isDirectory()) {

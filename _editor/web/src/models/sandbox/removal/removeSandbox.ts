@@ -9,9 +9,9 @@ import { computed, readonly, ref, shallowRef } from "vue";
 // The ask lives here, below the features, for the same reason as addSandbox.ts: the overview, the gates and the
 // Getting-started ring raise a dialog without importing its host.
 
-// allow(module-state): one Remove sandbox dialog for the window, asked for from wherever its press is
+// one Remove sandbox dialog for the window, asked for from wherever its press is
 const asked = shallowRef<SandboxSummary | undefined>(undefined);
-// allow(module-state): whether the host has been needed yet, so its chunk is fetched on the first ask and kept after
+// whether the host has been needed yet, so its chunk is fetched on the first ask and kept after
 const needed = ref(false);
 
 /** The sandbox the dialog is about; undefined while it is shut. */
@@ -24,7 +24,7 @@ export const removeSandboxNeeded = readonly(needed);
 // timer are the window's, not the dialog's: the dialog showing the countdown can go (a layout crossing the phone's
 // breakpoint, the shell itself) and come back, and the removal still starts when the countdown ends, or not at all when
 // Undo was pressed. One at a time: the dialog asks about one sandbox.
-// allow(module-state): the one removal counting down in this window, outliving the dialog that shows it
+// the one removal counting down in this window, outliving the dialog that shows it
 const grace = shallowRef<{ readonly id: string; readonly endsAt: number } | undefined>(undefined);
 let graceTimer: ReturnType<typeof setTimeout> | undefined;
 

@@ -33,7 +33,7 @@ export type BackupRunView = OperationView<BackupRun, NoticeModel, BackupRun>;
 
 // The daily round's switch as last pressed here, until the computer's facts say the same: the agent re-describes itself
 // on its own clock, and a switch that sprang back until then would read as refused.
-// allow(module-state): a press outliving the page that made it, until the computer's own reading catches up
+// a press outliving the page that made it, until the computer's own reading catches up
 const dailyAsked = reactive(new Map<string, boolean>());
 
 const refreshDevices = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`system.devices`) });

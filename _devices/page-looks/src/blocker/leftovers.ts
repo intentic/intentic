@@ -77,7 +77,7 @@ const isBlank = (frame: HTMLIFrameElement): boolean => {
     try {
         return /^(?:about:blank|javascript:.*)?$/.test(frame.src) && !frame.srcdoc && !frame.contentDocument?.body?.firstElementChild;
     } catch {
-        // allow(silent-catch): another site's document: it was sent somewhere.
+        // another site's document: it was sent somewhere.
         return false;
     }
 };

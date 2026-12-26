@@ -156,9 +156,9 @@ const syncOne = async (directory: string): Promise<void> => {
         handle = await open(directory, "r");
         await handle.sync();
     } catch {
-        // allow(silent-catch): best effort by contract, see syncDirectories.
+        // best effort by contract, see syncDirectories.
     } finally {
-        // allow(silent-catch): a close that fails leaves nothing this caller could act on.
+        // a close that fails leaves nothing this caller could act on.
         await handle?.close().catch(() => undefined);
     }
 };

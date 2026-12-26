@@ -32,7 +32,7 @@ const readRestart = (): RestartReading => {
     try {
         state = beforeSignIn(MACHINE_AUTOSTART, machineLauncher())?.state();
     } catch {
-        // allow(silent-catch): a task that cannot be read is one the card cannot offer to change either
+        // a task that cannot be read is one the card cannot offer to change either
         state = "unknown";
     }
     return { beforeSignIn: state, ownEngine: readActiveEngine() !== undefined };
@@ -154,7 +154,7 @@ export const createPowerWatch = <T>({
     };
     return {
         current: async (log, waitForRead = false) => {
-            // allow(silent-catch): no stamp means no change was made since the agent started, which is what undefined says
+            // no stamp means no change was made since the agent started, which is what undefined says
             const stamp = await changedAt().catch(() => undefined);
             if (power !== undefined && stamp !== powerStamp) {
                 forget();

@@ -21,7 +21,7 @@ const SpentSchema = z.record(z.string(), z.number());
 const read = (): Record<string, number> => {
     try {
         return SpentSchema.safeParse(JSON.parse(localStorage.getItem(KEY) ?? `{}`)).data ?? {};
-        // allow(silent-catch): Unavailable or malformed local storage is an empty replay cache, not a failed sign-in.
+        // Unavailable or malformed local storage is an empty replay cache, not a failed sign-in.
     } catch {
         return {};
     }
@@ -41,7 +41,7 @@ export const markHandoffSpent = (state: string, now: number = Date.now()): void 
         .slice(0, KEEP_COUNT - 1);
     try {
         localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([[state, now], ...kept])));
-        // allow(silent-catch): Refused local storage disables only the cross-reload replay cache.
+        // Refused local storage disables only the cross-reload replay cache.
     } catch {
         // Storage refused (a private window's quota): the tab then restarts as before, which is no worse than today.
     }
@@ -59,7 +59,7 @@ export const mintsOnArrival = (query: LocationQuery, now: number = Date.now()): 
 // Chrome launches the app without a fresh click once, then refuses every later launch until the reader clicks a page
 // again, silently. Each send says whether its tab held a click (undefined where the browser does not say) and how many
 // this tab made; the app counts what arrived (`desktop_signin_arrived`), so a lost link is the gap between the two.
-// allow(module-state): this tab's own count of sends, which a reload starts over
+// this tab's own count of sends, which a reload starts over
 let sends = 0;
 export const countHandoffSent = (): void => {
     sends += 1;

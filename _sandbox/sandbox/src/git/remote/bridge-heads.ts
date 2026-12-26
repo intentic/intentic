@@ -19,12 +19,12 @@ const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 // A file's identity for the cache, or "-" when it is not there (an absent loose ref is a state too).
 const stampOf = async (path: string): Promise<string> => {
-    // allow(silent-catch): any reason a path cannot be looked at (missing, ENOTDIR under a branch with a slash) reads as absent.
+    // any reason a path cannot be looked at (missing, ENOTDIR under a branch with a slash) reads as absent.
     const info = await stat(path).catch(() => undefined);
     return info === undefined ? "-" : `${info.ino}:${info.size}:${info.mtimeMs}`;
 };
 
-// allow(silent-catch): a file that cannot be read reads as absent; the caller decides what absent means.
+// a file that cannot be read reads as absent; the caller decides what absent means.
 const readText = async (path: string): Promise<string | undefined> => await readFile(path, "utf8").catch(() => undefined);
 
 interface Kept {
@@ -95,7 +95,7 @@ export const createBridgeHeads = (historyRoot: string): BridgeHeads => {
 
     return {
         list: async () => {
-            // allow(silent-catch): a sandbox with no gits folder yet has no repositories to advertise.
+            // a sandbox with no gits folder yet has no repositories to advertise.
             const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
             const names = entries.filter((entry) => entry.isDirectory() && entry.name !== "root").map((entry) => entry.name);
             for (const entry of kept.keys()) {
@@ -109,7 +109,7 @@ export const createBridgeHeads = (historyRoot: string): BridgeHeads => {
                     try {
                         repo = decodeURIComponent(entry);
                     } catch {
-                        // allow(silent-catch): a malformed URI escape is not a name the sandbox gave a git dir, so nothing to advertise.
+                        // a malformed URI escape is not a name the sandbox gave a git dir, so nothing to advertise.
                         return undefined;
                     }
                     return await headOf(repo, entry);

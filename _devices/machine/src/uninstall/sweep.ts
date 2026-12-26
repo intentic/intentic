@@ -56,7 +56,7 @@ const removeNames = async (dir: string, sweep: Sweep): Promise<readonly string[]
             // one at a time, so a refusal names its own path
             await rm(path, { recursive: true, force: true, maxRetries: 3 });
         } catch {
-            // allow(silent-catch): the path itself is the answer; it is tried again after exit or named in the stop
+            // the path itself is the answer; it is tried again after exit or named in the stop
             failed.push(path);
         }
     }
@@ -65,7 +65,7 @@ const removeNames = async (dir: string, sweep: Sweep): Promise<readonly string[]
 
 // An empty folder goes; one with anything in it (the data kept, somebody else's file) stays as it is.
 const removeIfEmpty = async (dir: string): Promise<void> => {
-    // allow(silent-catch): ENOTEMPTY and ENOENT are both "leave it", which is all this decides
+    // ENOTEMPTY and ENOENT are both "leave it", which is all this decides
     await rmdir(dir).catch(() => undefined);
 };
 
@@ -81,7 +81,7 @@ const moveSelfAside = async (): Promise<string | undefined> => {
         await rename(agentPath, aside);
         return aside;
     } catch {
-        // allow(silent-catch): it stays in bin\, whose removal fails and is handed to the after-exit cleanup
+        // it stays in bin\, whose removal fails and is handed to the after-exit cleanup
         return undefined;
     }
 };

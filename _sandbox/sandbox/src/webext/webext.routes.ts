@@ -150,7 +150,7 @@ const mediaTypeOf = (header: string | undefined): string | undefined => {
 const decodedName = (header: string | undefined): string => {
     try {
         return decodeURIComponent(header ?? "");
-        // allow(silent-catch): a malformed escape is a name to replace, and the shelf's default replaces it
+        // a malformed escape is a name to replace, and the shelf's default replaces it
     } catch {
         return "";
     }

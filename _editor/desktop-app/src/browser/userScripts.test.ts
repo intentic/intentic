@@ -19,7 +19,7 @@ const page = (source: string, runAt: string, wayOut: `bound` | `handler`) => {
     for (const text of [opening.replaceAll(HERE_SCRIPT, about), body.replace(HERE_SOURCE, () => source), after]) {
         try {
             runInContext(text, context);
-            // allow(silent-catch): one that does not parse is what the text after it is for
+            // one that does not parse is what the text after it is for
         } catch {}
     }
     return {

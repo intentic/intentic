@@ -75,7 +75,7 @@ export const lendSite = async (from: SandboxKey, account: string, tabId?: number
     await chrome.tabs.reload(tab.id).catch(() => undefined);
     // The step left is the person's own, on this page: in the agent's window behind theirs, it comes to them, on the
     // strength of the yes they just gave for exactly this.
-    // allow(silent-catch): a tab the person closed meanwhile is simply not brought forward
+    // a tab the person closed meanwhile is simply not brought forward
     const reloaded = await chrome.tabs.get(tab.id).catch(() => undefined);
     const brought = (await isAgentWindow(reloaded?.windowId, from)) && (await showTab({ tabId: tab.id }));
     const refused = kept.length - written;

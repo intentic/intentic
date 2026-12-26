@@ -12,7 +12,7 @@ const EDGE_MAJORITY = 0.25;
 // The commonest colour among pixels, by 5 bits a channel so a video's ±1 noise on a flat white counts as one colour;
 // undefined when none holds EDGE_MAJORITY of them. A pixel not fully opaque is a canvas nothing has painted yet, which
 // would otherwise read as black, and counts for no colour.
-export const commonColour = (pixels: Uint8ClampedArray): string | undefined => {
+const commonColour = (pixels: Uint8ClampedArray): string | undefined => {
     const counts = new Map<number, number>();
     let best: number | undefined;
     let bestCount = 0;

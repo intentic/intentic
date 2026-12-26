@@ -183,7 +183,7 @@ const openBody = (envelope: S2sEnvelope, key: Uint8Array, aead: S2sBodyAead): Ui
     try {
         return aead(key, nonce, canonicalBytes(headerOf(envelope))).decrypt(body);
     } catch {
-        // allow(silent-catch): a tag that does not verify is what a tampered or misaddressed body looks like.
+        // a tag that does not verify is what a tampered or misaddressed body looks like.
         return undefined;
     }
 };
@@ -200,7 +200,7 @@ const payloadOf = (plain: Uint8Array, kind: string): S2sPayload | undefined => {
         const parsed = S2sPayloadSchema.safeParse(JSON.parse(fromUtf8(plain)));
         return parsed.success && parsed.data.kind === kind ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a body that is not UTF-8 JSON is no payload, which the caller refuses as malformed.
+        // a body that is not UTF-8 JSON is no payload, which the caller refuses as malformed.
         return undefined;
     }
 };

@@ -85,7 +85,7 @@ const readReport = (path: string): ReportRead => {
         const parsed = ReportOnDisk.safeParse(JSON.parse(text));
         return parsed.success ? { report: parsed.data, signal: parsed.data.header.trigger === "Signal" } : { signal: false };
     } catch {
-        // allow(silent-catch): a report cut short is still told by the header it begins with
+        // a report cut short is still told by the header it begins with
         return { signal: SIGNAL_TRIGGER.test(text.slice(0, 4096)) };
     }
 };

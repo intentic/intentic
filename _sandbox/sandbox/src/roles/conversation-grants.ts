@@ -153,7 +153,7 @@ const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants =>
                     try {
                         listener(conversationId);
                     } catch {
-                        // allow(silent-catch): a listener only refreshes a view; the grant is already written, and its failure must not undo or fail that.
+                        // a listener only refreshes a view; the grant is already written, and its failure must not undo or fail that.
                     }
                 }
             }

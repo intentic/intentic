@@ -16,13 +16,13 @@ export const isNoTmuxServer = (error: unknown): boolean => {
     if (errnoCode(error) === "ENOENT") {
         return true;
     }
-    // allow(dependency-text): tmux 3.5a; an unmatched wording is a failed question, rethrown by every caller, never "nothing is running".
+    // tmux 3.5a; an unmatched wording is a failed question, rethrown by every caller, never "nothing is running".
     return /no server running on |error connecting to .* \(No such file or directory\)|^no current target$/m.test(stderrOf(error) ?? "");
 };
 
 // tmux's answer for a lookup by name that found nothing: no server at all (above), or a running server without that
 // session or window, which 3.5a reports as "can't find window: <name>" even for a `-t =session` lookup.
-// allow(dependency-text): tmux 3.5a; an unmatched wording is a failed lookup, rethrown, never a target that is gone.
+// tmux 3.5a; an unmatched wording is a failed lookup, rethrown, never a target that is gone.
 export const isNoTmuxTarget = (error: unknown): boolean => isNoTmuxServer(error) || /^can't find (session|window)/m.test(stderrOf(error) ?? "");
 
 // A tmux client that finds no server forks one, keeping the forker's mount namespace for every pane it holds; an

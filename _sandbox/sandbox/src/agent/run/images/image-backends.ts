@@ -137,7 +137,7 @@ const drawingReadyLive = async (services: Services, provider: NativeProvider): P
         return false;
     }
     const adapter = services.adapters.for(provider, loop);
-    // allow(silent-catch): a probe that throws is a loop that cannot draw now, which is the answer; the health sweep logs its own probes.
+    // a probe that throws is a loop that cannot draw now, which is the answer; the health sweep logs its own probes.
     const health = await (adapter.hostHealth?.(services, provider) ?? adapter.health(services)).catch(() => undefined);
     return health !== undefined && health.state !== "unavailable";
 };
@@ -152,7 +152,7 @@ export const imageBackends = async (services: Services): Promise<readonly ImageB
     const defaults = Object.fromEntries(
         await Promise.all(
             DRAWING_PROVIDERS.filter((provider) => ready.get(provider) === true).map(async (provider) => {
-                // allow(silent-catch): a catalog that cannot be read leaves the provider out of the fallback, never the setup's pins.
+                // a catalog that cannot be read leaves the provider out of the fallback, never the setup's pins.
                 const catalog = await services.providerCatalogs[provider].models().catch(() => undefined);
                 return [provider, catalog?.default] as const;
             }),

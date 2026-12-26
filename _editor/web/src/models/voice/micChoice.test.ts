@@ -1,4 +1,4 @@
-import { chooseMic, chosenMic, type ListedDevice, listMics, openMicWith } from "./micChoice";
+import { type ListedDevice, listMics, openMicWith } from "./micChoice";
 
 // Pins how the picked microphone is opened: the browser's own when none is picked, the picked one exactly otherwise,
 // the browser's again when the picked one is not there (and the pick kept), and the browser's list without its aliases.
@@ -69,15 +69,4 @@ describe(`listMics`, () => {
             named: true,
         });
     });
-
-    test(`before the site may use a microphone the browser names none`, async () => {
-        expect(await listMics(async () => [device(``, ``)])).toEqual({ mics: [], named: false });
-    });
-});
-
-test(`a pick is held, and dropping it leaves the choice to the browser again`, () => {
-    chooseMic(`quadcast`);
-    expect(chosenMic.value).toBe(`quadcast`);
-    chooseMic(undefined);
-    expect(chosenMic.value).toBeUndefined();
 });

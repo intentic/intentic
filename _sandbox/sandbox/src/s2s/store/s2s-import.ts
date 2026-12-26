@@ -93,7 +93,7 @@ const readKept = async (root: string, owner: string, name: string): Promise<Stor
     if (!ENTRY_ID.test(owner) || !ownName(name)) {
         return undefined;
     }
-    // allow(silent-catch): a file removed by hand leaves its message without it, as the old store answered it.
+    // a file removed by hand leaves its message without it, as the old store answered it.
     const bytes = await readFile(join(root, owner, name)).catch(() => undefined);
     return bytes === undefined ? undefined : { name, bytes };
 };

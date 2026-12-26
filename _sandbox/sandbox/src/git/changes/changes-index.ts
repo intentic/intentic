@@ -66,7 +66,7 @@ const beyondSymlink = async (dir: string, path: string, seen: Map<string, Promis
         if (linked === undefined) {
             linked = lstat(join(dir, folder)).then(
                 (stats) => stats.isSymbolicLink(),
-                // allow(silent-catch): a folder that is gone has no link in it.
+                // a folder that is gone has no link in it.
                 () => false,
             );
             seen.set(folder, linked);

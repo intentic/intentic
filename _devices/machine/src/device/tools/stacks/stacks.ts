@@ -311,7 +311,7 @@ export const readStacks = async (docker: Docker = machineDocker, details = false
     const { projects, rows } = await readProjects(docker);
     const ids = rows.map((row) => row.id).filter(Boolean);
     if (details && ids.length > 0) {
-        // allow(silent-catch): a failed optional inspect (including a container just removed) leaves the ps listing intact
+        // a failed optional inspect (including a container just removed) leaves the ps listing intact
         const result = await docker(["inspect", "--format", INSPECT_FORMAT, ...ids], { timeoutMs: READ_TIMEOUT_MS }).catch(() => undefined);
         if (result?.status === 0) {
             return mergeStacks(stacksRoot(), projects, inspectedContainers(rows, result.stdout));
@@ -361,7 +361,7 @@ const stackEnv = async (stack: DeviceStack): Promise<Readonly<Record<string, str
 // The stack's compose files when every one is still on this disk: compose refuses a missing `-f` outright, and a
 // project started from files since deleted (or from the other side of a WSL boundary) still runs.
 const filesOnDisk = async (files: readonly string[]): Promise<readonly string[] | undefined> => {
-    // allow(silent-catch): a file that cannot be read here is one compose could not read either
+    // a file that cannot be read here is one compose could not read either
     const present = await Promise.all(files.map(async (file) => (await stat(file).catch(() => undefined))?.isFile() === true));
     return files.length > 0 && present.every(Boolean) ? files : undefined;
 };
@@ -369,7 +369,7 @@ const filesOnDisk = async (files: readonly string[]): Promise<readonly string[] 
 // The folder compose recorded, when it is still there: a working directory that is gone fails the spawn itself, with an
 // ENOENT that would read as docker missing.
 const existingDir = async (dir: string | undefined): Promise<string | undefined> =>
-    // allow(silent-catch): a folder that cannot be read is no folder to run in, and compose runs without one
+    // a folder that cannot be read is no folder to run in, and compose runs without one
     dir !== undefined && (await stat(dir).catch(() => undefined))?.isDirectory() === true ? dir : undefined;
 
 // `docker compose` aimed at one project by its name, with its files where they are known.

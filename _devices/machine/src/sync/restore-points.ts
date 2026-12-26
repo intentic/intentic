@@ -91,7 +91,7 @@ export const listPoints = async (stateDir: string, key: string, dir: string): Pr
     const names = (await readdir(restoreDir(stateDir, key)).catch(undefinedIfMissing)) ?? [];
     const points: PointSummary[] = [];
     for (const id of names.filter((name) => POINT_ID.test(name)).toSorted().toReversed()) {
-        // allow(silent-catch): a point of another folder, or one this build cannot read, is not this folder's to offer.
+        // a point of another folder, or one this build cannot read, is not this folder's to offer.
         // a handful of small files, read in the order they are listed
         const manifest = await readManifest(stateDir, key, id, dir).catch(() => undefined);
         if (manifest !== undefined && manifest.entries.length > 0) {

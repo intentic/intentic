@@ -23,7 +23,7 @@ defineProps<{
 </script>
 
 <template>
-    <!-- allow(inputs): never seen, a field only so the person's browser has somewhere to type; the design system's fields are for what a reader sees -->
+    <!-- never seen, a field only so the person's browser has somewhere to type; the design system's fields are for what a reader sees -->
     <textarea
         :ref="field.bindSink"
         data-zooms-own-page

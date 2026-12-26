@@ -54,7 +54,7 @@ export const sharedServerRefusal = async (
     provider: string,
     conversationId: string | undefined,
 ): Promise<PrivacyRefusal | undefined> => {
-    // allow(silent-catch): a server whose standing can't be read is taken to be in front of no gateway, which refuses an
+    // a server whose standing can't be read is taken to be in front of no gateway, which refuses an
     // untrusted provider while the shield masks and nothing else.
     const behind = await shielded().catch(() => false);
     return shield.refusal({ provider, conversationId, route: behind ? "gateway" : "shared-server" });

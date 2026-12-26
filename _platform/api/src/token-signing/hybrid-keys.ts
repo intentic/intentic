@@ -21,7 +21,7 @@ const INGRESS_KEY_LABEL_PQ = `intentic ingress grant signing key v2 hsig`;
 const derivedSeed = (secret: string, label: string): string => Buffer.from(hkdfSync(`sha256`, secret, ``, label, 64)).toString(`base64url`);
 
 // One key pair per seed, kept: ML-DSA-87's key generation costs a few milliseconds, and every token wants the pair.
-// allow(module-state): a cache of pure derivations, keyed by what they derive from; a deployment holds two.
+// a cache of pure derivations, keyed by what they derive from; a deployment holds two.
 const pairs = new Map<string, HsigKeyPair>();
 const pairOf = (seed: string): HsigKeyPair => {
     const known = pairs.get(seed);

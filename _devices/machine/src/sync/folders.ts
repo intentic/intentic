@@ -11,7 +11,7 @@ import { type Pairing, pairingKey } from "./config.js";
 // The deepest existing ancestor's real path with the rest of `path` put back, so a folder `setup` has not created yet
 // still resolves through whatever link its parent is.
 const realOrAncestor = async (path: string, rest: readonly string[]): Promise<string> => {
-    // allow(silent-catch): a folder that is not there yet, or cannot be read, is named by its nearest ancestor that resolves.
+    // a folder that is not there yet, or cannot be read, is named by its nearest ancestor that resolves.
     const real = await realpath(path).catch(() => undefined);
     if (real !== undefined) {
         return join(real, ...rest);

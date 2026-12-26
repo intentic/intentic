@@ -54,7 +54,7 @@ export const expandOutputs = async (tree: string, outputs: readonly string[]): P
     const missing: string[] = [];
     for (const path of outputs) {
         const absolute = outputLocation(tree, path);
-        // allow(silent-catch): an output the line never made is exactly what `missing` reports
+        // an output the line never made is exactly what `missing` reports
         const info = await lstat(absolute).catch(() => undefined);
         if (info === undefined) {
             missing.push(path);
@@ -113,7 +113,7 @@ export const planOutputs = async (
             break;
         }
         const known = have[file.path];
-        // allow(silent-catch): a file that cannot be hashed is sent, and its reading says whether it can be read at all
+        // a file that cannot be hashed is sent, and its reading says whether it can be read at all
         if (known !== undefined && (await sha256Of(file.absolute).catch(() => undefined)) === known) {
             sends.push({ file, same: true });
             frames += 1;
@@ -168,7 +168,7 @@ async function* sendFrames(send: Extract<OutputSend, { same: false }>, from: num
             }
         }
     } catch {
-        // allow(silent-catch): an output that cannot be read is reported by the caller as not delivered
+        // an output that cannot be read is reported by the caller as not delivered
         for (let slot = Math.max(index, from); slot <= pieces; slot += 1) {
             yield { kind: "file", path: file.path };
         }

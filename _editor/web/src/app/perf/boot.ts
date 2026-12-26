@@ -17,7 +17,7 @@ const mark = (link: BootLink): void => {
     try {
         performance.mark(`boot:${link}`);
     } catch {
-        // allow(silent-catch): a browser without User Timing still gets the span; the marks are for traces only.
+        // a browser without User Timing still gets the span; the marks are for traces only.
     }
 };
 

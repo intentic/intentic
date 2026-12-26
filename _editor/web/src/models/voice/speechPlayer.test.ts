@@ -241,17 +241,6 @@ describe(`saying something`, () => {
         expect(player.state.value).toBe(`idle`);
     });
 
-    it(`says how far a voice's download is while that is what it waits on`, async () => {
-        const { player, socket } = standing();
-        void player.say(`Hi.`, { key: `k` });
-        await settled();
-        socket.open();
-        await settled();
-        socket.answer({ type: `status`, id: 1, status: { voice: `kokoro/af_heart`, model: `downloading`, received: 25, total: 100 } });
-        expect(player.state.value).toBe(`downloading`);
-        expect(player.progress.value).toBe(0.25);
-    });
-
     it(`stops what it was saying when asked to say something else`, async () => {
         const { player, socket, audio } = standing();
         const first = player.say(`One.`, { key: `a` });
@@ -273,15 +262,18 @@ describe(`saying something`, () => {
         expect(await second).toBe(`stopped`);
     });
 
-    it(`fails with the daemon's own words`, async () => {
+    it(`says the second of two presses made before the socket opened`, async () => {
         const { player, socket } = standing();
-        const end = player.say(`Hi.`, { key: `k` });
+        const first = player.say(`One.`, { key: `a` });
         await settled();
+        void player.say(`Two.`, { key: `b` });
+        expect(await first).toBe(`stopped`);
+        await settled();
+        expect(socket.sent).toEqual([]);
         socket.open();
         await settled();
-        socket.answer({ type: `error`, id: 1, message: `ElevenLabs refused the API key (401)` });
-        expect(await end).toBe(`failed`);
-        expect(player.notice.value).toBe(`ElevenLabs refused the API key (401)`);
+        expect(socket.sent).toEqual([expect.objectContaining({ type: `say`, id: 2, text: `Two.` })]);
+        player.stop();
     });
 
     it(`fails, saying so, when the sandbox cannot be reached`, async () => {

@@ -196,7 +196,7 @@ export const passwordChecks = (check: Buffer, globalSalt: Buffer, primaryPasswor
         if (error instanceof NssFormatError) {
             throw error;
         }
-        // allow(silent-catch): the cipher's padding check failing is what a wrong password looks like
+        // the cipher's padding check failing is what a wrong password looks like
         return false;
     }
 };

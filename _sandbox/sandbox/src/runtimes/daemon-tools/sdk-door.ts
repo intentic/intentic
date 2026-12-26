@@ -129,7 +129,7 @@ export const sdkServerDoor = (config: McpSdkServerConfigWithInstance): InProcess
                 pending.delete(key);
                 waiting.settle(answerOf(waiting.id, CLOSED));
             }
-            // allow(silent-catch): a server that fails to close holds nothing a turn could still reach; the door is shut.
+            // a server that fails to close holds nothing a turn could still reach; the door is shut.
             void config.instance.close().catch(() => undefined);
         },
     };

@@ -29,7 +29,7 @@ const newest = (dir, wanted) => {
     try {
         entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-        // allow(silent-catch): a directory that is not there holds nothing, which is what the caller asks
+        // a directory that is not there holds nothing, which is what the caller asks
         return undefined;
     }
     for (const entry of entries) {

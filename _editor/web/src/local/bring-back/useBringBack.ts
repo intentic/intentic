@@ -21,7 +21,7 @@ import {
 // sandbox, the one the window is on), and the answer is heard here for as long as the window lives, whether or not the
 // section is on screen. It stays until the next ask on that folder replaces it.
 
-// allow(module-state): each folder's bring-back exchange with the desktop app, held by folder for as long as the window lives
+// each folder's bring-back exchange with the desktop app, held by folder for as long as the window lives
 const states = shallowReactive(new Map<string, BringBackState>());
 
 // Which folders each verb was asked for, oldest first: an answer names its verb, not its folder, and belongs to the folder

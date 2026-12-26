@@ -79,9 +79,9 @@ export interface FolderPlace {
 // unrolled onto every sandbox): the workspace's order, off the app's record (localRoster.ts, read before the window
 // mounts), and the one errand under way.
 const arranged = computed<readonly string[]>(() => heldLocalRoster.value?.sandboxes.map((entry) => entry.id) ?? []);
-// allow(module-state): whether this window has had the account's own list since it started
+// whether this window has had the account's own list since it started
 const accountListed = ref(false);
-// allow(module-state): the local window's one errand at a time (a sandbox opened, the sign-in)
+// the local window's one errand at a time (a sandbox opened, the sign-in)
 const busy = ref<string | undefined>(undefined);
 
 /**
@@ -105,7 +105,7 @@ export const recordedUntilListed = (): readonly LocalSandbox[] | undefined => {
  * sign-out or an account switch empties it, the app's account.rs `account_switched`) and the workspace rewrites it on
  * every listing, so a record outliving the account's last sandbox lasts until the workspace next lists. */
 const listsTheAccount = (): boolean => useSandbox().sandboxes.value.some((row) => !isLocalFolderRow(row.id));
-// allow(module-state): when the account's sandboxes were last asked for, so parts mounting together ask once
+// when the account's sandboxes were last asked for, so parts mounting together ask once
 let askedAt = Number.NEGATIVE_INFINITY;
 const ASK_AGAIN_MS = 2_000;
 
@@ -186,7 +186,7 @@ export const useFolderPlace = (): FolderPlace => {
                 () => {
                     accountListed.value = true;
                 },
-                // allow(silent-catch): the list's own read reports its failure; the record stays drawn meanwhile
+                // the list's own read reports its failure; the record stays drawn meanwhile
                 () => undefined,
             );
             void readRoster();

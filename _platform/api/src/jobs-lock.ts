@@ -83,7 +83,7 @@ export const holdExclusive = async (config: Config, key: number, fn: (lost: Abor
         await fn(lost.signal);
         return true;
     } finally {
-        // allow(silent-catch): a connection already lost has nothing left to end
+        // a connection already lost has nothing left to end
         await client.end().catch(() => undefined);
     }
 };

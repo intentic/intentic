@@ -130,7 +130,7 @@ const verdict = async (repair: Repair, repo: string, runId: number): Promise<Res
 
 // A request's JSON body read by `schema`, or the answer refusing it.
 const bodyOf = async <S extends z.ZodType>(request: Request, schema: S): Promise<z.output<S> | Response> => {
-    // allow(silent-catch): a body that is not JSON is no request, which the schema below refuses
+    // a body that is not JSON is no request, which the schema below refuses
     const parsed = schema.safeParse(await request.json().catch(() => undefined));
     return parsed.success ? parsed.data : json(400, { error: parsed.error.issues[0]?.message ?? "the body does not parse" });
 };

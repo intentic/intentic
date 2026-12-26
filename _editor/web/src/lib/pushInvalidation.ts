@@ -27,9 +27,9 @@ const holdBack = (client: QueryClient, query: Query): void => {
 // Whether this window reads as pushes come, as the workbench says it (workbench/window/onScreen.ts hands its signal in
 // here, since this layer sits below it). Until it does, and in a window nothing tells, every window reads as seen: the
 // old behaviour.
-// allow(module-state): this window's one visibility source
+// this window's one visibility source
 let seen: Readonly<Ref<boolean>> = ref(true);
-// allow(module-state): the watch on that source, replaced when another is handed in
+// the watch on that source, replaced when another is handed in
 let following: WatchStopHandle | undefined;
 
 /** Reads what is on screen of `query` now, unless a read of it is under way. One that failed while nobody was looking stands

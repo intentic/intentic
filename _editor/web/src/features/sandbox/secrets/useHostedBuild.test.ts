@@ -25,7 +25,7 @@ let runs = `old`;
 type Info = Awaited<ReturnType<actualSandboxRpc.SandboxRpc[`system`][`info`]>>;
 const info = async (): Promise<Info> => ({ version: `1.0.0`, running: { bootedAt: 1, build: { base: `intentic-sandbox:1`, overlay: runs } } }) as Info;
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the swap is heard through the plain client of the sandbox on screen; only its daemon stands in.
+// the swap is heard through the plain client of the sandbox on screen; only its daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ system: { info } }) }));
 const { followHostedBuild } = await import("./useHostedBuild");
 // The window's connection to the sandbox on screen, up or lost.

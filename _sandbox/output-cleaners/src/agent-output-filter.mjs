@@ -393,7 +393,7 @@ const withTestDigest = (raw, filtered, { command, outcomes, now }) => {
         const input = raw.replaceAll(ANSI, "").split("\n").map(collapseCr);
         digest = outcomes === undefined ? "" : testDigest(input, { ...outcomes, command, narrowed: narrowedOutput(command), now: now() });
     } catch {
-        // allow(silent-catch): the digest is an addition to the trimmed output, so a digest that cannot be made costs
+        // the digest is an addition to the trimmed output, so a digest that cannot be made costs
         // the digest alone; the trim and everything after it still run.
     }
     if (digest === "") {
@@ -508,7 +508,7 @@ export const filterRun = (
             const stat = ledgerRow(raw, out, { command, exitCode, durationS, enabled, heldOut, stages, conversationId, runName, now });
             mkdirSync(logsDir, { recursive: true });
             appendFileSync(join(logsDir, "filter-stats.jsonl"), `${JSON.stringify(stat)}\n`);
-            // allow(silent-catch): the tool result below is the product and the ledger only accounts for it, so a
+            // the tool result below is the product and the ledger only accounts for it, so a
             // full disk or a read-only data dir must cost the row, never the command's answer.
         } catch {
             // Best-effort by design, see above.

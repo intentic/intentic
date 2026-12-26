@@ -85,7 +85,7 @@ const tracked = async (workspace: Workspace, repo: string, pathspecs: readonly s
         const listed = await workspace.git(workspace.dirOf(repo), [`ls-files`, `-z`, `--`, ...pathspecs]);
         return listed.split(`\0`).filter((path) => path !== ``);
     } catch {
-        // allow(silent-catch): not a git checkout (yet), or git refused: nothing to search there, and the other
+        // not a git checkout (yet), or git refused: nothing to search there, and the other
         // repositories still answer.
         return [];
     }
@@ -102,7 +102,7 @@ export const sdkPins = async (workspace: Workspace, sdk: string, version: string
                 break;
             }
             read += 1;
-            // allow(silent-catch): a manifest git lists but that is gone or unreadable mid-round pins nothing.
+            // a manifest git lists but that is gone or unreadable mid-round pins nothing.
             const text = await workspace.read(join(workspace.dirOf(repo), path)).catch(() => ``);
             for (const pin of pinsIn(text, names, version)) {
                 found.push({ repo, path, line: pin.line, why: `sdk-pin`, exact: pin.exact });

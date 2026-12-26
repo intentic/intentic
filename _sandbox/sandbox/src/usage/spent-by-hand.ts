@@ -26,7 +26,7 @@ const accountsOf = async (services: AccountDeps, provider: AgentProvider): Promi
         // SAFETY: only reached past the membership test (unknownProvider), so `provider` is one of NATIVE_PROVIDERS.
         return services.providerAccounts(provider as NativeProvider);
     }
-    // allow(silent-catch): a translator that cannot be read has no credential to name; the caller says none matched.
+    // a translator that cannot be read has no credential to name; the caller says none matched.
     const listed = await services.cliProxy.accounts().catch(() => undefined);
     // SAFETY: `translated` above found `provider` among TRANSLATOR_PROVIDERS.
     const rows = listed?.[provider as TranslatorProvider] ?? [];

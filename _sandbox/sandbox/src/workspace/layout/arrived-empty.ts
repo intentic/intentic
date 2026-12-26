@@ -9,7 +9,7 @@ export const workspaceArrivedEmpty = (root: string): boolean => {
         // allow(daemon-sync-io): boot-only, one listing at composition, before the daemon serves anything
         return readdirSync(root).every((entry) => entry.startsWith(".") || entry === REFERENCE_DIR);
     } catch {
-        // allow(silent-catch): no workspace root to read is not a workspace to fill, and the boot step that makes it says why
+        // no workspace root to read is not a workspace to fill, and the boot step that makes it says why
         return false;
     }
 };

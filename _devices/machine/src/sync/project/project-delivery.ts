@@ -160,7 +160,7 @@ const holding = async (root: string, path: string): Promise<Holding> => {
     try {
         target = await localTarget(root, path);
     } catch {
-        // allow(silent-catch): a link, or a folder or something else standing where a file goes, is the answer.
+        // a link, or a folder or something else standing where a file goes, is the answer.
         return { refused: "link" };
     }
     const info = await lstat(target).catch(undefinedIfMissing);
@@ -282,7 +282,7 @@ const backUpWrites = async (place: PointPlace, writes: readonly Write[], conflic
                 conflicts.push({ path: plan.path, reason: "edited" });
             }
         } catch {
-            // allow(silent-catch): a file that appeared, vanished or changed while it was backed up is the owner's edit.
+            // a file that appeared, vanished or changed while it was backed up is the owner's edit.
             conflicts.push({ path: plan.path, reason: "edited" });
         }
     }
@@ -297,7 +297,7 @@ const backUpWrites = async (place: PointPlace, writes: readonly Write[], conflic
 // and the file takes the new spelling once it holds what landed (respell, below).
 const sameFileHere = async (root: string, first: string, second: string): Promise<boolean> => {
     const entry = async (path: string) =>
-        // allow(silent-catch): a link, a missing file or anything else that is not a plain file is no shared file.
+        // a link, a missing file or anything else that is not a plain file is no shared file.
         await localTarget(root, path).then(lstat, () => undefined).catch(() => undefined);
     const [one, other] = [await entry(first), await entry(second)];
     return one !== undefined && other !== undefined && one.isFile() && other.isFile() && one.ino !== 0 && one.dev === other.dev && one.ino === other.ino;
@@ -342,7 +342,7 @@ const respell = async (root: string, from: string, to: string): Promise<void> =>
             await rename(join(dir, oldName), join(dir, newName));
         }
     } catch {
-        // allow(silent-catch): the file holds what landed under the old spelling; its name is all that was not put right.
+        // the file holds what landed under the old spelling; its name is all that was not put right.
     }
 };
 
@@ -410,7 +410,7 @@ const deliverHeld = async (context: DeliveryContext, delivery: ProjectDelivery, 
             await carryOut(root, item.plan, item.entry);
             done.push(item);
         } catch {
-            // allow(silent-catch): the one way a planned write fails here is the folder having moved under it.
+            // the one way a planned write fails here is the folder having moved under it.
             conflicts.push({ path: item.plan.path, reason: "edited" });
         }
     }

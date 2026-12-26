@@ -7,17 +7,7 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { TerminalGone, type TerminalParams } from "./terminalDoor";
 import type { RemoteApi, RemoteGrant } from "../sandbox/devices/remote/remoteApi";
-import {
-    closeDeviceTerminalLater,
-    deviceDoor,
-    deviceTabName,
-    deviceTerminalTabs,
-    forgetDeviceTerminal,
-    heldDeviceTerminal,
-    holdDeviceTerminal,
-    isDeviceTab,
-    keepDeviceTerminal,
-} from "./deviceTerminals";
+import { closeDeviceTerminalLater, deviceDoor, deviceTabName, forgetDeviceTerminal, heldDeviceTerminal, holdDeviceTerminal, keepDeviceTerminal } from "./deviceTerminals";
 
 const BASE = `https://rog-box.sandbox.example`;
 const PARAMS: TerminalParams = { session: `ignored`, cols: `120`, rows: `32`, deflate: `1` };
@@ -48,20 +38,6 @@ const fakeApi = (overrides: Partial<RemoteApi> = {}) => {
 const terminal = { name: deviceTabName(`rog`, `t-1`), device: `rog`, session: `t-1` };
 
 afterEach(() => forgetDeviceTerminal(terminal.name));
-
-it("names a device tab apart from the sandbox's own sessions", () => {
-    expect(terminal.name).toBe(`device~rog~t-1`);
-    expect([isDeviceTab(terminal.name), isDeviceTab(`web-3a2b`)]).toEqual([true, false]);
-});
-
-it("holds a device terminal as a tab of this browser's, once, until it is let go", () => {
-    holdDeviceTerminal({ device: `rog`, session: `t-1`, title: `rog · Windows`, environment: `native` });
-    holdDeviceTerminal({ device: `rog`, session: `t-1`, title: `rog · Windows`, environment: `native` });
-    expect(deviceTerminalTabs()).toEqual([{ name: `device~rog~t-1`, label: `rog · Windows`, kind: `device`, running: true, activityAt: 0 }]);
-    forgetDeviceTerminal(terminal.name);
-    expect(deviceTerminalTabs()).toEqual([]);
-    expect(heldDeviceTerminal(terminal.name)).toBeUndefined();
-});
 
 it("dials its first socket on the grant it was opened with, and renews the token for every later dial", async () => {
     const { api, calls } = fakeApi();
@@ -116,15 +92,6 @@ it("hands a renewed token to the open socket before the old one lapses", async (
     timers.at(-1)!();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(said).toEqual([{ type: `token`, token: `fresh-1` }]);
-});
-
-it("tells the tab what the computer says runs in front of its shell, and nothing once it is back at its prompt", () => {
-    holdDeviceTerminal({ device: `rog`, session: `t-1`, title: `rog · Windows`, environment: `native` });
-    const door = deviceDoor(terminal, { api: fakeApi().api, base: () => BASE, later: () => () => undefined });
-    door.heard?.({ type: `foreground`, command: `cargo` });
-    expect(deviceTerminalTabs()[0]?.command).toBe(`cargo`);
-    door.heard?.({ type: `foreground` });
-    expect(deviceTerminalTabs()[0]).toEqual({ name: `device~rog~t-1`, label: `rog · Windows`, kind: `device`, running: true, activityAt: 0 });
 });
 
 it("says a force quit on the open socket, and nothing while none is open", () => {

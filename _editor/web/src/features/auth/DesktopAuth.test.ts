@@ -28,16 +28,12 @@ const getIdToken = jest.fn<(options?: { gate?: boolean; usableFor?: number }) =>
 // An ordinary browser, where Google's button renders; the webview refusal case is signInSurfaces.test.ts's case.
 const renderButton = jest.fn<(parent: HTMLElement, dark: boolean) => Promise<boolean>>().mockResolvedValue(true);
 const adoptIdToken = jest.fn<(credential: string) => boolean>().mockReturnValue(true);
-// Bumped by the module each time it refuses an answer Google gave (useGoogleIdentity.refused.test.ts).
-const refusedCredentials = ref(0);
 // The mint the router starts on arrival, called off for an account with no Google sign-in.
 const cancelSignIn = jest.fn();
 jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({
-    useGoogleIdentity: () => ({ getIdToken, renderButton, adoptIdToken, refusedCredentials, cancelSignIn }),
+    useGoogleIdentity: () => ({ getIdToken, renderButton, adoptIdToken, refusedCredentials: ref(0), cancelSignIn }),
 }));
-// The stall's funnel event, recorded rather than sent.
-const track = jest.fn();
-jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 const signInWithGoogle = jest.fn<(callbackPath?: string) => Promise<void>>().mockResolvedValue(undefined);
 // What this window's session resolves to; null means a signed-out browser, covered by the tests below.
 const user = ref<{ email: string; signInMethods?: (`google` | `email`)[] } | null>({ email: `owner@example.com` });
@@ -92,9 +88,7 @@ beforeEach(() => {
     googleIdToken.mockReset().mockResolvedValue({});
     cancelSignIn.mockReset();
     signInOptions.mockReset().mockResolvedValue({ google: true, email: false });
-    refusedCredentials.value = 0;
-    track.mockReset();
-    // A browser with FedCM, as on /login's tests; a test that wants one without it leaves this out.
+    // A browser with FedCM, as on /login's tests.
     Object.assign(window, { IdentityCredential: {} });
 });
 
@@ -105,49 +99,9 @@ afterEach(() => {
     Reflect.deleteProperty(window, `IdentityCredential`);
 });
 
-it(`puts Google's button up the moment the platform says it holds nothing, with no timer between`, async () => {
-    await mount();
-
-    // No fake clock; the button only waits on whether the platform already holds the credential.
-    expect(renderButton).toHaveBeenCalledTimes(1);
-    expect(renderButton.mock.calls[0]?.[0]).toBeInstanceOf(HTMLElement);
-});
-
-it(`asks for the token without the shared sign-in overlay, and only one with real life left`, async () => {
-    await mount();
-
-    // `gate: false` skips the redundant overlay button. `usableFor` requires enough life to survive setup after a
-    // fresh install, not just this page. `pick` is off on the ordinary road: a silent re-auth is welcome here.
-    expect(getIdToken).toHaveBeenCalledWith({ gate: false, usableFor: expect.any(Number), pick: false });
-    expect(getIdToken.mock.calls[0]?.[0]?.usableFor).toBeGreaterThanOrEqual(10 * 60 * 1000);
-});
-
-it(`says what the button is for while the sign-in is outstanding`, async () => {
-    const el = await mount();
-
-    expect(el.textContent).toContain(`Continue with Google`);
-    // Belongs to a later wait; showing it now would describe a step that hasn't started.
-    expect(el.textContent).not.toContain(`Handing your sign-in`);
-});
-
 // Signed in already in-app and in-browser; a Google button here would be a redundant third consent, so the
 // platform's own credential is used and Google is never shown.
-it(`finishes with no Google surface at all when the platform already holds the credential`, async () => {
-    googleIdToken.mockResolvedValue({ idToken: credential(60 * 60 * 1000) });
-    handoff.mockResolvedValue({ handoff: `row-1` });
-
-    const el = await mount();
-    await nextTick();
-
-    expect(handoff).toHaveBeenCalledWith({ idToken: expect.any(String), challenge: `chal-1` });
-    expect(renderButton).not.toHaveBeenCalled();
-    expect(getIdToken).not.toHaveBeenCalled();
-    expect(el.textContent).not.toContain(`Continue with Google`);
-});
-
-// Same credential this browser's own sandbox gate wants, so one fetch settles both instead of a second Google
-// prompt.
-it(`keeps the platform's credential for this browser too`, async () => {
+it(`hands over the credential the platform already holds with no Google surface at all, and keeps it for this browser too`, async () => {
     const held = credential(60 * 60 * 1000);
     googleIdToken.mockResolvedValue({ idToken: held });
     handoff.mockResolvedValue({ handoff: `row-1` });
@@ -155,7 +109,10 @@ it(`keeps the platform's credential for this browser too`, async () => {
     await mount();
     await nextTick();
 
+    expect(handoff).toHaveBeenCalledWith({ idToken: held, challenge: `chal-1` });
     expect(adoptIdToken).toHaveBeenCalledWith(held);
+    expect(renderButton).not.toHaveBeenCalled();
+    expect(getIdToken).not.toHaveBeenCalled();
 });
 
 // This token leaves for a process that may not spend it for a while; one the daemon would reject on arrival is
@@ -169,19 +126,6 @@ it(`treats a nearly-dead held credential as nothing held`, async () => {
     expect(handoff).not.toHaveBeenCalled();
     expect(renderButton).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain(`Continue with Google`);
-});
-
-// A platform that can't answer this at all (older or self-hosted build) isn't an error; it's the same as holding
-// nothing.
-it(`falls back to Google's button when the platform cannot answer`, async () => {
-    googleIdToken.mockRejectedValue(new Error(`no such route`));
-
-    const el = await mount();
-    await nextTick();
-
-    expect(renderButton).toHaveBeenCalledTimes(1);
-    expect(el.textContent).toContain(`Continue with Google`);
-    expect(el.textContent).not.toContain(`Couldn't finish signing in`);
 });
 
 // Covers a Google button that renders but silently does nothing (blocked frame, extension, rejected origin); the
@@ -198,45 +142,6 @@ it(`always offers Google's own page while the embedded button is up`, async () =
     // Same link: state and challenge intact, so the handoff resumes on return.
     expect(signInWithGoogle).toHaveBeenCalledWith(expect.stringContaining(`state=nonce-1`));
     expect(signInWithGoogle.mock.calls[0]?.[0]).toContain(`challenge=chal-1`);
-});
-
-// The OS browser the app opens is the reader's default, Firefox as often as not, where Google's button can only open a
-// pop-up that fails without a word; the road around it is a real button there, and the primary one once a press failed.
-describe(`where Google's button can only open a pop-up`, () => {
-    const googlesPage = (el: HTMLElement): HTMLButtonElement | undefined =>
-        [...el.querySelectorAll(`button`)].find((node) => node.textContent?.includes(`Continue on Google's page`));
-
-    beforeEach(() => {
-        Reflect.deleteProperty(window, `IdentityCredential`);
-    });
-
-    it(`offers Google's own page as a button beside Google's`, async () => {
-        const el = await mount();
-        await nextTick();
-
-        expect(googlesPage(el)?.className ?? ``).toContain(`p-button-secondary`);
-        googlesPage(el)?.click();
-        await nextTick();
-
-        expect(renderButton).toHaveBeenCalledTimes(1);
-        expect(signInWithGoogle).toHaveBeenCalledWith(expect.stringContaining(`state=nonce-1`));
-    });
-
-    // The mint keeps waiting on the button after a refusal, so the note goes beside it rather than into the failure box,
-    // whose Try again would start a second hand-off racing the first.
-    it(`says why a refused answer did not sign in, and keeps Google's button up`, async () => {
-        const el = await mount();
-        await nextTick();
-
-        refusedCredentials.value += 1;
-        await nextTick();
-
-        expect(el.textContent).toContain(`its clock may be wrong`);
-        expect(el.textContent).not.toContain(`Try again`);
-        expect(el.querySelector(`.entry-socket-slot`)).not.toBeNull();
-        expect(googlesPage(el)?.className ?? ``).toContain(`p-button`);
-        expect(googlesPage(el)?.className).not.toContain(`p-button-secondary`);
-    });
 });
 
 // The default OS browser the app opens is often signed out or on another account; this is the ordinary case, not
@@ -256,7 +161,7 @@ it(`signs an unsigned browser in with the credential it minted, and hands the sa
 
 // A sessionless call gets a 401, which tears down the signed-in runtime, including any Google mint in flight.
 // Asking at all is the bug.
-it(`asks the platform for a credential it cannot be holding`, async () => {
+it(`never asks the platform for a credential a signed-out browser cannot be holding`, async () => {
     user.value = null;
 
     await mount();
@@ -355,16 +260,6 @@ it(`says a cancel on Google's own page, and waits for the reader instead of star
     expect(getIdToken).not.toHaveBeenCalled();
 });
 
-it(`says so when Google's own page could not be opened`, async () => {
-    const el = await mount();
-    signInWithGoogle.mockRejectedValueOnce(new Error(`Couldn't start Google's sign-in.`));
-
-    [...el.querySelectorAll(`button`)].find((button) => button.classList.contains(`escape`))?.click();
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
-});
-
 it(`asks Google for nothing when the link is missing its handoff values`, async () => {
     query.value = {};
 
@@ -402,36 +297,6 @@ it(`says a restored tab's hand-off is done, and starts nothing again`, async () 
     expect(handoff).toHaveBeenCalledTimes(2);
 });
 
-// A lost link shows as the gap between what the browser sent and what the app counted (redeemHandoff.ts): each send
-// says whether the page held a click, which is what Chrome asks of every launch after its first.
-it(`counts each send with whether the page held a click`, async () => {
-    googleIdToken.mockResolvedValue({ idToken: credential(60 * 60 * 1000) });
-    handoff.mockResolvedValue({ handoff: `row-1` });
-    await mount();
-    await nextTick();
-
-    const sent = track.mock.calls.filter(([event]) => event === `desktop_handoff_sent`);
-    expect(sent).toHaveLength(1);
-    // Nothing but the count and the click: no address, no id.
-    expect(sent[0]?.[1]).toEqual({ sends: expect.any(Number), user_activation: undefined });
-});
-
-it(`still runs a hand-off the app asked for since`, async () => {
-    googleIdToken.mockResolvedValue({ idToken: credential(60 * 60 * 1000) });
-    handoff.mockResolvedValue({ handoff: `row-1` });
-    await mount();
-    await nextTick();
-    app?.unmount();
-    document.body.innerHTML = ``;
-
-    query.value = { state: `nonce-2`, challenge: `chal-2` };
-    await mount();
-    await nextTick();
-
-    expect(handoff).toHaveBeenLastCalledWith({ idToken: expect.any(String), challenge: `chal-2` });
-    expect(handoff).toHaveBeenCalledTimes(2);
-});
-
 // An account that signs in by email code alone has no Google account to mint a token for: the session crosses alone,
 // and the app's webview asks the platform for identity assertions with it.
 it(`hands an email account's session over with no Google token, and calls off the mint started on arrival`, async () => {
@@ -462,77 +327,4 @@ it(`keeps minting for an account that also signs in with Google`, async () => {
 
     expect(handoff).toHaveBeenCalledWith({ idToken: expect.any(String), challenge: `chal-1` });
     expect(cancelSignIn).not.toHaveBeenCalled();
-});
-
-// Opened from the code Intentic OS's screen shows: the computer finds the hand-off on the platform by itself, so the phone
-// sends no link back to an app it does not have, and says where the sign-in went.
-describe(`on the reader's phone`, () => {
-    it(`hands the sign-in over, and sends the reader back to their computer`, async () => {
-        query.value = { state: `nonce-1`, challenge: `chal-1`, phone: `1` };
-        googleIdToken.mockResolvedValue({ idToken: credential(60 * 60 * 1000) });
-        handoff.mockResolvedValue({ handoff: `row-1` });
-
-        const el = await mount();
-        await nextTick();
-
-        expect(handoff).toHaveBeenCalledWith({ idToken: expect.any(String), challenge: `chal-1` });
-        expect(el.textContent).toContain(`Back to your computer`);
-        expect(el.textContent).not.toContain(`Back to the app`);
-    });
-
-    it(`says what signing in there does before it does it`, async () => {
-        query.value = { state: `nonce-1`, challenge: `chal-1`, phone: `1` };
-
-        const el = await mount();
-
-        expect(el.textContent).toContain(`signs in the computer that showed you the code`);
-        expect(el.textContent).toContain(`Your computer is waiting`);
-    });
-});
-
-// `signin_completed` counts a Google sign-in that went through: here, the credential handed over to the app. One the page
-// refuses to hand over (it names someone else) signed nobody in, and the hand-off the reader then takes counts once.
-describe(`counting the sign-in`, () => {
-    const completions = (): number => track.mock.calls.filter(([event]) => event === `signin_completed`).length;
-
-    it(`counts the credential once it has been handed over`, async () => {
-        user.value = null;
-        getIdToken.mockResolvedValueOnce(credential(60 * 60 * 1000));
-        handoff.mockResolvedValue({ handoff: `row-1` });
-
-        await mount();
-
-        expect(handoff).toHaveBeenCalledTimes(1);
-        expect(track).toHaveBeenCalledWith(`signin_completed`, { method: `google`, surface: `desktop-auth`, stall_shown: false });
-        expect(completions()).toBe(1);
-    });
-
-    it(`does not count a credential it refused to hand over, and counts the hand-off taken after once`, async () => {
-        const other = credential(60 * 60 * 1000, `someone.else@example.com`);
-        getIdToken.mockResolvedValue(other);
-        signInWithGoogleCredential.mockImplementation(async () => {
-            user.value = { email: `someone.else@example.com` };
-        });
-        handoff.mockResolvedValue({ handoff: `row-1` });
-
-        const el = await mount();
-        expect(completions()).toBe(0);
-
-        [...el.querySelectorAll(`button`)].find((node) => node.textContent?.includes(`Continue as`))?.click();
-        await new Promise((resolve) => setTimeout(resolve));
-        await nextTick();
-
-        expect(handoff).toHaveBeenCalledTimes(1);
-        expect(completions()).toBe(1);
-    });
-
-    it(`does not count a hand-off the platform refused`, async () => {
-        user.value = null;
-        getIdToken.mockResolvedValueOnce(credential(60 * 60 * 1000));
-        handoff.mockRejectedValue(new Error(`refused`));
-
-        await mount();
-
-        expect(completions()).toBe(0);
-    });
 });

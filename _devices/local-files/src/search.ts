@@ -160,7 +160,7 @@ const byRg = async <T>(
         if (error instanceof TextPatternError) {
             throw error;
         }
-        // allow(silent-catch): whatever stopped rg, the folder itself is still there to read
+        // whatever stopped rg, the folder itself is still there to read
         return undefined;
     }
 };

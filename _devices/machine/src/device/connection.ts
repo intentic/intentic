@@ -169,7 +169,7 @@ const probeEdge = async (sandboxUrl: string): Promise<boolean> => {
     try {
         return answeredGone(await fetch(`${sandboxUrl.replace(/\/$/, "")}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }));
     } catch {
-        // allow(silent-catch): a probe that could not be made is no verdict, which is what it returns
+        // a probe that could not be made is no verdict, which is what it returns
         return false;
     }
 };

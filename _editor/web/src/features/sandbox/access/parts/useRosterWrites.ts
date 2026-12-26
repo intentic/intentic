@@ -171,7 +171,7 @@ const rosterNotices = (writes: Writes) => {
                   action: {
                       label: t(`ui.action.copyLink`),
                       // Uses the clicked element's own window; best-effort, so a refusal here isn't the invite failing.
-                      // allow(silent-catch): the link is printed whole beside the press, so a refused clipboard leaves it there to copy by hand.
+                      // the link is printed whole beside the press, so a refused clipboard leaves it there to copy by hand.
                       run: () => void Promise.resolve(clipboardOf(document.activeElement)?.writeText(result.link)).catch(() => undefined),
                   },
               };

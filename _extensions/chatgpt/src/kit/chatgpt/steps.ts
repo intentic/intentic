@@ -134,7 +134,7 @@ export const composeStep = async (prompt: string): Promise<StepAnswer | null> =>
             try {
                 attempt();
             } catch {
-                // allow(silent-catch): an API this browser lacks is the next attempt's turn, and the read-back judges
+                // an API this browser lacks is the next attempt's turn, and the read-back judges
             }
             if (holds()) {
                 break;

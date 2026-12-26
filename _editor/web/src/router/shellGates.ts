@@ -32,7 +32,7 @@ export const requireSetup = async (to: RouteLocationNormalized): Promise<boolean
     const read = () =>
         withDeadline(() => readSetupRedirect(useSandbox(), to.path, useAuth().user.value !== null, asked), LIST_BUDGET_MS).then(
             (redirect) => ({ redirect }),
-            // allow(silent-catch): any failure to list means the same thing here, the platform could not be asked.
+            // any failure to list means the same thing here, the platform could not be asked.
             (error: Error) => {
                 // A list that hung past the budget is the one failure no platform call reported, and the session's answer
                 // just now read the platform as up: told here, so a window opened from memory on it still finds its way
@@ -126,9 +126,9 @@ export const selectRouteSandbox = async (to: RouteLocationNormalized): Promise<t
     let rows: readonly SandboxSummary[] = sandboxes.value;
     let found = named(rows);
     if (found === undefined) {
-        // allow(silent-catch): a list the platform could not give is said by the shell's gate, not here.
+        // a list the platform could not give is said by the shell's gate, not here.
         const listed = await list().catch(() => undefined);
-        // allow(silent-catch): as above.
+        // as above.
         const fresh = listed === undefined || named(listed) !== undefined ? listed : await refresh().catch(() => undefined);
         if (fresh === undefined) {
             return true;

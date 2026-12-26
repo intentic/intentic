@@ -267,7 +267,7 @@ const takeBackMarks = (conversationId: string): void => {
     }
     heardMarks(conversationId, []);
     for (const { emoji } of worn) {
-        // allow(silent-catch): a take-back that does not land leaves a mark on a conversation that is gone; the next read shows it again.
+        // a take-back that does not land leaves a mark on a conversation that is gone; the next read shows it again.
         void sandboxRpc.agents.reactDraft({ id: conversationId, emoji, on: false }).catch(() => undefined);
     }
 };
@@ -458,7 +458,7 @@ const pull = async (): Promise<void> => {
         if (error instanceof SandboxHttpError && error.status === 404) {
             refused.value = true;
         }
-        // allow(silent-catch): an unreachable sandbox is read again on its next hello; the copy here stands meanwhile.
+        // an unreachable sandbox is read again on its next hello; the copy here stands meanwhile.
     }
 };
 

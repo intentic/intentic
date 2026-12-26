@@ -102,7 +102,7 @@ const writeAtomic = (path: string, content: string | Uint8Array, mode: number): 
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work, work);
-    // allow(silent-catch): the queue only orders the work; whoever asked for it is answered its failure through `next`.
+    // the queue only orders the work; whoever asked for it is answered its failure through `next`.
     queue = next.catch(() => undefined);
     return next;
 };
@@ -138,13 +138,13 @@ export const armShellJail = (args: readonly string[], files: ShellJailFiles = sh
                 await writeAtomic(files.armedAt, String(Math.floor(Date.now() / 1_000)), 0o600);
             }
         } finally {
-            // allow(silent-catch): the pin is gone already when a person's session was made meanwhile; exit-empty is off.
+            // the pin is gone already when a person's session was made meanwhile; exit-empty is off.
             await tmux(["kill-session", "-t", `=${HOLDER_SESSION}`]).catch(() => undefined);
         }
         const armedAt = Number((await readFile(files.armedAt, "utf8").catch(undefinedIfMissing)) ?? "0");
         const listing = await tmux(["-u", "list-panes", "-a", "-F", `#{session_name}\t#{session_created}\t#{${JAIL_MARK}}`]);
         for (const session of unjailedSessions(listing, armedAt)) {
-            // allow(silent-catch): a session already gone is what this asks for.
+            // a session already gone is what this asks for.
             await tmux(["kill-session", "-t", `=${session}`]).catch(() => undefined);
         }
     });

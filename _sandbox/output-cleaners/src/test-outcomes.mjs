@@ -46,7 +46,7 @@ const entriesIn = (dir) => {
     try {
         names = readdirSync(dir);
     } catch {
-        // allow(silent-catch): the record is best effort inside the output filter: an unreadable directory is no runs, never a failed command
+        // the record is best effort inside the output filter: an unreadable directory is no runs, never a failed command
         return [];
     }
     return names.flatMap((name) => {
@@ -59,7 +59,7 @@ const sizeOf = (path) => {
     try {
         return statSync(path).size;
     } catch {
-        // allow(silent-catch): pruned by a concurrent writer between the listing and the stat, so it holds nothing
+        // pruned by a concurrent writer between the listing and the stat, so it holds nothing
         return 0;
     }
 };
@@ -119,7 +119,7 @@ const readRun = (dir, entry) => {
     try {
         return parseRun(readFileSync(join(dir, entry.name), "utf8"), entry);
     } catch {
-        // allow(silent-catch): a run file pruned or half-written by another command is not a run; the rest still count
+        // a run file pruned or half-written by another command is not a run; the rest still count
         return undefined;
     }
 };
@@ -163,7 +163,7 @@ export const recordRun = (dir, run, now = Date.now(), keep = KEEP) => {
         }
         return join(dir, name);
     } catch {
-        // allow(silent-catch): recording is best effort inside the output filter: a full or read-only disk must not fail the agent's command
+        // recording is best effort inside the output filter: a full or read-only disk must not fail the agent's command
         return undefined;
     }
 };

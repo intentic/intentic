@@ -17,7 +17,7 @@ jest.doMock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
 const queryClient = new QueryClient();
 const rebuildWhenIdle = jest.fn(async (): Promise<Environment> => ({ waitsForAgents: true }));
 const cancelRebuildWhenIdle = jest.fn(async (): Promise<Environment> => ({}));
-// allow(editor-module-mock): the wait is asked for and called off through the plain client of the sandbox on screen; only the daemon stands in.
+// the wait is asked for and called off through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ environment: { rebuildWhenIdle, cancelRebuildWhenIdle } }) }));
 
 const { useRebuildWhenIdle } = await import("./useRebuildWhenIdle");

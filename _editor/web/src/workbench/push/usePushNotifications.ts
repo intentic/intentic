@@ -38,11 +38,11 @@ const lastConfirmed = (sandboxId: string | undefined): PushState | undefined => 
     return stored === `on` || stored === `off` ? stored : undefined;
 };
 
-// allow(module-state): what this device's push is for each sandbox, as last read or set: one answer for every surface
+// what this device's push is for each sandbox, as last read or set: one answer for every surface
 const states = shallowReactive(new Map<string, PushState>());
 
 // Bumped as every action starts and ends, so a slow, in-flight `refresh` can detect it is stale and skip writing.
-// allow(module-state): the actions taken in this window, counted for the reads they make stale
+// the actions taken in this window, counted for the reads they make stale
 let revision = 0;
 
 // Its key in the states and the ledger: an open sandbox's id.

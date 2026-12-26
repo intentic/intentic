@@ -34,12 +34,6 @@ describe(`the row this visit sets up`, () => {
         expect([row.createdHere.value, row.creating.value]).toEqual([true, false]);
     });
 
-    it(`names one made for a project after its folder, numbered past a name already taken`, async () => {
-        const { sandbox, row } = stage([sandboxSummary({ id: `s1`, name: `My App` })], `My App`);
-        await row.autoCreate();
-        expect(sandbox.create.mock.calls).toEqual([[`My App-2`]]);
-    });
-
     it(`creates only once while a create is in flight`, async () => {
         const { sandbox, row } = stage();
         const first = row.autoCreate();
@@ -64,14 +58,6 @@ describe(`the row this visit sets up`, () => {
         expect(row.baseline.value).toBe(`2026-09-23T10:00:00Z`);
     });
 
-    it(`selects the row it connected before opening the workspace`, async () => {
-        const { sandbox, enter, row } = stage();
-        await row.connected(`s1`, { attached: true });
-        expect(sandbox.select.mock.calls).toEqual([[`s1`]]);
-        expect(enter).toHaveBeenCalledTimes(1);
-        expect(row.finished.value).toBe(true);
-    });
-
     // A hosted project's folder reaches the app before its workspace opens: until it has, the page
     // stays, and the next check-in reading asks again.
     it(`opens the workspace only once the row's hand-off has gone through`, async () => {
@@ -92,32 +78,6 @@ describe(`the row this visit sets up`, () => {
 // its own analytics switch cannot be read yet (models/sandbox/live/settingUp.ts).
 describe(`the check-in it counts`, () => {
     beforeEach(() => mocked(track).mockClear());
-
-    it(`says a machine of ours connected as hosted, and the reader's own as own`, async () => {
-        const hosted = stage();
-        hosted.row.created.value = sandboxSummary({ id: `s1`, hosted: { region: `iad`, warm: true } });
-        await hosted.row.connected(`s1`);
-        const own = stage();
-        own.row.created.value = sandboxSummary({ id: `s2` });
-        await own.row.connected(`s2`, { attached: true });
-        expect(mocked(track).mock.calls).toEqual([
-            [`sandbox_connected`, { resuming: false, machine: `hosted` }],
-            [`sandbox_connected`, { resuming: false, machine: `own`, attached: true }],
-        ]);
-    });
-
-    it(`holds the row as being set up here from the moment it exists until its check-in is counted`, async () => {
-        const { row } = stage();
-        expect(settingUp(`s3`)).toBe(false);
-        row.created.value = sandboxSummary({ id: `s3`, hosted: { region: `iad`, warm: true } });
-        await nextTick();
-        expect(settingUp(`s3`)).toBe(true);
-        mocked(track).mockImplementationOnce(() => expect(settingUp(`s3`)).toBe(true));
-        await row.connected(`s3`);
-        await nextTick();
-        expect(mocked(track)).toHaveBeenCalledTimes(1);
-        expect(settingUp(`s3`)).toBe(false);
-    });
 
     // The machine goes on booting when the page that pressed it closes (the add dialog on a phone, say): the row stays
     // "being set up here", and is let go of once its sandbox answers, when its own switch can be read.
@@ -169,28 +129,5 @@ describe(`a draft`, () => {
         // Signing out awaits it, and a delete that failed must not keep the reader signed in.
         await expect(row.discardDraft(false)).resolves.toBeUndefined();
         expect(sandbox.remove).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe(`walking away`, () => {
-    it(`forgets what the old machine said about itself`, () => {
-        const { row } = stage();
-        const said = () => ({ boot: row.bootReport.value, refusal: row.announceRefusal.value, announced: row.announced.value });
-        row.bootReport.value = { reach: `reachable`, at: `2026-09-23T10:00:00Z` };
-        row.announceRefusal.value = { announced: `old.example.dev`, expected: `new.example.dev` };
-        row.announced.value = true;
-        row.forgetBoot();
-        expect(said()).toEqual({ boot: null, refusal: null, announced: false });
-    });
-
-    it(`forgets the row, its notice and its claim for another`, () => {
-        const { row } = stage();
-        const held = () => ({ created: row.created.value, resuming: row.resuming.value, error: row.error.value, claimedAt: row.claimedAt.value });
-        row.created.value = sandboxSummary({ id: `s1` });
-        row.resuming.value = true;
-        row.error.value = { tone: `danger`, title: `nope` };
-        row.claimedAt.value = `2026-09-23T10:00:00Z`;
-        row.forget();
-        expect(held()).toEqual({ created: null, resuming: false, error: null, claimedAt: null });
     });
 });

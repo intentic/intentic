@@ -75,7 +75,7 @@ const send = async (): Promise<void> => {
                         :title="pick.facts.kind === 'element' ? pick.facts.element.selector : undefined"
                         >{{ labelOf(pick) }}</span
                     >
-                    <!-- allow(inputs): a one-line note per row, the same plain field the help card's note is; on a phone a line of its own -->
+                    <!-- a one-line note per row, the same plain field the help card's note is; on a phone a line of its own -->
                     <input
                         v-model="pick.note"
                         type="text"
@@ -94,7 +94,7 @@ const send = async (): Promise<void> => {
                 </li>
             </ol>
             <div class="flex flex-wrap items-center gap-2">
-                <!-- allow(inputs): the note for the whole set, beside its send, as the help card's note is -->
+                <!-- the note for the whole set, beside its send, as the help card's note is -->
                 <input
                     v-model="pointing.note.value"
                     type="text"

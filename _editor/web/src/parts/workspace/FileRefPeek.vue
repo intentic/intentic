@@ -186,7 +186,7 @@ const onOver = (event: PointerEvent): void => {
     quiet(link);
     const next = targetOf(link);
     if (next !== undefined) {
-        // allow(silent-catch): Hover prefetch is optional; opening the card fetches again and renders the error.
+        // Hover prefetch is optional; opening the card fetches again and renders the error.
         prefetch.enter(() => void fetchPeek(next).catch(() => undefined));
     }
     hover.enter(() => raise(link));

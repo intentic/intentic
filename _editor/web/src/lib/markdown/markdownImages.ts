@@ -20,7 +20,7 @@ const fileNamed = (src: string): string | undefined => {
     try {
         return decodeURIComponent(src.split(/[?#]/u, 1)[0] ?? ``);
     } catch {
-        // allow(silent-catch): a malformed escape names no file, so the picture is drawn as nothing rather than guessed at.
+        // a malformed escape names no file, so the picture is drawn as nothing rather than guessed at.
         return undefined;
     }
 };

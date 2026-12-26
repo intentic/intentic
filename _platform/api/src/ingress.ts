@@ -40,7 +40,7 @@ const readBody = async <K extends IngressRouteName>(c: Context, name: K): Promis
     if (route.input === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a body that is not JSON is read as an empty one, which the schema then judges.
+    // a body that is not JSON is read as an empty one, which the schema then judges.
     const raw: unknown = route.body === `form` ? await c.req.parseBody() : await c.req.json().catch(() => undefined);
     const parsed = route.input.safeParse(raw ?? {});
     // SAFETY: the schema parsed is the route's own `input`, whose output IngressBody<K> names.

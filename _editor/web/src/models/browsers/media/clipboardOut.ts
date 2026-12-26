@@ -38,7 +38,7 @@ const empty = (content: ClipboardContent): boolean =>
     (content.png === undefined || content.png === ``);
 
 /** Whether the stage `picture` sits in (its nearest focusable ancestor) or anything inside it has the focus. */
-export const stageHasFocus = (picture: Element | undefined): boolean => {
+const stageHasFocus = (picture: Element | undefined): boolean => {
     const stage = picture?.closest(`[tabindex]:not([tabindex="-1"])`);
     const doc = picture?.ownerDocument;
     return stage !== null && stage !== undefined && doc !== undefined && doc.hasFocus() && stage.contains(doc.activeElement);
@@ -103,7 +103,7 @@ export const clipboardOut = (seams: ClipboardSeams): ClipboardOut => {
 };
 
 /** Calls `onCopy` at the person's own copy or cut anywhere in `doc`; returns the stop. */
-export const copiesIn = (doc: Document, onCopy: () => void): (() => void) => {
+const copiesIn = (doc: Document, onCopy: () => void): (() => void) => {
     doc.addEventListener(`copy`, onCopy, true);
     doc.addEventListener(`cut`, onCopy, true);
     return () => {

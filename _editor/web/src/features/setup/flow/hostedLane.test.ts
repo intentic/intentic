@@ -1,4 +1,4 @@
-import { HOSTED_IDLE, type HostedEvent, type HostedLane, laneBusy, owesHandBack, stepHosted } from "./hostedLane";
+import { type HostedEvent, type HostedLane, laneBusy, owesHandBack, stepHosted } from "./hostedLane";
 
 // Pins every move the hosted lane can make, and every event a lane refuses, as values: a start is taken only from
 // idle, an answer only under the action it started with, a hand-back supersedes anything in flight, and what the
@@ -46,10 +46,6 @@ describe(`the hosted lane`, () => {
         [`a refused hand-back that is not in flight`, idle(`machine`), { kind: `refused` }],
     ])(`refuses %s`, (_, lane, event) => {
         expect(stepHosted(lane, event)).toBe(lane);
-    });
-
-    it(`starts from nothing asked, under action zero`, () => {
-        expect(HOSTED_IDLE).toEqual({ kind: `idle`, action: 0, asked: `nothing` });
     });
 
     it(`reads busy for a provision or a restart only`, () => {

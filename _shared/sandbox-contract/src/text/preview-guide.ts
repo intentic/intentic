@@ -65,7 +65,7 @@ export const PREVIEW_GUIDE_SCRIPT = `(() => {
         try {
             const parsed = new URL(url, location.href);
             return parsed.origin === location.origin && parsed.pathname.startsWith(prefix) ? decodeURIComponent(parsed.pathname.slice(prefix.length)) : undefined;
-        // allow(silent-catch): an address that does not parse or decode is not one of the page's own files.
+        // an address that does not parse or decode is not one of the page's own files.
         } catch { return undefined; }
     };
     addEventListener("click", (event) => {
@@ -115,7 +115,7 @@ export const PREVIEW_GUIDE_SCRIPT = `(() => {
                 picture.style.cssText = canvas.style.cssText;
                 picture.width = live[index].clientWidth || live[index].width;
                 canvas.replaceWith(picture);
-            // allow(silent-catch): a canvas drawn from another origin cannot be read, and prints as the page left it.
+            // a canvas drawn from another origin cannot be read, and prints as the page left it.
             } catch {}
         });
         for (const element of copy.querySelectorAll("[src], [href], [poster]")) {

@@ -307,7 +307,7 @@ const lastBlockStart = (source: string, leading: boolean): number | undefined =>
         }
         return start === 0 ? 0 : head + start;
     } catch {
-        // allow(silent-catch): text the lexer will not read cannot be cut, which is what undefined says; the parse that draws it meets the same error.
+        // text the lexer will not read cannot be cut, which is what undefined says; the parse that draws it meets the same error.
         return undefined;
     }
 };

@@ -74,7 +74,7 @@ export const snapshotInstalls = async (root: string, git: GitRunner = defaultGit
         dirs
             .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
             .map(async (entry) => {
-                // allow(silent-catch): an install git cannot read (half-cloned, not a checkout) is left out, as above
+                // an install git cannot read (half-cloned, not a checkout) is left out, as above
                 const state = await installState(join(base, entry.name), git).catch(() => undefined);
                 return state === undefined ? [] : [[entry.name, state] as const];
             }),
@@ -96,7 +96,7 @@ export const changedInstalls = (before: InstallSnapshot, after: InstallSnapshot,
 
 // The manifest id an install answers to, its folder name when its manifest cannot be read.
 const extensionNameOf = async (root: string, dir: string, path: string | undefined): Promise<string> => {
-    // allow(silent-catch): an install whose manifest cannot be read is named by its folder, as above
+    // an install whose manifest cannot be read is named by its folder, as above
     const manifest = await readExtensionManifest(extensionRootOf(extensionDir(root, dir), path)).catch(() => undefined);
     return manifest === undefined ? dir : extensionIdOf(manifest);
 };
@@ -123,7 +123,7 @@ export const strandedClones = async (
     const found = await Promise.all(
         repos.map(async ({ repo, dir }) => {
             // As a root reads it in every repo: a clone a project repo would only keep as a gitlink lands no more of itself.
-            // allow(silent-catch): a checkout whose untracked clones cannot be listed strands none, and the other checkouts still count
+            // a checkout whose untracked clones cannot be listed strands none, and the other checkouts still count
             const scratch = await scratchOf(dir, { root: true, container: false }, git).catch(() => []);
             const clones = await Promise.all(
                 scratch

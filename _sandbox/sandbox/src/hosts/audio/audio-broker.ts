@@ -135,9 +135,9 @@ const sources = async (state: BrokerState): Promise<AudioSource[]> => {
         devices.map(async (device) => {
             const refusal = state.deps.refusal(device);
             const [hears, said] = await Promise.all([
-                // allow(silent-catch): cards that cannot be read hear nothing, and the listing says the switch is off
+                // cards that cannot be read hear nothing, and the listing says the switch is off
                 state.deps.cardHears(device).catch(() => ({ hearOutput: false, hearMic: false })),
-                // allow(silent-catch): remoted not answering is what the card's own listing is for, below
+                // remoted not answering is what the card's own listing is for, below
                 refusal === undefined ? state.deps.listed(device).catch(() => undefined) : undefined,
             ]);
             return deviceListing({ device, refusal, hears, listed: said }, live);

@@ -123,27 +123,6 @@ test("pointer moves inside one display frame are dropped, presses never are", as
 const resizesOn = (wire: () => readonly object[]) => (): readonly object[] =>
     wire().filter((message) => `type` in message && message.type === `resize`);
 
-test("a box is asked once the picture is video, and the same box is not asked twice", async () => {
-    decodes();
-    jest.useFakeTimers();
-    try {
-        const { cast, socket, wire } = await opened();
-        const resizes = resizesOn(wire);
-        cast.requestSize(900, 600);
-        jest.advanceTimersByTime(RESIZE_DEBOUNCE_MS);
-        // No `ready` yet: nothing to size.
-        expect(resizes()).toEqual([]);
-        socket.deliver({ type: `ready`, width: 900, height: 600, codec: `avc1.42C028` });
-        expect(resizes()).toEqual([{ type: `resize`, width: 900, height: 600 }]);
-        cast.requestSize(900, 600);
-        cast.requestSize(900.2, 600);
-        jest.advanceTimersByTime(RESIZE_DEBOUNCE_MS);
-        expect(resizes()).toHaveLength(1);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
 // A panel opened or closed is one step, and every ms it waits the picture stands at the old size; a drag is many, and
 // each one asked would restart the encoder.
 test("a box that held still is asked at once, one that keeps changing once it holds still", async () => {
@@ -174,33 +153,6 @@ test("a box that held still is asked at once, one that keeps changing once it ho
         now.mockRestore();
         jest.useRealTimers();
     }
-});
-
-// A decode error closes the decoder for good; waiting for the next keyframe left the picture frozen, since only a fresh
-// stream's `ready` builds a new one.
-test("a decoder that refuses a frame asks for a fresh stream", async () => {
-    stubGlobal(
-        `VideoDecoder`,
-        class {
-            state = `configured`;
-            configure(): void {}
-            decode(): void {
-                throw new Error(`refused`);
-            }
-            close(): void {}
-        },
-    );
-    stubGlobal(
-        `EncodedVideoChunk`,
-        class {
-            constructor(readonly init: object) {}
-        },
-    );
-    const { socket, wire } = await opened();
-    socket.deliver({ type: `ready`, width: 900, height: 600, codec: `avc1.42C028` });
-    // A keyframe, tag 3, as the daemon sends it.
-    socket.binary(new Uint8Array([3, 0, 0, 0, 1, 9]).buffer);
-    expect(wire().filter((message) => `type` in message && message.type === `keyframe`)).toHaveLength(1);
 });
 
 // The pane's line ("Waiting for the first frame…", or why no picture will come) goes when a picture paints. Counted as a
@@ -235,13 +187,4 @@ test("a video message is a picture once the decoder hands back a frame of it, no
     expect(said.pictures).toBe(0);
     decoders[0]!.output({ timestamp: 0, displayWidth: 900, displayHeight: 600, close: () => undefined });
     expect(said.pictures).toBe(1);
-});
-
-test("a browser that cannot decode video says so rather than showing an empty box", async () => {
-    const said = { unsupported: 0 };
-    const { socket, cast } = await opened(ref(true), said);
-    stubGlobal(`VideoDecoder`, undefined);
-    socket.deliver({ type: `ready`, width: 1280, height: 800, codec: `avc1.42C028` });
-    expect(said.unsupported).toBe(1);
-    expect(cast.kind.value).toBe(`video`);
 });

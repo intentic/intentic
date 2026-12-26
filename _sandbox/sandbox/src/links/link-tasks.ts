@@ -480,7 +480,7 @@ export const noteLinkCardSettled = (
             }
         }
     })()
-        // allow(silent-catch): the frames end with the run either way, and the nudge below is what this was for.
+        // the frames end with the run either way, and the nudge below is what this was for.
         .catch(() => undefined)
         .finally(() => wakeLinkTaskStatus(conversationId));
 };

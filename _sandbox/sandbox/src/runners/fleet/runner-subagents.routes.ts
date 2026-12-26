@@ -52,7 +52,7 @@ const argsOf = async (c: Context<AppEnv>): Promise<z.infer<typeof ArgsSchema> | 
         const parsed = ArgsSchema.safeParse(await c.req.json());
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a body that is not JSON is refused as such by the caller
+        // a body that is not JSON is refused as such by the caller
         return undefined;
     }
 };

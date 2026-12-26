@@ -30,7 +30,7 @@ export const sandboxRunsDir = (sandboxUrl: string): string => {
     try {
         label = new URL(sandboxUrl).hostname.split(".")[0] ?? label;
     } catch {
-        // allow(silent-catch): an address that is not a URL still gets a folder, the generic one
+        // an address that is not a URL still gets a folder, the generic one
     }
     const safe = label.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 63) || "sandbox";
     return join(runsRoot(), safe);
@@ -63,7 +63,7 @@ const reused = async (dir: string): Promise<boolean> => {
         await utimes(marker, now, now);
         return true;
     } catch {
-        // allow(silent-catch): no marker to touch is a build not filed here, which stat says as undefined
+        // no marker to touch is a build not filed here, which stat says as undefined
         return (await stat(marker).catch(undefinedIfMissing)) !== undefined;
     }
 };
@@ -74,7 +74,7 @@ const dropUpload = async (id: string): Promise<void> => {
         return;
     }
     uploads.delete(id);
-    // allow(silent-catch): an upload being thrown away has nothing left to say if its handle or file is already gone
+    // an upload being thrown away has nothing left to say if its handle or file is already gone
     await upload.handle.close().catch(() => undefined);
     await rm(upload.path, { force: true });
 };
@@ -169,7 +169,7 @@ export const stageArtifact = async (op: StageArtifact, scopes: DeviceScopes, san
             const path = await file(upload, op, sandboxUrl);
             // The older builds of this name past their keeping go now rather than at the next upkeep pass: a server
             // pushed on every change filed 94 builds in four days on omen. Not awaited, so the push answers at once.
-            // allow(silent-catch): what this pass leaves, the upkeep's own pass takes
+            // what this pass leaves, the upkeep's own pass takes
             void pruneAfterFiling(sandboxRunsDir(sandboxUrl), op.name, now).catch(() => undefined);
             return { path };
         }

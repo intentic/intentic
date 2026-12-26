@@ -33,7 +33,7 @@ export const createWorkspaceFollowRoutes = (services: Pick<Services, "areas" | "
                     refuseFenced(fence, path);
                     await containedIn(root, path);
                 } catch {
-                    // allow(silent-catch): a refused or escaping path is one the watch leaves out, as the contract says
+                    // a refused or escaping path is one the watch leaves out, as the contract says
                     continue;
                 }
                 const dir = posix.dirname(posix.normalize(path));

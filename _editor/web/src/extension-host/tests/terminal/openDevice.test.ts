@@ -25,7 +25,7 @@ const previous: RemoteStatus = {
 };
 const status = jest.fn(async (): Promise<RemoteStatus> => ({ ...previous, acceptsContainer: true }));
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the device terminals' doors are the plain ones to the sandbox on screen; only its daemon stands in.
+// the device terminals' doors are the plain ones to the sandbox on screen; only its daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({ remote: { openTerminal, closeTerminal, status } }),

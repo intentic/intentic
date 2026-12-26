@@ -60,7 +60,7 @@ export const appDoors =
             }
             return await send(ask, signal);
         } catch (error) {
-            // allow(silent-catch): the app is told, and says so on its own screen.
+            // the app is told, and says so on its own screen.
             return { why: error instanceof SandboxHttpError && error.status === 404 ? `missing` : `failed` };
         }
     };

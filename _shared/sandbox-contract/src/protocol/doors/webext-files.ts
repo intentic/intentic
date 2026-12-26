@@ -42,12 +42,12 @@ export const saveToSandbox = async (sandbox: PairedAt, { data, mimeType, name, s
             [WEBEXT_MEDIA_SOURCE_HEADER]: source,
         },
         body: new Blob([data], { type: mimeType }),
-        // allow(silent-catch): the refusal below says the sandbox was not reached; the network's own words name nothing to do
+        // the refusal below says the sandbox was not reached; the network's own words name nothing to do
     }).catch(() => undefined);
     if (response === undefined) {
         return { ok: false, message: `This browser could not reach the sandbox to hand the file over, so nothing was saved.` };
     }
-    // allow(silent-catch): a body that is not JSON is the unreadable answer refused just below, with its status
+    // a body that is not JSON is the unreadable answer refused just below, with its status
     const answer = WebExtMediaAnswerSchema.safeParse(await response.json().catch(() => undefined));
     if (!answer.success) {
         return { ok: false, message: `The sandbox did not take the file (${response.status}), so nothing was saved.` };
@@ -64,7 +64,7 @@ export interface Collected {
 const nameSaid = (header: string | null): string => {
     try {
         return decodeURIComponent(header ?? "file") || "file";
-        // allow(silent-catch): a name that does not decode is replaced by "file", which is what the person is shown
+        // a name that does not decode is replaced by "file", which is what the person is shown
     } catch {
         return "file";
     }
@@ -76,13 +76,13 @@ export const collectFromSandbox = async (sandbox: PairedAt, ticket: string): Pro
         method: "POST",
         headers: { authorization: `Bearer ${sandbox.token}`, "content-type": "application/json" },
         body: JSON.stringify({ ticket }),
-        // allow(silent-catch): the refusal below says the sandbox was not reached; the network's own words name nothing to do
+        // the refusal below says the sandbox was not reached; the network's own words name nothing to do
     }).catch(() => undefined);
     if (response === undefined) {
         return { ok: false, message: `This browser could not reach the sandbox to collect the file, so nothing was attached.` };
     }
     if (!response.ok) {
-        // allow(silent-catch): a body that is not JSON is the unreadable refusal below, with its status
+        // a body that is not JSON is the unreadable refusal below, with its status
         const refusal = WebExtFileRefusalSchema.safeParse(await response.json().catch(() => undefined));
         return refusal.success
             ? refusal.data

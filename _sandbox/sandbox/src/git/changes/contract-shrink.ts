@@ -10,7 +10,7 @@ import { materializedPaths } from "./changes-porcelain.js";
 // Any file with this basename is a wire-contract lock: JSON whose top-level keys are exported schema names.
 const CONTRACT_LOCK_NAME = `contract.lock.json`;
 
-// allow(silent-catch): a lock one side does not have is one added or removed whole, which shrinks nothing listed in it.
+// a lock one side does not have is one added or removed whole, which shrinks nothing listed in it.
 const lockAt = (dir: string, rev: string, path: string, git: GitRunner): Promise<string | undefined> =>
     git(dir, [`show`, `${rev}:${path}`]).then(({ stdout }) => stdout, () => undefined);
 
@@ -35,7 +35,7 @@ export const claimedContractShrink = (dir: string, paths: readonly string[], git
 export const contractShrinkBetween = async (dir: string, from: string, tip: string, git: GitRunner = defaultGit): Promise<string[]> => {
     const changed = await git(dir, [`diff`, `--name-only`, `--no-renames`, `-z`, from, tip])
         .then((result) => materializedPaths(result.stdout))
-        // allow(silent-catch): a span git cannot list is described without a shrink, as an unreadable lock is.
+        // a span git cannot list is described without a shrink, as an unreadable lock is.
         .catch((): string[] => []);
     return shrinkage(changed, (path) => lockAt(dir, from, path, git), (path) => lockAt(dir, tip, path, git));
 };

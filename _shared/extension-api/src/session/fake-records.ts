@@ -85,7 +85,7 @@ const jsonOf = <V>(value: V): FakeJson | undefined => {
         const text = JSON.stringify(value);
         // SAFETY: what JSON.parse reads back from JSON.stringify is JSON.
         return text === undefined ? undefined : (JSON.parse(text) as FakeJson);
-        // allow(silent-catch): a value with a cycle or a BigInt in it is not carried, as the host does not carry it
+        // a value with a cycle or a BigInt in it is not carried, as the host does not carry it
     } catch {
         return undefined;
     }

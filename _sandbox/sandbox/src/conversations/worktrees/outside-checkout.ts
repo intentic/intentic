@@ -54,7 +54,7 @@ const reasonOf = async (main: string, git: GitRunner): Promise<OutsideCheckout["
     try {
         return (await headSha(main, git)) === undefined ? "unborn" : "not-carried";
     } catch {
-        // allow(silent-catch): a repo git cannot read is exactly what this reason reports.
+        // a repo git cannot read is exactly what this reason reports.
         return "unreadable";
     }
 };

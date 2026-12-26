@@ -132,7 +132,7 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
         if (!opened.has(stream)) {
             // The open goes first, so it starts the process if it is down and the push behind it finds the stream there.
             opened.add(stream);
-            // allow(silent-catch): an open that fails is told to every push to the stream (speech-worker.ts), which its listener hears.
+            // an open that fails is told to every push to the stream (speech-worker.ts), which its listener hears.
             void models.ask({ kind: "open", stream, spec }).catch(() => undefined);
         }
         return said(await models.ask(ask), "heard");
@@ -162,7 +162,7 @@ export const createSpeechProcess = (deps: ModelProcessDeps): SpeechProcess => {
                         return;
                     }
                     if (opened.delete(stream)) {
-                        // allow(silent-catch): a stream closed in a process that is going away is closed all the same.
+                        // a stream closed in a process that is going away is closed all the same.
                         void models.ask({ kind: "close", stream }).catch(() => undefined);
                     } else {
                         models.rest();

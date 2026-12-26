@@ -63,7 +63,7 @@ export const dismissSignInFailure = (): void => {
 
 // Whether this attempt sent the reader to the provider's page at all, kept past the attempt's own state (which a landing
 // clears first), so the panel that says it connected can also say the provider's tab is now free to close.
-// allow(module-state): one sign-in at a time per window, as the handshake it describes.
+// one sign-in at a time per window, as the handshake it describes.
 let tripped = false;
 export const markTrip = (): void => {
     tripped = true;
@@ -97,7 +97,7 @@ export const signInLanded = sandboxRef<SignInLanding | undefined>(() => undefine
 // its own panel, and the chat's strip stands down rather than repeating beside it what the panel already shows. With none,
 // a landing is said as a receipt wherever the reader is: a sign-in finished on a machine of theirs, or in another tab,
 // while they were reading a chat, connected something they would otherwise not hear of.
-// allow(module-state): a count of this window's own views, not about a sandbox.
+// a count of this window's own views, not about a sandbox.
 const modelsViews = ref(0);
 export const modelsOnScreen = computed(() => modelsViews.value > 0);
 export const holdModelsView = (): (() => void) => {

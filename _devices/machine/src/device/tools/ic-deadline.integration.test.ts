@@ -53,14 +53,14 @@ const alive = (pid: number): boolean => {
     try {
         process.kill(pid, 0);
     } catch {
-        // allow(silent-catch): ESRCH is the answer: no such process
+        // ESRCH is the answer: no such process
         return false;
     }
     let stat: string;
     try {
         stat = readFileSync(`/proc/${String(pid)}/stat`, "utf8");
     } catch {
-        // allow(silent-catch): no /proc (macOS), or it went between the two reads: kill(0) has answered
+        // no /proc (macOS), or it went between the two reads: kill(0) has answered
         return true;
     }
     // The state is the first field after the parenthesised name, which may itself hold spaces or parentheses.

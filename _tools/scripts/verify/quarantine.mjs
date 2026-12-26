@@ -238,7 +238,7 @@ const readOr = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a report a task never wrote (it failed before bun ran) holds no case
+        // a report a task never wrote (it failed before bun ran) holds no case
         return "";
     }
 };
@@ -247,7 +247,7 @@ const parsedOr = (text) => {
     try {
         return JSON.parse(text) ?? undefined;
     } catch {
-        // allow(silent-catch): a summary turbo did not finish writing is no summary, and a failed graph without one fails
+        // a summary turbo did not finish writing is no summary, and a failed graph without one fails
         return undefined;
     }
 };
@@ -261,7 +261,7 @@ export const readStore = (path) => {
                 : [];
         return { entries: records(parsed?.entries), pending: records(parsed?.pending) };
     } catch {
-        // allow(silent-catch): no list yet (the first run on a fleet) or one cut short is an empty list, never a failed gate
+        // no list yet (the first run on a fleet) or one cut short is an empty list, never a failed gate
         return emptyStore();
     }
 };
@@ -289,7 +289,7 @@ export const withStore = (path, change) => {
                 try {
                     return Date.now() - statSync(lock).mtimeMs;
                 } catch {
-                    // allow(silent-catch): the holder let go between the mkdir and this look; the next mkdir takes it
+                    // the holder let go between the mkdir and this look; the next mkdir takes it
                     return 0;
                 }
             })();

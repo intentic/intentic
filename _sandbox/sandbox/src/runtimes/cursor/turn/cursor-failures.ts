@@ -44,7 +44,7 @@ export const cursorLimitFrame = (message: string, code: string | undefined): Ext
 // (2026-10-13). Only a rate limit is coded: an unknown vendor code must not become a daemon code, and the message
 // carries it to the log either way.
 export const cursorRunErrorFrame = (error: RunError | undefined): Extract<AgentEvent, { kind: "error" }> => {
-    // allow(dependency-text): an emptiness test, not a reading of the SDK's words; an empty message is said as ours.
+    // an emptiness test, not a reading of the SDK's words; an empty message is said as ours.
     const message = error?.message !== undefined && error.message !== "" ? error.message : "The Cursor turn failed.";
     if (refusesAccount(error?.code, message)) {
         return { kind: "error", message, code: "account-not-entitled" };

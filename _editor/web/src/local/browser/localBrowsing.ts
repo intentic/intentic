@@ -25,7 +25,7 @@ const sourceOf = (host: LocalBrowserHost, isPrivate: () => boolean): BrowsingSou
         try {
             return { q, suggestions: parseSuggestions(await host.suggest(SUGGEST_URL[engine](q))) };
         } catch {
-            // allow(silent-catch): an engine that did not answer has nothing to add to what the history already offers.
+            // an engine that did not answer has nothing to add to what the history already offers.
             return { q, suggestions: [] };
         }
     },

@@ -37,7 +37,7 @@ const asked = (pathname: string): { readonly ticket: string; readonly rest: stri
         const rest = segments.map((segment) => decodeURIComponent(segment)).join(`/`);
         return segments.includes(`..`) ? undefined : { ticket, rest: rest === `` || rest.endsWith(`/`) ? `${rest}index.html` : rest };
     } catch {
-        // allow(silent-catch): an address that does not decode names no file, which is the 404 below.
+        // an address that does not decode names no file, which is the 404 below.
         return undefined;
     }
 };

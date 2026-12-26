@@ -10,7 +10,7 @@ import { mounting } from "../../../../testing/mounting";
 const offered = ref(true);
 const wait = ref<EnvironmentRebuildWait | undefined>(undefined);
 const dismiss = jest.fn(async (): Promise<void> => {});
-// allow(editor-module-mock): the live verdict and the sandbox's wait are read off the machines list and /environment; how the step draws each state is this suite's subject.
+// the live verdict and the sandbox's wait are read off the machines list and /environment; how the step draws each state is this suite's subject.
 jest.doMock(`./useLiveApply`, () => ({
     useLiveApply: () => ({ offered, wait, asking: { busy: ref(false), failure: ref(undefined) }, rebuilding: ref(false), apply: jest.fn(), dismiss }),
 }));
@@ -18,11 +18,11 @@ jest.doMock(`./useLiveApply`, () => ({
 const swap = ref<`update` | `rebuild` | undefined>(undefined);
 const swapHash = ref<string | undefined>(undefined);
 const downloading = ref(false);
-// allow(editor-module-mock): what is on offer is read off /info; which swap brings both is the contract's own suite (one-swap.test.ts).
+// what is on offer is read off /info; which swap brings both is the contract's own suite (one-swap.test.ts).
 jest.doMock(`../../../../models/sandbox/environment/useOneSwap`, () => ({
     useOneSwap: () => ({ swap, hash: swapHash, staged: ref(true), downloading }),
 }));
-// allow(editor-module-mock): the rebuild itself is HostRecreate's own suite; here only how the step asks it to look.
+// the rebuild itself is HostRecreate's own suite; here only how the step asks it to look.
 jest.doMock(`./HostRecreate.vue`, () => ({
     default: defineComponent({
         props: {

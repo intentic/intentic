@@ -45,14 +45,14 @@ const releasedAt = async (tag) => {
                 return at;
             }
         } catch {
-            // allow(silent-catch): an unreachable API falls back to the tag's date below, which is never later
+            // an unreachable API falls back to the tag's date below, which is never later
         }
     }
     try {
         const seconds = Number(execFileSync(`git`, [`for-each-ref`, `--format=%(creatordate:unix)`, `refs/tags/${tag}`], { encoding: `utf8` }).trim());
         return seconds > 0 ? seconds * 1000 : undefined;
     } catch {
-        // allow(silent-catch): a tag this clone cannot date holds nothing back, as no interval at all would
+        // a tag this clone cannot date holds nothing back, as no interval at all would
         return undefined;
     }
 };

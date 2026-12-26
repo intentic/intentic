@@ -48,7 +48,7 @@ interface Folder {
 // file API refuses them; and nothing hidden from a document's own window.
 export const closed = (reach: Reach, path: string): boolean => path.split(`/`).includes(`.git`) || isLockedWorkspacePath(path) || hides(reach, path);
 
-// allow(silent-catch): each of these failing is a fact about the entry (gone, unreadable, dangling): nothing to read.
+// each of these failing is a fact about the entry (gone, unreadable, dangling): nothing to read.
 const quietly = <T>(read: Promise<T>): Promise<T | undefined> => read.catch(() => undefined);
 
 // A linked entry as a file to read: its real path when it is a file inside the root the window may read.

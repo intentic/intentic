@@ -16,9 +16,9 @@ import { stageStart } from "./devRebuildStages";
 // the press (another window held it again, or the release was turned away unseen), and the run says it waits again.
 const PRESS_HEARD_WITHIN_MS = 30_000;
 
-// allow(module-state): the press outlives the card or toast it was made on, as the run it moves does (useDevRebuild.ts)
+// the press outlives the card or toast it was made on, as the run it moves does (useDevRebuild.ts)
 const presses = shallowReactive(new Set<string>());
-// allow(module-state): what each press changed, kept until the gate speaks, for a refusal to put back
+// what each press changed, kept until the gate speaks, for a refusal to put back
 const beforePress = new Map<string, Partial<DevRebuildRun>>();
 
 /** Whether this browser let the run's restart through, from the press until the run settles: its restart is said from then. */

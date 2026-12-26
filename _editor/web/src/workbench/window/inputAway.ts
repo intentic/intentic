@@ -10,7 +10,7 @@ import { readonly, ref, type Ref } from "vue";
 // gone quiet. Focus inside an embedded frame (a preview) counts as a person at work, since their keys and clicks land in
 // the frame and never reach this window.
 
-// allow(module-state): this window's own input, one per window like its visibility
+// this window's own input, one per window like its visibility
 const away = ref(false);
 let lastInputAt = Date.now();
 let timer: ReturnType<typeof setTimeout> | undefined;

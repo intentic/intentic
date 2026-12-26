@@ -105,7 +105,7 @@ export const rawFor = (grant: Grant, { office, folder, resolve, cap = MAX_WRITE_
             // Looked at right before, and set on the entry itself: a link put where the file was since it landed is
             // neither followed nor given the time.
             if (Number.isFinite(mtime) && (await entryOf(target.abs))?.isFile() === true) {
-                // allow(silent-catch): the time is a hint for the next drop's diff, never worth failing the write over.
+                // the time is a hint for the next drop's diff, never worth failing the write over.
                 await lutimes(target.abs, new Date(mtime), new Date(mtime)).catch(() => undefined);
             }
             return json({ ok: true });

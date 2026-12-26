@@ -269,7 +269,7 @@ export const planHarnessTurn = async (
     const ownBrowsers = await deps.webextReach(granted);
     const ownPhones = await deps.phoneReach(granted);
     // Said only while this sandbox is full and a runner is calm; a reading that fails says nothing.
-    // allow(silent-catch): the paragraph is advice; a fleet that cannot be read leaves the turn as it was.
+    // the paragraph is advice; a fleet that cannot be read leaves the turn as it was.
     const pressure = await fleetPressure(deps).catch(() => undefined);
     // Resolved by planTurn and already applied to `granted`; the open, attended fallback is only for the bench.
     const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });

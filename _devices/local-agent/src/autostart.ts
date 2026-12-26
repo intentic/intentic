@@ -693,7 +693,7 @@ const windowsAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log):
 });
 
 // What a login entry's file holds now; undefined when it is not there (or cannot be read, which a rewrite then settles).
-// allow(silent-catch): an unreadable entry is one to write again, the same as a missing one
+// an unreadable entry is one to write again, the same as a missing one
 const currentEntry = async (path: string): Promise<string | undefined> => await readFile(path, "utf8").catch(() => undefined);
 
 // Whether `repair` may leave a file-based entry as it is: when it holds exactly what this build would write, or when it
@@ -841,7 +841,7 @@ export const autostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log):
                 return "none";
             }
         },
-        // allow(silent-catch): an entry that cannot be read is one a repair leaves alone (EntryState's `unknown`)
+        // an entry that cannot be read is one a repair leaves alone (EntryState's `unknown`)
         inspect: async () => await mechanism.inspect().catch(() => ({ kind: "none" as const, state: "unknown" as const })),
         present: async () => await mechanism.present(),
         start: async () => await mechanism.start().catch(() => false),

@@ -131,7 +131,7 @@ const onProgress = (held: ProfileDownloads, event: ProgressEvent): void => {
     // the policy only sweeps what has landed. Not the person's stop, so it reads as failed.
     if (event.receivedBytes > DOWNLOAD_POLICY.maxBytes) {
         for (const session of held.sessions) {
-            // allow(silent-catch): a browser closing under the stop fails the download by itself.
+            // a browser closing under the stop fails the download by itself.
             void session.send("Browser.cancelDownload", { guid: record.id }).catch(() => undefined);
         }
     }
@@ -192,7 +192,7 @@ export const cancelDownload = async (id: string): Promise<void> => {
     }
     held.stopping.add(id);
     for (const session of held.sessions) {
-        // allow(silent-catch): a browser closing under the cancel fails the download by itself.
+        // a browser closing under the cancel fails the download by itself.
         await session.send("Browser.cancelDownload", { guid: id }).catch(() => undefined);
     }
 };

@@ -45,7 +45,7 @@ const scriptRegistered = async (): Promise<boolean> =>
     (
         await chrome.scripting
             .getRegisteredContentScripts({ ids: [SCRIPT_ID] })
-            // allow(silent-catch): Chrome throws for an id it never registered, which is the "none" this asks about
+            // Chrome throws for an id it never registered, which is the "none" this asks about
             .catch(() => [])
     ).some((script) => script.id === SCRIPT_ID);
 
@@ -129,7 +129,7 @@ export const passwordsCheck = async (): Promise<void> => await serial(check);
 const unregisterPasswordScript = async (): Promise<void> => {
     await chrome.scripting
         .unregisterContentScripts({ ids: [SCRIPT_ID] })
-        // allow(silent-catch): unregistering one never registered throws, and nothing registered is what this wants
+        // unregistering one never registered throws, and nothing registered is what this wants
         .catch(() => undefined);
 };
 
@@ -295,7 +295,7 @@ export const hostFromSender = (sender: chrome.runtime.MessageSender): string | u
     try {
         return new URL(url).hostname;
     } catch {
-        // allow(silent-catch): an address that does not parse has no site to save or fill for, which is the answer
+        // an address that does not parse has no site to save or fill for, which is the answer
         return undefined;
     }
 };

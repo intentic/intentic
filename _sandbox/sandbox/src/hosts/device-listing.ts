@@ -240,9 +240,9 @@ export const whenLanded = (
     landing: LateLandings | undefined,
     take: (half: DescribedHalf | ListedHalf, which: "report" | "sandboxes") => void,
 ): void => {
-    // allow(silent-catch): a half that never answers was already logged late by its reading; the failure adds nothing.
+    // a half that never answers was already logged late by its reading; the failure adds nothing.
     landing?.report?.then((half) => take(half, "report")).catch(() => undefined);
-    // allow(silent-catch): as above, for the listing.
+    // as above, for the listing.
     landing?.sandboxes?.then((half) => take(half, "sandboxes")).catch(() => undefined);
 };
 

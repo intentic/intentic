@@ -20,7 +20,7 @@ const quietly = (transport: WebTransport): void => {
     try {
         transport.close();
     } catch {
-        // allow(silent-catch): closing a session that already closed throws, and closed is what was asked.
+        // closing a session that already closed throws, and closed is what was asked.
     }
 };
 
@@ -37,7 +37,7 @@ const open = (origin: string): Held => {
         () => unopened.add(origin),
     );
     void transport.closed
-        // allow(silent-catch): however the session ended, clean or not, its holder forgets it the same way.
+        // however the session ended, clean or not, its holder forgets it the same way.
         .catch(() => undefined)
         .then(() => {
             if (sessions.get(origin) === held) {
@@ -76,7 +76,7 @@ export const readyTransport = async (base: string, declared: boolean, graceMs: n
     const graceOver = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, graceMs);
     });
-    // allow(silent-catch): a session that fails to open is a WebSocket, said by `held.ready` staying false.
+    // a session that fails to open is a WebSocket, said by `held.ready` staying false.
     await Promise.race([held.transport.ready.catch(() => undefined), graceOver]);
     clearTimeout(timer);
     return held.ready ? held.transport : undefined;

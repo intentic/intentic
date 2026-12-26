@@ -30,7 +30,7 @@ const extMessage = (message: Uint8Array): { readonly domain: ExtensionSignDomain
     try {
         line = decoder.decode(message.subarray(0, end));
     } catch {
-        // allow(silent-catch): a domain line that is not UTF-8 was never signed by a sandbox, so it verifies nothing
+        // a domain line that is not UTF-8 was never signed by a sandbox, so it verifies nothing
         return undefined;
     }
     const parts = extensionSignDomainParts(line);

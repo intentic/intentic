@@ -72,7 +72,7 @@ class CutShort extends Error {}
 const fileSize = async (path: string): Promise<number> =>
     stat(path).then(
         (info) => info.size,
-        // allow(silent-catch): no part file is a download that starts at its first byte
+        // no part file is a download that starts at its first byte
         () => 0,
     );
 
@@ -125,7 +125,7 @@ const open = async (url: string, have: number, signal: AbortSignal, fetchFile: D
 // everywhere fetch is implemented.
 async function* arriving(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<Uint8Array> {
     const reader = body.getReader();
-    // allow(silent-catch): a stream that already ended or broke has nothing left to cancel
+    // a stream that already ended or broke has nothing left to cancel
     const stop = (): void => void reader.cancel().catch(() => undefined);
     signal.addEventListener("abort", stop, { once: true });
     try {

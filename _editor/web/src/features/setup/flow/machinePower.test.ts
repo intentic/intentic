@@ -56,10 +56,6 @@ describe(`the machine's power`, () => {
         expect(wakeDue({ ...ready, wakes: MAX_WAKES }, at)).toBe(false);
         expect(wakeDue({ ...ready, lastWakeAt: at - WAKE_THROTTLE_MS + 1 }, at)).toBe(false);
     });
-
-    it(`bounds one episode at three starts, thirty seconds apart`, () => {
-        expect([MAX_WAKES, WAKE_THROTTLE_MS]).toEqual([3, 30_000]);
-    });
 });
 
 describe(`a refused start`, () => {

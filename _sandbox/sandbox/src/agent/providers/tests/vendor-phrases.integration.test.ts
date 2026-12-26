@@ -21,7 +21,7 @@ const claudeBinary = (): string | undefined => {
         try {
             return fromSdk.resolve(name);
         } catch {
-            // allow(silent-catch): a variant this install does not carry does not resolve, and the next one is tried.
+            // a variant this install does not carry does not resolve, and the next one is tried.
         }
     }
     return undefined;
@@ -55,7 +55,7 @@ const codexBinary = (): string | undefined => {
     try {
         packages.push(dirname(createRequire(import.meta.resolve("@openai/codex-sdk")).resolve("@openai/codex/package.json")));
     } catch {
-        // allow(silent-catch): a tree with the SDK pruned still has the deployed copy to try.
+        // a tree with the SDK pruned still has the deployed copy to try.
     }
     if (existsSync("/usr/local/bin/codex")) {
         packages.push(dirname(dirname(realpathSync("/usr/local/bin/codex"))));

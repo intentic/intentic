@@ -158,7 +158,7 @@ export const followMove = async (
 ): Promise<MoveOutcome> => {
     // Moving the sandbox serving this page: which boot answers before it goes, so the window can tell the return by
     // another one answering, even across a gap too short for the connection to hear.
-    // allow(silent-catch): an unread boot only leaves the window telling the return by the silence and the devices
+    // an unread boot only leaves the window telling the return by the silence and the devices
     const bootedAt = plan.self ? (await answering().catch(() => undefined))?.bootedAt : undefined;
     const reading: MoveReading = {
         handover: false,

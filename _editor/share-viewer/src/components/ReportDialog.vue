@@ -53,7 +53,7 @@ const send = async (): Promise<void> => {
         reason.value = undefined;
         details.value = ``;
     } catch {
-        // allow(silent-catch): the dialog says the report did not go and keeps what was typed for another try.
+        // the dialog says the report did not go and keeps what was typed for another try.
         phase.value = `failed`;
     }
 };

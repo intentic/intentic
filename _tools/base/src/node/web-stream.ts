@@ -21,7 +21,7 @@ export async function* chunksOf<T>(stream: ReadableStream<T>): AsyncGenerator<T>
             yield value;
         }
     } finally {
-        // allow(silent-catch): a stream that already ended or errored has nothing left to cancel
+        // a stream that already ended or errored has nothing left to cancel
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
     }

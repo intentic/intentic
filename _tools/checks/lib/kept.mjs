@@ -43,7 +43,7 @@ export const keptAnswer = (name, inputs, compute) => {
         utimesSync(path, now, now);
         return answer;
     } catch {
-        // allow(silent-catch): nothing kept, or a file that is not an answer: either way it is computed again
+        // nothing kept, or a file that is not an answer: either way it is computed again
     }
     const answer = compute();
     if (answer !== undefined) {
@@ -54,7 +54,7 @@ export const keptAnswer = (name, inputs, compute) => {
             renameSync(scratch, path);
             prune();
         } catch {
-            // allow(silent-catch): an answer that cannot be kept is computed again next time, which is all keeping saves
+            // an answer that cannot be kept is computed again next time, which is all keeping saves
         }
     }
     return answer;

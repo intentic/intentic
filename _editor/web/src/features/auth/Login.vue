@@ -154,11 +154,6 @@ const signInWithCredential = async (): Promise<void> => {
 
 onMounted(() => void signInWithCredential());
 
-// The emailed code signed this window in: on to where the guard was sending the reader, as Google's road goes.
-const arrive = async (): Promise<void> => {
-    await accounts.arrive();
-};
-
 // Always rendered in light theme, never following the app's scheme: this screen has one near-black ground, and a
 // light button is the only light-on-dark object needing the visitor's attention.
 watch(
@@ -308,7 +303,7 @@ watch(
                         :adding="addAsked"
                         :return-to="destination"
                         :for-cloud="hosted"
-                        @signed-in="arrive"
+                        @signed-in="accounts.arrive"
                     />
                 </template>
 

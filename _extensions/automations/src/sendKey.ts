@@ -4,7 +4,7 @@
 export const onSendKey =
     (send: () => void | Promise<void>) =>
     (event: KeyboardEvent): void => {
-        // allow(modifier-tiers): ⌃↩ is no text chord on a Mac (isMacTextChord), and the host's forms and composer send on either.
+        // ⌃↩ is no text chord on a Mac (isMacTextChord), and the host's forms and composer send on either.
         const chord = event.key === `Enter` && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
         if (!chord || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
             return;

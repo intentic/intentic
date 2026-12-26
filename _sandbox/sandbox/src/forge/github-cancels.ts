@@ -26,7 +26,7 @@ const CANCEL_CAUSES: readonly { readonly sign: RegExp; readonly cause: CancelCau
     { sign: /The runner has received a shutdown signal/i, cause: "runner_unavailable" },
 ];
 
-// allow(dependency-text): GitHub Actions' annotation sentences are the only signal for why a job was cancelled; an unmatched one falls back to a plain cancel.
+// GitHub Actions' annotation sentences are the only signal for why a job was cancelled; an unmatched one falls back to a plain cancel.
 const cancelCauseOf = (messages: readonly string[]): CancelCause | undefined =>
     CANCEL_CAUSES.find(({ sign }) => messages.some((message) => sign.test(message)))?.cause;
 

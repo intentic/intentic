@@ -215,9 +215,9 @@ export const daemonEventLog = (): Log | undefined => daemonLog;
 
 // What a failed call's stderr says of the daemon it asked: another version than the client, or not running. Read by the
 // recovery below and by the move off the shared data directory (mutagen-move.ts).
-// allow(dependency-text): Mutagen 0.18's client words a version mismatch only so; an unmatched wording reads as a plain failure, which restarts nothing and moves nothing
+// Mutagen 0.18's client words a version mismatch only so; an unmatched wording reads as a plain failure, which restarts nothing and moves nothing
 export const saysVersionMismatch = (stderr: string): boolean => VERSION_MISMATCH.test(stderr);
-// allow(dependency-text): Mutagen 0.18's client says no more than these words; an unmatched wording leaves the daemon down until the watcher's next start, which starts it outright
+// Mutagen 0.18's client says no more than these words; an unmatched wording leaves the daemon down until the watcher's next start, which starts it outright
 export const saysDaemonDown = (stderr: string): boolean => DAEMON_DOWN.test(stderr) && !saysVersionMismatch(stderr);
 
 // Whether a failed call's stderr is a version mismatch, and the restart that answers it was made now. Exported for the
@@ -1286,7 +1286,7 @@ export const runMutagenAsync = async (mutagen: string, args: readonly string[], 
 // The archive of agents Mutagen installs in each sandbox it syncs with, which it looks for beside its own executable.
 export const AGENT_BUNDLE = "mutagen-agents.tar.gz";
 
-// allow(dependency-text): Mutagen 0.18's agent lookup words a missing bundle only so; an unmatched wording falls back to its own output and exit code
+// Mutagen 0.18's agent lookup words a missing bundle only so; an unmatched wording falls back to its own output and exit code
 const BUNDLE_MISSING = /unable to locate agent bundle/i;
 
 /**

@@ -104,7 +104,7 @@ const pages = (tab: Tab, options: BrowserOptions): Pick<Browser, "open" | "navig
         selectTab: async (id) => {
             const live = await tab.connect(id);
             // Bring it to the front too: the user watching should see what the agent is working on.
-            // allow(silent-catch): a tab the browser will not raise is still the one acted on
+            // a tab the browser will not raise is still the one acted on
             await live.send("Page.bringToFront").catch(() => undefined);
             return await tab.snapshot();
         },
@@ -134,7 +134,7 @@ const setFiles = async (tab: Tab, target: string | undefined, paths: readonly st
             throw new BrowserError(`The page did not hand over ${target}.`);
         }
         await live.send("DOM.setFileInputFiles", { files: [...paths], objectId: input.objectId });
-        // allow(silent-catch): the handle is let go to spare the page's memory; one that stays is collected with the document
+        // the handle is let go to spare the page's memory; one that stays is collected with the document
         await live.send("Runtime.releaseObject", { objectId: input.objectId }).catch(() => undefined);
         return;
     }
@@ -222,7 +222,7 @@ const measuring = (tab: Tab): Pick<Browser, "screenshot" | "console" | "evaluate
     frames: async (frameOptions) => {
         const live = await tab.page();
         // A background tab gets no animation frames at all: the one being measured has to be the one in front.
-        // allow(silent-catch): a browser that will not bring it forward is measured as it stands, and the answer says it is hidden
+        // a browser that will not bring it forward is measured as it stands, and the answer says it is hidden
         await live.send("Page.bringToFront").catch(() => undefined);
         return await tab.answered(measureFrames(live, framesScript(frameOptions), frameOptions));
     },

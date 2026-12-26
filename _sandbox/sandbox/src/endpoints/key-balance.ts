@@ -102,7 +102,7 @@ export const createKeyBalances = (fetchImpl: Fetch = fetch, now: () => number = 
                 return undefined;
             }
             return cache.get(`${id}\n${config.baseUrl}\n${config.apiKey ?? ""}`, async () => {
-                // allow(silent-catch): a vendor that refuses or fails the read leaves the balance unknown, which is what the answer says; the next turn's read asks again.
+                // a vendor that refuses or fails the read leaves the balance unknown, which is what the answer says; the next turn's read asks again.
                 const reading = await reader(config, fetchImpl).catch(() => undefined);
                 return reading === undefined ? undefined : { ...reading, measuredAt: now() };
             });

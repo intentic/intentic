@@ -26,7 +26,7 @@ export const createWorkspaceMediaRoutes = (services: Services) => {
                         refuseFenced(fence, path);
                         return (await scopedTarget(services.workspaceScope, input, path)).target;
                     } catch {
-                        // allow(silent-catch): a refused or escaping path is one the answer leaves out, as the contract says
+                        // a refused or escaping path is one the answer leaves out, as the contract says
                         return undefined;
                     }
                 }),

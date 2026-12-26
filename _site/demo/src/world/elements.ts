@@ -67,7 +67,7 @@ const elementAddressFor = (raw: string): string => {
     try {
         url = new URL(raw);
     } catch {
-        // allow(silent-catch): what is not an address is no sandbox's, and goes to the element as it came.
+        // what is not an address is no sandbox's, and goes to the element as it came.
         return raw;
     }
     if (!sandboxAddress(url, `GET`)) {

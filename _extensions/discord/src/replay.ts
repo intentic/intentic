@@ -23,7 +23,7 @@ const fetchHeard: FetchHeard = async (client, heard) => {
     }
     const message = await orNothing(channel.messages.fetch(heard.messageId));
     if (message !== null && message.guild !== null && message.member === null) {
-        // allow(silent-catch): a member who left is still the author; the message is answered without their roles
+        // a member who left is still the author; the message is answered without their roles
         await message.guild.members.fetch(message.author.id).catch(() => undefined);
     }
     return message;

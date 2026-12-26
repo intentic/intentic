@@ -40,7 +40,7 @@ const IGNORED_DIRS = new Set([
 ]);
 
 const walk = async (root: string, dir: string, out: string[]): Promise<void> => {
-    // allow(silent-catch): a directory gone mid-walk or unreadable has no files to offer.
+    // a directory gone mid-walk or unreadable has no files to offer.
     const entries = await readdir(join(root, dir), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
         const path = `${dir}/${entry.name}`;
@@ -106,7 +106,7 @@ export const readSources = async (repoDir: string, paths: readonly string[], vis
     const reader = async (): Promise<void> => {
         while (next < paths.length) {
             const path = paths[next++]!;
-            // allow(silent-catch): a file listed and then removed, or unreadable, has nothing to say about imports.
+            // a file listed and then removed, or unreadable, has nothing to say about imports.
             const text = await readBounded(join(repoDir, path)).catch(() => undefined);
             if (text !== undefined) {
                 visit(path, text);

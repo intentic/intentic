@@ -92,7 +92,7 @@ export const daemonPlacement = (provider: AgentProvider, model: string, loop?: s
         queueMicrotask(() => {
             queryClient
                 .fetchQuery({ queryKey: key, queryFn: read.queryFn, staleTime: Number.POSITIVE_INFINITY, gcTime: Number.POSITIVE_INFINITY })
-                // allow(silent-catch): queryPersistence logs every read that finally failed; the window's prediction stands meanwhile.
+                // queryPersistence logs every read that finally failed; the window's prediction stands meanwhile.
                 .catch(() => undefined);
         });
     }

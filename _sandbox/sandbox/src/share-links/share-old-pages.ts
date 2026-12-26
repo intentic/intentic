@@ -42,7 +42,7 @@ const pageSnapshot = async (dir: string): Promise<Snapshot> => {
     }
     const payload = SharePayloadSchema.parse(JSON.parse(held));
     const files: SnapshotFile[] = [{ from: "bytes", path: SHARE_CONVERSATION_ENTRY, type: "application/json; charset=utf-8", bytes: Buffer.from(JSON.stringify(payload)) }];
-    // allow(silent-catch): a page of words alone has no folder of pictures.
+    // a page of words alone has no folder of pictures.
     for (const name of await readdir(join(dir, SHARE_FILES_DIR)).catch(() => [])) {
         files.push({ from: "bytes", path: `${SHARE_FILES_DIR}/${name}`, type: contentTypeOf(name).type, bytes: await readFile(join(dir, SHARE_FILES_DIR, name)) });
     }
@@ -100,7 +100,7 @@ export interface OldPages {
 export const oldPages = (historyRoot: string, workspaceRoot: string): OldPages => {
     const file = openDocument(sharesDocument, join(historyRoot, sharesDocument.path), { fallback: () => ({ shares: [] }) });
     const root = join(publicRoot(workspaceRoot), SHARE_DIR);
-    // allow(silent-catch): a page that cannot be looked at is not served either.
+    // a page that cannot be looked at is not served either.
     const stands = async (id: string): Promise<boolean> => SHARE_ID.test(id) && (await stat(join(root, id, "index.html")).then(() => true, () => false));
     return {
         adopt: async (context) => {
@@ -122,11 +122,11 @@ export const oldPages = (historyRoot: string, workspaceRoot: string): OldPages =
         },
         withdraw: async (id) => {
             await rm(join(root, id), { recursive: true, force: true });
-            // allow(silent-catch): the page is gone either way; what it left empty is tidied by the next one.
+            // the page is gone either way; what it left empty is tidied by the next one.
             const remaining = await readdir(root).catch(() => ["keep"]);
             if (remaining.every((entry) => entry === SHARE_VIEWER_DIR)) {
                 await rm(root, { recursive: true, force: true });
-                // allow(silent-catch): an outbox still holding a file stays.
+                // an outbox still holding a file stays.
                 await rmdir(publicRoot(workspaceRoot)).catch(() => undefined);
             }
         },

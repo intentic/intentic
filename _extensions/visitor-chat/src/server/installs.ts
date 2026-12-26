@@ -43,7 +43,7 @@ export const fileInstallsStore = ({ workspace, log }: Pick<ExtensionServerApi, "
             memory ??= await file.read();
             return work(memory);
         });
-        // allow(silent-catch): the chain only orders the next call; this one's failure reaches its own caller through `next`
+        // the chain only orders the next call; this one's failure reaches its own caller through `next`
         chain = next.catch(() => undefined);
         return next;
     };

@@ -28,7 +28,7 @@ export const readStoredRoster = (sandboxId: string | undefined, build: string): 
             return undefined;
         }
         return StoredAgents.safeParse(stored).data?.agents;
-        // allow(silent-catch): Unreadable storage discards only the cached roster; the live stream remains authoritative.
+        // Unreadable storage discards only the cached roster; the live stream remains authoritative.
     } catch {
         return undefined;
     }

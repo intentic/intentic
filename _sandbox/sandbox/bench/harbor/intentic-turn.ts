@@ -164,7 +164,7 @@ const collect = async (): Promise<void> => {
 const settled = async (fleet: () => Promise<AgentSummary[]>, timeoutMs: number): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        // allow(silent-catch): a missed poll is retried a second on, inside the same deadline.
+        // a missed poll is retried a second on, inside the same deadline.
         const agents = await fleet().catch((): AgentSummary[] => []);
         if (!agents.some((agent) => agent.status === "running" || agent.status === "stopping")) {
             return;
@@ -210,14 +210,14 @@ const main = async (): Promise<TurnReport> => {
     });
     const turn = await Promise.race([sent, atLimit]);
     if (turn === undefined) {
-        // allow(silent-catch): the abandoned attach ends when the box goes, which is the only way it can end now.
+        // the abandoned attach ends when the box goes, which is the only way it can end now.
         sent.catch(() => undefined);
-        // allow(silent-catch): the box goes in a moment either way; a stop that fails only leaves the spend a little short.
+        // the box goes in a moment either way; a stop that fails only leaves the spend a little short.
         await box.daemon("POST", `/agents/${conversationId}/stop-family`, {}).catch(() => "");
         await settled(box.fleet, 30_000);
     }
     const fleet: AgentSummary[] = await box.fleet();
-    // allow(silent-catch): a box with no session logs reports no token split; the daemon's own cost still stands.
+    // a box with no session logs reports no token split; the daemon's own cost still stands.
     const usage: Usage | undefined = await exec(name, ["node", "-e", USAGE, "/root/.claude/projects", HISTORY_ROOT]).then((text) => JSON.parse(text), () => undefined);
     return {
         done: turn?.done ?? false,

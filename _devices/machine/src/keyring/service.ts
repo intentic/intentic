@@ -121,7 +121,7 @@ const localKeyringBuild = (): string | undefined => {
     try {
         root = repoRoot(import.meta.url);
     } catch {
-        // allow(silent-catch): a compiled agent has no checkout around it, so there is no local build to find
+        // a compiled agent has no checkout around it, so there is no local build to find
         return undefined;
     }
     const candidate = join(root, "_devices", "keyring", "dist-bin", keyringAssetName());
@@ -134,12 +134,12 @@ const stagingOf = (version: string): string => `${keyringPath}.new-${version}`;
 
 const sweepStaged = async (keep: string): Promise<void> => {
     const prefix = `${basename(keyringPath)}.new-`;
-    // allow(silent-catch): no bin folder yet holds no part files
+    // no bin folder yet holds no part files
     // This release's .gz copy is kept too: it is the part a cut-short download resumes (release.ts downloadAsset).
     const stale = (await readdir(binDir).catch(() => [])).filter(
         (name) => name.startsWith(prefix) && join(binDir, name) !== keep && join(binDir, name) !== `${keep}.gz`,
     );
-    // allow(silent-catch): a part file that will not go is swept by the next download
+    // a part file that will not go is swept by the next download
     await Promise.all(stale.map(async (name) => await rm(join(binDir, name), { force: true }).catch(() => undefined)));
 };
 
@@ -183,7 +183,7 @@ const stageKeyring = async (version: string, log: Log, onProgress?: (received: n
         trust = await verifyReleaseFiles(version, [{ name: keyringAssetName(), path: staged }]);
     } catch (error) {
         // Deleted rather than kept for a resume: a complete file that is wrong would otherwise be resumed forever.
-        // allow(silent-catch): the refusal below is what the person reads; a file left behind is swept next time
+        // the refusal below is what the person reads; a file left behind is swept next time
         await rm(staged, { force: true }).catch(() => undefined);
         throw new KeyringCliError("failed", `the downloaded keyring did not check out (${errorMessage(error)}), so it was deleted.`, { cause: error });
     }
@@ -199,13 +199,13 @@ const stageKeyring = async (version: string, log: Log, onProgress?: (received: n
  */
 const linkAskpass = async (): Promise<"linked" | "copied"> => {
     // An askpass mid-prompt cannot be deleted on Windows, but can be renamed out of the way; the link below says if not.
-    // allow(silent-catch): the delete's failure is answered by the rename, whose own failure throws
+    // the delete's failure is answered by the rename, whose own failure throws
     await rm(askpassPath, { force: true }).catch(async () => await renameIfPresent(askpassPath, `${askpassPath}.old`));
     try {
         await link(keyringPath, askpassPath);
         return "linked";
     } catch {
-        // allow(silent-catch): a filesystem without hard links gets a copy, which is the same program under that name
+        // a filesystem without hard links gets a copy, which is the same program under that name
         await copyFile(keyringPath, askpassPath);
         await chmod(askpassPath, 0o755);
         return "copied";
@@ -417,7 +417,7 @@ export const upgradeKeyring = async (version: string, log: Log, step: StepReport
                 // waiting for it would keep the fix for that from ever landing. The administrator's yes below stands.
                 log("The keyring has nobody at this computer to ask, so the administrator's yes stands for its own.");
             } else {
-                // allow(silent-catch): the person's no is the answer; a download left behind is swept by the next one
+                // the person's no is the answer; a download left behind is swept by the next one
                 await rm(staged, { force: true }).catch(() => undefined);
                 return consent;
             }
@@ -548,7 +548,7 @@ export const uninstallKeyring = async (log: Log): Promise<{ readonly removed: re
     // The entry first: a logon task's watchdog would otherwise start again what the stop below ends.
     await entry(log).unregister();
     await stopKeyring();
-    // allow(silent-catch): no bin folder holds nothing of the keyring's
+    // no bin folder holds nothing of the keyring's
     const names = (await readdir(binDir).catch(() => [])).filter((name) => name.startsWith(basename(keyringPath)) || name.startsWith(basename(askpassPath)));
     const outcomes = await Promise.all(
         names.map(async (name) => {
@@ -558,7 +558,7 @@ export const uninstallKeyring = async (log: Log): Promise<{ readonly removed: re
                 return path;
             } catch (error) {
                 log(`Could not remove ${path} (${errorMessage(error)}): it goes once nothing runs it.`);
-                // allow(silent-catch): a file Windows holds open is renamed aside, and the next uninstall removes it
+                // a file Windows holds open is renamed aside, and the next uninstall removes it
                 await rename(path, `${path}.old`).catch(() => undefined);
                 return undefined;
             }

@@ -46,7 +46,7 @@ export interface Account {
 
 /* A LOCAL WINDOW'S ACCOUNT. */
 
-// allow(module-state): the account above every local window's folder, one per window like useAuth's
+// the account above every local window's folder, one per window like useAuth's
 const localUser = ref<User | null>(null);
 let asking: Promise<User | null> | undefined;
 let first: Promise<void> | undefined;
@@ -93,7 +93,7 @@ const startLocal = (): Promise<void> =>
 // the workspace's browser profile, so a local window lists, switches and signs out of them through it, and the app
 // reloads the workspace as the account it moved to. This window stays on its folder and asks who it is now. Adding one
 // is the workspace's, whose sign-in screen it is, so a local window offers no room for one.
-// allow(module-state): every account signed in, this window's own among them, one list per window like the account above
+// every account signed in, this window's own among them, one list per window like the account above
 const deviceAccounts = ref<readonly DeviceSession[]>([]);
 let listing: Promise<void> | undefined;
 const noRoom = computed(() => false);

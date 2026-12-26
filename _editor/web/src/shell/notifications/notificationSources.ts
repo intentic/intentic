@@ -231,7 +231,7 @@ const holdOutageNotices = (): void => {
                           label: t(`ui.action.tryAgain`),
                           tier: `boring` as const,
                           run: async () => {
-                              // allow(silent-catch): still down is this card staying up, which says so already.
+                              // still down is this card staying up, which says so already.
                               await checkSession().catch(() => undefined);
                           },
                       },

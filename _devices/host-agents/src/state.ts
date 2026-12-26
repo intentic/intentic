@@ -275,7 +275,7 @@ export class HostState {
         const key = this.keyOf(host, harness);
         const known = this.facts.get(key);
         if (known !== undefined) {
-            // allow(silent-catch): the reading's own failure was said when it failed, below; here it only means "not known"
+            // the reading's own failure was said when it failed, below; here it only means "not known"
             return known.catch(() => undefined);
         }
         const standing = await harnessState(host, harness);

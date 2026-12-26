@@ -89,7 +89,7 @@ export const askService = async (
     const silent = new Promise<undefined>((resolve) => {
         patience = setTimeout(() => resolve(undefined), CHECK_PATIENCE_MS);
     });
-    // allow(silent-catch): a check that could not be made says nothing about the connection; the save speaks for itself.
+    // a check that could not be made says nothing about the connection; the save speaks for itself.
     const said = await Promise.race([ask(input).catch(() => undefined), silent]);
     clearTimeout(patience);
     if (said?.checked !== true) {

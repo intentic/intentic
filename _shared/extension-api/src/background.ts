@@ -341,7 +341,7 @@ export const sandboxDocument = <T>(host: () => IntenticApi, path: string, option
         try {
             return (await readAs())?.value ?? options.fallback();
         } catch {
-            // allow(silent-catch): a file this version cannot reach reads as the fallback, the contract `read` states.
+            // a file this version cannot reach reads as the fallback, the contract `read` states.
             return options.fallback();
         }
     };
@@ -365,7 +365,7 @@ export const sandboxDocument = <T>(host: () => IntenticApi, path: string, option
             return true;
         };
         const next = (queues.get(path) ?? Promise.resolve()).then(run, run);
-        // allow(silent-catch): the queue only orders the next update behind this one; this one's caller still gets its rejection
+        // the queue only orders the next update behind this one; this one's caller still gets its rejection
         queues.set(path, next.catch(() => undefined));
         return next;
     };

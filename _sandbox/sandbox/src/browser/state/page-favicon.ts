@@ -34,7 +34,7 @@ const listedFaviconUrl = async (endpoint: string, targetId: string): Promise<str
         const url = parsed.data?.find((target) => target.id === targetId && target.type === "page")?.faviconUrl;
         return url === undefined || url === "" ? undefined : url;
     } catch {
-        // allow(silent-catch): a window busy or closing has no icon to say; the tab keeps the one it shows.
+        // a window busy or closing has no icon to say; the tab keeps the one it shows.
         return undefined;
     }
 };
@@ -60,7 +60,7 @@ const readStream = async (session: CDPSession, handle: string): Promise<Uint8Arr
             }
         }
     } finally {
-        // allow(silent-catch): a stream already gone with its page has nothing to close.
+        // a stream already gone with its page has nothing to close.
         await session.send("IO.close", { handle }).catch(() => undefined);
     }
 };
@@ -86,7 +86,7 @@ const loadThroughTab = async (session: CDPSession, url: string): Promise<Uint8Ar
 // The tab's CDP target id, read once: the key /json/list and Chromium's own tab model name it by.
 export const pageTargetId = async (entry: PageRecord): Promise<string | undefined> => {
     if (entry.targetId === undefined && entry.cdp !== undefined) {
-        // allow(silent-catch): a page closing as it is asked has no icon to look for.
+        // a page closing as it is asked has no icon to look for.
         entry.targetId = (await entry.cdp.send("Target.getTargetInfo").catch(() => undefined))?.targetInfo.targetId;
     }
     return entry.targetId;

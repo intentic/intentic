@@ -78,7 +78,7 @@ export interface VoiceSetup {
 
 // How many composers in this window have their hands-free mic on: the wake listener (chat/wake) is deaf while any does,
 // so a person dictating into a box is never also heard calling the agent by name.
-// allow(module-state): this window's count of open composer microphones
+// this window's count of open composer microphones
 const armedComposers = ref(0);
 export const handsFreeOn = computed(() => armedComposers.value > 0);
 

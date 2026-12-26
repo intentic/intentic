@@ -54,7 +54,7 @@ const verifiesWith = (verify: () => boolean): boolean => {
     try {
         return verify();
     } catch {
-        // allow(silent-catch): a key or signature of the wrong length throws in the library; it verifies nothing.
+        // a key or signature of the wrong length throws in the library; it verifies nothing.
         return false;
     }
 };

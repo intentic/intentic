@@ -50,7 +50,7 @@ export const parseSuggestions = (text: string): string[] => {
     try {
         body = JSON.parse(text);
     } catch {
-        // allow(silent-catch): an answer that is not JSON (a captcha page, an error page) suggests nothing.
+        // an answer that is not JSON (a captcha page, an error page) suggests nothing.
         return [];
     }
     const open = OpenSearchSchema.safeParse(body);

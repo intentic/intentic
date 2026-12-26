@@ -213,7 +213,7 @@ export const askPresentation = async (config: Config): Promise<PresentationAnswe
         const answer = await callIngress(config, { route: "presentation" });
         return answer.status === 200 ? answer.data : undefined;
     } catch {
-        // allow(silent-catch): an unreachable or headless platform is no news by contract, see above.
+        // an unreachable or headless platform is no news by contract, see above.
         return undefined;
     }
 };

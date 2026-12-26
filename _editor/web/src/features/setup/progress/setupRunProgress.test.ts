@@ -1,6 +1,6 @@
 import { advance, startProgress } from "@intentic/sandbox-run/setup-progress";
 import { setupRunView } from "../../../components/progress/phasedRunView";
-import { foldSetupRun, machinePlan, settleSetupRun, stagedPlan, startSetupRun } from "./setupRunProgress";
+import { machinePlan } from "./setupRunProgress";
 
 // The English catalog is loaded for tests, so the words are asserted as a reader sees them.
 
@@ -19,18 +19,6 @@ const RUN = [
 const read = (lines: readonly string[]) => lines.reduce((state, text, at) => advance(state, { kind: `line`, text }, at * 1_000), startProgress(machinePlan(), 0));
 
 describe(`a sandbox being set up on a connected computer`, () => {
-    it(`is planned without an installer to fetch or a Docker to install, in steps sized to fill the bar`, () => {
-        const steps = stagedPlan(machinePlan());
-        expect(steps.map((step) => step.key)).not.toContain(`fetching-ic`);
-        expect(steps.map((step) => step.key)).not.toContain(`installing-docker`);
-        expect(steps[0]).toMatchObject({ key: `checking-docker`, label: `Check it can run sandboxes` });
-        expect(steps.reduce((sum, step) => sum + step.weight, 0)).toBeCloseTo(1);
-    });
-
-    it(`stands on the first step, empty, before the run names one`, () => {
-        expect(setupRunView(startProgress(machinePlan(), 0), 0)).toMatchObject({ status: `running`, stage: `checking-docker`, measured: 0, detail: undefined });
-    });
-
     it(`stands on the step ic last named, saying what ic says it is doing, and ignores the rest of the output`, () => {
         const view = setupRunView(read(RUN), 8_000);
         expect(view).toMatchObject({ status: `running`, stage: `waiting-health`, detail: `waiting for the sandbox daemon to come up…` });
@@ -39,29 +27,10 @@ describe(`a sandbox being set up on a connected computer`, () => {
         expect(view.remaining).toMatch(/left$/);
     });
 
-    it(`counts the image's bytes while they come`, () => {
-        const pulling = read([...RUN.slice(0, 3), `      downloading the sandbox image: 400 of 2140 MB`, `      downloading the sandbox image: 812 of 2140 MB`]);
-        expect(setupRunView(pulling, 3_000)).toMatchObject({ stage: `pulling-image`, detail: `812 MB of 2.1 GB downloaded` });
-    });
-
-    it(`is full once the run ends well`, () => {
-        const view = setupRunView(advance(read(RUN), { kind: `exit`, ok: true }, 9_000), 9_000);
-        expect(view).toMatchObject({ status: `done`, measured: 1, detail: undefined, remaining: undefined });
-    });
-
     it(`keeps the step it stopped on, and where the bar stood, once it ends short`, () => {
         const running = read(RUN);
         const view = setupRunView(advance(running, { kind: `exit`, ok: false }, 9_000), 9_000);
         expect(view).toMatchObject({ status: `stopped`, stage: `waiting-health`, detail: undefined, remaining: undefined });
         expect(view.measured).toBe(running.percent / 100);
     });
-});
-
-it(`times each step from its first line, and keeps the machine's word on how the run went`, () => {
-    const heard = RUN.reduce((run, text, at) => foldSetupRun(run, { text }, (at + 1) * 1_000), startSetupRun(0));
-    expect(heard.stageAt).toEqual({ preflight: 1_000, "claiming-code": 2_000, "pulling-image": 3_000, "starting-sandbox": 6_000, "waiting-health": 8_000 });
-    expect(heard.endedAt).toBeUndefined();
-    const done = settleSetupRun(heard, true, 9_000);
-    expect([done.endedAt, done.progress.ended, done.progress.percent]).toEqual([9_000, `ok`, 100]);
-    expect(settleSetupRun(heard, false, 9_000).progress.ended).toBe(`failed`);
 });

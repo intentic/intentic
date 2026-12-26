@@ -66,7 +66,7 @@ const chromiumPath = async (): Promise<string | undefined> => {
         const { chromium } = await import("playwright");
         return existsSync(chromium.executablePath()) ? chromium.executablePath() : undefined;
     } catch {
-        // allow(silent-catch): no playwright, no Chromium: the tests below have nothing to drive and skip.
+        // no playwright, no Chromium: the tests below have nothing to drive and skip.
         return undefined;
     }
 };

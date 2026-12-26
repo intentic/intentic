@@ -184,7 +184,7 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, idleMs: numbe
         }
     } finally {
         clearTimeout(timer);
-        // allow(silent-catch): A stream already errored or closed has nothing left to cancel.
+        // A stream already errored or closed has nothing left to cancel.
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
     }

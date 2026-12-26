@@ -79,7 +79,7 @@ export const parseVideoFacts = (json: string): VideoFacts | undefined => {
         // SAFETY: every field read below is optional and checked for type and range before it is used.
         answer = JSON.parse(json) as ProbeAnswer;
     } catch {
-        // allow(silent-catch): ffprobe printing something other than JSON is a file it could not read, which undefined says
+        // ffprobe printing something other than JSON is a file it could not read, which undefined says
         return undefined;
     }
     const stream = answer.streams?.[0];
@@ -126,7 +126,7 @@ const frameAt = async (target: string, at: number, scratch: string): Promise<Buf
         // Read into memory before the file goes: sharp opens a path lazily, after the finally below has run.
         return await readFile(out);
     } finally {
-        // allow(silent-catch): a scratch frame already gone is the state this wants
+        // a scratch frame already gone is the state this wants
         await rm(out, { force: true }).catch(() => undefined);
     }
 };

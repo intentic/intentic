@@ -254,7 +254,7 @@ export const carryState = async (from: string, to: string, identifier: string): 
         }
         return true;
     } catch {
-        // allow(silent-catch): a session whose state could not be copied is made again instead; a half copy must not load
+        // a session whose state could not be copied is made again instead; a half copy must not load
         await Promise.all(STATE_FOLDERS.map(async (folder) => await rm(join(to, folder, identifier), { force: true })));
         return false;
     }
@@ -309,7 +309,7 @@ const LAUNCH_AGENT = join(homeDir(), "Library", "LaunchAgents", "io.mutagen.muta
 // Mutagen's own registration, as text, where this platform keeps one.
 const mutagenRegistration = async (): Promise<string | undefined> => {
     if (process.platform === "win32") {
-        // allow(silent-catch): an unreadable Run value is taken for none; this agent's own copy is then not started by it either way
+        // an unreadable Run value is taken for none; this agent's own copy is then not started by it either way
         return (await readRegistryValue(WINDOWS_RUN_KEY, "Mutagen").catch(() => undefined))?.data;
     }
     return process.platform === "darwin" ? await readTextIfExists(LAUNCH_AGENT) : undefined;

@@ -35,7 +35,7 @@ export const connectedModelAt = async ({ capabilities }: Pick<ConnectedModelDeps
 
 /** Whether the connection lists `model` as one that gives back `kind`; a list that can't be read has no such model. */
 export const connectionLists = async ({ endpointModels }: Pick<ConnectedModelDeps, "endpointModels">, at: ConnectedModelAt, model: string, kind: ModelKind): Promise<boolean> => {
-    // allow(silent-catch): a connection that can't say what it serves is one that can't be promised to serve this.
+    // a connection that can't say what it serves is one that can't be promised to serve this.
     const catalog = await endpointModels.models(at.id, at.config).catch(() => undefined);
     return [...(catalog?.models ?? []), ...(catalog?.others ?? [])].some((row) => row.id === model && makes(row, kind));
 };

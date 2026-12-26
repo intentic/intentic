@@ -17,7 +17,7 @@ const createLeavingRoute =
         if (machine instanceof Response) {
             return machine;
         }
-        // allow(silent-catch): a body that is not JSON is answered as one that does not read as a leaving
+        // a body that is not JSON is answered as one that does not read as a leaving
         const said = HostLeftSchema.safeParse(await c.req.json().catch(() => undefined));
         if (!said.success) {
             return c.json({ error: "the body must say what is removed (agent or link) and why" }, 400);

@@ -63,7 +63,7 @@ const changedAmong = async (dir: string, git: GitRunner): Promise<ReadonlySet<st
         changed.delete("");
         return changed;
     } catch {
-        // allow(silent-catch): a doubt is the answer, and the caller acts on it by committing nothing
+        // a doubt is the answer, and the caller acts on it by committing nothing
         return undefined;
     }
 };

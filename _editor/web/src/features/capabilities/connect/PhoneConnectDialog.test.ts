@@ -13,7 +13,7 @@ import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { sandboxSummary } from "../../../testing/sandboxSummary";
 
 const rpc = jest.fn(async (procedure: string) => (procedure.includes(`pair`) ? { token: `pair-token`, expiresIn: 600 } : { phones: [] }));
-// allow(editor-module-mock): the dialog pairs and reads its roster through the plain client of the sandbox on screen; only the daemon stands in.
+// the dialog pairs and reads its roster through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 const realUi = { ...actualUi };
 jest.doMock(`@intentic/ui`, () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile: ref(true) }) }));

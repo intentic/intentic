@@ -29,7 +29,7 @@ const NOTHING: FunctionalComponent = () => null;
 // The first sandbox the account lists, when none is open: the list's own choice of one (useSandbox `reconcileActive`).
 const sandboxToOpen = async (): Promise<string | undefined> => {
     const sandboxes = useSandbox();
-    // allow(silent-catch): a list the platform could not give leaves nothing to open, and the address lands on Home.
+    // a list the platform could not give leaves nothing to open, and the address lands on Home.
     await sandboxes.list().catch(() => undefined);
     return activeSandboxId.value;
 };

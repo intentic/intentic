@@ -22,7 +22,7 @@ const onThisMachine = (url: string): boolean => {
     try {
         return THIS_MACHINE_HOSTS.has(new URL(url).hostname);
     } catch {
-        // allow(silent-catch): an address that does not parse can't be shown to stay on this machine.
+        // an address that does not parse can't be shown to stay on this machine.
         return false;
     }
 };

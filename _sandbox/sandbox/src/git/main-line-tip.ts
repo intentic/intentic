@@ -12,7 +12,7 @@ import { latchedMainBranch } from "./main-line-lock.js";
 // counts in the checkout (git/feed). Before, it spawned `rev-parse` per repo per tool call: 37% of the daemon's git
 // processes on 2026-11-05.
 
-// allow(silent-catch): a config git cannot read locks nothing, which is what a checkout with no main line reads as.
+// a config git cannot read locks nothing, which is what a checkout with no main line reads as.
 const lockedNow = (dir: string, git: GitRunner): Promise<string | undefined> => latchedMainBranch(dir, git).catch(() => undefined);
 
 /** Whether a shared checkout stands on its main line, as the cheap read above answers it; a no is worth asking git again. */

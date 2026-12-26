@@ -134,7 +134,7 @@ const looks = <V>({ reachable, landed, asksAway = false }: ReturnOptions<V>, at:
         }
         asking = true;
         const observed = connection;
-        // allow(silent-catch): a sandbox still coming up refuses its reads; that is "not yet", and the next look asks again
+        // a sandbox still coming up refuses its reads; that is "not yet", and the next look asks again
         const end = await landed(before).catch(() => undefined);
         asking = false;
         const now = asked();
@@ -163,7 +163,7 @@ export const followReturn = <V>(options: ReturnOptions<V>): ReturnFollow<V> => {
     const at = shallowRef<ReturnAt>(from ?? { phase: `working`, work: options.work ?? `heard`, wentDown: false, startedAt: begun, since: begun });
     const scope = effectScope(true);
     const { promise: ended, resolve, reject } = Promise.withResolvers<V>();
-    // allow(silent-catch): patience can run out before anybody awaits this (while a stream still races it); whoever awaits it hears the refusal, and that is no unhandled one.
+    // patience can run out before anybody awaits this (while a stream still races it); whoever awaits it hears the refusal, and that is no unhandled one.
     ended.catch(() => undefined);
     let watching = true;
 

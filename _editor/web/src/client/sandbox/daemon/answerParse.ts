@@ -10,7 +10,7 @@
 // each read identically both ways), which only a hot route repeats often enough to notice.
 const COMPILE_AFTER = 3;
 
-// allow(module-state): how many answers each route has had parsed in this page, which is what makes it hot
+// how many answers each route has had parsed in this page, which is what makes it hot
 const parsed = new Map<string, number>();
 
 /** The parse options for a route's next answer: interpreted (`jitless`) until the route has answered COMPILE_AFTER times. */

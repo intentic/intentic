@@ -142,7 +142,7 @@ export class TurnOutbox {
         try {
             receipt = await this.host.post(entry.body);
         } catch {
-            // allow(silent-catch): no answer is this send's only failure, and the false is it: the words keep waiting.
+            // no answer is this send's only failure, and the false is it: the words keep waiting.
             return false;
         }
         this.entries.value = this.entries.value.filter((waiting) => waiting.messageId !== entry.messageId);

@@ -22,14 +22,14 @@ interface DesktopShownEvent {
     readonly mirrored?: boolean;
 }
 
-// allow(module-state): this window's own visibility
+// this window's own visibility
 const visible = ref(true);
-// allow(module-state): whether the desktop app says this window is on screen; it only ever narrows the document's word
+// whether the desktop app says this window is on screen; it only ever narrows the document's word
 const shown = ref(true);
 
 export const onScreen: ComputedRef<boolean> = computed(() => visible.value && shown.value);
 
-// allow(module-state): whether the desktop app says a window on this computer draws what this page reads
+// whether the desktop app says a window on this computer draws what this page reads
 const drawnByLocal = ref(false);
 
 /**

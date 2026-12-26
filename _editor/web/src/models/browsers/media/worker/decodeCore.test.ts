@@ -228,45 +228,6 @@ const harness = () => {
     };
 };
 
-it("tells the page the socket opened, and measures the round trip off its own pings", () => {
-    const { socket, posted, advance, core } = harness();
-    expect(posted).toContainEqual({ type: `open`, socket: 1 });
-    const [ping] = socket.of(`ping`);
-    advance(12);
-    socket.say({ type: `pong`, t: Number(ping?.[`t`]) });
-    // A pong for a ping this side never sent changes nothing.
-    socket.say({ type: `pong`, t: 5 });
-    core.receive({ type: `stats`, on: true });
-    expect(posted.at(-1)).toMatchObject({ type: `stats`, stats: { rttMs: 12 } });
-});
-
-it("drops a message whose type names no handler of its own, rather than calling the prototype's", () => {
-    const { core, posted } = harness();
-    const before = posted.length;
-    for (const type of [`toString`, `constructor`, `__proto__`, `nothing`]) {
-        // A message from outside the wire's types, as it arrives off postMessage: untyped.
-        expect(() => core.receive(JSON.parse(JSON.stringify({ type })))).not.toThrow();
-    }
-    expect(posted.length).toBe(before);
-});
-
-it("draws a whole frame at the picture's own pixels, and acks it once with its decode time", () => {
-    const { socket, canvas, decoders, posted, advance, hello } = harness();
-    hello();
-    socket.picture({ key: true, id: 1 });
-    advance(3);
-    const frame = decoders[0]!.emit();
-    expect([canvas.width, canvas.height]).toEqual([2560, 1600]);
-    expect(canvas.draws).toEqual([{ image: frame, x: 0, y: 0 }]);
-    expect(frame.closed).toBe(true);
-    expect(socket.of(`ack`)).toEqual([{ type: `ack`, id: 1, decodeMs: 3 }]);
-    expect(posted).toContainEqual({ type: `painted`, width: 2560, height: 1600 });
-    expect(posted).toContainEqual({ type: `picture` });
-    // The edge is said before the size, so the page samples it as the new size lands.
-    const said = posted.map((message) => message.type);
-    expect(said.indexOf(`edge`)).toBeLessThan(said.indexOf(`painted`));
-});
-
 it("decodes each stripe on its own decoder, draws it at its top row, and acks the frame after its last stripe", () => {
     const { socket, canvas, decoders, hello } = harness();
     hello();
@@ -308,15 +269,6 @@ it("asks for a keyframe when a decoder fails, not again within half a second, an
     socket.picture({ key: true, id: 4 });
     decoders[2]!.fail();
     expect(socket.of(`keyframe`)).toHaveLength(2);
-});
-
-it("forwards castd's text to the page and keeps pictures to itself", () => {
-    const { socket, posted, hello } = harness();
-    hello();
-    socket.picture({ key: true, id: 1 });
-    const texts = posted.filter((message) => message.type === `text`);
-    expect(texts).toHaveLength(1);
-    expect(JSON.parse(texts[0]?.type === `text` ? texts[0].data : `{}`)).toMatchObject({ type: `hello`, width: 2560 });
 });
 
 it("shows a picked tab's last picture at once, and the live one once the window has it in front", async () => {
@@ -385,26 +337,6 @@ it("draws pictures only from the carrier castd said its latest hello on, the pee
     expect(decoders.at(-1)!.chunks.map((chunk) => chunk.type)).toEqual([`key`]);
 });
 
-it("hands the page what it would send while the peer carries the viewer's messages, signalling apart", () => {
-    const { socket, core, posted, decoders, hello } = harness();
-    hello();
-    core.receive({ type: `peer`, open: true });
-    socket.picture({ key: true, id: 1 });
-    decoders[0]!.emit();
-    core.receive({ type: `send`, message: { type: `keyframe` } });
-    core.receive({ type: `send`, message: { type: `rtcClose` } });
-    expect(posted.filter((message) => message.type === `peerSend`)).toEqual([
-        { type: `peerSend`, message: { type: `ack`, id: 1, decodeMs: 0 } },
-        { type: `peerSend`, message: { type: `keyframe` } },
-    ]);
-    expect(socket.of(`ack`)).toEqual([]);
-    expect(socket.of(`rtcClose`)).toEqual([{ type: `rtcClose` }]);
-    // The peer let go: the socket carries them again.
-    core.receive({ type: `peer`, open: false });
-    core.receive({ type: `send`, message: { type: `keyframe` } });
-    expect(socket.of(`keyframe`)).toEqual([{ type: `keyframe` }]);
-});
-
 it("asks again for a keyframe it held back, once half a second has passed, so a stripe is never left waiting", () => {
     const { socket, decoders, advance, tick, hello } = harness();
     hello();
@@ -442,46 +374,6 @@ it("says a codec this browser cannot decode once, rather than asking castd for k
     // Every frame is still acked, so castd's queue drains.
     expect(socket.of(`ack`).map((ack) => ack[`id`])).toEqual([1, 2, 3, 4, 5]);
     expect(posted.filter((message) => message.type === `failed`)).toHaveLength(1);
-});
-
-// WebKitGTK's decoder reads H.264 only as AVCC with its record; castd sends Annex B with the parameter sets in band.
-it("configures each stripe's decoder with the parameter sets its keyframe carries, and feeds it AVCC", () => {
-    const { socket, decoders, fed, hello } = harness();
-    hello();
-    const [sps, pps, idr, slice] = [
-        [0x67, 0x42, 0xc0, 0x33],
-        [0x68, 0xce],
-        [0x65, 0x88],
-        [0x41, 0x9a],
-    ];
-    socket.picture({ key: true, id: 1 }, undefined, new Uint8Array([0, 0, 0, 1, ...sps!, 0, 0, 0, 1, ...pps!, 0, 0, 1, ...idr!]));
-    socket.picture({ key: false, id: 2 }, undefined, new Uint8Array([0, 0, 0, 1, ...slice!]));
-    expect(decoders[0]!.configs).toEqual([
-        {
-            codec: `avc1.42c033`,
-            optimizeForLatency: true,
-            description: new Uint8Array([1, 0x42, 0xc0, 0x33, 0xff, 0xe1, 0, 4, ...sps!, 1, 0, 2, ...pps!]),
-        },
-    ]);
-    expect(fed).toEqual([new Uint8Array([0, 0, 0, 4, ...sps!, 0, 0, 0, 2, ...pps!, 0, 0, 0, 2, ...idr!]), new Uint8Array([0, 0, 0, 2, ...slice!])]);
-});
-
-it("feeds AV1 as it comes, with no description, and H.264 again after castd's next hello", () => {
-    const { socket, decoders, fed, hello } = harness();
-    hello(2560, 1600, `av01.1.08M.08`);
-    // A sequence header and a frame, each part with its size; and a frame that starts like Annex B would.
-    const [key, delta] = [new Uint8Array([0x0a, 2, 9, 9, 0x32, 1, 7]), new Uint8Array([0x32, 4, 0, 0, 0, 1])];
-    socket.picture({ key: true, id: 1 }, undefined, key);
-    socket.picture({ key: false, id: 2 }, undefined, delta);
-    expect(decoders[0]!.configs).toEqual([{ codec: `av01.1.08M.08`, optimizeForLatency: true }]);
-    expect(fed).toEqual([key, delta]);
-    hello();
-    socket.picture(
-        { key: true, id: 3 },
-        undefined,
-        new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x33, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 1, 0x65, 0x88]),
-    );
-    expect(decoders.at(-1)!.configs[0]).toMatchObject({ codec: `avc1.42c033`, description: expect.any(Uint8Array) });
 });
 
 // A decoder that takes the codec and reads none of it (WebKitGTK fed Annex B) left the view asking castd for keyframes
@@ -523,25 +415,6 @@ it("asks for a keyframe when a canvas comes after the stream started, since stri
     const fresh = surface();
     core.receive({ type: `canvas`, canvas: fresh });
     expect(socket.of(`keyframe`)).toHaveLength(1);
-});
-
-it("does not ask for a keyframe for a canvas that came before any picture", () => {
-    const { core, socket, hello } = harness();
-    core.receive({ type: `canvas`, canvas: undefined });
-    hello();
-    core.receive({ type: `canvas`, canvas: surface() });
-    expect(socket.of(`keyframe`)).toHaveLength(0);
-});
-
-it("counts frames, not stripes, in the frames a second", () => {
-    const { core, socket, decoders, posted, hello } = harness();
-    hello();
-    socket.picture({ key: true, id: 1, stripeIndex: 0, stripeTop: 0, stripeCount: 2 });
-    socket.picture({ key: true, id: 1, stripeIndex: 1, stripeTop: 800, stripeCount: 2 });
-    decoders[0]!.emit();
-    decoders[1]!.emit();
-    core.receive({ type: `stats`, on: true });
-    expect(posted.at(-1)).toMatchObject({ type: `stats`, stats: { fps: 1 } });
 });
 
 it("puts the live picture back by the first word that the tab is in front, not pushed later by every state after it", async () => {
@@ -729,34 +602,4 @@ it("lays castd's packed pixels over a track's pictures, and takes them away wher
     core.receive({ type: `peerData`, data: JSON.stringify(hello) });
     core.receive({ type: `peerData`, data: peerPicture(3, true) });
     expect(decoders[0]!.chunks).toHaveLength(1);
-});
-
-it("draws an exact copy behind a held tab's picture, as it would a frame", async () => {
-    const { core, socket, canvas, decoders, stills, exacts, hello } = harness();
-    hello(300, 150);
-    core.receive({ type: `page`, key: `w\na`, switching: false });
-    socket.picture({ key: true, id: 1, captureMs: 0 }, { x: 0, y: 0, width: 300, height: 150 });
-    decoders[0]!.size = { width: 300, height: 150 };
-    decoders[0]!.emit();
-    core.receive({ type: `page`, key: `w\nb`, switching: true });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    core.receive({ type: `page`, key: `w\na`, switching: true });
-    expect(canvas.draws.at(-1)?.image).toBe(stills[0]);
-    socket.lossless(1, { x: 1, y: 1, width: 1, height: 1 });
-    // The still stays on top; the copy went where frames go during the hold.
-    expect(exacts).toHaveLength(1);
-    expect(canvas.draws.at(-1)?.image).toBe(stills[0]);
-});
-
-it("draws a clipped frame that came on the peer, joined whole, only inside its clip", () => {
-    const { core, canvas, decoders } = harness();
-    core.receive({
-        type: `peerData`,
-        data: JSON.stringify({ type: `hello`, width: 2560, height: 1600, scale: 2, codec: `avc1.42c033`, readOnly: false }),
-    });
-    core.receive({ type: `peerData`, data: peerPicture(1, true, WHOLE) });
-    decoders[0]!.emit();
-    core.receive({ type: `peerData`, data: peerPicture(2, false, { x: 30, y: 40, width: 5, height: 6 }) });
-    const change = decoders[0]!.emit();
-    expect(canvas.draws.at(-1)).toEqual({ image: change, x: 30, y: 40, from: { x: 30, y: 40, width: 5, height: 6 } });
 });

@@ -55,7 +55,7 @@ const screenBrowserGate = (services: () => RouterServices): ScreenBrowserGate =>
 // What a turn's recording reaches (media/agent-recording.ts): the sandbox's switch, the conversation's transcript, and
 // the owner's window, castd started cropped to it where nobody watches it yet.
 const turnRecording = (services: () => RouterServices): TurnRecordingDeps => ({
-    // allow(silent-catch): settings that cannot be read leave the switch at its default, off.
+    // settings that cannot be read leave the switch at its default, off.
     enabled: async () => (await services().sandboxSettings?.get().catch(() => undefined))?.recordAgentBrowsing === true,
     outputDir: browserOutputDir(services().workspace.root),
     note: (conversationId, text) => services().turnNotice?.(conversationId, text),

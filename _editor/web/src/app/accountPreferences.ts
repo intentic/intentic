@@ -64,16 +64,16 @@ interface Sync {
     readonly platform: AccountPreferencesPlatform;
 }
 
-// allow(module-state): the window's one sync, once main.ts has started it
+// the window's one sync, once main.ts has started it
 let sync: Sync | undefined;
-// allow(module-state): choices made here the account has not taken yet, by key, each as the string it was stored as
+// choices made here the account has not taken yet, by key, each as the string it was stored as
 const unsent = new Map<string, string | null>();
 let settling: ReturnType<typeof setTimeout> | undefined;
-// allow(module-state): one call at a time, so an answer read before a patch went out never lands after it
+// one call at a time, so an answer read before a patch went out never lands after it
 let line: Promise<void> = Promise.resolve();
 let lastRead = Number.NEGATIVE_INFINITY;
 let warned = false;
-// allow(module-state): cleared by a platform from before account preferences, which is asked nothing more
+// cleared by a platform from before account preferences, which is asked nothing more
 let kept = true;
 
 const signedIn = (): string | undefined => sync?.account.value?.id;

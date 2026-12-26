@@ -81,7 +81,7 @@ export const portalScreenshot = async (bus: RequestBus, waitMs: number = CONSENT
     try {
         return await readFile(path);
     } finally {
-        // allow(silent-catch): the image is already read or its read already failed; an undeleted copy is the person's to tidy
+        // the image is already read or its read already failed; an undeleted copy is the person's to tidy
         await rm(path, { force: true }).catch(() => undefined);
     }
 };

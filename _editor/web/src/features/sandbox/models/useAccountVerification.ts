@@ -37,7 +37,7 @@ export const startVerificationWatch = ({
         }
         const same = sandboxScopeGuard();
         checking.value = true;
-        // allow(silent-catch): a failed read leaves Verify in place and the next return tries again.
+        // a failed read leaves Verify in place and the next return tries again.
         void refresh().catch(() => undefined).finally(() => {
             if (same()) {
                 checking.value = false;

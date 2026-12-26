@@ -77,13 +77,13 @@ const REFUSALS: readonly { readonly words: RegExp; readonly reason: (presented: 
 ];
 
 const refusalReason = (stderr: string, presented: Presented): string => {
-    // allow(dependency-text): git ls-remote and curl (REFUSALS); an unmatched wording shows git's own last fatal line.
+    // git ls-remote and curl (REFUSALS); an unmatched wording shows git's own last fatal line.
     const known = REFUSALS.find(({ words }) => words.test(stderr));
     if (known !== undefined) {
         return known.reason(presented);
     }
     // git's last fatal line is more use than its whole transcript, and is the only part addressed to a person.
-    // allow(dependency-text): git's `fatal:` verdict prefix; none found shows a generic sentence.
+    // git's `fatal:` verdict prefix; none found shows a generic sentence.
     return [...stderr.matchAll(/^fatal:\s*(.+)$/gim)].at(-1)?.[1]?.trim() ?? "the repository could not be read.";
 };
 

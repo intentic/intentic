@@ -38,7 +38,7 @@ export const compactAnthropicTools = (body: Uint8Array<ArrayBuffer>): Uint8Array
         const cuts = dialectLines(bytes);
         return cuts.length === 0 ? body : Buffer.concat(pieces(bytes, { from: 0, to: bytes.length }, cuts));
     } catch {
-        // allow(silent-catch): bytes that are not JSON are not this module's to judge, and go exactly as they came.
+        // bytes that are not JSON are not this module's to judge, and go exactly as they came.
         return body;
     }
 };

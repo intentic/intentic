@@ -58,7 +58,7 @@ export const createLabels = (deps: LabelsDeps) => {
         // The label this holder signed about a subject (an author by `inp://<author id>`), or undefined; a label that cannot
         // be signed now is left out of the refusal it would have explained.
         labelFor: async (subject: string): Promise<SignedLabel | undefined> =>
-            // allow(silent-catch): a label that cannot be signed now leaves the refusal without one; the refusal itself stands
+            // a label that cannot be signed now leaves the refusal without one; the refusal itself stands
             (await all().catch(() => new Map<string, SignedLabel>())).get(subject),
         // Every label it published about a subject, for `GET labels`.
         about: async (subject: string): Promise<readonly SignedLabel[]> => {

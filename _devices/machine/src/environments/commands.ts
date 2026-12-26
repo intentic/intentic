@@ -227,7 +227,7 @@ const switchRow = (name: keyof UpdatesFlags, on: boolean, saidOn: string, saidOf
 
 // The reserve's last file, as the keeper wrote it; undefined where there is none (not Windows, or not written yet).
 const lastReserve = async (): Promise<HostReserve | undefined> => {
-    // allow(silent-catch): a file that will not read leaves the report with the setting alone, which is all it then has.
+    // a file that will not read leaves the report with the setting alone, which is all it then has.
     const text = await readTextIfExists(join(hostHintDir(), HOST_RESERVE_FILE)).catch(() => undefined);
     return text === undefined ? undefined : parseJsonWith(text, HostReserveSchema);
 };

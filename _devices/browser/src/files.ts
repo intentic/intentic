@@ -57,7 +57,7 @@ export const stemOfUrl = (url: string): string => {
     try {
         const parsed = new URL(url);
         return parsed.protocol === "http:" || parsed.protocol === "https:" ? decodeURIComponent(parsed.pathname.split("/").pop() ?? "") : "";
-        // allow(silent-catch): an address that does not parse names nothing, and the sandbox's own default names the file
+        // an address that does not parse names nothing, and the sandbox's own default names the file
     } catch {
         return "";
     }
@@ -219,7 +219,7 @@ export const cappedBody = async (response: Response, cap: number): Promise<Uint8
         }
         size += read.value.byteLength;
         if (size > cap) {
-            // allow(silent-catch): the save is refused either way; a cancel that fails has nothing left to stop
+            // the save is refused either way; a cancel that fails has nothing left to stop
             await reader?.cancel().catch(() => undefined);
             throw new Refused(tooLarge(cap));
         }
@@ -239,7 +239,7 @@ const fromDataUrl = async (url: string, cap: number): Promise<Fetched> => {
     if (url.length * 0.75 > cap) {
         throw new Refused(tooLarge(cap));
     }
-    // allow(silent-catch): a data: address that does not decode is refused as one
+    // a data: address that does not decode is refused as one
     const response = await fetch(url).catch(() => undefined);
     if (response === undefined) {
         throw new Refused(`That data: address does not decode, so nothing was saved.`);
@@ -282,7 +282,7 @@ export const fetchFrom = async (page: PageForFiles, url: string, cap: number): P
         }
         throw new Refused(staged.reason === "fetch" ? `The page could not read that address (${staged.message}).` : staged.message);
     } finally {
-        // allow(silent-catch): a page that navigated away has already dropped what it held
+        // a page that navigated away has already dropped what it held
         void page.run(dropStaged, [slot]).catch(() => undefined);
     }
 };

@@ -200,7 +200,7 @@ const mediaToBytes = async (medias: unknown): Promise<Record<string, unknown>> =
                 entries.push([path, url]);
             }
         } catch {
-            // allow(silent-catch): a medium that cannot be read is one the conversion does without, as it did in the frame.
+            // a medium that cannot be read is one the conversion does without, as it did in the frame.
         }
     }
     return Object.fromEntries(entries);

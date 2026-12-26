@@ -61,7 +61,7 @@ export const whenFileWritten = (path: string, onWrite: () => void): (() => void)
         watcher.on("error", () => watcher.close());
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): a directory inotify refuses answers undefined, which tells the caller to keep its own clock.
+        // a directory inotify refuses answers undefined, which tells the caller to keep its own clock.
         return undefined;
     }
 };

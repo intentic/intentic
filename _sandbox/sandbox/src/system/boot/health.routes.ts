@@ -35,7 +35,7 @@ const proofFor = async (services: HealthDeps, c: Context, sandboxId: string | un
     try {
         return await proveInstall(services, key, sandboxId, challenge);
     } catch {
-        // allow(silent-catch): an unproven answer sends the agent to the public address, which is what an unreadable manifest should do
+        // an unproven answer sends the agent to the public address, which is what an unreadable manifest should do
         return undefined;
     }
 };

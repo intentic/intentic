@@ -48,7 +48,7 @@ export const engineStatusOf = (stdout: string): EngineStatus | undefined => {
             ...(typeof value[`pipe`] === `string` ? { pipe: value[`pipe`] } : {}),
         };
     } catch {
-        // allow(silent-catch): a last `{` line that is not JSON is no status line, which this answers as undefined.
+        // a last `{` line that is not JSON is no status line, which this answers as undefined.
         return undefined;
     }
 };
@@ -97,7 +97,7 @@ export const engineDockerOf = (record: string): { readonly docker: string; reado
             env: { DOCKER_HOST: host, DOCKER_TLS_VERIFY: `1`, DOCKER_CERT_PATH: certPath },
         };
     } catch {
-        // allow(silent-catch): a record that is not JSON says nothing about the engine; the caller prints the record.
+        // a record that is not JSON says nothing about the engine; the caller prints the record.
         return undefined;
     }
 };

@@ -181,7 +181,7 @@ const signedInProbe = async (plan: HttpProbe, oauth: OAuthExchange, request: typ
     try {
         target = await probeOAuth(oauth, plan.url, request);
     } catch {
-        // allow(silent-catch): the authority's answer may echo the credential, so a refusal is said only as one.
+        // the authority's answer may echo the credential, so a refusal is said only as one.
         return { checked: true, ok: false, message: refusedTrade(grant) };
     }
     return runHttpProbe({ ...plan, url: target.url, headers: { ...plan.headers, authorization: `Bearer ${target.token}` }, traded: true }, request);

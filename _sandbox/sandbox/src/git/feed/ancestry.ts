@@ -28,7 +28,7 @@ export const isAncestor = async (dir: string, ancestor: string, descendant: stri
                 throw error;
             }
         });
-        // allow(silent-catch): as said above.
+        // as said above.
     } catch {
         return false;
     }
@@ -88,7 +88,7 @@ export const mergeBaseOf = async (dir: string, line: string, tip: string, git: G
             return found;
         });
         return merged === "" ? undefined : merged;
-        // allow(silent-catch): merge-base exits non-zero where the histories share no commit, which is the answer.
+        // merge-base exits non-zero where the histories share no commit, which is the answer.
     } catch {
         return undefined;
     }

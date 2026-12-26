@@ -127,7 +127,7 @@ const linkFromUser = async (config: string, userDir: string, name: string): Prom
     if (there !== undefined) {
         await unlink(link);
     }
-    // allow(silent-catch): a folder that cannot be read is one docker could not read either
+    // a folder that cannot be read is one docker could not read either
     const target = await stat(join(userDir, name)).catch(() => undefined);
     if (target?.isDirectory() === true) {
         // a junction on Windows, which needs no administrator; the type is ignored elsewhere

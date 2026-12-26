@@ -126,7 +126,7 @@ export const tunnelDoor = (config: string): string | undefined => {
         const url = (JSON.parse(config) as { tunnel?: { url?: string } }).tunnel?.url;
         return url === undefined ? undefined : new URL(url).origin.replace(/^ws/u, "http");
     } catch {
-        // allow(silent-catch): a config that is not netd's names no door, and the report says so with a null.
+        // a config that is not netd's names no door, and the report says so with a null.
         return undefined;
     }
 };

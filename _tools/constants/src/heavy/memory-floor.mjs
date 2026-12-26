@@ -107,7 +107,7 @@ const read = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a process that exited between the listing and the read has nothing left to say
+        // a process that exited between the listing and the read has nothing left to say
         return undefined;
     }
 };
@@ -118,7 +118,7 @@ export const biggestProcesses = (count = 3, proc = "/proc") => {
     try {
         pids = readdirSync(proc).filter((entry) => /^\d+$/u.test(entry));
     } catch {
-        // allow(silent-catch): no procfs (not Linux) names nobody
+        // no procfs (not Linux) names nobody
         return [];
     }
     return pids

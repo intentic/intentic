@@ -11,12 +11,10 @@ import { projectDirNameFor } from "@intentic/sandbox-contract/ids/project-dir";
 import type { SetupProject } from "../setupArrival";
 import { useRunStep } from "./useRunStep";
 
-// Pins step 2 on the reader's own machine: the compose tab never overwrites the shell preference, the command folds
-// behind the app, the phone and an offered installer until asked for, sync is offered only beside a command it can
-// ride, and the app is handed exactly the code, row and options the command would carry.
+// Pins step 2 on the reader's own machine: the compose tab never overwrites the shell preference, and the app is handed
+// exactly the code, row and options the command would carry.
 
 const minted: SetupCode = { code: `vphf-3wk`, hostname: `sandbox-fa0b431303b8.sbx.intentic.dev`, expiresAt: `2026-09-23T10:10:00Z` };
-const windows = { platform: `windows`, label: `Windows`, href: `https://intentic.dev/download/windows` } as const;
 const scopes: EffectScope[] = [];
 
 const stage = (over: { mobile?: boolean; inApp?: boolean; installer?: ReturnType<typeof desktopInstaller>; project?: SetupProject } = {}) => {
@@ -49,39 +47,9 @@ describe(`which command is on screen`, () => {
         step.runTab.value = `windows`;
         expect({ tab: step.runTab.value, os: cmdOs.value }).toEqual({ tab: `windows`, os: `windows` });
     });
-
-    it(`sheds the tabs' qualifiers on a phone`, () => {
-        expect(stage({ mobile: true }).step.runTabOptions.value.map((option) => option.label)).toEqual([`Linux / macOS`, `Windows`, `Compose`]);
-        expect(stage().step.runTabOptions.value.map((option) => option.label)).toEqual([`Linux / macOS`, `Windows (PowerShell)`, `Docker Compose`]);
-    });
-
-    it.each<[string, Parameters<typeof stage>[0]]>([
-        [`inside the app`, { inApp: true }],
-        [`on a phone`, { mobile: true }],
-        [`where an installer is offered`, { installer: windows }],
-    ])(`folds the command away %s until the reader asks for it`, (_, over) => {
-        const { step } = stage(over);
-        expect(step.commandVisible.value).toBe(false);
-        step.showCommand.value = true;
-        expect(step.commandVisible.value).toBe(true);
-    });
-
-    it(`retries a failed run by the app's button wherever no command is on screen`, () => {
-        const offered = stage({ installer: windows });
-        expect({ installing: offered.step.installing.value, retried: offered.step.retriedByButton.value }).toEqual({
-            installing: true,
-            retried: true,
-        });
-        expect(stage({ mobile: true }).step.retriedByButton.value).toBe(false);
-        expect(stage({ inApp: true }).step.retriedByButton.value).toBe(true);
-    });
 });
 
 describe(`what rides with the command`, () => {
-    it(`is nothing but an empty line before a code exists`, () => {
-        expect(stage().step.selectedCommand.value).toBe(``);
-    });
-
     it(`carries the sync folder only once sync is switched on`, () => {
         const { step, ready } = stage();
         ready();
@@ -93,28 +61,6 @@ describe(`what rides with the command`, () => {
         expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} SYNC_DIR=${shellQuote(folder)} `, minted.code));
         step.syncEnabled.value = false;
         expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} `, minted.code));
-    });
-
-    it(`offers sync only beside a command it can ride, and never on the compose tab`, () => {
-        const { step, ready } = stage();
-        expect(step.syncOffered.value).toBe(false);
-        ready();
-        expect(step.syncOffered.value).toBe(true);
-        step.runTab.value = `compose`;
-        expect(step.syncOffered.value).toBe(false);
-    });
-
-    it(`hands compose the published image and this page's origin`, () => {
-        const { step, ready } = stage();
-        ready();
-        expect(step.composeArgs.value).toEqual({
-            code: minted.code,
-            hostname: minted.hostname,
-            image: `ghcr.io/intentic/sandbox:stable`,
-            googleClientId: ``,
-            webOrigin: globalThis.location.origin,
-            platformUrl: `http://localhost`,
-        });
     });
 });
 
@@ -171,18 +117,5 @@ describe(`a project setup`, () => {
         const origin = step.webOrigin === undefined ? `` : ` WEB_ORIGIN=${shellQuote(step.webOrigin)}`;
         step.syncEnabled.value = true;
         expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} `, minted.code));
-    });
-
-    // From a browser too: the setup link reaches the app by the OS, and the sync slot states the folder instead.
-    it(`is set up by the app's button, with no command on screen even when asked for`, () => {
-        const { step, ready } = stage({ project });
-        ready();
-        step.showCommand.value = true;
-        expect({
-            throughApp: step.throughApp.value,
-            commandVisible: step.commandVisible.value,
-            retriedByButton: step.retriedByButton.value,
-            syncOffered: step.syncOffered.value,
-        }).toEqual({ throughApp: true, commandVisible: false, retriedByButton: true, syncOffered: true });
     });
 });

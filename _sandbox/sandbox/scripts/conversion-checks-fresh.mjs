@@ -25,6 +25,6 @@ try {
     }
     process.stdout.write("shape checks: current, not regenerated\n");
 } catch {
-    // allow(silent-catch): any doubt regenerates, and the generator reports what it finds
+    // any doubt regenerates, and the generator reports what it finds
     process.exit(1);
 }

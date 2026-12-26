@@ -24,5 +24,5 @@ export const sandboxBeside = computed(() => !masterRail.value || sandboxPageInHo
 // every sandbox it lists opens in the workspace, so its rail's state is the window's own: the cluster under the logo and
 // Mod+Alt+H unroll it, and a press on This computer's tile (or the shortcut again) folds it back. A new window opens folded,
 // and one asked for from the workspace wears the rail the workspace had (local/railArrival.ts).
-// allow(module-state): the one rail of a local window
+// the one rail of a local window
 export const localRailUnrolled = ref(false);

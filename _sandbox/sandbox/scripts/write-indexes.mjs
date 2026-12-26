@@ -168,7 +168,7 @@ const stale = [];
 for (const index of INDEXES) {
     const want = index.source(definitions);
     const file = join(PACKAGE, index.path);
-    // allow(silent-catch): an index not written yet is one that differs from what it should be
+    // an index not written yet is one that differs from what it should be
     const have = await readFile(file, "utf8").catch(() => undefined);
     if (have === want) {
         continue;

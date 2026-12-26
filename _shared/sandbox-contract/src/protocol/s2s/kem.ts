@@ -56,7 +56,7 @@ export const decapsulate = (enc: HybridEncapsulation, keys: Pick<S2sSecretKeys, 
     try {
         return concatBytes(ml_kem768.decapsulate(cipherText, keys.mlkem768), x25519.getSharedSecret(keys.x25519, theirX));
     } catch {
-        // allow(silent-catch): the library throws on a malformed key or ciphertext; it is a key nobody can derive.
+        // the library throws on a malformed key or ciphertext; it is a key nobody can derive.
         return undefined;
     }
 };

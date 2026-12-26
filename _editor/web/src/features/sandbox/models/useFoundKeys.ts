@@ -29,7 +29,7 @@ export const useFoundKeys = (added: (key: ProviderKey, endpoint: AgentProvider |
     const keyLook = ref<`idle` | `looking` | `looked`>(`idle`);
     const readKeys = async (): Promise<void> => {
         keyLook.value = `looking`;
-        // allow(silent-catch): a list that could not be read offers nothing, which is what the grid says for none.
+        // a list that could not be read offers nothing, which is what the grid says for none.
         keys.value = (await sandboxRpc.arrivals.keys().catch(() => ({ keys: [] }))).keys;
         keyLook.value = `looked`;
     };

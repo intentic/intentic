@@ -46,7 +46,7 @@ export const velocityTracker = (): VelocityTracker => {
             }
         },
         velocity(now) {
-            const last = samples[samples.length - 1];
+            const last = samples.at(-1);
             if (last === undefined || now - last.t > PAUSE_MS) {
                 return 0;
             }
@@ -99,7 +99,7 @@ export const tick = (): void => {
         try {
             navigator.vibrate(8);
         } catch {
-            // allow(silent-catch): refused before the first user gesture, or by a policy; a missing tick is not an error.
+            // refused before the first user gesture, or by a policy; a missing tick is not an error.
         }
     }
 };

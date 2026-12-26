@@ -30,7 +30,7 @@ export const indexWithNewFiles = (root, dir) => {
     try {
         copyFileSync(resolve(root, own.stdout.trim()), copy);
     } catch {
-        // allow(silent-catch): a checkout with no index yet (nothing ever added) is read through git's own listing
+        // a checkout with no index yet (nothing ever added) is read through git's own listing
         return undefined;
     }
     const added = git(root, ["add", "--intent-to-add", "--", "."], { ...process.env, GIT_INDEX_FILE: copy });

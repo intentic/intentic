@@ -22,7 +22,7 @@ const provenTurn = (services: Pick<Services, "conversations">, c: Context<AppEnv
 
 export const diagnosticsRawRoutes = defineRawRoutes((services: Services) => ({
     "POST /diagnostics": async (c: Context<AppEnv>): Promise<Response> => {
-        // allow(silent-catch): a body that is not JSON reads as none, which the schema then refuses by name.
+        // a body that is not JSON reads as none, which the schema then refuses by name.
         const parsed = DiagnosticsAskSchema.safeParse(await c.req.json().catch(() => undefined));
         if (!parsed.success) {
             const issue = parsed.error.issues[0];

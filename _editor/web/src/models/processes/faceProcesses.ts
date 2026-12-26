@@ -32,11 +32,11 @@ export interface FaceProcesses {
 
 /* THE WORKSPACE'S SIDE. */
 
-// allow(module-state): the app's list as this page last heard it, one per page
+// the app's list as this page last heard it, one per page
 const heard = shallowRef<readonly ProcessReport[]>([]);
-// allow(module-state): the runs this page holds, by id, and what answers a press on each
+// the runs this page holds, by id, and what answers a press on each
 const held = new Map<string, Act>();
-// allow(module-state): whether this page listens yet; the first face to ask starts it, once
+// whether this page listens yet; the first face to ask starts it, once
 const listening = ref(false);
 
 const listen = (): void => {

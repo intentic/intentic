@@ -37,7 +37,7 @@ export interface HubSearchPanel {
 // What is typed, handed from one hub to the other when an answer there is picked: the reader may want the next answer
 // down rather than to type the question again. Any other way out (the palette, the rail, a link) drops it, so a hub is
 // never opened on a question the reader is no longer asking.
-// allow(module-state): the hub search's query, carried into the hub an answer opens
+// the hub search's query, carried into the hub an answer opens
 const carried = ref(``);
 // Whether the hub being left is handing its query to the one an answer opens.
 let handing = false;

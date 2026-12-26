@@ -138,7 +138,7 @@ export const outageReport = (): HostReport | null => {
 // How long a stopped machine of ours takes to answer once the page asked for it: about what a warm machine's start and boot take.
 const HOSTED_BOOT_MS = 20_000;
 // When the page asked the platform to wake the stopped machine (`hosted-asleep`); undefined until it does.
-// allow(module-state): the one demo machine this page load acts out
+// the one demo machine this page load acts out
 let hostedWokenAt: number | undefined;
 
 /** The platform was asked to start the demo sandbox's machine (sandbox.wake, hostedRestart). */
@@ -180,9 +180,9 @@ export const noTunnel = (): Response =>
 // A MOVE OF THE SANDBOX SERVING THE PAGE (daemon/moves/sandboxMoves.handler.ts): from its handover until it starts on the
 // other computer, the edge holds no tunnel for it, as a real one's does while it crosses. Whichever outage the page acts
 // out, a move outranks it for its length.
-// allow(module-state): the one demo sandbox this page load moves
+// the one demo sandbox this page load moves
 let movingUntil = 0;
-// allow(module-state): when the daemon answering started (/info `running`): this page load, then each move's landing
+// when the daemon answering started (/info `running`): this page load, then each move's landing
 let bootedAt = Date.now();
 
 /** The sandbox serving the page stopped for a move: it answers again `ms` from now, as a new boot. */

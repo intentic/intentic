@@ -93,7 +93,7 @@ export const originOfUrl = (raw: string): KeyringOrigin | undefined => {
         const host = normalizeHost(parsed.hostname);
         return host === "" || !host.includes(".") && host !== "localhost" ? undefined : { kind: "site", host };
     } catch {
-        // allow(silent-catch): an address that is not one is a row with no place, counted as skipped by the caller
+        // an address that is not one is a row with no place, counted as skipped by the caller
         return undefined;
     }
 };

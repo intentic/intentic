@@ -88,7 +88,7 @@ test.skipIf(!installed)(
 const killWindow = (root: string): void => {
     const profile = sessionDir(root, OWN_BROWSER_SERVER);
     for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
-        // allow(silent-catch): a process gone between the listing and the read is not the window
+        // a process gone between the listing and the read is not the window
         const argv = (() => {
             try {
                 return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");

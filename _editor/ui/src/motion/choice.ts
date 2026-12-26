@@ -11,7 +11,7 @@ export const REDUCE_MOTION_QUERY = `(prefers-reduced-motion: reduce)`;
 
 // The OS's answer, live, bound once for the window like useTheme's scheme query.
 const reduceQuery = `matchMedia` in globalThis ? globalThis.matchMedia(REDUCE_MOTION_QUERY) : undefined;
-// allow(module-state): the OS's one reduce-motion answer for the window, not about a sandbox.
+// the OS's one reduce-motion answer for the window, not about a sandbox.
 const osReduces = ref(reduceQuery?.matches === true);
 reduceQuery?.addEventListener(`change`, (event) => {
     osReduces.value = event.matches;

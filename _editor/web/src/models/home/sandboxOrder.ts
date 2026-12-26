@@ -15,7 +15,7 @@ import { SANDBOX_ORDER_KEY } from "../../app/storage/browserStorage";
 
 const StoredOrderSchema = z.array(z.string());
 
-// allow(module-state): one order per account on this browser, shared by every window through the preference channel
+// one order per account on this browser, shared by every window through the preference channel
 export const sandboxOrder: Ref<readonly string[]> = definePreference<readonly string[]>({
     key: SANDBOX_ORDER_KEY,
     // An unreadable payload is no arrangement: the default order rather than a half-parsed one.

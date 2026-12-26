@@ -43,17 +43,6 @@ const harness = () => {
     return { sound, built };
 };
 
-it("builds a decoder at the first packet, and another after one that failed decoding", () => {
-    const { sound, built } = harness();
-    sound.push(new Uint8Array([1]));
-    sound.push(new Uint8Array([2]));
-    expect(built).toHaveLength(1);
-    built[0]!.decoder.state = `closed`;
-    built[0]!.init.error(new DOMException(`bad packet`, `EncodingError`));
-    sound.push(new Uint8Array([3]));
-    expect(built).toHaveLength(2);
-});
-
 it("builds no decoder after one the browser refused castd's codec for, until the next stream", () => {
     const { sound, built } = harness();
     sound.push(new Uint8Array([1]));

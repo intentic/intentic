@@ -24,7 +24,7 @@ const realDeps: KeyringProbeDeps = {
     answers: async () =>
         await askKeyring({ address: keyringPaths().address, timeoutMs: KEYRING_PROBE_TIMEOUT_MS }, { op: "state" }).then(
             () => true,
-            // allow(silent-catch): a keyring that does not answer is exactly what this asks about; the feature stays off
+            // a keyring that does not answer is exactly what this asks about; the feature stays off
             () => false,
         ),
     now: Date.now,

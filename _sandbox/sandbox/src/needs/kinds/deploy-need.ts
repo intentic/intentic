@@ -33,7 +33,7 @@ const refOf = (subject: Pick<DeployNeed, "repo" | "stack" | "device">): StackGra
 
 export const deployNeed = (deps: DeployNeedDeps): NeedKindHandler => {
     const subjectOf = (need: Need): DeployNeed | undefined => (need.subject.kind === "deploy" ? need.subject : undefined);
-    // allow(silent-catch): an unreadable grants file reads as nothing granted here, which only keeps the card up; a deploy refuses on it by itself
+    // an unreadable grants file reads as nothing granted here, which only keeps the card up; a deploy refuses on it by itself
     const grantOf = (ref: StackGrantRef): Promise<StackGrant | undefined> => deps.grantFor(ref).catch(() => undefined);
 
     const resolve = async (ask: NeedAsk, _context: AskContext): Promise<Resolved> => {

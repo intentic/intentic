@@ -149,7 +149,7 @@ const lockChip = computed(() => {
 const lockCost = computed(() => (ready.value === undefined ? undefined : nextUnlockLine(ready.value.unlock, platform.value)));
 // Where an unlock does not last for days, it lasts the auto-lock's minutes (the agent's own default was an hour).
 const unlockNow = async (): Promise<void> => {
-    // allow(silent-catch): settings that cannot be read leave the keyring's own length of an unlock
+    // settings that cannot be read leave the keyring's own length of an unlock
     const settings = await port.settings().catch(() => undefined);
     await port.unlock(settings === undefined || (settings.keepUnlockedDays ?? 0) > 0 ? undefined : settings.autoLockMinutes);
 };
@@ -266,7 +266,7 @@ const readStores = async (): Promise<void> => {
     try {
         stores.value = await port.stores();
     } catch {
-        // allow(silent-catch): browsers that cannot be counted are simply not offered
+        // browsers that cannot be counted are simply not offered
         stores.value = [];
     }
 };

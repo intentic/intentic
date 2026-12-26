@@ -93,7 +93,7 @@ export const pauseUpdates = async (io: PauseIo, until: number): Promise<PauseOut
         return { kind: "already", until: current };
     }
     await io.write(pauseScript(writes));
-    // allow(silent-catch): a missing stamp only leaves the resident's reading stale for up to half an hour (POWER_REFRESH_MS)
+    // a missing stamp only leaves the resident's reading stale for up to half an hour (POWER_REFRESH_MS)
     await io.changed().catch(() => undefined);
     return { kind: "paused", until };
 };

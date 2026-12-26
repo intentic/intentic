@@ -18,7 +18,7 @@ export const oneMoreAfter = (task: () => Promise<void>): (() => Promise<void>) =
             return running;
         }
         again ??= running
-            // allow(silent-catch): the run's failure is answered to its own callers by the promise they hold; the run after it only waits for it to settle.
+            // the run's failure is answered to its own callers by the promise they hold; the run after it only waits for it to settle.
             .catch(() => undefined)
             .then(() => {
                 again = undefined;

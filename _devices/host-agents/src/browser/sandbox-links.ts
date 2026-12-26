@@ -75,13 +75,13 @@ const nameOf = async (sandbox: PairedSandbox): Promise<string | undefined> => {
         const response = await fetch(webextPresentationUrl(sandbox.url), asBrowser(sandbox));
         return response.ok ? (WebExtPresentationSchema.safeParse(await response.json()).data?.name ?? undefined) : undefined;
     } catch {
-        // allow(silent-catch): out of reach is the same as a sandbox too old to say: the name it was paired with stays
+        // out of reach is the same as a sandbox too old to say: the name it was paired with stays
         return undefined;
     }
 };
 
 const sayChanged = (sandbox: PairedSandbox): void => {
-    // allow(silent-catch): best-effort; the sandbox reads this browser's sites again by itself anyway
+    // best-effort; the sandbox reads this browser's sites again by itself anyway
     void fetch(webextGrantsChangedUrl(sandbox.url), { method: `POST`, ...asBrowser(sandbox) }).catch(() => undefined);
 };
 

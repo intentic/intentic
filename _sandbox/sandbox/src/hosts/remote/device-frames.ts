@@ -125,7 +125,7 @@ export const frameReader = <Hello, Event, Media extends { readonly type: string 
                 size = bytes.length - at;
             }
         } catch {
-            // allow(silent-catch): a socket that broke mid-body is a cut stream, which the end below says.
+            // a socket that broke mid-body is a cut stream, which the end below says.
         }
         yield CUT;
     };

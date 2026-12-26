@@ -145,7 +145,7 @@ export const PI_EXTENSION_SOURCE = [
     `        guard(pi);`,
     `        mendOutput(pi);`,
     `        ask("/ready", {}).catch(`,
-    `            // allow(silent-catch): a Pi that cannot say it is ready gets no prompt from the daemon, which is the answer`,
+    `            // a Pi that cannot say it is ready gets no prompt from the daemon, which is the answer`,
     `            () => {},`,
     `        );`,
     `    }`,

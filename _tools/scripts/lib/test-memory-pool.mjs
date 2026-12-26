@@ -82,7 +82,7 @@ export const acquireSlots = (pool, want) =>
                 stdio: ["pipe", "pipe", "ignore"],
             });
         } catch {
-            // allow(silent-catch): no bash to hold the locks is no pool, which is one worker
+            // no bash to hold the locks is no pool, which is one worker
             resolve(NOTHING);
             return;
         }

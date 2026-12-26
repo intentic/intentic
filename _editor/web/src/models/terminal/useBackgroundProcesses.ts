@@ -27,7 +27,7 @@ export interface BackgroundProcessRow {
 
 // Where the operations ledger keeps a row's start, restart or stop: the sandbox's process, not the popover that pressed
 // it, so a second surface (the popover, the Connections page) shows the same press held, and its refusal is kept.
-export const PROCESS_PRESSES = `terminal/processes`;
+const PROCESS_PRESSES = `terminal/processes`;
 
 // Delayed relist after an action, to catch a service that reports running then crashes instantly.
 const SETTLE_MS = 1500;

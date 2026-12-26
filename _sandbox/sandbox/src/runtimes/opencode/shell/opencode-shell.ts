@@ -131,7 +131,7 @@ const askBack = (call: ForegroundCall): boolean => {
         writeRunFile(call.dir, RELEASE_FILE, "");
         return true;
     } catch {
-        // allow(silent-catch): a dir tmux-run already removed is a command that finished, with nothing to ask back
+        // a dir tmux-run already removed is a command that finished, with nothing to ask back
         return false;
     }
 };

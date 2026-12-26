@@ -31,7 +31,7 @@ const versionOf = (entry: WorkspaceTreeEntry): string => `${entry.path} ${entry.
 export const decoded = async (url: string): Promise<void> => {
     const probe = new Image();
     probe.src = url;
-    // allow(silent-catch): a picture that will not decode here fails on the <img> too, whose error handler retries it
+    // a picture that will not decode here fails on the <img> too, whose error handler retries it
     await probe.decode?.().catch(() => undefined);
 };
 

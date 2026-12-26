@@ -41,7 +41,7 @@ export interface MirrorEdits {
 }
 
 const headOf = async (checkout: string): Promise<string | undefined> => {
-    // allow(silent-catch): a repo with no head (not cloned, not a checkout) delivers nothing to read.
+    // a repo with no head (not cloned, not a checkout) delivers nothing to read.
     const sha = await defaultGit(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(({ stdout }) => stdout.trim(), () => "");
     return sha === "" ? undefined : sha;
 };
@@ -108,7 +108,7 @@ export const mirrorEdits = (repos: readonly MirrorRepo[], root: string): MirrorE
         close: async () => {
             let paths: readonly string[] = [];
             try {
-                // allow(silent-catch): a delivery that could not be read attributes nothing, leaving what the edit calls said.
+                // a delivery that could not be read attributes nothing, leaving what the edit calls said.
                 paths = await within(delivered().catch(() => []), READ_BUDGET_MS, [], { unref: true });
             } finally {
                 const last = commands;

@@ -6,7 +6,7 @@ import { effectScope, type EffectScope, ref } from "vue";
 import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 const rpc = jest.fn<(procedure: string, input?: unknown) => Promise<object>>();
-// allow(editor-module-mock): the member list and its grants go to the sandbox on screen through its plain client; only the daemon stands in.
+// the member list and its grants go to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock(`../sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 
 const { grantMember, revokeMember, useMembers } = await import(`../useMembers`);

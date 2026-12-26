@@ -31,7 +31,7 @@ const gitHostAlias = (capability: Capability): string | undefined => {
     try {
         return gitHostOf(capability.config).host;
     } catch {
-        // allow(silent-catch): a card whose url does not parse has no git host, so it claims no key.
+        // a card whose url does not parse has no git host, so it claims no key.
         return undefined;
     }
 };
@@ -66,7 +66,7 @@ export const heldSshKeys = (deps: HeldKeysDeps): (() => Promise<readonly HeldKey
                 continue;
             }
             const accounts = capabilities.filter((capability) => gitHostAlias(capability) === alias);
-            // allow(silent-catch): an unreadable policy reads as gateway delivery, which keeps the key the owner's.
+            // an unreadable policy reads as gateway delivery, which keeps the key the owner's.
             const raw = await Promise.all(accounts.map((account) => deps.delivery(account.id).catch((): CredentialDelivery => "gateway")));
             held.push({ alias, key, cards: accounts.map((account) => account.id), forConversations: raw.includes("raw") });
         }

@@ -37,7 +37,7 @@ export const streamDoor = ({ onEnvelope, onStatement, lifetimeMs = 10 * 60_000, 
                     try {
                         controller.enqueue(encoder.encode(text));
                     } catch {
-                        // allow(silent-catch): a stream the reader already left takes no more; stopping it is the answer
+                        // a stream the reader already left takes no more; stopping it is the answer
                         stop();
                     }
                 };

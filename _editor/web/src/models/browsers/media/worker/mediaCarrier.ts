@@ -34,7 +34,7 @@ export const mediaCarrier =
                 session === undefined
                     ? seams.webSocket(url)
                     : seams.streamSocket(session.createBidirectionalStream(), { host: address.host, path: address.pathname, query: address.search.slice(1) }),
-            // allow(silent-catch): a session that could not be asked for is no session; the WebSocket is every viewer's way in.
+            // a session that could not be asked for is no session; the WebSocket is every viewer's way in.
             () => seams.webSocket(url),
         );
     };

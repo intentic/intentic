@@ -55,7 +55,7 @@ const closeWindowsTitled = async (title: string): Promise<void> => {
         if (window.title.includes(title) && window.pid !== undefined) {
             try {
                 process.kill(window.pid);
-            // allow(silent-catch): a program that already ended has nothing left to close
+            // a program that already ended has nothing left to close
             } catch {
                 continue;
             }

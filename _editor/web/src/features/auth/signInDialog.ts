@@ -51,13 +51,13 @@ export interface SignInHost {
     readonly reload: (destination: string) => void;
 }
 
-// allow(module-state): the window's one sign-in ask, raised from the router, the root and the dialog alike
+// the window's one sign-in ask, raised from the router, the root and the dialog alike
 const asked = ref<SignInAsk | undefined>(undefined);
 
 /** The ask on screen; undefined while there is none. */
 export const signInAsk = readonly(asked);
 
-// allow(module-state): the router's half, given once it is built
+// the router's half, given once it is built
 let host: SignInHost | undefined;
 
 /** The router hands over its half; this module may not import it back (layers.json: features sit below the router). */
@@ -69,9 +69,9 @@ export const hostSignIn = (given: SignInHost): void => {
 // module that keeps an account's state (the open conversations, the sandbox's tabs, the extensions it loaded) kept the old
 // one's, so a page that lost its account, or signs in as another than it held, is entered by a fresh load at the
 // destination rather than in place.
-// allow(module-state): about this page's life, which a reload ends
+// about this page's life, which a reload ends
 let lostAnAccount = false;
-// allow(module-state): as above
+// as above
 let heldWhenAsked: string | undefined;
 
 /** Whether signing in now leaves this page holding state that belongs to some other account than the one signed in. */

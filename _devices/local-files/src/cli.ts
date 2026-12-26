@@ -166,7 +166,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
         agents?.close();
         sandboxes.close();
         // A close that fails or hangs never keeps the process alive. The timer stays ref'd: it is the ceiling on this exit.
-        // allow(silent-catch): this process is exiting either way, and a close that failed has nothing left to report to.
+        // this process is exiting either way, and a close that failed has nothing left to report to.
         void within(office.close().catch(() => undefined), OFFICE_CLOSE_MS, undefined).finally(() => {
             void listening.stop(true);
             process.exit(0);

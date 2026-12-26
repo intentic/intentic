@@ -169,7 +169,7 @@ const locate = async (ctx: Context, ask: BaseAsk): Promise<Located> => {
 const headOf = (ctx: Context, dir: string): Promise<string | undefined> =>
     ctx.git(dir, ["rev-parse", "HEAD"]).then(
         ({ stdout }) => stdout.trim(),
-        // allow(silent-catch): a folder git cannot read there is no base, which is the answer.
+        // a folder git cannot read there is no base, which is the answer.
         () => undefined,
     );
 
@@ -179,7 +179,7 @@ const removeBase = async (ctx: Context, base: Located): Promise<void> => {
     const aside = join(ctx.root, `${REMOVING}${randomBytes(4).toString("hex")}`);
     await ctx.deps.withRepoLock(base.repo, async () => {
         await rename(base.dir, aside).catch(undefinedIfMissing);
-        // allow(silent-catch): a link prune cannot drop is dropped by the next; the folder is gone either way.
+        // a link prune cannot drop is dropped by the next; the folder is gone either way.
         await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
     });
     await rm(holdsOf(base.dir), { recursive: true, force: true });
@@ -210,7 +210,7 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
         // A base's folder can be gone with git still naming it: backups leave the bases out (ic sandbox/backup.rs, they
         // are made again from their commit), so a restored sandbox has the links and none of the folders, and git
         // refuses to add a worktree where a missing one is registered.
-        // allow(silent-catch): a link prune cannot drop is dropped by the next; the add below says what is wrong.
+        // a link prune cannot drop is dropped by the next; the add below says what is wrong.
         await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
         await addWorktreeShared(ctx.deps.mainDir(base.repo), base.dir, ["--detach", "-q", base.dir, base.commit], ctx.git);
     });

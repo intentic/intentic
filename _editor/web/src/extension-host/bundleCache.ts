@@ -69,7 +69,7 @@ const browserBundleStorage = (): BundleStorage | undefined => {
     try {
         return `caches` in globalThis && `subtle` in globalThis.crypto ? globalThis.caches : undefined;
     } catch {
-        // allow(silent-catch): storage denied to this page; every bundle is fetched, as without a cache
+        // storage denied to this page; every bundle is fetched, as without a cache
         return undefined;
     }
 };
@@ -157,7 +157,7 @@ export const bundlePass = (sandboxId: string | undefined, current: () => boolean
         try {
             await writeEntry(storage, sandboxId, summary.id, revision, source);
         } catch {
-            // allow(silent-catch): storage full or refused; the next load fetches the bundle again, which is all a missing entry costs
+            // storage full or refused; the next load fetches the bundle again, which is all a missing entry costs
         }
     };
     return {
@@ -171,7 +171,7 @@ export const bundlePass = (sandboxId: string | undefined, current: () => boolean
                 const source = await readEntry(storage, key, revision);
                 return source === undefined || !current() ? undefined : { key, source };
             } catch {
-                // allow(silent-catch): storage refused the read; the bundle is fetched, as without a cache
+                // storage refused the read; the bundle is fetched, as without a cache
                 return undefined;
             }
         },
@@ -179,7 +179,7 @@ export const bundlePass = (sandboxId: string | undefined, current: () => boolean
             try {
                 await (await storage.open(EXTENSION_BUNDLE_CACHE)).delete(entry.key);
             } catch {
-                // allow(silent-catch): storage refused the delete; the entry fails its check again next load and is fetched past again
+                // storage refused the delete; the entry fails its check again next load and is fetched past again
             }
         },
         fetched: (summary, source) => {
@@ -198,7 +198,7 @@ export const bundlePass = (sandboxId: string | undefined, current: () => boolean
             try {
                 listed = await relist();
             } catch {
-                // allow(silent-catch): no confirming list, so nothing is stored; the next load fetches these bundles again
+                // no confirming list, so nothing is stored; the next load fetches these bundles again
                 return;
             }
             for (const { summary, revision, source } of held.splice(0)) {
@@ -220,7 +220,7 @@ const cachedModule = async <M>(hit: CachedBundle, link: (source: string) => Prom
         const linked = await link(hit.source);
         return `module` in linked ? linked : undefined;
     } catch {
-        // allow(silent-catch): the copy is dropped and the bundle fetched fresh, whose own failure is the one reported
+        // the copy is dropped and the bundle fetched fresh, whose own failure is the one reported
         return undefined;
     }
 };

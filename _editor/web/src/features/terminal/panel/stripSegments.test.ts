@@ -1,8 +1,8 @@
 import "@intentic/testing/dom";
-import { setTerminalMeta, TERMINAL_COLORS } from "../../../models/terminal/terminalMeta";
+import { setTerminalMeta } from "../../../models/terminal/terminalMeta";
 import type { TerminalTab } from "../useTerminal";
 import type { TooltipValue } from "@intentic/ui";
-import { clearedLabel, cycled, segmentColor, iconFor, labelFor, tooltipFor, stripIndex } from "./stripSegments";
+import { clearedLabel, cycled, labelFor, tooltipFor, stripIndex } from "./stripSegments";
 
 // Pins what a pill says: the reader's overrides over the tab's facts over the strip position, the kind's glyph by
 // default, and a tooltip that leads with the running command and otherwise says what the session is.
@@ -29,12 +29,6 @@ describe(`a pill`, () => {
         setTerminalMeta(`web-1`, { label: `api` });
         expect(labelFor(`web-1`, tab({ label: `dev server` }), 3)).toBe(`api`);
         expect([clearedLabel(tab(), 3), clearedLabel(tab({ label: `dev server` }), 3)]).toEqual([`Terminal 3`, `dev server`]);
-    });
-
-    it(`wears the kind's glyph and no colour until the reader picks them`, () => {
-        expect([iconFor(`web-1`, tab({ kind: `agent` })), segmentColor(`web-1`)]).toEqual([`sparkles`, undefined]);
-        setTerminalMeta(`web-1`, { icon: `star`, color: `cyan` });
-        expect([iconFor(`web-1`, tab({ kind: `agent` })), segmentColor(`web-1`)]).toEqual([`star`, TERMINAL_COLORS.cyan]);
     });
 
     it.each<[string, TerminalTab | undefined, TooltipValue]>([

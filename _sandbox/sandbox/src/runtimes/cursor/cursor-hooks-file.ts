@@ -26,7 +26,7 @@ const hooksInForce = async (): Promise<z.infer<typeof HooksFileSchema>["hooks"] 
     try {
         return HooksFileSchema.parse(JSON.parse(await readFile(enterpriseHooksPath(), "utf8"))).hooks;
     } catch {
-        // allow(silent-catch): an absent or unreadable hooks file installs none of the hooks, which is the answer.
+        // an absent or unreadable hooks file installs none of the hooks, which is the answer.
         return undefined;
     }
 };

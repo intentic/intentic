@@ -174,7 +174,7 @@ const instructionFilesBelow = (root: string, kept: readonly string[], file: stri
             .filter((path) => !kept.includes(path))
             .toSorted();
     } catch {
-        // allow(silent-catch): an unreadable root names no repository's file, and the note says only what it read
+        // an unreadable root names no repository's file, and the note says only what it read
         return [];
     }
 };
@@ -189,7 +189,7 @@ const claudeMdNear = (root: string, start: string): boolean => {
         try {
             return readdirSync(folder).includes("CLAUDE.md");
         } catch {
-            // allow(silent-catch): a folder that cannot be read holds nothing the note could name
+            // a folder that cannot be read holds nothing the note could name
             return false;
         }
     };

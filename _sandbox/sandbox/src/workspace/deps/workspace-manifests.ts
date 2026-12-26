@@ -66,7 +66,7 @@ export const readWorkspaceManifests = async (repoDir: string): Promise<Workspace
     const excluded = negated(globs);
     const expanded = await Promise.all(globs.filter((glob) => !glob.startsWith("!")).map((glob) => expandGlob(repoDir, glob)));
     const dirs = expanded.flat().filter((dir) => !excluded.has(dir));
-    // allow(silent-catch): a manifest that cannot be read names no package, as one that does not parse.
+    // a manifest that cannot be read names no package, as one that does not parse.
     const texts = await Promise.all(dirs.map((dir) => readFile(join(repoDir, dir, "package.json"), "utf8").catch(() => "")));
     const found = new Map<string, WorkspaceManifest>();
     for (const [index, dir] of dirs.entries()) {

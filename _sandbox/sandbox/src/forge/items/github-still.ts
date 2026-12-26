@@ -48,7 +48,7 @@ const askList = async (fetchFn: FetchFn, project: ForgeProject, etag: string | u
             return named === null ? "unknown" : { etag: named, rows: RowsSchema.parse(await response.json()) };
         });
     } catch (error) {
-        // allow(silent-catch): the list only spares the query; the query, asked next, answers or says what is wrong.
+        // the list only spares the query; the query, asked next, answers or says what is wrong.
         return error instanceof CiRefused && (error.status === 404 || error.status === 410) ? "listless" : "unknown";
     }
 };

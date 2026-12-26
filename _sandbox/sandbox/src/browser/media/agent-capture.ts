@@ -79,7 +79,7 @@ const VISIBILITY_MS = 1_000;
 
 // A background tab is `hidden` to its own document: Chromium tells a page when it stops being the one shown.
 const visibleNow = async (page: Page): Promise<boolean> =>
-    // allow(silent-catch): a page closed, navigating or too busy to answer is not one the screen can be trusted to show.
+    // a page closed, navigating or too busy to answer is not one the screen can be trusted to show.
     (await withTimeout(page.evaluate(() => document.visibilityState), VISIBILITY_MS).catch(() => undefined)) === "visible";
 
 export const captureSeams: CaptureSeams = {

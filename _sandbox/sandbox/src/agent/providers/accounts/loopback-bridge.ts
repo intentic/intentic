@@ -126,7 +126,7 @@ const landingState = (target: LoopbackTarget, url: string): string | null => {
     try {
         const landed = new URL(url);
         return landed.port === String(target.port) && landed.pathname === target.path ? landed.searchParams.get("state") : null;
-        // allow(silent-catch): A malformed landing URL cannot satisfy the expected sign-in state.
+        // A malformed landing URL cannot satisfy the expected sign-in state.
     } catch {
         return null;
     }
@@ -259,7 +259,7 @@ export const loopbackRedirectOf = (authorizeUrl: string): Pick<LoopbackTarget, "
             return undefined;
         }
         return { host: redirect.hostname, port, path: redirect.pathname };
-        // allow(silent-catch): A malformed authorization or redirect URL cannot supply a loopback target.
+        // A malformed authorization or redirect URL cannot supply a loopback target.
     } catch {
         return undefined;
     }

@@ -127,7 +127,7 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
             }
             first = false;
         } catch {
-            // allow(silent-catch): a locked or absent keyring answers nothing new; the next read asks again
+            // a locked or absent keyring answers nothing new; the next read asks again
         }
     };
     return whileSeen(read, { near: POLL_MS, away: AWAY_MS });

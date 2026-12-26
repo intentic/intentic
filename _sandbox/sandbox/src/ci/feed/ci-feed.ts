@@ -23,7 +23,7 @@ export const ciFeedRoute = (keepAliveMs: number = CI_FEED_KEEPALIVE_MS) => async
     streamSSE(c, async (sse) => {
         // Frames go out one write at a time; a write to a stream the reader already closed is dropped.
         let tail: Promise<unknown> = Promise.resolve();
-        // allow(silent-catch): the only failure is a reader that went away, which the abort below also ends
+        // the only failure is a reader that went away, which the abort below also ends
         const write = (text: string): void => void (tail = tail.then(() => sse.write(text)).catch(() => undefined));
         const stop = subscribeCiFeed((event) => write(`data: ${JSON.stringify(event)}\n\n`));
         // Said at once, so the headers go out and the reader knows it is subscribed before the first frame.

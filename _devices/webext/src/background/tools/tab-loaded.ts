@@ -43,7 +43,7 @@ export const untilTabSettled = async (tabId: number, capMs: number = OPEN_LOAD_C
         };
         chrome.tabs.onUpdated.addListener(onUpdated);
     });
-    // allow(silent-catch): a tab that closed has nothing left to load, which is settled
+    // a tab that closed has nothing left to load, which is settled
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (tab?.status !== "loading") {
         finish(true);
@@ -72,7 +72,7 @@ export const untilTabMoves = async (tabId: number, fromUrl: string, capMs: numbe
         };
         chrome.tabs.onUpdated.addListener(onUpdated);
     });
-    // allow(silent-catch): a tab that closed has moved as far as it will, which the look after says
+    // a tab that closed has moved as far as it will, which the look after says
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (tab === undefined || tab.status === "loading" || (tab.url !== undefined && tab.url !== fromUrl)) {
         finish(true);

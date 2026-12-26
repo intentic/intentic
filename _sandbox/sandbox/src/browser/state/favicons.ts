@@ -310,7 +310,7 @@ export class FaviconCache {
             return inflight;
         }
         const fetching = fetchIcon(url)
-            // allow(silent-catch): an icon that cannot be fetched is a tab drawn with its glyph, and held as a miss.
+            // an icon that cannot be fetched is a tab drawn with its glyph, and held as a miss.
             .catch(() => undefined)
             .then((bytes) => {
                 const icon = bytes === undefined ? undefined : this.#read(bytes);

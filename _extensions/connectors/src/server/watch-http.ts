@@ -20,7 +20,7 @@ export const timedFetch = async (fetch: CheckFetch, url: string, headers: Record
             signal: signal === undefined ? deadline : AbortSignal.any([signal, deadline]),
         });
         if (!response.ok) {
-            // allow(silent-catch): cancelling cannot change the HTTP refusal the check already received.
+            // cancelling cannot change the HTTP refusal the check already received.
             await response.body?.cancel().catch(() => undefined);
         }
         return { response };

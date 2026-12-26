@@ -13,7 +13,7 @@ const hostOf = (url: string): string => {
         const host = new URL(url).host;
         return host === `` ? url : host;
     } catch {
-        // allow(silent-catch): an address with no host (a data: or about: page) is named as written.
+        // an address with no host (a data: or about: page) is named as written.
         return url;
     }
 };

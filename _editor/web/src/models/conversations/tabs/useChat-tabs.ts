@@ -362,14 +362,14 @@ watch(drawsChat, (draws) => {
 });
 
 // A signal since the caret belongs to whichever surface is mounted; a counter so repeat requests each land.
-// allow(module-state): an event counter a mounted surface watches; setting it back would itself be an event
+// an event counter a mounted surface watches; setting it back would itself be an event
 export const composerFocus = ref(0);
 export const focusComposer = (): void => {
     composerFocus.value++;
 };
 
 // Scroll counterpart of composerFocus; a counter since re-focusing the same tab is still a distinct request.
-// allow(module-state): an event counter a mounted surface watches; setting it back would itself be an event
+// an event counter a mounted surface watches; setting it back would itself be an event
 export const tabReveal = ref(0);
 
 const isOpen = (conversationId: string): boolean => conversations.value.some((conversation) => conversation.conversationId === conversationId);

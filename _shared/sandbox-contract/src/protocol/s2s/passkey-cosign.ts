@@ -131,7 +131,7 @@ const signatureVerifies = async (publicKey: PasskeyCosign["publicKey"], signed: 
         const key = await subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
         return await subtle.verify({ name: "RSASSA-PKCS1-v1_5" }, key, buffer(signature), buffer(signed));
     } catch {
-        // allow(silent-catch): a key WebCrypto cannot import, or a signature it cannot read, verifies nothing
+        // a key WebCrypto cannot import, or a signature it cannot read, verifies nothing
         return false;
     }
 };
@@ -142,7 +142,7 @@ const clientDataOf = (bytes: Uint8Array): { readonly type: string; readonly chal
         const parsed = z.object({ type: z.string(), challenge: z.string() }).safeParse(JSON.parse(fromUtf8(bytes)));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): bytes that are not UTF-8 JSON are no client data, which the caller refuses
+        // bytes that are not UTF-8 JSON are no client data, which the caller refuses
         return undefined;
     }
 };

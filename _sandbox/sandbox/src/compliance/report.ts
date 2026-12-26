@@ -73,7 +73,7 @@ const hostOf = (url: string | undefined): string | undefined => {
     try {
         return new URL(url).hostname;
     } catch {
-        // allow(silent-catch): a value that is not an address names no host to list.
+        // a value that is not an address names no host to list.
         return undefined;
     }
 };

@@ -119,7 +119,7 @@ export const bookmarksStore = (deps: BookmarksStoreDeps): BookmarksStore => {
             return result;
         };
         const next = (queues.get(profile) ?? Promise.resolve()).then(run, run);
-        // allow(silent-catch): the queue only orders the changes; each one's refusal is answered to its own caller.
+        // the queue only orders the changes; each one's refusal is answered to its own caller.
         queues.set(profile, next.catch(() => undefined));
         return next;
     };

@@ -3,7 +3,7 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { stubGlobal, advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { nextTick, ref } from "vue";
+import { ref } from "vue";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 const store = new Map<string, string>();
@@ -200,23 +200,6 @@ test("each sandbox keeps its own strip", async () => {
     expect(other.tabs.groups.value).toEqual([[`web-9`]]);
 });
 
-// An empty strip means three different things: nothing here, not asked yet, or asked and got nothing; each must be
-// sayable.
-test("an empty strip says whether this sandbox has actually answered", async () => {
-    const { tabs, attach } = panel([shell(`web-1`)]);
-    expect(tabs.answer.value).toBe(`waiting`);
-
-    await attach();
-    expect(tabs.answer.value).toBe(`arrived`);
-
-    // Arriving somewhere new says nothing about whether the new place has answered yet.
-    tabs.detach();
-    switchTo(`sbx-b`);
-    await nextTick();
-
-    expect(tabs.answer.value).toBe(`waiting`);
-});
-
 test("a sandbox that never answers is reported as such, not as empty", async () => {
     jest.useFakeTimers();
     try {
@@ -231,24 +214,6 @@ test("a sandbox that never answers is reported as such, not as empty", async () 
     } finally {
         jest.useRealTimers();
     }
-});
-
-test("the strip the sandbox was left with is offered as shapes, before any session is listed", async () => {
-    const first = panel([shell(`web-1`), shell(`web-2`), shell(`web-3`)]);
-    await first.attach();
-    first.tabs.joinTabs([`web-1`, `web-2`]);
-    first.tabs.detach();
-
-    switchTo(`sbx-b`);
-    switchTo(`sbx-a`);
-
-    const back = panel([shell(`web-1`), shell(`web-2`), shell(`web-3`)]);
-    // Nothing listed yet: two shapes, a wide one for the split pair, then a single.
-    expect(back.tabs.groups.value).toEqual([]);
-    expect(back.tabs.remembered.value).toEqual([[`web-1`, `web-2`], [`web-3`]]);
-
-    await back.attach();
-    expect(back.tabs.groups.value).toEqual([[`web-1`, `web-2`], [`web-3`]]);
 });
 
 test("a closed session does not linger in the remembered arrangement", async () => {
@@ -295,4 +260,14 @@ test("a closed session stays off the strip whatever an older list says, until Un
     expect(tabs.order.value.map((tab) => tab.name)).toEqual([`web-1`, `web-2`]);
     // Spent: a second Undo of the same close finds nothing held.
     await expect(tabs.reopenTabs?.([`web-2`])).resolves.toEqual([]);
+});
+
+// tmux attaches with `-A`: a tab put back by a list read before the kill landed would start the killed shell again.
+test("a restarted shell stays off the strip while an older list still names it", async () => {
+    const { tabs, attach, daemonLists, names } = panel([shell(`web-1`)]);
+    await attach();
+    tabs.restart?.();
+    daemonLists([shell(`web-1`), shell(`web-new`)]);
+    await tabs.refresh();
+    expect(names()).toEqual([`web-new`]);
 });

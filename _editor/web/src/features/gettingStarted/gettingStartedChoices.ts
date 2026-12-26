@@ -27,7 +27,7 @@ const readStored = (sandboxId: string | undefined): Choices => {
     try {
         const raw: unknown = JSON.parse(localStorage.getItem(storageKey(sandboxId)) ?? `null`);
         return typeof raw === `object` && raw !== null ? fromWire(raw as { hidden?: boolean; skipped?: string[] }) : NONE;
-        // allow(silent-catch): unreadable storage reads as nothing said, which is what a fresh browser would show.
+        // unreadable storage reads as nothing said, which is what a fresh browser would show.
     } catch {
         return NONE;
     }
@@ -36,7 +36,7 @@ const readStored = (sandboxId: string | undefined): Choices => {
 const writeStored = (sandboxId: string | undefined, choices: Choices): void => {
     try {
         localStorage.setItem(storageKey(sandboxId), JSON.stringify(choices));
-        // allow(silent-catch): a browser that refuses storage keeps the choice for this page load, in memory.
+        // a browser that refuses storage keeps the choice for this page load, in memory.
     } catch {}
 };
 
@@ -84,7 +84,7 @@ const save = async (next: Choices): Promise<void> => {
             choices.value = fromWire(kept);
         }
     } catch {
-        // allow(silent-catch): a choice the sandbox could not take stands in this browser, which is where it was made.
+        // a choice the sandbox could not take stands in this browser, which is where it was made.
     }
 };
 

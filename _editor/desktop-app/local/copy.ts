@@ -75,10 +75,10 @@ const signInWithCode = async (typed: string): Promise<string | undefined> => {
             body: JSON.stringify({ code: typed }),
         });
     } catch {
-        // allow(silent-catch): a sandbox that does not answer is said in the page's own words below
+        // a sandbox that does not answer is said in the page's own words below
         return t(`desktop.machineFace.copyCodeFailed`);
     }
-    // allow(silent-catch): an answer that is not the session reads as no session, refused in the page's words below
+    // an answer that is not the session reads as no session, refused in the page's words below
     const session: unknown = answer.ok ? await answer.json().catch(() => undefined) : undefined;
     const handoff = parseCopyHandoff(JSON.stringify({ v: 1, session, sandbox: { tier: `owner` } }));
     if (handoff === undefined) {

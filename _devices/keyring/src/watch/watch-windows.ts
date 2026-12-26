@@ -63,9 +63,9 @@ namespace IntenticKeyring {
       lock (gate) { Console.Out.WriteLine("intentic-keyring>" + json); Console.Out.Flush(); }
     }
     static string PathOf(int pid) {
-      // allow(silent-catch): a process of another user or one already gone hides its path; its name is the next best
+      // a process of another user or one already gone hides its path; its name is the next best
       try { return Process.GetProcessById(pid).MainModule.FileName; } catch (Exception) { }
-      // allow(silent-catch): and a process gone by now has neither, which reads as no program
+      // and a process gone by now has neither, which reads as no program
       try { return Process.GetProcessById(pid).ProcessName + ".exe"; } catch (Exception) { }
       return "";
     }
@@ -90,7 +90,7 @@ namespace IntenticKeyring {
           System.Windows.Rect r = element.Current.BoundingRectangle;
           Say("{\"event\":\"focus\",\"password\":" + (element.Current.IsPassword ? "true" : "false") + ",\"path\":" + KeyringJson.Str(PathOf(pid)) +
               ",\"x\":" + Whole(r.Left) + ",\"y\":" + Whole(r.Top) + ",\"width\":" + Whole(r.Width) + ",\"height\":" + Whole(r.Height) + "}");
-        // allow(silent-catch): an element that vanished while focus moved has nothing to report, and the next focus does
+        // an element that vanished while focus moved has nothing to report, and the next focus does
         } catch (Exception) { }
       });
       Thread reader = new Thread(delegate() {

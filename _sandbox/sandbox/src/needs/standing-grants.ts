@@ -112,7 +112,7 @@ export const standingGrants = async (deps: StandingGrantsDeps): Promise<Standing
                 .map(({ subject, grant: released }) => ({ subject, approvedBy: released.approvedBy, at: released.at })),
         };
     });
-    // allow(silent-catch): a record that cannot be read leaves the stacks out rather than claiming none is granted; a deploy refuses on it by itself, in words
+    // a record that cannot be read leaves the stacks out rather than claiming none is granted; a deploy refuses on it by itself, in words
     const stacks = await deps.stackGrants.list().catch(() => undefined);
     // The most recently widened first: the one a person just allowed is the one they came to check.
     return {

@@ -36,7 +36,7 @@ const probeDeployedBuild = async (): Promise<DeployedBuild> => {
         const id = typeof body.buildId === `string` && body.buildId !== `` ? body.buildId : undefined;
         return id === undefined ? { status: response.status } : { status: response.status, buildId: id };
     } catch {
-        // allow(silent-catch): malformed build.json leaves buildId unknown rather than treating a 200 host as down.
+        // malformed build.json leaves buildId unknown rather than treating a 200 host as down.
         return { status: response.status };
     }
 };
@@ -58,7 +58,7 @@ export const decideChunkReload = async (status: ChunkAssetStatus): Promise<Chunk
     try {
         answer = await probeDeployedBuild();
     } catch {
-        // allow(silent-catch): an unanswered probe means the editor's origin cannot be reached, so reloading cannot help.
+        // an unanswered probe means the editor's origin cannot be reached, so reloading cannot help.
         platformHealth.noteUnreachable();
         return `skip`;
     }

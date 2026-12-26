@@ -39,7 +39,7 @@ export const busAddress = (display: Display): string => `unix:path=${busSocket(d
 const installed = async (path: string): Promise<boolean> =>
     await access(path, constants.X_OK).then(
         () => true,
-        // allow(silent-catch): a program that is not there, or not runnable, is what the false answer says
+        // a program that is not there, or not runnable, is what the false answer says
         () => false,
     );
 
@@ -85,7 +85,7 @@ const atSpiPublished = async (display: Display): Promise<boolean> => {
         const { stdout } = await exec(XPROP, ["-root", "AT_SPI_BUS"], { env: { ...process.env, DISPLAY: display.name }, timeout: 2_000 });
         return stdout.includes(`${busDir(display)}/at-spi/`);
     } catch {
-        // allow(silent-catch): a display that does not answer has published nothing yet; the wait asks again
+        // a display that does not answer has published nothing yet; the wait asks again
         return false;
     }
 };

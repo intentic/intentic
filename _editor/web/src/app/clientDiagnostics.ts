@@ -111,7 +111,7 @@ const tabId = ((): string | undefined => {
         const fresh = randomId();
         sessionStorage.setItem(TAB_KEY, fresh);
         return fresh;
-        // allow(silent-catch): storage off (private mode, site data blocked); the page id still tells the load apart
+        // storage off (private mode, site data blocked); the page id still tells the load apart
     } catch {
         return undefined;
     }
@@ -140,7 +140,7 @@ const replayId = (): string | undefined => {
                 return stored.data.$sesid[1].slice(0, 100);
             }
         }
-        // allow(silent-catch): storage off, or a record this build cannot parse; the report goes without the join
+        // storage off, or a record this build cannot parse; the report goes without the join
     } catch {
         // Storage off, or a shape this build does not know: the report goes without the join.
     }

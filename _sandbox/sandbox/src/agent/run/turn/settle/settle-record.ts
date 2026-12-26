@@ -65,7 +65,7 @@ const noteArtifacts = async (run: SettledRun, artifacts: NonNullable<RecordPorts
         ]);
         run.noteArtifacts({ named, made });
     } catch {
-        // allow(silent-catch): whoever looks logs its own failure (sessions/record/named-artifacts.ts); the record goes on.
+        // whoever looks logs its own failure (sessions/record/named-artifacts.ts); the record goes on.
     }
 };
 
@@ -86,7 +86,7 @@ export const settleRecord = async (run: SettledRun, { transcript, artifacts }: R
     try {
         return (await transcript(run.rows, run.steerRows)) !== false;
     } catch {
-        // allow(silent-catch): a write that threw is one that did not land, which the answer carries on.
+        // a write that threw is one that did not land, which the answer carries on.
         return false;
     }
 };

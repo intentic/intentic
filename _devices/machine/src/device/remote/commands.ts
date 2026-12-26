@@ -69,7 +69,7 @@ const status = buildCommand<StatusFlags>({
         const said = await readRemotedStatus();
         const running = said !== undefined && isProcessAlive(said.pid);
         if (flags.json) {
-            // allow(terminal-output): the --json document, one line
+            // the --json document, one line
             this.process.stdout.write(`${JSON.stringify(running ? { running, ...said } : { running: false })}\n`);
             return;
         }

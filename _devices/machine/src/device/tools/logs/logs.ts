@@ -72,7 +72,7 @@ const listDeviceLogs = async (icDir: string): Promise<DeviceLog[]> => {
             return info === undefined ? undefined : { name: basename(path), path, kind, ...info };
         }),
     );
-    // allow(silent-catch): no ic log folder is an ic that has not logged a run on this machine
+    // no ic log folder is an ic that has not logged a run on this machine
     const names = await readdir(icDir).catch((): string[] => []);
     const ic = await Promise.all(
         names.map(async (file) => {

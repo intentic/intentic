@@ -178,7 +178,7 @@ export const turnCheckHooks = (
             return [];
         }
     };
-    // allow(silent-catch): a type check that cannot run is no finding about the change, and no reason to hold the Stop
+    // a type check that cannot run is no finding about the change, and no reason to hold the Stop
     const typeNote = async (): Promise<string | undefined> => atTurnEnd?.().catch(() => undefined);
     const repoSeconds = checking ? Math.ceil((checks.rules.length * TURN_CHECK_CEILING_MS) / 1000) : 0;
     return {

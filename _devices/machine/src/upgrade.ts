@@ -395,7 +395,7 @@ export const realUpgradeExec = (
     restart,
     discard: async (path) => await rm(path, { force: true }).catch(() => undefined),
     withLauncher: process.platform === "win32",
-    // allow(silent-catch): an agent file that cannot be read has no age, and a source build without one is left alone
+    // an agent file that cannot be read has no age, and a source build without one is left alone
     installedAgeMs: async () => await stat(agent).then((info) => Math.max(0, Date.now() - info.mtimeMs)).catch(() => undefined),
 });
 

@@ -29,7 +29,7 @@ const packageJsonName = (text: string): string | undefined => PackageJsonSchema.
 const cargoTomlName = (text: string): string | undefined => {
     try {
         return CargoTomlSchema.safeParse(parseToml(text)).data?.package?.name;
-        // allow(silent-catch): A Cargo.toml mid-edit names no crate this grouping can trust.
+        // A Cargo.toml mid-edit names no crate this grouping can trust.
     } catch {
         return undefined;
     }

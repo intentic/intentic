@@ -102,7 +102,7 @@ export const readFresh = (readings: Readings, device: string): Promise<DeviceApp
             }
         }
     })();
-    // allow(silent-catch): whoever waits on the reading hears its failure; a state read that stopped waiting has it in `failures`
+    // whoever waits on the reading hears its failure; a state read that stopped waiting has it in `failures`
     read.catch(() => undefined);
     readings.reading.set(device, read);
     return read;

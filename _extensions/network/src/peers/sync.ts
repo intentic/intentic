@@ -167,7 +167,7 @@ const askWitnesses = async (
                 kept.push({ witness: witness.address, fingerprint, size: cosignature.size, cosignedAt: cosignature.cosignedAt });
             }
         } catch {
-            // allow(silent-catch): a witness that cannot be reached cosigns nothing this round; the tab counts who did
+            // a witness that cannot be reached cosigns nothing this round; the tab counts who did
             continue;
         }
     }
@@ -185,7 +185,7 @@ const refreshCatalog = async (deps: SyncDeps, peer: Peer, document: SandboxIdent
 
 const afterCheckpoint = async (deps: SyncDeps, peer: Peer, document: SandboxIdentity, checkpoint: Checkpoint, facts: CheckpointFacts, signal: AbortSignal): Promise<void> => {
     deps.peers.witnessed(peer.sourceId, await askWitnesses(deps, peer.address, checkpoint, facts, signal));
-    // allow(silent-catch): a catalog that cannot be read now keeps the one verified before
+    // a catalog that cannot be read now keeps the one verified before
     await refreshCatalog(deps, peer, document, signal).catch(() => undefined);
 };
 

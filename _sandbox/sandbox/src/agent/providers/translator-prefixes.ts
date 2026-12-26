@@ -63,7 +63,7 @@ export const createAccountPinning = (params: {
                 headers: { ...auth, "content-type": "application/json" },
                 body: JSON.stringify({ name, prefix }),
             });
-            // allow(silent-catch): a refusal whose body cannot be read is still reported, by its status.
+            // a refusal whose body cannot be read is still reported, by its status.
             return response.ok ? undefined : `the translator answered ${String(response.status)}: ${(await response.text().catch(() => "")).slice(0, 200)}`;
         } catch (error) {
             return error instanceof Error ? error.message : "the translator could not be reached";

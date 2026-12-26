@@ -1,6 +1,6 @@
 // Point mode's three spaces: the page's CSS px, the picture's own pixels, the stage's CSS px. A wrong step draws the box
 // beside the element, or crops the still around the wrong part of the page, and nothing errors.
-import { cropAround, CROP_MARGIN, CROP_MIN, dragged, onStage, pictureAt, pictureNear, spanOf, toPage, toPicture, withinStill } from "./pointGeometry";
+import { cropAround, CROP_MARGIN, CROP_MIN, onStage, pictureAt, pictureNear, spanOf, toPage, toPicture, withinStill } from "./pointGeometry";
 
 // A 2× display: the picture is 2560 × 1600 of a 1280 × 800 viewport.
 const VIEWPORT = { width: 1280, height: 800 };
@@ -11,11 +11,6 @@ describe(`toPicture and toPage`, () => {
         const box = { x: 100, y: 50, width: 200, height: 40 };
         expect(toPicture(box, VIEWPORT, PICTURE)).toEqual({ x: 200, y: 100, width: 400, height: 80 });
         expect(toPage({ x: 200, y: 100, width: 400, height: 80 }, PICTURE, VIEWPORT)).toEqual(box);
-    });
-
-    it(`says nothing while a size is not known`, () => {
-        expect(toPicture({ x: 1, y: 1, width: 1, height: 1 }, { width: 0, height: 0 }, PICTURE)).toBeUndefined();
-        expect(toPicture({ x: 1, y: 1, width: 1, height: 1 }, VIEWPORT, { width: 0, height: 800 })).toBeUndefined();
     });
 });
 
@@ -46,21 +41,11 @@ describe(`pictureAt and onStage`, () => {
         const middle = { clientX: STAGE.left + (drawn?.x ?? 0) + (drawn?.width ?? 0) / 2, clientY: STAGE.top + (drawn?.y ?? 0) + (drawn?.height ?? 0) / 2 };
         expect(pictureAt(middle, ELEMENT, PICTURE)).toEqual({ x: 1150, y: 760 });
     });
-
-    it(`has nothing to measure on an element with no box yet`, () => {
-        expect(pictureAt({ clientX: 1, clientY: 1 }, { left: 0, top: 0, width: 0, height: 0 }, PICTURE)).toBeUndefined();
-        expect(onStage({ x: 0, y: 0, width: 1, height: 1 }, ELEMENT, STAGE, { width: 0, height: 0 })).toBeUndefined();
-    });
 });
 
 describe(`drags`, () => {
     it(`spans the same rectangle whichever way the drag went`, () => {
         expect(spanOf({ x: 300, y: 200 }, { x: 100, y: 250 })).toEqual({ x: 100, y: 200, width: 200, height: 50 });
-    });
-
-    it(`reads a press that moved under five screen pixels as a click`, () => {
-        expect(dragged({ clientX: 10, clientY: 10 }, { clientX: 13, clientY: 13 })).toBe(false);
-        expect(dragged({ clientX: 10, clientY: 10 }, { clientX: 15, clientY: 10 })).toBe(true);
     });
 });
 

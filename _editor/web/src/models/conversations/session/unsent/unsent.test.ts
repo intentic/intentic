@@ -18,11 +18,11 @@ const stop = jest.fn<SandboxRpc["agent"]["stop"]>();
 const queueRemove = jest.fn<SandboxRpc["agent"]["queueRemove"]>();
 const rerouteTurn = jest.fn<SandboxRpc["agent"]["rerouteTurn"]>();
 const pick = jest.fn<SandboxRpc["agent"]["pick"]>();
-// allow(editor-module-mock): a conversation reaches the daemon through the plain client, with no seam to hand it; only the daemon stands in.
+// a conversation reaches the daemon through the plain client, with no seam to hand it; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({ agent: { run, attach, stop, queueRemove, rerouteTurn, pick } }),
 }));
-// allow(editor-module-mock): the model lists are read once per page, and nothing here is about them.
+// the model lists are read once per page, and nothing here is about them.
 jest.doMock("../../accounts/useChat-catalog", () => ({ loadProviderModels: jest.fn(async () => {}) }));
 
 const { Conversation } = await import("../conversation");

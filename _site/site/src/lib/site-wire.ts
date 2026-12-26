@@ -93,7 +93,7 @@ const parsedBody = (raw: string): Json | undefined => {
         // SAFETY: JSON.parse returns only the values the Json union names (strings, numbers, booleans, null, arrays, objects).
         return JSON.parse(raw) as Json;
     } catch {
-        // allow(silent-catch): anyone can post here; a body that is not JSON is dropped like any other malformed one.
+        // anyone can post here; a body that is not JSON is dropped like any other malformed one.
         return undefined;
     }
 };
@@ -225,7 +225,7 @@ export const handleSiteWire = async (request: Request, env: WireEnv, country: st
             body: JSON.stringify(posthogBatch(env.POSTHOG_KEY, url.origin, id, await sessionId(id, now), country, events, now)),
         });
     } catch {
-        // allow(silent-catch): a PostHog outage costs a count, never the page.
+        // a PostHog outage costs a count, never the page.
     }
     return NOTHING();
 };

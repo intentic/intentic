@@ -96,7 +96,7 @@ export const catchUpHooks = (catchUp: MainCatchUp | undefined, quiet: () => Prom
                                 push(frame);
                             }
                         } catch {
-                            // allow(silent-catch): optional; the placement logs its own faults, and a missed catch-up is
+                            // optional; the placement logs its own faults, and a missed catch-up is
                             // only the land's rebase doing this later, as it always did.
                         } finally {
                             running = false;

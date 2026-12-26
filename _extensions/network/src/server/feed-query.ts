@@ -64,7 +64,7 @@ export const afterClause = (order: FeedOrder, cursor: string): Clause => {
     try {
         decoded = JSON.parse(Buffer.from(cursor, `base64url`).toString(`utf8`));
     } catch {
-        // allow(silent-catch): a cursor that is not JSON is refused below, with the same words as any other bad cursor
+        // a cursor that is not JSON is refused below, with the same words as any other bad cursor
         decoded = undefined;
     }
     const parsed = CursorSchema.safeParse(decoded);

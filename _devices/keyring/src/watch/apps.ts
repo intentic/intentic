@@ -33,7 +33,7 @@ export const watchEventOf = (line: string): WatchEvent | undefined => {
         const parsed = WatchEventSchema.safeParse(JSON.parse(line.slice(at + ANSWER_MARK.length)));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a line that is not JSON is not an event, and the watcher prints nothing else worth reading
+        // a line that is not JSON is not an event, and the watcher prints nothing else worth reading
         return undefined;
     }
 };

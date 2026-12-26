@@ -80,7 +80,7 @@ const beforeEdit = async (turn: TurnSiblings, input: HookInput): Promise<HookAns
     }
     if (siblingOf(path, plan.root, turn.opened) !== undefined) {
         const rel = relative(plan.root, path);
-        // allow(silent-catch): a file new to the repository has no time to keep, and one unreadable is the edit's to report.
+        // a file new to the repository has no time to keep, and one unreadable is the edit's to report.
         await keepTime(join(plan.root, rel), join(plan.worktree, rel)).catch(() => undefined);
     }
     return {};
@@ -97,7 +97,7 @@ const beforeCommand = async (turn: TurnSiblings, input: HookInput): Promise<Hook
         try {
             await open(turn, written);
         } catch {
-            // allow(silent-catch): the command meets the read-only mount if it does write there, and says why then (afterRefusal).
+            // the command meets the read-only mount if it does write there, and says why then (afterRefusal).
         }
     }
     return {};

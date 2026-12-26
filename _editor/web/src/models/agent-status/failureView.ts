@@ -235,7 +235,7 @@ const ownLine = (said: string, kind: FailureKind | undefined): Pick<FailureView,
 
 // A command of the sandbox's own that failed under the turn (its git, most often): the command line and the tool's English
 // are for the details, never the line.
-// allow(dependency-text): execFile's own words in front of a failed command's; any other wording is said as it came.
+// execFile's own words in front of a failed command's; any other wording is said as it came.
 const COMMAND_FAILED = /^Command failed: /;
 
 // A failure nothing coded: a safeguard flag by the CLI's words for one, else what its words say, else unclassified.

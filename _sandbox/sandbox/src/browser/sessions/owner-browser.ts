@@ -136,7 +136,7 @@ const readPreferences = async (path: string): Promise<z.infer<typeof Preferences
 
 export const seedPreferences = async (userDataDir: string, languages: readonly string[]): Promise<void> => {
     const path = join(userDataDir, "Default", "Preferences");
-    // allow(silent-catch): a file that cannot be read (permissions, a directory in its place) is left for Chromium.
+    // a file that cannot be read (permissions, a directory in its place) is left for Chromium.
     const prefs = await readPreferences(path).catch(() => undefined);
     if (prefs === undefined) {
         return;
@@ -181,11 +181,11 @@ export const isOwnerWindow = (argv: readonly string[], userDataDir: string): boo
 // crashes, holding the profile so every later window on it fails to start. The route's profile lock means no window
 // of this daemon's is open on the profile when this runs, so a marked browser still on it is one of those, and goes.
 const reapOrphans = async (userDataDir: string): Promise<void> => {
-    // allow(silent-catch): no /proc is a platform with nothing of ours to reap
+    // no /proc is a platform with nothing of ours to reap
     const pids = (await readdir("/proc").catch((): string[] => [])).filter((name) => /^\d+$/.test(name));
     const orphans: number[] = [];
     for (const pid of pids) {
-        // allow(silent-catch): a process gone between the listing and the read is no window left to reap
+        // a process gone between the listing and the read is no window left to reap
         // one small file per process, once per window opened
         const argv = (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0");
         if (isOwnerWindow(argv, userDataDir)) {
@@ -196,7 +196,7 @@ const reapOrphans = async (userDataDir: string): Promise<void> => {
         try {
             process.kill(pid, "SIGKILL");
         } catch {
-            // allow(silent-catch): already gone between the scan and the kill.
+            // already gone between the scan and the kill.
         }
     }
     // Chromium refuses a profile whose lock names a live pid; a killed one is cleared on the next start.
@@ -322,7 +322,7 @@ export const launchOwnerBrowser = async (playwright: typeof import("playwright")
             void attached
                 .newBrowserCDPSession()
                 .then((cdp) => cdp.send("Browser.close"))
-                // allow(silent-catch): a browser already gone has nothing left to flush
+                // a browser already gone has nothing left to flush
                 .catch(() => undefined);
             const graceful = await exited(child, CLOSE_TIMEOUT_MS);
             if (!graceful) {

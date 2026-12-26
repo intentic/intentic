@@ -33,7 +33,7 @@ export const POPUP_CHANGED = "popup-changed";
 
 /** Tells an open popup to draw again. With none open Chrome has no receiver and rejects, which is the usual case. */
 export const tellPopup = (): void => {
-    // allow(silent-catch): no popup open is no receiver, and nothing waits on an answer
+    // no popup open is no receiver, and nothing waits on an answer
     chrome.runtime.sendMessage(POPUP_CHANGED).catch(() => undefined);
 };
 

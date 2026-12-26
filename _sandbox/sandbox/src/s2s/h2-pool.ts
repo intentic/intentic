@@ -209,7 +209,7 @@ const opened = (connect: (origin: string) => ClientHttp2Session, origin: string,
     try {
         session = connect(origin);
     } catch {
-        // allow(silent-catch): an origin http2 cannot even start on goes by fetch, which says what is wrong with it.
+        // an origin http2 cannot even start on goes by fetch, which says what is wrong with it.
         return Promise.resolve(undefined);
     }
     // Never thrown: an error ends the session, and its `close` is what is heard.

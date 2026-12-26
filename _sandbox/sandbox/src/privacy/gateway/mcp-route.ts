@@ -181,7 +181,7 @@ export const createMcpRoute = ({ shield, warn, fetch: send = fetch }: McpRouteDe
                         body = JSON.stringify(restoreMessage(parsed, masker.restore));
                     }
                 } catch {
-                    // allow(silent-catch): a body that is not the JSON it says it is goes as it came; the server answers it.
+                    // a body that is not the JSON it says it is goes as it came; the server answers it.
                 }
             }
         }

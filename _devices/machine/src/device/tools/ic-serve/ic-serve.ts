@@ -280,7 +280,7 @@ const privateCopy = async (path: string, signature: string): Promise<string> => 
         await rename(`${copy}.new`, copy);
     }
     for (const other of present.filter((file) => file !== name)) {
-        // allow(silent-catch): a copy still running cannot go, and is let go on a later start
+        // a copy still running cannot go, and is let go on a later start
         await rm(`${dir}\\${other}`, { force: true }).catch(() => undefined);
     }
     return copy;

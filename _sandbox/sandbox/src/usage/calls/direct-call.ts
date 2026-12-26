@@ -38,7 +38,7 @@ export const directCall = async (url: string, init: RequestInit, fetchFn: typeof
         const payload = parseJsonOr(body, NOT_JSON);
         return payload === NOT_JSON ? { failure: "the provider answered something that is not JSON" } : { payload };
     } catch {
-        // allow(silent-catch): a read that never reached the provider keeps the last reading, and says so on it
+        // a read that never reached the provider keeps the last reading, and says so on it
         return { failure: signal.aborted ? "the provider did not answer in time" : "the provider could not be reached" };
     }
 };

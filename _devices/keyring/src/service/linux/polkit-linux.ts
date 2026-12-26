@@ -56,7 +56,7 @@ export const subjectOf = async (pid: number, uid: string): Promise<PolkitSubject
         const start = startTimeOf(stat);
         return start !== undefined && uidOf(status) === uid ? { pid, start, uid } : undefined;
     } catch {
-        // allow(silent-catch): a pid that is gone, or was never there, is no subject, which refuses the proof
+        // a pid that is gone, or was never there, is no subject, which refuses the proof
         return undefined;
     }
 };

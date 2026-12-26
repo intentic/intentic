@@ -93,7 +93,7 @@ const windowsOn = (desk: AgentDesktop): Promise<readonly WindowInfo[]> =>
         throw new AppRefusal("failed", `The sandbox desktop did not list its windows: ${errorMessage(error)}`);
     });
 
-// allow(module-state): where each app's last start on the desktop wrote what it printed, by its name; kept as long as
+// where each app's last start on the desktop wrote what it printed, by its name; kept as long as
 // the failed open a Fix press reads it for (dock.ts `problems`), this daemon's life
 const openLogs = new Map<string, string>();
 

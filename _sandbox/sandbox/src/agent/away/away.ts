@@ -125,7 +125,7 @@ export const awayClock = (deps: AwayClockDeps): AwayClock => {
                 armWait();
                 tell();
             })
-            // allow(silent-catch): an unreadable settings file keeps the last snapshot; the next card asks again.
+            // an unreadable settings file keeps the last snapshot; the next card asks again.
             .catch(() => undefined)
             .finally(() => {
                 reading = false;

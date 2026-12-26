@@ -53,7 +53,7 @@ export const devtoolsFrontendRoute =
         if (!FRONTEND_PATH.test(rest) || rest.split("/").includes("..")) {
             return c.json({ error: "not found" }, 404);
         }
-        // allow(silent-catch): a browser that does not answer is the 502 below, the frame's own word for it.
+        // a browser that does not answer is the 502 below, the frame's own word for it.
         const upstream = await fetch(`http://127.0.0.1:${String(port)}/devtools/${rest}`).catch(() => undefined);
         if (upstream === undefined) {
             return c.json({ error: "the browser is not answering" }, 502);

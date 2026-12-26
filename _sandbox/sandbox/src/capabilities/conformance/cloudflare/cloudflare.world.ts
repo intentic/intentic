@@ -123,7 +123,7 @@ export const cloudflareWorld = async (kind: WorldKind) => {
         };
     } catch (error) {
         await cleanup.close().catch(() => {
-            // allow(silent-catch): report the setup error rather than masking it with cleanup errors.
+            // report the setup error rather than masking it with cleanup errors.
         });
         throw error;
     }

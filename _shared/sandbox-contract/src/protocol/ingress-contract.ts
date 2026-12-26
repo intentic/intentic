@@ -47,7 +47,7 @@ const grantOf = (payload: Buffer): ReachabilityGrant | undefined => {
         }
         return { sandboxId: parsed.sub, issuedAt: parsed.iat };
     } catch {
-        // allow(silent-catch): a payload that is not JSON is a malformed claim, said as undefined.
+        // a payload that is not JSON is a malformed claim, said as undefined.
         return undefined;
     }
 };

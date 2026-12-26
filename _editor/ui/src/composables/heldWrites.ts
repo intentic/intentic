@@ -59,7 +59,7 @@ const slots = sandboxValue(
 );
 // What each key's write came to, for the surfaces drawing it.
 const records = sandboxShallowRef(() => shallowReactive(new Map<string, HeldWrite<unknown>>()));
-// allow(module-state): how many surfaces show each key now, so a refusal is said where somebody is looking or as a receipt.
+// how many surfaces show each key now, so a refusal is said where somebody is looking or as a receipt.
 const watching = new Map<string, number>();
 
 const slotOf = (key: string): Slot => {

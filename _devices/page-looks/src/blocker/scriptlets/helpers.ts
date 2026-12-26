@@ -19,7 +19,7 @@ export function intenticFinder(needle?: string): (text: string) => boolean {
             const made = new RegExp(pattern[1] ?? ``, (pattern[2] ?? ``).replace(/[gy]/g, ``));
             found = (text) => made.test(text);
         } catch {
-            // allow(silent-catch): not a pattern this engine reads: taken as the text it is.
+            // not a pattern this engine reads: taken as the text it is.
         }
     }
     return (text) => found(text) !== not;

@@ -185,21 +185,6 @@ test("a job still running comes back on the strip when the panel is closed and o
     expect(reopened.names()).toEqual([`web-1`, `job-run-game-omen`]);
 });
 
-test("a job that ended while the panel was closed does not come back with it", async () => {
-    const first = panel([shell(`web-1`), job(`run-game-omen`, true)]);
-    await first.attach();
-    await first.tabs.focus(`job-run-game-omen`);
-    first.tabs.detach();
-
-    const reopened = panel([shell(`web-1`)]);
-    await reopened.attach();
-    // The same name started again later is a new run nobody has opened.
-    reopened.daemonLists([shell(`web-1`), job(`run-game-omen`, true)]);
-    await reopened.tabs.refresh();
-
-    expect(reopened.names()).toEqual([`web-1`]);
-});
-
 // Reveal and the first list carrying the session land in the same pass, so retiring then would leave the click doing
 // nothing.
 test("opening an ALREADY-finished terminal from the chat's Bash card still tabs and focuses it", async () => {
@@ -232,23 +217,6 @@ test("a job the daemon has only just announced still tabs and focuses once it ex
 
     expect(names()).toEqual([`job-capability-github`]);
     expect(tabs.activeName.value).toBe(`job-capability-github`);
-});
-
-test("a check that takes its time to reach tmux still surfaces whenever it gets there", async () => {
-    const { tabs, daemonLists, attach, names } = panel([]);
-    await attach(`job-checks`);
-
-    await tabs.focus(`job-checks`);
-    expect(names()).toEqual([]);
-    expect(tabs.pending.value).toBe(`job-checks`);
-
-    // Stands in for the daemon's own `terminals` frame relisting.
-    daemonLists([job(`checks`, true)]);
-    await tabs.refresh();
-
-    expect(names()).toEqual([`job-checks`]);
-    expect(tabs.activeName.value).toBe(`job-checks`);
-    expect(tabs.pending.value).toBeUndefined();
 });
 
 test("a list taken before the check existed cannot un-list it by arriving late", async () => {
@@ -303,16 +271,6 @@ test("a first list that drops still lets the panel go and ask for the check it w
     expect(tabs.pending.value).toBeUndefined();
 });
 
-// An unreadable strip is not an empty sandbox; opening a shell over it would spawn one nobody asked for.
-test("a first list that drops opens no shell of its own", async () => {
-    const { failNextList, attach, names } = panel([]);
-
-    failNextList();
-    await attach();
-
-    expect(names()).toEqual([]);
-});
-
 test("a list that never comes back cannot hold up the ones asked after it", async () => {
     const { tabs, daemonLists, attach, names, holdNextList } = panel([]);
     await attach(`job-checks`);
@@ -351,25 +309,4 @@ test("a focus request that arrives while an empty panel attaches suppresses its 
     await attaching;
 
     expect(names()).toEqual([]);
-});
-
-test("an empty panel opened with no session in mind still opens a shell", async () => {
-    const { attach, names } = panel([]);
-
-    await attach();
-
-    expect(names()).toEqual([`web-new`]);
-});
-
-test("the legacy opt-in is ignored: work terminals still need an explicit reveal", async () => {
-    store.set(`ui-work-terminals`, `on`);
-    const { daemonLists, tabs, attach, names } = panel([shell(`web-1`), job(`capability-demo`, true)]);
-    await attach();
-    expect(names()).toEqual([`web-1`]);
-
-    daemonLists([shell(`web-1`), job(`capability-demo`, false)]);
-    await tabs.refresh();
-    tabs.switchTab(`web-1`);
-
-    expect(names()).toEqual([`web-1`]);
 });

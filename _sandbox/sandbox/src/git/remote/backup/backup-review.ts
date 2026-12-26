@@ -54,7 +54,7 @@ export const shaOf = async (dir: string, ref: string, git: GitRunner = defaultGi
     try {
         return (await git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).stdout.trim() || undefined;
     } catch {
-        // allow(silent-catch): `--verify --quiet` fails, silently, exactly when the ref names no commit.
+        // `--verify --quiet` fails, silently, exactly when the ref names no commit.
         return undefined;
     }
 };
@@ -74,7 +74,7 @@ const aheadOfBoth = async (dir: string, lane: ReviewLane, git: GitRunner): Promi
         const ahead = Number(stdout.trim());
         return Number.isInteger(ahead) && ahead >= 0 ? ahead : undefined;
     } catch {
-        // allow(silent-catch): a count git could not make leaves the one against the tracked branch, which sends.
+        // a count git could not make leaves the one against the tracked branch, which sends.
         return undefined;
     }
 };

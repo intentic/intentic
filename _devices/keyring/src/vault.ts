@@ -281,7 +281,7 @@ const openBox = (key: Buffer, box: Box, aad: Buffer): Buffer | undefined => {
         decipher.setAuthTag(Buffer.from(box.tag, "base64url"));
         return Buffer.concat([decipher.update(Buffer.from(box.data, "base64url")), decipher.final()]);
     } catch {
-        // allow(silent-catch): GCM says only "does not authenticate", which is the one answer a wrong key gets
+        // GCM says only "does not authenticate", which is the one answer a wrong key gets
         return undefined;
     }
 };

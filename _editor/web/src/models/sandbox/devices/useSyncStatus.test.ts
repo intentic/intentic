@@ -8,7 +8,7 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 const read = jest.fn<() => Promise<SyncStatus>>();
-// allow(editor-module-mock): the sync state is read through the plain client of the sandbox on screen; only the daemon stands in.
+// the sync state is read through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ desktopSync: { status: read } }) }));
 // The streaming verbs and the fleet read beside the sync reads are not what this suite is about.
 jest.doMock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));

@@ -282,7 +282,7 @@ export const createHolds = ({
         }
         fresh ||= wantFresh;
         void pass()
-            // allow(silent-catch): a failed look is the waiter's own next look, which rethrows to its caller
+            // a failed look is the waiter's own next look, which rethrows to its caller
             .catch(() => undefined);
     };
     const holders = holderWatch(holderCheckMs, dropGone, look);

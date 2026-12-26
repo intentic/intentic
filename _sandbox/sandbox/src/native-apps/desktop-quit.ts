@@ -14,7 +14,7 @@ const windows = async (): Promise<readonly QuitWindow[]> => {
     if (desk === undefined) {
         return [];
     }
-    // allow(silent-catch): a desktop that lists no windows has none a quit could close; the app then answers that it still runs.
+    // a desktop that lists no windows has none a quit could close; the app then answers that it still runs.
     const listed = await desk.screen.windows().catch(() => []);
     return Promise.all(listed.map(async ({ id, pid }) => ({ id, pid, over: (await windowKind(desk.display.name, id)) !== "main" })));
 };

@@ -61,7 +61,7 @@ const contentOf = (event: AnyNostrEvent): z.infer<typeof ContentSchema> => {
     try {
         return ContentSchema.parse(JSON.parse(event.content));
     } catch {
-        // allow(silent-catch): a profile whose content is not JSON names nothing
+        // a profile whose content is not JSON names nothing
         return ContentSchema.parse({});
     }
 };
@@ -96,7 +96,7 @@ export const checkNip05 = async (nip05: string, pubkey: string, deps: Nip05Deps)
         const body = NostrJsonSchema.safeParse(JSON.parse(Buffer.from(answer.bytes).toString(`utf8`)));
         return body.success && body.data.names[name.local] === pubkey.toLowerCase();
     } catch {
-        // allow(silent-catch): a domain that cannot be read or answers no JSON vouches for nothing
+        // a domain that cannot be read or answers no JSON vouches for nothing
         return false;
     }
 };

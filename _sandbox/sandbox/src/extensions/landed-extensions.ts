@@ -42,7 +42,7 @@ const manifestAt = async (dir: string, tip: string, folder: string, git: GitRunn
         const { stdout } = await git(dir, ["show", `${tip}:${WORKSPACE_EXTENSIONS}/${folder}/intentic-extension.json`]);
         return ExtensionManifestSchema.parse(JSON.parse(stdout));
     } catch {
-        // allow(silent-catch): a commit with no manifest that parses carried no extension to turn on
+        // a commit with no manifest that parses carried no extension to turn on
         return undefined;
     }
 };

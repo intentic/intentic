@@ -133,7 +133,7 @@ export const quietLaneOf = (reading: LaneReading): QuietLane => {
 export const laneInUse = (lane: QuietLane | undefined): lane is QuietLane => lane !== undefined && (lane.holder !== undefined || lane.waiting.length > 0);
 
 const sameTarget = async (pid: number, fd: number, target: string): Promise<boolean> =>
-    // allow(silent-catch): a process that exited or has no such descriptor is exactly one not in the lane
+    // a process that exited or has no such descriptor is exactly one not in the lane
     (await readlink(`/proc/${pid}/fd/${fd}`).catch(() => undefined)) === target;
 
 // Every process with a gate descriptor open. Never throws: an unreadable process is one that is not in the lane.

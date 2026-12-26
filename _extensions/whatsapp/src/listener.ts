@@ -149,9 +149,9 @@ export const createWhatsAppListener = (ctx: GatewayCtx, connections: () => Reado
     const startTyping = (connection: WhatsAppConnection, chat: string): void => {
         typing.start(
             chat,
-            // allow(silent-catch): a typing indicator that does not show costs the reader nothing, and the next beat tries again
+            // a typing indicator that does not show costs the reader nothing, and the next beat tries again
             () => void connection.presence(chat, "composing").catch(() => undefined),
-            // allow(silent-catch): WhatsApp drops the indicator by itself a few seconds later
+            // WhatsApp drops the indicator by itself a few seconds later
             () => void connection.presence(chat, "paused").catch(() => undefined),
         );
     };

@@ -48,7 +48,7 @@ const snapshotTree = async (dir: string, scratch: string, name: string, git: Git
     const own = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "index"])).stdout.trim();
     const head = await headSha(dir, git);
     const env = { GIT_INDEX_FILE: index };
-    // allow(silent-catch): a tree with no index yet (nothing ever staged) is staged afresh from HEAD below.
+    // a tree with no index yet (nothing ever staged) is staged afresh from HEAD below.
     const copied = await copyFile(own, index).then(
         () => true,
         () => false,

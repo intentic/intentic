@@ -43,7 +43,7 @@ export const workflowCalls = (workflowYaml: string, from?: string): string[] => 
     try {
         parsed = parse(workflowYaml);
     } catch {
-        // allow(silent-catch): a file that is not YAML calls nothing, and the graph is enrichment only
+        // a file that is not YAML calls nothing, and the graph is enrichment only
         return [];
     }
     const jobs = WorkflowSchema.safeParse(parsed).data?.jobs ?? {};

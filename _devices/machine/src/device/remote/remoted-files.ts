@@ -190,7 +190,7 @@ export const parseStatusLine = (line: string): RemotedStatus | undefined => {
 
 // The latest status, for `remote status`. Best-effort: a status that could not be written costs that command its answer.
 export const writeRemotedStatus = async (status: RemotedStatus, path: string = remotedStatusPath): Promise<void> => {
-    // allow(silent-catch): the file is a courtesy to another process; the supervisor holds the status itself
+    // the file is a courtesy to another process; the supervisor holds the status itself
     await writeFileAtomic(path, `${JSON.stringify(status)}\n`, 0o600).catch(() => undefined);
 };
 

@@ -286,7 +286,7 @@ const play = (root: HTMLElement, before: Reading): (() => void) | undefined => {
         }
         stage.clear();
     };
-    // allow(silent-catch): a flight cancelled by the next change rejects `finished`, and `stop` has already cleared it.
+    // a flight cancelled by the next change rejects `finished`, and `stop` has already cleared it.
     void Promise.all(stage.running.map((animation) => animation.finished)).then(stop, () => undefined);
     return stop;
 };

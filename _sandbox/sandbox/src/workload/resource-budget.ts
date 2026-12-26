@@ -311,7 +311,7 @@ const processAlive = (pid: number): boolean => {
 const sampleOnce = (reading: () => Promise<Taken>, holds: Pick<Holds, "look">): void =>
     void reading()
         .then(() => holds.look(false))
-        // allow(silent-catch): the files are read with their own failures absorbed; a sample that still fails takes the next
+        // the files are read with their own failures absorbed; a sample that still fails takes the next
         .catch(() => undefined);
 
 // The sampler: a sample every `sampleMs` until the answered stop.

@@ -56,7 +56,7 @@ const rowsOrNone = async (): Promise<[number, number][]> => {
     try {
         return await processRows();
     } catch {
-        // allow(silent-catch): an unreadable list names no process; the caller works with the root alone
+        // an unreadable list names no process; the caller works with the root alone
         return [];
     }
 };
@@ -82,7 +82,7 @@ const askTree = async (pid: number, consoleOf?: number): Promise<StopAsked> => {
     try {
         process.kill(-pid, "SIGTERM");
     } catch {
-        // allow(silent-catch): a group already gone is the outcome a stop wants
+        // a group already gone is the outcome a stop wants
     }
     return "sigterm";
 };
@@ -96,7 +96,7 @@ const forceTree = async (pid: number): Promise<void> => {
     try {
         process.kill(-pid, "SIGKILL");
     } catch {
-        // allow(silent-catch): a group already gone is the outcome a stop wants
+        // a group already gone is the outcome a stop wants
     }
 };
 
@@ -113,7 +113,7 @@ const signalOne = async (pid: number): Promise<void> => {
     try {
         process.kill(pid, "SIGKILL");
     } catch {
-        // allow(silent-catch): already gone is the outcome a stop wants
+        // already gone is the outcome a stop wants
     }
 };
 

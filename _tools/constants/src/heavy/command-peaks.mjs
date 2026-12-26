@@ -241,7 +241,7 @@ const readText = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a pointer that cannot be read names no repository; the checkout's own name stands in
+        // a pointer that cannot be read names no repository; the checkout's own name stands in
         return undefined;
     }
 };
@@ -251,7 +251,7 @@ const kindOf = (path) => {
         const stat = statSync(path);
         return stat.isDirectory() ? "dir" : stat.isFile() ? "file" : undefined;
     } catch {
-        // allow(silent-catch): no `.git` here is the ordinary case on the way up
+        // no `.git` here is the ordinary case on the way up
         return undefined;
     }
 };
@@ -400,7 +400,7 @@ export const queuedSignature = (pid, rule, { proc = "/proc", cwd } = {}) => {
         const signature = command === undefined || start === undefined ? undefined : commandSignature({ rule, command, cwd: cwd ?? process.cwd() });
         return signature === undefined ? undefined : { ...signature, start };
     } catch {
-        // allow(silent-catch): a command that cannot be named (a working directory deleted under it) is priced by its rule
+        // a command that cannot be named (a working directory deleted under it) is priced by its rule
         return undefined;
     }
 };

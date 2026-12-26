@@ -104,7 +104,7 @@ export interface QueuedDrop {
 }
 
 const stagedFiles = async (dir: string | undefined): Promise<DropSend["files"]> => {
-    // allow(silent-catch): staged files gone (removed by hand) leave the note alone to send.
+    // staged files gone (removed by hand) leave the note alone to send.
     const names: readonly string[] = dir === undefined ? [] : await readdir(dir).catch(() => []);
     return Promise.all(names.toSorted().map(async (name) => ({ name, data: (await readFile(join(dir ?? "", name))).toString("base64") })));
 };

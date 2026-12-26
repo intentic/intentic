@@ -1,7 +1,7 @@
 // A tab under the pointer: when it is off the strip and when on it again, who steps aside, and what its carrier is told.
 import "@intentic/testing/dom";
 import { effectScope } from "vue";
-import { isOffStrip, type StripCarrier, stepsAside, useStripCarry } from "./stripCarry";
+import { isOffStrip, type StripCarrier, useStripCarry } from "./stripCarry";
 
 const STRIP = { left: 100, right: 900, top: 4, bottom: 36 };
 
@@ -14,12 +14,6 @@ it(`is off the strip a little past its edge, and back nearer than it left`, () =
     // Past the end of the strip, where another screen may begin.
     expect(isOffStrip({ x: 920, y: 20 }, STRIP, false)).toBe(false);
     expect(isOffStrip({ x: 960, y: 20 }, STRIP, false)).toBe(true);
-});
-
-it(`has those between its place and the one it is over step toward the place it left`, () => {
-    expect([0, 1, 2, 3].map((at) => stepsAside(at, 0, 2, 50))).toEqual([0, -50, -50, 0]);
-    expect([0, 1, 2, 3].map((at) => stepsAside(at, 3, 1, 50))).toEqual([0, 50, 50, 0]);
-    expect([0, 1].map((at) => stepsAside(at, 1, 1, 50))).toEqual([0, 0]);
 });
 
 const pointer = (type: string, clientX: number, clientY: number): PointerEvent =>

@@ -31,7 +31,7 @@ export const createPreviewGuardRoutes = (services: Pick<Services, "auth" | "prev
             try {
                 url = new URL(input.url);
             } catch {
-                // allow(silent-catch): an address that does not parse is answered as one that is not this sandbox's.
+                // an address that does not parse is answered as one that is not this sandbox's.
                 throw new ORPCError("BAD_REQUEST", { message: NOT_OURS });
             }
             const kind = services.previewGuards.kindOf(url);

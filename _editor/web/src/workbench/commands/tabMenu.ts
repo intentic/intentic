@@ -65,7 +65,7 @@ const joinGroups = (groups: readonly (readonly MenuItem[])[]): MenuItem[] => {
 
 const writePath = ({ path, root }: NonNullable<TabMenuActions[`copyPath`]>): void => {
     // A clipboard the page may not write (no focus, permission refused) leaves nothing to recover.
-    // allow(silent-catch): the path is still on the tab's hover card, and a menu row has nowhere to say it failed.
+    // the path is still on the tab's hover card, and a menu row has nowhere to say it failed.
     void clipboardOf(root()).writeText(path).catch(() => undefined);
 };
 

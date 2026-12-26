@@ -97,7 +97,7 @@ jest.doMock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
 const recipe = ref<Environment[`approved`]>(undefined);
 const adds = ref<EnvironmentItem[]>([]);
 const waiting = ref<{ variant: `warning`; label: string } | undefined>(undefined);
-// allow(editor-module-mock): what waits is read off /environment, /info and the platform, and which swap brings both is the contract's own suite (one-swap.test.ts); this one is about what the offer draws from it.
+// what waits is read off /environment, /info and the platform, and which swap brings both is the contract's own suite (one-swap.test.ts); this one is about what the offer draws from it.
 jest.doMock(`./updateBrings`, () => ({
     useUpdateBrings: () => ({
         recipe,
@@ -109,7 +109,7 @@ jest.doMock(`./updateBrings`, () => ({
         credentialsFile: ref(undefined),
     }),
 }));
-// allow(editor-module-mock): the platform's build has its own suite (HostedRebuild.test.ts); here only that the offer draws it, and with what.
+// the platform's build has its own suite (HostedRebuild.test.ts); here only that the offer draws it, and with what.
 jest.doMock(`../../environment/rebuild/HostedRebuild.vue`, () => ({
     default: defineComponent({
         props: { hash: { type: String, default: `` }, update: { type: Boolean, default: false }, gilded: { type: Boolean, default: false } },
@@ -118,7 +118,7 @@ jest.doMock(`../../environment/rebuild/HostedRebuild.vue`, () => ({
         },
     }),
 }));
-// allow(editor-module-mock): the Compose file has its own suite; here only that the offer draws it in place of the bare command.
+// the Compose file has its own suite; here only that the offer draws it in place of the bare command.
 jest.doMock(`../../environment/rebuild/ComposeRebuild.vue`, () => ({
     default: defineComponent({ props: { hash: { type: String, default: `` } }, render(): ReturnType<typeof h> { return h(`div`, { "data-executor": `compose`, "data-hash": this.hash }); } }),
 }));
@@ -141,7 +141,7 @@ jest.doMock(`./HostedRollbackDialog.vue`, () => ({
     }),
 }));
 
-// allow(editor-module-mock): CheckoutFreshnessRow has its own suite; here only that SandboxUpdateCard swaps the Up to date badge for Restart/Rebuild needed and wires prominent to DevRebuild.
+// CheckoutFreshnessRow has its own suite; here only that SandboxUpdateCard swaps the Up to date badge for Restart/Rebuild needed and wires prominent to DevRebuild.
 jest.doMock(`./CheckoutFreshnessRow.vue`, () => ({
     default: defineComponent({
         props: {
@@ -155,7 +155,7 @@ jest.doMock(`./CheckoutFreshnessRow.vue`, () => ({
     }),
 }));
 
-// allow(editor-module-mock): the drift report reads the machines list and the sandbox's environment off the network, and what it says is VersionDrift.test.ts's subject; this suite is about where the card draws it and what the card stops saying beside it.
+// the drift report reads the machines list and the sandbox's environment off the network, and what it says is VersionDrift.test.ts's subject; this suite is about where the card draws it and what the card stops saying beside it.
 jest.doMock(`./VersionDrift.vue`, () => ({
     default: defineComponent({
         props: { updateBeside: { type: Boolean, default: false } },

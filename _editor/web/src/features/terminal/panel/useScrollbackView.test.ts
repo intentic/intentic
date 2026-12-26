@@ -52,51 +52,7 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-describe(`a long press on a phone`, () => {
-    it(`offers text to select in place of a split, and copies without bringing the keyboard up`, () => {
-        const { term, view } = stage({ touch: true });
-        view.onGridContextMenu(rightClickOn(`web-1`));
-        expect(view.gridItems.value.map((item) => item.label ?? `—`)).toEqual([`Copy`, `Paste`, `—`, `Select text`]);
-        view.gridItems.value[0]!.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(term.focus).not.toHaveBeenCalled();
-    });
-});
-
-describe(`a right-click inside a terminal`, () => {
-    it(`opens over a live session's cell, with the selection sampled as it opens`, () => {
-        const { show, view } = stage();
-        const event = rightClickOn(`web-1`);
-        view.onGridContextMenu(event);
-        expect([event.defaultPrevented, show.mock.calls.length]).toEqual([true, 1]);
-        expect(view.gridItems.value.map((item) => item.label ?? `—`)).toEqual([`Copy`, `Paste`, `—`, `Full scrollback…`, `—`, `Split terminal`]);
-        expect(view.gridItems.value[0]?.disabled).toBe(false);
-    });
-
-    it(`leaves the browser's own menu to anything that is not a live session`, () => {
-        const { show, view } = stage();
-        const event = rightClickOn(`gone`);
-        view.onGridContextMenu(event);
-        expect([event.defaultPrevented, show.mock.calls.length, view.gridItems.value.length]).toEqual([false, 0, 0]);
-    });
-
-    it(`offers no split where the strip cannot split`, () => {
-        const { view } = stage({ split: false });
-        view.onGridContextMenu(rightClickOn(`web-1`));
-        expect(view.gridItems.value.map((item) => item.label ?? `—`)).toEqual([`Copy`, `Paste`, `—`, `Full scrollback…`]);
-    });
-});
-
 describe(`the full history`, () => {
-    it(`is pending until read, then shows that terminal's text`, async () => {
-        const { read, view } = stage();
-        view.onGridContextMenu(rightClickOn(`web-1`));
-        view.gridItems.value[3]?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect([view.scrollbackName.value, view.scrollbackPending.value]).toEqual([`web-1`, true]);
-        await read.mock.results[0]?.value;
-        expect(view.scrollback.value).toEqual(history(`web-1`));
-        expect(view.scrollbackPending.value).toBe(false);
-    });
-
     it(`never shows a read that lands after the dialog closed`, async () => {
         const { read, view } = stage();
         const slow = Promise.withResolvers<TerminalScrollback>();

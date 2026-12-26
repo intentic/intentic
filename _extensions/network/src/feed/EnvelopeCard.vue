@@ -87,7 +87,7 @@ const actions = computed<ActionItem[]>(() => {
                       run: (from: HTMLElement) =>
                           void clipboardOf(from)
                               .writeText(href)
-                              // allow(silent-catch): a browser that refuses the clipboard leaves nothing to tell; the link is on the row
+                              // a browser that refuses the clipboard leaves nothing to tell; the link is on the row
                               .catch(() => undefined),
                   },
               ]),

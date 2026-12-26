@@ -159,7 +159,7 @@ const liveView = (conversation: ComputedRef<Conversation>, cardOf: CardOf | unde
                 followed.turn.stop();
                 return;
             }
-            // allow(silent-catch): the press is a claim on the card, which goes back to running when the stop is refused;
+            // the press is a claim on the card, which goes back to running when the stop is refused;
             // the card saying so again is the report, as on the board.
             void stopCard(followed).catch(() => undefined);
         },

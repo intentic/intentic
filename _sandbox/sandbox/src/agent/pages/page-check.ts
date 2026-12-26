@@ -120,7 +120,7 @@ const settledReport = async (page: Page, since: number, capMs: number): Promise<
             timeout: capMs,
             polling: "raf",
         })
-        // allow(silent-catch): a height still moving at the cap is measured as it stands, as the fixed wait always did.
+        // a height still moving at the cap is measured as it stands, as the fixed wait always did.
         .catch(() => undefined);
     return reportedOf(page);
 };
@@ -143,7 +143,7 @@ const measuredInFrame = async (page: Page): Promise<number> => {
             const body = document.body;
             return Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height, body === null ? 0 : body.getBoundingClientRect().bottom));
         })
-        // allow(silent-catch): a frame that cannot be read measures as nothing, which the tool's note then says.
+        // a frame that cannot be read measures as nothing, which the tool's note then says.
         .catch(() => 0);
 };
 
@@ -188,7 +188,7 @@ const laidOut = async (browser: Browser, html: string, { width, appearance, cap 
         // The page's first word on its height, then its scripts' settling time, as the chat gives it.
         await page
             .waitForFunction(() => (window.pageReport?.height ?? 0) > 0, undefined, { timeout: HEIGHT_WAIT_MS })
-            // allow(silent-catch): a page that never says its height is measured in its frame below instead.
+            // a page that never says its height is measured in its frame below instead.
             .catch(() => undefined);
         const settled = await settledReport(page, 0, SETTLE_MS);
         // A page that never said its height is measured in its frame directly.
@@ -211,7 +211,7 @@ const laidOut = async (browser: Browser, html: string, { width, appearance, cap 
         }
         return { ok: true, check: { png: png.toString("base64"), width, contentHeight, capturedHeight, followsFrame, messages, errors } };
     } finally {
-        // allow(silent-catch): the check has its answer; a context that fails to close dies with the browser.
+        // the check has its answer; a context that fails to close dies with the browser.
         await context.close().catch(() => undefined);
     }
 };

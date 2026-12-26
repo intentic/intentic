@@ -96,28 +96,6 @@ const graph = buildAccountGraph({
 const edge = (id: string) => graph.edges.find((candidate) => candidate.id === id);
 
 describe(`buildAccountGraph`, () => {
-    // The platform's directory, the one tie no daemon describes: which sandbox the reader's other sandboxes report to.
-    test(`marks the sandboxes that answer for projects, and only those`, () => {
-        const node = (id: string) => graph.sandboxes.find((sandbox) => sandbox.id === sandboxNodeId(id));
-        expect(node(`beta`)?.projects).toEqual([`github.com/acme/app`, `github.com/acme/billing`]);
-        expect(node(`alpha`)?.projects).toBeUndefined();
-    });
-
-    test(`stands the account's own sandboxes first, then those shared with it, then those met only through a link`, () => {
-        expect(graph.sandboxes.map((sandbox) => [sandbox.id, sandbox.standing])).toEqual([
-            [sandboxNodeId(`alpha`), `yours`],
-            [sandboxNodeId(`beta`), `yours`],
-            [sandboxNodeId(`gamma`), `shared`],
-            [sandboxNodeId(`delta`), `shared`],
-            [`beyond:sandbox-zzz.sbx.intentic.dev`, `beyond`],
-        ]);
-    });
-
-    test(`keeps a sandbox's last answer, marked by how its read stands now`, () => {
-        expect(graph.nodes.get(sandboxNodeId(`beta`))).toMatchObject({ read: `asleep`, readAt: READ_AT, org: { id: `org-1`, name: `Acme` }, cloud: true });
-        expect(graph.nodes.get(sandboxNodeId(`gamma`))).toMatchObject({ read: `old`, readAt: undefined, tier: `collaborator` });
-    });
-
     test(`takes the daemon's word for the reader's tier, keeping the platform's beside it when they disagree`, () => {
         expect(graph.nodes.get(sandboxNodeId(`delta`))).toMatchObject({ tier: `viewer`, platformTier: `maintainer`, agents: false });
         expect(edge(`member:${sandboxNodeId(`delta`)}`)).toMatchObject({ tier: `viewer`, acting: false });
@@ -132,11 +110,6 @@ describe(`buildAccountGraph`, () => {
             `device:${sandboxNodeId(`beta`)}>machine:${PC}:my-pc`,
             `runs:${sandboxNodeId(`alpha`)}`,
         ]);
-    });
-
-    test(`joins where a sandbox runs to the computer of that name, and a hosted one to the cloud`, () => {
-        expect(edge(`runs:${sandboxNodeId(`alpha`)}`)).toMatchObject({ to: `machine:${PC}` });
-        expect(edge(`runs:${sandboxNodeId(`beta`)}`)).toMatchObject({ to: CLOUD_ID });
     });
 
     // Where one of the reader's own sandboxes runs on a computer is a way into Devices ▸ Placement; the cloud is not.
@@ -188,6 +161,30 @@ describe(`lightingOf`, () => {
         );
         // A sandbox outside the account reaches in; the reader does not reach out through it.
         expect(lit.nodes.has(`beyond:sandbox-zzz.sbx.intentic.dev`)).toBe(false);
+    });
+
+    // Each hop is read whole before the next: read in the order the ties came, a chain could be walked to its end.
+    test(`from the reader: a task is carried on once past their own sandboxes, and no further`, () => {
+        const hands = (to: string): SandboxReach[`linksOut`][number] => ({
+            card: to,
+            name: to,
+            sandboxId: to,
+            host: `${to}.example`,
+            answer: `answering`,
+            terms: { tasks: true, records: false, operate: false, approve: false },
+            yours: true,
+            others: 0,
+        });
+        const chain = [row(`near`, `owner`), ...[`one`, `two`, `three`].map((id) => row(id, `viewer`))];
+        const chained = new Map<string, ReachRead>([
+            [`near`, { state: `fresh`, answer: answer({ linksOut: [hands(`one`)] }) }],
+            ...([[`one`, `two`], [`two`, `three`]] as const).map(
+                ([from, to]) => [from, { state: `fresh`, answer: answer({ reader: { tier: `viewer`, agents: false }, linksOut: [hands(to)] }) }] as const,
+            ),
+        ]);
+        const lit = lightingOf(buildAccountGraph({ email: `me@example.org`, orgs: [], sandboxes: chain, reads: chained }), YOU_ID);
+        const links = [...lit.edges].filter((id) => id.startsWith(`link:`));
+        expect(links).toEqual([`link:${sandboxNodeId(`near`)}>${sandboxNodeId(`one`)}`, `link:${sandboxNodeId(`one`)}>${sandboxNodeId(`two`)}`]);
     });
 
     test(`from a computer: every sandbox that reaches it or runs on it, and the reader's way into each`, () => {

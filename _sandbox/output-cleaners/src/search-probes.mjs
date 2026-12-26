@@ -417,7 +417,7 @@ export const withSearchProbes = (raw, filtered, options) => {
     try {
         note = emptySearchNote(raw, options);
     } catch {
-        // allow(silent-catch): the note is an addition to an empty result; one that cannot be made costs the note alone.
+        // the note is an addition to an empty result; one that cannot be made costs the note alone.
         note = undefined;
     }
     if (note === undefined) {

@@ -67,7 +67,7 @@ const swapOfRecord = (slug: string, text: string, now: number): DeviceSwap | und
 // Every swap in ic's home, read off the records. A home ic has never written, or one that cannot be read, has none: this
 // feeds deferrals and pauses, and none of them may stop the agent over a directory it does not own.
 export const swapsFromFiles = async (home: string = icHome(), now: number = Date.now()): Promise<DeviceSwap[]> => {
-    // allow(silent-catch): no readable home is no record, the same answer as a machine that never swapped
+    // no readable home is no record, the same answer as a machine that never swapped
     const names = await readdir(home).catch((): string[] => []);
     const swaps = await Promise.all(
         names.map(async (name) => {

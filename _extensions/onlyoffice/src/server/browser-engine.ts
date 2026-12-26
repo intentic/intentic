@@ -162,7 +162,7 @@ export const originOf = (origin: string | undefined): string | undefined => {
         }
         return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.origin === origin ? origin : undefined;
     } catch {
-        // allow(silent-catch): a value that is not a URL is not an origin, which the undefined says.
+        // a value that is not a URL is not an origin, which the undefined says.
         return undefined;
     }
 };

@@ -39,7 +39,7 @@ const decode = (payload: string): string | undefined => {
         const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, `=`));
         return new TextDecoder(`utf-8`, { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
     } catch {
-        // allow(silent-catch): a malformed handoff is dropped, never shown as an editor or a sign-in error.
+        // a malformed handoff is dropped, never shown as an editor or a sign-in error.
         return undefined;
     }
 };

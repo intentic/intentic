@@ -208,7 +208,7 @@ export const clearMirror = async (deps: MirrorSyncDeps, dir: string, known: Read
     const aside = asideIn(deps, rel);
     const converged = await converge(deps, rel, new Map(), known, aside);
     await pruneFolders(join(deps.root, rel), converged.dirs);
-    // allow(silent-catch): a folder still holding what could not be moved (or already gone) is left as it is
+    // a folder still holding what could not be moved (or already gone) is left as it is
     await rmdir(join(deps.root, rel)).catch(() => undefined);
     return aside.count();
 };

@@ -89,7 +89,7 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
     // too, for the longer words that mean something else (Entfernung, a distance; borrador, a draft; Bestellungen, a list).
     // `\b` is ASCII-only even under /u, so a Polish letter would read as an edge; the edges are spelled as "no letter or
     // digit" instead.
-    // allow(dependency-text): pages' own button wording; an unmatched one is clicked unasked, so the lists err broad.
+    // pages' own button wording; an unmatched one is clicked unasked, so the lists err broad.
     const edge = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})`, "iu");
     const whole = (words: string): string => `(?:${words})(?![\\p{L}\\p{N}])`;
     const money = edge(

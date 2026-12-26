@@ -393,7 +393,7 @@ const chromiumStore = async (id: string): Promise<ChromiumProfile> => {
 // The vault's entries as the import compares a login with them: none before Passwords is set up, undefined where they
 // could not be read. Names and rules, never a value.
 const vaultCandidates = async (): Promise<CaptureCandidate[] | undefined> => {
-    // allow(silent-catch): a keyring that does not answer leaves the counts of what is missing unknown, and says so by their absence
+    // a keyring that does not answer leaves the counts of what is missing unknown, and says so by their absence
     const listed = await ask({ op: "list" }).catch(() => undefined);
     if (listed === undefined || !listed.ok) {
         return listed?.code === "no-keyring" ? [] : undefined;
@@ -402,7 +402,7 @@ const vaultCandidates = async (): Promise<CaptureCandidate[] | undefined> => {
 };
 
 const stores = verb("Browsers here holding saved passwords: each profile, how many, and how many Passwords lacks", "The browsers were not looked at.", Empty, async () => {
-    // allow(silent-catch): a Firefox that cannot be listed is left out; its import says why when asked
+    // a Firefox that cannot be listed is left out; its import says why when asked
     const [profiles, entries, firefox] = await Promise.all([chromiumProfiles(), vaultCandidates(), findFirefoxProfiles().catch(() => [])]);
     const found: StoreInfo[] = [];
     for (const profile of profiles) {

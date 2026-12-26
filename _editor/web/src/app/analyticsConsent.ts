@@ -47,7 +47,7 @@ const browserTimeZone = (): string | undefined => {
     try {
         return Intl.DateTimeFormat().resolvedOptions().timeZone;
     } catch {
-        // allow(silent-catch): a runtime with no Intl time zone is treated as one that is asked, below.
+        // a runtime with no Intl time zone is treated as one that is asked, below.
         return undefined;
     }
 };
@@ -80,7 +80,7 @@ const stored = (): AnalyticsChoice => {
     return choiceWithNothingStored(browserTimeZone(), refusesTracking(signals));
 };
 
-// allow(module-state): this browser's analytics setting (device scope), the same whichever sandbox is open
+// this browser's analytics setting (device scope), the same whichever sandbox is open
 export const analyticsChoice = ref<AnalyticsChoice>(stored());
 if (`addEventListener` in globalThis) {
     globalThis.addEventListener(`storage`, (event: StorageEvent) => {

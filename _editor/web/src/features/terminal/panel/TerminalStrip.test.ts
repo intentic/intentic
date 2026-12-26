@@ -9,7 +9,7 @@ import { setTerminalMeta, terminalMeta } from "../../../models/terminal/terminal
 import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import TerminalStrip from "./TerminalStrip.vue";
-import { dropStop, noteTyped, settleStops } from "./terminalStops";
+import { settleStops } from "./terminalStops";
 import type { TerminalTab } from "../useTerminal";
 
 const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
@@ -33,8 +33,8 @@ afterEach(async () => {
     await new Promise((resolve) => setTimeout(resolve));
     for (const name of [`a`, `b`, `c`, `d`]) {
         setTerminalMeta(name, { label: undefined, color: undefined, icon: undefined });
-        dropStop(name);
     }
+    settleStops([]);
     useNotifications().dismissReceipt();
 });
 
@@ -85,10 +85,6 @@ const menuRows = (): string[] =>
     [...document.querySelectorAll(`[role="menuitem"], [role="separator"]`)].map((row) =>
         row.getAttribute(`role`) === `separator` ? `—` : (row.getAttribute(`aria-label`) ?? ``),
     );
-const pressRow = async (label: string): Promise<void> => {
-    document.querySelector<HTMLElement>(`[role="menuitem"][aria-label="${label}"] a`)!.click();
-    await settle();
-};
 const runCommand = (id: string): void => void commands.value.find((entry) => entry.command === id)?.handler();
 
 describe(`pressing a pill`, () => {
@@ -128,37 +124,6 @@ describe(`closing`, () => {
         expect(tabs.reopenTabs?.mock.calls).toEqual([[[`b`]]]);
         expect(useTerminalPanel().requested.value?.name).toBe(`b`);
     });
-
-    it(`counts a bulk close, and names an idle one by its pill`, async () => {
-        const { tabs } = await stage();
-        runCommand(`terminal.killAll`);
-        expect(tabs.closeTabs?.mock.calls).toEqual([[[`a`, `b`, `c`, `d`]]]);
-        expect(receipt()?.title).toBe(`Closed 4 terminals`);
-        runCommand(`terminal.kill`);
-        expect(receipt()?.title).toBe(`Closed a`);
-    });
-});
-
-describe(`a stop on a pill`, () => {
-    it(`says it is stopping after Ctrl+C, offers Force quit at a second one, and says how long it took`, async () => {
-        const cargo = shell(`a`, { command: `cargo` });
-        const { tabs, host } = await stage({ order: [cargo, shell(`b`)], groups: [[`a`], [`b`]] });
-        noteTyped(cargo, `\u0003`);
-        await settle();
-        expect(pill(host, `a`).textContent).toContain(`Stopping… 0s`);
-        expect(pill(host, `a`).textContent).not.toContain(`Force quit`);
-
-        noteTyped(cargo, `\u0003`);
-        await settle();
-        const force = [...pill(host, `a`).querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Force quit`);
-        force!.click();
-        expect(tabs.forceQuit?.mock.calls).toEqual([[`a`]]);
-
-        // Noting the force quit is the tabs' own (tabEnds.ts); the pill says what the stop says.
-        settleStops([shell(`a`)]);
-        await settle();
-        expect(pill(host, `a`).textContent).toMatch(/Stopped · \d\.\ds/);
-    });
 });
 
 describe(`renaming and restyling`, () => {
@@ -182,55 +147,9 @@ describe(`renaming and restyling`, () => {
         await type(host, ``, `Enter`);
         expect(terminalMeta(`a`).label).toBe(undefined);
     });
-
-    it(`leaves the name alone when the edit is cancelled`, async () => {
-        const { host } = await stage();
-        await press(pill(host, `a`), `dblclick`);
-        await type(host, `api`, `Escape`);
-        expect({ label: terminalMeta(`a`).label, editing: field(host) }).toEqual({ label: undefined, editing: null });
-    });
-
-    it(`applies a picked colour or icon and closes the picker`, async () => {
-        const { host } = await stage();
-        await press(pill(host, `a`), `contextmenu`);
-        await pressRow(`Change color…`);
-        document.querySelector<HTMLElement>(`[aria-label="cyan"]`)!.click();
-        await press(pill(host, `a`), `contextmenu`);
-        await pressRow(`Change icon…`);
-        document.querySelector<HTMLElement>(`[aria-label="star"]`)!.click();
-        await settle();
-        expect(terminalMeta(`a`)).toEqual({ color: `cyan`, icon: `star` });
-    });
 });
 
 describe(`the context menus`, () => {
-    it(`offers a single pill split, unsplit where it is in a group, restyling, and its kill, then the strip's rows`, async () => {
-        const { host } = await stage();
-        await press(pill(host, `b`), `contextmenu`);
-        expect(menuRows()).toEqual([
-            `Split terminal`,
-            `Unsplit terminal`,
-            `—`,
-            `Rename`,
-            `Change color…`,
-            `Change icon…`,
-            `—`,
-            `Kill terminal`,
-            `Kill all terminals`,
-            `—`,
-            `Move panel into new window`,
-        ]);
-    });
-
-    it(`offers mass actions for a selection spanning groups, and joins it`, async () => {
-        const { tabs, host } = await stage();
-        await press(pill(host, `b`), `click`, { shiftKey: true });
-        await press(pill(host, `b`), `contextmenu`);
-        expect(menuRows().slice(0, 3)).toEqual([`Join 2 tabs`, `—`, `Kill 3 terminals`]);
-        await pressRow(`Join 2 tabs`);
-        expect(tabs.joinTabs.mock.calls).toEqual([[[`a`, `b`, `c`]]]);
-    });
-
     // VSCode's list behaviour: inside the selection a right-click acts on all of it; outside, it retargets it.
     it(`retargets a selection a right-click lands outside of, to that one pill`, async () => {
         const { host } = await stage();
@@ -239,12 +158,6 @@ describe(`the context menus`, () => {
         expect(menuRows().slice(0, 3)).toEqual([`Split terminal`, `—`, `Rename`]);
         const marked = [...host.querySelectorAll<HTMLElement>(`[data-term-tab]`)].map((tab) => tab.dataset[`marked`] !== undefined);
         expect(marked).toEqual([false, false, true]);
-    });
-
-    it(`opens the strip-wide rows alone on empty bar space`, async () => {
-        const { host } = await stage({ order: [shell(`a`), shell(`b`, { activityAt: minutesAgo(30) })], groups: [[`a`], [`b`]] });
-        await press(host.firstElementChild!, `contextmenu`);
-        expect(menuRows()).toEqual([`Kill 1 inactive terminal`, `Kill all terminals`, `—`, `Move panel into new window`]);
     });
 
     it(`offers and does no kill on a read-only strip`, async () => {

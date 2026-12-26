@@ -69,7 +69,7 @@ export const standAfterLand = async (
         board.broadcast();
         return;
     }
-    // allow(silent-catch): a standing git could not read is the pass's to read again, as any failed probe is.
+    // a standing git could not read is the pass's to read again, as any failed probe is.
     await board.standings.refresh([landed]).catch(() => undefined);
     board.broadcast();
     void board.reprobe().then((others) => {

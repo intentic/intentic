@@ -66,7 +66,7 @@ const probeDaemonBase = async (base: string, expectedId: string, token: string, 
         const answer = ProbeAnswerSchema.safeParse(await response.json());
         return answer.success && answer.data.sandboxId === expectedId && provesLoopback(answer.data.proof ?? "", digest, expectedId, challenge);
     } catch {
-        // allow(silent-catch): an address that cannot be asked is one that is not taken, which is the answer
+        // an address that cannot be asked is one that is not taken, which is the answer
         return false;
     }
 };

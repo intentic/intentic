@@ -204,7 +204,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
             await relistSubtree(dir, changed);
             return;
         }
-        // allow(silent-catch): a directory that cannot be read becomes unknown, which is not empty.
+        // a directory that cannot be read becomes unknown, which is not empty.
         const dirents = await readdir(old.abs, { withFileTypes: true }).catch(() => undefined);
         const kept = new Map(old.nodes.map((node) => [node.name, node]));
         const fresh = (dirents ?? []).filter((dirent) => names.has(dirent.name) || !kept.has(dirent.name));

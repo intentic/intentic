@@ -117,7 +117,7 @@ const markJob = (dir: string, sentence: string): boolean => {
         }
         return true;
     } catch {
-        // allow(silent-catch): a capture dir the tmp sweep already took has no ending left to mark; the conversation is still told.
+        // a capture dir the tmp sweep already took has no ending left to mark; the conversation is still told.
         return false;
     }
 };

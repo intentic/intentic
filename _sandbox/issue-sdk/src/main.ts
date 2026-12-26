@@ -31,7 +31,7 @@ export const init = (options: InitOptions): Promise<IssueClient> => {
 };
 
 // The client once it is up, or undefined when none started or its start failed.
-// allow(silent-catch): the start's own caller already hears that failure (the script tag logs it), and these wrappers run inside someone else's error handlers, where a rejection would break the page.
+// the start's own caller already hears that failure (the script tag logs it), and these wrappers run inside someone else's error handlers, where a rejection would break the page.
 const live = async (): Promise<IssueClient | undefined> => started?.catch(() => undefined);
 
 // Awaits the client rather than requiring one, so a link can be wired before the config fetch returns. Silent when no

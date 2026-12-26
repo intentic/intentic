@@ -12,9 +12,9 @@ interface AttentionInterest {
     readonly query: typeof attentionQuery;
 }
 
-// allow(module-state): the subscriptions of this window, spanning every sandbox, with no readings of their own
+// the subscriptions of this window, spanning every sandbox, with no readings of their own
 const readers = shallowReactive(new Set<AttentionInterest>());
-// allow(module-state): the one clock while this window has readers
+// the one clock while this window has readers
 let clock: EffectScope | undefined;
 
 const startClock = (): void => {

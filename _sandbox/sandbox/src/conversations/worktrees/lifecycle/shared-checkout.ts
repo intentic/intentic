@@ -41,7 +41,7 @@ const canShare = async (from: string, to: string): Promise<boolean> => {
         const [left, right, filesystem] = await Promise.all([stat(from), stat(to), statfs(to)]);
         return left.dev === right.dev && SHARES_BLOCKS.has(filesystem.type);
     } catch {
-        // allow(silent-catch): a folder that cannot be read is no place to clone from; git says what is wrong with it.
+        // a folder that cannot be read is no place to clone from; git says what is wrong with it.
         return false;
     }
 };
@@ -80,7 +80,7 @@ const cloneShared = async (main: string, target: string, git: GitRunner, sharing
             await chmod(to, blob.startsWith("100755") ? 0o755 : 0o644);
             cloned += 1;
         } catch {
-            // allow(silent-catch): deleted or replaced in the main checkout, or not clonable: git writes it below.
+            // deleted or replaced in the main checkout, or not clonable: git writes it below.
             refused += 1;
         }
     });
@@ -88,9 +88,9 @@ const cloneShared = async (main: string, target: string, git: GitRunner, sharing
 
 const fillShared = async (main: string, target: string, git: GitRunner, sharing: Sharing): Promise<void> => {
     await git(target, ["read-tree", "HEAD"]);
-    // allow(silent-catch): whatever stopped it, checkout-index below writes every file that is not there.
+    // whatever stopped it, checkout-index below writes every file that is not there.
     await cloneShared(main, target, git, sharing).catch(() => undefined);
-    // allow(silent-catch): it exits 1 to say a file differs, which the next line puts right.
+    // it exits 1 to say a file differs, which the next line puts right.
     await git(target, ["update-index", "-q", "--ignore-missing", "--refresh"]).catch(() => undefined);
     await git(target, [...CHECKOUT_WORKERS, "checkout-index", "-a", "-f", "-u", "-q"]);
     // `worktree add` runs it itself unless told to leave the files alone, with these words.
@@ -112,7 +112,7 @@ export const addWorktreeShared = async (main: string, target: string, args: read
         await fillShared(main, target, git, sharing);
     } catch (error) {
         // As `worktree add` leaves nothing behind when it fails halfway.
-        // allow(silent-catch): what could not be written is the failure worth telling, not what could not be removed after it.
+        // what could not be written is the failure worth telling, not what could not be removed after it.
         await git(main, ["worktree", "remove", "--force", target]).catch(() => undefined);
         throw error;
     }

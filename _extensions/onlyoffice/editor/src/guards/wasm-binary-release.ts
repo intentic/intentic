@@ -72,7 +72,7 @@ export const releaseWasmBinary = (frame: Window): boolean => {
         watched.add(frame.document);
         return true;
     } catch {
-        // allow(silent-catch): a frame that refuses the accessors keeps the 40 MB, as it always did; polling stops asking.
+        // a frame that refuses the accessors keeps the 40 MB, as it always did; polling stops asking.
         return false;
     }
 };

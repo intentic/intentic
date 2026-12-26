@@ -123,7 +123,7 @@ const hostedNote = (hours: { readonly remaining: number } | undefined): string =
     hours === undefined ? t(`setup.addSandbox.hostedNote`) : t(`setup.addSandbox.hostedHoursNote`, { hours: hours.remaining }, hours.remaining);
 
 /** Why a typed name cannot be used, or undefined when it can. */
-export const nameProblem = (name: string): string | undefined => {
+const nameProblem = (name: string): string | undefined => {
     const clean = name.trim();
     if (clean === ``) {
         return t(`setup.addSandbox.nameNeeded`);

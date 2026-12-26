@@ -20,7 +20,7 @@ const fileFieldAt = (page: Page, x: number, y: number) =>
 
 /** Drops `files` on `page` at (x, y), in the page's CSS pixels. */
 export const dropFiles = async (page: Page, session: CDPSession, x: number, y: number, files: readonly string[]): Promise<void> => {
-    // allow(silent-catch): a page that cannot be asked (navigating) gets the drag, which needs no answer from it.
+    // a page that cannot be asked (navigating) gets the drag, which needs no answer from it.
     const field = await fileFieldAt(page, x, y).catch(() => null);
     if (field !== null) {
         const multiple = await field.evaluate((input) => input instanceof HTMLInputElement && input.multiple);

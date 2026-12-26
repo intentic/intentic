@@ -61,7 +61,7 @@ const FETCH_CEILING_MS = 3 * 60 * 60_000;
 // before it moves a ref, and prints nothing while it does, which for a large history this clone never saw is minutes on
 // a slow disk. Stopped there, the fetch has already kept its finished pack (a `pack-*`, never a `tmp_*` to clear) and
 // moved no ref, so the next try would take it all again. From the end of the transfer the silence allowed is longer.
-// allow(dependency-text): git's own progress words for the transfer's end (index-pack, read with messages pinned to
+// git's own progress words for the transfer's end (index-pack, read with messages pinned to
 // English by untranslatedEnv); an unmatched wording keeps the three-minute allowance, which is how a fetch ran before.
 const TRANSFER_DONE = /(?:Receiving objects|Resolving deltas): 100%/;
 const FETCH_SETTLING_QUIET_MS = 30 * 60_000;
@@ -131,12 +131,12 @@ export const nextHold = (repo: string, previous: BridgeHold | undefined, reason:
 
 // What a failed fetch's words make of it: git refusing refs that would need this clone to become shallow is its own
 // reason, the one a person has to act on in the sandbox.
-// allow(dependency-text): git prints its refusal ("rejected <ref> because shallow roots are not allowed to be updated",
+// git prints its refusal ("rejected <ref> because shallow roots are not allowed to be updated",
 // fetch-pack/fetch) as words only, with no exit code of its own; an unmatched wording reads as `failed`, which only waits
 // the shorter time before trying again.
 export const failureReason = (stderr: string): BridgeHoldReason => (/shallow/i.test(stderr) ? "shallow" : "failed");
 // A ref git refused while exiting 0 is no fetch that landed: its stale tracking ref would read as the sandbox's tip.
-// allow(dependency-text): git's warning, pinned to English by untranslatedEnv ("warning: rejected <ref> because shallow roots are not allowed to be updated"); unmatched, a fetch reads as it did before.
+// git's warning, pinned to English by untranslatedEnv ("warning: rejected <ref> because shallow roots are not allowed to be updated"); unmatched, a fetch reads as it did before.
 export const refusedRef = (stderr: string): boolean => /^warning: rejected /m.test(stderr);
 
 // Where the bridge reads and keeps its holds: the pairing's record (`pairingMemory`), or a test's map.
@@ -193,12 +193,12 @@ const SETTLE_MS = 2_000;
 
 const realPackFs: PackFs = {
     temps: async (packDir) => {
-        // allow(silent-catch): a pack folder that is missing or unreadable holds nothing this can clear.
+        // a pack folder that is missing or unreadable holds nothing this can clear.
         const names = await readdir(packDir).catch((): string[] => []);
         const temps: PackTemp[] = [];
         for (const name of names.filter((entry) => entry.startsWith("tmp_"))) {
             // a handful of files, read one at a time
-            // allow(silent-catch): a file gone between the listing and its stat (its git renamed it) is not one to clear.
+            // a file gone between the listing and its stat (its git renamed it) is not one to clear.
             const info = await stat(join(packDir, name)).catch(() => undefined);
             if (info?.isFile() === true) {
                 temps.push({ name, size: info.size, modifiedAt: info.mtimeMs });
@@ -206,7 +206,7 @@ const realPackFs: PackFs = {
         }
         return temps;
     },
-    // allow(silent-catch): a file another git still holds open (Windows refuses the delete) is left for the next sweep.
+    // a file another git still holds open (Windows refuses the delete) is left for the next sweep.
     remove: async (path) => await rm(path, { force: true }).then(() => true, () => false),
     settle: async () => await sleep(SETTLE_MS),
 };
@@ -307,7 +307,7 @@ const statOf = (path: string): ReturnType<typeof statSync> | undefined => {
     try {
         return statSync(path);
     } catch {
-        // allow(silent-catch): a path that cannot be looked at (missing, ENOTDIR under a branch with a slash) reads as absent, which reads again once it appears.
+        // a path that cannot be looked at (missing, ENOTDIR under a branch with a slash) reads as absent, which reads again once it appears.
         return undefined;
     }
 };
@@ -847,7 +847,7 @@ export const unbridgeRepos = async (exec: BridgeExec, fs: UnbridgeFs, alias: str
 
 export const realUnbridgeFs: UnbridgeFs = {
     subdirs: async (dir) => {
-        // allow(silent-catch): this walk only looks for bridged repos to undo; a folder that vanished or cannot be listed holds none it can reach.
+        // this walk only looks for bridged repos to undo; a folder that vanished or cannot be listed holds none it can reach.
         const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
         return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).map((entry) => entry.name);
     },

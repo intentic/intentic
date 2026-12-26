@@ -10,7 +10,7 @@ const sizeOf = <T>(frame: T): number => {
     try {
         return JSON.stringify(frame).length;
     } catch {
-        // allow(silent-catch): an unserializable frame could not cross the socket either; it costs nothing here.
+        // an unserializable frame could not cross the socket either; it costs nothing here.
         return 0;
     }
 };

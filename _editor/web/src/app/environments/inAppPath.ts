@@ -25,7 +25,7 @@ export const inAppPath = (target: string, origin: string = pageOrigin()): string
     try {
         return sameOriginPath(new URL(target, origin), origin);
     } catch {
-        // allow(silent-catch): a target the URL parser refuses is not a route; the caller treats it as nothing to open.
+        // a target the URL parser refuses is not a route; the caller treats it as nothing to open.
         return undefined;
     }
 };

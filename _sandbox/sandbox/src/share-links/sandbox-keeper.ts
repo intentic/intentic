@@ -214,7 +214,7 @@ const viewerDist = (): string | undefined => {
     try {
         return dirname(fileURLToPath(import.meta.resolve("@intentic/share-viewer/page")));
     } catch {
-        // allow(silent-catch): an image without the viewer answers every link with a 503 that says so.
+        // an image without the viewer answers every link with a 503 that says so.
         return undefined;
     }
 };

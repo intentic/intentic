@@ -189,7 +189,7 @@ const uncomposable = async (root: string, live: readonly string[]): Promise<{ un
                 unborn.push(repo);
             }
         } catch {
-            // allow(silent-catch): a repo git cannot read is exactly what this list reports.
+            // a repo git cannot read is exactly what this list reports.
             unreadable.push(repo);
         }
     }

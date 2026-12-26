@@ -324,7 +324,7 @@ export const drainWhenDue = (outbox: Pick<AccountOutbox, "drain" | "nextDue" | "
 };
 
 // One outbox per daemon: the `projects` routes send through it, and the boot schedulers drain it.
-// allow(module-state): one outbox per daemon's services, shared by its routes and its drain.
+// one outbox per daemon's services, shared by its routes and its drain.
 const outboxes = new WeakMap<Services, AccountOutbox>();
 
 export const accountOutboxOf = (services: Services): AccountOutbox => {

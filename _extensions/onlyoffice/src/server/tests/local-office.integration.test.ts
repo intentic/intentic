@@ -30,7 +30,7 @@ beforeEach(async () => {
         key: `window-1`,
         root: work,
         resolve: async (path) => {
-            // allow(silent-catch): a path with nothing at it resolves to nothing, as the sidecar's own resolver answers.
+            // a path with nothing at it resolves to nothing, as the sidecar's own resolver answers.
             const real = await realpath(join(work, path)).catch(() => undefined);
             return real === undefined || relative(work, real).startsWith(`..`) ? undefined : real;
         },

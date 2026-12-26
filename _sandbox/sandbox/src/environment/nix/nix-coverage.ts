@@ -214,7 +214,7 @@ export const parseKept = (text: string | undefined): Record<string, string> => {
         const parsed = KeptSchema.safeParse(JSON.parse(text ?? "{}"));
         return parsed.success ? parsed.data : {};
     } catch {
-        // allow(silent-catch): an unreadable record keeps nothing back, so the card offers every block again.
+        // an unreadable record keeps nothing back, so the card offers every block again.
         return {};
     }
 };

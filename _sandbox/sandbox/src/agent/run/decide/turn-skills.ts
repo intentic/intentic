@@ -33,7 +33,7 @@ const scanned = async (dir: string, agentDir: string): Promise<CatalogSkill[]> =
     (
         await scanSkillFolders(dir, (path) =>
             readFile(path, "utf8").catch(
-                // allow(silent-catch): an unreadable SKILL.md is a skill nobody can be pointed at; the scan skips it.
+                // an unreadable SKILL.md is a skill nobody can be pointed at; the scan skips it.
                 () => undefined,
             ),
         )

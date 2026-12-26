@@ -71,7 +71,7 @@ const refused = (code: "BAD_REQUEST" | "NOT_FOUND" | "PRECONDITION_FAILED", mess
 const named = (repo: string): string => (repo === "root" ? "the workspace" : `\`${repo}\``);
 
 const verified = async (dir: string, ref: string, git: GitRunner): Promise<boolean> =>
-    // allow(silent-catch): `rev-parse -q --verify` exits 1 for a ref that is not there, which is the answer.
+    // `rev-parse -q --verify` exits 1 for a ref that is not there, which is the answer.
     (await git(dir, ["rev-parse", "-q", "--verify", ref]).catch(() => undefined)) !== undefined;
 
 // What may be checked out here at all, before anything is written; answers the repository's main checkout.
@@ -127,7 +127,7 @@ const ensureHeld = async (held: Held, repo: string, branch: string): Promise<str
     }
     // A folder a crash left without its `.git`, and an admin entry for a checkout no longer there, both go first.
     await rm(dir, { recursive: true, force: true });
-    // allow(silent-catch): pruning stale admin entries is optional; the add below reports its own failure.
+    // pruning stale admin entries is optional; the add below reports its own failure.
     await git(main, ["worktree", "prune"]).catch(() => undefined);
     await mkdir(held.viewRoot(repo, branch), { recursive: true });
     try {
@@ -172,12 +172,12 @@ const releaseHeld = async (held: Held, repo: string, branch: string): Promise<bo
     }
     const repository = await pathExists(join(main, ".git"));
     if (repository) {
-        // allow(silent-catch): a checkout git no longer knows is removed by the `rm` below, its admin entry by prune.
+        // a checkout git no longer knows is removed by the `rm` below, its admin entry by prune.
         await git(main, ["worktree", "remove", "--force", held.checkoutDir(repo, branch)]).catch(() => undefined);
     }
     await rm(root, { recursive: true, force: true });
     if (repository) {
-        // allow(silent-catch): pruning stale admin entries is optional; the next add prunes again.
+        // pruning stale admin entries is optional; the next add prunes again.
         await git(main, ["worktree", "prune"]).catch(() => undefined);
     }
     held.settledAt.delete(keyOf(repo, branch));
@@ -194,7 +194,7 @@ const touch = (held: Held, repo: string, branch: string): void => {
     }
     held.touchedAt.set(key, now);
     const at = new Date(now);
-    // allow(silent-catch): a stamp that could not be written only lets the sweep judge it a little sooner.
+    // a stamp that could not be written only lets the sweep judge it a little sooner.
     void utimes(held.viewRoot(repo, branch), at, at).catch(() => undefined);
 };
 
@@ -227,7 +227,7 @@ export const createBranchCheckouts = (deps: BranchCheckoutsDeps, git: GitRunner 
             // The ordinary read: on its branch, and the branch where it was last settled, for the cost of file reads.
             const dir = checkoutDir(repo, branch);
             const settled = held.settledAt.get(keyOf(repo, branch));
-            // allow(silent-catch): a tip that cannot be read takes the locked, settling path below, which reports its own failure.
+            // a tip that cannot be read takes the locked, settling path below, which reports its own failure.
             const tip = settled === undefined ? undefined : await tipOf(worktrees.mainDir(repo), branch, git).catch(() => undefined);
             if (tip !== undefined && tip === settled && (await checkedOutBranch(dir)) === branch) {
                 return dir;

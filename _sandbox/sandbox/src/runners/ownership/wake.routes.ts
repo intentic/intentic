@@ -16,7 +16,7 @@ export const createRunnerWakeRoute =
         if (runner instanceof Response) {
             return runner;
         }
-        // allow(silent-catch): a body that is not JSON is answered as the invalid request it is, just below.
+        // a body that is not JSON is answered as the invalid request it is, just below.
         const body = RunnerWakeRequestSchema.safeParse(await c.req.json().catch(() => undefined));
         if (!body.success) {
             return c.json({ error: "invalid request" }, 400);

@@ -74,7 +74,7 @@ const fakeRpc = fakeSandboxRpc({
     },
 });
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the panel talks to the sandbox on screen through its plain client; only the daemon stands in.
+// the panel talks to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeRpc }));
 const { default: ShareLinkHost } = await import("./ShareLinkHost.vue");
 

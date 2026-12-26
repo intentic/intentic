@@ -51,7 +51,7 @@ const statusCommand = buildCommand<StatusFlags>({
     async func(this: CommandContext, flags: StatusFlags) {
         const state = await cuaDriverState({ run });
         if (flags.json) {
-            // allow(terminal-output): the --json document is the command's answer
+            // the --json document is the command's answer
             this.process.stdout.write(`${JSON.stringify(state)}\n`);
             return;
         }

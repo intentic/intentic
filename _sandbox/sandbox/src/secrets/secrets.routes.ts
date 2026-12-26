@@ -53,7 +53,7 @@ const lastUseFor = (entry: Pick<SecretInventoryEntry, "key" | "kind">, lastByNam
 
 // A name nothing here holds, and the computer whose keyring holds it, if one does.
 const keptOnDevice = async (services: Pick<SecretsRoutesDeps, "deviceSecrets">, key: string): Promise<string | undefined> =>
-    // allow(silent-catch): an unreadable list of keyring entries only loses the hint of where the name lives; it is not found here either way.
+    // an unreadable list of keyring entries only loses the hint of where the name lives; it is not found here either way.
     (await services.deviceSecrets.listed().catch(() => [])).find((entry) => entry.pointer.name === key)?.machine;
 
 // Refused with where it lives when a computer's keyring holds it, since there is no value in this sandbox to show.

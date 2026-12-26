@@ -33,7 +33,7 @@ export const isDeadKeyText = (text: string): boolean => DEAD_KEY.test(text);
 // "Insufficient Balance", OpenRouter's "Insufficient credits"). Not an allowance that reopens on a clock: it stays spent
 // until somebody tops the key up, so it reached the chat uncoded and every Continue ran into it again (2026-11-07, four
 // chats on two Anthropic keys).
-// allow(dependency-text): each vendor's out-of-credit prose; an unmatched wording stays an uncoded failure.
+// each vendor's out-of-credit prose; an unmatched wording stays an uncoded failure.
 // "您的账户已欠费" (your account is in arrears) is BigModel's, for the code Z.ai words as "Insufficient balance".
 const OUT_OF_CREDIT = /credit balance is too low|insufficient (?:account )?balance|insufficient credits?\b|账户已欠费/i;
 
@@ -166,7 +166,7 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // One that does is as spent as its countdown is long, which limit-cause.ts reads against a retry's horizon: counted
 // here, Google's "Your quota will reset after 3s", the endpoint slowing requests down, was a spent allowance whatever
 // the seconds, each account that gave it filed spent and re-read, as a throttle was before 2026-11-14.
-// allow(dependency-text): each vendor's spent-allowance prose; an unmatched wording stays an uncoded failure.
+// each vendor's spent-allowance prose; an unmatched wording stays an uncoded failure.
 // "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00" is Z.ai's code 1310, its GLM Coding Plan's
 // long pool run out; its five-hour one (1308) says "Usage limit reached". BigModel, its mainland estate, says "使用上限"
 // (usage cap) for both.
@@ -175,7 +175,7 @@ const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage",
 // xAI's cap on a free Grok account, which it meters apart from the pool its usage endpoint reads (usage/grok/grok-usage.ts):
 // "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window", the
 // code beside it, and Grok Build's own words for the same refusal.
-// allow(dependency-text): xAI's CLI proxy and Grok Build 1.0.116; an unseen wording is a plain rate limit, as before.
+// xAI's CLI proxy and Grok Build 1.0.116; an unseen wording is a plain rate limit, as before.
 const GROK_FREE_USAGE = /\bincluded free usage\b|\bfree-usage-exhausted\b|\bfree Grok Build usage limit\b/i;
 const SPENT_QUOTA =
     /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?\b(?!\s+(?:in|after)\s+\d))\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
@@ -226,7 +226,7 @@ export const withoutStderrTail = (message: string): string => {
    owner "Increase your spend cap to continue") and its credits ("Your workspace is out of credits"). Its usage reading
    shows the 5-hour and weekly windows only, so read as a window, the first reading with room answered the refusal and
    the account was handed the next turn, refused the same way. */
-// allow(dependency-text): Cursor's "ask your admin to increase your limit", the Codex CLI's workspace caps (0.172);
+// Cursor's "ask your admin to increase your limit", the Codex CLI's workspace caps (0.172);
 // an unseen wording is a plain spent allowance, as before.
 const ADMIN_GRANTED = /\bask (?:your|an) (?:admin|administrator|owner|workspace owner)\b|\bspend cap\b|\bworkspace is out of credits\b/i;
 
@@ -240,7 +240,7 @@ export const isUnmeteredAllowanceText = (text: string): boolean => isAdminGrante
 // the fallback, the first the CLI's own sentence for it, the second the API's prose reaching us through the CLI.
 // Claude Code 2.1.352 no longer prints that sentence (the category still names the refusal), so it is kept for older
 // installs and the transcripts they wrote, and is not among the CLAUDE_CLI_PHRASES the installed CLI must still hold.
-// allow(dependency-text): the Claude CLI and Anthropic's API; an unseen wording falls through to a plain uncoded failure.
+// the Claude CLI and Anthropic's API; an unseen wording falls through to a plain uncoded failure.
 const ORG_DISABLED = "disabled Claude subscription access";
 const NOT_ENTITLED_PHRASES = [ORG_DISABLED, "claude code is not available"].map((phrase) => phrase.toLowerCase());
 
@@ -260,7 +260,7 @@ const ORG_OAUTH_DISALLOWED = "oauth authentication is currently not allowed for 
 // temporarily unavailable. You can resume using it after renewing the subscription…") and 1314 ("Your enterprise package has
 // expired."), both sent as a 429, and BigModel's Chinese for the same two. No wait lifts it and no model of the account is
 // served.
-// allow(dependency-text): Z.ai's documented error codes; an unseen wording is read as the rate limit its status says.
+// Z.ai's documented error codes; an unseen wording is read as the rate limit its status says.
 const PLAN_EXPIRED = /\b(?:plan|enterprise) package has expired\b|套餐已(?:到期|失效)/i;
 
 export const isPlanExpiredText = (text: string): boolean => PLAN_EXPIRED.test(text);
@@ -285,7 +285,7 @@ export const isUnsentParameterRefusalText = (text: string): boolean =>
 // effort reaching a template that takes none arrives so, through the translator's credential envelope: read as the model
 // being off the plan, it hid a working model for a day. The request is at fault, so it is never filed against the
 // model, and the words naming the model itself (isModelRefusalText) keep their own reading.
-// allow(dependency-text): servers' template and validation prose; an unmatched wording keeps its old classification.
+// servers' template and validation prose; an unmatched wording keeps its old classification.
 const TEMPLATE_REFUSAL =
     /\bjinja2?(?:\.exceptions|\s+exception)|\btemplate ?error\b|\braise_exception\b|error (?:while )?rendering (?:the )?(?:chat )?(?:prompt|template)|\b(?:error|exception|failed|invalid|unsupported)\b[^.\n]{0,40}\bchat[ _-]?template\b|\bchat[ _-]?template\b[^.\n]{0,40}\b(?:error|exception|failed|invalid|unsupported)\b/i;
 const PARAMETER_REFUSAL =
@@ -331,7 +331,7 @@ export const isContextOverflowText = (text: string): boolean => CONTEXT_OVERFLOW
    is not eligible for Antigravity. Verify your account to continue."). Uncoded, it read as a turn that stopped short:
    the stop ladder re-ran it into the same wall, a child never moved to its fallback, and the record kept no code
    (Gemini turns of 2026-11-20 to 11-29). */
-// allow(dependency-text): Google's own sentence as the translator relays it; an unmatched wording stays an uncoded failure.
+// Google's own sentence as the translator relays it; an unmatched wording stays an uncoded failure.
 const ASKS_VERIFICATION = /(?:^|[.!?]\s+)verify your account to continue\.?$/iu;
 
 export const isVerificationAskText = (text: string): boolean => ASKS_VERIFICATION.test(text.trim());
@@ -349,7 +349,7 @@ export const isSafeguardFlagText = (text: string): boolean => SAFEGUARD_FLAG.tes
 // not have access to") counts only in a sentence that says "model": "file does not exist" and "Unknown command: /x.
 // Did you mean /y?" are a tool's failures, and read loosely they unpinned a model that was serving fine. A runtime adds
 // its own vendor's sentences (opencode-failures.ts, codex-models.ts); every known refusal names the model.
-// allow(dependency-text): each vendor's model-refusal prose; an unmatched wording stays an uncoded failure, the pin kept.
+// each vendor's model-refusal prose; an unmatched wording stays an uncoded failure, the pin kept.
 const MODEL_REFUSALS = /\bmodel not found\b|\bno such model\b/i;
 const MODEL_REFUSAL_CLAUSES = /does not exist|does not have access to|did you mean/i;
 // Sentence breaks a model id cannot fake: `gpt-5.1` has a dot but no space after it.

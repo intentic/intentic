@@ -63,7 +63,7 @@ interface AtlasChecks { readonly hash: boolean; readonly signature: boolean }
 export const checkAtlas = (envelope: AtlasEnvelope, publicKey: string): AtlasChecks => {
     const hash = !envelope.contentHash || envelope.contentHash === contentCid(envelope.data);
     try { return { hash, signature: falcon1024.verify(base64(envelope.signature), atlasHash(envelope.data, publicKey), base64(publicKey)) }; }
-    // allow(silent-catch): a key or signature of the wrong length throws in the library; it verifies nothing
+    // a key or signature of the wrong length throws in the library; it verifies nothing
     catch { return { hash, signature: false }; }
 };
 // Why an envelope does not verify, or undefined when it does.

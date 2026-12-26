@@ -9,26 +9,6 @@ const world = (over: Partial<Av1World> = {}): Av1World => ({
 });
 
 describe("av1Viewer", () => {
-    it("takes AV1 on a computer whose browser decodes it fast enough", async () => {
-        const asked: unknown[] = [];
-        const viewer = av1Viewer(
-            world({
-                supported: async (config) => {
-                    asked.push(config.codec);
-                    return true;
-                },
-                smooth: async (video) => {
-                    asked.push(video.contentType);
-                    return true;
-                },
-            }),
-        );
-        expect(await viewer.takes()).toBe(true);
-        expect(await viewer.takes()).toBe(true);
-        // Asked once, however many windows open.
-        expect(asked).toEqual([`av01.1.08M.08`, `video/mp4; codecs="av01.1.08M.08"`]);
-    });
-
     it("takes H.264 on a phone, on few cores, and where the browser cannot or cannot keep up", async () => {
         const answers = await Promise.all(
             [

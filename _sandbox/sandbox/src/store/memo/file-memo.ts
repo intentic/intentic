@@ -122,7 +122,7 @@ export interface MemoReader<V> {
 // One read of `path` through `cell`: the held value while the file provably has not changed, else the bytes read and
 // interpreted and held for next time. Only an interpreted reading is held; absence and a failed read are asked again.
 export const readThrough = async <V>(cell: MemoCell<V>, path: string, reader: MemoReader<V>): Promise<V> => {
-    // allow(silent-catch): a stat refused other than by absence is left to the read below, which meets and reports it
+    // a stat refused other than by absence is left to the read below, which meets and reports it
     const sighting = await sight(path).catch(() => null);
     if (sighting === undefined) {
         cell.memo = undefined;
@@ -161,6 +161,6 @@ export const heldAfterWrite = async <V>(cell: MemoCell<V>, path: string, bytes: 
     try {
         cell.memo = memoOf(sighting, bytes, await interpret(bytes));
     } catch {
-        // allow(silent-catch): the write landed; bytes that do not read back are left for the next read to meet and report
+        // the write landed; bytes that do not read back are left for the next read to meet and report
     }
 };

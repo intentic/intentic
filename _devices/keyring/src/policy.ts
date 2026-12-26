@@ -23,7 +23,7 @@ export const hostOf = (url: string): string => {
     try {
         return new URL(url).host;
     } catch {
-        // allow(silent-catch): a name that is not a URL is shown as it was given, which is all a prompt needs of it
+        // a name that is not a URL is shown as it was given, which is all a prompt needs of it
         return url;
     }
 };
@@ -42,7 +42,7 @@ const grantSandboxOf = (signed: SignedKeyringGrant): string | undefined => {
         const parsed = GrantSandboxSchema.safeParse(JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")));
         return parsed.success ? parsed.data.sandbox : undefined;
     } catch {
-        // allow(silent-catch): a payload that is not JSON names no sandbox, and the caller refuses it as a bad grant
+        // a payload that is not JSON names no sandbox, and the caller refuses it as a bad grant
         return undefined;
     }
 };

@@ -44,7 +44,7 @@ const diskNames = async (dir: string, paths: readonly string[], git: GitRunner):
     const unhashed = new Map<string, string>();
     await mapPool(paths, STAT_LANES, async (path) => {
         const abs = join(dir, path);
-        // allow(silent-catch): a file gone since the scan has no post-image, which is what the next scan reads too.
+        // a file gone since the scan has no post-image, which is what the next scan reads too.
         const stat = await lstat(abs).catch(() => undefined);
         if (stat === undefined) {
             names.set(path, ABSENT);
@@ -71,7 +71,7 @@ const diskNames = async (dir: string, paths: readonly string[], git: GitRunner):
                     keep(key, id);
                 }
             }
-            // allow(silent-catch): a file that vanished mid-batch fails the batch, whose files keep their stat names.
+            // a file that vanished mid-batch fails the batch, whose files keep their stat names.
         } catch {
             // Each keeps the stat name set above, which still moves when the file does.
         }

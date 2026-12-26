@@ -56,7 +56,7 @@ export const sharedPictureBytes = async (workspaceRoot: string, picture: SharePi
     }
     // Read through one descriptor that must still be a regular file inside where the source resolved: the name could be
     // swapped for a link out of the workspace between resolving it and copying, and this copy is public.
-    // allow(silent-catch): a picture that cannot be read is skipped, as one that cannot be copied always was.
+    // a picture that cannot be read is skipped, as one that cannot be copied always was.
     const read = await readRegularFile(source, { follow: false, roots: [source], maxBytes: MAX_SHOWN_BYTES }).catch(() => undefined);
     if (read === undefined) {
         return undefined;
@@ -72,7 +72,7 @@ export const sharedPageText = async (workspaceRoot: string, page: SharePage): Pr
         return undefined;
     }
     // Read through one descriptor, as a picture is (sharedPictureBytes).
-    // allow(silent-catch): a page that cannot be read is left out of the share, and its row draws nothing where it stood.
+    // a page that cannot be read is left out of the share, and its row draws nothing where it stood.
     const read = await readRegularFile(source, { follow: false, roots: [source], maxBytes: MAX_SHOWN_BYTES }).catch(() => undefined);
     return read === undefined ? undefined : publishedPage(redactSecrets(read.bytes.toString("utf8")));
 };

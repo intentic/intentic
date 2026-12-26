@@ -37,7 +37,7 @@ const choice: Ref<SkinChoice> = definePreference<SkinChoice>({
 
 const { scheme, set: setScheme } = useTheme();
 
-// allow(module-state): the skin the window is handed, worn over the setting and never stored: the Android app's look,
+// the skin the window is handed, worn over the setting and never stored: the Android app's look,
 // beside the scheme it hands useTheme (app/environments/nativeApp.ts). One window's, not one sandbox's. Undefined while
 // the setting decides.
 const given = ref<SkinChoice | undefined>(undefined);

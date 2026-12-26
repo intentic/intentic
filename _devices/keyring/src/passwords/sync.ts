@@ -163,7 +163,7 @@ export class Sync {
             const shares = incoming.deleted === true ? [] : (local?.shares ?? []);
             return StoredEntrySchema.parse({ ...incoming, shares, revision: doc.revision + 1 });
         } catch {
-            // allow(silent-catch): an item that does not open or parse is not the paired keyring's, and is counted out
+            // an item that does not open or parse is not the paired keyring's, and is counted out
             return undefined;
         }
     }

@@ -106,7 +106,7 @@ export const localPackages = async (checkouts: readonly string[], git: GitRunner
         // A magic pathspec and no `--`: the runner makes every path after `--` literal, which a glob cannot be.
         const listed = await git(checkout, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", ":(glob)**/Cargo.toml"]).then(
             ({ stdout }) => stdout.split("\0").filter((path) => basename(path) === "Cargo.toml"),
-            // allow(silent-catch): a checkout git cannot list declares nothing this seed can know of; the caller lists the other side too.
+            // a checkout git cannot list declares nothing this seed can know of; the caller lists the other side too.
             () => [],
         );
         for (const path of listed) {
@@ -233,7 +233,7 @@ export const linksAcross = async (sourceFile: string, staging: string): Promise<
         await unlink(probe);
         return true;
     } catch {
-        // allow(silent-catch): any refusal (EXDEV, EPERM, a file gone) is an answer: copy instead of linking.
+        // any refusal (EXDEV, EPERM, a file gone) is an answer: copy instead of linking.
         return false;
     }
 };

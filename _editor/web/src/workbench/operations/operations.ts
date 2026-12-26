@@ -35,7 +35,7 @@ export { operationKey } from "./operationKeys";
 export type { AnyOperationKey, ReattachContext } from "./operationKeys";
 export { findRecordsUnder } from "./operationRecords";
 
-// allow(module-state): this window's ledger: work in flight and its outcomes, each stamped with the sandbox it began on, outliving every view
+// this window's ledger: work in flight and its outcomes, each stamped with the sandbox it began on, outliving every view
 const ledger = new OperationLedger(uuid());
 shareLedgerAcrossWindows(ledger, windowRole);
 ledger.keepRecords(sandboxRecordDoors);
@@ -68,7 +68,7 @@ const sameGoing = (a: RunGoing, b: RunGoing | undefined): boolean =>
 
 // The runs going, kept the same array while only their lines and progress move, so a build printing a hundred lines a
 // second redraws no rail.
-// allow(module-state): this window's ledger read for its marks, over the ledger's own reactive map
+// this window's ledger read for its marks, over the ledger's own reactive map
 const going = computed<readonly RunGoing[]>((before) => {
     const now = [...ledger.entries.values()].filter((entry) => entry.state === `running`).toSorted((a, b) => a.order - b.order);
     const facts = now.map(({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }) => ({ key, what, sandboxId, startedAt, hub, machines, endsInRestart }));

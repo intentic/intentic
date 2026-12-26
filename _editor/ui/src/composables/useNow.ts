@@ -33,7 +33,7 @@ interface Clock {
     ticker: ReturnType<typeof setTimeout> | undefined;
 }
 
-// allow(module-state): one wall clock per cadence for the whole window, and one per cadence for what is read out of sight
+// one wall clock per cadence for the whole window, and one per cadence for what is read out of sight
 const clocks = new Map<string, Clock>();
 const clockFor = (intervalMs: number, whileHidden: boolean): Clock => {
     const key = `${intervalMs}${whileHidden ? `:hidden` : ``}`;
@@ -63,11 +63,11 @@ const halt = (clock: Clock): void => {
     clock.ticker = undefined;
 };
 
-// allow(module-state): whether this window is seen, as its clocks follow it; undefined until the first clock arms
+// whether this window is seen, as its clocks follow it; undefined until the first clock arms
 let seen: Readonly<Ref<boolean>> | undefined;
-// allow(module-state): the watch on that source, replaced when another is handed in
+// the watch on that source, replaced when another is handed in
 let following: EffectScope | undefined;
-// allow(module-state): the document's own word, made once, for a window nothing better speaks for
+// the document's own word, made once, for a window nothing better speaks for
 let documentSeen: Readonly<Ref<boolean>> | undefined;
 
 const isSeen = (): boolean => seen?.value ?? true;

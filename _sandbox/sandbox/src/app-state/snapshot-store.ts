@@ -129,7 +129,7 @@ const reused = async ({ store, previous, standing, newObject }: Building, from: 
     try {
         await link(copyOf(store, previous, from), join(objectsDir(store), object));
         return { ...from, object };
-        // allow(silent-catch): a copy that cannot be linked is read from the live file instead, which has not changed.
+        // a copy that cannot be linked is read from the live file instead, which has not changed.
     } catch {
         return undefined;
     }
@@ -252,7 +252,7 @@ export const readManifests = async (store: string): Promise<SnapshotManifest[]> 
                 // SAFETY: the daemon wrote it from a SnapshotManifest, the only writer of this file.
                 return JSON.parse(await readFile(join(snapshotsDir(store), id, "manifest.json"), "utf8")) as SnapshotManifest;
             } catch {
-                // allow(silent-catch): a folder whose manifest is missing or torn is a capture that never finished, skipped as said above.
+                // a folder whose manifest is missing or torn is a capture that never finished, skipped as said above.
                 return undefined;
             }
         }),

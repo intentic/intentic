@@ -79,7 +79,7 @@ const verifiedHit = async (net: PeerNet, result: GuideResult, via: string): Prom
 
 const guideResults = async (net: PeerNet, guide: string, params: URLSearchParams, signal: AbortSignal): Promise<GuideResult[]> => {
     const resolved = await net.resolve(guide);
-    // allow(silent-catch): a guide that does not answer adds nothing to this search
+    // a guide that does not answer adds nothing to this search
     const answer = resolved.ok ? await net.get(resolved.host, `${DOOR_PREFIX}/guide/search?${params}`, signal).catch(() => undefined) : undefined;
     const parsed = GuideAnswerSchema.safeParse(answer?.body);
     return parsed.success ? parsed.data.results.slice(0, 50) : [];

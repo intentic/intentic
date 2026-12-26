@@ -14,7 +14,7 @@ export const vendorShellEnv = async (tools: Pick<TurnTools, "heavyCommands">, in
         const heavy = heavyEnvVariables(await tools.heavyCommands(), { queueRun: queueRunEnabled() ? QUEUE_RUN_BIN : undefined }, inherited);
         return { ...heavy, ...loginPath(heavy["PATH"] ?? inherited["PATH"]) };
     } catch {
-        // allow(silent-catch): an unreadable table leaves the vendor's shell as it was, unqueued, never fails the turn.
+        // an unreadable table leaves the vendor's shell as it was, unqueued, never fails the turn.
         return loginPath(inherited["PATH"]);
     }
 };

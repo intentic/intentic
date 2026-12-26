@@ -132,7 +132,7 @@ const tail = (path, lines = 20) => {
     try {
         return readFileSync(path, "utf8").trimEnd().split("\n").slice(-lines).join("\n");
     } catch {
-        // allow(silent-catch): a log that was never written has nothing to show.
+        // a log that was never written has nothing to show.
         return "";
     }
 };

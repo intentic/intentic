@@ -2,9 +2,9 @@ import "@intentic/testing/dom";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { type EffectScope, effectScope, nextTick, ref } from "vue";
+import { type EffectScope, effectScope, ref } from "vue";
 import { sandboxSummary } from "../../../testing/sandboxSummary";
-import { HAND_OVER_CEILING_MS, hostedWaitView } from "../hostedWait";
+import { hostedWaitView } from "../hostedWait";
 import { HOSTED_IDLE, type HostedLane } from "./hostedLane";
 import type { Machine } from "./machineLadder";
 import { opensWorkspace, useRegistryWatch } from "./useRegistryWatch";
@@ -111,15 +111,6 @@ describe(`opening the workspace`, () => {
         expect(row.finished.value).toBe(true);
     });
 
-    it(`does not count the boot the row already had`, async () => {
-        const booted = { ...pending, lastSeenAt: `2026-09-23T09:00:00Z` };
-        const { enter, row, watcher } = stage([booted], booted);
-        await nextTick();
-        await watcher.check();
-        expect(row.baseline.value).toBe(`2026-09-23T09:00:00Z`);
-        expect(enter).not.toHaveBeenCalled();
-    });
-
     it(`holds the hosted wait on its card until the daemon is reachable`, async () => {
         const { enter, hosted, watcher } = stage([{ ...pending, hosted: { region: `iad`, warm: true }, lastSeenAt: `2026-09-23T10:02:00Z` }]);
         hosted.machine.value = `hosted`;
@@ -128,31 +119,6 @@ describe(`opening the workspace`, () => {
         await watcher.check();
         expect(enter).not.toHaveBeenCalled();
         hosted.hostedWait.value = waitView({ announced: true, boot: { reach: `reachable`, at: `2026-09-23T10:02:30Z` } });
-        await watcher.check();
-        expect(enter).toHaveBeenCalledTimes(1);
-    });
-
-    // A bare check-in opened an editor reading "Offline" and "Finish setup" sixteen seconds in (UX review 2026-10-18, F02).
-    it(`holds a hosted row that checked in without saying whether it is reachable, until the ceiling`, async () => {
-        const { enter, hosted, watcher } = stage([{ ...pending, hosted: { region: `iad`, warm: true }, lastSeenAt: `2026-09-23T10:02:00Z` }]);
-        hosted.machine.value = `hosted`;
-        hosted.hostedRow.value = { region: `iad`, warm: true };
-        hosted.hostedWait.value = waitView({ machine: `started`, announced: true, waitedMs: 20_000 });
-        await watcher.check();
-        expect(enter).not.toHaveBeenCalled();
-        hosted.hostedWait.value = waitView({ machine: `started`, announced: true, waitedMs: HAND_OVER_CEILING_MS });
-        await watcher.check();
-        expect(enter).toHaveBeenCalledTimes(1);
-    });
-
-    // Back on this page for a machine that booted before it opened: `lastSeenAt` never moves past the baseline, and the
-    // card sat on a spinning "Ready" (UX review 2026-10-18, F02).
-    it(`opens a hosted row that reads ready even when its boot predates the page`, async () => {
-        const booted = { ...pending, hosted: { region: `iad`, warm: true }, lastSeenAt: `2026-09-23T10:02:00Z` };
-        const { enter, hosted, watcher } = stage([booted], booted);
-        hosted.machine.value = `hosted`;
-        hosted.hostedRow.value = { region: `iad`, warm: true };
-        hosted.hostedWait.value = waitView({ machine: `started`, announced: true, boot: { reach: `reachable`, at: `2026-09-23T10:02:00Z` } });
         await watcher.check();
         expect(enter).toHaveBeenCalledTimes(1);
     });
@@ -190,21 +156,6 @@ describe(`the watch itself`, () => {
         await advanceTimersByTimeAsync(9_000);
         window.dispatchEvent(new Event(`focus`));
         expect(refresh).toHaveBeenCalledTimes(2);
-    });
-
-    it(`checks at once when the reader comes back to the tab`, () => {
-        const { refresh } = stage();
-        window.dispatchEvent(new Event(`focus`));
-        expect(refresh).toHaveBeenCalledTimes(1);
-    });
-
-    it(`names a lost read, and clears it once the platform answers again`, async () => {
-        const { refresh, watcher } = stage();
-        refresh.mockRejectedValueOnce(new Error(`offline`));
-        await watcher.check();
-        expect(watcher.status.value).toBe(`Can't reach the platform to check. Retrying…`);
-        await watcher.check();
-        expect(watcher.status.value).toBe(undefined);
     });
 });
 

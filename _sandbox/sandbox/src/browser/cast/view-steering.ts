@@ -45,7 +45,7 @@ export const steer = (page: Page | undefined, message: Steer): void => {
 
 // A tab the owner asked for, at the address they typed if any; undefined when the browser is gone.
 export const openTab = async (context: BrowserContext, url: string | undefined): Promise<Page | undefined> => {
-    // allow(silent-catch): a browser closing as the tab is asked for opens none, which the caller is told as undefined.
+    // a browser closing as the tab is asked for opens none, which the caller is told as undefined.
     const page = await context.newPage().catch(() => undefined);
     if (page !== undefined && url !== undefined) {
         steer(page, { type: "navigate", url });
@@ -68,7 +68,7 @@ export const readSelection = async (page: Page): Promise<string> => {
                 }
                 return window.getSelection()?.toString() ?? "";
             })
-            // allow(silent-catch): a frame that detached mid-read has nothing selected; the next is asked.
+            // a frame that detached mid-read has nothing selected; the next is asked.
             .catch(() => "");
         if (selected !== "") {
             return selected;

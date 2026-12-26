@@ -120,7 +120,7 @@ export const pinnedModelStore = <Model extends { readonly id: string }>(
         remove: async (model) => {
             const running = downloads.get(model.id);
             running?.stop.abort(new Error(`${source.named(model)} was removed`));
-            // allow(silent-catch): a stopped fetch rejects by design; what matters is that it has stopped writing.
+            // a stopped fetch rejects by design; what matters is that it has stopped writing.
             await running?.done.catch(() => undefined);
             failures.delete(model.id);
             await Promise.all(source.cached(model).map((path) => rm(path, { recursive: true, force: true })));

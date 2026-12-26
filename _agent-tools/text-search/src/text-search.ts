@@ -158,7 +158,7 @@ export const scanText = async (options: TextScanOptions): Promise<TextScan> => {
             // SAFETY: rg --json prints one event object per line; every field read off it is optional above.
             return collector.onEvent(JSON.parse(line) as RgEvent);
         } catch {
-            // allow(silent-catch): a line that is not one of rg's events carries no match.
+            // a line that is not one of rg's events carries no match.
             return true;
         }
     });

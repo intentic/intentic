@@ -35,7 +35,7 @@ const exportsOf = (file: string, seen = new Set<string>()): ReadonlySet<string> 
         }
         return names;
     } catch {
-        // allow(silent-catch): an unreadable module is mocked exactly as its factory says, as before this guard
+        // an unreadable module is mocked exactly as its factory says, as before this guard
         return new Set();
     }
 };

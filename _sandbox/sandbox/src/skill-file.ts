@@ -113,7 +113,7 @@ export const skillFolderNames = async (dir: string, unlistable: "none" | "throw"
         if (unlistable === "throw" && !isMissing(error)) {
             throw error;
         }
-        // allow(silent-catch): an absent folder lists none; so does an unreadable one for a caller that only shows what it finds
+        // an absent folder lists none; so does an unreadable one for a caller that only shows what it finds
         return [];
     });
     return entries

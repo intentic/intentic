@@ -121,7 +121,7 @@ export const realAdminRunSeams = (log: (message: string) => void): AdminRunSeams
         try {
             return parseJsonWith((await readFile(path, "utf8")).trim(), AdminRunStatusSchema);
         } catch {
-            // allow(silent-catch): no file is the answer itself: the run was killed at its deadline, or never got that far
+            // no file is the answer itself: the run was killed at its deadline, or never got that far
             return undefined;
         } finally {
             await rm(path, { force: true });

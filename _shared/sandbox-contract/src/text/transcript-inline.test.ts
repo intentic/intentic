@@ -3,7 +3,7 @@ import type { Page } from "../events/requests.js";
 import type { ReviewFindings } from "../events/review.js";
 import { foldTurn, userRow } from "./transcript-fold.js";
 
-// path-literals: content, a page's stored path and a finding's file as transcript rows carry them
+// a page's stored path and a finding's file as transcript rows carry them
 const PAGE: Page = { id: "p1", title: "Q3 revenue", path: ".intentic/records/artifacts/pages/c1/p1.r0.html" };
 const REVIEW: ReviewFindings = {
     id: "review-1",

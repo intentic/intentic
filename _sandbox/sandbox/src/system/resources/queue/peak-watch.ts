@@ -182,7 +182,7 @@ export const createPeakWatch = ({
     const finish = async (one: Watched): Promise<void> => {
         watched.delete(one.pid);
         if (one.started && one.peakBytes > 0) {
-            // allow(silent-catch): a peak that cannot be written is a run the next one measures again
+            // a peak that cannot be written is a run the next one measures again
             await record(one.key, one.command, one.peakBytes).catch(() => undefined);
         }
     };
@@ -201,7 +201,7 @@ export const createPeakWatch = ({
 
     const look = (): Promise<void> =>
         (looking ??= lookNow()
-            // allow(silent-catch): a look that fails measures nothing this time; the next one reads everything again
+            // a look that fails measures nothing this time; the next one reads everything again
             .catch(() => undefined)
             .finally(() => {
                 looking = undefined;

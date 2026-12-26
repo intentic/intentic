@@ -42,12 +42,12 @@ const readConfig = async (path: string) => {
         return undefined;
     }
     // Windows lacks O_NOFOLLOW. Check the directory entry itself and compare it with the opened file before reading.
-    // allow(silent-catch): a missing or inaccessible file cannot be shown on this machine
+    // a missing or inaccessible file cannot be shown on this machine
     const named = await lstat(path).catch(() => undefined);
     if (!named?.isFile()) {
         return undefined;
     }
-    // allow(silent-catch): only files that still exist and can be opened here are available to the inspector
+    // only files that still exist and can be opened here are available to the inspector
     const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => undefined);
     if (handle === undefined) {
         return undefined;

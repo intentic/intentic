@@ -106,7 +106,7 @@ onMounted(async () => {
     if (!props.monorepo) {
         return;
     }
-    // allow(silent-catch): a list that cannot be read shows no add in progress; the shared list answers for it a moment later
+    // a list that cannot be read shows no add in progress; the shared list answers for it a moment later
     const listed = await listTerminals().catch(() => undefined);
     if (listed?.some((session) => session.name === ADD_SESSION && session.running)) {
         adding.value = true;

@@ -225,7 +225,7 @@ const ownEndpointIn = async (profile: string): Promise<number | undefined> => {
 // The debugging port of a browser running one of this package's own profiles, whichever browser it is; undefined when
 // none runs. This, and nothing that merely answers on a port, is the browser every action drives.
 export const ownEndpoint = async (): Promise<number | undefined> => {
-    // allow(silent-catch): no profiles yet is no browser of ours
+    // no profiles yet is no browser of ours
     const families = await readdir(profilesRoot()).catch((): string[] => []);
     for (const family of families) {
         // a profile or two, each one file and one loopback call

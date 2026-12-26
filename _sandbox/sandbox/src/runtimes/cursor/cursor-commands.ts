@@ -31,7 +31,7 @@ const describe = (description: string | undefined, body: string): string => {
 // opens the project at, as the daemon reads it.
 export const cursorCommands = async (root: string): Promise<CursorCommand[]> => {
     const dir = join(root, COMMANDS_DIR);
-    // allow(silent-catch): a project without the folder, or one the daemon cannot list, offers no commands
+    // a project without the folder, or one the daemon cannot list, offers no commands
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     const files = entries.filter((entry) => entry.isFile() && extname(entry.name) === ".md").map((entry) => entry.name);
     const commands = await Promise.all(

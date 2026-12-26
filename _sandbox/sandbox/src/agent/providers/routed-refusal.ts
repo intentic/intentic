@@ -15,7 +15,7 @@ import { isDeadKeyText } from "../../engines/failure-sentences.js";
 // which went out uncoded, so the model stayed on offer and five turns were sent to it in eight minutes (2026-12-22).
 // Read in lower case. The translator gateway reads the same words as one account's plan, and asks the next
 // (translator-gateway.ts outcomeOf).
-// allow(dependency-text): each vendor's own refusal, ChatGPT's and Kimi's as the translator relays them; an unseen wording is handed on.
+// each vendor's own refusal, ChatGPT's and Kimi's as the translator relays them; an unseen wording is handed on.
 const PLAN_LACKS_MODEL = [
     "model_not_found",
     "does not have access",
@@ -163,7 +163,7 @@ const refusedBody = async (endpoint: RoutedEndpoint, options: ProbeOptions): Pro
         const body = await response.text();
         return response.ok && !refusedInside(body) ? undefined : body;
     } catch {
-        // allow(silent-catch): an endpoint that gives no answer says nothing about the refusal, and the loop's own retry goes on.
+        // an endpoint that gives no answer says nothing about the refusal, and the loop's own retry goes on.
         return undefined;
     }
 };

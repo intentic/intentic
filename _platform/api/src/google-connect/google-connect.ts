@@ -76,7 +76,7 @@ const tokenCall = async (http: Http, form: Record<string, string>): Promise<Toke
         headers: { "content-type": `application/x-www-form-urlencoded` },
         body: new URLSearchParams(form).toString(),
     });
-    // allow(silent-catch): an unreadable body is judged by its status alone, below.
+    // an unreadable body is judged by its status alone, below.
     const parsed = TokenAnswerSchema.safeParse(await response.json().catch(() => undefined));
     const body = parsed.success ? parsed.data : {};
     if (!response.ok) {
@@ -98,7 +98,7 @@ const emailOfIdToken = (idToken: string | undefined): string => {
         const claims = IdClaimsSchema.safeParse(JSON.parse(Buffer.from(payload, `base64url`).toString(`utf8`)));
         return claims.success ? claims.data.email : ``;
     } catch {
-        // allow(silent-catch): an ID token that is not JSON leaves the address for the owner to type.
+        // an ID token that is not JSON leaves the address for the owner to type.
         return ``;
     }
 };

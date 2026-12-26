@@ -28,7 +28,7 @@ export const plain = (html: string, limit = 100000): string => {
 };
 export const webUrl = (input: string | undefined, base?: string): string | undefined => {
     if (!input) {return undefined;}
-    // allow(silent-catch): an address that does not parse is no link; the record keeps none
+    // an address that does not parse is no link; the record keeps none
     try { const result = WebUrlSchema.safeParse(new URL(input, base).href); return result.success ? result.data : undefined; } catch { return undefined; }
 };
 export const isoDate = (value: string | number | undefined): string | undefined => {
@@ -63,7 +63,7 @@ export const hostOf = (address: string): string => {
     try {
         return new URL(address).host;
     } catch {
-        // allow(silent-catch): an address that does not parse names no host; the proof says the address as given
+        // an address that does not parse names no host; the proof says the address as given
         return address.slice(0, 500);
     }
 };

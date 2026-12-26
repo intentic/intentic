@@ -21,11 +21,11 @@ export const watchFileChanges = (dir: string, names: ReadonlySet<string>, change
                 changed(name);
             }
         });
-        // allow(silent-catch): a watch that dies later only leaves the reader to what else tells it
+        // a watch that dies later only leaves the reader to what else tells it
         watcher.on("error", () => undefined);
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): undefined says so, and the caller keeps its timer
+        // undefined says so, and the caller keeps its timer
         return undefined;
     }
 };

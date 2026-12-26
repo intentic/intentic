@@ -25,11 +25,11 @@ export const landFailureOf = (cause: unknown): { readonly reason: string; readon
  * tool's, which are a sentence of the sandbox's own.
  */
 const landFailureCode = (said: string): string | undefined => {
-    // allow(dependency-text): Node's and Bun's spawn error when a command line passes ARG_MAX.
+    // Node's and Bun's spawn error when a command line passes ARG_MAX.
     if (/E2BIG|argument list too long/iu.test(said)) {
         return "too_many_paths";
     }
-    // allow(dependency-text): Node's maxBuffer error, by its message or its code spelled into it.
+    // Node's maxBuffer error, by its message or its code spelled into it.
     if (/maxBuffer|ERR_CHILD_PROCESS_STDIO_MAXBUFFER/iu.test(said)) {
         return "output_limit";
     }
@@ -38,7 +38,7 @@ const landFailureCode = (said: string): string | undefined => {
     if (isGitCorruption(said)) {
         return "repo_corrupt";
     }
-    // allow(dependency-text): our own git runner's sentence when its forker dies (@intentic/base/git).
+    // our own git runner's sentence when its forker dies (@intentic/base/git).
     if (/the forker exited/iu.test(said)) {
         return "forker_exited";
     }
@@ -56,9 +56,9 @@ export const landFailureOnCard = ({ reason, code, at }: { readonly reason: strin
     at,
 });
 
-// allow(dependency-text): execFile's own words in front of git's, which our git runner keeps, or git's verdict on its own.
+// execFile's own words in front of git's, which our git runner keeps, or git's verdict on its own.
 const GIT_FAILURE = /^(?:Command failed: git\b|fatal: |error: )/u;
 // Git's words for a checkout that no longer shares history with the workspace: an object or range it cannot find, or a
 // link it cannot follow. Said as what it means to the reader, since "bad object 3e03077" means nothing to them.
-// allow(dependency-text): git's stderr wording, untranslated here whatever the locale; an unmatched one is `git_refused`.
+// git's stderr wording, untranslated here whatever the locale; an unmatched one is `git_refused`.
 const LOST_LINK = /bad object|invalid symmetric difference|unknown revision|not a git repository|\.git file broken|not a valid object/iu;

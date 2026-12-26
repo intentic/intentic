@@ -79,7 +79,7 @@ const learnedSize = async (
     if (peaks === undefined || signature === undefined || workload !== "toolchain") {
         return { size };
     }
-    // allow(silent-catch): peaks that cannot be read price the command as if it was never measured
+    // peaks that cannot be read price the command as if it was never measured
     const learned = await peaks.learned(signature.key).catch(() => undefined);
     if (learned === undefined) {
         return { size };
@@ -97,7 +97,7 @@ const learnedSize = async (
 const seenPid = async (peaks: CommandPeaks | undefined, pid: number | undefined, signature: Signature | undefined): Promise<number | undefined> =>
     peaks === undefined || pid === undefined || signature === undefined
         ? undefined
-        // allow(silent-catch): a process that cannot be found is not measured; its admission is unchanged
+        // a process that cannot be found is not measured; its admission is unchanged
         : await peaks.resolve(pid, signature.start).catch(() => undefined);
 
 const isWorkload = (value: string | null): value is RoomWorkload => value !== null && Object.hasOwn(COST_BYTES, value);
@@ -147,7 +147,7 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
     // Found by its start, the reservation is handed back when that very process exits, even from a pid namespace of its own.
     const seen = await seenPid(peaks, pid, signature);
     const runsAs = seen ?? pid;
-    // allow(silent-catch): parents that cannot be read exclude nothing from what the command waits on
+    // parents that cannot be read exclude nothing from what the command waits on
     const under = runsAs === undefined || peaks?.ancestors === undefined ? [] : await peaks.ancestors(runsAs).catch(() => []);
     return { size, priced, pid: runsAs, under, measure: seen === undefined || signature === undefined ? undefined : { ...signature, pid: seen }, seen };
 };
@@ -155,7 +155,7 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
 // The conversation whose turn a process serves, by the stamp it was started with (seams/workload-stamp.ts), read off
 // procfs's NUL-separated environ, which is fixed at exec; undefined for one nothing stamped, or gone.
 const turnOwnerOf = async (pid: number): Promise<string | undefined> => {
-    // allow(silent-catch): a process that cannot be read is no turn's; its wait is only logged
+    // a process that cannot be read is no turn's; its wait is only logged
     const environ = await readFile(`/proc/${pid}/environ`, "latin1").catch(() => "");
     const owner = ownerOf(environ);
     return owner === "" ? undefined : owner;
@@ -243,7 +243,7 @@ const admitAsked = async (
     });
     if (asked.measure !== undefined) {
         // Before the answer, while the process is still queue-run: the measurement starts at its exec into the command.
-        // allow(silent-catch): a run that cannot be watched is not measured; the command starts as answered
+        // a run that cannot be watched is not measured; the command starts as answered
         await peaks?.watch(asked.measure.pid, asked.measure.key, asked.measure.command).catch(() => undefined);
     }
     // The turn it held is told, for where that turn's time went (seams/turn-time/turn-waits.ts).
@@ -324,7 +324,7 @@ export const startRoomSocket = async (
     const server = createRoomServer(budget, services);
     // A previous daemon's socket file outlives it and would refuse the bind.
     await unlink(path)
-        // allow(silent-catch): no socket file left behind is the ordinary case, and anything else the bind below reports
+        // no socket file left behind is the ordinary case, and anything else the bind below reports
         .catch(() => undefined);
     const listening = await new Promise<boolean>((resolve) => {
         server.once("error", (error) => {

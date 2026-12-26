@@ -15,7 +15,7 @@ const programOf = (script) => {
     try {
         real = realpathSync(script);
     } catch {
-        // allow(silent-catch): a script path that does not resolve is named by what it says
+        // a script path that does not resolve is named by what it says
     }
     let dir = dirname(real);
     for (let depth = 0; depth < 6; depth += 1) {
@@ -23,7 +23,7 @@ const programOf = (script) => {
         try {
             manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
         } catch {
-            // allow(silent-catch): a directory without a package.json (or with a broken one) names nothing; look further up
+            // a directory without a package.json (or with a broken one) names nothing; look further up
             manifest = undefined;
         }
         if (manifest !== undefined) {
@@ -57,5 +57,5 @@ try {
         });
     }
 } catch {
-    // allow(silent-catch): a table that does not parse or a program that cannot be named runs as if unjudged
+    // a table that does not parse or a program that cannot be named runs as if unjudged
 }

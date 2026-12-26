@@ -26,7 +26,7 @@ const periodReset = async (params: { readonly services: ServiceabilityDeps; read
     const nowSeconds = Date.now() / 1000;
     const routed = KeyedProviderSchema.safeParse(provider);
     if (routed.success) {
-        // allow(silent-catch): this answers "when", never throws; an unreadable translator leaves the snapshot to answer.
+        // this answers "when", never throws; an unreadable translator leaves the snapshot to answer.
         const accounts = (await services.cliProxy.accounts().catch(() => undefined))?.[routed.data] ?? [];
         return namedPoolReset(
             accounts.flatMap((row) => windowsOf(row.usage)),
@@ -37,7 +37,7 @@ const periodReset = async (params: { readonly services: ServiceabilityDeps; read
     if (account === undefined) {
         return undefined;
     }
-    // allow(silent-catch): this answers "when", never throws; an unreadable usage file leaves the snapshot to answer.
+    // this answers "when", never throws; an unreadable usage file leaves the snapshot to answer.
     const usage = (await services.accountUsage.read().catch(() => undefined))?.[account];
     return namedPoolReset(windowsOf(usage), period, nowSeconds);
 };
@@ -67,7 +67,7 @@ export const limitReopensAt = async (params: {
     if (!KeyedProviderSchema.safeParse(provider).success || model === undefined || model === "") {
         return undefined;
     }
-    // allow(silent-catch): this answers "when", never throws; an unreadable verdict leaves nothing to say.
+    // this answers "when", never throws; an unreadable verdict leaves nothing to say.
     const capacity = await fleetCapacityOf(services, provider, { id: model }).catch(() => undefined);
     return capacity?.kind === "spent" ? capacity.reopensAt : undefined;
 };
@@ -92,7 +92,7 @@ export const standingReopensAt = async (params: {
     // as the turn's account. One naming an account is that account's pool: the gateway's (translator-gateway.ts), read
     // through the fleet's verdict (limitReopensAt), or a native account other than this turn's.
     const routed = KeyedProviderSchema.safeParse(provider).success;
-    // allow(silent-catch): this answers "when", never throws; an unreadable file leaves nothing standing.
+    // this answers "when", never throws; an unreadable file leaves nothing standing.
     const refusals = (await services.providerRefusals.onFile().catch(() => undefined))?.[provider] ?? [];
     const filed = refusals
         .filter(

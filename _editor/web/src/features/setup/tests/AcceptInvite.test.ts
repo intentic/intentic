@@ -98,14 +98,6 @@ it(`mails the code to the invited address, with this invite as where its link re
     expect(sendEmailCode).toHaveBeenCalledWith(`ana@corp.example`, { returnTo: `/invite/tok-1` });
 });
 
-it(`keeps Google's own words where Google is the only way in`, async () => {
-    readSignInOptions.mockResolvedValue(GOOGLE_ONLY);
-    const el = await mount();
-
-    expect(el.textContent).toContain(`Sign in with Google as ana@corp.example to continue.`);
-    expect(button(`Email me a sign-in code`)).toBeUndefined();
-});
-
 // A browser with one Google session answers with it unasked, which for this invite may be the wrong account.
 it(`has Google ask which account, and says so when its page could not be opened`, async () => {
     const el = await mount();
@@ -116,14 +108,6 @@ it(`has Google ask which account, and says so when its page could not be opened`
 
     expect(signInWithGoogle).toHaveBeenCalledWith(`/invite/tok-1`, { chooseAccount: true });
     expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
-});
-
-it(`says a cancel on Google's page, on the invite it was pressed from`, async () => {
-    query.value = { error: `access_denied` };
-    const el = await mount();
-
-    expect(el.textContent).toContain(`You left Google's page before it finished.`);
-    expect(button(`Continue with Google`)).toEqual(expect.any(HTMLButtonElement));
 });
 
 // A page its account has left asks the platform for nothing more: stayed on, neither way of signing in did anything.

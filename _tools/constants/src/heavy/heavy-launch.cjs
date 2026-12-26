@@ -56,7 +56,7 @@ const read = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a file this kernel or container does not have is the absent figure every caller handles
+        // a file this kernel or container does not have is the absent figure every caller handles
         return undefined;
     }
 };
@@ -270,7 +270,7 @@ const roomOf = async (env) => {
         const admitted = Number(env.INTENTIC_ROOM_ADMITTED ?? "0");
         return freeBytes === undefined ? undefined : freeBytes + (Number.isFinite(admitted) ? admitted : 0);
     } catch {
-        // allow(silent-catch): no reading is no memory bound on the jobs; the cores still bound them
+        // no reading is no memory bound on the jobs; the cores still bound them
         return undefined;
     }
 };

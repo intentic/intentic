@@ -113,7 +113,7 @@ export const installFleet = async (options: InstallOptions, say: (line: string) 
             throw new Error("it is not a fleet's settings");
         }
     } catch {
-        // allow(silent-catch): settings that do not read are replaced whole by this install's, which it says
+        // settings that do not read are replaced whole by this install's, which it says
         say(`settings: ${FLEET_CONFIG_PATH} did not read, so it is written anew`);
         before = undefined;
     }

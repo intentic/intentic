@@ -76,7 +76,7 @@ const senderTurnOf = (c: Context<AppEnv>): SenderTurnRead => {
         const parsed = carried === undefined ? undefined : RunnerSenderTurnSchema.safeParse(JSON.parse(decodeURIComponent(carried)));
         turn = parsed?.success === true ? { source: parsed.data.source } : undefined;
     } catch {
-        // allow(silent-catch): a header that does not read is a turn not seen, which fails closed
+        // a header that does not read is a turn not seen, which fails closed
         turn = undefined;
     }
     return () => turn;

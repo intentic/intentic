@@ -122,7 +122,7 @@ export const mirrorsHomeIsReal = async (root: string): Promise<boolean> => {
 /** Removes every folder under a mirror left empty, deepest first; one still holding something stays. */
 export const pruneFolders = async (abs: string, dirs: readonly string[]): Promise<void> => {
     for (const dir of dirs.toSorted((left, right) => right.split("/").length - left.split("/").length)) {
-        // allow(silent-catch): a folder still holding something (ENOTEMPTY) stays, which is the point of trying
+        // a folder still holding something (ENOTEMPTY) stays, which is the point of trying
         await rmdir(join(abs, dir)).catch(() => undefined);
     }
 };

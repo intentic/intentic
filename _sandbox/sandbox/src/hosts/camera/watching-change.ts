@@ -43,7 +43,7 @@ const signatureOf = async (jpeg: Uint8Array): Promise<FrameSignature | undefined
         const pixels = await sharp(jpeg, { failOn: "error" }).resize(SIGNATURE_WIDTH, SIGNATURE_HEIGHT, { fit: "fill" }).greyscale().raw().toBuffer();
         return { pixels: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength) };
     } catch {
-        // allow(silent-catch): a frame that does not decode has no signature; the session keeps its interval frames still
+        // a frame that does not decode has no signature; the session keeps its interval frames still
         return undefined;
     }
 };

@@ -214,7 +214,7 @@ export const stopRemotedAt = async (
         try {
             process.kill(pid, "SIGKILL");
         } catch {
-            // allow(silent-catch): gone between the check and the kill, which is what was asked
+            // gone between the check and the kill, which is what was asked
         }
     }
     // Its connection closes, and a kill is sent, a moment before the process is gone.

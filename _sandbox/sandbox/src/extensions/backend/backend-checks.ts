@@ -11,7 +11,7 @@ const CheckAnswerSchema = z.object({ answer: ExtensionWatchAnswerSchema });
 
 // The check a request to the door carries, or undefined for a body that is not one.
 export const watchCheckIn = async (request: Request): Promise<WatchCheck | undefined> => {
-    // allow(silent-catch): a body that is not JSON is no check, which the door answers with a 400
+    // a body that is not JSON is no check, which the door answers with a 400
     const body: unknown = await request.json().catch(() => undefined);
     return CheckRequestSchema.safeParse(body).data?.check;
 };
@@ -27,7 +27,7 @@ export const watchAnswerBody = (answer: WatchCheckAnswer): string | undefined =>
 
 // The answer the door sent, or undefined for a body that is not one.
 export const watchAnswerFrom = async (response: Response): Promise<WatchCheckAnswer | undefined> => {
-    // allow(silent-catch): a body that is not JSON is no answer, which the caller says as a check that could not run
+    // a body that is not JSON is no answer, which the caller says as a check that could not run
     const body: unknown = await response.json().catch(() => undefined);
     return CheckAnswerSchema.safeParse(body).data?.answer;
 };

@@ -22,7 +22,7 @@ const observeLater = (tracker: CacheBreakTracker, bytes: Uint8Array, hints: Stre
             try {
                 resolve(tracker.observe(bytes, hints, at));
             } catch {
-                // allow(silent-catch): bytes that are not JSON are the provider's to refuse; there is no prefix to read.
+                // bytes that are not JSON are the provider's to refuse; there is no prefix to read.
                 resolve(undefined);
             }
         });

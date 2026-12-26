@@ -29,7 +29,7 @@ export const dockerReasonOf = (
     }
     // The number first; the words only for what carries none, Docker's own CLI above all (Go, and English whatever the
     // OS: "permission denied while trying to connect…").
-    // allow(dependency-text): Docker CLI's and the OS's English wording; an unmatched one is reported as `other`.
+    // Docker CLI's and the OS's English wording; an unmatched one is reported as `other`.
     if (number === deniedOsError(windows) || lower.includes(`access is denied`) || lower.includes(`permission denied`)) {
         return { reason: `denied`, ...osError };
     }

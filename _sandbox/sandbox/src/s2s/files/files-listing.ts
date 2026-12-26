@@ -99,7 +99,7 @@ export const listShared = async (deps: ListingDeps, folders: readonly string[], 
         if (stats === undefined || !stats.isFile() || !(await insideReally(path))) {
             return;
         }
-        // allow(silent-catch): a file gone or unreadable between the walk and its hash is left out of this listing; the next one has it.
+        // a file gone or unreadable between the walk and its hash is left out of this listing; the next one has it.
         const sha256 = await deps.hashes.of(abs, stats).catch(() => undefined);
         if (sha256 !== undefined) {
             found.set(path, { path, size: stats.size, sha256 });

@@ -107,7 +107,7 @@ const itemPaths = async (category: StorageCategoryId, roots: StorageRoots): Prom
 // The runs on a shelf: the folders right below it, where the table lets its items be one; none elsewhere.
 const runPaths = async (category: StorageCategoryId, roots: StorageRoots, shelf: string): Promise<string[]> => {
     const located = locateStoragePath(roots, shelf);
-    // allow(silent-catch): a shelf gone or unreadable has no runs to take; the clean takes it whole or not at all then
+    // a shelf gone or unreadable has no runs to take; the clean takes it whole or not at all then
     const entries = await readdir(shelf, { withFileTypes: true }).catch(() => []);
     return located === undefined
         ? []

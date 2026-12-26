@@ -7,7 +7,7 @@ import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
    owner's guardrails gave to an environment proposal asks the same one (needs/rebuild-unasked.ts), so the card shows
    and cancels either's wait. Kept by the composed daemon it serves, so a daemon holds one and a test's daemon its own. */
 
-// allow(module-state): one entry per composed Services, collected with it; nothing outlives the daemon that made it.
+// one entry per composed Services, collected with it; nothing outlives the daemon that made it.
 const waiters = new WeakMap<Services, RebuildWhenIdle>();
 
 /** The daemon's rebuild wait, made by `make` the first time it is asked for. */

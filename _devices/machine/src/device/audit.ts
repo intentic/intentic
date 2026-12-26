@@ -19,7 +19,7 @@ const inTurn = serialLock();
 
 // Whether it rolled. A record that is not there is not too big.
 const rollNow = async (path: string, limit: number): Promise<boolean> => {
-    // allow(silent-catch): a record that is not there yet has nothing to roll
+    // a record that is not there yet has nothing to roll
     const size = await stat(path).then(
         (file) => file.size,
         () => 0,
@@ -37,13 +37,13 @@ export const audit = async (entry: { tool: string; ok: boolean; detail: string }
     try {
         await inTurn(async () => {
             await mkdir(baseDir, { recursive: true, mode: 0o700 });
-            // allow(silent-catch): a record that cannot be rolled is still written to; the size bound waits for the next line
+            // a record that cannot be rolled is still written to; the size bound waits for the next line
             await rollNow(auditPath, AUDIT_ROLL_BYTES).catch(() => false);
             await appendFile(auditPath, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { encoding: "utf8", mode: 0o600 });
         });
     } catch (error) {
         // A failed write must not block the call it records, but the gap in the record lands in the agent's log.
-        // allow(terminal-output): a line of the resident agent's own log, which its supervisor captures from stderr
+        // a line of the resident agent's own log, which its supervisor captures from stderr
         process.stderr.write(`audit: could not record ${entry.tool} in ${auditPath} (${errorMessage(error)})\n`);
     }
 };

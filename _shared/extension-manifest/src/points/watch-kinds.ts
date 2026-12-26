@@ -25,7 +25,7 @@ const compiles = (pattern: string): boolean => {
         void new RegExp(pattern, "u");
         return true;
     } catch {
-        // allow(silent-catch): not compiling is the answer this asks for
+        // not compiling is the answer this asks for
         return false;
     }
 };

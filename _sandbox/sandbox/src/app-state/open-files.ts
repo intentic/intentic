@@ -29,9 +29,9 @@ export const holdersOf = (processes: readonly ProcessFiles[], rewrites: (path: s
     });
 
 const linksOf = async (dir: string): Promise<string[]> => {
-    // allow(silent-catch): a process that exits while it is read, or whose descriptors are not ours to read, holds nothing here.
+    // a process that exits while it is read, or whose descriptors are not ours to read, holds nothing here.
     const names = await readdir(dir).catch((): string[] => []);
-    // allow(silent-catch): a descriptor closed between the listing and its readlink holds nothing either.
+    // a descriptor closed between the listing and its readlink holds nothing either.
     const targets = await Promise.all(names.map((name) => readlink(join(dir, name)).catch(() => undefined)));
     return targets.filter((target): target is string => target?.startsWith("/") === true);
 };
@@ -47,7 +47,7 @@ export const readOpenFiles = async (self: number = process.pid, proc = "/proc"):
                     (text) => text.trim(),
                     () => "?",
                 ),
-                // allow(silent-catch): a process gone by now has no working directory to hold a restore up.
+                // a process gone by now has no working directory to hold a restore up.
                 readlink(join(base, "cwd")).catch(() => undefined),
                 linksOf(join(base, "fd")),
             ]);

@@ -13,7 +13,7 @@ interface Watch {
     readonly waiting: Map<string, ((settled: Settled) => void)[]>;
 }
 
-// allow(module-state): one listener per outbox instance, held as long as the outbox is.
+// one listener per outbox instance, held as long as the outbox is.
 const watches = new WeakMap<Pick<S2sOutbox, "onSettled">, Watch>();
 
 const watchOf = (outbox: Pick<S2sOutbox, "onSettled">): Watch => {

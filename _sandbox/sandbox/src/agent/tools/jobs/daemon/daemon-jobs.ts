@@ -93,7 +93,7 @@ const tryWrite = (write: () => void): void => {
     try {
         write();
     } catch {
-        // allow(silent-catch): a capture dir that cannot be written is one the tmp sweep took, with nobody left to read the job.
+        // a capture dir that cannot be written is one the tmp sweep took, with nobody left to read the job.
     }
 };
 

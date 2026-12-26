@@ -218,7 +218,7 @@ export const readHostView = (paths: readonly string[]): HostView => {
                 links.set(path, readlinkSync(path));
             }
         } catch {
-            // allow(silent-catch): a host path that cannot be read is left out of the sandbox, the fence's safe side.
+            // a host path that cannot be read is left out of the sandbox, the fence's safe side.
         }
     }
     return { links, present };
@@ -499,7 +499,7 @@ export const startSandboxAnchor = async (plan: FencedPlan, sources: SandboxSourc
     const layout = sandboxLayout(join(plan.overlays, `sandbox-${randomBytes(4).toString("hex")}`));
     let teardownTask: Promise<void> | undefined;
     const teardown = (): Promise<void> => {
-        // allow(silent-catch): best effort, after a start that already failed; what stays behind is disk under the overlays.
+        // best effort, after a start that already failed; what stays behind is disk under the overlays.
         teardownTask ??= rm(layout.dir, { recursive: true, force: true }).catch(() => undefined);
         return teardownTask;
     };
@@ -552,7 +552,7 @@ export const startSandboxAnchor = async (plan: FencedPlan, sources: SandboxSourc
             sandbox: layout,
             // Released, not killed: what the turn left running keeps the sandbox up until it ends (ANCHOR_SCRIPT).
             dispose: () => {
-                // allow(silent-catch): the anchor ends once this file is gone; already gone is already released.
+                // the anchor ends once this file is gone; already gone is already released.
                 void unlink(layout.held).catch(() => undefined);
             },
         };

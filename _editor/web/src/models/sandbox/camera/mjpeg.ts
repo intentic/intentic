@@ -128,7 +128,7 @@ export async function* mjpegFrames(body: ReadableStream<Uint8Array>, boundary: s
         try {
             await reader.cancel();
         } catch {
-            // allow(silent-catch): a body that already failed has nothing left to let go; the failure reached the reader.
+            // a body that already failed has nothing left to let go; the failure reached the reader.
         }
     }
 }

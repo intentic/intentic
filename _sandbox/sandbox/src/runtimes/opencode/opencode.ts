@@ -90,7 +90,7 @@ const readCatalog = async <T>(read: (() => Promise<T>) | undefined): Promise<T |
     try {
         return read === undefined ? undefined : await within(read(), CATALOG_TIMEOUT_MS, undefined);
     } catch {
-        // allow(silent-catch): a catalog that can't be read now leaves the server on the one it booted with, or none
+        // a catalog that can't be read now leaves the server on the one it booted with, or none
         return undefined;
     }
 };

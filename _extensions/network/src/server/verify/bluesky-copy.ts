@@ -79,7 +79,7 @@ const cidInUrl = (url: string): string | undefined => {
     try {
         segments = new URL(url).pathname.split(`/`).map((segment) => decodeURIComponent(segment));
     } catch {
-        // allow(silent-catch): an address that does not parse carries no CID, which the comparison reports
+        // an address that does not parse carries no CID, which the comparison reports
         return undefined;
     }
     for (const segment of segments) {
@@ -89,7 +89,7 @@ const cidInUrl = (url: string): string | undefined => {
                 parseCidString(candidate);
                 return candidate;
             } catch {
-                // allow(silent-catch): a segment shaped like a CID that is none is skipped; the next may be the CID
+                // a segment shaped like a CID that is none is skipped; the next may be the CID
                 continue;
             }
         }

@@ -57,7 +57,7 @@ export const waitForStripe = async (left: string, read: () => Promise<HostedPlan
                     resolve();
                 };
             });
-            // allow(silent-catch): a read that fails is "not yet", which the next tick asks again.
+            // a read that fails is "not yet", which the next tick asks again.
             const state = run.dropped ? undefined : await read().catch(() => undefined);
             if (!run.dropped && state !== undefined && planMark(state) !== left) {
                 return true;

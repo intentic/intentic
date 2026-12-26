@@ -5,7 +5,7 @@ import { shareTranscript } from "./share-payload.js";
 // What leaves the machine when a conversation is shared, at either level of detail.
 
 const KEY = `sk-ant-api03-${"a1B2".repeat(6)}`;
-// path-literals: content, stored paths as a transcript row carries them
+// stored paths as a transcript row carries them
 const RECORDS = ".intentic/records/artifacts";
 
 const read = (path: string) => ({ type: "image" as const, path });

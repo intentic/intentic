@@ -36,7 +36,7 @@ export const retainToolText = (text: string, options: McpOutputOptions): string 
             Number.POSITIVE_INFINITY,
         )(text);
     } catch {
-        // allow(silent-catch): if masking inputs cannot be loaded, do not save an unchecked copy or lose the report.
+        // if masking inputs cannot be loaded, do not save an unchecked copy or lose the report.
         return undefined;
     }
 };
@@ -109,7 +109,7 @@ const cappedText = (text: string, tool: string, options: McpOutputOptions): stri
             `${JSON.stringify({ ts: Date.now(), command: tool, tool, rawBytes: text.length, emittedBytes: out.length, heldOut, cleaners: ["mcp"], matched: ["mcp"], stageBytes: { mcp: text.length - out.length } })}\n`,
         );
     } catch {
-        // allow(silent-catch): telemetry cannot cost a tool's result.
+        // telemetry cannot cost a tool's result.
     }
     return out;
 };
@@ -166,7 +166,7 @@ export const cleanMcpResult = (tool: string, result: ToolOutput, options?: McpOu
         });
         return content.some((part, index) => part !== parts[index]) ? { ...parsed.data, content } : result;
     } catch {
-        // allow(silent-catch): a cleaner failing must not fail the underlying tool call.
+        // a cleaner failing must not fail the underlying tool call.
         return result;
     }
 };

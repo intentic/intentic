@@ -284,7 +284,7 @@ const noProjectSignIn = (email: string | undefined): string =>
 // The models the proxy will route to one credential; empty when it cannot say, which costs a coverage check or a plan
 // listing its models, never the caller's answer.
 const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, headers: Record<string, string>, name: string): Promise<string[]> => {
-    // allow(silent-catch): an unreachable proxy lists no models, the same answer as a credential it serves nothing on.
+    // an unreachable proxy lists no models, the same answer as a credential it serves nothing on.
     const response = await fetchFn(`${managementUrl}/auth-files/models?name=${encodeURIComponent(name)}`, { headers }).catch(() => undefined);
     if (response === undefined || !response.ok) {
         return [];
@@ -302,7 +302,7 @@ const quotaReset =
             method: "POST",
             headers: { ...auth, "content-type": "application/json" },
             body: JSON.stringify({ auth_index: authIndex }),
-            // allow(silent-catch): an unanswered lift leaves the bench as it was, and the next reading retries it.
+            // an unanswered lift leaves the bench as it was, and the next reading retries it.
         }).catch(() => undefined);
     };
 

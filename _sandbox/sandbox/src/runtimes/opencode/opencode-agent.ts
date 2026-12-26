@@ -195,7 +195,7 @@ const sessionFamily = (root: string, judge: SessionJudge, judges: SessionJudges)
 };
 
 const interrupt = async (c: OpenCodeClient, sessionId: string): Promise<void> => {
-    // allow(silent-catch): a refused interrupt leaves the session ending on its own events or the watchdog
+    // a refused interrupt leaves the session ending on its own events or the watchdog
     await c.session.interrupt({ sessionID: sessionId }).catch(() => {});
 };
 
@@ -224,7 +224,7 @@ const pumpSteering = (turn: OpenCodeTurn, queue: TurnQueue): TurnSteering | unde
         close: async () => {
             state.open = false;
             turn.closeSteering?.();
-            // allow(silent-catch): a relay that failed has nothing left to hand over
+            // a relay that failed has nothing left to hand over
             await pumped.catch(() => {});
         },
     };
@@ -437,7 +437,7 @@ const sessionFor = async (
     if (model !== undefined) {
         await c.session.switchModel({ sessionID, model });
     }
-    // allow(silent-catch): a total that cannot be read leaves only the steps' own spend counted, as before
+    // a total that cannot be read leaves only the steps' own spend counted, as before
     const info = await c.session.get({ sessionID }).catch(() => undefined);
     return { id: sessionID, created: false, spent: info === undefined ? undefined : tokensOf(info.tokens, info.cost) };
 };
@@ -447,7 +447,7 @@ const instruct = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn
     if (turn.system !== undefined) {
         await c.session.instructions.entry.put({ sessionID, key: INSTRUCTIONS_KEY, value: turn.system });
     } else if (!created) {
-        // allow(silent-catch): a session that never had the entry has nothing to clear
+        // a session that never had the entry has nothing to clear
         await c.session.instructions.entry.remove({ sessionID, key: INSTRUCTIONS_KEY }).catch(() => {});
     }
 };
@@ -568,7 +568,7 @@ async function* runOpenCodeTurn(
         await stopping;
         await leaveTurn(c, turn, family, { waited: progress.backgroundOver, route });
         await unmount();
-        // allow(silent-catch): a session that could not be deleted holds one answered request and nothing to resume
+        // a session that could not be deleted holds one answered request and nothing to resume
         await (sealedSession === undefined ? undefined : c.session.remove({ sessionID: sealedSession }).catch(() => {}));
     }
 }

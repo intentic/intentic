@@ -34,7 +34,7 @@ const filedFolder = async (source: string, sandboxUrl: string): Promise<string |
     if (real === undefined || name === "" || name.startsWith(".") || version === "") {
         return undefined;
     }
-    // allow(silent-catch): a marker or a folder that cannot be read is a build that is not filed whole here
+    // a marker or a folder that cannot be read is a build that is not filed whole here
     const [marker, folder] = await Promise.all([stat(join(runs, name, version, COMPLETE)).catch(() => undefined), stat(real).catch(() => undefined)]);
     return marker !== undefined && folder?.isDirectory() === true ? real : undefined;
 };
@@ -56,7 +56,7 @@ export const stagedSource = async (source: string, sandboxUrl: string): Promise<
 export const composeFileIn = async (dir: string, composeFile: string, where: string): Promise<string> => {
     const path = join(dir, ...composeFile.split("/"));
     const real = await realInside(dir, path);
-    // allow(silent-catch): a compose file that cannot be read is one that is not there, which the refusal below says
+    // a compose file that cannot be read is one that is not there, which the refusal below says
     const found = real === undefined ? undefined : await stat(real).catch(() => undefined);
     if (found?.isFile() !== true) {
         throw new Error(`There is no compose file at ${composeFile} in ${where}${real === undefined ? " (it leads out of it)" : ""}.`);

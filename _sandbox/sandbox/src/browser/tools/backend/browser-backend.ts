@@ -96,7 +96,7 @@ export const sendTo = (backend: Backend, message: RpcMessage): void => {
     try {
         backend.child.stdin?.write(`${JSON.stringify(message)}\n`);
     } catch {
-        // allow(silent-catch): the backend went away mid-write; its exit handler answers everything it still owed.
+        // the backend went away mid-write; its exit handler answers everything it still owed.
     }
 };
 

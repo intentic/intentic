@@ -36,7 +36,7 @@ export const zoneOf = async (name: string): Promise<{ readonly zone: string; rea
     for (let index = 0; index < labels.length - 1; index += 1) {
         const zone = labels.slice(index).join(".");
         // Each answer decides whether the next query runs.
-        // allow(silent-catch): nothing visible yet, since the caller is a poll with a deadline.
+        // nothing visible yet, since the caller is a poll with a deadline.
         const nameservers = await resolver.resolveNs(zone).catch(() => []);
         if (nameservers.length > 0) {
             return { zone, nameservers };
@@ -56,7 +56,7 @@ const ask = async <T>(question: Promise<T[]>): Promise<T[] | undefined> => {
 
 // A resolver that asks one nameserver; undefined for one whose own address this host cannot find.
 const resolverAt = async (nameserver: string): Promise<Resolver | undefined> => {
-    // allow(silent-catch): an unresolvable nameserver is one this host cannot reach; the caller asks the next or again.
+    // an unresolvable nameserver is one this host cannot reach; the caller asks the next or again.
     const addresses = await resolverFor()
         .resolve4(nameserver)
         .catch(() => []);

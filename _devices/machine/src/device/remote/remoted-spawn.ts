@@ -46,7 +46,7 @@ const openRemotedLog = (path: string): number => {
             renameSync(path, `${path}.1`);
         }
     } catch {
-        // allow(silent-catch): no log yet, or one another process holds open on Windows: it is appended to
+        // no log yet, or one another process holds open on Windows: it is appended to
     }
     return openSync(path, "a", 0o600);
 };

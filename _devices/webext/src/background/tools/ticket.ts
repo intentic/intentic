@@ -36,7 +36,7 @@ const collect = async (from: SandboxKey, ticket: string, url: string, field: Tic
     }).catch(() => {
         throw new RefusedError(`This browser could not reach the sandbox to collect the secret, so nothing was typed.`);
     });
-    // allow(silent-catch): a body that is not JSON is the unreadable answer refused just below, with its status
+    // a body that is not JSON is the unreadable answer refused just below, with its status
     const answer = WebExtSecretAnswerSchema.safeParse(await response.json().catch(() => undefined));
     if (!answer.success) {
         throw new RefusedError(`The sandbox did not hand the secret over (${response.status}), so nothing was typed.`);

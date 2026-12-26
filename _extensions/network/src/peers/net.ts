@@ -51,7 +51,7 @@ export const createPeerNet = (fetcher: Fetcher = createPublicFetch()): PeerNet =
         try {
             body = text === `` ? undefined : JSON.parse(text);
         } catch {
-            // allow(silent-catch): an answer that is not JSON is no answer to read; the caller sees the status alone
+            // an answer that is not JSON is no answer to read; the caller sees the status alone
             body = undefined;
         }
         return { status: response.status, body, retryAfterMs: retryAfterOf(response.headers.get(`retry-after`), Date.now()) };

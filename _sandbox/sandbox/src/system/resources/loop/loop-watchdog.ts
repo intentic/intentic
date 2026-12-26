@@ -68,7 +68,7 @@ const socketInode = (fd: string): string | undefined => {
     try {
         return readlinkSync(`/proc/self/fd/${fd}`).match(/^socket:\[(\d+)]$/)?.[1];
     } catch {
-        // allow(silent-catch): an fd that closed between the listing and this read has no socket to count.
+        // an fd that closed between the listing and this read has no socket to count.
         return undefined;
     }
 };
@@ -89,7 +89,7 @@ const dnsQueriesInFlight = (): number | undefined => {
             return inode !== undefined && inodes.has(inode);
         }).length;
     } catch {
-        // allow(silent-catch): a /proc this process cannot list leaves the count unknown, which the stall report omits.
+        // a /proc this process cannot list leaves the count unknown, which the stall report omits.
         return undefined;
     }
 };

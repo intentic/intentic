@@ -31,7 +31,7 @@ export const runnerUpFlow = async (services: Services, hostId: string, input: De
     const definition = await Promise.resolve()
         .then(() => settingsDefinition(services))
         .then((settings) => (Object.keys(settings.settings).length === 0 ? undefined : emitDefinitionToml(settings)))
-        // allow(silent-catch): settings ride along best-effort; the runner is built without them, never refused
+        // settings ride along best-effort; the runner is built without them, never refused
         .catch(() => undefined);
     // The overlay this sandbox wants, composed now; none is no overlay, and a compose that failed throws, or the runner
     // would be built without it.

@@ -153,7 +153,7 @@ export const imageOf = (line: string, containerdStore: boolean): ImageRecord | u
     try {
         raw = JSON.parse(line) as InspectedImage;
     } catch {
-        // allow(silent-catch): a line docker cut short is an image this pass leaves alone
+        // a line docker cut short is an image this pass leaves alone
         return undefined;
     }
     const createdAt = goTimeMs(raw.Created);

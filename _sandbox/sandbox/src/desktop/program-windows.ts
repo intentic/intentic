@@ -54,7 +54,7 @@ export const programWindows = async (procRoot = "/proc"): Promise<ProgramWindow[
     try {
         windows = await desktop({ env: screenEnv(display) }).windows();
     } catch {
-        // allow(silent-catch): a desktop with no window manager, or no wmctrl, has no list to give, so no window is anyone's.
+        // a desktop with no window manager, or no wmctrl, has no list to give, so no window is anyone's.
         return [];
     }
     return Promise.all(

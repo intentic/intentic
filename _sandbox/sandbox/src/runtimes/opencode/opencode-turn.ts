@@ -344,7 +344,7 @@ export const answerForm = (reading: TurnReading, progress: TurnProgress, form: O
     const questions = formQuestions(form);
     const { person } = reading;
     if (questions === undefined || person === undefined) {
-        // allow(silent-catch): a form that could not be cancelled is one OpenCode already settled
+        // a form that could not be cancelled is one OpenCode already settled
         void cancelForm(reading.client, form, FORM_UNRENDERABLE).catch(() => {});
         return;
     }
@@ -357,7 +357,7 @@ export const answerForm = (reading: TurnReading, progress: TurnProgress, form: O
             );
             await replyToForm(reading.client, form, formAnswer(questions, reply));
         } catch {
-            // allow(silent-catch): an unanswered form is the session's to give up on; the turn is not failed for it
+            // an unanswered form is the session's to give up on; the turn is not failed for it
         } finally {
             progress.forms -= 1;
             reading.queue.push({ type: "intentic.wake" });
@@ -492,7 +492,7 @@ const readLogs = async (reading: TurnReading, progress: TurnProgress): Promise<v
                 }
             }
         } catch {
-            // allow(silent-catch): an unread log leaves readEndings to find the ending
+            // an unread log leaves readEndings to find the ending
         }
     }
 };
@@ -500,10 +500,10 @@ const readLogs = async (reading: TurnReading, progress: TurnProgress): Promise<v
 // A session still counted running that the server no longer runs ended while nobody heard: its ending, as its last
 // recorded messages say it ended.
 const readEndings = async (reading: TurnReading, progress: TurnProgress): Promise<void> => {
-    // allow(silent-catch): an unread list of running sessions reads as none running, so each is checked below
+    // an unread list of running sessions reads as none running, so each is checked below
     const active = await reading.client.session.active().catch((): Awaited<ReturnType<OpenCodeClient["session"]["active"]>> => ({}));
     for (const session of [...progress.running].filter((member) => !(member in active))) {
-        // allow(silent-catch): a session whose messages cannot be read keeps waiting, which its watchdog ends
+        // a session whose messages cannot be read keeps waiting, which its watchdog ends
         const last = await reading.client.message.list({ sessionID: session, order: "desc", limit: 2 }).catch(() => undefined);
         const idle = last?.data.find((message) => message.type === "idle");
         const assistant = last?.data.find((message) => message.type === "assistant");
@@ -516,7 +516,7 @@ const readEndings = async (reading: TurnReading, progress: TurnProgress): Promis
 // Forms the family's sessions raised while nobody heard, as the events that would have carried them.
 const readForms = async (reading: TurnReading): Promise<void> => {
     for (const session of reading.members()) {
-        // allow(silent-catch): forms that cannot be listed stay standing, which the session's own wait ends
+        // forms that cannot be listed stay standing, which the session's own wait ends
         for (const form of await reading.client.session.form.list({ sessionID: session }).catch(() => [])) {
             reading.queue.push({ type: "intentic.form", form });
         }

@@ -870,7 +870,7 @@ const settleParked = async (services: Services, entry: JournalledTurn, reason: s
         drawn,
         run: entry.run?.id,
     })
-        // allow(silent-catch): a record that could not be written is the warning's `recorded: false` below; the turn is
+        // a record that could not be written is the warning's `recorded: false` below; the turn is
         // given up either way.
         .catch(() => false);
     if (recorded) {

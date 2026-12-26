@@ -98,7 +98,7 @@ const entriesOf = async (folder: string): Promise<readonly Dirent[]> => {
     try {
         return await readdir(folder, { withFileTypes: true });
     } catch {
-        // allow(silent-catch): a folder that cannot be listed shows nothing to say was made in it.
+        // a folder that cannot be listed shows nothing to say was made in it.
         return [];
     }
 };
@@ -109,7 +109,7 @@ const changedAt = async (path: string): Promise<number | undefined> => {
         // ctime, not mtime: a file moved into place keeps its mtime, and a copy may be told to.
         return file.isFile() ? file.ctimeMs : undefined;
     } catch {
-        // allow(silent-catch): a path that is not there is no file the turn left.
+        // a path that is not there is no file the turn left.
         return undefined;
     }
 };

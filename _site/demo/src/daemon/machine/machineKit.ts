@@ -28,7 +28,7 @@ export const frameJson = (text: string): RequestBody | undefined => {
     try {
         return JSON.parse(text);
     } catch {
-        // allow(silent-catch): text that is not JSON is undefined, which the schema it is parsed with then refuses in its own words.
+        // text that is not JSON is undefined, which the schema it is parsed with then refuses in its own words.
         return undefined;
     }
 };

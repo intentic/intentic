@@ -155,7 +155,7 @@ export const permissionAnswers = (judges: ReadonlyMap<string, SessionJudge>) => 
         }
         answering.add(ask.id);
         void answerPermission(client, judges.get(ask.sessionID), ask)
-            // allow(silent-catch): a failed reply just leaves the ask standing, which the turn's watchdog ends
+            // a failed reply just leaves the ask standing, which the turn's watchdog ends
             .catch(() => {})
             .finally(() => answering.delete(ask.id));
     };
@@ -165,7 +165,7 @@ export const permissionAnswers = (judges: ReadonlyMap<string, SessionJudge>) => 
         standing: (client: OpenCodeClient) => async (): Promise<void> => {
             await Promise.all(
                 [...judges.keys()].map(async (sessionID) => {
-                    // allow(silent-catch): a session whose asks cannot be read keeps them standing, which its watchdog ends
+                    // a session whose asks cannot be read keeps them standing, which its watchdog ends
                     const standing = await client.permission.list({ sessionID }).catch(() => []);
                     for (const request of standing) {
                         const ask = permissionAskOf({ id: request.id, created: Date.now(), type: "permission.asked", data: request });

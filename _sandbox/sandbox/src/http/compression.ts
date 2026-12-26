@@ -118,7 +118,7 @@ export const encodeStream = (source: ReadableStream<Uint8Array>, coding: Coding)
     const reader = source.getReader();
     // The reader leaving destroys the encoder (Readable.toWeb's cancel); nothing is left to read the source for.
     encoder.once("close", () => {
-        // allow(silent-catch): a source that already ended or failed has nothing left to cancel
+        // a source that already ended or failed has nothing left to cancel
         reader.cancel().catch(() => undefined);
     });
     const pump = async (): Promise<void> => {

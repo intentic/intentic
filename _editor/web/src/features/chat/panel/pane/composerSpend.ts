@@ -48,7 +48,7 @@ const bookingFor = (host: Pick<SendHost, "view" | "armLimitResend">, on: SpendRe
     if (until === undefined) {
         return undefined;
     }
-    // allow(silent-catch): the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
+    // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
     void host.armLimitResend().catch(() => undefined);
     return reopenBooking(until);
 };

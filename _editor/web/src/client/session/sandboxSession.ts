@@ -84,7 +84,7 @@ const { activeSandboxId } = useSandbox();
 // In-memory mirror of persisted sessions, hydrated lazily, so presentedEmail reacts without re-reading storage. A map,
 // not an object, as each per-sandbox table here is: the id can come off the address (`?sandbox=`), and one named like
 // an inherited property (`constructor`) must read as no session. Replaced whole on every change, which the shallow ref tracks.
-// allow(module-state): daemon sessions keyed by sandbox id
+// daemon sessions keyed by sandbox id
 const sessions = shallowRef<ReadonlyMap<string, StoredSession>>(new Map());
 // One in-flight establish per sandbox and kind: a press's answers a poll too, but a poll's never answers a press, which
 // may need to prompt. Two flights rather than one entry a press overwrites, so neither's end can drop the other's.
@@ -205,7 +205,7 @@ const isSession = (answer: StoredSession | `unauthorized` | StepUp | Refused): a
 // The `reason` a daemon's refusal carries beside its `error` (EMAIL_SIGN_IN_OFF, PLATFORM_KEY_UNKNOWN).
 const RefusalReasonSchema = z.object({ reason: z.string() });
 const refusalReason = async (response: Response): Promise<string | undefined> => {
-    // allow(silent-catch): a refusal whose body is not JSON names no reason, which is what undefined says.
+    // a refusal whose body is not JSON names no reason, which is what undefined says.
     const parsed = RefusalReasonSchema.safeParse(await response.json().catch(() => undefined));
     return parsed.success ? parsed.data.reason : undefined;
 };
@@ -447,7 +447,7 @@ const spendAssertion = async (target: ScopedTarget, signal: AbortSignal): Promis
 // can lift holds new assertions back for a while, since the liveness loop retries a blocked sandbox every few seconds
 // and each retry would otherwise be a mint and an exchange. A session for the sandbox clears it.
 const EMAIL_REFUSAL_HOLD_MS = 30_000;
-// allow(module-state): per sandbox, the last refusal an email sign-in met
+// per sandbox, the last refusal an email sign-in met
 const emailRefusals = shallowRef<ReadonlyMap<string, { readonly refusal: EmailRefusal; readonly at: number }>>(new Map());
 const noteEmailRefusal = (sandboxId: string, refusal: EmailRefusal): void => {
     emailRefusals.value = new Map(emailRefusals.value).set(sandboxId, { refusal, at: Date.now() });

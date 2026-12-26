@@ -9,7 +9,7 @@ const opened = (kind: string, body: string): string | undefined => {
     try {
         return /;\s*base64/i.test(kind) ? atob(body) : decodeURIComponent(body.replaceAll(`\\"`, `"`).replaceAll(`\\'`, `'`));
     } catch {
-        // allow(silent-catch): not written as an address is: left as it stands.
+        // not written as an address is: left as it stands.
         return undefined;
     }
 };

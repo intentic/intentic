@@ -65,7 +65,7 @@ export const hidesReal = (reach: Reach, abs: string): boolean =>
     reach.file !== undefined && within(reach.root, abs) && hides(reach, relative(reach.root, abs).split(sep).join(`/`));
 
 const realOf = (abs: string): Promise<string | undefined> =>
-    // allow(silent-catch): a path that does not resolve is the undefined its callers read as "nothing there".
+    // a path that does not resolve is the undefined its callers read as "nothing there".
     realpath(abs).catch(() => undefined);
 
 // An existing file or folder `reach` may read, as its real path: inside the root, and nothing hidden from a document's

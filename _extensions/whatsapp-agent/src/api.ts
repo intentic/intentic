@@ -63,7 +63,7 @@ const ErrorBodySchema = z.looseObject({
 });
 
 const errorOf = async (res: Response): Promise<AgentApiError> => {
-    // allow(silent-catch): a body that cannot be read leaves the status to speak for the refusal, which it still does.
+    // a body that cannot be read leaves the status to speak for the refusal, which it still does.
     const text = await res.text().catch(() => "");
     let parsed: z.infer<typeof ErrorBodySchema> | undefined;
     try {
@@ -267,7 +267,7 @@ export const createAgentApi = (apiKey: string, options: AgentApiOptions = {}): A
     let queue: Promise<unknown> = Promise.resolve();
     const inTurn = <T>(send: () => Promise<T>): Promise<T> => {
         const next = queue.then(send, send);
-        // allow(silent-catch): the failure reaches the caller through `next`; the queue only keeps the order.
+        // the failure reaches the caller through `next`; the queue only keeps the order.
         queue = next.catch(() => undefined);
         return next;
     };

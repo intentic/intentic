@@ -34,7 +34,7 @@ const holdsMount = (dir: string, mountinfo: string): boolean => {
     try {
         table = readFileSync(mountinfo, "utf8");
     } catch {
-        // allow(silent-catch): no /proc (macOS, Windows) is a system whose tests mount nothing
+        // no /proc (macOS, Windows) is a system whose tests mount nothing
         return false;
     }
     return table.split("\n").some((line) => {
@@ -53,7 +53,7 @@ export const removeRunTmp = (dir: string, mountinfo = "/proc/self/mountinfo"): b
         rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         return true;
     } catch {
-        // allow(silent-catch): leftovers are the next run's to sweep, never this run's verdict
+        // leftovers are the next run's to sweep, never this run's verdict
         return false;
     }
 };
@@ -64,7 +64,7 @@ const ownerOf = (dir: string): number | undefined => {
         const pid = Number(readFileSync(join(dir, OWNER_FILE), "utf8"));
         return Number.isInteger(pid) && pid > 0 ? pid : undefined;
     } catch {
-        // allow(silent-catch): no such file, or not a directory: not a run's
+        // no such file, or not a directory: not a run's
         return undefined;
     }
 };

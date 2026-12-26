@@ -65,7 +65,7 @@ watch(
         if (!wanted) {
             return;
         }
-        // allow(silent-catch): a document that cannot be read has no look; the press that opens it says why.
+        // a document that cannot be read has no look; the press that opens it says why.
         const blob = await bytes.read(props.message, props.file.name).catch(() => undefined);
         if (isLatest()) {
             document.value = blob;

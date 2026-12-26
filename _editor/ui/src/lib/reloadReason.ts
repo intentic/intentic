@@ -54,11 +54,11 @@ export interface AutomaticReload {
     readonly details: ReloadDetails;
 }
 
-// allow(module-state): the one listener, set at boot by the layer that can report (clientDiagnostics.ts)
+// the one listener, set at boot by the layer that can report (clientDiagnostics.ts)
 let watcher: ((reload: AutomaticReload) => void) | undefined;
-// allow(module-state): when this page's own reload was approved; the next page starts without it
+// when this page's own reload was approved; the next page starts without it
 let leavingSince: number | undefined;
-// allow(module-state): the page was hidden on its way out, until it returns from the back-forward cache
+// the page was hidden on its way out, until it returns from the back-forward cache
 let hidden = false;
 
 /** Hands every reload nobody pressed for, allowed or refused, to `watch` (one watcher; a later call replaces it). */
@@ -70,7 +70,7 @@ const tell = (reload: AutomaticReload): void => {
     try {
         watcher?.(reload);
     } catch {
-        // allow(silent-catch): reporting a reload must never be what stops it, or what lets it through
+        // reporting a reload must never be what stops it, or what lets it through
     }
 };
 

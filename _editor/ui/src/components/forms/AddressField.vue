@@ -53,7 +53,7 @@ const secure = computed((): boolean | undefined => {
         }
         return url.protocol === `https:` || url.protocol === `wss:` ? true : url.protocol === `http:` || url.protocol === `ws:` ? false : undefined;
     } catch {
-        // allow(silent-catch): not a URL (empty, about:blank, a bare path) carries no padlock.
+        // not a URL (empty, about:blank, a bare path) carries no padlock.
         return undefined;
     }
 });
@@ -67,7 +67,7 @@ const openUrl = computed((): string | undefined => {
         const url = new URL(address.value);
         return url.protocol === `https:` || url.protocol === `http:` ? url.href : undefined;
     } catch {
-        // allow(silent-catch): non-URL addresses cannot be opened in a new tab.
+        // non-URL addresses cannot be opened in a new tab.
         return undefined;
     }
 });

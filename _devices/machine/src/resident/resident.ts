@@ -84,7 +84,7 @@ const nothingToServe = (served: Served): boolean => served.links.length === 0 &&
    is on; `intentic-machine sandbox keeper off` or `uninstall` lets it go. A machine.json that does not read counts as on,
    since retiring on a guess is the one move here that needs a person to undo it. */
 const keptSandboxes = async (): Promise<readonly string[]> => {
-    // allow(silent-catch): an unreadable switch keeps the agent, the reversible answer (above)
+    // an unreadable switch keeps the agent, the reversible answer (above)
     const on = await keeperOn().catch(() => true);
     // Only this environment's own: a sandbox the other side of this PC keeps is that side's agent's reason to stay
     // (`keptElsewhere`, keeper.ts), and counting it here kept a distro's agent resident for a sandbox it never serves.

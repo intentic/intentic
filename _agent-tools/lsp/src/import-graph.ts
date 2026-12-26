@@ -91,7 +91,7 @@ const readCache = (path: string | undefined): GraphCache["files"] => {
         const cache = JSON.parse(readFileSync(path, "utf8")) as GraphCache;
         return cache.version === 2 ? (cache.files ?? {}) : {};
     } catch {
-        // allow(silent-catch): no cache yet, or one cut short, is a cold build: every file is read again
+        // no cache yet, or one cut short, is a cold build: every file is read again
         return {};
     }
 };
@@ -102,7 +102,7 @@ const writeCache = (path: string, files: GraphCache["files"]): void => {
         mkdirSync(dirname(path), { recursive: true });
         writeFileAtomicSync(path, JSON.stringify({ version: 2, files } satisfies GraphCache));
     } catch {
-        // allow(silent-catch): a cache that cannot be written costs the next ask a full read, nothing more
+        // a cache that cannot be written costs the next ask a full read, nothing more
     }
 };
 
@@ -116,7 +116,7 @@ const statOf = (file: string): { mtimeMs: number; size: number } | undefined => 
         const stat = statSync(file);
         return { mtimeMs: stat.mtimeMs, size: stat.size };
     } catch {
-        // allow(silent-catch): a file removed since the tsconfig was read is not part of the graph
+        // a file removed since the tsconfig was read is not part of the graph
         return undefined;
     }
 };

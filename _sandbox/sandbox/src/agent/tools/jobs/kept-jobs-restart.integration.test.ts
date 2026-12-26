@@ -153,7 +153,7 @@ describe("a kept job across a restart", () => {
             try {
                 tmux("kill-server");
             } catch {
-                // allow(silent-catch): a server with no sessions left has already exited, which is the state this wants.
+                // a server with no sessions left has already exited, which is the state this wants.
             }
             for (const [name, value] of Object.entries(saved)) {
                 if (value === undefined) {

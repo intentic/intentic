@@ -28,7 +28,7 @@ export interface RegionPick extends PickBase {
 export type PickFacts = ElementPick | RegionPick;
 
 // The words a reader is given for a box: where its top-left corner is, then its size.
-export const boxWords = (rect: Rect): string => `${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.width)}×${Math.round(rect.height)}`;
+const boxWords = (rect: Rect): string => `${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.width)}×${Math.round(rect.height)}`;
 
 // A pick's short name, for its row in the tray and its line here: an element by its role (or tag) and name, an area by
 // its size.

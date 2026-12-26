@@ -204,7 +204,7 @@ const readIcons = async (programs: readonly string[]): Promise<Map<string, strin
                 iconCache.set(program, url !== undefined && url.length <= ICON_MAX_CHARS ? url : undefined);
             }
         } catch {
-            // allow(silent-catch): no icons this time (a script scanner, a locked-down PowerShell); asked again next read
+            // no icons this time (a script scanner, a locked-down PowerShell); asked again next read
         }
     }
     return new Map(programs.map(lower).flatMap((program) => {
@@ -251,7 +251,7 @@ const readWingetRows = async (): Promise<WingetRow[]> =>
 export const readWindowsApps = async (): Promise<PlatformApp[]> => {
     const listing = WindowsListingSchema.parse(JSON.parse((await powershell(WINDOWS_APPS_SCRIPT, 60_000)).trim()));
     const [rows, icons] = await Promise.all([
-        // allow(silent-catch): without winget's list the apps are listed with no winget id
+        // without winget's list the apps are listed with no winget id
         readWingetRows().catch((): WingetRow[] => []),
         readIcons(listing.shortcuts.filter((shortcut) => isAppShortcut(shortcut, listing.windows)).map((shortcut) => shortcut.target)),
     ]);

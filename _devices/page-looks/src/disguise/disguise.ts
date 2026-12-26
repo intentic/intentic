@@ -40,7 +40,7 @@ export const disguise = (given: Given): void => {
         const last = cores === undefined ? undefined : apply(cores, given.word, []);
         last?.undo();
     } catch {
-        // allow(silent-catch): nothing ran here before.
+        // nothing ran here before.
     }
     const site = given.page ?? siteOf({ hostname: hostHere(), ancestorOrigins: (globalThis.location as Partial<Location>).ancestorOrigins });
     if (site === `` || !(given.sites[site.replace(/^www\./, ``)] ?? given.on)) {

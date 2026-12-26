@@ -98,7 +98,7 @@ const volumeFree = async (path: string): Promise<number | undefined> => {
         const stats = await statfs(path);
         return stats.bavail * stats.bsize;
     } catch {
-        // allow(silent-catch): a volume statfs cannot read leaves the free-space guard off; a copy onto a full disk still fails.
+        // a volume statfs cannot read leaves the free-space guard off; a copy onto a full disk still fails.
         return undefined;
     }
 };
@@ -178,7 +178,7 @@ const serialQueue = (): (<T>(run: () => Promise<T>) => Promise<T>) => {
     let queue: Promise<unknown> = Promise.resolve();
     return (run) => {
         const next = queue.then(run, run);
-        // allow(silent-catch): the run's caller gets its failure through `next`; the queue only waits for it to end.
+        // the run's caller gets its failure through `next`; the queue only waits for it to end.
         queue = next.catch(() => undefined);
         return next;
     };

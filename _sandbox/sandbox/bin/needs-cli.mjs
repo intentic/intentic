@@ -108,7 +108,7 @@ export const refusalOf = (text) => {
             return parsed.error.message;
         }
     } catch {
-        // allow(silent-catch): not JSON, the raw text is all there is.
+        // not JSON, the raw text is all there is.
     }
     return text || "the daemon did not say why";
 };
@@ -170,7 +170,7 @@ const uptimeCs = () => {
     try {
         return Math.round(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 100);
     } catch {
-        // allow(silent-catch): no /proc/uptime, no monotonic clock to record the hold by; the soft timeout counts it, as before
+        // no /proc/uptime, no monotonic clock to record the hold by; the soft timeout counts it, as before
         return undefined;
     }
 };
@@ -191,7 +191,7 @@ export const holdRecord = (command) => {
             writeFileSync(tmp, `${start} ${end} ${process.pid}\nwaiting for a person to answer ${command}\n`, { flag: "w", mode: 0o600 });
             renameSync(tmp, join(dir, `wait.${process.pid}`));
         } catch {
-            // allow(silent-catch): an unwritable capture leaves the soft timeout counting the hold, as it did before
+            // an unwritable capture leaves the soft timeout counting the hold, as it did before
         }
     };
     put(0);

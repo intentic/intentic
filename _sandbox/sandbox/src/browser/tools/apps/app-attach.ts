@@ -232,7 +232,7 @@ export const probeApp = async (endpoint: AppEndpoint): Promise<ProbedApp | Refus
     if (!URL.canParse(socket) || !LOOPBACK_HOST.test(new URL(socket).hostname)) {
         return { refusal: `${base}: its DevTools socket is ${socket}, which is not on this sandbox's loopback.` };
     }
-    // allow(silent-catch): an endpoint that will not list its targets still has its browser socket; the attach says the rest.
+    // an endpoint that will not list its targets still has its browser socket; the attach says the rest.
     const targets = await fetchParsed(`${base}/json/list`, TargetsSchema).catch(() => undefined);
     const windows = targets?.filter((target) => target.type === "page").length ?? 0;
     const product = productOf(version);

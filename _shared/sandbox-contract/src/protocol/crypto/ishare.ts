@@ -256,7 +256,7 @@ export const ishareOpener = (key: Uint8Array, blobId: string, header: Uint8Array
             try {
                 return gcm(aead, nonceOf(index, last), aad).decrypt(sealed);
             } catch {
-                // allow(silent-catch): a wrong key, a changed byte or a misplaced chunk fails the tag; that is the refusal.
+                // a wrong key, a changed byte or a misplaced chunk fails the tag; that is the refusal.
                 return undefined;
             }
         },

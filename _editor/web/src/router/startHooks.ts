@@ -16,10 +16,10 @@ export const installStartHooks = (router: Router): void => {
     // headed for the sign-in page downloads nothing it won't show.
     router.beforeEach((to) => {
         if (activeSandboxId.value !== undefined && to.matched.some((match) => match.path === `/`)) {
-            // allow(silent-catch): a chunk that fails here fails again where it is used, which owns the recovery (loadChunk).
+            // a chunk that fails here fails again where it is used, which owns the recovery (loadChunk).
             loadWorkspaceShell().catch(() => undefined);
             const chrome = useDevice().mobile.value ? loadShellMobile() : loadShellDesktop();
-            // allow(silent-catch): as above.
+            // as above.
             chrome.catch(() => undefined);
             for (const match of to.matched) {
                 const view = match.components?.[`default`];

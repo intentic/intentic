@@ -13,7 +13,7 @@ export const writeClipboard = async (text: string, from?: Element | null): Promi
         await clipboardOf(from).writeText(text);
         return true;
     } catch {
-        // allow(silent-catch): refused or unavailable is the `false` this answers; the text is still on screen to select.
+        // refused or unavailable is the `false` this answers; the text is still on screen to select.
         return false;
     }
 };
@@ -24,7 +24,7 @@ export const readClipboard = async (from?: Element | null): Promise<string | und
     try {
         return await clipboardOf(from).readText();
     } catch {
-        // allow(silent-catch): refused or unavailable is the `undefined` this answers; a manual paste still works.
+        // refused or unavailable is the `undefined` this answers; a manual paste still works.
         return undefined;
     }
 };

@@ -50,7 +50,7 @@ export interface OmniboxField {
 }
 
 /** The next row the arrows land on: down past the last wraps to the first, and up past the first to the last. */
-export const stepHighlight = (current: number, step: 1 | -1, count: number): number => (count === 0 ? 0 : (current + step + count) % count);
+const stepHighlight = (current: number, step: 1 | -1, count: number): number => (count === 0 ? 0 : (current + step + count) % count);
 
 // Kinds a person can take out of the list (Shift+Delete, the row's ×): pages from history.
 const removable = (row: OmniboxRow | undefined): row is Extract<OmniboxRow, { kind: `history` }> => row?.kind === `history`;

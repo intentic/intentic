@@ -10,7 +10,7 @@ import { reloadOnHotUpdate } from "../hotReload";
 // forgets it.
 export const ACTIVE_KEY = ACTIVE_SANDBOX_KEY;
 
-// allow(module-state): the scope's own key: what a switch changes
+// the scope's own key: what a switch changes
 export const activeSandboxId = ref<string | undefined>(storedValue(ACTIVE_KEY));
 
 // Appends the sandbox id to a query key so cached state is per-sandbox; appended, not prepended, so a bare prefix

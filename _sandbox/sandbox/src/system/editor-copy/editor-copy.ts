@@ -62,7 +62,7 @@ const relOf = (pathname: string): string | undefined => {
     try {
         decoded = decodeURIComponent(rest);
     } catch {
-        // allow(silent-catch): a path that does not decode names no file of the copy
+        // a path that does not decode names no file of the copy
         return undefined;
     }
     const segments = decoded.split("/").filter((segment) => segment !== "");

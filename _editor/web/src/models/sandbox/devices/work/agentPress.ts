@@ -103,7 +103,7 @@ export interface AgentAsk {
     readonly refused: (error: unknown) => AgentFailure;
 }
 
-// allow(module-state): how each press still waiting lets one of its sides go, by its run's key, for the strip's Dismiss
+// how each press still waiting lets one of its sides go, by its run's key, for the strip's Dismiss
 const letGo = new Map<string, (device: string) => void>();
 
 // Every side the press moved, until its agent is back or the reader stops waiting for it. A machine's reading is the

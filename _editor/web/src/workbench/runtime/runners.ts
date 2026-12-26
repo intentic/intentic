@@ -57,7 +57,7 @@ interface Running {
     readonly stop: () => void;
 }
 
-// allow(module-state): what runs in this window now, by name, across every start of the registry: a runner is started once
+// what runs in this window now, by name, across every start of the registry: a runner is started once
 const running = new Map<string, Running>();
 
 /** Whether the runner under `name` runs in this window now. */

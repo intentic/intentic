@@ -80,7 +80,7 @@ const readManifest = (path: string): Manifest | undefined => {
         // SAFETY: a package.json is a JSON object; the fields read are each checked for their type where used.
         return JSON.parse(readFileSync(path, "utf8")) as Manifest;
     } catch {
-        // allow(silent-catch): a manifest that does not parse names no package, and the walk goes on above it
+        // a manifest that does not parse names no package, and the walk goes on above it
         return undefined;
     }
 };
@@ -123,7 +123,7 @@ const resolveFrom = (dir: string, request: string): string | undefined => {
     try {
         return createRequire(join(dir, "package.json")).resolve(request);
     } catch {
-        // allow(silent-catch): not resolvable from the package is exactly "not installed there"
+        // not resolvable from the package is exactly "not installed there"
         return undefined;
     }
 };

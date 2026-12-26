@@ -59,7 +59,7 @@ const sandboxLabel = (url: string): string => {
     try {
         return (new URL(url).hostname.split(`.`)[0] ?? url).replace(/-[0-9a-f]{12}$/u, ``);
     } catch {
-        // allow(silent-catch): a link id or an address out of shape is named as it was written
+        // a link id or an address out of shape is named as it was written
         return url;
     }
 };
@@ -248,7 +248,7 @@ const readFirefoxProfiles: NonNullable<PasswordsPort[`firefoxProfiles`]> = async
         const { profiles } = await keyringApp(`firefox-profiles`, {});
         return profiles.map((profile) => ({ id: profile.path, name: profile.name, default: profile.default, logins: profile.logins, primaryPassword: profile.primaryPassword }));
     } catch {
-        // allow(silent-catch): no Firefox to read is the file picker alone, which the panel shows anyway
+        // no Firefox to read is the file picker alone, which the panel shows anyway
         return [];
     }
 };
@@ -270,7 +270,7 @@ const readStores: NonNullable<PasswordsPort[`stores`]> = async () => {
     try {
         return (await keyringApp(`stores`, {})).stores;
     } catch {
-        // allow(silent-catch): no browser counted leaves the import's file picker and Firefox, which are there anyway
+        // no browser counted leaves the import's file picker and Firefox, which are there anyway
         return [];
     }
 };

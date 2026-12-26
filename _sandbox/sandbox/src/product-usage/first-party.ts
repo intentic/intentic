@@ -52,7 +52,7 @@ const untouched = async (host: CatalogHost, extension: InstalledExtension, capab
         const [head, status] = await Promise.all([host.git.fullHead(checkout), host.git.status(checkout)]);
         return head === capability.config.ref && !status.dirty;
     } catch {
-        // allow(silent-catch): a checkout git cannot read is not one this can vouch for, which is all the answer needs.
+        // a checkout git cannot read is not one this can vouch for, which is all the answer needs.
         return false;
     }
 };

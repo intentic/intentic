@@ -76,7 +76,7 @@ const RefusalBodySchema = z.looseObject({ error: z.string().optional(), message:
 
 // What a far answer that is not a call's says: its refusal in words, or what its status means.
 const failureOf = async (response: Response): Promise<Failure> => {
-    // allow(silent-catch): a refusal whose body cannot be read is still reported, by its status.
+    // a refusal whose body cannot be read is still reported, by its status.
     const text = await response.text().catch(() => "");
     const refusal = S2sRefusalSchema.safeParse(parseJsonOr(text, undefined));
     if (refusal.success) {

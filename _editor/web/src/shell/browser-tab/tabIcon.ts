@@ -254,7 +254,7 @@ const drawn = <Read>(
                 }
                 context.drawImage(image, 0, 0, canvas.width, canvas.height);
                 resolve(read(canvas, context));
-                // allow(silent-catch): A canvas the page may not read back leaves the icon to the caller's fallback, a picture drawn whole.
+                // A canvas the page may not read back leaves the icon to the caller's fallback, a picture drawn whole.
             } catch {
                 resolve(undefined);
             }

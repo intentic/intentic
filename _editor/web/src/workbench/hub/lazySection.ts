@@ -99,7 +99,7 @@ export const useSectionWarmup = (sections: () => readonly (Component | undefined
         try {
             await chunk.fetch();
         } catch {
-            // allow(silent-catch): background work; the click path surfaces and recovers its own failures.
+            // background work; the click path surfaces and recovers its own failures.
         }
     };
     const step = (): void => {

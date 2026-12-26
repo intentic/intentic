@@ -34,7 +34,7 @@ const kindOf = (error: Error): CallFailure["kind"] => {
     if (code !== undefined) {
         return DROPPED_CODES.has(code) ? "dropped" : "other";
     }
-    // allow(dependency-text): oRPC 1.x's websocket link, node's http and AbortSignal; an unmatched wording passes the transport's words through as `other`.
+    // oRPC 1.x's websocket link, node's http and AbortSignal; an unmatched wording passes the transport's words through as `other`.
     return TIMEOUT_WORDS.test(error.message) ? "timeout" : DROPPED_WORDS.test(error.message) ? "dropped" : "other";
 };
 

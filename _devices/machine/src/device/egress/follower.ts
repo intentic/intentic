@@ -76,7 +76,7 @@ export const startEgressFollower = (log: Log, seams: FollowerSeams = realFollowe
                 return;
             }
             state = { kind: "checking" };
-            // allow(silent-catch): an ic that cannot say its features does not advertise this one; asked again later
+            // an ic that cannot say its features does not advertise this one; asked again later
             const advertised = await seams.advertised().catch(() => false);
             if (stopped()) {
                 return;

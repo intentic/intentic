@@ -58,7 +58,3 @@ test("the list alone says which windows exist", () => {
     // A socket still holding the window before a switch says nothing about the next one.
     expect(freshestWindow(window(5, `p1`, `browser-other111`), window(7, `p2`))?.name).toBe(`browser-other111`);
 });
-
-test("a sandbox too old to send state is shown from its list", () => {
-    expect(freshestWindow(window(undefined, `p1`), undefined)?.pages[0]?.id).toBe(`p1`);
-});

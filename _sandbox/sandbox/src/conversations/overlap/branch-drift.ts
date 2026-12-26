@@ -133,7 +133,7 @@ const passReads = (deps: Pick<DriftDeps, "agents" | "agentWorktrees">) => {
                 try {
                     const { stdout } = await defaultGit(deps.agentWorktrees.mainDir(repo), ["diff", "--name-only", "--no-renames", "-z", from, to]);
                     return new Set(stdout.split("\0").filter((path) => path !== ""));
-                    // allow(silent-catch): a move git cannot diff is tried in full, which is the safe reading.
+                    // a move git cannot diff is tried in full, which is the safe reading.
                 } catch {
                     return undefined;
                 }

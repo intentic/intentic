@@ -58,7 +58,7 @@ const distroFolders = async (distro: string): Promise<SiblingFolder[] | undefine
     const answer = await execBounded("wsl.exe", ["-d", distro, "--cd", "~", "--exec", "sh", "-c", SYNC_JSON_IN_DISTRO], {
         timeoutMs: READ_TIMEOUT_MS,
         env: { ...process.env, WSL_UTF8: "1" },
-        // allow(silent-catch): a distro that would not start or answer in time is reported as unread, which readSiblings names to the caller.
+        // a distro that would not start or answer in time is reported as unread, which readSiblings names to the caller.
     }).catch(() => undefined);
     if (answer === undefined) {
         return undefined;

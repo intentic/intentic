@@ -210,7 +210,7 @@ export const startWakeSignals = ({ config, prisma, logger, connect = pgClient(co
             if (client === next) {
                 client = undefined;
             }
-            // allow(silent-catch): the connection is already lost; ending it only lets go of its socket.
+            // the connection is already lost; ending it only lets go of its socket.
             next.end().catch(() => undefined);
             again(error);
         };
@@ -232,7 +232,7 @@ export const startWakeSignals = ({ config, prisma, logger, connect = pgClient(co
             return;
         }
         if (stopped) {
-            // allow(silent-catch): stopping; a connection that will not close cleanly is closed all the same.
+            // stopping; a connection that will not close cleanly is closed all the same.
             await next.end().catch(() => undefined);
             return;
         }
@@ -255,7 +255,7 @@ export const startWakeSignals = ({ config, prisma, logger, connect = pgClient(co
             clearTimeout(retry);
             const held = client;
             client = undefined;
-            // allow(silent-catch): shutting down; nothing is left to tell about a connection that closed badly.
+            // shutting down; nothing is left to tell about a connection that closed badly.
             await held?.end().catch(() => undefined);
         },
     };

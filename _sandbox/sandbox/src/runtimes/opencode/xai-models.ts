@@ -49,11 +49,11 @@ export const discoverXaiModels = async (accessToken: string, fetchImpl: typeof f
         method: "POST",
         headers: { ...authHeader(accessToken), "content-type": "application/json" },
         body: JSON.stringify({ model: PROBE_MODEL, messages: [{ role: "user", content: "." }], max_tokens: 1 }),
-    }).catch(() => undefined); // allow(silent-catch): an unreachable probe names no model, the same as a refusal naming none
+    }).catch(() => undefined); // an unreachable probe names no model, the same as a refusal naming none
     if (response === undefined || response.ok) {
         return [];
     }
-    // allow(silent-catch): a rejection whose body is not JSON names no model
+    // a rejection whose body is not JSON names no model
     const body = (await response.json().catch(() => undefined)) as { error?: { message?: string } | string } | undefined;
     const message = typeof body?.error === "string" ? body.error : (body?.error?.message ?? "");
     return parseModelSuggestions(message).filter(isChatModel);

@@ -42,7 +42,7 @@ interface Message {
 
 // The JSON a Discord answer carries, read only where the fields asked for are strings.
 const fieldsOf = async (response: Response, keys: readonly string[]): Promise<Readonly<Record<string, string>>> => {
-    // allow(silent-catch): an answer that is not JSON carries none of the fields, which each caller says in words
+    // an answer that is not JSON carries none of the fields, which each caller says in words
     const body: unknown = await response.json().catch(() => undefined);
     const entries = body !== null && body !== undefined && !Array.isArray(body) ? Object.entries(body) : [];
     return Object.fromEntries(entries.filter(([key, value]) => keys.includes(key) && String(value) === value));

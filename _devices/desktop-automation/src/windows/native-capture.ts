@@ -87,14 +87,14 @@ export const nativeCapture = async (rawPath: string, region: Rect | undefined, l
         if (said.code !== 0) {
             throw new DesktopError(`Could not capture the screen. ${LAUNCHER}: ${said.err.trim().slice(-300) || `exited with code ${said.code}`}`);
         }
-        // allow(silent-catch): a launcher that wrote nothing is answered just below in its own words
+        // a launcher that wrote nothing is answered just below in its own words
         const pixels = rawToPixels(await readFile(rawPath).catch(() => Buffer.alloc(0)));
         if (pixels === undefined) {
             throw new DesktopError(`Could not capture the screen. ${LAUNCHER}: exited cleanly without writing an image`);
         }
         return encodePng(pixels);
     } finally {
-        // allow(silent-catch): removing the scratch file is tidying; the capture has already answered
+        // removing the scratch file is tidying; the capture has already answered
         await rm(rawPath, { force: true }).catch(() => undefined);
     }
 };

@@ -364,7 +364,7 @@ const realSeams = (): RemotedServiceSeams => ({
         try {
             return await readFile(path, "utf8");
         } catch {
-            // allow(silent-catch): an elevated run that never started, or a remoted too old for --result, wrote nothing
+            // an elevated run that never started, or a remoted too old for --result, wrote nothing
             return undefined;
         } finally {
             await rm(path, { force: true });

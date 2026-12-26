@@ -62,7 +62,7 @@ export const supportsImageSetCursor = (): boolean => {
 const SEEN_ALPHA = 16;
 
 /** Whether straight RGBA pixels have nothing in them a person would see. */
-export const nothingSeen = (rgba: ArrayLike<number>): boolean => {
+const nothingSeen = (rgba: ArrayLike<number>): boolean => {
     for (let at = 3; at < rgba.length; at += 4) {
         if ((rgba[at] ?? 0) >= SEEN_ALPHA) {
             return false;
@@ -92,7 +92,7 @@ export const blankCursorImage = async (png: string): Promise<boolean> => {
         bitmap.close();
         return nothingSeen(context.getImageData(0, 0, canvas.width, canvas.height).data);
     } catch {
-        // allow(silent-catch): an image this browser cannot decode is no blank one; the cursor stays as castd sent it.
+        // an image this browser cannot decode is no blank one; the cursor stays as castd sent it.
         return false;
     }
 };

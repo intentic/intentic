@@ -15,7 +15,7 @@ interface Timeline {
     readonly markRead: (id: string) => Promise<void>;
 }
 
-// allow(module-state): the timelines mounted in this window; removed on disposal and gated by their sandbox generation
+// the timelines mounted in this window; removed on disposal and gated by their sandbox generation
 const timelines = shallowReactive(new Set<Timeline>());
 
 export const showTimeline = (threads: Timeline[`threads`], visible: Timeline[`visible`]): void => {

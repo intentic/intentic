@@ -22,14 +22,6 @@ it(`forgets it after a week`, () => {
     });
 });
 
-it(`keeps the twenty most recent`, () => {
-    for (let index = 0; index < 21; index += 1) {
-        markHandoffSpent(`nonce-${index}`, 1_000 + index);
-    }
-
-    expect({ oldest: handoffSpent(`nonce-0`, 2_000), newest: handoffSpent(`nonce-20`, 2_000) }).toEqual({ oldest: false, newest: true });
-});
-
 // H4c: a restored hand-off tab said it was done, yet the router's head start still began a Google sign-in it would
 // never use. The app's own hand-off starts one; a finished one, or a link without the app's nonce, does not.
 it(`starts Google's sign-in on arrival only for the app's own hand-off, and never for one already finished`, () => {

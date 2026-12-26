@@ -65,7 +65,7 @@ export const createTerminalCapture = ({ link, pane = tmuxPaneFacts, logger }: Te
         if (captureTarget(await link.computers()) === undefined) {
             return;
         }
-        // allow(silent-catch): a command that cannot be read only leaves the entry titled by its prompt
+        // a command that cannot be read only leaves the entry titled by its prompt
         const command = await pane.command(session).catch(() => undefined);
         const title = commandTitle(command);
         const sent = await sendSandboxCapture(link, {

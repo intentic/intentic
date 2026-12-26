@@ -36,7 +36,7 @@ export interface RegisteredCommand extends CommandRegistration {
     readonly gate: WhenExpression | undefined;
 }
 
-// allow(module-state): registrations an extension or a surface made, retired by whoever registered them
+// registrations an extension or a surface made, retired by whoever registered them
 export const commands = shallowRef<readonly RegisteredCommand[]>([]);
 
 // One spelling of a command for every surface that names it (palette row, keybindings row, search text), so a
@@ -102,7 +102,7 @@ export const executeCommand = async (command: string, ...args: unknown[]): Promi
 /** What counts a command a person ran: analytics.ts `noteCommandRun`, which names it only in the product's words. */
 export type CommandCount = (owner: string, command: string, via: CommandVia) => void;
 
-// allow(module-state): the one count main.ts hands in at startup, before any surface runs a command
+// the one count main.ts hands in at startup, before any surface runs a command
 let count: CommandCount = () => undefined;
 
 /** Hands in what counts a command run (main.ts); until then, and in a suite that hands in none, nothing is counted. */

@@ -48,7 +48,7 @@ const inTurn = pool(1);
 
 // Which version of a file a picture was drawn from; an absent file has one too, so a stylesheet written later counts.
 const stampOf = async (path: string): Promise<string> => {
-    // allow(silent-catch): a file that is not there is the version being recorded
+    // a file that is not there is the version being recorded
     const info = await stat(path).catch(() => undefined);
     return info === undefined || !info.isFile() ? "none" : `${info.size}-${Math.trunc(info.mtimeMs)}`;
 };
@@ -107,7 +107,7 @@ const shoot = async (browser: Browser, html: string, appearance: PageAppearance)
         }
         return undefined;
     } finally {
-        // allow(silent-catch): the picture is taken or not; a context that fails to close dies with the browser.
+        // the picture is taken or not; a context that fails to close dies with the browser.
         await context.close().catch(() => undefined);
     }
 };
@@ -120,7 +120,7 @@ interface Drawn extends Kept {
 // to read); a page that hangs or fails to load counts as one with nothing on it, so it is not tried again until it changes.
 const draw = async ({ target, roots, appearance }: PagePictureAsk): Promise<Drawn | undefined> => {
     const own = await stampOf(target);
-    // allow(silent-catch): a page that cannot be read is no page to draw
+    // a page that cannot be read is no page to draw
     const read = await readRegularFile(target, { follow: false, roots, maxBytes: MAX_PAGE_BYTES }).catch(() => undefined);
     if (read === undefined) {
         return undefined;
@@ -136,7 +136,7 @@ const draw = async ({ target, roots, appearance }: PagePictureAsk): Promise<Draw
             if (browser === undefined) {
                 return "no browser" as const;
             }
-            // allow(silent-catch): a page that cannot be drawn is shown by its glyph, which is all the caller does with it
+            // a page that cannot be drawn is shown by its glyph, which is all the caller does with it
             return shoot(browser, carried.html, appearance).catch(() => undefined);
         }),
     );
@@ -181,7 +181,7 @@ export const pagePicture = async (ask: PagePictureAsk, size: PagePictureSize): P
         if (!kept.drawn) {
             return undefined;
         }
-        // allow(silent-catch): a cache is allowed to forget, and the page is drawn again below
+        // a cache is allowed to forget, and the page is drawn again below
         const bytes = await readFile(fileAt(size)).catch(() => undefined);
         if (bytes !== undefined) {
             return answer(kept, bytes);
@@ -191,13 +191,13 @@ export const pagePicture = async (ask: PagePictureAsk, size: PagePictureSize): P
     const drawn = await drawing.run(key, async () => {
         const fresh = await draw(ask);
         if (fresh !== undefined) {
-            // allow(silent-catch): a cache that cannot be written costs the next look a drawing, never this one its picture
+            // a cache that cannot be written costs the next look a drawing, never this one its picture
             await mkdir(dir, { recursive: true }).catch(() => undefined);
             const files = [...fresh.pictures].map(([at, bytes]) => writeFileAtomic(fileAt(at), bytes));
             // The record last: read back, it says the pictures beside it are the ones it was written for.
             await Promise.all(files)
                 .then(() => record.update(() => ({ from: fresh.from, drawn: fresh.drawn })))
-                // allow(silent-catch): as above
+                // as above
                 .catch(() => undefined);
         }
         return fresh;

@@ -13,11 +13,11 @@ interface Watch {
     readonly tell: (frame: ExtensionSleepFrame) => void;
 }
 
-// allow(module-state): the watches of this daemon's open connections, which end with the process
+// the watches of this daemon's open connections, which end with the process
 const watches = new Map<symbol, Watch>();
-// allow(module-state): the sleep each told watch is answering, by the id its frame carried
+// the sleep each told watch is answering, by the id its frame carried
 const waiting = new Map<string, { readonly extension: string; readonly answered: () => void }>();
-// allow(module-state): what this boot follows, set once by the hosted sleep that knows (platform-presence.ts): what is
+// what this boot follows, set once by the hosted sleep that knows (platform-presence.ts): what is
 // known at once, and the facts once the platform has said whether a request started it
 let bootFacts: { readonly known: ExtensionSleepBoot; readonly settled: () => Promise<ExtensionSleepBoot> } | undefined;
 

@@ -110,14 +110,14 @@ export const answer = async <R extends { readonly ok: true }>(
             throw new Error(asStop(words.failed, errorMessage(error)), { cause: error });
         }
         ui.close();
-        // allow(terminal-output): the --json failure object the desktop app reads
+        // the --json failure object the desktop app reads
         cli.process.stdout.write(`${JSON.stringify({ ok: false, error: flatSentence(errorMessage(error)) })}\n`);
         markFailed(cli);
         return;
     }
     if (json) {
         ui.close();
-        // allow(terminal-output): the --json result object the desktop app reads
+        // the --json result object the desktop app reads
         cli.process.stdout.write(`${JSON.stringify(result)}\n`);
         return;
     }
@@ -232,7 +232,7 @@ const pathsFromFile = async (file: string): Promise<string[]> => {
         // A byte-order mark is what some Windows writers put first; it is not part of the JSON.
         listed = PathsFileSchema.safeParse(JSON.parse(raw.replace(/^\uFEFF/, ""))).data;
     } catch {
-        // allow(silent-catch): bytes that are not JSON are the malformed file reported just below.
+        // bytes that are not JSON are the malformed file reported just below.
         listed = undefined;
     }
     if (listed === undefined) {

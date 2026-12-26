@@ -155,7 +155,7 @@ const SETTINGS: readonly DesktopNoticeSetting[] = [`on`, `off-user`, `off-app`, 
 
 const DESKTOP_NOTICES_EVENT = `intentic-desktop-notices`;
 
-// allow(module-state): what the app last said of this computer's notifications, one answer for the whole page
+// what the app last said of this computer's notifications, one answer for the whole page
 export const desktopNoticeSetting: Ref<DesktopNoticeSetting> = ref(`unknown`);
 
 let listening = false;

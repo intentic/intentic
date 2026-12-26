@@ -45,7 +45,7 @@ export const referringHost = (referrer: string, ownHost: string): string | undef
         const { host } = new URL(referrer);
         return host === ownHost || host === "" ? undefined : host;
     } catch {
-        // allow(silent-catch): a referrer that is not a URL names no site to credit, which is the answer.
+        // a referrer that is not a URL names no site to credit, which is the answer.
         return undefined;
     }
 };
@@ -73,7 +73,7 @@ export const taggedHref = (href: string, page: URL, source: Campaign, appOrigin:
     try {
         target = new URL(href, page);
     } catch {
-        // allow(silent-catch): an href that is not a URL is no link to tag; it is left as the page wrote it.
+        // an href that is not a URL is no link to tag; it is left as the page wrote it.
         return undefined;
     }
     const toApp = target.origin === appOrigin;
@@ -121,7 +121,7 @@ const send = (events: VisitEvent[]): void => {
     if ("sendBeacon" in navigator && navigator.sendBeacon("/wire/site", new Blob([body], { type: "text/plain" }))) {
         return;
     }
-    // allow(silent-catch): a count that does not arrive costs a count, never the page it was counting.
+    // a count that does not arrive costs a count, never the page it was counting.
     void fetch("/wire/site", { method: "POST", body, keepalive: true, headers: { "content-type": "text/plain" } }).catch(() => undefined);
 };
 

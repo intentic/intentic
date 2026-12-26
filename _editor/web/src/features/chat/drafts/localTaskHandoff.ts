@@ -52,7 +52,7 @@ export const rememberTaskSent = (id: string): void => {
         }
         store.setItem(SENT_KEY, JSON.stringify(kept.slice(-32)));
     } catch {
-        // allow(silent-catch): a browser that refuses storage still sends once per load.
+        // a browser that refuses storage still sends once per load.
     }
 };
 

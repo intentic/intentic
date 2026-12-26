@@ -68,7 +68,7 @@ const STARTED = `started`;
  * "stopped on purpose" to the rule (`held`): it is Pending until it runs. Read inside the app's lock, so a gate's probe
  * (a sleep in place of the daemon) can never be read as a daemon that does not answer. */
 const lookAt = async (config: Config, machine: ProbationCandidate, now: number): Promise<{ readonly look: ProbationLook } | { readonly skip: string }> => {
-    // allow(silent-catch): Fly not answering is doubt, and doubt is never a strike; the same machine is looked at next tick
+    // Fly not answering is doubt, and doubt is never a strike; the same machine is looked at next tick
     const detail = await getMachineDetail(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => undefined);
     if (detail === undefined) {
         return { skip: `Fly would not describe the machine` };

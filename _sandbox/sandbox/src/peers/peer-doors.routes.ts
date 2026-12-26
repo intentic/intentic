@@ -86,7 +86,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
                 }),
             },
             async (tool, result, conversationId, resultChars) => {
-                // allow(silent-catch): an unavailable settings store costs cleaning, never an already completed tool call.
+                // an unavailable settings store costs cleaning, never an already completed tool call.
                 const settings = await services.sandboxSettings.get().catch(() => undefined);
                 if (settings === undefined) {
                     return result;
@@ -103,7 +103,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
             ({ server, kind, conversationId, result }) => {
                 const listing = ToolListingSchema.safeParse(result);
                 if (listing.success) {
-                    // allow(silent-catch): the record is a measurement; a full disk costs it, never the listing the turn waits on.
+                    // the record is a measurement; a full disk costs it, never the listing the turn waits on.
                     void recordToolSchemas(join(services.config.historyRoot, "logs"), { server, kind, conversationId, listing: listing.data }).catch(() => undefined);
                 }
             },

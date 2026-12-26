@@ -118,7 +118,7 @@ const pollDeviceApproval = async (lease: Pick<OpenCodeLease, "client" | "listen"
     } finally {
         landing.stop();
     }
-    // allow(silent-catch): an attempt that already ended has nothing left to cancel
+    // an attempt that already ended has nothing left to cancel
     await client.integration.oauth.cancel({ integrationID: OPENCODE_XAI_PROVIDER, attemptID: attempt }).catch(() => {});
 };
 

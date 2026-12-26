@@ -211,7 +211,7 @@ export const alreadyRecorded = async (services: Pick<Services, "transcripts">, c
     if (run === undefined) {
         return false;
     }
-    // allow(silent-catch): an unreadable tail answers no, and the append that follows says what is wrong with the record.
+    // an unreadable tail answers no, and the append that follows says what is wrong with the record.
     const tail = await services.transcripts.page(transcriptAgentOf({ conversationId }), { turns: 1 }).catch(() => undefined);
     return tail?.rows.some((row) => row.run === run) ?? false;
 };

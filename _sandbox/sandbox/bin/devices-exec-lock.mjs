@@ -24,7 +24,7 @@ const holderOf = (path) => {
     try {
         return JSON.parse(readFileSync(path, "utf8"));
     } catch {
-        // allow(silent-catch): an unreadable lock is judged by its age, and again on the next pass
+        // an unreadable lock is judged by its age, and again on the next pass
         return { pid: 0, fresh: Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0) < 5000 };
     }
 };
@@ -36,7 +36,7 @@ const releaseOnExit = (path, mine) =>
                 rmSync(path, { force: true });
             }
         } catch {
-            // allow(silent-catch): a lock already gone has nothing left to release
+            // a lock already gone has nothing left to release
         }
     });
 
@@ -54,7 +54,7 @@ const lockGone = (path, ms) =>
         try {
             watcher = watch(dirname(path), { persistent: false }, (_event, name) => (name === null || name === basename(path)) && end());
         } catch {
-            // allow(silent-catch): a folder that cannot be watched leaves the period alone to wake the waiter
+            // a folder that cannot be watched leaves the period alone to wake the waiter
         }
         // Removed between the refused write and the watch starting, which the watch cannot hear.
         if (!existsSync(path)) {

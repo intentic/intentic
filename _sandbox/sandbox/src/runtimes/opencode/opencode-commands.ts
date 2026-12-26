@@ -8,7 +8,7 @@ import { stripTurnPreamble } from "../../sessions/vocabulary/prompt-envelope.js"
 // The slash commands OpenCode offers where the turn runs (its own `init` and `review`, a config's own), for the
 // composer's `/` popover; none where they cannot be read, which costs only the popover.
 export const commandsAt = async (c: OpenCodeClient, cwd: string): Promise<AgentCommand[]> => {
-    // allow(silent-catch): an unread list costs the popover its entries, never the turn
+    // an unread list costs the popover its entries, never the turn
     const listed = await c.command.list({ location: { directory: cwd } }).catch(() => undefined);
     return (listed?.data ?? []).map((command) => ({ name: command.name, description: command.description ?? "" }));
 };

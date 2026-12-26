@@ -166,7 +166,7 @@ const missedMoment = (automation: AutomationRecord, mark: ScheduleMark | undefin
         // Strictly before its reference, so one past the horizon finds a moment AT the horizon too.
         return Math.max(first, cron.previousRuns(1, new Date(horizon + 1))[0]?.getTime() ?? first);
     } catch {
-        // allow(silent-catch): an invalid cron owes nothing, as it never fires on a poll either.
+        // an invalid cron owes nothing, as it never fires on a poll either.
         return undefined;
     }
 };

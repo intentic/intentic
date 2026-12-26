@@ -20,7 +20,7 @@ const pageSize = (): number => {
         const ratio = process.memoryUsage.rss() / pages;
         pageBytes = [4096, 16_384, 65_536].reduce((best, size) => (Math.abs(size - ratio) < Math.abs(best - ratio) ? size : best));
     } catch {
-        // allow(silent-catch): no procfs means nothing is measured anyway; the usual page size keeps the arithmetic sane
+        // no procfs means nothing is measured anyway; the usual page size keeps the arithmetic sane
         pageBytes = 4096;
     }
     return pageBytes;
@@ -59,7 +59,7 @@ export const watchSessionPeak = (sid: number): SessionPeak => {
             .then((bytes) => {
                 peak = Math.max(peak, bytes);
             })
-            // allow(silent-catch): a sample that cannot be read leaves the peak to the others
+            // a sample that cannot be read leaves the peak to the others
             .catch(() => undefined)
             .finally(() => {
                 reading = false;

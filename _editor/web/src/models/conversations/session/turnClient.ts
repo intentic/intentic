@@ -578,7 +578,7 @@ export class TurnClient {
                 host.queue.value = withBooked(host.queue.value, { id: messageId, text, attachments: attachmentPaths }, booking);
             }
         } catch {
-            // allow(silent-catch): no answer at all is what the outbox is for: the words wait where they were sent, and go
+            // no answer at all is what the outbox is for: the words wait where they were sent, and go
             // again once the sandbox is back, drawn as waiting there instead.
             this.sending.end(sending);
             this.outbox.keep(unsentOf(body, sent), undefined);

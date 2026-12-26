@@ -83,7 +83,7 @@ const openly = async (url: string): Promise<Response | undefined> => {
         const answer = await fetch(url, { credentials: `omit`, cache: `force-cache` });
         return answer.ok ? answer : undefined;
     } catch {
-        // allow(silent-catch): refused by its site or by this page's own rules: the app asks instead.
+        // refused by its site or by this page's own rules: the app asks instead.
         return undefined;
     }
 };

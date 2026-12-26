@@ -73,7 +73,7 @@ const WHOLE_DESKTOP: ScreenshotTarget = { kind: "desktop" };
 // look closer at.
 const shotContent = async (seat: ScreenSeat, { screen, note }: Opened, shot: Shot, what: string, whole: boolean, legend?: string): Promise<unknown[]> => {
     seat.frames.sent();
-    // allow(silent-catch): the display layout only annotates the shot; a desktop that cannot list it still sends the picture
+    // the display layout only annotates the shot; a desktop that cannot list it still sends the picture
     const displays = whole && seat.displays ? await screen.displays().catch(() => []) : [];
     const placed = displays.length > 1 ? ` Displays: ${describeDisplays(displays, shot.frame)}.` : "";
     return [
@@ -252,7 +252,7 @@ const handTools = <Ctx>(seat: ScreenSeat, gate: ScreenGate<Ctx>) => ({
         // Focus decides where the person's own typing lands, so it is input like a click: shown, and held by a local pause.
         await gate.acting?.();
         await screen.focusWindow(id);
-        // allow(silent-catch): a listing that fails after the focus landed leaves the answer naming the window by its id
+        // a listing that fails after the focus landed leaves the answer naming the window by its id
         const focused = (await screen.windows().catch(() => [])).find((window) => window.focused);
         return said(focused === undefined ? `Asked ${seat.place} to focus window ${id}.` : `Focused: ${focused.app}, ${focused.title}. Typing now goes here.`);
     }),

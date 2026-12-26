@@ -43,7 +43,7 @@ export const searchSuggester = (deps: SuggestDeps): Suggest => {
             }
             return parseSuggestions(await response.text());
         } catch {
-            // allow(silent-catch): an engine slow, unreachable or answering something else has simply nothing to add;
+            // an engine slow, unreachable or answering something else has simply nothing to add;
             // the address bar's own suggestions stand.
             return [];
         }

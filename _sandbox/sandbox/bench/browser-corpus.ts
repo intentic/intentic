@@ -222,7 +222,7 @@ export const readCorpus = (root: string): RecordedCall[] =>
         try {
             text = readFileSync(file, "utf8");
         } catch {
-            // allow(silent-catch): a transcript removed between the walk and the read is one session fewer, not a failed run.
+            // a transcript removed between the walk and the read is one session fewer, not a failed run.
             return [];
         }
         return readComputerUseCalls(text, file);

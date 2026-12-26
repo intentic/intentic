@@ -67,7 +67,7 @@ export const recordProtocols = (entries: readonly Pick<PerformanceResourceTiming
                 protocols.set(origin, entry.nextHopProtocol);
                 protocolsHeard.value += 1;
             }
-            // allow(silent-catch): an entry without a URL for a name cannot say anything about an origin.
+            // an entry without a URL for a name cannot say anything about an origin.
         } catch {
             continue;
         }
@@ -93,7 +93,7 @@ export const measuredProtocol = (base: string | undefined): string | undefined =
     try {
         const { origin, protocol } = new URL(base);
         return protocols.get(origin) ?? (protocol === `http:` ? `http/1.1` : undefined);
-        // allow(silent-catch): a malformed endpoint is unknown, which keeps the HTTP/1.1 reserve on loopback.
+        // a malformed endpoint is unknown, which keeps the HTTP/1.1 reserve on loopback.
     } catch {
         return undefined;
     }

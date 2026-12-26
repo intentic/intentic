@@ -56,7 +56,7 @@ const openSocket = async (appToken: string): Promise<SocketModeClient> => {
     try {
         await socket.start();
     } catch (error) {
-        // allow(silent-catch): the refused handshake is the failure to report; closing is only tidying up after it.
+        // the refused handshake is the failure to report; closing is only tidying up after it.
         await socket.disconnect().catch(() => undefined);
         throw authFailure(error, "appToken", "xapp-");
     }
@@ -70,7 +70,7 @@ export const closeSlackConnection = async (id: string): Promise<void> => {
     }
     connections.delete(id);
     if (connection.inbound.mode === "socket") {
-        // allow(silent-catch): a socket that will not close cleanly is gone from the pool already, and holds nothing.
+        // a socket that will not close cleanly is gone from the pool already, and holds nothing.
         await connection.inbound.socket.disconnect().catch(() => undefined);
     }
 };

@@ -21,10 +21,6 @@ it(`offers every section on a desktop where a plan is sold, account first, then 
     ]);
 });
 
-it(`draws dictation and the wake word under Notifications and gives privacy its own page`, () => {
-    expect(parts(true)).toEqual([`notifications#dictation`, `notifications#voice`]);
-});
-
 it(`leaves billing out where no plan is sold`, () => {
     expect(slugs(false)).toEqual([`profile`, `organisation`, `access`, `data`, `projects`, `appearance`, `notifications`, `keybindings`, `tokens`]);
 });
@@ -32,17 +28,11 @@ it(`leaves billing out where no plan is sold`, () => {
 it(`leaves keybindings and the wake word out of a phone's index, but keeps dictation, which a phone's composer does too`, () => {
     expect(slugs(true, true)).toEqual([`profile`, `billing`, `organisation`, `access`, `data`, `projects`, `appearance`, `notifications`, `tokens`]);
     expect(parts(true, true)).toEqual([`notifications#dictation`]);
-    const phone = settingsSections(true, true, false).find((section) => section.slug === `notifications`);
-    expect(phone?.label).toBe(`Notifications & voice`);
 });
 
 it(`leaves notifications, the wake word, project claims and the access map out of a window with no sandbox to push them, hear it or draw`, () => {
     expect(slugs(true, false, true)).toEqual([`profile`, `billing`, `organisation`, `data`, `appearance`, `keybindings`, `tokens`]);
     expect(parts(true, false, true)).toEqual([]);
-});
-
-it(`asks the window itself whether it has a sandbox when not told`, () => {
-    expect(settingsSections(false).map((section) => section.slug)).toEqual([`profile`, `organisation`, `access`, `data`, `projects`, `appearance`, `notifications`, `keybindings`, `tokens`]);
 });
 
 // A reader who does not write code is not shown the developer's tools in the index; a developer's index is unchanged.

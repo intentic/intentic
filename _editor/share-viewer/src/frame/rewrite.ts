@@ -53,7 +53,7 @@ export const resolveRef = (from: string, ref: string): Resolved | undefined => {
     try {
         decoded = decodeURIComponent(target);
     } catch {
-        // allow(silent-catch): a malformed escape names no file of the set; the reference is left as written.
+        // a malformed escape names no file of the set; the reference is left as written.
         return undefined;
     }
     // A root-relative reference means the set's root: the shared folder is the site.

@@ -45,7 +45,7 @@ const askIc = async (): Promise<string | undefined> => {
         return served === "timeout" || served.code !== 0 ? undefined : served.stdout;
     }
     for (const binary of icCandidates(process.platform, homeDir())) {
-        // allow(silent-catch): a candidate that is missing, too old for the verb, or failing has no answer, and the next is tried
+        // a candidate that is missing, too old for the verb, or failing has no answer, and the next is tried
         // candidates are tried in order; the first that answers wins
         const answer = await execBounded(binary, [...swapsArgs], { timeoutMs: SWAPS_TIMEOUT_MS }).catch(() => undefined);
         if (answer !== undefined) {
@@ -72,14 +72,14 @@ const SWAPS_HELD_MS = 30_000;
 // The channel records as they stand on disk, by name, size and modification time: what ic's answer is read from. A home
 // that cannot be read is one stamp like any other, and a record that vanished between listing and stat is left out.
 export const channelStamp = async (home: string = icHome()): Promise<string> => {
-    // allow(silent-catch): no readable home is no record, the same answer swapsFromFiles gives
+    // no readable home is no record, the same answer swapsFromFiles gives
     const names = await readdir(home).catch((): string[] => []);
     const stamps = await Promise.all(
         names
             .filter((name) => slugOfRecord(name) !== undefined)
             .toSorted()
             .map(async (name) => {
-                // allow(silent-catch): a record gone between the listing and the stat is a swap that ended, and no stamp
+                // a record gone between the listing and the stat is a swap that ended, and no stamp
                 const info = await stat(join(home, name)).catch(() => undefined);
                 return info === undefined ? "" : `${name}:${info.size}:${info.mtimeMs}`;
             }),

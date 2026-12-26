@@ -147,13 +147,13 @@ export const createSpendPace = (log: ReadingsLog): SpendPace => {
                     }
                 }
             },
-            // allow(silent-catch): an unreadable log starts every pace afresh, as a new sandbox's does.
+            // an unreadable log starts every pace afresh, as a new sandbox's does.
             () => undefined,
         ));
     return {
         noted: async (provider, account, usage) => {
             await replay();
-            // allow(silent-catch): the log is the pace's memory across restarts; a failed append costs it one line, never the reading.
+            // the log is the pace's memory across restarts; a failed append costs it one line, never the reading.
             await log.append(provider, account, usage).catch(() => false);
             return mapWindows(usage, (window) => {
                 const spend = step(account, window.id, { at: usage.measuredAt, utilization: window.utilization, resetsAt: window.resetsAt });

@@ -62,7 +62,7 @@ const directoriesOn = (historyRoot: string): number => {
     try {
         return readdirSync(conversationsRoot(historyRoot), { withFileTypes: true }).filter((entry) => entry.isDirectory() && isConversationId(entry.name)).length;
     } catch {
-        // allow(silent-catch): no directory there is exactly a volume with no conversations on it
+        // no directory there is exactly a volume with no conversations on it
         return 0;
     }
 };

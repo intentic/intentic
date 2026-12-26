@@ -152,7 +152,7 @@ export const verifyPayload = (input: {
     try {
         message = signedMessage(input.purpose, input.payload);
     } catch {
-        // allow(silent-catch): a payload JSON cannot carry was never signed, so it verifies nothing.
+        // a payload JSON cannot carry was never signed, so it verifies nothing.
         return false;
     }
     return input.verify({ suite: input.suite, domain: EXTENSION_SUITE_DOMAIN, message, signature, publicKey });

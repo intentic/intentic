@@ -88,7 +88,7 @@ export const keptLineStat = async (store: CountStore | undefined, before: string
     if (kept !== undefined) {
         return kept.additions === null || kept.deletions === null ? undefined : { additions: kept.additions, deletions: kept.deletions };
     }
-    // allow(silent-catch): a walk that threw is counted by git instead, as one with no grammar is, and is not kept
+    // a walk that threw is counted by git instead, as one with no grammar is, and is not kept
     const count: CodeCount | undefined = await codeLineStat(before, after, path, grammars).catch(() => undefined);
     if (count === undefined) {
         return undefined;

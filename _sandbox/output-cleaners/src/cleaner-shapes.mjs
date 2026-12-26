@@ -37,7 +37,7 @@ export const multilineParts = (value) => {
     try {
         entries = Object.values(util.parseEnv(value));
     } catch {
-        // allow(silent-catch): text that is not a dotenv still masks line by line.
+        // text that is not a dotenv still masks line by line.
     }
     return [...lines, ...entries.flatMap((entry) => entry.split("\n"))];
 };

@@ -312,7 +312,7 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
                 },
                 migrate: async (signal) => {
                     const pass = migrateOnThreads(migrationOf(deps, transcriptRecord, saidIndex), signal);
-                    // allow(silent-catch): this pass's caller has its rejection from `await pass`; `migrating` only lets a later one wait it out.
+                    // this pass's caller has its rejection from `await pass`; `migrating` only lets a later one wait it out.
                     migrating = pass.catch(() => undefined);
                     await pass;
                 },

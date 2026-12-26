@@ -124,7 +124,7 @@ afterAll(() => {
         try {
             process.kill(-pid, "SIGKILL");
         } catch {
-            // allow(silent-catch): already gone
+            // already gone
         }
     }
     rmSync(dir, { recursive: true, force: true });

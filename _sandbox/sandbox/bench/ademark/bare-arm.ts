@@ -69,7 +69,7 @@ export const bareArm = (input: ArmInput & { readonly version: string }): Arm => 
             await dockerOk(["exec", "-u", "node", container, "tmux", "kill-server"]);
             await tmux(["new-session", "-d", "-s", "bench", "-x", "200", "-y", "50", "-c", "/arena", `claude --model ${MODEL} --effort ${EFFORT} --dangerously-skip-permissions`]);
             for (let attempt = 0; attempt < 60; attempt += 1) {
-                // allow(silent-catch): the tmux server may not be up yet in the first half second; the loop retries.
+                // the tmux server may not be up yet in the first half second; the loop retries.
                 if ((await tmux(["capture-pane", "-p", "-t", "bench"]).catch(() => "")).includes("bypass permissions on")) {
                     break;
                 }
@@ -83,7 +83,7 @@ export const bareArm = (input: ArmInput & { readonly version: string }): Arm => 
             let state: SessionState = { endTurn: false, changedAt: 0, answer: undefined };
             while (Date.now() - started < capMs) {
                 await sleep(2000);
-                // allow(silent-catch): a log mid-write can fail one read; the previous state stands until the next poll.
+                // a log mid-write can fail one read; the previous state stands until the next poll.
                 state = await sessionState().catch(() => state);
                 // ADEMark's waitDone: the end of turn in the session log, then no log written for `quietMs`.
                 if (state.endTurn && Date.now() - state.changedAt >= quietMs) {

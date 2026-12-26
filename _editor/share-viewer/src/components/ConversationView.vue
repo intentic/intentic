@@ -41,7 +41,7 @@ const show = async (): Promise<void> => {
     try {
         json = JSON.parse(new TextDecoder().decode(entry ?? new Uint8Array()));
     } catch {
-        // allow(silent-catch): the payload's own schema below reports it as unreadable.
+        // the payload's own schema below reports it as unreadable.
         json = undefined;
     }
     const parsed = SharePayloadSchema.safeParse(json);

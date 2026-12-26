@@ -57,7 +57,7 @@ export const identityFetcher =
         try {
             const response = await fetcher(`${urlOf(host)}${rawRouteUrl("GET /s2s/identity")}`, { redirect: "error", signal: AbortSignal.timeout(IDENTITY_FETCH_MS) });
             if (!response.ok) {
-                // allow(silent-catch): the status is the answer; a body that does not drain changes nothing.
+                // the status is the answer; a body that does not drain changes nothing.
                 await response.body?.cancel().catch(() => undefined);
                 return { ok: false, status: response.status, error: `it answered ${response.status}` };
             }

@@ -23,7 +23,7 @@ const bodyOf = async (request: Request): Promise<Body> => {
     try {
         return await request.json();
     } catch {
-        // allow(silent-catch): a body that is not JSON is an empty request, which each schema refuses
+        // a body that is not JSON is an empty request, which each schema refuses
         return {};
     }
 };
@@ -183,7 +183,7 @@ export const routesOf = (service: NetworkService, callerOf: (request: Request) =
                 .slice(1)
                 .map((segment) => decodeURIComponent(segment));
         } catch {
-            // allow(silent-catch): a path that is not valid percent-encoding names nothing; the caller hears 400
+            // a path that is not valid percent-encoding names nothing; the caller hears 400
             return json({ error: `the address is not valid percent-encoding` }, 400);
         }
         const caller = callerOf(request);

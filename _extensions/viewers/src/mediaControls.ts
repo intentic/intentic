@@ -61,11 +61,11 @@ export const renditionReady = async (
         try {
             answer = await ask(url, { headers: { Range: `bytes=0-0` }, cache: `no-store`, signal });
         } catch {
-            // allow(silent-catch): a rendition the network can't reach is one the player can't play, which false says
+            // a rendition the network can't reach is one the player can't play, which false says
             return false;
         }
         // The byte itself is not wanted; letting the body go frees the connection.
-        // allow(silent-catch): a body already gone has nothing left to let go of
+        // a body already gone has nothing left to let go of
         await answer.body?.cancel().catch(() => undefined);
         if (answer.status !== 503) {
             return answer.ok;

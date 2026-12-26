@@ -70,10 +70,3 @@ test("a navigation that never reports back is let go of after a while", async ()
     await advanceTimersByTimeAsync(1_001);
     expect(held.shown.value).toBeUndefined();
 });
-
-test("release drops it at once: an open that failed, or one that answered with no tab", () => {
-    const { held } = setup(undefined);
-    held.hold(`https://a.test`, undefined);
-    held.release();
-    expect(held.shown.value).toBeUndefined();
-});

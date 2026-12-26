@@ -176,7 +176,7 @@ const startOnce = async (options: DeviceOptions): Promise<void> => {
     // The read the listener can't replace: this window often opens after a launch-time download finished.
     updateState().then(
         (stage) => (update.value = stage),
-        // allow(silent-catch): the listener above carries every later stage, and an unread one is `idle`, which draws nothing.
+        // the listener above carries every later stage, and an unread one is `idle`, which draws nothing.
         () => undefined,
     );
     if (options.takesWork) {

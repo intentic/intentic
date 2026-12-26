@@ -46,7 +46,7 @@ const AGENT: TrialSubject = {
     runsHere: runningAsInstalledAgent,
     skip: async (version) => void (await updateMachineConfig((config) => ({ ...config, skippedAgent: { version, at: Date.now() } }))),
     unskip: async (version) => {
-        // allow(silent-catch): a config that does not read holds no skip this could lift
+        // a config that does not read holds no skip this could lift
         if ((await readMachineConfig().catch(() => undefined))?.skippedAgent?.version === version) {
             await updateMachineConfig(({ skippedAgent: _lifted, ...rest }) => rest);
         }
@@ -92,7 +92,7 @@ const writeLedger = async (subject: TrialSubject, ledger: StartLedger): Promise<
 export const recordStopped = async (pid: number, subject: TrialSubject = AGENT): Promise<void> => {
     const ledger = await readLedger(subject);
     if (ledger !== undefined) {
-        // allow(silent-catch): a stop left unrecorded counts as one crash of three, never as a reason to fail the stop
+        // a stop left unrecorded counts as one crash of three, never as a reason to fail the stop
         await writeLedger(subject, withCleanExit(ledger, pid)).catch(() => undefined);
     }
 };

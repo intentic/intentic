@@ -59,7 +59,7 @@ export const useReopenPress = (active: () => boolean, arm?: () => Promise<void>)
         if (at === undefined) {
             return;
         }
-        // allow(silent-catch): the write is optimistic and rolls back on failure, so the limit card's control saying `wait` is the report.
+        // the write is optimistic and rolls back on failure, so the limit card's control saying `wait` is the report.
         void arm?.().catch(() => undefined);
         void book(reopenBooking(at));
     };

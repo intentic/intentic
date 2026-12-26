@@ -107,7 +107,7 @@ type Ended = { readonly kind: "end"; readonly reason: StreamEndReason; readonly 
 
 /** Waits `ms`, or until `signal` aborts. */
 export const waitOrAbort = async (ms: number, signal: AbortSignal): Promise<void> => {
-    // allow(silent-catch): an abort is the stream closing mid-wait, which ends the wait as it should; nothing else rejects
+    // an abort is the stream closing mid-wait, which ends the wait as it should; nothing else rejects
     await sleep(ms, undefined, { signal }).catch(() => undefined);
 };
 

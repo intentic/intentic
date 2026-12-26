@@ -80,7 +80,7 @@ const statFields = (parsed: ParsedProcStat): StatFields | undefined => {
 
 // What a descriptor points at, empty once the process or the descriptor is gone.
 const linkOf = (path: string): Promise<string> =>
-    // allow(silent-catch): a descriptor that closed, or a process that exited, between the listing and the read points at nothing.
+    // a descriptor that closed, or a process that exited, between the listing and the read points at nothing.
     readlink(path).catch(() => "");
 
 // The syscalls whose first argument is the descriptor being waited on for input, by architecture: the read family on
@@ -177,10 +177,10 @@ const setBytes = async (procRoot: string, pid: number, set: BlockedSet): Promise
         const { bytesRead } = await file.read(bytes, 0, length, set.address);
         return bytes.subarray(0, bytesRead);
     } catch {
-        // allow(silent-catch): a refused or vanished read leaves the probe blind for this look, never broken; empty is "not reading".
+        // a refused or vanished read leaves the probe blind for this look, never broken; empty is "not reading".
         return Buffer.alloc(0);
     } finally {
-        // allow(silent-catch): closing a /proc handle whose process is gone has nothing to report.
+        // closing a /proc handle whose process is gone has nothing to report.
         await file?.close().catch(() => undefined);
     }
 };
@@ -188,7 +188,7 @@ const setBytes = async (procRoot: string, pid: number, set: BlockedSet): Promise
 // A /proc file only ptrace access may read (syscall, fdinfo), empty where it is refused: a kernel that keeps them from
 // this daemon leaves the probe blind, never broken.
 const guardedProcFile = (path: string): Promise<string> =>
-    // allow(silent-catch): EACCES/EPERM here is the kernel's ptrace policy, and the caller reads empty as "not reading".
+    // EACCES/EPERM here is the kernel's ptrace policy, and the caller reads empty as "not reading".
     procFile(path).catch(() => "");
 
 // Whether `pid` is blocked reading `terminal`: on the terminal's own descriptor, or in an epoll set that holds it.
@@ -249,7 +249,7 @@ const serves = async (procRoot: string, leader: number, members: readonly number
         return false;
     }
     for (const pid of members) {
-        // allow(silent-catch): a process that exited since the listing holds no sockets.
+        // a process that exited since the listing holds no sockets.
         const fds = await readdir(join(procRoot, String(pid), "fd")).catch((): string[] => []);
         for (const fd of fds) {
             const socket = /^socket:\[(\d+)\]$/u.exec(await linkOf(join(procRoot, String(pid), "fd", fd)));
@@ -266,7 +266,7 @@ const serves = async (procRoot: string, leader: number, members: readonly number
 const outputSize = (path: string): Promise<number> =>
     lstat(path).then(
         (info) => info.size,
-        // allow(silent-catch): no capture file yet is no output yet.
+        // no capture file yet is no output yet.
         () => 0,
     );
 

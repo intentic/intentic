@@ -51,6 +51,6 @@ const build = (): TierAffordances => {
 // One set of answers for everyone who asks: what they are read from is held once for the app already (useAccess.ts,
 // useMembers.ts), while the asking is done per card, per row and several times per tile of the rail, and each asking made
 // eleven computeds of its own (2026-12-22).
-// allow(module-state): the answers follow the active sandbox by themselves, as the two reads under them do
+// the answers follow the active sandbox by themselves, as the two reads under them do
 let answers: TierAffordances | undefined;
 export const useTier = (): TierAffordances => (answers ??= build());

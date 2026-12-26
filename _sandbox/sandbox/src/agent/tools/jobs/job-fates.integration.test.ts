@@ -50,7 +50,7 @@ afterEach(() => {
         try {
             process.kill(-pid, "SIGKILL");
         } catch {
-            // allow(silent-catch): the session already ended, which is what most tests here make happen.
+            // the session already ended, which is what most tests here make happen.
         }
     }
     for (const dir of dirs.splice(0)) {

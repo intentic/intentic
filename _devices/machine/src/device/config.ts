@@ -168,7 +168,7 @@ export const addLink = async (sandboxUrl: string, { id, token }: { readonly id: 
 
 // The link this very pairing already made here, if it did. A file that cannot be read holds none: adding a link sets it aside.
 export const linkMadeBy = async (sandboxUrl: string, pairToken: string): Promise<HostLink | undefined> =>
-    // allow(silent-catch): said by the write that follows, which is what a reader of this goes on to
+    // said by the write that follows, which is what a reader of this goes on to
     (await readLinks().catch((): readonly HostLink[] => [])).find((link) => link.sandboxUrl === sandboxUrl && link.pairedWith === sha256Hex(pairToken));
 
 // Forget one sandbox, or all of them. Returns what was actually dropped so the caller can say so by name.

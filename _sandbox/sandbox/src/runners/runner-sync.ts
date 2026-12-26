@@ -78,7 +78,7 @@ export const workHandedBack = async (checkout: string, conversationId: string): 
             ((await reaches(deliveredRef(conversationId))) || (await reaches(PARENT_MAIN_REF)))
         );
     } catch {
-        // allow(silent-catch): a checkout git cannot read is kept, which is what false says
+        // a checkout git cannot read is kept, which is what false says
         return false;
     }
 };
@@ -134,7 +134,7 @@ const parentLacks = async (identity: RunnerIdentity, cwd: string, url: string, r
     try {
         await git(identity, cwd, ["check-ref-format", ref]);
     } catch {
-        // allow(silent-catch): a malformed name is not an absent branch; the fetch's own refusal is what fails the sync.
+        // a malformed name is not an absent branch; the fetch's own refusal is what fails the sync.
         return false;
     }
     try {

@@ -29,7 +29,7 @@ const decodeFragment = (hash: string): string => {
     try {
         return decodeURIComponent(raw);
     } catch {
-        // allow(silent-catch): a malformed escape is a fragment that is not a key, which the caller reports.
+        // a malformed escape is a fragment that is not a key, which the caller reports.
         return raw;
     }
 };

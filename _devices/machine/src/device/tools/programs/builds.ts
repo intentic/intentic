@@ -106,7 +106,7 @@ export const buildsToPrune = async (sandboxDir: string, now: number, only?: stri
 // misses; a build a running program still holds (a Windows .exe) fails to go and is tried again there.
 export const pruneAfterFiling = async (sandboxDir: string, name: string, now: number): Promise<void> => {
     for (const build of await buildsToPrune(sandboxDir, now, name)) {
-        // allow(silent-catch): a build that will not go now is the upkeep pass's to retry
+        // a build that will not go now is the upkeep pass's to retry
         await rm(build.dir, { recursive: true, force: true }).catch(() => undefined);
     }
 };

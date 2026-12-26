@@ -23,7 +23,7 @@ export interface SandboxWait {
     readonly watched: boolean;
 }
 
-// allow(module-state): one wait for the one open sandbox of this window, dropped by the switch that ends it
+// one wait for the one open sandbox of this window, dropped by the switch that ends it
 const current = shallowRef<SandboxWait>();
 export const sandboxWait = computed(() => current.value);
 

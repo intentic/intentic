@@ -23,7 +23,7 @@ const uncommitted = async (services: SettingsVersionHost, repo: string, path: st
         const { stdout } = await git(services.agentWorktrees.mainDir(repo), ["status", "--porcelain", "--untracked-files=all", "--", path]);
         return stdout.trim() !== "";
     } catch {
-        // allow(silent-catch): a doubt is the answer here, and the caller acts on it by leaving the write uncommitted
+        // a doubt is the answer here, and the caller acts on it by leaving the write uncommitted
         return true;
     }
 };

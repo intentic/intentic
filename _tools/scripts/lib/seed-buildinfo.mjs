@@ -20,7 +20,7 @@ const identity = (path) => {
         const { dev, ino } = statSync(path);
         return `${String(dev)}:${String(ino)}`;
     } catch {
-        // allow(silent-catch): a worktree pruned since it was listed has no identity, and is no candidate either
+        // a worktree pruned since it was listed has no identity, and is no candidate either
         return undefined;
     }
 };
@@ -34,7 +34,7 @@ export const siblings = (target, worktrees, self) =>
             try {
                 return [{ path, head, at: statSync(path).mtimeMs }];
             } catch {
-                // allow(silent-catch): a worktree with no build info, or pruned since it was listed, is not a candidate
+                // a worktree with no build info, or pruned since it was listed, is not a candidate
                 return [];
             }
         })
@@ -61,7 +61,7 @@ const distance = (from, to) => {
             .split("\n")
             .filter((line) => line !== "").length;
     } catch {
-        // allow(silent-catch): a commit this clone cannot name is as far as anything gets
+        // a commit this clone cannot name is as far as anything gets
         return Number.POSITIVE_INFINITY;
     }
 };
@@ -89,7 +89,7 @@ const adopt = (source, wanted, said) => {
         process.stderr.write(`seed-buildinfo: ${said}\n`);
         return true;
     } catch {
-        // allow(silent-catch): a copy caught mid-write or pruned mid-read is no seed
+        // a copy caught mid-write or pruned mid-read is no seed
         return false;
     } finally {
         rmSync(staged, { force: true });
@@ -100,7 +100,7 @@ const mtimeOf = (path) => {
     try {
         return statSync(path).mtimeMs;
     } catch {
-        // allow(silent-catch): an absent file is older than any that exists
+        // an absent file is older than any that exists
         return Number.NEGATIVE_INFINITY;
     }
 };
@@ -155,6 +155,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
             (args.includes("--save") ? save : seed)(file);
         }
     } catch {
-        // allow(silent-catch): no git, no sibling, an unreadable copy: the check runs from nothing, as it always could
+        // no git, no sibling, an unreadable copy: the check runs from nothing, as it always could
     }
 }

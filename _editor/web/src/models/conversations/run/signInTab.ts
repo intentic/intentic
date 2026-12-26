@@ -144,7 +144,7 @@ const paint = (tab: Window, title: string, build: (doc: Document, look: Look) =>
             color: look.content,
         });
         doc.body.replaceChildren(...build(doc, look));
-        // allow(silent-catch): a tab gone cross-origin or closed has nothing left to draw on; sending it still works.
+        // a tab gone cross-origin or closed has nothing left to draw on; sending it still works.
     } catch {
         return;
     }
@@ -221,7 +221,7 @@ const holdBrowserTab = (destination: string, brand: ProviderBrand | undefined): 
                 go(url);
                 return { sent: true, copied: false };
             }
-            // allow(silent-catch): the only rejection is the deadline (writeClipboard never rejects); a copy that did not land is drawn below
+            // the only rejection is the deadline (writeClipboard never rejects); a copy that did not land is drawn below
             const copied = await withTimeout(writeClipboard(code, held.document.body), COPY_WAIT_MS).catch(() => false);
             if (copied) {
                 go(url);

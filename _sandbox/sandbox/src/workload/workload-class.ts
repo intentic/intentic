@@ -96,7 +96,7 @@ const raiseOomScore = (pid: number, wanted: number): void => {
             writeFileSync(path, String(next));
         }
     } catch {
-        // allow(silent-catch): gone already, or procfs is hidden by a hardened runtime; the kernel then weighs size alone.
+        // gone already, or procfs is hidden by a hardened runtime; the kernel then weighs size alone.
     }
 };
 
@@ -106,7 +106,7 @@ const raiseNice = (pid: number, wanted: number): void => {
             setPriority(pid, wanted);
         }
     } catch {
-        // allow(silent-catch): gone already, so nothing forked from it is left to cover.
+        // gone already, so nothing forked from it is left to cover.
     }
 };
 
@@ -124,7 +124,7 @@ export const applyWorkload = async (pid: number, workload: Workload): Promise<vo
     raiseNice(pid, priority.nice);
     if (priority.lowIo) {
         await forkedExec("ionice", ["-c", "2", "-n", "7", "-p", String(pid)])
-            // allow(silent-catch): no ionice on this machine, or the process is gone; it then shares the disk like the rest.
+            // no ionice on this machine, or the process is gone; it then shares the disk like the rest.
             .catch(() => undefined);
     }
 };
@@ -173,7 +173,7 @@ const ownChildren = (): number[] => {
             readFileSync(`/proc/self/task/${task}/children`, "utf8").trim().split(/\s+/u).filter(Boolean).map(Number),
         );
     } catch {
-        // allow(silent-catch): no procfs (a laptop's dev daemon), so no child to find and nothing to class
+        // no procfs (a laptop's dev daemon), so no child to find and nothing to class
         return [];
     }
 };
@@ -184,7 +184,7 @@ const carriesStamp = (pid: number, stamp: string): boolean => {
     try {
         return readFileSync(`/proc/${String(pid)}/environ`, "utf8").split("\0").includes(`${SPAWN_STAMP_ENV}=${stamp}`);
     } catch {
-        // allow(silent-catch): a child that exited between the listing and the read is not the one just spawned
+        // a child that exited between the listing and the read is not the one just spawned
         return false;
     }
 };

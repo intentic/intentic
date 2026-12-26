@@ -55,7 +55,7 @@ export const redeemPairing = async (
     if (!last.ok) {
         return { kind: "refused", status: last.status };
     }
-    // allow(silent-catch): a body that is not JSON fails the schema and is answered as unreadable
+    // a body that is not JSON fails the schema and is answered as unreadable
     const answer = PeerEnrollmentAnswerSchema.safeParse(await last.json().catch(() => undefined));
     return answer.success ? { kind: "enrolled", token: answer.data.token } : { kind: "unreadable" };
 };

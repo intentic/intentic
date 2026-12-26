@@ -418,7 +418,7 @@ export const sourceHost = (url: string | undefined): string | undefined => {
     try {
         return new URL(url).hostname.replace(/^www\./u, ``);
     } catch {
-        // allow(silent-catch): an address that does not parse is shown as no link rather than a broken one.
+        // an address that does not parse is shown as no link rather than a broken one.
         return undefined;
     }
 };

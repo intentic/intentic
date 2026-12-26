@@ -160,8 +160,7 @@
                 "src/runtimes/cursor/cursor-agent-runtime.ts",
                 "{src,bench}/**/*.test.{ts,mts,mjs}",
                 "src/fences/*.ts",
-                // Stubs the invariant check reads as text, generators run by hand, and hooks Claude Code runs by path.
-                "src/**/invariant.ts",
+                // Generators run by hand, and hooks Claude Code runs by path.
                 "claude-policy/plugins/*/hooks/*.mjs",
                 "bin/*.mjs",
                 "bin/*.test.mjs",

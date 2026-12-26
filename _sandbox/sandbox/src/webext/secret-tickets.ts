@@ -95,7 +95,7 @@ const hostOf = (url: string): string | undefined => {
     try {
         const parsed = new URL(url);
         return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.host : undefined;
-        // allow(silent-catch): a URL that does not parse is refused by the caller as no page at all
+        // a URL that does not parse is refused by the caller as no page at all
     } catch {
         return undefined;
     }
@@ -188,7 +188,7 @@ export const createSecretTickets = ({ hub, callTimeoutMs, now = Date.now }: Secr
             const page: TicketPage = { url: request.url, host, field: request.field };
             // Its error's own words are not passed on: whatever the guard threw over is no sentence for a browser, and
             // nothing here may risk carrying the value somewhere it is read.
-            // allow(silent-catch): the error is dropped on purpose (above), and the browser is answered that nothing was released.
+            // the error is dropped on purpose (above), and the browser is answered that nothing was released.
             const answer = await entry.redeem(page, AbortSignal.any([signal, entry.done.signal])).catch(() => undefined);
             if (answer === undefined) {
                 return { ok: false, status: 500, refusal: "This sandbox could not release that secret just now, so nothing was typed. Try again.", secret };

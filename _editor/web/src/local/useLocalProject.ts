@@ -33,7 +33,7 @@ const justReady = sandboxRef(() => false);
 // The reader sent to the browser from this window to sign in for the folder's sandbox: the page says to finish there,
 // not to sign in again, until the app hears who signed in, or the sign-in runs out as the app's does (auth.rs
 // `ATTEMPT_TTL`) and the page asks again.
-// allow(module-state): the one sign-in this window's page asks for.
+// the one sign-in this window's page asks for.
 const signingIn = ref(false);
 const SIGNING_IN_FOR_MS = 3 * 60_000;
 let signingInUntil: ReturnType<typeof setTimeout> | undefined;

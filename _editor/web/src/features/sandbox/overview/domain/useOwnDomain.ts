@@ -50,7 +50,7 @@ export function useOwnDomain() {
 
     // The sandbox checks in with the platform now, and what it is told decides the addresses this page shows.
     const checkIn = async (id: string): Promise<void> => {
-        // allow(silent-catch): a sandbox that does not answer now hears it on its next hourly check-in.
+        // a sandbox that does not answer now hears it on its next hourly check-in.
         await relink().catch(() => undefined);
         await Promise.all([queryClient.invalidateQueries({ queryKey: ownDomainKey(id) }), refresh()]);
     };

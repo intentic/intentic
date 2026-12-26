@@ -10,7 +10,7 @@ const TOKENS = [
     { id: `ct-2`, label: `deploys`, scope: `land` as const, createdAt: 2 },
 ];
 const revoke = jest.fn(async (_input: { id: string }) => ({ ok: true as const }));
-// allow(editor-module-mock): the section reads and presses through the plain client of the sandbox on screen; only the daemon stands in.
+// the section reads and presses through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({ controlTokens: { list: async () => ({ tokens: TOKENS }), revoke } }),
 }));

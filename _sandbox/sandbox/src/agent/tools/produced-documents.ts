@@ -88,7 +88,7 @@ export interface ScanPlace {
 export const scanProducedDocuments =
     (place: ScanPlace, dirty: () => Promise<readonly string[]>, noteFolders: () => Promise<readonly string[]> = async () => []): DocumentScan =>
     async (since, named) => {
-        // allow(silent-catch): without the folders a command's notes go unnamed, and its documents are still found.
+        // without the folders a command's notes go unnamed, and its documents are still found.
         const folders = await noteFolders().catch((): readonly string[] => []);
         const isNote = (path: string): boolean => /\.md$/iu.test(path) && folders.some((folder) => path.startsWith(`${folder}/`));
         const candidates = new Set<string>();
@@ -171,7 +171,7 @@ const scansOwed = (scan: DocumentScan) => {
         look: (call: SettledCommand): void => {
             const named = [call.command, call.output].filter((text) => text !== "");
             // A scan that fails or gives up after its budget answers nothing, so a stuck git never holds a turn's last frame.
-            // allow(silent-catch): a scan that failed only means no documents are named for this command.
+            // a scan that failed only means no documents are named for this command.
             const scanned = scan(call.since, named).catch((): readonly string[] => []);
             const done: Promise<void> = within(scanned, SCAN_BUDGET_MS, [], { unref: true }).then((paths) => {
                 owed.delete(done);

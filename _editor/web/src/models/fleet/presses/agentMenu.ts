@@ -147,7 +147,7 @@ export const copySessionName = async (branch: string, from: Element | undefined)
     try {
         await clipboardOf(from).writeText(bareBranch(branch));
     } catch {
-        // allow(silent-catch): the clipboard is refused in an insecure context, and the name is still on the card to read.
+        // the clipboard is refused in an insecure context, and the name is still on the card to read.
     }
 };
 

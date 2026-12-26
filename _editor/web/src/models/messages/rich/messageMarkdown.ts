@@ -66,7 +66,7 @@ export const fileNamed = (src: string): string | undefined => {
         const name = decodeURIComponent(src.split(/[?#]/u, 1)[0] ?? ``).replace(/^\.\//u, ``);
         return name === `` || name.includes(`/`) ? undefined : name;
     } catch {
-        // allow(silent-catch): a malformed escape names no file, so the picture reads as its words.
+        // a malformed escape names no file, so the picture reads as its words.
         return undefined;
     }
 };

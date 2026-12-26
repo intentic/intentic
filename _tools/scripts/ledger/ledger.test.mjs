@@ -17,7 +17,7 @@ import { openingOf } from "./source-notes.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "ledger-test-"));
 // The workspace root as the sandbox's records spell it inside a note or a call's input: text under test, not a location.
-const WORK = "/work"; // path-literals: content, the records' own spelling of the root, matched as text
+const WORK = "/work"; // the records' own spelling of the root, matched as text
 after(() => rmSync(root, { recursive: true, force: true }));
 
 // The code that writes the notes, cut to the literals the catalog names.

@@ -59,7 +59,7 @@ export const profileHolder = async (dir: string): Promise<number | undefined> =>
         return undefined;
     }
     const pid = Number(target.slice(target.lastIndexOf("-") + 1));
-    // allow(silent-catch): no such process is a lock nobody holds any more, which Chromium clears itself
+    // no such process is a lock nobody holds any more, which Chromium clears itself
     const argv = (await readFile(`/proc/${String(pid)}/cmdline`, "utf8").catch(() => "")).split("\0");
     return argv.includes(`--user-data-dir=${dir}`) ? pid : undefined;
 };

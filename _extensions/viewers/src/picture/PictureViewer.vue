@@ -78,7 +78,7 @@ const advance = async (): Promise<void> => {
     }
     shown.value = undefined;
     for (let step = steps.shift(); step !== undefined; step = steps.shift()) {
-        // allow(silent-catch): a way that fails (an unsupported compression, no rendition here) hands over to the next
+        // a way that fails (an unsupported compression, no rendition here) hands over to the next
         const url = await tryStep(step, signal).catch(() => undefined);
         if (signal.aborted) {
             return;

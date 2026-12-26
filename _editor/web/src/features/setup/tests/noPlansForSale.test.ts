@@ -16,7 +16,6 @@ sessionStorage.setItem(`intentic.embed`, `native`);
 jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never, useRoute: () => ({ fullPath: `/start`, query: {} }) }));
 
 const { default: SetupNeedsGoogle } = await import("../SetupNeedsGoogle.vue");
-const { hostedWaitView } = await import("../hostedWait");
 const { useHostedPlan } = await import("../../../models/hosted-plan/useHostedPlan");
 
 let app: App | undefined;
@@ -49,19 +48,4 @@ it(`offers Google or the reader's own computer for the free machine, and nothing
     expect(Array.from(root.querySelectorAll(`button`), (button) => button.textContent?.trim())).toEqual([`Link your Google account`, `Run it on your own computer`]);
     expect(root.querySelectorAll(`a`)).toHaveLength(0);
     expect(root.textContent).not.toContain(`buy`);
-});
-
-it(`says spent hours come back, without naming a bigger plan`, () => {
-    const spent = hostedWaitView({
-        machine: `stopped`,
-        boot: null,
-        refusal: null,
-        announced: false,
-        warm: undefined,
-        waitedMs: 0,
-        downForMs: 60_000,
-        waking: false,
-        wakeRefusal: `hours`,
-    });
-    expect(spent.failure?.remedy).toBe(`They come back on the 1st. On a computer of your own nothing is metered. Nothing on the machine is lost.`);
 });

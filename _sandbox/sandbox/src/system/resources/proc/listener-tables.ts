@@ -14,7 +14,7 @@ const pastListeners = (table: string): boolean => {
 // each paired computer. A page at a time, which is as much as one read of a /proc file hands over.
 const PROC_PAGE_BYTES = 4096;
 const readListenerTable = async (path: string): Promise<string> => {
-    // allow(silent-catch): a table that cannot be opened (no IPv6, a fixture without one) lists no listeners.
+    // a table that cannot be opened (no IPv6, a fixture without one) lists no listeners.
     const file = await open(path).catch(() => undefined);
     if (file === undefined) {
         return "";
@@ -31,7 +31,7 @@ const readListenerTable = async (path: string): Promise<string> => {
         }
         return table;
     } catch {
-        // allow(silent-catch): as above, for a table that opened and would not read.
+        // as above, for a table that opened and would not read.
         return "";
     } finally {
         await file.close();

@@ -9,9 +9,9 @@ import { firstScreen } from "./firstScreenDrawn";
 // showed an empty screen for as long as either took.
 
 // Views on screen that draw nothing while their code is on its way (components/asyncView.ts).
-// allow(module-state): counted across the one page
+// counted across the one page
 const coming = ref(0);
-// allow(module-state): the last route's, so one left before it was drawn says nothing
+// the last route's, so one left before it was drawn says nothing
 let route = 0;
 
 /** A view that draws nothing while `waiting`: its screen is not drawn until it lands, fails or goes. */

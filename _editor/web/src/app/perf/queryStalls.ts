@@ -37,7 +37,7 @@ export const watchStalledQueries = (client: QueryClient, now: () => number = Dat
                     hidden: document.visibilityState === `hidden`,
                 },
             });
-            // allow(silent-catch): watching must never be the thing that fails; a missed stall report is the only cost
+            // watching must never be the thing that fails; a missed stall report is the only cost
         } catch {
             // Nothing to do: the next fetch is watched regardless.
         }

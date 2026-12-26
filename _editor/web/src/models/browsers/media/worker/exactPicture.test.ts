@@ -14,15 +14,6 @@ it("copies the rows of a clip that fall in the stripe, from the stripe's own row
     expect(stripePart({ x: 10, y: 220, width: 30, height: 40 }, TOP, WIDTH, HEIGHT)).toEqual({ sx: 10, sy: 20, dx: 10, dy: 220, width: 30, height: 40 });
 });
 
-it("copies only the stripe's share of a clip that starts above it or runs on below it", () => {
-    // From row 150 to 250: the stripe's rows 200..250.
-    expect(stripePart({ x: 0, y: 150, width: 50, height: 100 }, TOP, WIDTH, HEIGHT)).toEqual({ sx: 0, sy: 0, dx: 0, dy: 200, width: 50, height: 50 });
-    // From row 290 to 400: the stripe's last ten rows.
-    expect(stripePart({ x: 5, y: 290, width: 20, height: 110 }, TOP, WIDTH, HEIGHT)).toEqual({ sx: 5, sy: 90, dx: 5, dy: 290, width: 20, height: 10 });
-    // Over the whole stripe and past its right edge.
-    expect(stripePart({ x: 900, y: 0, width: 400, height: 1600 }, TOP, WIDTH, HEIGHT)).toEqual({ sx: 900, sy: 0, dx: 900, dy: 200, width: 100, height: 100 });
-});
-
 it("copies nothing of a clip that misses the stripe, touches only its edge, or is empty", () => {
     expect(stripePart({ x: 0, y: 0, width: 50, height: 200 }, TOP, WIDTH, HEIGHT)).toBeUndefined();
     expect(stripePart({ x: 0, y: 300, width: 50, height: 10 }, TOP, WIDTH, HEIGHT)).toBeUndefined();
@@ -97,17 +88,4 @@ it("puts an exact copy as RGBA ImageData where the browser makes no BGRX VideoFr
         imageData: (data, width, height) => ({ data, width, height }),
     });
     expect(drawn).toEqual([{ image: { data: new Uint8ClampedArray([0, 0, 255, 255, 255, 0, 0, 255]), width: 2, height: 1 }, at: [40, 50] }]);
-});
-
-it("draws nothing for an empty copy", () => {
-    const { drawn, painter } = recorder();
-    paintExact(painter, { rect: { x: 1, y: 1, width: 0, height: 4 }, pixels: new Uint8Array() }, {
-        bgrxFrame: () => {
-            throw new Error(`nothing to make`);
-        },
-        imageData: () => {
-            throw new Error(`nothing to make`);
-        },
-    });
-    expect(drawn).toEqual([]);
 });

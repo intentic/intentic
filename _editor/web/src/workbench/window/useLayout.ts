@@ -139,7 +139,7 @@ const HOME_ARRANGE_KEY = `ui-home-arrange`;
 // reads also follows the account to other devices (app/accountPreferenceKeys.ts); sizes and positions do not, since a
 // width that suits one screen is wrong on another.
 
-// allow(module-state): the window's own width, which no sandbox switch changes
+// the window's own width, which no sandbox switch changes
 const windowWidthRef = shallowRef(globalThis.innerWidth ?? 0);
 globalThis.addEventListener?.(`resize`, () => {
     windowWidthRef.value = globalThis.innerWidth;

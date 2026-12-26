@@ -45,5 +45,5 @@ export const daemonGitEnv = async (services: DaemonGitEnvDeps): Promise<Record<s
  * existed, rather than the daemon's git verb throwing on a store it never needed to read.
  */
 export const daemonGitEnvOrNone = async (services: DaemonGitEnvDeps): Promise<Record<string, string>> =>
-    // allow(silent-catch): an unreadable capability store or policy file leaves the daemon's git exactly as it ran before.
+    // an unreadable capability store or policy file leaves the daemon's git exactly as it ran before.
     daemonGitEnv(services).catch((): Record<string, string> => ({}));

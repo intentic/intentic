@@ -22,7 +22,7 @@ const digestOf = (token: string): string => createHash("sha256").update(token).d
 // creates an app already switched.
 export const tellSocketModeAsleep = async (ctx: GatewayCtx, appToken: string): Promise<void> => {
     const file = join(ctx.api.stateDir, TOLD_FILE);
-    // allow(silent-catch): no file yet is nobody told yet
+    // no file yet is nobody told yet
     const told = parseJsonWith(await readFile(file, "utf8").catch(() => "[]"), ToldSchema) ?? [];
     const digest = digestOf(appToken);
     if (told.includes(digest)) {

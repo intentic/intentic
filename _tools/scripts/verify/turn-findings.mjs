@@ -45,7 +45,7 @@ export const findingCounts = (verdict, root, renames = new Map()) => {
             try {
                 text = readFileSync(join(root, path), "utf8").split("\n");
             } catch {
-                // allow(silent-catch): a finding whose file is gone or unreadable keys on its line alone
+                // a finding whose file is gone or unreadable keys on its line alone
                 text = undefined;
             }
             files.set(path, text);

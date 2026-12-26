@@ -71,7 +71,7 @@ const endRunnerless = async (dirs: readonly string[], procRoot: string, why: str
             writeRunFile(dir, `${STATUS_FILE}.part`, `${started ? LOST : NEVER_RAN}\n`);
             renameRunFile(dir, `${STATUS_FILE}.part`, STATUS_FILE);
         } catch {
-            // allow(silent-catch): a dir that cannot be written is one the tmp sweep is already taking; its watch reads that as broken.
+            // a dir that cannot be written is one the tmp sweep is already taking; its watch reads that as broken.
         }
     }
     return lost;
@@ -93,7 +93,7 @@ export const settleRunnerlessJobs = async (jobs: readonly { readonly dir: string
     try {
         return await endRunnerless(due, procRoot, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
     } catch {
-        // allow(silent-catch): /proc unreadable for one look leaves every job as it was; the next poll looks again.
+        // /proc unreadable for one look leaves every job as it was; the next poll looks again.
         return [];
     }
 };

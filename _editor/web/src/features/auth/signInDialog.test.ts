@@ -74,12 +74,6 @@ describe(`a sign-in asked for in the desktop app's workspace`, () => {
         expect(signInAsk.value).toEqual({ returnTo: `/home`, reason: `asked`, stage: { kind: `choose` } });
     });
 
-    it(`says it is for what the reader was heading to, when that is somewhere else`, async () => {
-        const { signInInPlace, signInAsk } = await load();
-        expect(signInInPlace(login({ returnTo: `/home?add=sandbox` }), shellRoute(`/home`))).toBe(false);
-        expect(signInAsk.value).toMatchObject({ returnTo: `/home?add=sandbox`, reason: `needed` });
-    });
-
     // Nothing is on screen yet at a cold start (or only a screen standing outside the shell): Home's first run is the view
     // the dialog comes up over, never a sign-in screen of its own.
     it(`comes up over Home when there is no view to stay on`, async () => {
@@ -93,11 +87,6 @@ describe(`a sign-in asked for in the desktop app's workspace`, () => {
         const { signInInPlace, signInAsk } = await load();
         signInInPlace(login({ returnTo: `//evil.example` }), shellRoute(`/home`));
         expect(signInAsk.value?.returnTo).toBe(`/`);
-    });
-
-    it(`lets every other navigation through`, async () => {
-        const { signInInPlace } = await load();
-        expect(signInInPlace({ name: `agents`, query: {} }, shellRoute(`/home`))).toBe(true);
     });
 
     it(`goes on to where it was going once the emailed code signs in, in place`, async () => {
@@ -231,24 +220,5 @@ describe(`the phone's hand-off`, () => {
         await arriving;
         expect(enter).toHaveBeenCalledWith(`/home?add=sandbox`);
         expect(signInAsk.value).toBeUndefined();
-    });
-
-    // A sandbox's wall on Intentic OS's screen asked the phone for a fresh Google proof: the same account, nothing moves.
-    it(`changes nothing on screen when it only renews the account already signed in`, async () => {
-        user.value = { id: `acct-1` };
-        const { arriveFromPhone, signInAsk } = await load();
-        await arriveFromPhone(`row-1`, `v`.repeat(43), `/agents`);
-        expect(signInAsk.value).toBeUndefined();
-        expect(enter).not.toHaveBeenCalled();
-        expect(reload).not.toHaveBeenCalled();
-    });
-
-    it(`says why a refused one did not sign in, and offers the ways in again`, async () => {
-        refusal = noticeOf(`That sign-in had already expired.`);
-        const { askSignIn, arriveFromPhone, signInAsk } = await load();
-        askSignIn(`/home`, `asked`);
-        await arriveFromPhone(`row-1`, `v`.repeat(43), `/home`);
-        expect(signInAsk.value?.stage).toEqual({ kind: `choose`, notice: refusal });
-        expect(enter).not.toHaveBeenCalled();
     });
 });

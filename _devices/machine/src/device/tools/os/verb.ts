@@ -31,7 +31,7 @@ export const answerOf = <T>(output: string, schema: z.ZodType<T>, verb: string):
     try {
         json = line === undefined ? undefined : JSON.parse(line);
     } catch {
-        // allow(silent-catch): a line that is not JSON is the same answer as none, said below with ic's own output
+        // a line that is not JSON is the same answer as none, said below with ic's own output
         json = undefined;
     }
     const read = schema.safeParse(json);

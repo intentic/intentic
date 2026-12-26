@@ -106,7 +106,7 @@ const holdingsOf = async (secrets: SecretAccess): Promise<Holdings | undefined> 
     try {
         [registry, device] = await Promise.all([secrets.list(), secrets.device?.held() ?? []]);
     } catch {
-        // allow(silent-catch): an unreadable store refuses the whole resolution with its own sentence, never passes a token on.
+        // an unreadable store refuses the whole resolution with its own sentence, never passes a token on.
         return undefined;
     }
     const held = registry.filter((secret) => secret.source !== "device");
@@ -224,7 +224,7 @@ const callDetail = (target: Extract<SecretTarget, { readonly kind: "mcp" }>): st
     try {
         host = new URL(target.url).host;
     } catch {
-        // allow(silent-catch): an address that does not parse is shown as it is written.
+        // an address that does not parse is shown as it is written.
     }
     return clipped(`${target.tool} (${host})`);
 };

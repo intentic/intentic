@@ -68,7 +68,7 @@ interface DesktopEntryRead extends DesktopEntry {
 
 // Every `.desktop` file under one applications folder, with its desktop file id (`kde/okular.desktop` is `kde-okular`).
 const entryFiles = async (folder: string): Promise<{ id: string; file: string }[]> => {
-    // allow(silent-catch): a data folder with no applications folder has no entries
+    // a data folder with no applications folder has no entries
     const names = await readdir(folder, { recursive: true }).catch((): string[] => []);
     return names
         .filter((name) => name.endsWith(".desktop"))
@@ -90,7 +90,7 @@ export const readDesktopEntries = async (places: LinuxPlaces): Promise<DesktopEn
             if (decided.has(id)) {
                 continue;
             }
-            // allow(silent-catch): an unreadable file hides nothing below it and shows nothing
+            // an unreadable file hides nothing below it and shows nothing
             const text = await readFile(file, "utf8").catch(() => undefined);
             if (text === undefined) {
                 continue;
@@ -129,10 +129,10 @@ const readIcon = async (icon: string | null, places: LinuxPlaces): Promise<strin
     for (const path of iconCandidates(icon, dataDirs(places), places.home)) {
         const type = path.endsWith(".png") ? "png" : path.endsWith(".svg") ? "svg" : undefined;
         // in order: the first size found is the one drawn
-        // allow(silent-catch): an icon file that is not there is the next size looked for
+        // an icon file that is not there is the next size looked for
         const found = type === undefined ? undefined : await stat(path).catch(() => undefined);
         if (type !== undefined && found?.isFile() === true && found.size < 32_000) {
-            // allow(silent-catch): an icon that cannot be read is an app drawn with its letter
+            // an icon that cannot be read is an app drawn with its letter
             const bytes = await readFile(path).catch(() => undefined);
             return bytes === undefined ? undefined : iconUrl(bytes, type);
         }
@@ -238,13 +238,13 @@ const INTERPRETER = /^(?:python[\d.]*|perl|ruby|node|gjs|bash|sh)$/;
 export const readLinuxRunning = async (proc = "/proc"): Promise<RunningPrograms> => {
     const paths = new Set<string>();
     const names = new Set<string>();
-    // allow(silent-catch): no /proc to read is no process known to run
+    // no /proc to read is no process known to run
     const pids = (await readdir(proc).catch((): string[] => [])).filter((name) => /^\d+$/.test(name));
     await Promise.all(
         pids.map(async (pid) => {
-            // allow(silent-catch): another account's process, or one that just ended, says nothing
+            // another account's process, or one that just ended, says nothing
             const exe = await readlink(join(proc, pid, "exe")).catch(() => undefined);
-            // allow(silent-catch): as above
+            // as above
             const cmdline = await readFile(join(proc, pid, "cmdline"), "utf8").catch(() => "");
             const [first = "", second = ""] = cmdline.split("\0");
             const script = INTERPRETER.test(basename(first)) && second.startsWith("/") ? second : undefined;

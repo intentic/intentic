@@ -73,7 +73,7 @@ const urlHost = (value: string): string | undefined => {
     try {
         return new URL(value).host;
     } catch {
-        // allow(silent-catch): a value that is not a URL is matched as an id
+        // a value that is not a URL is matched as an id
         return undefined;
     }
 };

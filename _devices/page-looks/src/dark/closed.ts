@@ -14,7 +14,7 @@ const addressed = (text: string, base: string): string => {
         try {
             return /^(?:data:|#)/i.test(address) ? address : new URL(address, base).href;
         } catch {
-            // allow(silent-catch): an address that is none is left as it was written.
+            // an address that is none is left as it was written.
             return address;
         }
     };

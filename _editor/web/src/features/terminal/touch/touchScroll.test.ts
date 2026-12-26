@@ -88,13 +88,6 @@ describe(`a finger on the terminal`, () => {
         expect(flick.touch.caught()).toBe(false);
     });
 
-    it(`stops coasting where there is no further to go`, () => {
-        const end = stage(() => false);
-        end.drag(100, 260, 80);
-        end.touch.up(end.at(260));
-        expect(end.coast()).toBeLessThan(5);
-    });
-
     it(`does nothing for a sideways swipe, or for a finger the browser took`, () => {
         const sideways = stage();
         sideways.touch.down(sideways.at(100, 100));

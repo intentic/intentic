@@ -254,7 +254,7 @@ export const createPreviewGuards = (deps: PreviewGuardDeps): PreviewGuards => {
                 try {
                     keeps = await deps.mayPass(email);
                 } catch {
-                    // allow(silent-catch): a roster that cannot be read keeps nobody's pass; replacing the key costs members only a fresh one.
+                    // a roster that cannot be read keeps nobody's pass; replacing the key costs members only a fresh one.
                     keeps = false;
                 }
             }

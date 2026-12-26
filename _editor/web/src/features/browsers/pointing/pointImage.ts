@@ -25,7 +25,7 @@ const badge = (context: CanvasRenderingContext2D, n: number, x: number, y: numbe
  * covers), or no outline for an area. Undefined when the still cannot be drawn.
  */
 export const markedStill = async (still: Blob, n: number, crop: Rect, box: Rect | undefined): Promise<File | undefined> => {
-    // allow(silent-catch): bytes the browser cannot decode are a pick with no image, which its lines still describe.
+    // bytes the browser cannot decode are a pick with no image, which its lines still describe.
     const image = await createImageBitmap(still).catch(() => undefined);
     const canvas = document.createElement(`canvas`);
     const context = canvas.getContext(`2d`);

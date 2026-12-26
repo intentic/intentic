@@ -39,7 +39,7 @@ const holds = (conversation: Conversation, note: { readonly conversationId: stri
 // The last picks this window told the others, per chat, so a list change re-tells nobody.
 const told = new WeakMap<Conversation, SharedPicks>();
 
-// allow(module-state): the one install per window; a second would tell every pick twice and write every echo twice.
+// the one install per window; a second would tell every pick twice and write every echo twice.
 let installed = false;
 
 /** Keeps every chat this window holds in step with the picks made for it in other windows, and tells them its own. */

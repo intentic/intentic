@@ -19,9 +19,9 @@ import { badRefs } from "./ref-files.js";
 // fsck stops at the first corrupt object it trips on (one the byte scan passed: a large one only header-checked), so
 // each such stop sets that one aside and asks again, this many times at most.
 const FSCK_ROUNDS = 20;
-// allow(dependency-text): git's own fsck wording; untranslated, as every git the runner starts.
+// git's own fsck wording; untranslated, as every git the runner starts.
 const MISSING = /^missing (blob|tree|commit|tag) ([0-9a-f]{40}(?:[0-9a-f]{24})?)$/gm;
-// allow(dependency-text): git's fatal line for a loose object it cannot inflate, naming the file.
+// git's fatal line for a loose object it cannot inflate, naming the file.
 const CORRUPT_LOOSE = /loose object ([0-9a-f]{40}(?:[0-9a-f]{24})?) \(stored in [^)]*\) is corrupt/;
 
 export interface RepoRepair {
@@ -71,7 +71,7 @@ const checkoutsOf = async (dir: string, git: GitRunner): Promise<string[]> => {
         .map((field) => field.slice("worktree ".length));
     const present: string[] = [];
     for (const path of paths) {
-        // allow(silent-catch): a worktree whose directory is gone has no files to rebuild from.
+        // a worktree whose directory is gone has no files to rebuild from.
         if ((await stat(path).catch(() => undefined))?.isDirectory() === true) {
             present.push(path);
         }
@@ -81,7 +81,7 @@ const checkoutsOf = async (dir: string, git: GitRunner): Promise<string[]> => {
 
 // Index entries per wanted blob: `<mode> <sha> <stage>\t<path>`.
 const indexPathsFor = async (checkout: string, wanted: ReadonlySet<string>, git: GitRunner): Promise<Map<string, string[]>> => {
-    // allow(silent-catch): an index git cannot read names nothing to rebuild from; fsck already counted what it loses.
+    // an index git cannot read names nothing to rebuild from; fsck already counted what it loses.
     const listed = await git(checkout, ["ls-files", "-s", "-z"]).catch(() => ({ stdout: "" }));
     const paths = new Map<string, string[]>();
     for (const record of listed.stdout.split("\0")) {
@@ -98,7 +98,7 @@ const indexPathsFor = async (checkout: string, wanted: ReadonlySet<string>, git:
 const rebuildBlob = async (checkout: string, sha: string, paths: readonly string[], git: GitRunner): Promise<boolean> => {
     for (const path of paths) {
         // a missing blob has one or two candidate files; each costs one hash
-        // allow(silent-catch): a file that cannot be hashed (gone, unreadable) is simply not the copy.
+        // a file that cannot be hashed (gone, unreadable) is simply not the copy.
         const hashed = await git(checkout, ["hash-object", "--", path]).catch(() => undefined);
         if (hashed?.stdout.trim() === sha) {
             await git(checkout, ["hash-object", "-w", "--", path]);
@@ -131,7 +131,7 @@ const rebuildBlobs = async (dir: string, blobs: readonly string[], git: GitRunne
 // zeroed when the index still matches it. Objects nothing names are left for gc.
 const rewriteTrees = async (dir: string, git: GitRunner): Promise<void> => {
     for (const checkout of await checkoutsOf(dir, git)) {
-        // allow(silent-catch): an index that cannot be written as trees (its own blobs missing) leaves its trees as they were.
+        // an index that cannot be written as trees (its own blobs missing) leaves its trees as they were.
         await git(checkout, ["write-tree", "--missing-ok"]).catch(() => undefined);
     }
 };
@@ -153,7 +153,7 @@ const restoreRefs = async (commonDir: string, stamp: string, git: GitRunner, dir
     const restored: string[] = [];
     const lost: string[] = [];
     for (const ref of await badRefs(commonDir)) {
-        // allow(silent-catch): a commit git cannot find is not one the ref can go back to.
+        // a commit git cannot find is not one the ref can go back to.
         const there = ref.lastLogged === undefined ? false : await git(dir, ["cat-file", "-e", `${ref.lastLogged}^{commit}`]).then(() => true, () => false);
         if (there && ref.lastLogged !== undefined) {
             await writeFileAtomic(join(commonDir, ref.path), `${ref.lastLogged}\n`);

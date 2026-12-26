@@ -83,7 +83,7 @@ public static class KeyringTypist {
         element = ElementId(focused);
         known = true;
       }
-    } catch (Exception) { } // allow(silent-catch): a window that does not answer UI Automation leaves the field unknown, which policy treats as not a password field
+    } catch (Exception) { } // a window that does not answer UI Automation leaves the field unknown, which policy treats as not a password field
     StringBuilder b = new StringBuilder("{\"ok\":true");
     b.Append(",\"window\":").Append(window.ToInt64());
     b.Append(",\"path\":").Append(KeyringJson.Str(path));
@@ -105,7 +105,7 @@ public static class KeyringTypist {
   static bool Still(IntPtr window, string element) {
     if (GetForegroundWindow() != window) return false;
     if (element == "") return true;
-    // allow(silent-catch): an element UI Automation can no longer read is not the field the typing started in, so typing stops.
+    // an element UI Automation can no longer read is not the field the typing started in, so typing stops.
     try { return ElementId(AutomationElement.FocusedElement) == element; } catch (Exception) { return false; }
   }
 

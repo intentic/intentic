@@ -27,7 +27,7 @@ export interface JobQueue {
 
 // Every pool directory queue-run made under the root; `.gate` is the gate's, not a pool.
 const poolNames = async (root: string): Promise<string[]> =>
-    // allow(silent-catch): a root no heavy command ever made has no pools, which is what an empty list says
+    // a root no heavy command ever made has no pools, which is what an empty list says
     (await readdir(root, { withFileTypes: true }).catch(() => []))
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
         .map((entry) => entry.name);

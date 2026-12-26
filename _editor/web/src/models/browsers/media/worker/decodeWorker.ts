@@ -34,7 +34,7 @@ const core = decodeCore({
     surface: (width, height) => new OffscreenCanvas(Math.max(1, width), Math.max(1, height)),
     snapshot: async (canvas) => {
         const source = offscreen(canvas);
-        // allow(silent-catch): a canvas that cannot be copied (zero-sized, lost) leaves its tab with no last picture.
+        // a canvas that cannot be copied (zero-sized, lost) leaves its tab with no last picture.
         return source === undefined ? undefined : createImageBitmap(source).catch(() => undefined);
     },
     edge: (canvas) => {

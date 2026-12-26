@@ -119,7 +119,7 @@ const filesFor = (desk: SandboxDesk): Pick<ChatgptHost<Collected>, `collectFiles
 const hostFor = (desk: SandboxDesk, prompt: string): ChatgptHost<Collected> => {
     const opened = new Set<number>();
     const close = async (page: number): Promise<void> => {
-        // allow(silent-catch): a tab the person closed meanwhile is closed
+        // a tab the person closed meanwhile is closed
         await desk.browser.close(page).catch(() => undefined);
     };
     return {
@@ -173,7 +173,7 @@ const hostFor = (desk: SandboxDesk, prompt: string): ChatgptHost<Collected> => {
             await desk.browser.go(page, url);
         },
         run: async <Result>(page: number, step: PageStep<Result>): Promise<Result | undefined> => {
-            // allow(silent-catch): a page that was replaced mid-step answers nothing, which is what undefined says to the kit
+            // a page that was replaced mid-step answers nothing, which is what undefined says to the kit
             const answer = await desk.browser.run(page, SITE, stepScript(step)).catch(() => undefined);
             // SAFETY: a step answers its Result or null, as JSON.
             return answer === null || answer === undefined ? undefined : (answer as Result);

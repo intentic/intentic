@@ -98,7 +98,7 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
     let cleaning: Promise<unknown> | undefined;
 
     // A scan that finishes before the kept one is read is newer, so the read never replaces it.
-    // allow(silent-catch): an unreadable cache is no measurement, which is what the card shows before a first scan
+    // an unreadable cache is no measurement, which is what the card shows before a first scan
     const loaded = kept.read().then((scan) => (last ??= scan), () => undefined);
     const report = async (): Promise<StorageReport> => {
         await loaded;
@@ -151,7 +151,7 @@ export const createDiskStorage = (options: DiskStorageOptions): DiskStorage => {
             }
             current?.controller.abort();
             const controller = new AbortController();
-            // allow(silent-catch): why the replaced scan failed is told to whoever asked for it; this one only waits for it to end
+            // why the replaced scan failed is told to whoever asked for it; this one only waits for it to end
             const done = run(controller, gentle, current?.done.catch(() => undefined));
             scanning = { controller, done, gentle };
             return done;

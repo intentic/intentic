@@ -161,7 +161,7 @@ const readOutsideWorkspace = async (root: string | undefined, absPath: string): 
 // The body to print and where its continuation is read: the saved rendering's own text below its front matter, so the
 // line a cut names is the line that file shows there; `--plain`'s output when nothing was saved or it cannot be read back.
 const printable = async (result: ReadResult, absPath: string): Promise<{ body: string; whole: Whole }> => {
-    // allow(silent-catch): a rendering that cannot be read back is still printed, from memory, with `--plain` as its rest.
+    // a rendering that cannot be read back is still printed, from memory, with `--plain` as its rest.
     const saved = result.savedPath === undefined ? undefined : await readFile(result.savedPath, "utf8").catch(() => undefined);
     if (result.savedPath === undefined || saved === undefined) {
         return { body: result.body, whole: { command: `fileq read --plain ${shellWord(absPath)}` } };

@@ -70,7 +70,7 @@ const procExe = async (pid: string): Promise<string> => {
     try {
         return await readlink(`/proc/${pid}/exe`);
     } catch {
-        // allow(silent-catch): a process this user may not read, or one gone since, leaves its program unnamed, which no list matches
+        // a process this user may not read, or one gone since, leaves its program unnamed, which no list matches
         return "";
     }
 };

@@ -31,7 +31,7 @@ export const spawnLines: SpawnLines = (command, args) => {
     child.on("exit", exit);
     // A program that is not installed never starts: the same as one that stopped at once.
     child.on("error", () => exit(null));
-    // allow(silent-catch): a write to a program that already stopped is said by its exit, not by this
+    // a write to a program that already stopped is said by its exit, not by this
     child.stdin.on("error", () => undefined);
     return {
         onLine: (listener) => lines.on("line", listener),

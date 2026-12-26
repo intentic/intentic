@@ -68,7 +68,7 @@ const capacityOf = async (allowance: TurnAllowance | undefined): Promise<FleetCa
     try {
         return await allowance?.capacity?.();
     } catch {
-        // allow(silent-catch): an unreadable allowance names no figures, and the failure is still said and decided.
+        // an unreadable allowance names no figures, and the failure is still said and decided.
         return undefined;
     }
 };

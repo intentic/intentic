@@ -225,7 +225,7 @@ const currentGeneration = () => {
     try {
         return Number(/-(\d+)-link$/.exec(readlinkSync(PROFILE))?.[1]) || undefined;
     } catch {
-        // allow(silent-catch): no profile link is no generation yet, which is what undefined says.
+        // no profile link is no generation yet, which is what undefined says.
         return undefined;
     }
 };
@@ -369,7 +369,7 @@ const bootCommand = (config) => {
             mkdirSync(dirname(RESTORE_LOG), { recursive: true });
             writeFileSync(RESTORE_LOG, `${new Date().toISOString()} environment nix boot\nNot rebuilding: ${detachedStore(place.volume)}\n`, { flag: "a" });
         } catch {
-            // allow(silent-catch): the boot's own stderr line (environment-nix-store.mjs boot) already said it.
+            // the boot's own stderr line (environment-nix-store.mjs boot) already said it.
         }
         return;
     }
@@ -538,7 +538,7 @@ const suggest = async (config, tool) => {
     try {
         answer = JSON.parse(found.out);
     } catch {
-        // allow(silent-catch): an answer that is not the JSON asked for is no package to offer; the overlay stays the way.
+        // an answer that is not the JSON asked for is no package to offer; the overlay stays the way.
         answer = undefined;
     }
     if (answer === undefined) {

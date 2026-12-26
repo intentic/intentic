@@ -40,7 +40,7 @@ export const nextRunOf = (automation: Pick<AutomationRecord, "enabled" | "trigge
     try {
         return new Cron(trigger.cron, cronOptions(zoneOf(trigger, sandbox))).nextRun(new Date(after))?.getTime();
     } catch {
-        // allow(silent-catch): a cron that doesn't parse has no next run.
+        // a cron that doesn't parse has no next run.
         return undefined;
     }
 };

@@ -349,7 +349,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if (closed) {
             return toolRefusal(message.id, "this turn's browsers are already closed");
         }
-        // allow(silent-catch): an unreadable list holds no tool to read a call against, so it goes on as asked and meets
+        // an unreadable list holds no tool to read a call against, so it goes on as asked and meets
         // whatever broke the list on its way to the backend, which reports it there.
         const shaped = backendCallOf(await deps.toolSchemas().catch(() => []), message.params ?? {}, rest);
         if ("refusal" in shaped) {

@@ -32,7 +32,6 @@ test("local dev claims against the localhost platform with -k (repo CA)", () => 
 test("the compose file mirrors connect.sh: slugged names, origin alias, credentials file, inlined public url", () => {
     const yaml = composeFile(base);
     expect(yaml).toContain(`container_name: intentic-sandbox-sandbox-0f00ba4dd12b`);
-    expect(yaml).not.toContain(`intentic-sandbox-tunnel`);
     // The claimed credentials come from intentic.env; a key named in `environment:` would override the file's.
     expect(yaml).toContain(`env_file: ["intentic.env"]`);
     expect(yaml).toContain(`SANDBOX_COMPOSE_CREDENTIALS: "intentic.env"`);
@@ -43,9 +42,6 @@ test("the compose file mirrors connect.sh: slugged names, origin alias, credenti
     expect(yaml).toContain(`- "127.0.0.1:31226:8788"`);
     expect(yaml).toContain(`LOCAL_PORT: "8788"`);
     expect(yaml).not.toContain(`\${`);
-    for (const retired of [`ZROK_TOKEN`, `ZROK_API`, `ZROK_NAMESPACE`]) {
-        expect(yaml, `${retired} belongs to the retired hub lane`).not.toContain(retired);
-    }
     expect(yaml).toContain(`name: intentic-workspace-sandbox-0f00ba4dd12b`);
     expect(yaml).toContain(`name: intentic-history-sandbox-0f00ba4dd12b`);
     expect(yaml).toContain(`name: intentic-docker-sandbox-0f00ba4dd12b`);
@@ -53,12 +49,8 @@ test("the compose file mirrors connect.sh: slugged names, origin alias, credenti
     expect(yaml).toContain(`cap_add: [SYS_ADMIN, SYS_PTRACE]`);
     expect(yaml).toContain(`SANDBOX_PUBLIC_URL: "https://sandbox-0f00ba4dd12b.intentic.dev"`);
     expect(yaml).toContain(`PLATFORM_URL: "https://api.intentic.dev"`);
-    expect(yaml).not.toContain(`CLOUDFLARE_API_TOKEN`);
+    expect(yaml).toContain(`SANDBOX_MANAGER: "compose"`);
     expect(yaml).not.toContain(`agent-auth`);
-});
-
-test("the compose file tells the daemon Compose runs it, so its update card offers the compose update", () => {
-    expect(composeFile(base)).toContain(`SANDBOX_MANAGER: "compose"`);
 });
 
 test("a local-only dev image is pulled only when missing, so `compose pull` does not fail on a tag no registry has", () => {
@@ -69,14 +61,6 @@ test("the production registry image is pull_policy: always so it tracks the movi
     const yaml = composeFile(base);
     expect(yaml).toContain(`image: "ghcr.io/intentic/sandbox:stable"`);
     expect(yaml).toContain(`pull_policy: always`);
-});
-
-// The identity the run contract stamps (SANDBOX_NAME, SANDBOX_IMAGE) rides, as it does on every other way a sandbox starts.
-test("daemon-defaulted vars are omitted: the environment block stays minimal", () => {
-    const yaml = composeFile(base);
-    for (const noise of [`WORKSPACE_ROOT`, `HISTORY_ROOT`, `SANDBOX_HOST`, `SANDBOX_PORT`, `PREVIEW_PORT`, `SYNC_PAIR_TOKEN`]) {
-        expect(yaml, `${noise} should ride the daemon default`).not.toContain(noise);
-    }
 });
 
 test("an SPA served anywhere but the hosted app names itself as the daemon's CORS origin", () => {

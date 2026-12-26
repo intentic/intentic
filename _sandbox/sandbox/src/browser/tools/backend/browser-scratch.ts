@@ -60,7 +60,7 @@ const processAlive = (pid: number): boolean => {
 // Whether the Chromium that had this profile is gone: it names itself in the profile's SingletonLock, `<host>-<pid>`. One
 // that names nobody (a headless shell takes no lock) is left alone, since nothing says whether it runs.
 const profileLeft = async (dir: string): Promise<boolean> => {
-    // allow(silent-catch): no lock to read is a profile that names no owner, which is left.
+    // no lock to read is a profile that names no owner, which is left.
     const owner = await readlink(join(dir, "SingletonLock")).catch(() => undefined);
     const at = owner?.lastIndexOf("-") ?? -1;
     if (owner === undefined || owner.slice(0, at) !== hostname()) {
@@ -95,7 +95,7 @@ let leftoversSweptAt = Number.NEGATIVE_INFINITY;
 export const sweepBrowserScratch = async (now: number): Promise<void> => {
     if (now - leftoversSweptAt >= LEFTOVERS_EVERY_MS) {
         leftoversSweptAt = now;
-        // allow(silent-catch): a leftover that would not go is met again at the next sweep.
+        // a leftover that would not go is met again at the next sweep.
         void sweepLeftovers(now).catch(() => undefined);
     }
     const dir = configDir;

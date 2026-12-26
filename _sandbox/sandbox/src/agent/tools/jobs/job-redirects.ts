@@ -26,7 +26,7 @@ const fileOf = async (procRoot: string, pid: number, fd: number, jobDir: string)
         const info = await stat(target);
         return info.isFile() ? { path: target, mtimeMs: info.mtimeMs } : undefined;
     } catch {
-        // allow(silent-catch): a process gone, an fd closed or a file unreadable mid-look says nothing about where output goes.
+        // a process gone, an fd closed or a file unreadable mid-look says nothing about where output goes.
         return undefined;
     }
 };
@@ -56,7 +56,7 @@ export const redirectedOutput = async (jobDir: string, procRoot = "/proc"): Prom
         }
         return newest;
     } catch {
-        // allow(silent-catch): /proc unreadable for one look leaves the report on the capture, as before.
+        // /proc unreadable for one look leaves the report on the capture, as before.
         return undefined;
     }
 };
@@ -75,7 +75,7 @@ export const fileTail = async (path: string, bytes: number): Promise<string> => 
             await handle.close();
         }
     } catch {
-        // allow(silent-catch): a log removed or unreadable since the look has no tail to show, which reads as empty.
+        // a log removed or unreadable since the look has no tail to show, which reads as empty.
         return "";
     }
 };

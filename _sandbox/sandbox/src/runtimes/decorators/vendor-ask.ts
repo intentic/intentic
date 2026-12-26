@@ -108,7 +108,7 @@ export const answerVendorAsk = async (judge: AskJudge | undefined, ask: VendorAs
     try {
         outcome = await consultWith(judge.gate, ask.program, vendorSubject(ask.tool), push, { cwd: ask.cwd });
     } catch {
-        // allow(silent-catch): answered as a refusal naming the failure, the only verdict left to give
+        // answered as a refusal naming the failure, the only verdict left to give
         outcome = { allow: false, reason: CONSULT_FAILED };
     } finally {
         release?.();

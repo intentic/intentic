@@ -82,9 +82,9 @@ const hydrate = (): readonly RestartLeft[] =>
         return [{ sandbox, id, what, quiet, notYet, startedAt, carried: true }];
     });
 
-// allow(module-state): the restarts asked for and not yet answered, each naming its sandbox; they outlive the page on purpose
+// the restarts asked for and not yet answered, each naming its sandbox; they outlive the page on purpose
 const left = shallowRef<readonly RestartLeft[]>(hydrate());
-// allow(module-state): the restarts of the runs going, by mirror key, and whether their sandbox has answered since
+// the restarts of the runs going, by mirror key, and whether their sandbox has answered since
 const going = new Map<string, { readonly sandbox: string; answered: boolean }>();
 
 /** What the ledger tells of a run that ends in a restart. */

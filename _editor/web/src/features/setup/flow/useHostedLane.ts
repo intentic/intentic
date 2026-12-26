@@ -38,7 +38,7 @@ const isAtCapacity = (err: unknown): boolean => {
 
 // The platform's refusal of a free machine to an account that signs in only by email (FORBIDDEN with GOOGLE_REQUIRED_REASON):
 // not a failure to show, but the offer's `needsGoogle` met at the press, answered with the same three ways on.
-export const GoogleRequiredSchema = z.object({ code: z.literal(`FORBIDDEN`), data: z.object({ reason: z.literal(GOOGLE_REQUIRED_REASON) }) });
+const GoogleRequiredSchema = z.object({ code: z.literal(`FORBIDDEN`), data: z.object({ reason: z.literal(GOOGLE_REQUIRED_REASON) }) });
 
 const hostOf = (url: string | null | undefined): string | undefined => {
     if (url === null || url === undefined) {
@@ -93,7 +93,7 @@ interface HostedFailure {
 
 // When somebody began waiting on each row's machine, by its sandbox id. The wait card escalates on it, and a reader who
 // left setup mid-wait and came back (the arrival resumes the row from the platform) is still in the same wait.
-// allow(module-state): one wait per setup row, keyed by the row's own sandbox id, for as long as the window lives
+// one wait per setup row, keyed by the row's own sandbox id, for as long as the window lives
 const waitingSince = shallowReactive(new Map<string, number>());
 
 // THE ZERO-COMMAND MILESTONE, `sandbox_hosted_created`: once per machine the platform made for a cloud sandbox, whether

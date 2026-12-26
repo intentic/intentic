@@ -45,7 +45,7 @@ export const readCappedBytes = async (response: Response, maxBytes: number, opti
     const chunks: Uint8Array[] = [];
     let size = 0;
     const stop = async (bytes: Uint8Array): Promise<CappedBody> => {
-        // allow(silent-catch): the rest is refused either way; a cancel that fails has nothing left to stop.
+        // the rest is refused either way; a cancel that fails has nothing left to stop.
         await reader.cancel().catch(() => undefined);
         return { bytes, truncated: true };
     };

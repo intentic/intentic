@@ -25,7 +25,7 @@ export const foundAt = (place: string): Element | undefined => {
     try {
         return document.querySelector(place) ?? undefined;
     } catch {
-        // allow(silent-catch): words a page of another make has no use for find nothing in it.
+        // words a page of another make has no use for find nothing in it.
         return undefined;
     }
 };

@@ -39,7 +39,7 @@ const probed = async (probe: () => Promise<AdapterHealth>): Promise<AdapterHealt
 
 // Every provider a loop could host: the native ones, and each endpoint the owner configured. A card list that can't be read leaves the endpoints to their runtimes' answers.
 const hostedCandidates = async (services: Pick<Services, "capabilities">): Promise<readonly AgentProvider[]> => {
-    // allow(silent-catch): an unreadable card list costs the endpoints their per-pair answer, not the sweep
+    // an unreadable card list costs the endpoints their per-pair answer, not the sweep
     const cards = await services.capabilities.list().catch(() => []);
     const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind)).map((card) => endpointProvider(card.id));
     return [...NATIVE_PROVIDERS, ...endpoints];

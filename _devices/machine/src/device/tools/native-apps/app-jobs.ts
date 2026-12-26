@@ -234,7 +234,7 @@ export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
                 one.job = { ...one.job, ...laid };
             }
         } catch {
-            // allow(silent-catch): the job ended as it did; what reads the apps again after it is told next time
+            // the job ended as it did; what reads the apps again after it is told next time
         }
     };
 

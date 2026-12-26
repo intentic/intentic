@@ -127,7 +127,7 @@ class RelayCursor {
 
     ack(client: RunnerClient | undefined): void {
         this.lastAck = Date.now();
-        // allow(silent-catch): an ack is advisory; a runner too old to take one, or a socket mid-drop, costs only the count
+        // an ack is advisory; a runner too old to take one, or a socket mid-drop, costs only the count
         // a restarted parent would read on from.
         void client?.ackTurn({ conversationId: this.conversationId, after: this.received }).catch(() => undefined);
     }
@@ -427,7 +427,7 @@ export async function* collectHeld(
     try {
         held = await client.heldTurn({ conversationId }, askOptions());
     } catch {
-        // allow(silent-catch): a runner too old to say holds nothing it could hand over; its pull guards a live turn itself.
+        // a runner too old to say holds nothing it could hand over; its pull guards a live turn itself.
         return { collected: false };
     }
     if (held.state === "none") {
@@ -455,7 +455,7 @@ const owedStops = new Map<string, string>();
 
 const payTo = (client: RunnerClient, runnerId: string, conversationId: string): Promise<void> => {
     owedStops.delete(conversationId);
-    // allow(silent-catch): a stop that fails here is owed again by the caller, or the turn already ended.
+    // a stop that fails here is owed again by the caller, or the turn already ended.
     return client.interrupt({ conversationId }).then(
         () => undefined,
         () => undefined,

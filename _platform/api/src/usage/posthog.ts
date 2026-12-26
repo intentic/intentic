@@ -69,7 +69,7 @@ export const capturePosthog = async (config: PosthogConfig, event: PlatformEvent
         });
         return answer.ok;
     } catch {
-        // allow(silent-catch): PostHog unreachable is the answer `false`, which each caller turns into its own retry.
+        // PostHog unreachable is the answer `false`, which each caller turns into its own retry.
         return false;
     }
 };

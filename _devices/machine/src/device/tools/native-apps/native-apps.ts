@@ -245,7 +245,7 @@ export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
         installed: async () => {
             const [apps, running, managers, remembered] = await Promise.all([
                 read(),
-                // allow(silent-catch): an unreadable process list says nothing runs, and the apps are still listed
+                // an unreadable process list says nothing runs, and the apps are still listed
                 platform.running().catch(() => NOTHING_RUNNING),
                 platform.managers(),
                 ledger.read(),

@@ -168,7 +168,7 @@ const answer = async (drain: Drain, channel: Channel, response: () => Promise<Re
     try {
         const answered = await response();
         if (cancelled(channel)) {
-            // allow(silent-catch): an answer nobody waits for any more is let go however its body ends.
+            // an answer nobody waits for any more is let go however its body ends.
             await answered.body?.cancel().catch(() => undefined);
             return;
         }
@@ -195,7 +195,7 @@ const refuse = (drain: Drain, id: number, why: string): void => {
 
 const cancel = (channel: Channel): void => {
     channel.cancel.abort();
-    // allow(silent-catch): a body cancelled because its reader left ends however it ends.
+    // a body cancelled because its reader left ends however it ends.
     void channel.reader?.cancel().catch(() => undefined);
 };
 
@@ -206,7 +206,7 @@ const messageOf = (text: string): MuxClientMessage | undefined => {
         const parsed = MuxClientMessageSchema.safeParse(JSON.parse(text));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a frame that is not JSON says nothing; see above.
+        // a frame that is not JSON says nothing; see above.
         return undefined;
     }
 };

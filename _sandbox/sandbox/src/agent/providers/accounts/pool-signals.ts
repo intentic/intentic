@@ -106,9 +106,9 @@ const KEYED_BY_FILE: ReadonlyMap<string, KeyedProvider> = new Map(
 
 /** Every account this sandbox holds that has a fingerprint under `key`: Claude's own store, and the translator's auth files. */
 const heldAccounts = async (services: Pick<Services, "claudeStore" | "authRoot">, key: string): Promise<HeldAccount[]> => {
-    // allow(silent-catch): an account store that cannot be read holds nothing to hear about this round.
+    // an account store that cannot be read holds nothing to hear about this round.
     const claude = await services.claudeStore.list().catch(() => []);
-    // allow(silent-catch): one account file that cannot be read is left out of this round, and read again at the next.
+    // one account file that cannot be read is left out of this round, and read again at the next.
     const stored = await Promise.all(claude.map((account) => services.claudeStore.read(account.id).catch(() => undefined)));
     const claudeHeld = stored.flatMap((account) => {
         const fingerprint = account === undefined ? undefined : claudeFingerprint(key, account);

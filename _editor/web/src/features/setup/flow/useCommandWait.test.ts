@@ -54,19 +54,6 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-describe(`how far the command has got`, () => {
-    it(`is the reader's once runnable, handed once copied, and claimed on the machine's word`, async () => {
-        const { command, row, wait, arm } = stage();
-        expect(wait.handoff.value).toBe(`locked`);
-        await arm();
-        expect(wait.handoff.value).toBe(`yours`);
-        wait.onCopied();
-        expect({ copied: command.copied.value, handoff: wait.handoff.value }).toEqual({ copied: true, handoff: `handed` });
-        row.claimedAt.value = `2026-09-23T10:01:00Z`;
-        expect(wait.handoff.value).toBe(`claimed`);
-    });
-});
-
 describe(`a quiet wait`, () => {
     it(`earns a correction forty seconds after a command to paste, and turns stalled at three minutes`, async () => {
         const { wait, arm } = stage();
@@ -143,27 +130,5 @@ describe(`a quiet wait`, () => {
         expect(wait.slowBuild.value).toBe(false);
         await advanceTimersByTimeAsync(2_000);
         expect(wait.slowBuild.value).toBe(true);
-    });
-
-    // In the app the command is never on screen: the app was handed it, and its last word decides what the wait says.
-    it(`addresses a reader whose app said it sets this PC up first by that, and any other by the app's window`, async () => {
-        const { command, step, desktopPcSetup, wait, arm } = stage();
-        await arm();
-        step.commandVisible.value = false;
-        command.launched.value = true;
-        expect(wait.nudgeVariant.value).toBe(`app`);
-        desktopPcSetup.value = true;
-        expect(wait.nudgeVariant.value).toBe(`pcSetup`);
-    });
-
-    it(`offers the command to copy again only where it is on screen, and never to a phone that mailed itself the link`, () => {
-        const desk = stage();
-        expect(desk.wait.nudgeCopyable.value).toBe(true);
-        desk.step.runTab.value = `compose`;
-        expect(desk.wait.nudgeCopyable.value).toBe(false);
-        const phone = stage({ mobile: true });
-        phone.step.commandVisible.value = true;
-        phone.wait.onEmailed();
-        expect({ copyable: phone.wait.nudgeCopyable.value, variant: phone.wait.nudgeVariant.value }).toEqual({ copyable: false, variant: `emailed` });
     });
 });

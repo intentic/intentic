@@ -38,9 +38,9 @@ export async function* endedAfterStop<T>(
             const next = iterator.next();
             const result = await unlessAborted(next, graceOver.signal, ABANDONED);
             if (result === ABANDONED) {
-                // allow(silent-catch): the read lost to the grace; the stream is being walked away from
+                // the read lost to the grace; the stream is being walked away from
                 next.catch(() => {});
-                // allow(silent-catch): a wedged stream may refuse to return as well; nothing is waiting on it
+                // a wedged stream may refuse to return as well; nothing is waiting on it
                 void iterator.return?.()?.catch(() => {});
                 finished = true;
                 abandoned();

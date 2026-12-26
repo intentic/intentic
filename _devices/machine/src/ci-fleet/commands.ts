@@ -51,7 +51,7 @@ const serve = buildCommand({
     docs: { brief: "Run the CI fleet service in this process (what its systemd unit runs)" },
     parameters: {},
     async func(this: CommandContext) {
-        // allow(terminal-output): the service's own log stream, which the journal keeps
+        // the service's own log stream, which the journal keeps
         await serveFleet((line) => void this.process.stdout.write(`${line}\n`));
     },
 });
@@ -66,7 +66,7 @@ const status = buildCommand<JsonFlags>({
     async func(this: CommandContext, flags: JsonFlags) {
         const fleet = await readFleet();
         if (flags.json) {
-            // allow(terminal-output): the --json document, CiFleetSchema's shape
+            // the --json document, CiFleetSchema's shape
             this.process.stdout.write(`${JSON.stringify(fleet)}\n`);
             return;
         }
@@ -93,7 +93,7 @@ const janitor = buildCommand<JanitorFlags>({
     parameters: { flags: { dryRun: { kind: "boolean", brief: "Say what it would remove and remove nothing", default: false } } },
     async func(this: CommandContext, flags: JanitorFlags) {
         const answer = await askFleet({ verb: "janitor", dryRun: flags.dryRun }, ASK_MS);
-        // allow(terminal-output): the pass's own lines, as the journal would hold them
+        // the pass's own lines, as the journal would hold them
         this.process.stdout.write(`${(answer.pass?.lines ?? []).join("\n")}\n`);
     },
 });
@@ -103,7 +103,7 @@ const prune = buildCommand<JanitorFlags>({
     parameters: { flags: { dryRun: { kind: "boolean", brief: "Say what it would remove and remove nothing", default: false } } },
     async func(this: CommandContext, flags: JanitorFlags) {
         const answer = await askFleet({ verb: "prune", dryRun: flags.dryRun }, ASK_MS);
-        // allow(terminal-output): the pass's own lines, as the journal would hold them
+        // the pass's own lines, as the journal would hold them
         this.process.stdout.write(`${(answer.pass?.lines ?? []).join("\n")}\n`);
     },
 });

@@ -52,7 +52,7 @@ export const readDaemonDoor = async (base: string, expectedSandboxId: string | u
             }),
         };
     } catch {
-        // allow(silent-catch): DNS, TLS, CORS, a dead tunnel and a body that is not JSON all mean nothing answered here.
+        // DNS, TLS, CORS, a dead tunnel and a body that is not JSON all mean nothing answered here.
         return SILENT;
     }
 };

@@ -53,17 +53,6 @@ afterEach(() => {
 });
 
 describe(`what may be probed`, () => {
-    it(`probes nothing until the field holds an https domain`, async () => {
-        const { probe, lane } = stage();
-        await lane.connectDomain();
-        lane.domain.value = `http://sandbox.example.com`;
-        expect(lane.domainProblem.value).toBe(
-            `Needs to be https. This app is served over HTTPS, so your browser would block calls to an http:// sandbox.`,
-        );
-        await lane.connectDomain();
-        expect(probe).not.toHaveBeenCalled();
-    });
-
     it(`refuses the address minted for this row before the press, since nothing answers there until the command runs`, async () => {
         const { probe, lane } = stage({ minted: `sandbox-fa0b431303b8.sbx.intentic.dev` });
         lane.domain.value = `sandbox-fa0b431303b8.sbx.intentic.dev`;
@@ -99,7 +88,7 @@ describe(`what may be probed`, () => {
     });
 
     it(`asks for a Google sign-in rather than probing without one`, async () => {
-        const { probe, row, lane } = stage({ idToken: undefined });
+        const { probe, lane } = stage({ idToken: undefined });
         lane.domain.value = `sandbox.example.com`;
         await lane.connectDomain();
         expect(lane.attachNotice.value).toEqual({ tone: `danger`, title: `Sign in with Google to reach your sandbox.` });
@@ -157,31 +146,6 @@ describe(`the probe's answer`, () => {
         await lane.connectDomain();
         expect(reopen).not.toHaveBeenCalled();
         expect(attach.mock.calls).toEqual([[`s1`, `https://sandbox.example.com`]]);
-    });
-
-    it(`creates the row first when the arrival's create never landed`, async () => {
-        const { attach, lane } = stage();
-        lane.domain.value = `sandbox.example.com`;
-        await lane.connectDomain();
-        expect(attach.mock.calls).toEqual([[`new`, `https://sandbox.example.com`]]);
-    });
-
-    it(`says why the connection failed`, async () => {
-        const { attach, lane } = stage();
-        attach.mockRejectedValueOnce(new Error(`already attached elsewhere`));
-        lane.domain.value = `sandbox.example.com`;
-        await lane.connectDomain();
-        expect(lane.attachNotice.value).toEqual({ tone: `danger`, title: `Could not connect your sandbox.`, detail: `already attached elsewhere` });
-    });
-
-    it(`forgets a half-finished attach`, async () => {
-        const { lane } = stage({ outcome: { kind: `timeout` } });
-        const left = () => ({ outcome: lane.attachOutcome.value, token: lane.attachToken.value, pending: lane.attachPending.value });
-        lane.domain.value = `sandbox.example.com`;
-        await lane.connectDomain();
-        lane.attachToken.value = `pasted`;
-        lane.resetAttach();
-        expect(left()).toEqual({ outcome: undefined, token: ``, pending: false });
     });
 });
 

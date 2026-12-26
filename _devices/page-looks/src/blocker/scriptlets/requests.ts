@@ -57,7 +57,7 @@ export function preventXhr(needles?: string, body?: string): void {
                 try {
                     return JSON.parse(text);
                 } catch {
-                    // allow(silent-catch): what an engine answers for a text that is not one.
+                    // what an engine answers for a text that is not one.
                     return null;
                 }
             }
@@ -134,7 +134,7 @@ export function jsonPruneFetch(prune?: string, needed?: string, ...more: string[
             }
             return pruned;
         } catch {
-            // allow(silent-catch): not JSON: as its site sent it.
+            // not JSON: as its site sent it.
             return answer;
         }
     });
@@ -169,7 +169,7 @@ export function jsonPruneXhr(prune?: string, needed?: string, ...more: string[])
                     const changed = intenticPrune(made, prune, needed);
                     return changed && typeof value === `string` ? JSON.stringify(made) : value;
                 } catch {
-                    // allow(silent-catch): not JSON: as its site sent it.
+                    // not JSON: as its site sent it.
                     return value;
                 }
             },

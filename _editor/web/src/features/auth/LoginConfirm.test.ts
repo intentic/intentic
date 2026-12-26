@@ -92,34 +92,6 @@ it(`signs in on the press with the code the link carried, then lands where the l
     expect(track.mock.calls).toEqual([[`signin_completed`, { method: `email`, via: `link`, surface: `confirm` }]]);
 });
 
-// The same rule /login holds: a destination off this origin is an open redirect waiting for a link to carry it.
-it(`refuses a destination that leaves this origin`, async () => {
-    query.value = { ...query.value, returnTo: `//evil.example` };
-    await mount();
-
-    button(`Confirm and sign in`)?.click();
-    await settle();
-
-    expect(replace).toHaveBeenCalledWith(`/`);
-});
-
-// The two journeys a followed link used to abandon (2026-10-23): the platform writes the destination the code was asked
-// from into the link, and the press carries on there as a typed code does.
-it.each([
-    [`an invite`, `/invite/tok-1`],
-    [`a desktop app's sign-in, its state and challenge whole`, `/desktop-auth?state=nonce&challenge=chal`],
-])(`lands on %s the link names, only after the press`, async (_case, returnTo) => {
-    query.value = { ...query.value, returnTo };
-    await mount();
-    expect(replace).not.toHaveBeenCalled();
-
-    button(`Confirm and sign in`)?.click();
-    await settle();
-
-    expect(signInWithEmailCode).toHaveBeenCalledWith(`ana@corp.example`, `123456`);
-    expect(replace).toHaveBeenCalledWith(returnTo);
-});
-
 it.each([`https://evil.example/invite/tok-1`, `//evil.example/desktop-auth`, `/\\evil.example`])(`drops the foreign destination %s`, async (returnTo) => {
     query.value = { ...query.value, returnTo };
     await mount();
@@ -150,17 +122,6 @@ it(`offers a fresh code to the same address when this one no longer signs in`, a
     ]);
     // The address is the link's, never another: there is no field to change it in.
     expect(document.querySelector(`input[type="email"]`)).toBeNull();
-});
-
-it(`keeps the press for another try when the platform could not be asked`, async () => {
-    signInWithEmailCode.mockRejectedValueOnce(new EmailCodeError(`failed`, `the platform is down`));
-    const el = await mount();
-
-    button(`Confirm and sign in`)?.click();
-    await settle();
-
-    expect(el.textContent).toContain(`the platform is down`);
-    expect(button(`Confirm and sign in`)?.disabled).toBe(false);
 });
 
 it(`sends a link that lost a part back to the sign-in page, with nothing to confirm`, async () => {

@@ -21,8 +21,13 @@ export const planLapsed = (machine: Pick<HostedPlanMachine, `paid` | `tier`>, la
 /** The share of the billing period still to run at `now`: it ends at `renewsAt` and began a calendar month before. */
 export const periodLeft = (renewsAt: string, now: number): number => {
     const end = new Date(renewsAt);
-    const start = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 1, end.getUTCDate(), end.getUTCHours(), end.getUTCMinutes(), end.getUTCSeconds());
-    const length = end.getTime() - start;
+    const start = new Date(end);
+    // The month before may be too short for the day (31 March): the period then began on its last one.
+    start.setUTCMonth(end.getUTCMonth() - 1);
+    if (start.getUTCMonth() === end.getUTCMonth()) {
+        start.setUTCDate(0);
+    }
+    const length = end.getTime() - start.getTime();
     return length <= 0 ? 0 : Math.min(1, Math.max(0, (end.getTime() - now) / length));
 };
 

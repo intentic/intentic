@@ -145,7 +145,7 @@ export class StreamMux {
         try {
             parsed = JSON.parse(data);
         } catch {
-            // allow(silent-catch): a frame that is not JSON is no message of this protocol; the socket reads on.
+            // a frame that is not JSON is no message of this protocol; the socket reads on.
             return;
         }
         const message = MuxServerMessageSchema.safeParse(parsed);
@@ -200,7 +200,7 @@ export class StreamMux {
             try {
                 channel.body?.error(why);
             } catch {
-                // allow(silent-catch): a body already closed or errored has nothing more to be told.
+                // a body already closed or errored has nothing more to be told.
             }
         } else {
             channel.failed(why);

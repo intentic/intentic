@@ -228,7 +228,7 @@ export const installFile = async (root: string, path: string, source: string, mo
         try {
             await pipeline(createReadStream(source), handle.createWriteStream());
         } finally {
-            // allow(silent-catch): the write stream closes the handle itself once it has finished; a second close is that.
+            // the write stream closes the handle itself once it has finished; a second close is that.
             await handle.close().catch(() => undefined);
         }
         if ("exact" in mode) {

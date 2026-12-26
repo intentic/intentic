@@ -26,7 +26,7 @@ const readPins = (sandboxId: string | undefined): ReadonlySet<string> =>
     new Set((storedJson(storageKey(sandboxId), StoredPinsSchema) ?? []).map(railKey).map((key) => MOVED_PINS.get(key) ?? key));
 
 // Bumped on every write and read by `pinned` purely to invalidate it, since localStorage isn't reactive.
-// allow(module-state): a counter invalidating reads of the stored pins
+// a counter invalidating reads of the stored pins
 const writes = shallowRef(0);
 
 export interface RailPins {

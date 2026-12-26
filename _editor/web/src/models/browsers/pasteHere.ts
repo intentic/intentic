@@ -16,7 +16,7 @@ export const pasteHere = async (field: StageField, paste: (event: PasteEvent) =>
         paste({ clipboardData: { getData: (format) => (format === `text/plain` ? text : ``) }, preventDefault: () => undefined });
         return true;
     } catch {
-        // allow(silent-catch): refused by the person or the browser, which the caller says.
+        // refused by the person or the browser, which the caller says.
         return false;
     }
 };

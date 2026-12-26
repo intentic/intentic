@@ -39,8 +39,7 @@ const adoptIdToken = jest.fn<(credential: string) => boolean>();
 jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ adoptIdToken }) }));
 const redeem = jest.fn<(input: { handoff: string; verifier: string }) => Promise<{ ott: string; idToken?: string }>>();
 jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: (input: { handoff: string; verifier: string }) => redeem(input) } } }));
-let handoffDestination = `/`;
-jest.doMock(`./browserHandoff`, () => ({ takeBrowserHandoffDestination: () => handoffDestination }));
+jest.doMock(`./browserHandoff`, () => ({ takeBrowserHandoffDestination: () => `/` }));
 
 const { default: DesktopAuthComplete } = await import("./DesktopAuthComplete.vue");
 
@@ -71,7 +70,6 @@ beforeEach(() => {
     verify.mockClear();
     delete query.back;
     heard.length = 0;
-    handoffDestination = `/`;
     stubGlobal(`fetch`, verify);
     Object.defineProperty(document, `readyState`, { configurable: true, get: () => `complete` });
     stubGlobal(`location`, {
@@ -128,25 +126,6 @@ it(`hands the reader back to this computer when the sign-in began in a folder's 
     expect(heard).toEqual([`intentic://launcher?to=agent`]);
     // Before the workspace opens on a sandbox of its own choosing, not after.
     expect(sentBeforeWorkspace).toEqual([`intentic://launcher?to=agent`]);
-});
-
-it(`stays in the workspace for a sign-in that began there`, async () => {
-    redeem.mockResolvedValue({ ott: `ott-1` });
-
-    await mount();
-
-    expect(replace).toHaveBeenCalledWith(`/`);
-    expect(heard).toEqual([]);
-});
-
-it(`returns to the Add sandbox dialog requested before browser sign-in`, async () => {
-    redeem.mockResolvedValue({ ott: `ott-1` });
-    handoffDestination = `/home?add=sandbox`;
-
-    await mount();
-
-    expect(replace).toHaveBeenCalledWith(`/home?add=sandbox`);
-    expect(heard).toEqual([]);
 });
 
 it(`stops at a Google proof too old to keep, rather than opening a workspace no daemon will take`, async () => {

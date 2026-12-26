@@ -335,7 +335,7 @@ export const createDockerStorage = (deps: DockerStorageDeps): DockerStorage => {
 
 // Whether the engine's data root is on the history volume's filesystem, so that pruning it gives that volume room.
 const sharesDisk = async (call: EngineCall, historyRoot: string): Promise<boolean> => {
-    // allow(silent-catch): an engine that will not say where its data is gives the volume nothing anyone can count on
+    // an engine that will not say where its data is gives the volume nothing anyone can count on
     const info = await call("GET", `${PRUNE_API}/info`, LIST_TIMEOUT_MS, z.object({ DockerRootDir: z.string() })).catch(() => undefined);
     if (info === undefined) {
         return false;

@@ -157,7 +157,7 @@ const settleRefusals = async (
     askedAt: number | undefined,
 ): Promise<void> => {
     try {
-        // allow(silent-catch): an unreadable reading costs the answer only the other models it would have covered.
+        // an unreadable reading costs the answer only the other models it would have covered.
         const covers = served === undefined ? undefined : await coverOf(deps, provider, account, served).catch(() => undefined);
         await deps.providerRefusals.settle(provider, { account, model: served, askedAt, covers });
     } catch (error) {

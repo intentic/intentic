@@ -17,7 +17,7 @@ const store = (path: string, bytes: Uint8Array<ArrayBuffer>): void => {
             releaseBytes(path);
             return;
         } catch {
-            // allow(silent-catch): not UTF-8, so it is kept as the bytes it is, below.
+            // not UTF-8, so it is kept as the bytes it is, below.
         }
     }
     holdBytes(path, bytes);

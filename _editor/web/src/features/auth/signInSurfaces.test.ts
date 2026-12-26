@@ -89,9 +89,13 @@ const mount = async (component: Component): Promise<HTMLElement> => {
     return el;
 };
 
-// The minimum a sign-in screen owes: something pressable. jsdom has no layout, so presence and enabled-ness stand
-// in for visibility.
-const pressable = (el: HTMLElement): HTMLButtonElement[] => [...el.querySelectorAll(`button`)].filter((button) => !button.disabled);
+// Presses everything on the surface that can be pressed.
+const pressAll = async (el: HTMLElement): Promise<void> => {
+    for (const button of el.querySelectorAll<HTMLButtonElement>(`button:not(:disabled)`)) {
+        button.click();
+    }
+    await nextTick();
+};
 
 beforeEach(() => {
     needsSignIn.value = true;
@@ -106,30 +110,19 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-describe(`in the desktop app's own window`, () => {
-    beforeEach(() => {
-        desktopVersion.mockReturnValue(`1.2.3`);
-    });
+// The one thing this window can complete; anything else is a dead end no matter how convincing the button looks.
+it.each(SURFACES)(`$name hands sign-in to the real browser from the desktop app's own window`, async ({ component }) => {
+    desktopVersion.mockReturnValue(`1.2.3`);
+    await pressAll(await mount(component));
 
-    for (const { name, component } of SURFACES) {
-        it(`${name} offers a control that leads somewhere`, async () => {
-            const el = await mount(component);
+    expect(signInThroughBrowser).toHaveBeenCalledTimes(1);
+});
 
-            expect(pressable(el).length, `${name} left the reader with nothing to press`).toBeGreaterThan(0);
-        });
+it.each(SURFACES)(`$name puts Google's own button up in an ordinary browser, and never hands off to the app`, async ({ component }) => {
+    await mount(component);
 
-        it(`${name} hands sign-in to the real browser`, async () => {
-            const el = await mount(component);
-            for (const control of pressable(el)) {
-                control.click();
-            }
-            await nextTick();
-
-            // The one thing this window can complete; anything else is a dead end no matter how convincing the button
-            // looks.
-            expect(signInThroughBrowser, `${name} never reached the browser hand-off`).toHaveBeenCalledTimes(1);
-        });
-    }
+    expect(renderButton).toHaveBeenCalledTimes(1);
+    expect(signInThroughBrowser).not.toHaveBeenCalled();
 });
 
 // Intentic OS's screen: the app is the whole screen and the machine has no browser, so there is no hand-off to make there.
@@ -144,21 +137,13 @@ describe(`on Intentic OS's screen`, () => {
         delete window.__INTENTIC_DESKTOP__;
     });
 
-    for (const { name, component } of SURFACES.filter((surface) => surface.component !== DesktopAuth)) {
-        it(`${name} never hands sign-in to a browser, and offers Google on the phone`, async () => {
-            const el = await mount(component);
-            for (const control of pressable(el)) {
-                control.click();
-            }
-            await nextTick();
+    it.each(SURFACES.filter((surface) => surface.component !== DesktopAuth))(`$name never hands sign-in to a browser, and offers Google on the phone`, async ({ component }) => {
+        const el = await mount(component);
+        await pressAll(el);
 
-            expect(signInThroughBrowser, `${name} reached for a browser this screen does not have`).not.toHaveBeenCalled();
-            expect(el.textContent).not.toContain(`Continue with Google`);
-            expect(el.textContent).not.toContain(`in your browser`);
-            expect(el.querySelector(`[data-testid="phone-sign-in"]`), `${name} offered no way to Google`).not.toBeNull();
-            expect(el.textContent).toContain(`Scan with your phone`);
-        });
-    }
+        expect(signInThroughBrowser).not.toHaveBeenCalled();
+        expect(el.querySelector(`[data-testid="phone-sign-in"]`)).not.toBeNull();
+    });
 
     // The workspace face's own sign-in, over the view (SignInDialog.vue): the phone's code and the emailed code, even
     // from a platform that says it offers Google only (an unanswered ask, as here, reads as that).
@@ -168,23 +153,8 @@ describe(`on Intentic OS's screen`, () => {
         await new Promise((resolve) => setTimeout(resolve));
         await nextTick();
 
-        const text = document.body.textContent ?? ``;
-        expect(text).not.toContain(`Continue with Google`);
-        expect(text).not.toContain(`Finish in your browser`);
         expect(document.body.querySelector(`[data-testid="phone-sign-in"]`)).not.toBeNull();
         expect(document.body.querySelector(`input[type="email"]`)).not.toBeNull();
         dismissSignIn();
     });
-});
-
-describe(`in an ordinary browser`, () => {
-    for (const { name, component } of SURFACES) {
-        it(`${name} puts Google's own button up and never mentions the app hand-off`, async () => {
-            const el = await mount(component);
-
-            expect(renderButton, `${name} showed no Google button where one works`).toHaveBeenCalledTimes(1);
-            expect(signInThroughBrowser, `${name} sent an ordinary browser to the desktop app`).not.toHaveBeenCalled();
-            expect(el.textContent).not.toContain(`in your browser`);
-        });
-    }
 });

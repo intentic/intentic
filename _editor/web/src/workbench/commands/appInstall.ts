@@ -11,7 +11,7 @@ interface InstallOffer extends Event {
 
 const isInstallOffer = (event: Event): event is InstallOffer => `prompt` in event && typeof event.prompt === `function`;
 
-// allow(module-state): the one offer a page load gets, held for whichever surface asks first
+// the one offer a page load gets, held for whichever surface asks first
 const offer = shallowRef<InstallOffer | undefined>(undefined);
 
 /** Whether the browser will install this app if asked now. */

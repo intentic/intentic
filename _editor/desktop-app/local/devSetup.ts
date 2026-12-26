@@ -13,7 +13,7 @@ const SETUP_STEPS = [
     [`pulling-image`, `Downloading ghcr.io/intentic/sandbox:stable`],
 ] as const;
 
-// allow(module-state): the setup handed over to the stand-in, as the app keeps the one it runs
+// the setup handed over to the stand-in, as the app keeps the one it runs
 let handed: HandedSetup | null = null;
 const HANDED: HandedSetup = {
     id: `sandbox-setup:dev`,

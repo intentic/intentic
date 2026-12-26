@@ -57,7 +57,7 @@ export const setupRefusalOf = async (
 ): Promise<SetupRefusal> => {
     const reading = await services.resources.snapshot().then(
         (snapshot) => snapshot.reading,
-        // allow(silent-catch): the refusal stands without its figures; the sentence then says only that it was slow.
+        // the refusal stands without its figures; the sentence then says only that it was slow.
         () => undefined,
     );
     services.logger.warn(

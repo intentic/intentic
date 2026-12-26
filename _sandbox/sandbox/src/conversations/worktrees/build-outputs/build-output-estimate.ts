@@ -80,7 +80,7 @@ export const buildOutputEstimate = async (dir: string, options: EstimateOptions 
     if ((known === undefined || now - known.at >= MEASURE_EVERY_MS) && !measuring.has(dir)) {
         const run = (options.measure ?? measureBuildOutputs)(dir)
             .then((bytes) => void measured.set(dir, { bytes, at: now }))
-            // allow(silent-catch): an unmeasurable tree keeps the last size or the estimate; the next ask measures again.
+            // an unmeasurable tree keeps the last size or the estimate; the next ask measures again.
             .catch(() => undefined)
             .finally(() => measuring.delete(dir));
         measuring.set(dir, run);

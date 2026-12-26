@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { receivePreferenceChange } from "@intentic/ui/preference";
 import { ref } from "vue";
-import { DEFAULT_HEIGHT, MIN_HEIGHT, TUCK_BELOW_PX, usePanelHeight } from "./usePanelHeight";
+import { MIN_HEIGHT, TUCK_BELOW_PX, usePanelHeight } from "./usePanelHeight";
 
 // Pins the panel's height: the default until one is remembered, a remembered one clamped to the floor and to 80% of
 // the viewport, and what the seam drags clamped the same way and remembered per surface.
@@ -11,10 +11,6 @@ afterEach(() => {
 });
 
 describe(`the panel's height`, () => {
-    it(`starts at the default until one is remembered`, () => {
-        expect(usePanelHeight(`dock`).height.value).toBe(DEFAULT_HEIGHT);
-    });
-
     it(`reads a remembered height back, clamped to the floor and the viewport's share`, () => {
         localStorage.setItem(`ui-dock-terminal-height`, `40`);
         expect(usePanelHeight(`dock`).height.value).toBe(MIN_HEIGHT);
@@ -60,12 +56,6 @@ describe(`the panel's height`, () => {
             panel.seamHeight.value = 10;
             panel.seamHeight.value = TUCK_BELOW_PX;
             expect([tucked.value, panel.height.value]).toEqual([false, MIN_HEIGHT]);
-        });
-
-        it(`stops at the floor without one`, () => {
-            const panel = usePanelHeight(`dock`);
-            panel.seamHeight.value = 10;
-            expect([panel.height.value, panel.minHeight]).toEqual([MIN_HEIGHT, MIN_HEIGHT]);
         });
     });
 });

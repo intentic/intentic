@@ -34,7 +34,7 @@ const INFRA_LOG: readonly { readonly sign: RegExp; readonly says: string }[] = [
     { sign: /lost communication with the server/i, says: "the runner lost its connection to the forge" },
 ];
 
-// allow(dependency-text): GitHub Actions' annotation sentences are its only word on a runner that died under a job.
+// GitHub Actions' annotation sentences are its only word on a runner that died under a job.
 // Checked in order: a timeout says "The operation was canceled." too, and is the ambiguous one.
 const ANNOTATION_SIGNS: readonly { readonly sign: RegExp; readonly says: string; readonly kind: "fleet" | "ambiguous" | "cancel" }[] = [
     { sign: /lost communication with the server/i, says: "its runner lost its connection to the forge", kind: "fleet" },

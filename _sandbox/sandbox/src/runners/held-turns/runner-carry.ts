@@ -44,7 +44,7 @@ export const carriesOn = async (services: CarrySettings, letGo: RunnerLetGo, car
     if (letGo.kind === "unsent") {
         return true;
     }
-    // allow(silent-catch): settings that cannot be read leave the default standing, which carries the turn on.
+    // settings that cannot be read leave the default standing, which carries the turn on.
     const settings = await services.sandboxSettings?.get().catch(() => undefined);
     return settings?.autoResumeOnRestart !== false;
 };

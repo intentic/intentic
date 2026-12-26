@@ -123,7 +123,7 @@ const startShow = (): void => {
     presenting.value = true;
     window.addEventListener(`keydown`, onShowKey);
     document.addEventListener(`fullscreenchange`, onFullscreenChange);
-    // allow(silent-catch): refused (a frame that does not delegate full screen), the show still covers the window.
+    // refused (a frame that does not delegate full screen), the show still covers the window.
     void (surface.value === undefined
         ? undefined
         : fillScreen(surface.value, (deck.value?.width ?? 1) > (deck.value?.height ?? 0)).catch(() => undefined));
@@ -137,7 +137,7 @@ function stopShow(): void {
     window.removeEventListener(`keydown`, onShowKey);
     document.removeEventListener(`fullscreenchange`, onFullscreenChange);
     if (surface.value !== undefined && document.fullscreenElement === surface.value) {
-        // allow(silent-catch): a full screen already left by the time this asks is the state wanted.
+        // a full screen already left by the time this asks is the state wanted.
         void document.exitFullscreen().catch(() => undefined);
     }
 }

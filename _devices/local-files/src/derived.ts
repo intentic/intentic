@@ -79,7 +79,7 @@ const sourceOf = async (reach: Reach, path: string): Promise<Source | undefined>
     if (resolved.kind !== `found` || found?.isFile() !== true) {
         return undefined;
     }
-    // allow(silent-catch): a file whose first bytes cannot be read has no format anyone can claim.
+    // a file whose first bytes cannot be read has no format anyone can claim.
     const format = await (await (fileq ??= loadFileq())).detectFormat(resolved.abs).catch(() => undefined);
     return { abs: resolved.abs, size: found.size, mtimeMs: found.mtimeMs, format };
 };
@@ -180,7 +180,7 @@ export class DerivedTexts {
     }
 
     async #cached(key: string): Promise<Cached | undefined> {
-        // allow(silent-catch): nothing kept, or something unreadable kept, is a rendering still to make.
+        // nothing kept, or something unreadable kept, is a rendering still to make.
         const text = await readFile(join(this.deps.dir, `${key}.json`), `utf8`).catch(() => undefined);
         // A kept rendering that does not parse is one to make again, over it.
         return text === undefined ? undefined : parseJsonWith(text, CachedSchema);

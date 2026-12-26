@@ -72,11 +72,11 @@ const tmpRunsAppear = (heard: () => void): (() => void) | undefined => {
                 heard();
             }
         });
-        // allow(silent-catch): a watch that fails later only leaves the sampling on, which measures as before
+        // a watch that fails later only leaves the sampling on, which measures as before
         watcher.on("error", () => undefined);
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): without a watch the sampling runs throughout, as it did before it had one
+        // without a watch the sampling runs throughout, as it did before it had one
         return undefined;
     }
 };
@@ -94,7 +94,7 @@ const signatureOf = (text: string | undefined): Signature | undefined => {
     try {
         return SignatureSchema.safeParse(JSON.parse(text)).data;
     } catch {
-        // allow(silent-catch): a signature torn or never written names no line; its run is not measured
+        // a signature torn or never written names no line; its run is not measured
         return undefined;
     }
 };
@@ -150,7 +150,7 @@ export const watchUnqueuedPeaks = ({
     const finish = async (dir: string, run: Tracked): Promise<void> => {
         runs.delete(dir);
         if (run.signature !== undefined && run.peakBytes >= LEARNED_MIN_BYTES) {
-            // allow(silent-catch): a peak that cannot be written is a run the next one measures again
+            // a peak that cannot be written is a run the next one measures again
             await record(run.signature.key, run.signature.command, run.peakBytes).catch(() => undefined);
         }
     };
@@ -172,7 +172,7 @@ export const watchUnqueuedPeaks = ({
 
     const look = (): Promise<void> =>
         (looking ??= lookNow()
-            // allow(silent-catch): a look that fails measures nothing this time; the next one reads everything again
+            // a look that fails measures nothing this time; the next one reads everything again
             .catch(() => undefined)
             .finally(() => {
                 looking = undefined;

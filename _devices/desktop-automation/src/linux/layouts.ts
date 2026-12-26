@@ -70,7 +70,7 @@ const gnomeLayouts = async (): Promise<GnomeLayouts | undefined> => {
     try {
         return parseGnomeLayouts((await runOutput("gsettings", ["list-recursively", "org.gnome.desktop.input-sources"], undefined, 5_000)).stdout);
     } catch {
-        // allow(silent-catch): without gsettings the layout is not known, which leaves the after-typing caveat
+        // without gsettings the layout is not known, which leaves the after-typing caveat
         return undefined;
     }
 };

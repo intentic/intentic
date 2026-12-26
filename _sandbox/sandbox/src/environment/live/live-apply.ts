@@ -52,7 +52,7 @@ const runtimeOf = (content: string): string[] | undefined => {
     try {
         return runtimeDirectivesOf(content);
     } catch {
-        // allow(silent-catch): a token off the allowlist is ic's to refuse loudly; here it only means "not live".
+        // a token off the allowlist is ic's to refuse loudly; here it only means "not live".
         return undefined;
     }
 };

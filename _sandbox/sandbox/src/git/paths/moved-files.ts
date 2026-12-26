@@ -62,7 +62,7 @@ export const deletedFromHead = async (dir: string, git: GitRunner = defaultGit):
 const hashFiles = async (dir: string, paths: readonly string[], git: GitRunner): Promise<ReadonlyMap<string, string>> => {
     const hashes = new Map<string, string>();
     for (const chunk of chunkPaths(paths)) {
-        // allow(silent-catch): an unhashed chunk proves no move, so its files stay judged as new, as before this check.
+        // an unhashed chunk proves no move, so its files stay judged as new, as before this check.
         const result = await git(dir, ["hash-object", "--", ...chunk]).catch(() => undefined);
         if (result === undefined) {
             continue;

@@ -165,9 +165,9 @@ const readDetails = async (client: PostHogClient, connection: string, lists: Lis
         ctx.now,
     );
     const idOf = (key: string): string => key.slice(connection.length + 1);
-    // allow(silent-catch): a detail PostHog would not serve this round is asked again next round; the row stands without it.
+    // a detail PostHog would not serve this round is asked again next round; the row stands without it.
     const health = await Promise.all(healthKeys.map(async (key) => [key, await client.healthIssue(idOf(key)).catch(() => undefined)] as const));
-    // allow(silent-catch): as above, for an error's top frame and release.
+    // as above, for an error's top frame and release.
     const errors = await Promise.all(errorKeys.map(async (key) => [key, await client.errorIssue(idOf(key)).catch(() => undefined)] as const));
     const healthDetails = { ...state.healthDetails };
     for (const [key, detail] of health) {

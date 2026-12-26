@@ -175,7 +175,7 @@ const testLanes = (store: VerdictStore, options: EndpointToolCallsOptions) => {
             lane.running = undefined;
             lane.draining = undefined;
         });
-        // allow(silent-catch): a verdict that could not be written is asked for again on a later read; the lane must not die with it.
+        // a verdict that could not be written is asked for again on a later read; the lane must not die with it.
         lane.draining.catch(() => undefined);
     };
     const enqueue = (id: string, jobs: readonly Job[]): void => {
@@ -270,7 +270,7 @@ export const createEndpointToolCalls = (persistDir: string, options: EndpointToo
         },
         idle: async (id) => {
             for (let draining = lanes.get(id)?.draining; draining !== undefined; draining = lanes.get(id)?.draining) {
-                // allow(silent-catch): a lane that failed is idle all the same, which is all this waits for.
+                // a lane that failed is idle all the same, which is all this waits for.
                 await draining.catch(() => undefined);
             }
         },

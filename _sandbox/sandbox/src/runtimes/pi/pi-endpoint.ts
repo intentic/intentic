@@ -331,9 +331,9 @@ export const piServerOf = async (
     const response = await fetchImpl(`${unversionedBase(config.baseUrl)}/props`, {
         headers: endpointHeaders(config),
         signal: AbortSignal.timeout(PROPS_TIMEOUT_MS),
-        // allow(silent-catch): /props is llama-server's alone; a server without it, or one that does not answer in time, is some other local server.
+        // /props is llama-server's alone; a server without it, or one that does not answer in time, is some other local server.
     }).catch(() => undefined);
-    // allow(silent-catch): a body that is not JSON is no llama-server's /props.
+    // a body that is not JSON is no llama-server's /props.
     const props = response?.ok === true ? PropsSchema.safeParse(await response.json().catch(() => undefined)) : undefined;
     if (props?.success !== true || (props.data.chat_template === undefined && props.data.default_generation_settings === undefined)) {
         return { kind: managed ? "llamacpp" : "local" };

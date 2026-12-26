@@ -8,7 +8,7 @@ import { provided } from "../../../../testing/inSetup";
 import { mounting } from "../../../../testing/mounting";
 import ChatReviewCard from "./ChatReviewCard.vue";
 
-// path-literals: content, the files a review's findings name as the card shows them
+// the files a review's findings name as the card shows them
 const REVIEW: ReviewFindings = {
     id: `review-1`,
     source: `codex`,

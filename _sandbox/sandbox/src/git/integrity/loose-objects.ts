@@ -8,7 +8,7 @@ import { inflateSync } from "node:zlib";
 // both pass, and the first `diff` that reads it dies on "inflate: data stream error"). Each file is inflated and hashed
 // against its own name, which is the one test that cannot be fooled by a file of the right size.
 
-// allow(silent-catch): a directory missing or gone mid-scan (a gc packing it) holds nothing left to read.
+// a directory missing or gone mid-scan (a gc packing it) holds nothing left to read.
 const namesIn = async (dir: string): Promise<string[]> => readdir(dir).catch((): string[] => []);
 
 // Past this a file is only checked for a zlib header: inflating every large blob would make the scan cost what a gc does.
@@ -35,7 +35,7 @@ export const looseObjectSound = (bytes: Buffer, sha: string): boolean => {
     }
     try {
         return createHash(sha.length === 40 ? "sha1" : "sha256").update(inflateSync(bytes)).digest("hex") === sha;
-        // allow(silent-catch): a stream that does not inflate (truncated, zeroed past its header) is the damage this looks for.
+        // a stream that does not inflate (truncated, zeroed past its header) is the damage this looks for.
     } catch {
         return false;
     }
@@ -62,7 +62,7 @@ export const scanLooseObjects = async (commonDir: string, deadline: number): Pro
             }
             const path = join("objects", fanout, name);
             // one read per loose object: the whole point is to look at the bytes, and a repo holds a few thousand
-            // allow(silent-catch): an object packed and pruned between the listing and the read is not damage.
+            // an object packed and pruned between the listing and the read is not damage.
             const bytes = await readFile(join(commonDir, path)).catch(() => undefined);
             scanned += 1;
             if (bytes !== undefined && !looseObjectSound(bytes, `${fanout}${name}`)) {

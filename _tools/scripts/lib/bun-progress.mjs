@@ -123,7 +123,7 @@ export const cpuTicks = (pids, procRoot = "/proc") => {
             // Fields 14 and 15 of stat(5), counted after the name: utime, stime.
             ticks += Number(fields[11]) + Number(fields[12]);
         } catch {
-            // allow(silent-catch): a process that exited between the listing and the read used nothing more
+            // a process that exited between the listing and the read used nothing more
         }
     }
     return ticks;
@@ -192,7 +192,7 @@ export const watchProgress = (
             try {
                 process.kill(pid, "SIGKILL");
             } catch {
-                // allow(silent-catch): a process already gone is the outcome the kill was for
+                // a process already gone is the outcome the kill was for
             }
         }
     }, checkMs);
@@ -218,7 +218,7 @@ export const hookLines = (file, read = (path) => readFileSync(path, "utf8")) => 
     try {
         text = read(file);
     } catch {
-        // allow(silent-catch): a file moved since bun named it has no lines to name
+        // a file moved since bun named it has no lines to name
         return [];
     }
     return text.split("\n").flatMap((line, index) => (/\b(?:beforeAll|afterAll)\s*\(/u.test(line) ? [`${file}:${String(index + 1)}`] : []));

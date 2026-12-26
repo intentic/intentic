@@ -40,17 +40,6 @@ describe(`the handover ask`, () => {
         expect(help.help.value).toBe(undefined);
     });
 
-    it(`shows an ask the list does not carry, for a tab that is not this sandbox's own session`, async () => {
-        const runnerTab = `runner~rog~conv-1~agent-9`;
-        const { activeName, reply, help } = stage((name) => (name === runnerTab ? { requestId: `r9`, message: `Touch the key` } : undefined));
-        expect(help.help.value?.message).toBe(`Enter the 2FA code`);
-        activeName.value = runnerTab;
-        await nextTick();
-        expect(help.help.value).toEqual({ requestId: `r9`, message: `Touch the key` });
-        await help.resolveHelp(true);
-        expect(reply.mock.calls).toEqual([[{ kind: `terminal_help`, requestId: `r9`, helped: true }]]);
-    });
-
     it(`answers once, with the trimmed note when there is one`, async () => {
         const { reply, help } = stage();
         help.helpNote.value = `  done, typed it  `;

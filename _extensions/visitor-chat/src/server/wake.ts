@@ -128,7 +128,7 @@ const frameOf = (line: string): Frame | undefined => {
     try {
         return FrameSchema.safeParse(JSON.parse(line)).data;
     } catch {
-        // allow(silent-catch): a line that is not a frame carries nothing for the visitor
+        // a line that is not a frame carries nothing for the visitor
         return undefined;
     }
 };
@@ -192,7 +192,7 @@ export const sseFromFrames = (dispatched: Response, automationId: string): Respo
         // two chunks, or one the visitor hears nothing of, would otherwise leave the rest of the answer unread.
         pull: async (controller) => {
             for (let said = false; !said; ) {
-                // allow(silent-catch): a dispatch stream cut mid-turn reads as one that closed, which is said below
+                // a dispatch stream cut mid-turn reads as one that closed, which is said below
                 const chunk = await reader?.read().catch(() => undefined);
                 if (chunk === undefined || chunk.done) {
                     controller.enqueue(encoder.encode(sseEvent(WEBCHAT_EVENT.error, VISITOR_FAILURE) + sseEvent(WEBCHAT_EVENT.done, ``)));
@@ -213,7 +213,7 @@ export const sseFromFrames = (dispatched: Response, automationId: string): Respo
                     }
                     if (over) {
                         controller.close();
-                        // allow(silent-catch): the turn is over and said so; a dispatch stream that will not cancel holds nothing
+                        // the turn is over and said so; a dispatch stream that will not cancel holds nothing
                         await reader?.cancel().catch(() => undefined);
                         return;
                     }
@@ -222,7 +222,7 @@ export const sseFromFrames = (dispatched: Response, automationId: string): Respo
         },
         // The visitor went away: the dispatch stream is let go and the turn runs on in the sandbox.
         cancel: async () => {
-            // allow(silent-catch): nobody is left to tell, and a stream that will not cancel holds nothing
+            // nobody is left to tell, and a stream that will not cancel holds nothing
             await reader?.cancel().catch(() => undefined);
         },
     });

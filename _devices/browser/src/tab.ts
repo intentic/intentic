@@ -115,7 +115,7 @@ export class Tab {
         this.#console = log;
         this.#watch = heard;
         this.#targetId = target.id;
-        // allow(silent-catch): without these the console stays empty and a dialog goes unheard, which browser_console and a hanging call then say; every other action still works
+        // without these the console stays empty and a dialog goes unheard, which browser_console and a hanging call then say; every other action still works
         await Promise.all([session.send("Runtime.enable"), session.send("Log.enable"), session.send("Page.enable")]).catch(() => undefined);
         return session;
     }
@@ -146,7 +146,7 @@ export class Tab {
     // A call into the page, given up on when a dialog opens before it answers; the call itself is left to finish whenever
     // the dialog is answered, its outcome unread.
     async raced<T>(call: Promise<T>): Promise<T | typeof DIALOG> {
-        // allow(silent-catch): a call that lost the race to a dialog fails or answers after nobody is listening
+        // a call that lost the race to a dialog fails or answers after nobody is listening
         call.catch(() => undefined);
         // One already open holds the call until it is answered, so nothing is waited for.
         if (this.#watch.dialog !== undefined) {
@@ -191,7 +191,7 @@ export class Tab {
     async interceptChoosers(enabled: boolean): Promise<void> {
         const session = this.#session;
         if (session !== undefined) {
-            // allow(silent-catch): a browser without interception shows its own chooser, which the action's answer then lacks
+            // a browser without interception shows its own chooser, which the action's answer then lacks
             await this.raced(session.send("Page.setInterceptFileChooserDialog", { enabled }).catch(() => undefined));
         }
     }

@@ -123,7 +123,7 @@ export async function* withPromptWait(frames: AsyncIterable<AgentEvent>, timing:
     } finally {
         // Stopped early by the reader: the runtime is told, without waiting on a pull it may never answer.
         if (!finished) {
-            // allow(silent-catch): the reader that could hear a failed teardown has gone; the runtime's own layers report it.
+            // the reader that could hear a failed teardown has gone; the runtime's own layers report it.
             void iterator.return?.(undefined)?.catch(() => undefined);
         }
     }

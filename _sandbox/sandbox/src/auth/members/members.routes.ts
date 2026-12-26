@@ -191,11 +191,11 @@ const selfAccess = async (
     // Full access runs every part of the sandbox, so it is said whole rather than left for the editor to infer.
     const manages = identity.tier === "maintainer" ? MANAGE_RIGHTS : identity.manages;
     const email = identity.email.toLowerCase();
-    // allow(silent-catch): the list is a picker's courtesy; planning reads the roster again and refuses on its own.
+    // the list is a picker's courtesy; planning reads the roster again and refuses on its own.
     const row = (await services.members.list().catch(() => [])).find((member) => member.email.toLowerCase() === email);
-    // allow(silent-catch): the same courtesy; an unreadable record leaves the picker at the row's own list.
+    // the same courtesy; an unreadable record leaves the picker at the row's own list.
     const connected = row?.aiAccounts === undefined ? [] : ((await services.accountConnectors?.keysOf(email).catch(() => [])) ?? []);
-    // allow(silent-catch): an unreadable request file costs the person only the "asked" mark, never their access answer.
+    // an unreadable request file costs the person only the "asked" mark, never their access answer.
     const asked = await services.accessRequests?.of(email).catch(() => undefined);
     return {
         tier: identity.tier,

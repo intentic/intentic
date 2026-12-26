@@ -629,7 +629,7 @@ test("events: a draft write is pushed to its writer's connections and nobody els
                     }
                 }
             } catch {
-                // allow(silent-catch): the abort at the end of the test ends the stream
+                // the abort at the end of the test ends the stream
             }
         })();
     };
@@ -685,7 +685,7 @@ test("events: a connection asking for roster changes is sent only the moved card
                     heard.push(...heardOf(frame));
                 }
             } catch {
-                // allow(silent-catch): the abort at the end of the test ends the stream
+                // the abort at the end of the test ends the stream
             }
         })();
         return heard;

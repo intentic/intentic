@@ -126,7 +126,7 @@ export const createBrokerSlice = ({ authRoot, asks, conversationGrants, host, cr
         }
         const connector = contributionFor(await contributionRegistry(host), "cli", card.config);
         const broker = connector === undefined ? undefined : brokerOf(connector.spec);
-        // allow(silent-catch): an unreadable policy reads as gateway delivery, which refuses the raw value rather than hands it over.
+        // an unreadable policy reads as gateway delivery, which refuses the raw value rather than hands it over.
         const delivery = await credentialPolicy.of(id).then(
             (policy) => policy.delivery,
             () => "gateway" as const,

@@ -39,7 +39,7 @@ const readVmByGetProcess = async (): Promise<VmFootprint | undefined> => {
         const { stdout } = await execBounded("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand(VM_SCRIPT)], { timeoutMs: READ_TIMEOUT_MS });
         return vmFromGetProcess(stdout);
     } catch {
-        // allow(silent-catch): a PowerShell that cannot run here leaves the working set to tasklist, whose failure is said.
+        // a PowerShell that cannot run here leaves the working set to tasklist, whose failure is said.
         return undefined;
     }
 };

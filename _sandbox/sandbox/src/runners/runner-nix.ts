@@ -32,7 +32,7 @@ export const pushNixDeclaration = async (
         return;
     }
     try {
-        // allow(silent-catch): an unmeasured profile is sent as that; the runner then asks its disk for any job's room.
+        // an unmeasured profile is sent as that; the runner then asks its disk for any job's room.
         const bytes = await profileBytes().catch(() => undefined);
         // Read last, so of two sends at once the later one carries the newer files.
         const files = await readNixDeclaration(services.workspace.root);

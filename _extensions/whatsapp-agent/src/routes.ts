@@ -66,7 +66,7 @@ const send = async (deps: RouteDeps, connection: AgentConnection, { text }: Cont
 // Measured and read through one descriptor, so what is uploaded is the file that was measured; opened without waiting,
 // so a pipe never holds the request.
 const readOutbound = async (path: string, limit: number): Promise<{ readonly size: number; readonly bytes?: Uint8Array<ArrayBuffer> } | undefined> => {
-    // allow(silent-catch): a file that cannot be opened is answered as none there.
+    // a file that cannot be opened is answered as none there.
     const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => undefined);
     if (handle === undefined) {
         return undefined;

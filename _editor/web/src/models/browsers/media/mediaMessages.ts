@@ -88,7 +88,7 @@ export const tokenReadOnly = (token: string): boolean => {
         const json = atob(payload.replaceAll(`-`, `+`).replaceAll(`_`, `/`));
         return parseJsonWith(json, TokenPayloadSchema)?.ro ?? false;
     } catch {
-        // allow(silent-catch): a token that is not castd's format is no hint either way; the hello will say.
+        // a token that is not castd's format is no hint either way; the hello will say.
         return false;
     }
 };

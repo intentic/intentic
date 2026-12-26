@@ -52,7 +52,7 @@ const exists = async (path: string): Promise<boolean> => {
         await access(path);
         return true;
     } catch {
-        // allow(silent-catch): a missing file is the answer, not a failure.
+        // a missing file is the answer, not a failure.
         return false;
     }
 };
@@ -91,7 +91,7 @@ const kindOf = async (path: string): Promise<"dir" | "file" | undefined> => {
     try {
         return (await stat(path)).isDirectory() ? "dir" : "file";
     } catch {
-        // allow(silent-catch): a missing file is the answer, not a failure.
+        // a missing file is the answer, not a failure.
         return undefined;
     }
 };

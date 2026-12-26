@@ -36,7 +36,7 @@ export const removeThrowawayHome = (home: string): void => {
             unlinkSync(link);
         }
     } catch {
-        // allow(silent-catch): no link was made (no real ~/.cache), or a test removed it; nothing reaches out of the home
+        // no link was made (no real ~/.cache), or a test removed it; nothing reaches out of the home
     }
     rmSync(home, { recursive: true, force: true });
 };

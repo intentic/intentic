@@ -17,7 +17,7 @@ export interface BadRef {
 
 // Every file under `refs/`, relative to the git dir.
 const refFiles = async (commonDir: string, under = "refs"): Promise<string[]> => {
-    // allow(silent-catch): a refs directory that cannot be listed holds no ref this can read either.
+    // a refs directory that cannot be listed holds no ref this can read either.
     const entries = await readdir(join(commonDir, under), { withFileTypes: true }).catch(() => []);
     const found: string[] = [];
     for (const entry of entries) {
@@ -34,7 +34,7 @@ const refFiles = async (commonDir: string, under = "refs"): Promise<string[]> =>
 
 // HEAD and each linked worktree's own HEAD.
 const headFiles = async (commonDir: string): Promise<string[]> => {
-    // allow(silent-catch): a repository with no linked worktrees has no worktrees directory.
+    // a repository with no linked worktrees has no worktrees directory.
     const worktrees = await readdir(join(commonDir, "worktrees")).catch((): string[] => []);
     return ["HEAD", ...worktrees.map((id) => `worktrees/${id}/HEAD`)];
 };
@@ -44,7 +44,7 @@ const reflogOf = (path: string): string => (path.startsWith("worktrees/") ? path
 
 // The new sha of the reflog's last line: `<old> <new> <who> <when>\t<why>`.
 const lastLogged = async (commonDir: string, path: string): Promise<string | undefined> => {
-    // allow(silent-catch): a ref without a reflog has nothing to be put back to.
+    // a ref without a reflog has nothing to be put back to.
     const log = await readFile(join(commonDir, reflogOf(path)), "utf8").catch(() => "");
     const last = log.split("\n").findLast((line) => line.trim() !== "");
     const sha = last?.split(" ")[1];
@@ -56,7 +56,7 @@ export const badRefs = async (commonDir: string): Promise<BadRef[]> => {
     const bad: BadRef[] = [];
     for (const path of [...(await headFiles(commonDir)), ...(await refFiles(commonDir))]) {
         // one small read per ref; a lock file beside one is a writer's, not a ref
-        // allow(silent-catch): a ref deleted between the listing and the read is not damage.
+        // a ref deleted between the listing and the read is not damage.
         const text = path.endsWith(".lock") ? undefined : await readFile(join(commonDir, path), "utf8").catch(() => undefined);
         if (text !== undefined && !SOUND_REF.test(text)) {
             const logged = await lastLogged(commonDir, path);

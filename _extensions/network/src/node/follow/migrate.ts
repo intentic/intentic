@@ -35,7 +35,7 @@ export const moveToV4 = async (deps: MoveDeps, source: Source & { readonly kind:
         // The sources table is the feed store's; a kind change keeps the id every item and setting hangs on.
         deps.feed.db.prepare(`UPDATE sources SET kind = 'intentic4', address = ? WHERE id = ? AND kind = ?`).run(locator, source.id, source.kind);
     } catch {
-        // allow(silent-catch): the one constraint an UPDATE of kind can break is UNIQUE(kind, address, schemaType), said here
+        // the one constraint an UPDATE of kind can break is UNIQUE(kind, address, schemaType), said here
         return fail(`this sandbox already follows ${locator} as an intentic-network/4 author; this source stays as it was`);
     }
     const moved = deps.feed.source(source.id);

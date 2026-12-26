@@ -59,7 +59,7 @@ export const realPathOf = async (path: string): Promise<string> => {
 // folder it leads to as well (protected-places.ts).
 const resolvePlaces = async (home: string): Promise<ProtectedPlace[]> => {
     const named = protectedPlaces(home);
-    // allow(silent-catch): a place that cannot be resolved (unreadable) is still protected where it is named
+    // a place that cannot be resolved (unreadable) is still protected where it is named
     const real = await Promise.all(named.map(async (place) => ({ ...place, path: await realPathOf(place.path).catch(() => place.path) })));
     return [...named, ...real.filter((place, index) => place.path !== named[index]?.path)];
 };
@@ -125,7 +125,7 @@ export const assertPath = async (
 export const assertHoldsNoProtected = async (real: string, path: string, scopes: DeviceScopes, intent: string): Promise<void> => {
     const listed = protectedWithin(real, await placesNow(), await rootForms(rootsOf(scopes)));
     // Only what is there: every platform's names are listed, and ~/Library/Keychains on Linux protects nothing.
-    // allow(silent-catch): a place that cannot be looked at is taken to be there
+    // a place that cannot be looked at is taken to be there
     const there = await Promise.all(listed.map(async (place) => await lstat(place.path).then(() => true, (error: NodeJS.ErrnoException) => error.code !== "ENOENT" && error.code !== "ENOTDIR")));
     const held = listed.filter((_place, index) => there[index] === true);
     const [first] = held;

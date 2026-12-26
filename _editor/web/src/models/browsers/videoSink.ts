@@ -15,8 +15,6 @@ import { reportClient } from "../../app/clientDiagnostics";
 import { readEdgeColour } from "./edgeColour";
 import { videoStream } from "./videoStream";
 
-export { commonColour } from "./edgeColour";
-
 const IMAGE_TYPES: ReadonlyMap<number | undefined, string> = new Map([
     [BROWSER_FRAME_TAGS.jpeg, `image/jpeg`],
     [BROWSER_FRAME_TAGS.webp, `image/webp`],
@@ -265,7 +263,7 @@ export const videoSink = (onError: (message: string) => void, events: VideoSinkE
                 return;
             }
             const drawn = codec === undefined ? whole.show(bytes, image, tag === BROWSER_FRAME_TAGS.svg ? DRAWN_SCALE : 1) : still.show(bytes, image, canvas);
-            // allow(silent-catch): an image this browser cannot read is one picture missed; the next is drawn over it.
+            // an image this browser cannot read is one picture missed; the next is drawn over it.
             void drawn.catch(() => undefined);
         },
         dropStill: still.moved,

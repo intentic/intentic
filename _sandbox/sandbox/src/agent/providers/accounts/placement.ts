@@ -102,7 +102,7 @@ const askPlanner = async <T>(
     if (burnRates === undefined || runOuts === undefined) {
         return undefined;
     }
-    // allow(silent-catch): the planner is advice on which ready account a turn goes on; the verdicts' order still answers.
+    // the planner is advice on which ready account a turn goes on; the verdicts' order still answers.
     return ask({ burnRates, runOuts }, { provider, model, accounts }).catch(() => undefined);
 };
 
@@ -170,7 +170,7 @@ const pickModelOf = async (services: Pick<Services, "providerCatalogs">, provide
     if (model !== undefined && model !== "") {
         return { id: model };
     }
-    // allow(silent-catch): an unreadable catalog only leaves the pick asking whether SOME turn can run, never fails the turn.
+    // an unreadable catalog only leaves the pick asking whether SOME turn can run, never fails the turn.
     const fallback = await services.providerCatalogs[provider].models().then(
         (catalog) => catalog.default,
         () => undefined,
@@ -302,7 +302,7 @@ export const moveDestinationFor = async (
     narrow: { readonly from: string | undefined; readonly harness: AgentHarness; readonly allows?: ((account: string) => boolean) | undefined },
 ): Promise<string | undefined> => {
     const allows = narrow.allows ?? (() => true);
-    // allow(silent-catch): verdicts that cannot be read move nothing; the turn stays held where it was refused.
+    // verdicts that cannot be read move nothing; the turn stays held where it was refused.
     const rows = await judgedOnLoop(services, provider, narrow.harness, model).catch((): readonly JudgedAccount[] => []);
     return rows === undefined ? undefined : (await moveTarget(services, provider, model, rows.filter((row) => row.id !== narrow.from && allows(row.id)), "spent"))?.id;
 };

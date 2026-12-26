@@ -139,7 +139,7 @@ const gnomeIdle = async (): Promise<LinuxPowerReading["gnome"]> => {
     return word === undefined || seconds === undefined ? undefined : { type: word, seconds };
 };
 
-// allow(silent-catch): a folder that cannot be listed (no /sys/class/power_supply) holds nothing this reads
+// a folder that cannot be listed (no /sys/class/power_supply) holds nothing this reads
 const entries = async (dir: string): Promise<string[]> => await readdir(dir).catch(() => []);
 
 const hasBattery = async (): Promise<boolean | undefined> => {

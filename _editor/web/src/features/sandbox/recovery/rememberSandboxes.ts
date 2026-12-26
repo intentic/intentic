@@ -27,7 +27,7 @@ const askIdentity = async (): Promise<string | undefined> => {
         const parsed = response.ok ? PlatformIdentitySchema.safeParse(await response.json()) : undefined;
         return parsed?.success === true ? parsed.data.identity : undefined;
     } catch {
-        // allow(silent-catch): a platform that cannot say which database it reads is remembered without one.
+        // a platform that cannot say which database it reads is remembered without one.
         return undefined;
     }
 };
@@ -57,7 +57,7 @@ const askAboutMissing = async (email: string): Promise<void> => {
     if (asked.length === 0) {
         return;
     }
-    // allow(silent-catch): an unanswered lookup forgets nothing and is asked again with the next list; see the comment above.
+    // an unanswered lookup forgets nothing and is asked again with the next list; see the comment above.
     const answer = await apiClient.sandbox.lookup({ sandboxIds: asked.map((each) => each.sandboxId) }).catch(() => undefined);
     for (const { sandboxId, entry } of asked) {
         const standing = answer?.sandboxes.find((held) => held.sandboxId === sandboxId)?.standing;

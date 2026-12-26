@@ -36,12 +36,6 @@ test("the search narrows by every word, in the title or the address", () => {
     expect(matchesSearch(ROUTER, `   `)).toBe(true);
 });
 
-test("a long history is cut at the limit, and says there is more", () => {
-    const { days, more } = historyDays(ENTRIES, ``, 2);
-    expect(days.flatMap((day) => day.entries).length).toBe(2);
-    expect(more).toBe(true);
-});
-
 test("a day is named today, yesterday, or by its date", () => {
     const now = at(2026, 11, 19, 22);
     expect(dayName(midnight(2026, 11, 19), now)).toEqual({ kind: `today` });

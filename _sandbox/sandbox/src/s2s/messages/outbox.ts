@@ -158,7 +158,7 @@ const post = async (deps: Pick<OutboxDeps, "fetch">, url: string, envelope: S2sE
         const answer = AnswerSchema.safeParse(parseJsonOr(await response.text(), undefined)).data;
         return { status: response.status, retryAfter: response.headers.get("retry-after") ?? undefined, error: answer?.error, code: answer?.code };
     } catch {
-        // allow(silent-catch): a sandbox that does not answer at all is the commonest case here, said as status 0.
+        // a sandbox that does not answer at all is the commonest case here, said as status 0.
         return { status: 0, error: "it did not answer" };
     }
 };

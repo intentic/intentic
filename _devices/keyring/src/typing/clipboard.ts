@@ -46,7 +46,7 @@ export const clearingClipboard = (tool: ClipboardTool, wait: (ms: number) => Pro
                         await tool.clearIf(value);
                     }
                 })
-                // allow(silent-catch): a clear that failed leaves the value where the person put it, and nothing here can say so
+                // a clear that failed leaves the value where the person put it, and nothing here can say so
                 .catch(() => undefined);
             return written;
         },

@@ -65,7 +65,7 @@ export const edgeTransportReader = (ask: Ask = fetch, now: () => number = Date.n
                 const health: unknown = await response.json();
                 return { transports: declaredTransports(health), ownDomains: declaresOwnDomains(health) };
             } catch {
-                // allow(silent-catch): an edge that does not answer declares nothing, and nothing is what the row then says.
+                // an edge that does not answer declares nothing, and nothing is what the row then says.
                 return NOTHING;
             }
         })().then((answer) => {

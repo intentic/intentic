@@ -192,7 +192,7 @@ const settleTo = async (config: Config, machine: HostedGateMachine, wanted: stri
     let last: FlyMachineCurrent | undefined;
     const settled = await pollFor(
         async () => {
-            // allow(silent-catch): an unanswered read is one more attempt; the bound decides, not the refusal
+            // an unanswered read is one more attempt; the bound decides, not the refusal
             const read = await getMachineConfig(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => undefined);
             last = read ?? last;
             return read?.state === wanted ? read : undefined;
@@ -205,7 +205,7 @@ const settleTo = async (config: Config, machine: HostedGateMachine, wanted: stri
 // Stops a machine and waits until it reads stopped, so the next config replacement leaves it stopped rather than
 // restarting it. Bounded: a machine that will not say so is replaced anyway.
 const stopAndSettle = async (config: Config, machine: HostedGateMachine): Promise<void> => {
-    // allow(silent-catch): a refused stop (a probe that already exited) is judged by the state read below, not by the refusal
+    // a refused stop (a probe that already exited) is judged by the state read below, not by the refusal
     await stopMachine(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => undefined);
     await settleTo(config, machine, `stopped`);
 };
@@ -517,7 +517,7 @@ const pinTarget = async (target: FlyMachineConfig, logger: Logger | undefined): 
     if (target.image.includes(`@sha256:`) || ref === undefined) {
         return target;
     }
-    // allow(silent-catch): an unreachable registry is the same answer as no digest, logged below
+    // an unreachable registry is the same answer as no digest, logged below
     const digest = await digestOf(ref).catch(() => undefined);
     if (digest === undefined) {
         logger?.warn({ image: target.image }, `hosted image gate: the target's tag did not resolve to a digest; the probe's own digest will pin it`);

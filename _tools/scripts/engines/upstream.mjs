@@ -138,7 +138,7 @@ const pointerVersions = async ({ url, artifact, arches }) => {
         const at = Date.parse(build.headers.get("last-modified") ?? "");
         return build.ok && Number.isFinite(at) ? [{ version, at }] : undefined;
     } catch {
-        // allow(silent-catch): an unreachable CDN must read as "could not ask", which leaves the pin where it is
+        // an unreachable CDN must read as "could not ask", which leaves the pin where it is
         return undefined;
     }
 };

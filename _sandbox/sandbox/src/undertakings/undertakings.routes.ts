@@ -90,7 +90,7 @@ export const undertakingsRoutes = (store: UndertakingStore, deps: UndertakingsDe
     };
 };
 
-// allow(module-state): one store per composed Services, collected with it; the undertakings routes and every route
+// one store per composed Services, collected with it; the undertakings routes and every route
 // serving a record must reach the same one, and a suite composing its own Services gets its own.
 const stores = new WeakMap<Services, UndertakingStore>();
 

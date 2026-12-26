@@ -191,7 +191,7 @@ const repoOutstanding = async (
     }
     // A refused delta made solely of newly added files `main` now ignores (e.g. build output captured while a
     // `.gitignore` was absent) has nothing to land and must not keep the card stuck on "resolve" (GitHub issue #76).
-    // allow(silent-catch): an unread answer keeps the work outstanding, the side no work is lost on.
+    // an unread answer keeps the work outstanding, the side no work is lost on.
     if (await onlyIgnoredAdditions(main, anchor, tip, UNDERIVED, git).catch(() => false)) {
         return false;
     }

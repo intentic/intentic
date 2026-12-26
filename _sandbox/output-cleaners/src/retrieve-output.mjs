@@ -37,7 +37,7 @@ const logRetrieval = () => {
         mkdirSync(logsDir, { recursive: true });
         appendFileSync(join(logsDir, "retrieve-stats.jsonl"), `${JSON.stringify(row)}\n`);
     } catch {
-        // allow(silent-catch): retrieval logging is best-effort telemetry; a full disk or a read-only dir must
+        // retrieval logging is best-effort telemetry; a full disk or a read-only dir must
         // cost the row, never the retrieval.
     }
 };

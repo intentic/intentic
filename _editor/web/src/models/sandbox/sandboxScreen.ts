@@ -149,7 +149,7 @@ export const landOnAfterSwitch = (sandboxId: string, path: string): void => {
 
 // A navigation under way whose address names its sandbox selects that sandbox itself (router/shellGates.ts), and the
 // selection must not be answered by the landing below as a switch asked for elsewhere: the route already is the answer.
-// allow(module-state): the one navigation in flight that chose its sandbox, until it lands or fails
+// the one navigation in flight that chose its sandbox, until it lands or fails
 let routeChoosing = false;
 
 /** Says a navigation under way is choosing the sandbox its address names; it lands or fails before the next. */

@@ -45,7 +45,7 @@ export const readPowerSnapshot = async (): Promise<PowerSnapshot | undefined> =>
     try {
         parsed = JSON.parse(text);
     } catch {
-        // allow(silent-catch): said as the stop below, which names the file
+        // said as the stop below, which names the file
         parsed = undefined;
     }
     const snapshot = PowerSnapshotSchema.safeParse(parsed);
@@ -116,7 +116,7 @@ const writeAll = async (io: PowerIo, reading: WindowsPowerReading, writes: reado
     }
     if (failed.length < writes.length) {
         // A stamp that cannot be written costs only a stale reading for up to half an hour (POWER_REFRESH_MS): never a failed run.
-        // allow(silent-catch): a missing stamp only leaves the resident's reading stale for up to half an hour (POWER_REFRESH_MS)
+        // a missing stamp only leaves the resident's reading stale for up to half an hour (POWER_REFRESH_MS)
         await io.changed().catch(() => undefined);
     }
     return { failed, activateFailed };

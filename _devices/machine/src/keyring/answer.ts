@@ -63,7 +63,7 @@ export const keyringAnswer = async <A extends { readonly ok: boolean }>(
             throw new KeyringCliError(result.code, asStop(words.failed, result.refusal));
         }
         ui.close();
-        // allow(terminal-output): the --json refusal the desktop app reads
+        // the --json refusal the desktop app reads
         cli.process.stdout.write(`${JSON.stringify({ ok: false, code: result.code, refusal: flat(result.refusal) })}\n`);
         markFailed(cli);
         return;
@@ -73,7 +73,7 @@ export const keyringAnswer = async <A extends { readonly ok: boolean }>(
     }
     if (json) {
         ui.close();
-        // allow(terminal-output): the --json answer the desktop app reads
+        // the --json answer the desktop app reads
         cli.process.stdout.write(`${JSON.stringify(result)}\n`);
         return;
     }

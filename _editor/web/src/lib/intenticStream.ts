@@ -70,7 +70,7 @@ export async function untilResult(frames: AsyncIterable<IntenticLine>, options: 
         signal.addEventListener(`abort`, onAbort, { once: true });
         detach = () => signal.removeEventListener(`abort`, onAbort);
     });
-    // allow(silent-catch): raced on every pull, which observes it; this only keeps an abort after settling from reading as unhandled.
+    // raced on every pull, which observes it; this only keeps an abort after settling from reading as unhandled.
     aborted.catch(() => undefined);
     let result: IntenticLine | undefined;
     try {
@@ -92,7 +92,7 @@ export async function untilResult(frames: AsyncIterable<IntenticLine>, options: 
         detach?.();
         // Closes the stream (and frees its pool permit) when this stops before its end. Not awaited: after an abort the
         // pending pull holds it until the cancelled request lets go.
-        // allow(silent-catch): the outcome is already decided; a stream that fails while closing has nothing left to say.
+        // the outcome is already decided; a stream that fails while closing has nothing left to say.
         void lines.return(undefined).catch(() => undefined);
     }
     if (result === undefined) {

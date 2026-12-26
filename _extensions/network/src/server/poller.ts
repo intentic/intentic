@@ -120,7 +120,7 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
         if (verify === undefined || source.kind !== "nostr") {return undefined;}
         try {
             return await fetchNostrProfile(nostrAuthor(source.address), { relays: relayUrls(settings.nostrRelays), query: verify.query, get: verify.get, cache: store, now, signal });
-        // allow(silent-catch): a profile that cannot be read leaves the items as the relays gave them
+        // a profile that cannot be read leaves the items as the relays gave them
         } catch { return undefined; }
     };
     // What one read brings into the store: its items (named as the key's profile names its author), the source's face, and
@@ -164,7 +164,7 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
                 const { proof, original } = await verifyAtprotoPost(post, deps);
                 if (signal.aborted) {return;}
                 store.setProof(item.id, proof.status === "pending" ? { ...item.proof, detail: proof.detail, checkedAt: proof.checkedAt } : proof, original);
-            // allow(silent-catch): one post's check that throws leaves it pending for the next read; the others go on
+            // one post's check that throws leaves it pending for the next read; the others go on
             } catch { continue; }
         }
     };
@@ -198,7 +198,7 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
         },
         // Whether a read is in flight now, as the feed says while its first items arrive.
         reading(): boolean { return running !== undefined; },
-        // allow(silent-catch): a read that ends in error while stopping is the stop itself; nothing is left to report
+        // a read that ends in error while stopping is the stop itself; nothing is left to report
         async stop(): Promise<void> { controller.abort(); await running?.catch(() => {}); },
     };
 };

@@ -171,7 +171,7 @@ const s3ShareStore = (options: {
                 if (!state.over) {
                     throw error;
                 }
-                // allow(silent-catch): an object never created has nothing to delete; a leftover is the share purge's
+                // an object never created has nothing to delete; a leftover is the share purge's
                 await client.delete(key).catch(() => undefined);
                 return undefined;
             }

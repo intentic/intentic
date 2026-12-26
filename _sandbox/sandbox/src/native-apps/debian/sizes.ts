@@ -37,7 +37,7 @@ export const createSizes = (system: Pick<LinuxAppsSystem, "apt" | "listsRead" | 
         of: (name) => sizes.get(name) || undefined,
         sweep: () => {
             sizing ??= count()
-                // allow(silent-catch): a count apt refused leaves those sizes unknown, drawn as no size; the next job's end counts again.
+                // a count apt refused leaves those sizes unknown, drawn as no size; the next job's end counts again.
                 .catch(() => undefined);
         },
         forget: () => {

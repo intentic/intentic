@@ -54,7 +54,7 @@ const commandOf = async (c: OpenCodeClient, id: string, cwd: string): Promise<st
         const { data } = await c.shell.get({ id, location: { directory: cwd } });
         return data.status === "running" ? data.command : undefined;
     } catch {
-        // allow(silent-catch): a shell that cannot be read is still stopped below, said by its id
+        // a shell that cannot be read is still stopped below, said by its id
         return `(background shell ${id})`;
     }
 };
@@ -86,7 +86,7 @@ export const leaveTurn = async (c: OpenCodeClient, turn: LeftTurn, family: LeftF
     const stopped = await Promise.all(
         [...(family?.shells() ?? [])].map(async (id) => {
             const command = await commandOf(c, id, turn.cwd);
-            // allow(silent-catch): a shell that already ended has nothing left to stop
+            // a shell that already ended has nothing left to stop
             await c.shell.remove({ id, location: { directory: turn.cwd } }).catch(() => {});
             return command;
         }),
@@ -101,7 +101,7 @@ export const leaveTurn = async (c: OpenCodeClient, turn: LeftTurn, family: LeftF
     turn.say?.(stoppedNotice(commands, because));
     if (session !== undefined && turn.sealed !== true) {
         const text = stoppedNote(commands, because, ending.route?.adopts === true);
-        // allow(silent-catch): a session that cannot take the note still has the person's notice
+        // a session that cannot take the note still has the person's notice
         await c.session.synthetic({ sessionID: session, text, resume: false }).catch(() => {});
     }
 };

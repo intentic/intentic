@@ -495,7 +495,7 @@ export const status = buildCommand<StatusFlags>({
         const mutagen = await pairedMutagen();
         const report = await deviceStatus(mutagen);
         if (flags.json) {
-            // allow(terminal-output): the --json document the desktop app's tray and screen read
+            // the --json document the desktop app's tray and screen read
             this.process.stdout.write(`${JSON.stringify(report)}\n`);
             return;
         }

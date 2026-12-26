@@ -26,7 +26,7 @@ export type OpenFile =
 
 // The large files the reader said to open anyway, by path, for as long as the window lives: asked once, not again on
 // every return to the tab. Reactive, since an answer re-resolves the tab (claimOf).
-// allow(module-state): the one window's answers about its files
+// the one window's answers about its files
 const openedAnyway = shallowReactive(new Set<string>());
 
 /** The reader's word to open `path` here despite its size. */

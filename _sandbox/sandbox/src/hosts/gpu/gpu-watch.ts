@@ -61,7 +61,7 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
     const pass = createCrashWatch({
         logsDir,
         self: async () => hostRunningSelf(services),
-        // allow(silent-catch): a listing that failed leaves the machine unknown, and the next pass asks again
+        // a listing that failed leaves the machine unknown, and the next pass asks again
         findSelf: () => void devices(services).catch(() => undefined),
         pinged: (door) => services.hostHub.state(door).pinged,
         connected: () => services.hostHub.connected(),

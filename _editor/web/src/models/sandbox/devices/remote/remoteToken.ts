@@ -69,7 +69,7 @@ export const tokenKeeper = (options: TokenKeeperOptions): TokenKeeper => {
                 options.renewed(token);
             }
         } catch {
-            // allow(silent-catch): the socket keeps the token it has, and the next try is planned; a socket closed for its
+            // the socket keeps the token it has, and the next try is planned; a socket closed for its
             // token asks for a fresh one when it dials.
             if (!disposed) {
                 plan(RETRY_MS);

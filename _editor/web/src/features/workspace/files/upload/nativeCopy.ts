@@ -50,7 +50,7 @@ const localPort = (): number | undefined => {
         const reached = new URL(base);
         const port = Number(reached.port);
         return reached.origin === new URL(target.base).origin && port > 0 ? port : undefined;
-        // allow(silent-catch): an address that does not parse is not one the app could find a container by.
+        // an address that does not parse is not one the app could find a container by.
     } catch {
         return undefined;
     }

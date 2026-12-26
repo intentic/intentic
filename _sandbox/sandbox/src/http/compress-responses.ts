@@ -66,7 +66,7 @@ const encodeAsset = async (key: string, coding: Coding, body: Buffer): Promise<U
         staticPending.add(key);
         void encodeOnce(coding, body, "static")
             .then((copy) => keepStatic(key, copy))
-            // allow(silent-catch): the static copy is an optimisation; without it the next send encodes again
+            // the static copy is an optimisation; without it the next send encodes again
             .catch(() => undefined)
             .finally(() => staticPending.delete(key));
     }

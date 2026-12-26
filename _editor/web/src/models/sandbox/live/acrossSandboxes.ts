@@ -57,7 +57,7 @@ export interface AcrossOptions<T extends AcrossRecord> {
 // After a failed read, the box's placement may have changed (a machine that fell asleep): refresh the cached list, which
 // coalesces concurrent readers, and take the row as it now reads.
 const withFreshPlacement = async (sandbox: SandboxSummary, list: () => Promise<readonly SandboxSummary[]>, current: () => readonly SandboxSummary[]): Promise<SandboxSummary> => {
-    // allow(silent-catch): the placement refresh is best effort; the read's own failure is already written as unreachable
+    // the placement refresh is best effort; the read's own failure is already written as unreachable
     await Promise.resolve().then(() => list()).catch(() => undefined);
     return current().find((box) => box.id === sandbox.id) ?? sandbox;
 };
@@ -101,7 +101,7 @@ const watchAcross = ({ pollMs, targets, resting, tick, readAll, readEntered }: W
 export const createAcrossStore = <T extends AcrossRecord>(options: AcrossOptions<T>): AcrossStore<T> => {
     const boxes = shallowRef<Record<string, T>>({});
     const { sandboxes, activeSandboxId, list } = useSandbox();
-    // allow(silent-catch): the list is best effort here; a sleeper whose wake it would have shown is read on the next tick
+    // the list is best effort here; a sleeper whose wake it would have shown is read on the next tick
     const relist = (): void => void Promise.resolve().then(() => list()).catch(() => undefined);
 
     // The sandboxes these stores read: ones that have checked in, excluding the one being streamed.

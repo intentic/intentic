@@ -24,7 +24,7 @@ export const senderOrigin = (sender: { readonly origin?: string; readonly url?: 
     try {
         return sender.url === undefined ? undefined : new URL(sender.url).origin;
     } catch {
-        // allow(silent-catch): a sender address that does not parse names no origin, and is refused as none
+        // a sender address that does not parse names no origin, and is refused as none
         return undefined;
     }
 };

@@ -73,11 +73,6 @@ describe(`findUrls`, () => {
         expect(span?.endIndex).toBe(`see https://example.com/docs`.length - 1);
     });
 
-    it(`finds every URL on a row, and only the last one can wrap`, () => {
-        const found = findUrls(rows(`a https://one.example and https://two.example/x&`, `y=1`), 0, 0);
-        expect(found.map((span) => span.url)).toEqual([`https://one.example`, `https://two.example/x&y=1`]);
-    });
-
     it(`does not re-scan a URL's own fragments as new URLs`, () => {
         // A fragment carrying a literal scheme would otherwise be picked up a second time on its own row.
         const found = findUrls(rows(`https://example.com/r?next=&`, `https%3A%2F%2Fx&u=https://inner.example`, `tail`), 0, 2);

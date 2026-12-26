@@ -297,7 +297,7 @@ const ruleFilesUnder = async (root: string): Promise<string[]> => {
             return;
         }
         visited += 1;
-        // allow(silent-catch): a folder that cannot be listed holds no rule Cursor could load from it either.
+        // a folder that cannot be listed holds no rule Cursor could load from it either.
         const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
         for (const entry of entries) {
             if (entry.isFile() && RULE_FILES.has(entry.name)) {
@@ -308,7 +308,7 @@ const ruleFilesUnder = async (root: string): Promise<string[]> => {
         }
     };
     const listed = async (dir: string): Promise<void> => {
-        // allow(silent-catch): a rules folder that is absent or unreadable lists none.
+        // a rules folder that is absent or unreadable lists none.
         const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
         for (const entry of entries) {
             if (entry.isFile() && /\.(md|mdc)$/u.test(entry.name)) {
@@ -329,7 +329,7 @@ export const instructionRefusal = async (shield: TurnShield, root: string, label
     for (const file of await ruleFilesUnder(root)) {
         // Measured and read through one descriptor, so a file swapped in between (for one past the cap, or a pipe) is not read.
         const reading = withRegularFile(file, {}, async (handle, info) => (info.size === 0 || info.size > MAX_RULE_BYTES ? undefined : await handle.readFile("utf8")));
-        // allow(silent-catch): a file that cannot be read measures as empty and is skipped, as Cursor could not load it.
+        // a file that cannot be read measures as empty and is skipped, as Cursor could not load it.
         const text = await reading.catch(() => undefined);
         if (text === undefined) {
             continue;

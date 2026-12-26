@@ -138,7 +138,7 @@ const forwardOrListed = async (
     try {
         return await forward(port);
     } catch (error) {
-        // allow(silent-catch): a list that cannot be read is no evidence the forward landed; the forward's own failure is what gets reported.
+        // a list that cannot be read is no evidence the forward landed; the forward's own failure is what gets reported.
         const known = listed === undefined ? undefined : await listed(port).catch(() => undefined);
         if (known !== undefined) {
             return known;

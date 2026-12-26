@@ -20,7 +20,7 @@ export const bareHost = (address: string): string | undefined => {
         const host = new URL(address.includes("://") ? address : `https://${address}`).hostname.toLowerCase();
         return host === "" ? undefined : host.replace(/^www\./, "");
     } catch {
-        // allow(silent-catch): an address that does not parse names no host, and naming a host is all this is asked.
+        // an address that does not parse names no host, and naming a host is all this is asked.
         return undefined;
     }
 };
@@ -36,7 +36,7 @@ export const accountSitesOf = async (
         // Started inside the chain, so a lookup that throws before it returns is caught the same way.
         const urls = await Promise.resolve(capability)
             .then(signInUrls)
-            // allow(silent-catch): a card whose extension is gone names no site, and a host it cannot name steers nothing.
+            // a card whose extension is gone names no site, and a host it cannot name steers nothing.
             .catch(() => []);
         const hosts = [...new Set(urls.map(bareHost).filter((host): host is string => host !== undefined))];
         if (hosts.length > 0) {

@@ -149,7 +149,7 @@ const askOriginal = async (): Promise<void> => {
             original.value = kept;
         }
     } catch {
-        // allow(silent-catch): the notice is a courtesy, and a backend that couldn't say is asked again at the next save.
+        // the notice is a courtesy, and a backend that couldn't say is asked again at the next save.
         originalAsked = false;
     }
 };

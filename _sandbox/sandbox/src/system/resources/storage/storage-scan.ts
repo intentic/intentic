@@ -306,7 +306,7 @@ export const scanStorage = async (options: ScanOptions): Promise<StorageScan> =>
     };
 
     // Asked alongside the walk: sizing its volumes takes the engine about as long as the walk takes the disk.
-    // allow(silent-catch): an engine that will not answer is one this scan has nothing to say about, as when none runs
+    // an engine that will not answer is one this scan has nothing to say about, as when none runs
     const engine = options.docker?.().catch(() => undefined);
     let unreadable = 0;
     let complete = true;

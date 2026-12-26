@@ -525,7 +525,7 @@ const runFix = async (
     state.fixing = true;
     const releases = new Map(touches.map((touched) => [touched, seams.hold(touched)] as const));
     const doings = new Set<string>();
-    // allow(silent-catch): a side that cannot be told leaves the restart line without it and writes no intent
+    // a side that cannot be told leaves the restart line without it and writes no intent
     const side = await seams.side?.().catch(() => undefined);
     const restarting = (about: string, doing: string): string => {
         const intent = restartIntent(doing, trigger, side ?? "linux", hostname(), seams.now());
@@ -566,7 +566,7 @@ const runFix = async (
 // and what the links are judged by until the next. A listing that fails keeps the last one that answered.
 // Answers whether the listing answered.
 const relist = async (state: KeeperState, seams: KeeperSeams, records: readonly string[]): Promise<boolean> => {
-    // allow(silent-catch): a listing that fails is Docker being down; the last one that answered (and the trash read with it) still stands
+    // a listing that fails is Docker being down; the last one that answered (and the trash read with it) still stands
     const listed = await seams.listing().catch(() => undefined);
     if (listed === undefined) {
         return false;
@@ -587,7 +587,7 @@ const relist = async (state: KeeperState, seams: KeeperSeams, records: readonly 
     state.sleepers.counted = state.sleepers.slugs.size;
     sleepersChanged(state.sleepers);
     const containers = new Set(listed.map((row) => row.slug));
-    // allow(silent-catch): a trash that cannot be read is none (keeperScope): no record is taken for a sandbox on a guess
+    // a trash that cannot be read is none (keeperScope): no record is taken for a sandbox on a guess
     state.trashed = records.some((slug) => !containers.has(slug)) ? await seams.trashed().catch(() => undefined) : [];
     return true;
 };

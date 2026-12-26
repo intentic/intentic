@@ -43,7 +43,7 @@ const attentionSource = (): AttentionSource => {
         reachable: (id) => sandboxScopeOf(id).reachable.value,
         onScreen,
         read: attentionRead,
-        // allow(silent-catch): the list is best effort here; the read's own failure is what the tile already says
+        // the list is best effort here; the read's own failure is what the tile already says
         relist: () => void Promise.resolve().then(() => list()).catch(() => undefined),
     };
 };

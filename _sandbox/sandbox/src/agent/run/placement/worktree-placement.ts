@@ -153,7 +153,7 @@ const spanFrom = async (
             ? fallback
             : await anchorOf({ parent: recorded.parent }, dir, deps.agentWorktrees.mainDir(recorded.repo), tip, recorded.landedTip, recorded.base);
     } catch {
-        // allow(silent-catch): a checkout git cannot read keeps the recorded anchor, as every turn before this did.
+        // a checkout git cannot read keeps the recorded anchor, as every turn before this did.
         return fallback;
     }
 };
@@ -197,7 +197,7 @@ const mainHeadsOf = async (deps: Pick<Services, "agentWorktrees">, repos: Conver
     new Map(
         await Promise.all(
             repos.map(async ({ repo }) => {
-                // allow(silent-catch): a main line git cannot read is not known to have moved, so nothing is asked; the
+                // a main line git cannot read is not known to have moved, so nothing is asked; the
                 // land's own rebase still reads it, and reports what it finds.
                 const head = await mainLineSha(deps.agentWorktrees.mainDir(repo)).catch(() => undefined);
                 return [repo, head] as const;

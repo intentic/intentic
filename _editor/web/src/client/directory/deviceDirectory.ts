@@ -80,7 +80,7 @@ const read = (): DeviceDirectory => {
     return parseJsonWith(raw, DirectorySchema) ?? EMPTY;
 };
 
-// allow(module-state): the device's memory, mirrored so cards and screens react to every write
+// the device's memory, mirrored so cards and screens react to every write
 const directory = ref<DeviceDirectory>(read());
 
 const write = (next: DeviceDirectory): void => {

@@ -69,9 +69,9 @@ const DISABLED_REASONS = ["SERVICE_DISABLED", "accessNotConfigured"];
 const SCOPE_REASONS = ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"];
 
 // Google's sentence, read only where a refusal carries no reason at all.
-// allow(dependency-text): Google API error.message; an unmatched 403 is relayed as Google phrased it.
+// Google API error.message; an unmatched 403 is relayed as Google phrased it.
 const saysDisabled = (message: string): boolean => /has not been used|is disabled/i.test(message);
-// allow(dependency-text): Google API error.message; an unmatched 403 is relayed as Google phrased it.
+// Google API error.message; an unmatched 403 is relayed as Google phrased it.
 const saysScope = (message: string): boolean => /insufficient authentication scopes/i.test(message);
 
 // `challenge` is the WWW-Authenticate header, whose RFC 6750 error says a token's scope fell short.

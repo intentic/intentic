@@ -193,7 +193,7 @@ const contentOf = (root, path) => {
     try {
         return createHash("sha1").update(readFileSync(join(root, path))).digest("hex");
     } catch (error) {
-        // allow(silent-catch): a path that cannot be read is one the tree does not hold, which is what it records
+        // a path that cannot be read is one the tree does not hold, which is what it records
         return error?.code ?? "unreadable";
     }
 };

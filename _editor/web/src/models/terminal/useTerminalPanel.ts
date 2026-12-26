@@ -35,7 +35,7 @@ const closeSandboxTerminal = async (name: string): Promise<number> => {
     try {
         return await closeTerminal(name);
     } catch (error) {
-        // allow(compat-untagged): the close route ships after v1.443.0, in a release not yet tagged to name here
+        // the close route ships after v1.443.0, in a release not yet tagged to name here
         // A daemon from before the close route answers 404: the × ends the session outright there, as it always did.
         console.warn(`terminal ${name}: close refused, killing it instead`, error);
         await killTerminal(name);

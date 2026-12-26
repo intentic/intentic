@@ -48,7 +48,7 @@ const READ_RETRIES = 3;
 // sent; `refused`, refused by the daemon on access grounds the editor did not foresee. Read by the sandbox client, which
 // knows what an access refusal looks like and registers its reading when it loads (client/sandbox/access/accessReason.ts).
 export type RefusalKind = `foreseen` | `refused`;
-// allow(module-state): the one reading of refusals, registered once by the sandbox client
+// the one reading of refusals, registered once by the sandbox client
 let refusalKindOf: (error: Error) => RefusalKind | undefined = () => undefined;
 export const readRefusalsWith = (read: (error: Error) => RefusalKind | undefined): void => {
     refusalKindOf = read;
@@ -208,7 +208,7 @@ const flushPersist = throttleTrailing(drainPersist, MIRROR_EVERY_MS);
 // window, and the buster and age checks are applied to it exactly as to a read made then.
 let earlyRead: Promise<PersistedClient | undefined> | undefined;
 export const readPersistedQueriesEarly = (): void => {
-    // allow(silent-catch): an unreadable store restores as empty, which is what the restore itself does with a failed read.
+    // an unreadable store restores as empty, which is what the restore itself does with a failed read.
     earlyRead ??= get<PersistedClient>(idbKey()).catch(() => undefined);
 };
 const takeEarlyRead = (): Promise<PersistedClient | undefined> => {
@@ -271,7 +271,7 @@ const claimMirror = (): void => {
             // Held for the page's life: the browser lets go of it with the page.
             return new Promise<void>(() => undefined);
         })
-        // allow(silent-catch): a refused lock leaves this window writing, as every window did before the lock.
+        // a refused lock leaves this window writing, as every window did before the lock.
         .catch(() => {
             writesMirror = true;
         });
@@ -332,7 +332,7 @@ export const restorePersistedQueries = async (userId: string): Promise<void> => 
                 whenIdle(() => {
                     owed = false;
                     if (!stopped) {
-                        // allow(silent-catch): Persisting the query cache is optional; current in-memory data remains usable.
+                        // Persisting the query cache is optional; current in-memory data remains usable.
                         void persistQueryClientSave(options).catch(() => undefined);
                     }
                 }),
@@ -348,7 +348,7 @@ export const restorePersistedQueries = async (userId: string): Promise<void> => 
         }
     };
     // The cache is only an optimization; a failed restore is empty and must never block the awaited navigation.
-    // allow(silent-catch): A failed cache restore must not block navigation; live queries fill the empty cache.
+    // A failed cache restore must not block navigation; live queries fill the empty cache.
     await persistQueryClientRestore(options).catch(() => undefined);
     markBoot(`restore`);
     if (stopped) {

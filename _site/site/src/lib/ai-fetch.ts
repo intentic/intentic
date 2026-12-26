@@ -116,6 +116,6 @@ export const sendAiFetch = async (env: WireEnv, siteOrigin: string, fetched: AiF
             body: JSON.stringify(aiFetchBatch(env.POSTHOG_KEY, siteOrigin, fetched, now)),
         });
     } catch {
-        // allow(silent-catch): a PostHog outage costs a count, never the page.
+        // a PostHog outage costs a count, never the page.
     }
 };

@@ -152,7 +152,7 @@ export function usePrivacySources() {
         sources: computed<PrivacyKnownSource[]>(() => query.data.value ?? []),
         // Resolves either way: the refusal is read from `forgetError`, so the button that pressed it only waits.
         forget: async (source: string): Promise<void> => {
-            // allow(silent-catch): the mutation keeps its own error, which `forgetError` shows beside the button.
+            // the mutation keeps its own error, which `forgetError` shows beside the button.
             await forget.mutateAsync(source).catch(() => undefined);
         },
         forgetError: computed<Error | null>(() => forget.error.value),

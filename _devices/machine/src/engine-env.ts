@@ -98,7 +98,7 @@ export const readActiveEngine = (home: string = homeDir()): EngineRecord | undef
     try {
         text = readFileSync(join(home, STATE_DIR, "engine", "engine.json"), "utf8");
     } catch {
-        // allow(silent-catch): no record is no engine of ours, the same answer activeEngine gives an empty one
+        // no record is no engine of ours, the same answer activeEngine gives an empty one
         text = undefined;
     }
     return activeEngine(text);

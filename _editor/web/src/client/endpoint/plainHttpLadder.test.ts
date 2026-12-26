@@ -15,12 +15,12 @@ const PLAIN = localDaemonUrlInsecure(ID);
 jest.doMock("@intentic/sandbox-run/slug", () => ({ sandboxIdOfToken: async () => ID }));
 // No certified loopback name, so the candidates are the tunnel, then plain HTTP.
 const activeSandboxId = ref(`s1`);
-// allow(editor-module-mock): useEndpoint reads the loopback permission at module load, as the page's one route; there is no seam to hand it short of reshaping that singleton, and this suite is about the plain-HTTP ladder, not the permission.
+// useEndpoint reads the loopback permission at module load, as the page's one route; there is no seam to hand it short of reshaping that singleton, and this suite is about the plain-HTTP ladder, not the permission.
 jest.doMock("./localShortcut", () => ({
     shortcutAnswer: async () => `allowed` as const,
     useLocalShortcut: () => ({ ask: () => undefined }),
 }));
-// allow(editor-module-mock): useEndpoint takes the active sandbox at module load, as above; each case moves to a sandbox of its own, since the route and its ladder are kept per sandbox.
+// useEndpoint takes the active sandbox at module load, as above; each case moves to a sandbox of its own, since the route and its ladder are kept per sandbox.
 jest.doMock("../sandbox/useSandbox", () => ({
     useSandbox: () => ({
         active: ref({ token: TOKEN, hosted: null, localHostname: null }),

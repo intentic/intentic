@@ -23,7 +23,7 @@ export const HOST_HELD_MAX_AGE_MS = 5_000;
 export const readMemoryReading = async (
     readText: (path: string) => Promise<string | undefined> = (path) =>
         readFile(path, "utf8")
-            // allow(silent-catch): a file this kernel or platform does not have is the absent reading the formula handles
+            // a file this kernel or platform does not have is the absent reading the formula handles
             .catch(() => undefined),
 ): Promise<MemoryReading> => {
     const texts = new Map(await Promise.all(READING_FILES.map(async (path) => [path, await readText(path)] as const)));
@@ -55,7 +55,7 @@ export const hostAwareReading = (readSandbox: () => Promise<MemoryReading> = () 
         read: async (options) => {
             const [reading, room] = await Promise.all([
                 readSandbox(),
-                // allow(silent-catch): a host part that cannot be read is no host constraint, never no room
+                // a host part that cannot be read is no host constraint, never no room
                 host?.(options?.hostMaxAgeMs === undefined ? undefined : { maxAgeMs: options.hostMaxAgeMs }).catch(() => undefined),
             ]);
             return room === undefined ? reading : { ...reading, host: room };

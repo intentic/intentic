@@ -30,7 +30,7 @@ export const BUILD_COMMIT = ((): string | null => {
         }).trim();
         return sha === `` ? null : sha;
     } catch {
-        // allow(silent-catch): no git on PATH, or a tree exported without one, is a build with no commit to name
+        // no git on PATH, or a tree exported without one, is a build with no commit to name
         return null;
     }
 })();
@@ -175,7 +175,7 @@ const devSource = (): Plugin => ({
                 execFileSync(`git`, [`-C`, root, `branch`, `--show-current`], { encoding: `utf8`, stdio: [`ignore`, `pipe`, `ignore`] }).trim() ||
                 null;
         } catch {
-            // allow(silent-catch): not a git checkout, or no git; the branch stays null, which the tool reports as unknown.
+            // not a git checkout, or no git; the branch stays null, which the tool reports as unknown.
         }
         const source = { root, branch, startedBy: process.env[`INTENTIC_TURN_OWNER`] ?? null, startedAt: new Date().toISOString() };
         return { define: { "import.meta.env.DEV_SOURCE": JSON.stringify(source) } };
@@ -204,7 +204,7 @@ const compactDevJson = (): Plugin => ({
         try {
             text = JSON.stringify(JSON.parse(readFileSync(file, `utf8`)));
         } catch {
-            // allow(silent-catch): Vite reads the file itself and reports the parse error in its own words.
+            // Vite reads the file itself and reports the parse error in its own words.
             return undefined;
         }
         this.addWatchFile(file);
@@ -307,7 +307,7 @@ const lockHeld = (lock: string): boolean => {
         process.kill(pid, 0);
         return true;
     } catch {
-        // allow(silent-catch): a missing lock, unreadable owner or dead process is not a holder to wait for.
+        // a missing lock, unreadable owner or dead process is not a holder to wait for.
         return false;
     }
 };

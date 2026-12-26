@@ -126,7 +126,7 @@ test("abandoning a response after its headers closes the backend stream", async 
         caller.abort();
         await waitFor(() => expect(streamClosed).toBe(true), SETTLES);
     } finally {
-        // allow(silent-catch): an aborted fetch body is already closed; cancellation is only cleanup on a failed assertion.
+        // an aborted fetch body is already closed; cancellation is only cleanup on a failed assertion.
         await reader.cancel().catch(() => undefined);
     }
 });

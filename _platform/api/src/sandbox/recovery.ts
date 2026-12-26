@@ -177,7 +177,7 @@ const classicalPayload = (publicKeyPem: string, ticket: string): Buffer | undefi
         // allow(crypto-primitives): reads at1 until no ticket minted before at2 can still be live
         return edVerify(null, payload, createPublicKey(publicKeyPem), Buffer.from(parts[2] ?? ``, `base64url`)) ? payload : undefined;
     } catch {
-        // allow(silent-catch): a key or signature that does not parse verifies nothing, answered as undefined.
+        // a key or signature that does not parse verifies nothing, answered as undefined.
         return undefined;
     }
 };
@@ -190,7 +190,7 @@ const claimOf = (payload: Buffer, nowMs: number): AdoptionClaim | undefined => {
         }
         return { sandboxId: parsed.data.sub, userId: parsed.data.uid, expiresAt: parsed.data.exp * 1000 };
     } catch {
-        // allow(silent-catch): a ticket that does not parse is one of the ways of being invalid, answered as undefined.
+        // a ticket that does not parse is one of the ways of being invalid, answered as undefined.
         return undefined;
     }
 };

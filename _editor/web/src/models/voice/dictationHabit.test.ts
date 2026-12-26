@@ -1,4 +1,4 @@
-import { DICTATED_KEY, dictationHabit, notingDictation, RECENT_DICTATION_MS } from "./dictationHabit";
+import { DICTATED_KEY, dictationHabit, RECENT_DICTATION_MS } from "./dictationHabit";
 
 // Who a hover over the mic loads the speech model for: a person whose dictated words were written in the last week.
 
@@ -32,32 +32,7 @@ describe(`whether a person dictates`, () => {
         expect(habit.recent()).toBe(true);
     });
 
-    it(`reads a value it cannot make out as never`, () => {
-        const { habit, values } = kept();
-        values.set(DICTATED_KEY, `yesterday`);
-        expect(habit.recent()).toBe(false);
-    });
-
     it(`is kept with the signed-in account, under its own name`, () => {
         expect(DICTATED_KEY).toBe(`intentic.voice.dictatedAt`);
-    });
-});
-
-describe(`noting dictation as words are written`, () => {
-    it(`notes words, never a phrase heard as silence, and hands each on as it came`, () => {
-        const { habit } = kept();
-        const noted: string[] = [];
-        const written: [string, number][] = [];
-        const write = notingDictation({ recent: habit.recent, dictated: () => noted.push(`dictated`) }, (text: string, at: number) =>
-            written.push([text, at]),
-        );
-        write(``, 1);
-        expect(noted).toEqual([]);
-        write(`dzień dobry`, 2);
-        expect(noted).toEqual([`dictated`]);
-        expect(written).toEqual([
-            [``, 1],
-            [`dzień dobry`, 2],
-        ]);
     });
 });

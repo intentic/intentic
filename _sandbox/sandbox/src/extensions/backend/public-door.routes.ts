@@ -71,7 +71,7 @@ const segmentsOf = (pathname: string): { readonly extension: string; readonly re
         const [id = "", ...after] = decoded;
         return { extension: id, rest: after };
     } catch {
-        // allow(silent-catch): a path that does not decode names no route, which the caller answers 404
+        // a path that does not decode names no route, which the caller answers 404
         return undefined;
     }
 };

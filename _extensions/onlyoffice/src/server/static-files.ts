@@ -125,7 +125,7 @@ export const warmStatic = async (root: StaticRoot, relatives: readonly string[])
             }
             warmed += 1;
         } catch {
-            // allow(silent-catch): a file this could not warm is served the usual way on its first request.
+            // a file this could not warm is served the usual way on its first request.
         }
     }
     return warmed;
@@ -177,7 +177,7 @@ export const serveStatic = async (req: http.IncomingMessage, res: http.ServerRes
         }
         size = found.size;
     } catch {
-        // allow(silent-catch): a file the tree does not hold is the 404 this answers.
+        // a file the tree does not hold is the 404 this answers.
         notFound();
         return;
     }

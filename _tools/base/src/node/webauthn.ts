@@ -351,7 +351,7 @@ const signatureValid = (stored: StoredPublicKey, signed: Buffer, signature: Buff
         // allow(crypto-primitives): WebAuthn: the authenticator fixes the passkey's algorithm (ES256, EdDSA or RS256)
         return stored.alg === -8 ? verifyWithKey(undefined, signed, keyObjectOf(stored), signature) : verifyWithKey("sha256", signed, keyObjectOf(stored), signature);
     } catch {
-        // allow(silent-catch): a key node cannot import or a signature it cannot parse is a signature that does not verify, refused by the caller
+        // a key node cannot import or a signature it cannot parse is a signature that does not verify, refused by the caller
         return false;
     }
 };

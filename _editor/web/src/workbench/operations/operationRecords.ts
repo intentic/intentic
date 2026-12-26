@@ -112,9 +112,9 @@ interface Scope {
     readonly failure: RecordFailure;
     count: number;
 }
-// allow(module-state): which keys this window looks for in the sandbox's records, declared by families at module scope and by the extension host per extension
+// which keys this window looks for in the sandbox's records, declared by families at module scope and by the extension host per extension
 const scopes = new Map<string, Scope>();
-// allow(module-state): the live looks (`LedgerRecords.find`) to tell of a scope declared once they began, so they read again
+// the live looks (`LedgerRecords.find`) to tell of a scope declared once they began, so they read again
 const declared = new Set<() => void>();
 
 /**
@@ -156,7 +156,7 @@ const jsonOf = <V>(value: V, most: number): Json | undefined => {
         const text = JSON.stringify(value);
         // SAFETY: what JSON.parse reads back from JSON.stringify is JSON.
         return text === undefined || text.length > most ? undefined : (JSON.parse(text) as Json);
-        // allow(silent-catch): a value with a cycle or a BigInt in it is not carried; the run keeps it in this window
+        // a value with a cycle or a BigInt in it is not carried; the run keeps it in this window
     } catch {
         return undefined;
     }

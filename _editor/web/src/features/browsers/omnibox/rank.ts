@@ -5,7 +5,7 @@ import { engineName, type Keyword, parseKeyword, searchUrl } from "./engines";
 
 // What the address bar offers for the text typed so far, ranked here on every keystroke from what the editor already
 // holds (the profile's history, the open tabs, the engine's last suggestions), so it answers at the speed of typing
-// rather than of a round trip. Measured in rank.test.ts: 5,000 pages ranked well inside a frame.
+// rather than of a round trip.
 //
 // The first row is what Enter does: the page the text completes to inline ("192" to "192.168.0.168", the rest selected),
 // a keyword search, the sandbox the text names in full, the address typed, or a search. Below it: sandboxes, pages from
@@ -234,7 +234,7 @@ export const shownAddress = (url: string): string => {
     try {
         return decodeURI(trimmed);
     } catch {
-        // allow(silent-catch): an address with a stray `%` is shown as it was written.
+        // an address with a stray `%` is shown as it was written.
         return trimmed;
     }
 };

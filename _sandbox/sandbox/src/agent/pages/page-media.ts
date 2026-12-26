@@ -53,7 +53,7 @@ export const mediaRecorder = (roots: readonly string[]) => {
         if (!isStreamedExtension(extension)) {
             return refuse(named, `not a video or audio format a browser plays (${Object.keys(STREAMED_MEDIA_TYPES).join(", ")})`);
         }
-        // allow(silent-catch): a file that cannot be resolved is refused, with the reason the agent can act on.
+        // a file that cannot be resolved is refused, with the reason the agent can act on.
         const real = await realpath(file).catch(() => undefined);
         if (real === undefined) {
             return refuse(named, "no such file");
@@ -85,7 +85,7 @@ export const mediaRecorder = (roots: readonly string[]) => {
     let queue: Promise<unknown> = Promise.resolve();
     const record = (file: string, named: string): Promise<string | undefined> => {
         const next = queue.then(() => recordNow(file, named));
-        // allow(silent-catch): the failure is the caller's, through `next`; the queue only waits for it to settle.
+        // the failure is the caller's, through `next`; the queue only waits for it to settle.
         queue = next.catch(() => undefined);
         return next;
     };

@@ -1,4 +1,4 @@
-import { sandboxShallowRef } from "@intentic/extension-api";
+import { sandboxScopeGuard, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import type { BrowsingEntry, BrowsingForget, BrowsingHistory, BrowsingTerm } from "@intentic/sandbox-contract/schemas/browsing";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { type BrowsingSource, useBrowsingSource } from "./browsingSource";
@@ -24,7 +24,7 @@ const EMPTY: HeldHistory = { entries: [], prepared: [], terms: [], profiles: [],
 
 // By profile, for the open sandbox; a switch starts over.
 const held = sandboxShallowRef(() => new Map<string, HeldHistory>());
-const inFlight = new Map<string, Promise<void>>();
+const inFlight = sandboxValue(() => new Map<string, Promise<void>>());
 
 const byWorth = (left: BrowsingEntry, right: BrowsingEntry): number => right.frecency - left.frecency || right.last - left.last;
 
@@ -70,23 +70,28 @@ const heldOf = (profile: string): HeldHistory => held.value.get(profile) ?? EMPT
 
 // One request per profile at a time: a second refresh asked for meanwhile is answered by the first.
 const refreshProfile = (source: BrowsingSource, profile: string): Promise<void> => {
-    const running = inFlight.get(profile);
+    const requests = inFlight.value;
+    const running = requests.get(profile);
     if (running !== undefined) {
         return running;
     }
+    const stillHere = sandboxScopeGuard();
     const ask = async (): Promise<void> => {
         try {
             const answer = await source.history(profile, heldOf(profile).cursor);
-            store(profile, mergeHistory(heldOf(profile), answer));
+            // One that lands after a switch is the last sandbox's history, not this one's.
+            if (stillHere()) {
+                store(profile, mergeHistory(heldOf(profile), answer));
+            }
         } catch (error) {
             // What was held stays: suggestions from a copy a moment old beat none, and the next focus asks again.
             console.warn(`browsing history: could not read ${profile}`, error);
         } finally {
-            inFlight.delete(profile);
+            requests.delete(profile);
         }
     };
     const asking = ask();
-    inFlight.set(profile, asking);
+    requests.set(profile, asking);
     return asking;
 };
 

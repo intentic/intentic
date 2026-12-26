@@ -72,7 +72,7 @@ export const fifoAt = async (path: string): Promise<ScreenPipe | undefined> => {
         const found = await stat(path, { bigint: true });
         return found.isFIFO() ? { path, id: `${found.dev}:${found.ino}` } : undefined;
     } catch {
-        // allow(silent-catch): no screen folder, or no pipe in it, both mean the owner's screen plays nothing of ours.
+        // no screen folder, or no pipe in it, both mean the owner's screen plays nothing of ours.
         return undefined;
     }
 };
@@ -90,7 +90,7 @@ export const watchScreenFolder = (pipe: string, changed: () => void): (() => voi
         watcher.on("error", () => watcher.close());
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): no such folder means no screen here plays this sandbox's sound, so no sound pipe will come.
+        // no such folder means no screen here plays this sandbox's sound, so no sound pipe will come.
         return () => undefined;
     }
 };

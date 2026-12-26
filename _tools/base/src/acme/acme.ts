@@ -81,7 +81,7 @@ const BAD_NONCE = "urn:ietf:params:acme:error:badNonce";
 const isBadNonce = async (response: Response): Promise<boolean> => {
     const text = await response.text();
     const type = parsedJson(text)["type"];
-    // allow(dependency-text): an ACME CA's 400 body that is no RFC 7807 problem document; without the word it is returned as the CA's refusal.
+    // an ACME CA's 400 body that is no RFC 7807 problem document; without the word it is returned as the CA's refusal.
     return typeof type === "string" ? type === BAD_NONCE : text.includes("badNonce");
 };
 
@@ -234,7 +234,7 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
         for (const recordName of published) {
             // cleanup is sequential and off the critical path
             await options.removeChallenge(recordName).catch(() => {
-                // allow(silent-catch): a leftover TXT record must never turn a successful issuance into a failure.
+                // a leftover TXT record must never turn a successful issuance into a failure.
             });
         }
     }

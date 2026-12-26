@@ -54,7 +54,7 @@ const markLentSeat = (deps: RemoteFailureDeps, runnerId: string, frame: ErrorFra
 
 // Over a link that is up only: a stop owed for later (runner-relay.ts stopRemoteTurn) could land on the re-run itself.
 const endRefusedRun = (deps: RemoteFailureDeps, runnerId: string, conversationId: string): void => {
-    // allow(silent-catch): a runner that cannot take it still ends the turn by itself, only later, and the re-run waits.
+    // a runner that cannot take it still ends the turn by itself, only later, and the re-run waits.
     void deps.runnerHub.client(runnerId)?.interrupt({ conversationId }).catch(() => undefined);
 };
 

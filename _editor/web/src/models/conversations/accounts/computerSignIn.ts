@@ -39,7 +39,7 @@ const cancelFailed = (cause: unknown): void => console.warn(`[agents here] a sig
 const routed = (id: AgentProvider): NativeProvider => id as NativeProvider;
 
 // The press each harness's attempt belongs to: a cancelled or repeated press leaves the earlier one's answers unread.
-// allow(module-state): one attempt per harness per window, whichever surface pressed.
+// one attempt per harness per window, whichever surface pressed.
 const tickets = new Map<string, number>();
 let issued = 0;
 const live = (id: string, ticket: number): boolean => tickets.get(id) === ticket;

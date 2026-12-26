@@ -133,7 +133,7 @@ const noteBashTask = (turn: SubagentTurn, message: SubagentTaskMessage, steering
             // Not awaited: the fold must not stall on a process group's grace. The stop marks the job stopped before
             // its first await, so the turn's ending already reads it as stopped, and a stop that failed after that
             // leaves a job no wake waits on and no land is held by, which a person can still stop from its row.
-            // allow(silent-catch): no logger reaches the fold, and what a failed stop leaves is said above.
+            // no logger reaches the fold, and what a failed stop leaves is said above.
             void endJobTheCliStopped(turn.conversations, message.task_id, message.summary)?.catch(() => undefined);
         }
     }
@@ -666,7 +666,7 @@ class TurnFold {
         }
         this.flagged = true;
         yield safeguardFrame(message, this.fork.point());
-        // allow(silent-catch): a CLI that cannot take the interrupt still ends the turn on its result, only later.
+        // a CLI that cannot take the interrupt still ends the turn on its result, only later.
         await this.session.interrupt?.().catch(() => undefined);
     }
 

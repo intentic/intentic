@@ -164,7 +164,7 @@ export const drawOnConnection = async (
     if (truncated) {
         throw new Error(`${at.label} made a picture over 32 MiB`);
     }
-    // allow(silent-catch): an answer that is not JSON is one without a picture, which is said below.
+    // an answer that is not JSON is one without a picture, which is said below.
     const answer = AnswerSchema.safeParse(await new Response(text).json().catch(() => undefined));
     if (!answer.success) {
         throw new Error(`${at.label} answered without a picture`);

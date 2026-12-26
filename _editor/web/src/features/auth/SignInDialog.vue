@@ -30,6 +30,10 @@ const lede = computed(() => (ask.value?.reason === `needed` ? t(`auth.signInDial
 // platform says (client/auth/waysIn.ts).
 const options = ref<SignInOptions>(GOOGLE_ONLY);
 let optionsRead = false;
+const readOptions = async (): Promise<void> => {
+    optionsRead = true;
+    options.value = await readSignInOptions();
+};
 const ways = computed(() => waysInHere(options.value, onOsScreen()));
 
 // Google cannot run in the app's webview, so its sign-in goes to the default browser and comes back by itself; until it
@@ -69,8 +73,8 @@ watch(
         if (open) {
             returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
             if (!optionsRead) {
-                optionsRead = true;
-                options.value = await readSignInOptions();
+                // Not waited for: a platform slow to answer left the keyboard on the page behind, Escape and all.
+                void readOptions();
             }
             await nextTick();
             surface.value?.focus();

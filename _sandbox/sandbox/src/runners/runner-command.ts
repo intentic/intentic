@@ -90,14 +90,14 @@ const endLine = async (pid: number): Promise<void> => {
     try {
         process.kill(pid, "SIGTERM");
     } catch {
-        // allow(silent-catch): a leader already gone is what the signal was for
+        // a leader already gone is what the signal was for
     }
-    // allow(silent-catch): a leader already gone or session ended needs no further cleanup
+    // a leader already gone or session ended needs no further cleanup
     await endSession(pid).catch(() => false);
     try {
         process.kill(pid, "SIGKILL");
     } catch {
-        // allow(silent-catch): likewise; it usually left on the TERM
+        // likewise; it usually left on the TERM
     }
 };
 
@@ -255,7 +255,7 @@ const runLine = async (line: string, cwd: string, env: NodeJS.ProcessEnv, push: 
     const peakMemoryMb = peak?.stop();
     // The line is back, so nothing it started should outlive it here either.
     if (child.pid !== undefined) {
-        // allow(silent-catch): a process already exited needs no further session cleanup
+        // a process already exited needs no further session cleanup
         await endSession(child.pid).catch(() => false);
     }
     return { ...exit, durationMs, ...opt("peakMemoryMb", peakMemoryMb) };
@@ -371,7 +371,7 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
                 clearTimeout(timer);
                 held.delete(input.runId);
                 holder.lease?.release();
-                // allow(silent-catch): a scratch folder never made has nothing to remove
+                // a scratch folder never made has nothing to remove
                 const dir = await scratch.catch(() => undefined);
                 if (dir !== undefined) {
                     await rm(dir, { recursive: true, force: true });

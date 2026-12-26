@@ -57,7 +57,7 @@ export const createBrowserWindowRoutes = (services: Pick<Services, "logger" | "r
             }
             await browserSessionPage(input.name, input.pageId)
                 ?.close()
-                // allow(silent-catch): a page or browser already gone is the close asked for
+                // a page or browser already gone is the close asked for
                 .catch(() => undefined);
             return { ok: true };
         }),

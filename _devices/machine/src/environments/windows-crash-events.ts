@@ -138,7 +138,7 @@ export const crashEventsFrom = (json: string): HostCrashEvent[] => {
     try {
         parsed = JSON.parse(trimmed);
     } catch {
-        // allow(silent-catch): output that is not JSON (a PowerShell warning) reads as no events; the next refresh asks again
+        // output that is not JSON (a PowerShell warning) reads as no events; the next refresh asks again
         return [];
     }
     const raws = (Array.isArray(parsed) ? parsed : [parsed]).flatMap((item) => {
@@ -212,7 +212,7 @@ export const crashAnswerFrom = (json: string): CrashAnswer => {
     try {
         parsed = JSON.parse(json.trim());
     } catch {
-        // allow(silent-catch): output that is not JSON (a PowerShell warning) reads as no events; the next refresh asks again
+        // output that is not JSON (a PowerShell warning) reads as no events; the next refresh asks again
         return { events: [], last: {} };
     }
     const answer = AnswerSchema.safeParse(parsed);

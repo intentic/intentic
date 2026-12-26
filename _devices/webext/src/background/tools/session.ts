@@ -30,7 +30,7 @@ export const agreedSession = async (
         throw new RefusedError(`This browser is not paired with a sandbox any more.`);
     }
     const host = new URL(tab.url).hostname;
-    // allow(silent-catch): a page that went away before it could ask is no agreement, and is refused as one
+    // a page that went away before it could ask is no agreement, and is refused as one
     if (!(await askPerson(from, tab, question(host), 120_000).catch(() => false))) {
         throw new RefusedError(declined(host));
     }

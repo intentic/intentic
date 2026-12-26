@@ -79,7 +79,7 @@ test("heredoc detection covers the forms agents actually write", () => {
     // - indented terminator (`<<-`)
     // - a second heredoc later in the command
     // - the command word before the body still rewritten
-    // path-literals: content, the text under test, not a path the test builds.
+    // the text under test, not a path the test builds.
     const unquoted = ["python3 /work/x.py <<EOF", "path = '/work/a'", "EOF"].join("\n");
     expect(redirectCommand(unquoted, plan)).toBe(["python3 /history/worktrees/abc/x.py <<EOF", "path = '/work/a'", "EOF"].join("\n"));
     const indented = ["cat <<-'END'", "\t/work/b", "\tEND", "ls /work/c"].join("\n");

@@ -138,14 +138,14 @@ const workerBack = async (context: BrowserContext): Promise<void> => {
         await sleep(RETRY_MS, { unref: true });
         return;
     }
-    // allow(silent-catch): the window closing ends the wait; the loop then sees the browser gone and stops.
+    // the window closing ends the wait; the loop then sees the browser gone and stops.
     await context.waitForEvent("serviceworker", { predicate: isHelper, timeout: 0 }).catch(() => undefined);
 };
 
 // The helper of a window that loaded it, once its worker is up; undefined when it never comes.
 export const connectTabHelper = async (context: BrowserContext): Promise<TabHelper | undefined> => {
     if (workerOf(context) === undefined) {
-        // allow(silent-catch): a window whose Chromium did not load the extension has no helper, and says so by its absence.
+        // a window whose Chromium did not load the extension has no helper, and says so by its absence.
         await context.waitForEvent("serviceworker", { predicate: isHelper, timeout: WORKER_WAIT_MS }).catch(() => undefined);
     }
     if (workerOf(context) === undefined) {
@@ -159,7 +159,7 @@ export const connectTabHelper = async (context: BrowserContext): Promise<TabHelp
         if (worker === undefined) {
             return fallback;
         }
-        // allow(silent-catch): a worker stopping mid-call is the helper not being able to; the caller falls back.
+        // a worker stopping mid-call is the helper not being able to; the caller falls back.
         const answer = await worker.evaluate(`self.intentic.${method}(...${JSON.stringify(args)})`).catch(() => undefined);
         return schema.safeParse(answer).data ?? fallback;
     };

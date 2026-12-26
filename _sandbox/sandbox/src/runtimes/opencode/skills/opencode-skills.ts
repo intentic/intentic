@@ -120,7 +120,7 @@ const stillBehind = async (
         );
         return outcome === "expired";
     } catch {
-        // allow(silent-catch): the skills are a turn's extra, never a reason to refuse it; it goes ahead as OpenCode has them
+        // the skills are a turn's extra, never a reason to refuse it; it goes ahead as OpenCode has them
         return false;
     }
 };

@@ -32,7 +32,7 @@ export interface CgroupFiles {
 }
 
 const files: CgroupFiles = {
-    // allow(silent-catch): a file this kernel or cgroup lacks is the absent value every caller handles.
+    // a file this kernel or cgroup lacks is the absent value every caller handles.
     read: (path) => readFile(path, "utf8").catch(() => undefined),
     write: (path, value) => writeFile(path, value),
 };
@@ -130,7 +130,7 @@ const overrideGib = (text: string | undefined): number | undefined => {
     try {
         return WorkloadBoundsOverrideSchema.safeParse(JSON.parse(text)).data?.swapGib;
     } catch {
-        // allow(silent-catch): a file ic was still writing, or one nobody should have written, is no bound; the env and the default stand.
+        // a file ic was still writing, or one nobody should have written, is no bound; the env and the default stand.
         return undefined;
     }
 };
@@ -261,7 +261,7 @@ export const startDaemonCgroupKeeper = (
             });
         }
     };
-    // allow(silent-catch): a pass that cannot read its own cgroup has nothing to keep; the next one tries again.
+    // a pass that cannot read its own cgroup has nothing to keep; the next one tries again.
     const run = (): void => void pass().catch(() => undefined);
     run();
     // allow(product-polling): cgroupfs announces no change to these files (only cgroup.events and memory.events notify), and a root enables controllers late.

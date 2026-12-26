@@ -9,7 +9,7 @@ export function preventAddEventListener(type?: string, needle?: string): void {
         try {
             return String(typeof heard === `function` ? heard : (heard?.handleEvent ?? ``));
         } catch {
-            // allow(silent-catch): a listener that cannot be read is none the list means.
+            // a listener that cannot be read is none the list means.
             return ``;
         }
     };

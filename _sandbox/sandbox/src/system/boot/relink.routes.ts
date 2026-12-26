@@ -14,7 +14,7 @@ export const createRelinkRoute =
         if (denied !== undefined) {
             return denied;
         }
-        // allow(silent-catch): an empty body is a plain re-registration, which the parse below reads as one.
+        // an empty body is a plain re-registration, which the parse below reads as one.
         const body = RelinkRequestSchema.safeParse(await c.req.json().catch(() => ({})));
         if (!body.success) {
             return c.json({ error: "a relink names at most an adoption ticket, a name and an image" }, 400);

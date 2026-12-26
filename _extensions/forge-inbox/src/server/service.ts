@@ -277,7 +277,7 @@ export const createService = (deps: ServiceDeps): Service => {
             return;
         }
         if (periodic.running) {
-            // allow(silent-catch): the round in flight failing says nothing about the next one, which is the one awaited.
+            // the round in flight failing says nothing about the next one, which is the one awaited.
             await periodic.runNow().catch(() => undefined);
         }
         await periodic.runNow();

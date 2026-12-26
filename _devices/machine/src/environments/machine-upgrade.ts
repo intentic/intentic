@@ -65,7 +65,7 @@ export const skippedRefusal = (config: MachineConfig, target: string, force: boo
 export const upgradeHere = async (target: string, force: boolean, log: Log): Promise<UpgradeOutcome> =>
     await withUpgradeLock(log, async () => {
         await rollBackIfCrashLooping(log);
-        // allow(silent-catch): a config that does not read holds no skip; the upgrade itself does not depend on it
+        // a config that does not read holds no skip; the upgrade itself does not depend on it
         const refused = skippedRefusal(await readMachineConfig().catch((): MachineConfig => ({})), target, force);
         if (refused !== undefined) {
             return { kind: "failed", reason: refused, fix: "intentic-machine upgrade --force" };

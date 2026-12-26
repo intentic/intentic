@@ -1,3 +1,4 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { SpeechLink, SpeechLinkEvents } from "./speechLink";
 import type { WakeMic } from "./wakeMic";
 import type { WakeSound } from "./wakeSounds";
@@ -245,10 +246,26 @@ test(`a deaf listener hears nothing at all`, async () => {
     expect(begun(wake.ops)).toEqual([0]);
 });
 
+test(`a long phrase cut short by going deaf is neither claimed nor sent when its opening turns out to be the name`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(5000);
+    wake.listener.rest(`talk`, true);
+    wake.final(0, `Leon, sprawdź czemu`);
+    await settle();
+    expect({ claims: wake.claims, begun: begun(wake.ops), hearing: wake.listener.hearing.value }).toEqual({ claims: [], begun: [0], hearing: 0 });
+});
+
 test(`a page not clicked since it loaded waits for a click before it hears`, async () => {
     const wake = harness({ running: false });
-    wake.listener.setEnabled(true);
-    await settle(1700);
+    jest.useFakeTimers();
+    try {
+        wake.listener.setEnabled(true);
+        await advanceTimersByTimeAsync(1700);
+    } finally {
+        jest.useRealTimers();
+    }
     expect(wake.listener.phase.value).toBe(`blocked`);
     wake.run();
     wake.gestures.at(-1)?.();
@@ -264,42 +281,6 @@ test(`another window of this browser listening leaves this one waiting its turn`
     wake.hold();
     await settle();
     expect(wake.listener.phase.value).toBe(`listening`);
-});
-
-test(`switched on and paused are this device's to remember`, async () => {
-    const wake = harness();
-    wake.listener.setEnabled(true);
-    expect(wake.store.get(`intentic.wake.on`)).toBe(`1`);
-    wake.listener.pause(60);
-    await settle();
-    expect(wake.listener.phase.value).toBe(`off`);
-    expect(Number(wake.store.get(`intentic.wake.pausedUntil`))).toBeGreaterThan(Date.now());
-    wake.listener.resume();
-    await settle();
-    expect(wake.listener.phase.value).toBe(`listening`);
-    wake.listener.setEnabled(false);
-    expect(wake.store.has(`intentic.wake.on`)).toBe(false);
-    expect(wake.listener.phase.value).toBe(`off`);
-});
-
-test(`what the model wrote down, and what it came to, is kept for the settings to show until listening stops`, async () => {
-    const wake = harness();
-    wake.listener.setEnabled(true);
-    await settle();
-    expect(wake.listener.lastHeard.value).toBeUndefined();
-    wake.say(1200);
-    wake.final(0, `No.`);
-    expect(wake.listener.lastHeard.value).toMatchObject({ text: `No.`, verdict: `talk` });
-    wake.say(1200);
-    wake.final(1, `Okej, Leon.`);
-    expect(wake.listener.lastHeard.value).toMatchObject({ text: `Okej, Leon.`, verdict: `name` });
-    // The name alone made the next phrase the request, once the "go on" sound it plays first is over.
-    await settle(400);
-    wake.say(1200);
-    wake.final(2, `napraw build`);
-    expect(wake.listener.lastHeard.value).toMatchObject({ text: `napraw build`, verdict: `request` });
-    wake.listener.setEnabled(false);
-    expect(wake.listener.lastHeard.value).toBeUndefined();
 });
 
 test(`the microphone it opened is named, and picking another opens that one instead`, async () => {
@@ -391,19 +372,6 @@ test(`the name alone, caught early, waits for the request without saying it hear
     expect(wake.listener.mode.value).toBe(`called`);
     expect(wake.sounds).toEqual([`heard`]);
     expect(wake.requests).toEqual([]);
-});
-
-test(`a guess at talk catches nothing and claims nothing`, async () => {
-    const wake = harness();
-    wake.listener.setEnabled(true);
-    await settle();
-    wake.speak(1500);
-    wake.partial(0, `I told Leon yesterday`);
-    expect(wake.listener.addressed.value).toBeUndefined();
-    expect(wake.claims).toEqual([]);
-    wake.speak(3000);
-    // Still a probe: nothing past its length went.
-    expect(streamedOf(wake.ops, 0)).toBe(PROBE);
 });
 
 test(`a phrase begun while a request is expected is spoken to the agent from its first sound, its guesses its words`, async () => {

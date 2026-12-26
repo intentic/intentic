@@ -98,7 +98,7 @@ const elementAt = (svg: string, x: number, y: number): InspectedElement | undefi
 const stillOf = async (svg: string, rect: PictureRect): Promise<string | undefined> => {
     const image = new Image();
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    // allow(silent-catch): a drawing this browser will not decode is a pick with no still, which its answer says.
+    // a drawing this browser will not decode is a pick with no still, which its answer says.
     const decoded = await image.decode().then(() => true, () => false);
     const canvas = document.createElement(`canvas`);
     canvas.width = Math.max(1, Math.round(rect.width));

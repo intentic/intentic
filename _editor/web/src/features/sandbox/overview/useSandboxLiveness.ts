@@ -150,7 +150,7 @@ const stream = async (sandboxId: string, signal: AbortSignal): Promise<void> => 
         // filling the board of the one switched to for minutes, and that one's own stream never opened. Closing the
         // iterator cancels the body's reader, and no frame read after the cut, or for a sandbox no longer active, is applied.
         const iterator = frames[Symbol.asyncIterator]();
-        // allow(silent-catch): closing a stream already given up on; how it ended is the read's to say, below.
+        // closing a stream already given up on; how it ended is the read's to say, below.
         stopReading = (): void => void iterator.return?.()?.catch(() => undefined);
         if (cut.aborted) {
             stopReading();

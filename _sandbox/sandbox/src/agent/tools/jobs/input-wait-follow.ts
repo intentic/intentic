@@ -75,7 +75,7 @@ const mark = (dir: string, wait: InputWait | undefined): void => {
             writeRunFile(dir, INPUT_WAIT_FILE, `${wait.program} (pid ${String(wait.pid)})\n`);
         }
     } catch {
-        // allow(silent-catch): the run's dir is gone with the run, so there is no reader left for the marker.
+        // the run's dir is gone with the run, so there is no reader left for the marker.
     }
 };
 
@@ -194,7 +194,7 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
             settle(dir, entry, inputWaitOf(entry.stillness));
         }
     } catch {
-        // allow(silent-catch): a look that failed (a /proc that could not be listed) finds nothing; the next one tries again.
+        // a look that failed (a /proc that could not be listed) finds nothing; the next one tries again.
     } finally {
         looking = false;
     }

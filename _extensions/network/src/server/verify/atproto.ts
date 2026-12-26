@@ -255,7 +255,7 @@ const safeCid = (text: string): Uint8Array | undefined => {
     try {
         return parseCidString(text);
     } catch {
-        // allow(silent-catch): a CID the AppView gave that does not parse matches nothing, which the check reports
+        // a CID the AppView gave that does not parse matches nothing, which the check reports
         return undefined;
     }
 };
@@ -295,7 +295,7 @@ const bindingOf = async (claimed: string | undefined, identity: DidIdentity, dep
     try {
         return { handle, verified: await handleBelongs(handle, identity, deps) };
     } catch {
-        // allow(silent-catch): a handle that could not be checked is only claimed; the proof says so
+        // a handle that could not be checked is only claimed; the proof says so
         return { handle, verified: false };
     }
 };
@@ -351,7 +351,7 @@ const safeJson = (bytes: Uint8Array): Json | undefined => {
     try {
         return z.json().parse(JSON.parse(Buffer.from(bytes).toString(`utf8`)));
     } catch {
-        // allow(silent-catch): an error body that is not JSON says only its status
+        // an error body that is not JSON says only its status
         return undefined;
     }
 };

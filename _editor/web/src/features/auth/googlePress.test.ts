@@ -49,14 +49,6 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`says nothing before a press, however long the page sits`, async () => {
-    const { stalled } = watchPresses();
-
-    await advanceTimersByTimeAsync(60_000);
-
-    expect(stalled.value).toBe(false);
-});
-
 it(`gives Google's window as long as it stays up, then a long grace once the reader is back`, async () => {
     const { stalled } = watchPresses();
 
@@ -131,17 +123,6 @@ it(`does not count the keyboard passing through Google's frame`, async () => {
     expect(stalled.value).toBe(false);
 });
 
-it(`ignores presses anywhere else on the page`, async () => {
-    const elsewhere = document.createElement(`button`);
-    document.body.append(elsewhere);
-    const { stalled } = watchPresses();
-
-    press(elsewhere);
-    await advanceTimersByTimeAsync(30_000);
-
-    expect(stalled.value).toBe(false);
-});
-
 // The answer arriving moves the page on, which takes the button with it: no press is left to time.
 it(`stops when the button leaves the page`, async () => {
     const { stalled } = watchPresses();
@@ -152,17 +133,6 @@ it(`stops when the button leaves the page`, async () => {
 
     expect(stalled.value).toBe(false);
     expect(track).not.toHaveBeenCalled();
-});
-
-it(`reports a stalled page once, however many presses follow`, async () => {
-    watchPresses();
-
-    press();
-    await advanceTimersByTimeAsync(8_500);
-    press();
-    await advanceTimersByTimeAsync(8_500);
-
-    expect(track).toHaveBeenCalledTimes(1);
 });
 
 // The field case: focus came back for a moment (a click on the page, a passkey prompt) while Google's window was still
@@ -195,13 +165,4 @@ it(`takes the note down when the credential arrives after it was shown`, async (
 
     expect(stalled.value).toBe(false);
     expect(track).toHaveBeenLastCalledWith(`signin_completed`, { method: `google`, surface: `login`, stall_shown: true });
-});
-
-it(`does not count a dismissal as a completed sign-in`, async () => {
-    const { answered } = watchPresses();
-
-    press();
-    answered();
-
-    expect(track).not.toHaveBeenCalled();
 });

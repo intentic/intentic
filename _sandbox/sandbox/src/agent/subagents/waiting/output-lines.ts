@@ -157,7 +157,7 @@ export const readOutputOn = (
     try {
         read = readWindow(dir, from, options.cap ?? READ_CAP);
     } catch {
-        // allow(silent-catch): a capture swept or a log removed since has nothing more to read, which the read says as nothing new.
+        // a capture swept or a log removed since has nothing more to read, which the read says as nothing new.
         return nothing(from);
     }
     // Shorter than the mark: the file was replaced or truncated (a log rewritten by `>`), so it is read from its start.

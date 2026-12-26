@@ -10,7 +10,7 @@ export const removalRequest = async (sandbox: SandboxSummary, base: string, bear
         sandbox.tier === `owner`
             ? [`POST`, rawRouteUrl(`POST /system/access/disable`)]
             : [`DELETE`, procedurePath((await loadContract()).sandboxContract.members.leave)];
-    // allow(daemon-doors): aimed at the address of a sandbox that is not the active one, with that sandbox's own bearer, so
+    // aimed at the address of a sandbox that is not the active one, with that sandbox's own bearer, so
     // the active session and target the client carries would be the wrong ones.
     // A member's row carries no connect token, and the daemon it reaches is bound already: nothing to send.
     const target = { sandboxId: sandbox.id, base: base.replace(/\/$/, ``), connectToken: sandbox.token ?? undefined };

@@ -204,7 +204,7 @@ const approve = async (deps: HostPowerNeedDeps, now: () => number, subject: Host
     }
     // Read again, so the card's own check and the Devices view both see the settings as they are now. A computer that
     // does not answer in time keeps what it said last, which is no reason to fail a change it already made.
-    // allow(silent-catch): a refresh that times out leaves the last facts, which the check below reads as they are
+    // a refresh that times out leaves the last facts, which the check below reads as they are
     await deps.refresh(subject.device).catch(() => undefined);
     // A run that ended without saying it finished is only a change when the computer's fresh facts show it.
     if (!finished && hostPowerFixed(subject, deps.facts(subject.device), now()) !== true) {

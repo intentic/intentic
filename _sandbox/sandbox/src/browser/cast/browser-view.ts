@@ -46,7 +46,7 @@ const answerSession = async (session: string, message: BrowserViewClientMessage)
             }
             void browserSessionPage(session, message.pageId)
                 ?.goto(message.url, { waitUntil: "commit" })
-                // allow(silent-catch): Chromium shows its own error page for an address that goes nowhere
+                // Chromium shows its own error page for an address that goes nowhere
                 .catch(() => undefined);
             return true;
         default:
@@ -75,7 +75,7 @@ export const answerView = async (
             return true;
         }
         case "capture": {
-            // allow(silent-catch): a page closing under the grab gives no still, which the answer says by having none.
+            // a page closing under the grab gives no still, which the answer says by having none.
             const still = await view?.capture(message.rect, message.picture).catch(() => undefined);
             const answer: BrowserViewServerMessage = { type: "captured", id: message.id };
             if (still !== undefined) {

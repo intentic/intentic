@@ -220,7 +220,7 @@ const stamped = async (accountsOf: ProviderRefusalStoreOptions["accountsOf"], pr
     if (accountsOf === undefined || !isAccountRefusal(refusal) || refusal.kind !== "limit") {
         return refusal;
     }
-    // allow(silent-catch): accounts that cannot be read file the refusal unstamped, judged on the readings as it stands
+    // accounts that cannot be read file the refusal unstamped, judged on the readings as it stands
     return stampedRefusal(refusal, await accountsOf(provider).catch((): readonly ServiceFacts[] => []));
 };
 
@@ -305,7 +305,7 @@ const horizonWatch = (
     let timer: ReturnType<typeof setTimeout> | undefined;
     let swept = Date.now();
     let armed = Promise.resolve();
-    // One step at a time, so an older read never sets the timer over a newer one. allow(silent-catch): a ledger that
+    // One step at a time, so an older read never sets the timer over a newer one. a ledger that
     // cannot be read now is read again at its next change, and the line says so meanwhile.
     const serially = (step: () => Promise<void>): Promise<void> =>
         (armed = armed.then(step).catch((error) => log({ err: error }, "provider refusal: horizon watch failed")));
@@ -335,9 +335,9 @@ const standingByProvider = <R extends LedgerRefusal>(filed: ReadonlyMap<string, 
     return byProvider;
 };
 
-// allow(silent-catch): unreadable switch-offs cost a window the ranking they feed, as they cost the daemon's pick.
+// unreadable switch-offs cost a window the ranking they feed, as they cost the daemon's pick.
 const switchOffsOr = (history: EntitlementHistory, provider: string): Promise<SwitchOffs> => history.switchOffs(provider).catch((): SwitchOffs => ({}));
-// allow(silent-catch): as switchOffsOr, for every provider at once.
+// as switchOffsOr, for every provider at once.
 const everySwitchOffOr = (history: EntitlementHistory): Promise<Readonly<Record<string, SwitchOffs>>> => history.everySwitchOff().catch(() => ({}));
 
 // An entry taken off the ledger, and whose it was.
@@ -386,7 +386,7 @@ const refusalStoreOver = (file: LedgerBacking, options: ProviderRefusalStoreOpti
     };
     // The settles heard while each refusal is being stamped.
     const filing = new Set<HeardSettle[]>();
-    // allow(silent-catch): a switch-off that cannot be noted costs only the ranking it would feed, and the line says so.
+    // a switch-off that cannot be noted costs only the ranking it would feed, and the line says so.
     const noteSwitchOff = (provider: string, account: string, at: number): Promise<void> =>
         history.switchedOff(provider, account, at).catch((error) => log({ err: error, provider, account }, "provider refusal: the switch-off could not be noted"));
 

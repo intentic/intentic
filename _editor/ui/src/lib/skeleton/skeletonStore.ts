@@ -34,13 +34,13 @@ const IDLE_TIMEOUT_MS = 2_000;
 const TOUCH_AFTER_MS = 24 * 60 * 60 * 1000;
 const UNSCOPED = `default`;
 
-// allow(module-state): one store for the page; each entry is already keyed by its scope
+// one store for the page; each entry is already keyed by its scope
 const held = new Map<string, Map<string, SkeletonImprint>>();
 // Scopes whose persisted imprints have been asked for, settled or not.
 const loads = new Map<string, Promise<void>>();
 // Bumped when imprints arrive (from persistence, or taken in this page), so a placeholder already drawn redraws in its
 // remembered form.
-// allow(module-state): a revision of the page-wide store above, not of one sandbox
+// a revision of the page-wide store above, not of one sandbox
 const revision = shallowRef(0);
 const unsaved = new Map<string, Map<string, SkeletonImprint>>();
 let flushing: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +55,7 @@ let lends: (name: string) => boolean = () => false;
 // drawn. A name carries its scope where its route does (`route:/s/<sandbox>/settings`), so the scope's own path
 // segment is what is taken out. One look per name, whichever scope's is newest: an account of twenty sandboxes holds
 // one Secrets page here, not twenty.
-// allow(module-state): page-wide like `held`, keyed by names that no longer name their scope
+// page-wide like `held`, keyed by names that no longer name their scope
 const lent = new Map<string, SkeletonImprint>();
 
 const unscoped = (scope: string, name: string): string => name.replaceAll(`/${scope}/`, `/*/`);
@@ -152,7 +152,7 @@ export const loadImprintScope = (scope: string): Promise<void> => {
             : store
                   .load(scope)
                   .then((stored) => merge(scope, stored))
-                  // allow(silent-catch): an unreadable store only costs this scope its remembered imprints; views refill it.
+                  // an unreadable store only costs this scope its remembered imprints; views refill it.
                   .catch(() => undefined);
     loads.set(scope, loading);
     return loading;
@@ -205,7 +205,7 @@ const flush = (): void => {
         return;
     }
     for (const [scope, imprints] of batches) {
-        // allow(silent-catch): a refused write costs only the next visit's remembered imprint.
+        // a refused write costs only the next visit's remembered imprint.
         void store.save(scope, imprints).catch(() => undefined);
     }
 };

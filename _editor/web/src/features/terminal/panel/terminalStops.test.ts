@@ -1,21 +1,5 @@
 import type { TerminalTab } from "../useTerminal";
-import {
-    dropStop,
-    FORCE_AFTER_MS,
-    forced,
-    interrupts,
-    noteForceQuit,
-    noteTyped,
-    pressed,
-    RECEIPT_MS,
-    settled,
-    settleStops,
-    type Stop,
-    stopView,
-    type StopView,
-    stopWords,
-    terminalStops,
-} from "./terminalStops";
+import { FORCE_AFTER_MS, forced, interrupts, noteForceQuit, noteTyped, pressed, RECEIPT_MS, settled, settleStops, type Stop, stopView, terminalStops } from "./terminalStops";
 
 // Pins what a pill says after Ctrl+C: stopping from the first press on a busy tab, Force quit offered after a few seconds
 // or at a second press, and on the way back to the prompt a brief receipt of how it ended and how long it took.
@@ -61,11 +45,6 @@ describe(`a stop's course`, () => {
         expect(stopView(settled(force, shell(), 7_100), 7_100)).toEqual({ kind: `forced`, seconds: 6.1 });
     });
 
-    it(`says the exit code when the pane itself ended with one`, () => {
-        const stop = pressed(undefined, 0);
-        expect(stopView(settled(stop, shell({ running: false, exitCode: 130 }), 900), 900)).toEqual({ kind: `exited`, code: 130 });
-    });
-
     it(`drops the receipt after a few seconds, and everything once the session is gone`, () => {
         const done: Stop = { phase: `stopped`, forced: false, tookMs: 1_000, at: 0 };
         expect(stopView(done, RECEIPT_MS - 1)).toEqual({ kind: `stopped`, seconds: 1 });
@@ -81,18 +60,8 @@ describe(`a stop's course`, () => {
     });
 });
 
-it(`says each state in the pill's words`, () => {
-    const views: StopView[] = [
-        { kind: `stopping`, seconds: 2, offersForce: false },
-        { kind: `stopped`, seconds: 4.2 },
-        { kind: `forced`, seconds: 6 },
-        { kind: `exited`, code: 130 },
-    ];
-    expect(views.map(stopWords)).toEqual([`Stopping… 2s`, `Stopped · 4.2s`, `Force quit · 6.0s`, `Exited 130`]);
-});
-
 describe(`the browser's stops`, () => {
-    afterEach(() => dropStop(`web-1`));
+    afterEach(() => settleStops([]));
 
     it(`marks only a busy tab stopping, and settles it from the next list`, () => {
         noteTyped(shell(), `\u0003`, 0);

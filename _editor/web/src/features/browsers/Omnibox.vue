@@ -174,7 +174,7 @@ defineExpose({ focus });
             <Icon v-else :name="glyph" :class="[variant === 'hero' ? 'text-xs' : 'text-2xs', glyph === 'unlock' ? 'text-warning' : 'text-subtle']" />
         </component>
         <div class="relative flex min-w-0 flex-1 items-center">
-            <!-- allow(substitutes): a browser's address field (a URL, or words to search the web for on Enter), not a filter over a list -->
+            <!-- a browser's address field (a URL, or words to search the web for on Enter), not a filter over a list -->
             <input
                 ref="input"
                 type="text"

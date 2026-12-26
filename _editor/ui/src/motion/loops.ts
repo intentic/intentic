@@ -51,7 +51,7 @@ export function useReducedMotion(active: () => boolean = () => true): Readonly<R
 // One shared query, bound on first use rather than at import: a test that stubs `window.matchMedia` gets a fresh binding
 // on its next mount, and the previous one lets go of its listener.
 const TOUCH_QUERY = `(hover: none) and (pointer: coarse)`;
-// allow(module-state): one answer about the screen for every glyph in the window, not about a sandbox.
+// one answer about the screen for every glyph in the window, not about a sandbox.
 const touchState = ref(false);
 let touchSource: typeof globalThis.matchMedia | undefined;
 let touchList: MediaQueryList | undefined;
@@ -73,7 +73,7 @@ export function useTouchMotion(): Readonly<Ref<boolean>> {
 
 // WHETHER THIS IS A DEVELOPER'S BUILD, which only the app's bundler knows: told once at boot (the app's main.ts), before
 // anything is drawn. Until told, it is one, so a host that never says keeps SMIL on a desktop pointer, as before.
-// allow(module-state): one answer about the build for every glyph in the window, not about a sandbox.
+// one answer about the build for every glyph in the window, not about a sandbox.
 let developerBuild = true;
 export const setDeveloperBuild = (developer: boolean): void => {
     developerBuild = developer;

@@ -92,7 +92,7 @@ const gitIgnoredDirs = () => {
             .filter((path) => path.endsWith("/"))
             .map((dir) => `${dir}**`);
     } catch {
-        // allow(silent-catch): no git or no repository (an unpacked tarball) leaves the fixed list and the bunfig's own patterns
+        // no git or no repository (an unpacked tarball) leaves the fixed list and the bunfig's own patterns
         return [];
     }
 };
@@ -112,7 +112,7 @@ const installedBun = () => {
             accessSync(bin, constants.X_OK);
             return bin;
         } catch {
-            // allow(silent-catch): no executable bun installed at this level; the next one up, or PATH's
+            // no executable bun installed at this level; the next one up, or PATH's
         }
         if (dirname(dir) === dir) {
             return "bun";
@@ -283,7 +283,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
                 try {
                     process.kill(pid, signal);
                 } catch {
-                    // allow(silent-catch): a process already gone is what the signal was for
+                    // a process already gone is what the signal was for
                 }
             }
             process.exit(128 + (signal === "SIGINT" ? 2 : 15));

@@ -22,19 +22,19 @@ const waiting = new Map<string, (allow: boolean) => void>();
 // The window to flash when the tab is out of the person's sight: not the tab in front of the browser window they are
 // using. A window Chrome calls focused is the one they last used, even while another program is in front of it.
 const outOfSight = async (tabId: number): Promise<number | undefined> => {
-    // allow(silent-catch): a tab or window that closed meanwhile has nothing to flash; the question is still asked
+    // a tab or window that closed meanwhile has nothing to flash; the question is still asked
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (tab?.windowId === undefined) {
         return undefined;
     }
-    // allow(silent-catch): as above, for the window
+    // as above, for the window
     const window = await chrome.windows.get(tab.windowId).catch(() => undefined);
     const inSight = window !== undefined && window.focused && window.state !== "minimized" && tab.active === true;
     return inSight ? undefined : tab.windowId;
 };
 
 const flash = (windowId: number, on: boolean): void => {
-    // allow(silent-catch): flashing is a courtesy; a window that closed meanwhile has nothing to flash
+    // flashing is a courtesy; a window that closed meanwhile has nothing to flash
     void chrome.windows.update(windowId, { drawAttention: on }).catch(() => undefined);
 };
 
@@ -59,7 +59,7 @@ export const askPerson = async (
         await openPanel();
     }
     const onPage = inject(tab.id, askConfirm, [question, timeoutMs, id, OVERLAY_LOOK]);
-    // allow(silent-catch): marks a page that went away after the popup answered as handled; the race below still sees it
+    // marks a page that went away after the popup answered as handled; the race below still sees it
     void onPage.catch(() => undefined);
     try {
         return await within(Promise.race([onPage, fromPopup]), timeoutMs + PAGE_GRACE_MS, false);
@@ -67,7 +67,7 @@ export const askPerson = async (
         waiting.delete(id);
         await store.removeAsking([id]);
         await refreshBadge();
-        // allow(silent-catch): a page that navigated has no panel left to take down
+        // a page that navigated has no panel left to take down
         void chrome.scripting.executeScript({ target: { tabId: tab.id }, func: dismissConfirm, args: [id] }).catch(() => undefined);
         if (hidden !== undefined) {
             flash(hidden, false);

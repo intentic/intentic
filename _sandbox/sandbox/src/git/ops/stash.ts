@@ -99,13 +99,13 @@ export const stashApply = async (
     pop: boolean,
     git: GitRunner = defaultGit,
 ): Promise<{ ok: true } | { ok: false; reason: string }> => {
-    // allow(silent-catch): an index that cannot be listed claims no conflict; a failed apply then shows git's own reason.
+    // an index that cannot be listed claims no conflict; a failed apply then shows git's own reason.
     const unmergedBefore = await unmergedEntries(dir, git).catch(() => undefined);
     try {
         await git(dir, ["stash", pop ? "pop" : "apply", ref]);
         return { ok: true };
     } catch (error) {
-        // allow(silent-catch): as above, the apply's own failure is what is reported.
+        // as above, the apply's own failure is what is reported.
         const unmergedAfter = await unmergedEntries(dir, git).catch(() => undefined);
         const conflicted = unmergedBefore !== undefined && unmergedAfter !== undefined && unmergedAfter !== "" && unmergedAfter !== unmergedBefore;
         return conflicted ? { ok: false, reason: "conflict" } : { ok: false, reason: gitFailureReason(error, "could not apply the stash") };

@@ -87,7 +87,7 @@ const accountOf = ({
 
 const { retireAccountAccess } = useSandboxSession();
 
-// allow(module-state): the signed-in account, above every sandbox
+// the signed-in account, above every sandbox
 const user = ref<User | null>(null);
 // The active session's token, which signing out of just this account names (deviceAccounts.ts); kept in memory only.
 let sessionToken: string | undefined;
@@ -95,7 +95,7 @@ let refreshing: Promise<User | null> | undefined;
 // Whether the account is leaving because the reader asked (a sign-out, a deletion) rather than because its session ended:
 // the page goes elsewhere by itself then (afterSignOut.ts), and nothing should ask to sign in again on the way out. Never
 // cleared: a page that signed out on purpose is about to be replaced.
-// allow(module-state): about this page's life, which the sign-out's own navigation ends
+// about this page's life, which the sign-out's own navigation ends
 let leaving = false;
 
 // What the session's own answer does not carry: how the account signs in, when it was made and whether it is the team's
@@ -123,7 +123,7 @@ const askedAhead = (): Promise<MeAnswer> | undefined => {
         return undefined;
     }
     const ahead = apiClient.me.get(undefined, { context: { ahead: true } });
-    // allow(silent-catch): read by accountFactsOf, which owns a failure; a check that found no session never reads it.
+    // read by accountFactsOf, which owns a failure; a check that found no session never reads it.
     ahead.catch(() => undefined);
     return ahead;
 };
@@ -267,7 +267,7 @@ const afterSignIn = async (adding: boolean): Promise<void> => {
         return;
     }
     // Fills `user` early only; a failure here is a harmless blip after sign-in already succeeded.
-    // allow(silent-catch): a failed re-read is a blip after a sign-in that worked; the next session check fills `user`.
+    // a failed re-read is a blip after a sign-in that worked; the next session check fills `user`.
     await refresh().catch(() => undefined);
 };
 
@@ -354,7 +354,7 @@ const revokeDeviceSession = async (token: string): Promise<void> => {
 // deviceAccounts.ts `signOutHere`, which comes here when it is the only one.
 const signOut = async (): Promise<void> => {
     // Who else is signed in here, asked first: once the platform has ended them all it can no longer say.
-    // allow(silent-catch): an unanswered list forgets only the account in hand; the others' memory is harmless.
+    // an unanswered list forgets only the account in hand; the others' memory is harmless.
     const others = await listDeviceSessions().catch((): readonly DeviceSession[] => []);
     // Server session goes first; a blocked local storage must never block the authoritative logout.
     answeredOr(await client.signOut(), () => t(`auth.useAuth.signOutFailed`));

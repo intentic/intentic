@@ -108,7 +108,7 @@ const guardAdminDir = async (admin: string): Promise<GuardMount[]> => {
 
 // The admin dir a checkout's pointer leads to, when it is a linked worktree's under one of the git dirs guarded.
 const adminDirOf = async (pointer: string, gits: string, guarded: ReadonlySet<string>): Promise<string | undefined> => {
-    // allow(silent-catch): a pointer that is a link or is gone names no admin dir to open again, so this checkout's own
+    // a pointer that is a link or is gone names no admin dir to open again, so this checkout's own
     // stays sealed with the rest: its commits are refused, and nothing is opened.
     const read = await readRegularFile(pointer, { follow: false }).catch(() => undefined);
     const named = read?.bytes.toString("utf8").match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();

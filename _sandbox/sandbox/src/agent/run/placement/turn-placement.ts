@@ -64,7 +64,7 @@ export async function* placedTurn(
     const armOnce = (): Promise<Wake> => {
         if (armed === undefined) {
             closer?.hush();
-            // allow(silent-catch): armWakes never throws by its own contract and logs what it could not do; a close that
+            // armWakes never throws by its own contract and logs what it could not do; a close that
             // could not arm still settles, as awaiting nothing.
             armed = withGitCallerPart("turn.close", () => closer?.armWakes({ failed }) ?? Promise.resolve<Wake>("none")).catch((): Wake => "none");
         }

@@ -52,7 +52,7 @@ export const cacheRendering = async (workspaceRoot: string | undefined, entry: O
         }
         return written.path;
     } catch {
-        // allow(silent-catch): an unwritable cache costs the next read its speed-up, never this read its rendering.
+        // an unwritable cache costs the next read its speed-up, never this read its rendering.
         return undefined;
     }
 };

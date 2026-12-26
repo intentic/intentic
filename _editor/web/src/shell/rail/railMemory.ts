@@ -52,7 +52,7 @@ const StoredTilesSchema = z.array(
 );
 
 // Bumped on every write and read by `rememberedTiles` purely to invalidate it, since localStorage isn't reactive.
-// allow(module-state): a counter invalidating reads of the remembered tiles
+// a counter invalidating reads of the remembered tiles
 const writes = shallowRef(0);
 
 const readTiles = (sandboxId: string | undefined): readonly RailTile[] => {

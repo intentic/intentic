@@ -45,7 +45,7 @@ export interface PictureFollowOptions {
  */
 const watchViewport = (session: CDPSession, changed: () => void): void => {
     session.on("Page.frameResized", changed);
-    // allow(silent-catch): a page gone as it was attached sends no events, which is what its absence says.
+    // a page gone as it was attached sends no events, which is what its absence says.
     void session.send("Page.enable").catch(() => undefined);
 };
 

@@ -20,7 +20,7 @@ export const readManifest = (path: string): PackageManifest | undefined => {
         // SAFETY: only the optional fields above are read, each checked for presence where it is used.
         return JSON.parse(body) as PackageManifest;
     } catch {
-        // allow(silent-catch): a manifest that does not parse is skipped, as the daemon's readers skip it on disk.
+        // a manifest that does not parse is skipped, as the daemon's readers skip it on disk.
         return undefined;
     }
 };

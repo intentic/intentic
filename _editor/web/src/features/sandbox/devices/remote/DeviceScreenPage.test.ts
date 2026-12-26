@@ -11,7 +11,7 @@ import * as actualRemoteApi from "../../../../models/sandbox/devices/remote/remo
 
 const realUi = { ...realUiModule };
 const realRemoteApi = { ...actualRemoteApi };
-// allow(editor-module-mock): a phone in the hand, and the computer it looks at, which has no screen to draw here.
+// a phone in the hand, and the computer it looks at, which has no screen to draw here.
 jest.doMock("@intentic/ui", () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile: ref(true), coarse: ref(true) }) }));
 jest.doMock("../../../../models/sandbox/devices/useDevices", () => ({ useDevices: () => ({ devices: ref([]) }) }));
 jest.doMock("../../../../models/sandbox/devices/remote/remoteApi", () => ({

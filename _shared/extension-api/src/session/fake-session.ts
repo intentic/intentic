@@ -154,7 +154,7 @@ const outcomeOf = async <T, F extends OperationFailure, P>(
             return { state: `failed`, failure: failed(error, report.lines()) };
         }
         // The sentence, with the cause as its detail where it says more.
-        // allow(dependency-text): drops a detail that is empty or repeats the extension's own sentence, as the host's noticeFrom does; it reads no other program's wording.
+        // drops a detail that is empty or repeats the extension's own sentence, as the host's noticeFrom does; it reads no other program's wording.
         return { state: `failed`, failure: { title: failed, detail: error.message === `` || error.message === failed ? undefined : error.message } };
     } finally {
         clearTimeout(deadline);

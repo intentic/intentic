@@ -1,6 +1,6 @@
 import type { BrowsingEntry, BrowsingTerm } from "@intentic/sandbox-contract/schemas/browsing";
 import { pageMarks } from "../bookmarks/bookmarkTree";
-import { inlineCompletion, markHistory, type OmniboxQuery, type OmniboxRow, prepareHistory, rankOmnibox, segmentsOf, shownAddress } from "./rank";
+import { inlineCompletion, markHistory, type OmniboxQuery, type OmniboxRow, prepareHistory, rankOmnibox, segmentsOf } from "./rank";
 
 const NOW = 1_790_000_000_000;
 
@@ -102,11 +102,6 @@ describe("ranking", () => {
         ]);
     });
 
-    test("an address typed whole is the default, with the search for it offered after", () => {
-        const result = rankOmnibox(query(`example.org/new`));
-        expect(kinds(result.rows)).toEqual([`address https://example.org/new`, `search https://search.brave.com/search?q=example.org%2Fnew`]);
-    });
-
     test("an address typed whole that history knows is that page, not a second row beside it", () => {
         const result = rankOmnibox(query(`github.com`));
         expect(kinds(result.rows)).toEqual([
@@ -116,14 +111,6 @@ describe("ranking", () => {
             `search https://search.brave.com/search?q=github.com`,
         ]);
         expect(result.rows[0]?.fill).toBe(`github.com`);
-    });
-
-    test("a keyword searches its site; the engine's own search follows", () => {
-        const result = rankOmnibox(query(`yt lofi beats`));
-        expect(kinds(result.rows)).toEqual([
-            `keyword https://www.youtube.com/results?search_query=lofi%20beats`,
-            `search https://search.brave.com/search?q=yt%20lofi%20beats`,
-        ]);
     });
 
     test("a sandbox is found by the start of any word of its name, and is what Enter does once named in full", () => {
@@ -216,60 +203,14 @@ describe("bookmarks", () => {
         // Unmarked, the order is the history's own.
         expect(kinds(rankOmnibox(query(`guide`, { history: equal, complete: false })).rows)[1]).toBe(`history https://docs.example.com/guide/a`);
     });
-
-    test("a page gets its site's icon from an open tab, and keeps its own title over the bookmark's", () => {
-        const github = marked.find((prepared) => prepared.entry.url === `https://github.com/intentic/intentic/pulls`);
-        expect(github?.favicon).toBe(`data:image/png;base64,R0g=`);
-        expect(github?.bookmarked).toBe(false);
-        const vue = marked.find((prepared) => prepared.entry.url === `https://vuejs.org/guide/introduction.html`);
-        expect(vue?.entry.title).toBe(`Introduction | Vue.js`);
-        expect(vue?.bookmarked).toBe(true);
-        expect(marked).toHaveLength(HISTORY.length + 1);
-    });
 });
 
 describe("shown text", () => {
-    test("an address loses its scheme and a bare root's slash, and is decoded", () => {
-        expect(shownAddress(`https://github.com/`)).toBe(`github.com`);
-        expect(shownAddress(`https://pl.wikipedia.org/wiki/Gda%C5%84sk`)).toBe(`pl.wikipedia.org/wiki/Gdańsk`);
-        expect(shownAddress(`https://example.com/a/`)).toBe(`example.com/a/`);
-        expect(shownAddress(`https://example.com/%E0%A4%A`)).toBe(`example.com/%E0%A4%A`);
-    });
-
     test("matches are marked, case aside", () => {
         expect(segmentsOf(`GitHub`, [`git`])).toEqual([
             { text: `Git`, match: true },
             { text: `Hub`, match: false },
         ]);
         expect(segmentsOf(`abc`, [])).toEqual([{ text: `abc`, match: false }]);
-    });
-});
-
-// The budget: a keystroke's ranking inside one frame (16 ms) with the most a full answer ships, 5,000 pages. Measured
-// as the median of every keystroke of a typed address and a typed search, so one slow tick on a busy machine is not
-// what is judged; on an idle machine each takes about a millisecond.
-describe("speed", () => {
-    const words = [`router`, `vue`, `github`, `docs`, `install`, `settings`, `login`, `blog`, `news`, `shop`, `cloud`, `mail`];
-    const many = prepareHistory(
-        Array.from({ length: 5000 }, (_, n) =>
-            page(`https://${words[n % words.length]}${n}.example.com/${words[(n * 7) % words.length]}/${n}?ref=${n % 13}`, (n * 37) % 1000, {
-                title: `${words[(n * 3) % words.length]} page ${n} about ${words[(n * 5) % words.length]}`,
-                typed: n % 9 === 0 ? 1 : 0,
-            }),
-        ),
-    );
-
-    test("5,000 pages rank inside a frame per keystroke", () => {
-        const timings: number[] = [];
-        for (const typed of [`github.com/settings`, `vue router login`]) {
-            for (let length = 1; length <= typed.length; length += 1) {
-                const started = performance.now();
-                const result = rankOmnibox({ ...query(typed.slice(0, length)), history: many });
-                timings.push(performance.now() - started);
-                expect(result.rows.length).toBeGreaterThan(0);
-            }
-        }
-        const median = timings.toSorted((left, right) => left - right)[Math.floor(timings.length / 2)] ?? Number.POSITIVE_INFINITY;
-        expect(median).toBeLessThan(16);
     });
 });

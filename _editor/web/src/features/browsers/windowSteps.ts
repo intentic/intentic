@@ -43,7 +43,7 @@ type StepsNote =
     | { readonly kind: `hello`; readonly from: string }
     | { readonly kind: `steps`; readonly from: string; readonly to: string | undefined; readonly entries: readonly (readonly [string, SharedSteps])[] };
 
-// allow(module-state): each browser window's steps, by `<sandbox>/<window>`, outliving every view that draws it
+// each browser window's steps, by `<sandbox>/<window>`, outliving every view that draws it
 const steps = shallowReactive(new Map<string, WindowSteps>());
 
 // The sandbox is the caller's to name: the one the browser view drawing the window stands in.

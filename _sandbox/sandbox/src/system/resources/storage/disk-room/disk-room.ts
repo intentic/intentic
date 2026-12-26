@@ -54,7 +54,7 @@ export const readHostReserve = (now: number = Date.now(), directory: string = ho
     const read = readFile(join(directory, HOST_RESERVE_FILE), "utf8")
         .then((contents) => HostReserveSchema.safeParse(JSON.parse(contents)))
         .then((parsed) => (parsed.success && now - parsed.data.at <= HOST_RESERVE_STALE_MS ? parsed.data : undefined))
-        // allow(silent-catch): no file, an unreadable one or a malformed one is no promise of room, which undefined says.
+        // no file, an unreadable one or a malformed one is no promise of room, which undefined says.
         .catch(() => undefined);
     cachedReserve = { key: directory, until: now + RESERVE_CACHE_MS, read };
     return read;

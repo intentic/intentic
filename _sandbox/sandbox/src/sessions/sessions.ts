@@ -89,7 +89,7 @@ const openingTitle = async (dir: string, id: string, openings: SessionNaming["op
         openings.set(id, title);
         return title;
     } catch {
-        // allow(silent-catch): an unreadable session keeps the fallback title, and the next listing tries again.
+        // an unreadable session keeps the fallback title, and the next listing tries again.
         return undefined;
     }
 };
@@ -188,7 +188,7 @@ export const readSubagentSession = async (dir: string, sessionId: string, agentI
     try {
         return restoredSessionMessages(await sdk().getSubagentMessages(sessionId, agentId), dir);
     } catch {
-        // allow(silent-catch): an unreadable store answers as one holding nothing; the caller falls back to the card's calls.
+        // an unreadable store answers as one holding nothing; the caller falls back to the card's calls.
         return [];
     }
 };

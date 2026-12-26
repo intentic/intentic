@@ -53,7 +53,7 @@ export const probeDaemon = async (args: {
     // Token for the daemon's first-bind gate; omitted, a tokenless daemon binds the first identity.
     readonly connectToken?: string;
 }): Promise<AttachOutcome> => {
-    // allow(daemon-doors): the sandbox's own address, probed before it is registered, so no session or route drift to ask.
+    // the sandbox's own address, probed before it is registered, so no session or route drift to ask.
     const health = await probeFetch(`${args.daemonUrl}${rawRouteUrl(`GET /health`)}`);
     if (typeof health === `string`) {
         return { kind: health };

@@ -156,7 +156,7 @@ export const uninstallLinuxService = async (
     if (await rmdir(paths.vaultDir).then(() => true, () => false)) {
         swept.push(paths.vaultDir);
     }
-    // allow(silent-catch): no state root left means no other user's marker either
+    // no state root left means no other user's marker either
     const names = await readdir(paths.stateRoot).catch(() => []);
     if (!othersInstalledLinux(names, uid)) {
         await sweepShared(runner, paths, swept, left);

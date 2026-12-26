@@ -33,7 +33,7 @@ const readTree = async (services: Services): Promise<TreeReading> => {
     const repos = ["root", ...(await currentRepos(services.workspace.root))];
     const read = await Promise.all(
         repos.map(async (repo) => {
-            // allow(silent-catch): a repo git cannot read (half-cloned, mid-removal) has no turn's work to commit.
+            // a repo git cannot read (half-cloned, mid-removal) has no turn's work to commit.
             const signed = await signedDirt(services.agentWorktrees.mainDir(repo)).catch(() => undefined);
             return signed === undefined ? [] : [[repo, signed] as const];
         }),

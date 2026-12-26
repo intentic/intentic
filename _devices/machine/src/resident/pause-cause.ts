@@ -204,7 +204,7 @@ export const parseSwapPages = (vmstat: string): number | undefined => {
 export const parsePressure = (psi: string): number | undefined => number(/^some\s.*\bavg60=([\d.]+)/m.exec(psi)?.[1]);
 
 const readOr = (path: string): Promise<string> =>
-    // allow(silent-catch): a file this kernel does not have (PSI is optional) is a reading left out of the line
+    // a file this kernel does not have (PSI is optional) is a reading left out of the line
     readFile(path, "utf8").catch(() => "");
 
 const linuxMemory = async (): Promise<MemoryReading> => {

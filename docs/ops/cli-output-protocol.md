@@ -2,7 +2,7 @@
 
 The rules intentic's command-line tools share: what a person types, what they see, and what a program may read.
 
-It binds `ic` ([ui.blood](../../_hosts/ic/src/ui.blood)), `intentic-machine` ([ui.ts](../../_devices/local-agent/src/ui.ts)), the shim kit in every install script, and the image's `intentic` CLI ([output.ts](../../_sandbox/cli/src/lib/output.ts)). Nothing else prints to a person. The `terminal-output` check rejects direct prints in `ic` and `intentic-machine`; machine output that must write directly says why with `// allow(terminal-output): <reason>`.
+It binds `ic` ([ui.blood](../../_hosts/ic/src/ui.blood)), `intentic-machine` ([ui.ts](../../_devices/local-agent/src/ui.ts)), the shim kit in every install script, and the image's `intentic` CLI ([output.ts](../../_sandbox/cli/src/lib/output.ts)). Nothing else prints to a person; machine output that must write directly says why in a comment.
 
 Rich mode is for people and may change freely. Plain mode is a contract: change it only with its readers.
 

@@ -19,7 +19,7 @@ const held = <T>(): Promise<T> =>
 const audioStop = jest.fn(() => held<ListeningSession>());
 const cameraStop = jest.fn(() => held<Awaited<ReturnType<ReturnType<typeof fakeSandboxRpc>[`camera`][`stop`]>>>());
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): a stop goes to the sandbox on screen through its plain client; only the daemon stands in.
+// a stop goes to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({ audio: { stop: () => audioStop() }, camera: { stop: () => cameraStop() } }),

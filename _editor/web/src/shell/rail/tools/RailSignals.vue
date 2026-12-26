@@ -54,7 +54,7 @@ const statusPage = ((): string | undefined => {
     try {
         return new URL(environment.api.url).hostname === `api.intentic.dev` ? `https://status.intentic.dev` : undefined;
     } catch {
-        // allow(silent-catch): an api address that is not a URL names no status page.
+        // an api address that is not a URL names no status page.
         return undefined;
     }
 })();

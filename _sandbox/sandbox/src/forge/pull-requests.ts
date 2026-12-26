@@ -61,10 +61,10 @@ const github = async ({ fetchFn, account, project }: Asked, ask: PullRequestAsk)
     const response = await fetchFn(api, posted(headers, { title: ask.title, head: ask.branch, base: ask.base, body: ask.body }));
     if (response.status === 422) {
         // One opened meanwhile (another round, a person), or nothing between the two branches to ask about.
-        // allow(silent-catch): an unreadable refusal body still has its status, which is thrown below.
+        // an unreadable refusal body still has its status, which is thrown below.
         const said = await response.text().catch(() => "");
         const again = await find();
-        // allow(dependency-text): GitHub's 422 message for a head with nothing its base lacks.
+        // GitHub's 422 message for a head with nothing its base lacks.
         if (again !== undefined || /No commits between/iu.test(said)) {
             return again;
         }

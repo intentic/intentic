@@ -89,7 +89,7 @@ type Door = (request: Request) => Promise<Response> | Response;
 const answered = (answer: DoorAnswer): Response => json(answer.body, answer.status, 0, answer.headers);
 // A JSON body for a role's door; a body that is not JSON is handed on as null, which the door's schema refuses.
 const bodyOf = async (request: Request): Promise<Json> =>
-    // allow(silent-catch): a body that is not JSON is no push, pull or announcement, which the door's schema refuses
+    // a body that is not JSON is no push, pull or announcement, which the door's schema refuses
     z.json().catch(null).parse(await request.json().catch(() => null));
 
 const roleDoors = (roles: RoleDoors | undefined) =>
@@ -169,7 +169,7 @@ const holderDoors = (deps: DoorDeps) =>
         return labels instanceof Error ? problem(503, `this node cannot sign its labels now: ${labels.message}`) : json(asJson({ labels }), 200, 300);
     },
     [`POST ${DOORS.deliver}`]: async (request) => {
-        // allow(silent-catch): a body that is not JSON is no delivery, which the schema refuses
+        // a body that is not JSON is no delivery, which the schema refuses
         const body = DeliverBodySchema.safeParse(await request.json().catch(() => undefined));
         if (!body.success) {
             return problem(400, `a delivery is { to, envelope, statements?, pow }: ${body.error.issues[0]?.message ?? `malformed`}`);

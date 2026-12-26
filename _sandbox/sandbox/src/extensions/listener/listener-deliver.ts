@@ -50,7 +50,7 @@ export const gatewayDeliveryOf = (body: string): GatewayDelivery => {
 // A gateway's answer body, or "" when the body itself could not be read: the caller words a refusal from the status
 // instead, and a delivery simply names no link.
 const bodyOf = (response: Response): Promise<string> =>
-    // allow(silent-catch): an unreadable body has a fallback at both callers, and the status already said what happened
+    // an unreadable body has a fallback at both callers, and the status already said what happened
     response.text().catch(() => "");
 
 // Why a gateway delivery failed, as the reply outbox (listener-outbox.ts) decides whether to try it again:

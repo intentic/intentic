@@ -122,7 +122,7 @@ export interface BurnRatesDeps {
 export const createBurnRates = ({ path, metered = accountTokensBetween, providerMetered = providerTokensBetween, pooled = routedProvider, now = Date.now }: BurnRatesDeps): BurnRates => {
     const file = openDocument(burnRatesDocument, path, { fallback: empty });
     let value: BurnRatesValue = empty();
-    // allow(silent-catch): an unreadable file starts the learning afresh; nothing it held is load-bearing.
+    // an unreadable file starts the learning afresh; nothing it held is load-bearing.
     const loading = file.read().then(
         (read) => {
             value = read;
@@ -134,7 +134,7 @@ export const createBurnRates = ({ path, metered = accountTokensBetween, provider
     // Each routed provider's open interval per window kind, in memory the same way.
     const pools = new Map<string, PoolAnchor>();
     const save = async (): Promise<void> => {
-        // allow(silent-catch): a figure that fails to persist is still held in memory and written with the next one.
+        // a figure that fails to persist is still held in memory and written with the next one.
         await file.update(() => value).catch(() => undefined);
     };
     const meteredFor =

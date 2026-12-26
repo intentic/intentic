@@ -47,11 +47,11 @@ export const installSingleUnloadPrompt = (frame: Window): boolean => {
         return true;
     }
     try {
-        Object.defineProperty(frame, `onbeforeunload`, { configurable: true, get: () => null, set: () => undefined });
+        Object.defineProperty(frame, `onbeforeunload`, { configurable: true, get: () => null, set: () => {} });
         unloadPromptDropped.add(frame.document);
         return true;
     } catch {
-        // allow(silent-catch): an engine that refuses to redefine the handler keeps a cosmetic duplicate prompt.
+        // an engine that refuses to redefine the handler keeps a cosmetic duplicate prompt.
         return false;
     }
 };

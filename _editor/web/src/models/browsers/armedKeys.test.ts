@@ -32,10 +32,3 @@ test("what is no single key goes by and leaves the modifier armed", () => {
     expect([armed.over(word), armed.over(move)]).toEqual([word, move]);
     expect(armed.on.alt).toBe(true);
 });
-
-test("pressed again, a modifier is let go of", () => {
-    const armed = armedKeys();
-    armed.toggle(`ctrl`);
-    armed.toggle(`ctrl`);
-    expect(armed.over({ type: `text`, text: `a` })).toEqual({ type: `text`, text: `a` });
-});

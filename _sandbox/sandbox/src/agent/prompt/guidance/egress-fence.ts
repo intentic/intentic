@@ -13,7 +13,7 @@ export const readEgressFenced = (path: string = EGRESS_STATUS_FILE): boolean => 
         const status = EgressStatusSchema.safeParse(JSON.parse(readFileSync(path, "utf8")));
         return status.success && status.data.state === "enforced" && status.data.effectiveProfile !== "open";
     } catch {
-        // allow(silent-catch): no file is the ordinary state of a sandbox nobody fenced
+        // no file is the ordinary state of a sandbox nobody fenced
         return false;
     }
 };

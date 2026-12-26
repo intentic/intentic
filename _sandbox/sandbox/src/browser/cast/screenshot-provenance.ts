@@ -75,7 +75,7 @@ const readPage = async (page: Page): Promise<Pick<ScreenshotProvenance, "url" | 
         height: innerHeight,
         deviceScaleFactor: devicePixelRatio,
     }));
-    // allow(silent-catch): a page closed or navigating away under the read is described by its address alone.
+    // a page closed or navigating away under the read is described by its address alone.
     const state = PageState.safeParse(await within(read, READ_TIMEOUT_MS, undefined, { unref: true }).catch(() => undefined)).data;
     if (state === undefined) {
         return page.isClosed() ? {} : { url: sanitizeUrl(page.url()) };

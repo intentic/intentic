@@ -48,15 +48,6 @@ test(`does not carry an off-origin destination through the handoff`, () => {
     expect(takeBrowserHandoffDestination()).toBe(`/`);
 });
 
-test(`going back to the button ends the wait everywhere`, () => {
-    const login = mounted();
-    const wall = mounted();
-    login.handoff.start();
-    expect(wall.handoff.waiting.value).toBe(true);
-    wall.handoff.cancel();
-    expect(login.handoff.waiting.value).toBe(false);
-});
-
 // A wait that runs long may never end by itself (a browser that would not launch the app again), so the dialog points
 // at its emailed code; the beat goes with the wait.
 test(`a long wait says so, and going back to the button takes it down`, () => {

@@ -35,7 +35,7 @@ export const viewQueue = (first: Promise<unknown>, take: () => WorkspaceTree, fa
             if (tail === undefined) {
                 const taking = after(take);
                 tail = taking;
-                // allow(silent-catch): every asker gets the failure through the view itself; this only stops it being shared.
+                // every asker gets the failure through the view itself; this only stops it being shared.
                 void taking.catch(() => {
                     if (tail === taking) {
                         tail = undefined;

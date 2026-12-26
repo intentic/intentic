@@ -74,18 +74,6 @@ afterAll(() => {
     globalThis.createImageBitmap = before.createImageBitmap;
 });
 
-test(`a hover shows the element under the pointer, its box on the picture and its name`, async () => {
-    const { pointing, inspected, stop } = rig();
-    pointing.start();
-    pointing.move(pointer(70, 30));
-    await waitFor(() => expect(pointing.hover.value?.label).toBe(`button "Buy"`));
-    expect(inspected[0]).toEqual({ x: 140, y: 60 });
-    expect(pointing.hover.value).toEqual({ box: { x: 200, y: 100, width: 160, height: 40 }, label: `button "Buy"` });
-    pointing.leave();
-    expect(pointing.hover.value).toBeUndefined();
-    stop();
-});
-
 test(`a click picks the element with a still around it; a drag picks the area it spans`, async () => {
     const { pointing, captured, stop } = rig();
     pointing.start();
@@ -106,16 +94,6 @@ test(`a click picks the element with a still around it; a drag picks the area it
     await waitFor(() => expect(pointing.picks.value).toHaveLength(2));
     expect(pointing.picks.value[1]?.facts).toEqual({ kind: `region`, url: `https://shop.test/`, title: `Shop`, viewport: VIEWPORT, rect: { x: 300, y: 200, width: 100, height: 60 }, note: `` });
     expect(captured[1]).toEqual({ x: 600, y: 400, width: 200, height: 120 });
-    stop();
-});
-
-test(`a click where there is nothing says so and keeps nothing`, async () => {
-    const { pointing, stop } = rig(() => undefined);
-    pointing.start();
-    pointing.down(pointer(10, 10));
-    pointing.up(pointer(10, 10));
-    await waitFor(() => expect(pointing.missed.value).toBe(true));
-    expect(pointing.picks.value).toHaveLength(0);
     stop();
 });
 

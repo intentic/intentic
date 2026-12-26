@@ -1,6 +1,6 @@
 import { appSaves } from "../../../testing/appSaves";
 
-// allow(editor-module-mock): the bundle is one raw read of the sandbox on screen; only the daemon stands in.
+// the bundle is one raw read of the sandbox on screen; only the daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRaw", () => ({ sandboxRaw: async () => ({ timeline: [] }) }));
 const { downloadBundle } = await import("./agentBundle");
 

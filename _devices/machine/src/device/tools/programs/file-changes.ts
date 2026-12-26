@@ -17,7 +17,7 @@ export const onFileChange = (path: string, onChange: () => void): (() => void) |
             }
         });
     } catch {
-        // allow(silent-catch): an unwatchable folder (missing, a network drive) is the fallback timer's to cover; the caller has one.
+        // an unwatchable folder (missing, a network drive) is the fallback timer's to cover; the caller has one.
         return undefined;
     }
     // A watch that fails later (the folder removed) stops; the fallback timer still re-reads.

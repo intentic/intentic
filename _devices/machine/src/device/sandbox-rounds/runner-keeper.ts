@@ -265,7 +265,7 @@ const containerRunning = async (container: string): Promise<boolean | undefined>
         const { stdout } = await execBounded("docker", ["inspect", "--format", "{{.State.Running}}", container], { timeoutMs: DOCKER_READ_MS });
         return stdout.trim() === "true";
     } catch {
-        // allow(silent-catch): a docker that does not answer decides nothing; the next look asks again
+        // a docker that does not answer decides nothing; the next look asks again
         return undefined;
     }
 };
@@ -276,7 +276,7 @@ const readingText = async (container: string): Promise<string | undefined> => {
     try {
         return (await execBounded("docker", ["exec", container, "cat", RUNNER_LINK_PATH], { timeoutMs: DOCKER_READ_MS })).stdout;
     } catch {
-        // allow(silent-catch): which of those it was is the inspect's to say (lookAt)
+        // which of those it was is the inspect's to say (lookAt)
         return undefined;
     }
 };
@@ -304,7 +304,7 @@ const parentAnswersFromHere = async (parent: string): Promise<boolean> => {
         await response.body?.cancel();
         return response.ok;
     } catch {
-        // allow(silent-catch): unreachable is the answer
+        // unreachable is the answer
         return false;
     }
 };

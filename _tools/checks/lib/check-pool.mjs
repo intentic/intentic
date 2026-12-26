@@ -11,7 +11,7 @@ const budget = (env) => {
         const limit = Number(readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim());
         if (Number.isFinite(limit) && limit > 0) {memory = Math.min(memory, limit);}
     } catch {
-        // allow(silent-catch): cgroup limits are optional on development hosts; physical memory supplies the budget.
+        // cgroup limits are optional on development hosts; physical memory supplies the budget.
     }
     const size = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), Math.floor(memory / (2 * 1024 ** 3))));
     // The existing queue root is shared into fenced turns too; their private TMPDIR would split the budget.
@@ -21,7 +21,7 @@ const budget = (env) => {
         try {
             mkdirSync(dir, { recursive: true, mode: 0o700 });
         } catch {
-            // allow(silent-catch): an unwritable shared queue falls back to the local bound; checks still run.
+            // an unwritable shared queue falls back to the local bound; checks still run.
             shared = false;
         }
     }

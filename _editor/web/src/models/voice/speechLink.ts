@@ -135,7 +135,7 @@ const streamAddress = async (deps: SpeechLinkDeps, lang: string): Promise<{ read
     if (opus) {
         asked.codec = `opus`;
     }
-    // allow(silent-catch): A socket address that cannot be had is the undefined below, which falls back to posting each phrase over HTTP.
+    // A socket address that cannot be had is the undefined below, which falls back to posting each phrase over HTTP.
     return { url: await deps.socketUrl(`/speech/stream`, asked).catch(() => undefined), opus };
 };
 
@@ -161,7 +161,7 @@ const opusFramer = (send: (out: StreamOut) => void, encoderFor: SpeechLinkDeps["
                     return work();
                 }
             })
-            // allow(silent-catch): a send that throws is a socket already gone, whose drop fails the phrases in flight
+            // a send that throws is a socket already gone, whose drop fails the phrases in flight
             .catch(() => undefined);
     };
     const release = (id: number): PhraseEncoder | undefined => {
@@ -392,6 +392,9 @@ export const openSpeechLink = (
     // Whether the socket dialled last asked for Opus, and the framer of the one open.
     let opusSocket = false;
     let framer: Framer | undefined;
+    // The stream was up once, so the daemon has it: a dial it does not take now is a daemon on its way back, dialled for
+    // again with what is said meanwhile held, never one without the route.
+    let streamed = false;
 
     // The stream: the daemon hears, guesses and reports; this only frames what the segmenter says.
     const live = liveSocket<string, StreamOut>({
@@ -404,6 +407,7 @@ export const openSpeechLink = (
         onOpen: () => {
             framer?.close();
             framer = opusSocket ? opusFramer((out) => live.send(out), deps.encoderFor) : pcmFramer((out) => live.send(out));
+            streamed = true;
             settle(stream, `stream`);
         },
         onUnreachable: () => fallBack(),
@@ -448,7 +452,7 @@ export const openSpeechLink = (
     };
 
     const fallBack = (): void => {
-        if (state.kind === `http` || state.kind === `closed`) {
+        if (streamed || state.kind === `http` || state.kind === `closed`) {
             return;
         }
         live.end();
@@ -488,5 +492,5 @@ export const openSpeechLink = (
 
 /** Fetch and load the model for this language ahead of the press, where the daemon knows how; quietly nothing elsewhere. */
 export const prepareSpeech = (lang: string): Promise<SpeechStatus | undefined> =>
-    // allow(silent-catch): Preparing ahead is only a head start; a refusal leaves the first press to load the model itself.
+    // Preparing ahead is only a head start; a refusal leaves the first press to load the model itself.
     sandboxRpc.speech.prepare({ query: { lang } }).catch(() => undefined);

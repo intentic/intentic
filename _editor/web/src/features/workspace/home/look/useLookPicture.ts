@@ -44,7 +44,7 @@ export const useLookPicture = (
                 picture.value = art.url;
             }
         } catch {
-            // allow(silent-catch): the rendition on screen stays, which is a sharp picture of the same file
+            // the rendition on screen stays, which is a sharp picture of the same file
         }
     };
 
@@ -62,7 +62,7 @@ export const useLookPicture = (
                 picture.value = art.url;
             }
         } catch {
-            // allow(silent-catch): the picture on hand stays, and with none the card keeps the file's glyph
+            // the picture on hand stays, and with none the card keeps the file's glyph
         }
     };
 

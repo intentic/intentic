@@ -190,7 +190,7 @@ export const keyIntent = (press: KeyPress, view: KeyView): KeyIntent | undefined
         return undefined;
     }
     // A Mac's ⌘ with an arrow means something of its own (above), and a modified Space is no toggle there.
-    // allow(modifier-tiers): on a Mac, ⌘ and ⌃ with an arrow are both someone else's (the tree's own above, Mission Control).
+    // on a Mac, ⌘ and ⌃ with an arrow are both someone else's (the tree's own above, Mission Control).
     if (view.isMac && (press.metaKey || press.ctrlKey) && (press.key.startsWith(`Arrow`) || press.key === ` `)) {
         return undefined;
     }

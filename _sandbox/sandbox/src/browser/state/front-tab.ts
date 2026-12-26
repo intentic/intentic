@@ -24,7 +24,7 @@ const targetIdOf = async (context: BrowserContext, page: Page): Promise<string |
     if (known !== undefined) {
         return known;
     }
-    // allow(silent-catch): a page closing while it is asked about has no tab to be in front.
+    // a page closing while it is asked about has no tab to be in front.
     const session = await context.newCDPSession(page).catch(() => undefined);
     if (session === undefined) {
         return undefined;
@@ -34,10 +34,10 @@ const targetIdOf = async (context: BrowserContext, page: Page): Promise<string |
         targetIds.set(page, targetInfo.targetId);
         return targetInfo.targetId;
     } catch {
-        // allow(silent-catch): as above, a page gone mid-read.
+        // as above, a page gone mid-read.
         return undefined;
     } finally {
-        // allow(silent-catch): detaching from a page already gone.
+        // detaching from a page already gone.
         await session.detach().catch(() => undefined);
     }
 };
@@ -49,7 +49,7 @@ const frontOrder = async (endpoint: string): Promise<string[] | undefined> => {
         const parsed = ListedSchema.safeParse(await response.json());
         return parsed.success ? parsed.data.filter((target) => target.type === "page").map((target) => target.id) : undefined;
     } catch {
-        // allow(silent-catch): a browser closing or busy answers nothing, and the caller keeps what it shows.
+        // a browser closing or busy answers nothing, and the caller keeps what it shows.
         return undefined;
     }
 };

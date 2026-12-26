@@ -103,7 +103,7 @@ export const sessionOfUserId = (userId: string): string | undefined => {
             const parsed = toJson(JSON.parse(userId));
             return isRecord(parsed) && isText(parsed["session_id"]) ? parsed["session_id"] : undefined;
         } catch {
-            // allow(silent-catch): a user id that only looks like JSON names no session, and the conversation keys alone.
+            // a user id that only looks like JSON names no session, and the conversation keys alone.
             return undefined;
         }
     }

@@ -129,13 +129,13 @@ export const createGuardrailsService = ({ store, clock = Date.now, pins = NO_PIN
     };
     const current = (): Guardrails => {
         if (clock() - readAt > STALE_MS) {
-            // allow(silent-catch): a read that fails keeps the last snapshot; the next rule after a minute reads again.
+            // a read that fails keeps the last snapshot; the next rule after a minute reads again.
             refresh().catch(() => undefined);
         }
         return (known ?? { guardrails: GUARDRAILS_UNREADABLE }).guardrails;
     };
     // The first read starts with the service, so the snapshot is there before any turn asks.
-    // allow(silent-catch): an unreadable store keeps the stricter reading; `read` and `resolve` surface the failure.
+    // an unreadable store keeps the stricter reading; `read` and `resolve` surface the failure.
     refresh().catch(() => undefined);
     return {
         rule: (useCase, query) => resolveGuardrail(current(), useCase, query),

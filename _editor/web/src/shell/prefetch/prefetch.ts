@@ -72,7 +72,7 @@ export const prefetchViewsAtIdle = (extra: readonly ViewLoader[] = []): void => 
     void whenIdle(FIRST_FALLBACK_MS)
         .then(warmCodeFace)
         .catch(() => {
-            // allow(silent-catch): not to be had now: whatever draws in it asks again, and the system's own stands in until then.
+            // not to be had now: whatever draws in it asks again, and the system's own stands in until then.
         });
     void walk(extra);
 };

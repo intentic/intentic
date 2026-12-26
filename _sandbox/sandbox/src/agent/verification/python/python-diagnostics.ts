@@ -100,7 +100,7 @@ export const ruffFindings = (stdout: string, cwd: string, named: (file: string) 
     try {
         parsed = JSON.parse(stdout);
     } catch {
-        // allow(silent-catch): an answer that is not JSON is the "not checked" this returns, never an empty clean list.
+        // an answer that is not JSON is the "not checked" this returns, never an empty clean list.
         return undefined;
     }
     const diagnostics = RuffOutputSchema.safeParse(parsed);

@@ -71,7 +71,7 @@ const JSC_MODULE = "bun:jsc";
 const JscModuleSchema = z.object({ heapStats: z.function({ input: [], output: z.unknown() }) });
 
 const jscHeap = async (): Promise<JscHeap | undefined> => {
-    // allow(silent-catch): no such module under Node is the answer "no counts", not a failure
+    // no such module under Node is the answer "no counts", not a failure
     const jsc = JscModuleSchema.safeParse(await import(JSC_MODULE).catch(() => undefined));
     if (!jsc.success) {
         return undefined;
@@ -94,7 +94,7 @@ const jscHeap = async (): Promise<JscHeap | undefined> => {
 // Linux only: one entry per thread under /proc/self/task. Windows and macOS have no reading this cheap.
 const threadCount = async (): Promise<number | undefined> =>
     process.platform === "linux"
-        ? // allow(silent-catch): a /proc that cannot be listed leaves the count out
+        ? // a /proc that cannot be listed leaves the count out
           await readdir("/proc/self/task").then(
               (tasks) => tasks.length,
               () => undefined,
@@ -142,7 +142,7 @@ export const appendMemoryReading = async (
 // The newest reading in the file, read from its end; undefined for no file, an empty one, or a last line that is not a
 // reading.
 export const latestMemoryReading = async (path: string): Promise<AgentMemory | undefined> => {
-    // allow(silent-catch): no memory log yet is no reading
+    // no memory log yet is no reading
     const handle = await open(path, "r").catch(() => undefined);
     if (handle === undefined) {
         return undefined;

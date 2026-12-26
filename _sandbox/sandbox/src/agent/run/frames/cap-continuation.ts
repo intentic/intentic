@@ -17,7 +17,7 @@ import { CAP_WHILE_ACTIVE } from "./cap-words.js";
 
 /** Whether a failure frame is the watchdog's own cap, reached while the loop was still sending events. */
 const capReachedWhileActive = (frame: Pick<ErrorFrame, "code" | "message" | "own">): boolean =>
-    // allow(dependency-text): the words are the daemon's own (CAP_WHILE_ACTIVE, said by the watchdog's expiry) inside the loop's sentence; one that does not match reads as a quiet cap, left for the owner as before
+    // the words are the daemon's own (CAP_WHILE_ACTIVE, said by the watchdog's expiry) inside the loop's sentence; one that does not match reads as a quiet cap, left for the owner as before
     frame.code === "turn-cap" && frame.own === true && frame.message.includes(CAP_WHILE_ACTIVE);
 
 // How many fresh turns in a row a busy conversation carries on into by itself: six caps of the default 30 minutes is

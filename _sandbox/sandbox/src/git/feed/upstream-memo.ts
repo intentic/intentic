@@ -86,7 +86,7 @@ const sameInputs = (one: Inputs, other: Inputs): boolean => one.config === other
 
 /** `read`'s answer for `branch` of the checkout, or the one kept from before while nothing it was read from changed. */
 export const keptUpstream = async (checkout: string, branch: string, read: () => Promise<UpstreamReading>): Promise<UpstreamStanding> => {
-    // allow(silent-catch): a file this cannot read is git's to read, which answers or fails as it always did.
+    // a file this cannot read is git's to read, which answers or fails as it always did.
     const gitDir = await gitDirOf(checkout).catch(() => undefined);
     if (gitDir === undefined) {
         return (await read()).standing;
@@ -94,9 +94,9 @@ export const keptUpstream = async (checkout: string, branch: string, read: () =>
     const commonDir = await commonDirOf(gitDir);
     const look = async (ref: string | undefined): Promise<{ readonly inputs: Inputs | undefined; readonly upstream: string | undefined }> => {
         const [inputs, upstream] = await Promise.all([
-            // allow(silent-catch): as above.
+            // as above.
             inputsOf(checkout, gitDir, commonDir, branch).catch(() => undefined),
-            // allow(silent-catch): as above.
+            // as above.
             ref === undefined || ref === "" ? undefined : refShaFromFiles(checkout, ref).catch(() => undefined),
         ]);
         return { inputs, upstream };
@@ -137,10 +137,10 @@ const remotes = new Map<string, KeptRemote>();
  *  whose branch follows nothing asked git at every scan (2026-12-22: 1,300 a day); it still does where the config includes
  *  another file. A `read` that throws is not kept. */
 export const keptRemote = async (checkout: string, git: GitRunner, read: () => Promise<string | undefined>): Promise<string | undefined> => {
-    // allow(silent-catch): a file this cannot read is git's to read, which answers or fails as it always did.
+    // a file this cannot read is git's to read, which answers or fails as it always did.
     const gitDir = await gitDirOf(checkout).catch(() => undefined);
     const commonDir = gitDir === undefined ? undefined : await commonDirOf(gitDir);
-    // allow(silent-catch): as above.
+    // as above.
     const configNow = async (): Promise<string | undefined> => (gitDir === undefined || commonDir === undefined ? undefined : configOf(gitDir, commonDir).catch(() => undefined));
     const config = await configNow();
     if (gitDir === undefined || config === undefined) {

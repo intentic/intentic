@@ -68,7 +68,7 @@ const isEd25519PublicKey = (pem: string): boolean => {
     try {
         return createPublicKey(pem).asymmetricKeyType === "ed25519";
     } catch {
-        // allow(silent-catch): text that does not parse as a key is the answer itself, not a fault: it is no key of ours.
+        // text that does not parse as a key is the answer itself, not a fault: it is no key of ours.
         return false;
     }
 };

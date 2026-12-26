@@ -55,10 +55,10 @@ export const screensLeft = (segments: readonly Segment[], alive: ReadonlySet<num
             !alive.has(creator),
     );
 
-// allow(silent-catch): a kernel without System V shared memory has no table, and no segment to free.
+// a kernel without System V shared memory has no table, and no segment to free.
 export const segmentsNow = (): Promise<Segment[]> => readFile(SEGMENTS, "utf8").then(segmentsIn, () => []);
 
-// allow(silent-catch): no /proc entry is the answer, the process is gone.
+// no /proc entry is the answer, the process is gone.
 const running = (pid: number): Promise<boolean> => stat(`/proc/${pid}`).then(() => true, () => false);
 
 const remove = async (segments: readonly Segment[]): Promise<void> => {

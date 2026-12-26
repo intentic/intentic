@@ -36,7 +36,7 @@ const finish = async (deps: RecordingRoutesDeps, name: string): Promise<BrowserD
         return undefined;
     }
     const page = browserSessionFront(name);
-    // allow(silent-catch): a tab navigating as the recording stops has no title to read; its address names the file.
+    // a tab navigating as the recording stops has no title to read; its address names the file.
     const title = (await page?.title().catch(() => "")) ?? "";
     const url = page?.url() ?? "about:blank";
     const label = title !== "" ? title : URL.canParse(url) ? new URL(url).hostname : "browser";

@@ -23,7 +23,7 @@ export interface S2sSlice {
     readonly contactMirrors: ContactMirrors;
 }
 
-// allow(module-state): the daemon's one set of kept HTTP/2 connections to other sandboxes' hosts (h2-pool.ts), each closed
+// the daemon's one set of kept HTTP/2 connections to other sandboxes' hosts (h2-pool.ts), each closed
 // once unused for ten minutes, all of them with the process.
 const kept = h2Pool(async (url: string, init: RequestInit): Promise<Response> => fetch(url, init));
 const daemonFetch = kept.fetch;

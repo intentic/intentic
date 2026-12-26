@@ -16,7 +16,7 @@ const NOTHING = (): HubSearchSources => ({
     reader: computed(() => ({ maker: false, phone: false, app: false, canShip: false })),
 });
 
-// allow(module-state): the one composable main.ts provides, before any hub or palette asks
+// the one composable main.ts provides, before any hub or palette asks
 const provided = shallowRef<() => HubSearchSources>(NOTHING);
 
 /** Hands in what is searched; a composable, run in the setup of whoever searches. */

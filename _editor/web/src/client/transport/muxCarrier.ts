@@ -32,18 +32,18 @@ interface Held {
     retry: ReturnType<typeof setTimeout> | undefined;
 }
 
-// allow(module-state): the window's one socket, for the address the window reaches its active sandbox on
+// the window's one socket, for the address the window reaches its active sandbox on
 let held: Held | undefined;
 // The address whose socket is open now, as a ref, so a stream waiting for a permit hears the rationing lift.
-// allow(module-state): see above
+// see above
 const openOn = shallowRef<string | undefined>(undefined);
 // Bumped whenever the held socket opens, closes or is re-aimed, so whoever waits on it looks again.
-// allow(module-state): see above
+// see above
 const moved = shallowRef(0);
-// allow(module-state): how the window dials; a test's socket replaces the browser's
+// how the window dials; a test's socket replaces the browser's
 let opens: Opens | undefined;
 // Calls carried since the window's last request report (app/perf/requestRate.ts).
-// allow(module-state): one tally for the window
+// one tally for the window
 let carried = 0;
 
 // A dropped socket that had opened is redialled on this ladder; one that never opened on the long one, since the daemon
@@ -190,7 +190,7 @@ export const takeCarriedCount = (): number => {
 // Routes the daemon declined to carry, by `METHOD /path`; sent straight over HTTP after. Bounded: a route's path holds an
 // id, and a window asks for many.
 const REFUSED_ROOM = 512;
-// allow(module-state): see above; forgotten with the socket's address
+// see above; forgotten with the socket's address
 const refused = new Set<string>();
 
 const METHODS: ReadonlySet<string> = new Set([`GET`, `POST`, `PUT`, `DELETE`]);
@@ -244,7 +244,7 @@ const carry = async (request: Request, aimed: Held): Promise<Response> => {
         carried += 1;
         return answer;
     }
-    // allow(silent-catch): the daemon's refusal says only where to send the call instead.
+    // the daemon's refusal says only where to send the call instead.
     await answer.body?.cancel().catch(() => undefined);
     if (refused.size >= REFUSED_ROOM) {
         refused.clear();

@@ -57,7 +57,7 @@ const runnable = (path: string): boolean => {
         accessSync(path, constants.X_OK);
         return true;
     } catch {
-        // allow(silent-catch): absent or not executable is exactly "no queue here"
+        // absent or not executable is exactly "no queue here"
         return false;
     }
 };

@@ -154,7 +154,7 @@ export const runGitMaintenance = async (
             // No repository here (a workspace root nobody made one in, a pointer whose repository is gone): nothing to
             // maintain, where every task used to fail each hour, or reach a repository above the workspace.
             const gitDir = await gitDirOf(dir);
-            // allow(silent-catch): a stamp or folder that cannot be read is a repository that may have moved, so it runs.
+            // a stamp or folder that cannot be read is a repository that may have moved, so it runs.
             if (gitDir === undefined || (await unmovedSincePass(gitDir).catch(() => false))) {
                 continue;
             }

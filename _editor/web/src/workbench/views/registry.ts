@@ -22,12 +22,12 @@ export interface RegisteredView {
 // also means a language change reaches the rail.
 // The app's own built-in views (core-views/coreViews.ts) sit above this registry, so the app hands their reader in at
 // startup (main.ts) rather than the registry importing them.
-// allow(module-state): the one reader main.ts provides, before anything reads the registry
+// the one reader main.ts provides, before anything reads the registry
 const builtinViews = shallowRef<() => readonly ViewRegistration[]>(() => []);
 export const provideBuiltinViews = (read: () => readonly ViewRegistration[]): void => {
     builtinViews.value = read;
 };
-// allow(module-state): registrations an extension or a surface made, retired by whoever registered them
+// registrations an extension or a surface made, retired by whoever registered them
 const contributed = shallowRef<readonly RegisteredView[]>([]);
 const views = computed<readonly RegisteredView[]>(() => [
     ...builtinViews.value().map((registration) => ({ owner: `builtin`, registration })),

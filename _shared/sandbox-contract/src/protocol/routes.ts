@@ -233,7 +233,7 @@ const printsOrNone = (route: RawRouteSchemas, convert?: SideConverter): RoutePri
     try {
         return printsOf(route, convert);
     } catch {
-        // allow(silent-catch): a schema z.toJSONSchema cannot express (z.custom, oRPC's bare eventIterator) leaves its route unprinted, never the walk failed.
+        // a schema z.toJSONSchema cannot express (z.custom, oRPC's bare eventIterator) leaves its route unprinted, never the walk failed.
         return undefined;
     }
 };
@@ -244,7 +244,7 @@ const firstPrintOf = (route: RawRouteSchemas, convert: SideConverter = convertEa
     try {
         return fingerprint({ in: convert(route.input, "input"), out: convert(route.output, "output") });
     } catch {
-        // allow(silent-catch): as printsOrNone, a route whose schema cannot be expressed keeps its name and loses only its print.
+        // as printsOrNone, a route whose schema cannot be expressed keeps its name and loses only its print.
         return undefined;
     }
 };

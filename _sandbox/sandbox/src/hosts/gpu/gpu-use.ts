@@ -117,7 +117,7 @@ const readProc = async (path: string): Promise<string | undefined> => {
     try {
         return await readFile(path, "utf8");
     } catch {
-        // allow(silent-catch): a process that ended between the listing and the read uses nothing
+        // a process that ended between the listing and the read uses nothing
         return undefined;
     }
 };
@@ -128,7 +128,7 @@ const holdsGpu = async (fdDir: string): Promise<boolean> => {
     try {
         fds = await readdir(fdDir);
     } catch {
-        // allow(silent-catch): a process gone, or one this daemon may not look into, holds nothing it can see
+        // a process gone, or one this daemon may not look into, holds nothing it can see
         return false;
     }
     for (const fd of fds) {
@@ -137,7 +137,7 @@ const holdsGpu = async (fdDir: string): Promise<boolean> => {
                 return true;
             }
         } catch {
-            // allow(silent-catch): a descriptor closed between the listing and the read
+            // a descriptor closed between the listing and the read
         }
     }
     return false;

@@ -144,7 +144,7 @@ export const mediaTrack = (options: MediaTrackOptions): MediaTrack => {
             return;
         }
         video.srcObject = (options.stream ?? browserStream)(track);
-        // allow(silent-catch): a `<video>` that will not play yet (no gesture on a page that wants one) shows nothing, and the next hello tries again.
+        // a `<video>` that will not play yet (no gesture on a page that wants one) shows nothing, and the next hello tries again.
         void video.play().catch(() => undefined);
         callback = video.requestVideoFrameCallback(onFrame);
     };

@@ -246,7 +246,7 @@ export const openCodeRouteEntries = async (services: RouteDeps): Promise<OpenCod
                 const models = await catalogOf(services, resolved.route);
                 return models.length === 0 ? [] : [entryOf(resolved.route, models)];
             } catch {
-                // allow(silent-catch): a route that can't be read now is a provider the server boots without, not a failed boot
+                // a route that can't be read now is a provider the server boots without, not a failed boot
                 return [];
             }
         }),

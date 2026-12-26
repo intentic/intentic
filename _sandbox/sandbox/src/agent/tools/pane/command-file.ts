@@ -38,7 +38,7 @@ export const removeUnread = async (dir: string): Promise<void> => {
             await opened.close();
         }
     } catch {
-        // allow(silent-catch): gone with its dir, or removed by its own shell, is the outcome wanted.
+        // gone with its dir, or removed by its own shell, is the outcome wanted.
     }
 };
 

@@ -31,7 +31,7 @@ const hostOfUrl = (url: string): string | undefined => {
     try {
         return normalizeHost(new URL(url).host);
     } catch {
-        // allow(silent-catch): a git remote named without a scheme is not an address to take a host from
+        // a git remote named without a scheme is not an address to take a host from
         return undefined;
     }
 };
@@ -42,7 +42,7 @@ export const gitOrigin = (url: string): string => {
         const parsed = new URL(url);
         return `${parsed.protocol}//${normalizeHost(parsed.host)}`;
     } catch {
-        // allow(silent-catch): kept as written; it still matches itself
+        // kept as written; it still matches itself
         return url;
     }
 };

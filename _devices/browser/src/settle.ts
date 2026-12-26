@@ -77,7 +77,7 @@ const untilAnswered = async (run: RunInPage, script: (remainingMs: number) => st
         try {
             return await run(script(Math.max(1, deadline - clock.now())));
         } catch {
-            // allow(silent-catch): the document went away mid-wait (a navigation); the loop tries its successor until the cap.
+            // the document went away mid-wait (a navigation); the loop tries its successor until the cap.
             await clock.sleep(Math.min(RETRY_MS, Math.max(0, deadline - clock.now())));
         }
     }

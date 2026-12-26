@@ -80,12 +80,6 @@ it(`stays on this computer's own way until a machine is picked, and a pick start
     expect(manageDeviceSandbox).not.toHaveBeenCalled();
 });
 
-// A phone has no computer of its own to run the command on: a connected machine is its one press.
-it(`starts a phone on its first connected machine`, () => {
-    relays.value = [{ sandboxId: `intentic`, devices: [omen] }];
-    expect(stage({ mobile: true }).machine.target.value).toBe(`omen`);
-});
-
 it(`goes back to this computer's way when the machine picked is no longer on offer`, async () => {
     relays.value = [{ sandboxId: `intentic`, devices: [omen] }];
     const { machine } = stage();

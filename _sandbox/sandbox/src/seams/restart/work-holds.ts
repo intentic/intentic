@@ -19,9 +19,9 @@ export interface WorkHold {
     readonly at?: number | undefined;
 }
 
-// allow(module-state): the holds of this daemon's own work and open connections, which end with the process
+// the holds of this daemon's own work and open connections, which end with the process
 const holds = new Map<symbol, WorkHold>();
-// allow(module-state): who hears a hold taken or let go (the work signal's count), so nobody reads the holds on a timer
+// who hears a hold taken or let go (the work signal's count), so nobody reads the holds on a timer
 const changeListeners = new Set<() => void>();
 
 const changed = (): void => {
@@ -29,7 +29,7 @@ const changed = (): void => {
         try {
             listener();
         } catch {
-            // allow(silent-catch): a listener's own throw is its problem; the hold or release it heard stands.
+            // a listener's own throw is its problem; the hold or release it heard stands.
         }
     }
 };

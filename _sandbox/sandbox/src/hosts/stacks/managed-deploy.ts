@@ -143,7 +143,7 @@ const secretSources = (services: Services): RenderSources => ({
         if (elsewhere !== undefined) {
             return elsewhere;
         }
-        // allow(silent-catch): only the refusal's words lose where the name lives; it is refused as not stored either way
+        // only the refusal's words lose where the name lives; it is refused as not stored either way
         const pointer = (await services.deviceSecrets.listed().catch(() => [])).find((entry) => entry.pointer.name === name);
         return pointer === undefined ? undefined : `the keyring on ${pointer.machine}`;
     },

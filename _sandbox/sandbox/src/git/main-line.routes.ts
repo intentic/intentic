@@ -27,7 +27,7 @@ interface MainLineRouteDeps {
 /** The scan's question, asked of every repo on every poll: the branch it belongs on when it stands anywhere else, else
  *  undefined. The latch is kept while the repo's config file is unchanged (main-line-lock.ts latchedMainBranch). */
 export const offMainLine = async (dir: string, branch: string | undefined): Promise<string | undefined> => {
-    // allow(silent-catch): a repo git cannot read locks nothing; the scan reports that repo's own error on its row.
+    // a repo git cannot read locks nothing; the scan reports that repo's own error on its row.
     const locked = await latchedMainBranch(dir).catch(() => undefined);
     return branch === locked ? undefined : locked;
 };
@@ -42,7 +42,7 @@ const switchBack = async (services: Services, dir: string, locked: string): Prom
     try {
         await services.git.checkoutRef(dir, locked);
     } catch (error) {
-        // allow(silent-catch): a listing git cannot give releases nothing, and the switch's own failure is the answer.
+        // a listing git cannot give releases nothing, and the switch's own failure is the answer.
         if ((await releaseBranch(dir, locked, services.logger, defaultGit).catch(() => [])).length === 0) {
             throw error;
         }
@@ -108,7 +108,7 @@ export const mainLineRoutes = (i: GitImplementer, deps: MainLineRouteDeps) => {
                 try {
                     await switchBack(services, dir, standing.locked);
                 } catch (error) {
-                    // allow(silent-catch): a listing git cannot give names no holder, and git's own words are the reason.
+                    // a listing git cannot give names no holder, and git's own words are the reason.
                     const holder = (await holdersOf(dir, standing.locked, defaultGit).catch(() => []))[0];
                     return { ok: false, reason: holder === undefined ? errorMessage(error) : heldElsewhereReason(standing.locked, holder) };
                 }

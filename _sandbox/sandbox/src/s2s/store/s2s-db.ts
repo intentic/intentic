@@ -339,7 +339,7 @@ export const resealS2sDb = (store: S2sDb, sealer: AtRestSealer): number => {
 
 /** resealS2sDb over the database on a history volume, when there is one: the boot's pass beside migrateAtRestStores. */
 export const resealS2sDbAt = async (historyRoot: string): Promise<number> => {
-    // allow(silent-catch): no database yet is nothing to seal again, the answer for a sandbox that never held a message.
+    // no database yet is nothing to seal again, the answer for a sandbox that never held a message.
     if (!(await access(s2sDbPath(historyRoot)).then(() => true, () => false))) {
         return 0;
     }

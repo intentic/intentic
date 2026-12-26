@@ -4,7 +4,7 @@ import * as actualRoutes from "../../../client/sandbox/useDaemonRoutes";
 
 let tickets = true;
 const realRoutes = { ...actualRoutes };
-// allow(editor-module-mock): which routes the sandbox on screen has, its bytes and its tickets; only the daemon stands in.
+// which routes the sandbox on screen has, its bytes and its tickets; only the daemon stands in.
 jest.doMock("../../../client/sandbox/useDaemonRoutes", () => ({ ...realRoutes, supportsRoute: () => tickets }));
 jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxBlob: async () => new Blob([`a`]) }));
 jest.doMock("../../../models/workspace/files/mediaUrl", () => ({ mediaUrl: async () => `https://sandbox-1.example/media?ticket=t-1` }));

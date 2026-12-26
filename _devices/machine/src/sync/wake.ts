@@ -36,7 +36,7 @@ export const sleepUnlessWoken = async (ms: number, signal: AbortSignal): Promise
         // A watch that fails later (the folder removed) is no reason to stop sleeping.
         watcher.on("error", () => watcher?.close());
     } catch {
-        // allow(silent-catch): a folder that cannot be watched sleeps the whole poll, as every pass did before.
+        // a folder that cannot be watched sleeps the whole poll, as every pass did before.
         watcher = undefined;
     }
     try {

@@ -36,7 +36,7 @@ export const leaseSlot = (): LeaseSlot => {
             try {
                 return source?.();
             } catch {
-                // allow(silent-catch): leases that cannot be read hold nothing, and the gate judges as it did before them
+                // leases that cannot be read hold nothing, and the gate judges as it did before them
                 return undefined;
             }
         },

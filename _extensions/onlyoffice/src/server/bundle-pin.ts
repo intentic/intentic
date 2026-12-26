@@ -82,14 +82,14 @@ export const BUNDLE_PIN: BundlePin = {
     patches: [
         {
             file: `sdkjs/common/wasm/x2t/x2t_helper.js`,
-            find: `                    try { t.postMessage(payload, '*'); } catch (e) {}\n`, // allow(silent-catch): upstream x2t source text the patch matches, not our code
-            replace: `                    try { t.postMessage(payload, window.location.origin); } catch (e) {}\n`, // allow(silent-catch): upstream x2t source text, only the target origin changes
+            find: `                    try { t.postMessage(payload, '*'); } catch (e) {}\n`, // upstream x2t source text the patch matches, not our code
+            replace: `                    try { t.postMessage(payload, window.location.origin); } catch (e) {}\n`, // upstream x2t source text, only the target origin changes
             why: `address the exported document to the editor page's own origin rather than to any`,
         },
         {
             file: `web-apps/apps/presentationeditor/main/app.js`,
             find: `Common.Controllers.Desktop.isActive()&&Common.Controllers.Desktop.isFeatureAvailable("IsSupportMedia")&&Common.Controllers.Desktop.call("IsSupportMedia")&&(n.btnInsAudio=`,
-            replace: `(function(){try{return window.parent!==window&&window.parent.${MEDIA_INSERT_FLAG}===!0}catch(e){return!1}}()||Common.Controllers.Desktop.isActive()&&Common.Controllers.Desktop.isFeatureAvailable("IsSupportMedia")&&Common.Controllers.Desktop.call("IsSupportMedia"))&&(n.btnInsAudio=`, // allow(silent-catch): vendor script text; a parent on another origin reads as no flag
+            replace: `(function(){try{return window.parent!==window&&window.parent.${MEDIA_INSERT_FLAG}===!0}catch(e){return!1}}()||Common.Controllers.Desktop.isActive()&&Common.Controllers.Desktop.isFeatureAvailable("IsSupportMedia")&&Common.Controllers.Desktop.call("IsSupportMedia"))&&(n.btnInsAudio=`, // vendor script text; a parent on another origin reads as no flag
             why: `offer Insert > Audio and Video where the editor page says it can store them, not only in ONLYOFFICE's desktop app`,
         },
         ...NEUTRAL_PAGES.map((page) => ({

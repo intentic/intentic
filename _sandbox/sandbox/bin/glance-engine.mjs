@@ -17,7 +17,7 @@ const onPath = (name) =>
             accessSync(join(dir, name), constants.X_OK);
             return true;
         } catch {
-            // allow(silent-catch): not in this directory is the common answer of a PATH search
+            // not in this directory is the common answer of a PATH search
             return false;
         }
     });

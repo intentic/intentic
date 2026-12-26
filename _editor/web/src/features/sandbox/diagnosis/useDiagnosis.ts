@@ -35,7 +35,7 @@ interface Held {
     readonly evidence: Evidence;
 }
 
-// allow(module-state): the one outage being diagnosed, keyed by the sandbox and outage it describes
+// the one outage being diagnosed, keyed by the sandbox and outage it describes
 const held = shallowRef<Held | undefined>(undefined);
 // Whether the loop is running, flipped by the liveness driver that owns the session.
 let running = false;

@@ -32,7 +32,7 @@ export const allowFleet = async (seams: FleetAllowSeams, id: string, label: stri
     try {
         await seams.save({ id, kind: `fleet`, config: { token: minted.token, tokenId: minted.id } });
     } catch (refused) {
-        // allow(silent-catch): the save's refusal is the one the reader needs; a revoke that also fails leaves the token
+        // the save's refusal is the one the reader needs; a revoke that also fails leaves the token
         // listed on Settings ▸ Tokens, under this sandbox's name.
         await seams.revoke(minted.id).catch(() => undefined);
         throw refused;

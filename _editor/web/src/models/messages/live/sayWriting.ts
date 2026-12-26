@@ -16,7 +16,7 @@ export const useSayWriting = (contact: string) => {
     let pause: ReturnType<typeof setTimeout> | undefined;
 
     const say = (on: boolean): void => {
-        // allow(silent-catch): a contact not told is a contact that sees no dots, which nobody here needs to hear.
+        // a contact not told is a contact that sees no dots, which nobody here needs to hear.
         void api.tellTyping(contact, on).catch(() => undefined);
     };
     const forget = (): void => {

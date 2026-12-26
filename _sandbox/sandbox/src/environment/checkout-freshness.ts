@@ -287,7 +287,7 @@ const readManifest = async (path: string): Promise<PackageManifest | undefined> 
     try {
         return PackageManifestSchema.safeParse(JSON.parse(text)).data;
     } catch {
-        // allow(silent-catch): an unparseable manifest contributes no workspace package to the walk.
+        // an unparseable manifest contributes no workspace package to the walk.
         return undefined;
     }
 };

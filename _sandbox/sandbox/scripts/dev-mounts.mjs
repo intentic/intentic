@@ -37,7 +37,7 @@ const exportsSource = (dir) => {
     try {
         return runtimeSourceExports(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).exports ?? {});
     } catch {
-        // allow(silent-catch): a package without a readable manifest exports nothing to mount
+        // a package without a readable manifest exports nothing to mount
         return false;
     }
 };

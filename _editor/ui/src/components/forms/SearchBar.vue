@@ -147,7 +147,7 @@ onBeforeUnmount(() => listen(false));
             class="ui-search-icon pointer-events-none shrink-0"
             :class="variant === `panel` ? `text-sm` : `text-xs`"
         />
-        <!-- allow(inputs): THE FRAME IS THE ROW'S, not the input's: `ui-search` / `ui-search-band` on the box above draws the fill,
+        <!-- THE FRAME IS THE ROW'S, not the input's: `ui-search` / `ui-search-band` on the box above draws the fill,
              the edge and the one focus state (utilities.css), and the input is `field-bare` inside it, as a field in a
              `ui-field-shell` is. Its height is the row's, so it carries no padding of its own. -->
         <!-- The caller's attributes come after the bar's own, so a field that drives a listbox says `role="combobox"`. -->

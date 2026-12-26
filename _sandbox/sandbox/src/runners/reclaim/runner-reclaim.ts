@@ -132,7 +132,7 @@ const cacheCapOf = (stage: ReclaimStage): number | undefined => {
 
 // Every regular file under the cache folder.
 const cacheFiles = async (dir: string): Promise<CacheFile[]> => {
-    // allow(silent-catch): a runner that never compiled Rust has no cache folder, which holds nothing to trim
+    // a runner that never compiled Rust has no cache folder, which holds nothing to trim
     const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
     const files: CacheFile[] = [];
     for (const entry of entries) {
@@ -140,7 +140,7 @@ const cacheFiles = async (dir: string): Promise<CacheFile[]> => {
             continue;
         }
         const path = join(entry.parentPath, entry.name);
-        // allow(silent-catch): a file gone since the listing is nothing to trim
+        // a file gone since the listing is nothing to trim
         const seen = await lstat(path).catch(() => undefined);
         if (seen !== undefined) {
             files.push({ path, size: seen.size, mtimeMs: seen.mtimeMs });
@@ -182,7 +182,7 @@ export const handedBack = async (deps: HandedBackDeps, conversationId: string, r
     }
     for (const { repo } of repos) {
         const checkout = deps.worktreeDir(conversationId, repo);
-        // allow(silent-catch): a checkout that is not there holds nothing the parent lacks
+        // a checkout that is not there holds nothing the parent lacks
         const present = await access(checkout).then(() => true, () => false);
         if (present && !(await workHandedBack(checkout, conversationId))) {
             return false;

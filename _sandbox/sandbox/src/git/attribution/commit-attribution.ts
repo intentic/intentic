@@ -103,7 +103,7 @@ export const commitIdentityState = async (
         return { identity, attribution: commitAttribution };
     }
     const owner = member === "" || member === (await services.ownerEmail())?.toLowerCase();
-    // allow(silent-catch): a suggestion that cannot be looked up is no suggestion; the person types their own.
+    // a suggestion that cannot be looked up is no suggestion; the person types their own.
     const suggested = owner ? await suggest().catch(() => undefined) : undefined;
     return { ...opt("suggested", suggested), attribution: commitAttribution };
 };

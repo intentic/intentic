@@ -431,7 +431,7 @@ interface TurnGuardrails {
     readonly awayRule: GuardrailRule;
 }
 const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promise<TurnGuardrails> => {
-    // allow(silent-catch): the snapshot below answers, and the guidance names no posture it could not read.
+    // the snapshot below answers, and the guidance names no posture it could not read.
     const state = await services.guardrails.read().catch(() => undefined);
     return state === undefined
         ? { questions: services.guardrails.rule("agents.questions").rule, awayRule: services.guardrails.rule("agents.nightQuestions").rule }

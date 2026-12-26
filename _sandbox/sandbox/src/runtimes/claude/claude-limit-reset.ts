@@ -194,7 +194,7 @@ export const claimAndSettle = async (deps: ClaimDeps, id: string, fetchFn: typeo
     if (claim.result !== "reset" && claim.result !== "not_limited") {
         return claim;
     }
-    // allow(silent-catch): a refusal left standing is answered by the next turn on the account, as before this settle.
+    // a refusal left standing is answered by the next turn on the account, as before this settle.
     await deps.refusals.drop("claude", sessionRefusal(id, Math.floor(Date.now() / 1000))).catch(() => false);
     // The reading that says so: filed by the probe itself (fileUsage), its answer about the next reset not needed here.
     await readLimitReset(deps, id, fetchFn);

@@ -35,7 +35,7 @@ const checkoutIdentity = async (dir: string): Promise<{ readonly gitDir: string;
     if (gitDir === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a checkout that cannot be looked at is counted as no checkout, so its reads go to git.
+    // a checkout that cannot be looked at is counted as no checkout, so its reads go to git.
     const stats = await Promise.all([stat(dir), stat(gitDir)]).catch(() => undefined);
     if (stats === undefined) {
         return undefined;
@@ -56,7 +56,7 @@ interface Watch {
 // Verifies an already-watched checkout's directory and gitDir inodes with two stats (no `.git` file read); falls back
 // to full `checkoutIdentity` if either stat fails or the directory inode changed.
 const sameCheckoutIdentity = async (dir: string, watch: Watch): Promise<boolean> => {
-    // allow(silent-catch): a missing or replaced path falls through to full mismatch and releases the stale watch.
+    // a missing or replaced path falls through to full mismatch and releases the stale watch.
     const stats = await Promise.all([stat(dir), stat(watch.gitDir)]).catch(() => undefined);
     if (stats === undefined) {
         return false;

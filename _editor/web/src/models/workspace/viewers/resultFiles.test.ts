@@ -1,7 +1,7 @@
 import { appSaves } from "../../../testing/appSaves";
 
 const asked: string[] = [];
-// allow(editor-module-mock): a result's bytes come over the sandbox on screen's raw client; only the daemon stands in.
+// a result's bytes come over the sandbox on screen's raw client; only the daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxClient", () => ({
     sandboxBlob: async (path: string) => {
         asked.push(path);

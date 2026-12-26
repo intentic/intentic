@@ -45,9 +45,9 @@ const carry = async (from: string, to: string): Promise<boolean> => {
 const STAGED_DOOR_RE = /^\.S-1-[\d-]+\.door\.json\.[\da-f]+\.tmp$/u;
 
 const sweepStagedDoors = async (root: string): Promise<void> => {
-    // allow(silent-catch): a root not made yet holds nothing to sweep
+    // a root not made yet holds nothing to sweep
     const names: readonly string[] = await readdir(root).catch(() => []);
-    // allow(silent-catch): one that will not go now is swept by the next install, and harms nothing meanwhile
+    // one that will not go now is swept by the next install, and harms nothing meanwhile
     await Promise.all(names.filter((name) => STAGED_DOOR_RE.test(name)).map(async (name) => await rm(join(root, name), { force: true }).catch(() => undefined)));
 };
 

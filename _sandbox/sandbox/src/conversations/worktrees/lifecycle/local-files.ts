@@ -108,7 +108,7 @@ const sameAsMain = async (file: string, mainFile: string, size: number, budget: 
 };
 
 const readWhole = async (path: string): Promise<Buffer | undefined> => {
-    // allow(silent-catch): a file that cannot be opened reads as different from main's, so it is kept, never lost.
+    // a file that cannot be opened reads as different from main's, so it is kept, never lost.
     const handle = await open(path, "r").catch(() => undefined);
     if (handle === undefined) {
         return undefined;

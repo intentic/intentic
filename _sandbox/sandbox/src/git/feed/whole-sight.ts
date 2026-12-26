@@ -158,5 +158,5 @@ const look = async (checkout: string): Promise<boolean> => {
 };
 
 export const seesEveryWrite = (checkout: string): Promise<boolean> =>
-    // allow(silent-catch): a checkout that cannot be looked at is one nothing is claimed about, so its readings keep the usual age.
+    // a checkout that cannot be looked at is one nothing is claimed about, so its readings keep the usual age.
     look(checkout).catch(() => false);

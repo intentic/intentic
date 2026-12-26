@@ -40,7 +40,7 @@ const readShared = async (dir: string, git: GitRunner): Promise<StatusV2> => {
     if (namesIgnored(dir)) {
         try {
             return await readStatus(dir, git, true);
-            // allow(silent-catch): ignored rows past what one read may print cost the review its list of them, nobody else
+            // ignored rows past what one read may print cost the review its list of them, nobody else
             // their status; a git that fails for another reason fails again below.
         } catch {
             ignoredAsked.delete(dir);

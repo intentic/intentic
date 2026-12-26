@@ -119,7 +119,7 @@ const readers = new Map<string, BatchReader>();
 // The object at `spec` in the repository at `dir`, or undefined when it is missing or larger than `maxBytes`.
 export const readObject = async (dir: string, spec: string, maxBytes: number): Promise<Buffer | undefined> => {
     if (!IMMUTABLE.test(spec)) {
-        // allow(silent-catch): an object git cannot produce reads as missing, which is this reader's contract.
+        // an object git cannot produce reads as missing, which is this reader's contract.
         return gitBytes(dir, ["cat-file", "-p", spec], maxBytes).catch(() => undefined);
     }
     let reader = readers.get(dir);
@@ -131,6 +131,6 @@ export const readObject = async (dir: string, spec: string, maxBytes: number): P
         });
         readers.set(dir, reader);
     }
-    // allow(silent-catch): an object git cannot produce reads as missing, which is this reader's contract.
+    // an object git cannot produce reads as missing, which is this reader's contract.
     return reader.read(spec, maxBytes).catch(() => undefined);
 };

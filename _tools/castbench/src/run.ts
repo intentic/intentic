@@ -63,7 +63,7 @@ const hostOf = (browser: Browser): RunHost => {
     try {
         ffmpeg = execFileSync("ffmpeg", ["-version"], { encoding: "utf8" }).split("\n")[0]?.replace(/ Copyright.*$/u, "") ?? ffmpeg;
     } catch {
-        // allow(silent-catch): no ffmpeg is recorded as unknown; castd does not need it.
+        // no ffmpeg is recorded as unknown; castd does not need it.
     }
     return { cpu: model, cores: cpus().length, kernel: release(), chromium: browser.version(), ffmpeg };
 };
@@ -95,7 +95,7 @@ const runOne = async (context: {
         await viewer.waitForFunction(() => globalThis.castbench?.firstFrame() === true, undefined, { timeout: FIRST_FRAME_MS });
         if (options.peer === true) {
             // The window is measured on the peer, or, where castd offered none or it never opened, says it was not.
-            // allow(silent-catch): a peer that never opened leaves the run on the socket, which `carrier` records.
+            // a peer that never opened leaves the run on the socket, which `carrier` records.
             await viewer.waitForFunction(() => globalThis.castbench?.carrier() === "peer", undefined, { timeout: PEER_MS }).catch(() => undefined);
         }
         await sleep(options.warmupSeconds * 1000);
@@ -135,7 +135,7 @@ const runOne = async (context: {
             ...analyze(log, { from, to }, { moving: MOVING.has(workload), firstSeen }),
         };
     } finally {
-        // allow(silent-catch): a viewer page already gone at the end of a run is the state asked for.
+        // a viewer page already gone at the end of a run is the state asked for.
         await viewer.close().catch(() => undefined);
         await relay.close();
     }
@@ -201,7 +201,7 @@ export const runMatrix = async (options: MatrixOptions): Promise<RunFile> => {
         };
     } finally {
         for (const cleanup of cleanups) {
-            // allow(silent-catch): teardown goes on past a part already gone, so nothing a later part holds is left running.
+            // teardown goes on past a part already gone, so nothing a later part holds is left running.
             await Promise.resolve(cleanup()).catch(() => undefined);
         }
     }

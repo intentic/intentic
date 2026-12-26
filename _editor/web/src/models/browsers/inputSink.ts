@@ -170,7 +170,7 @@ const pasteHandler =
             ordered.send(PASTE_CHORD);
             return;
         }
-        // allow(silent-catch): an image that cannot be read pastes what else the clipboard held.
+        // an image that cannot be read pastes what else the clipboard held.
         const png = options.pngOf(image).catch(() => undefined);
         ordered.after(
             png.then((encoded): readonly InputMessage[] => [

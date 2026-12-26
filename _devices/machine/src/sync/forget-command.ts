@@ -89,7 +89,7 @@ export const forgetSandbox = async (
     const ids = sandboxesNamed((await readState()).pairings, name);
     // Mutagen only where something here is to be forgotten: resolving it downloads it when absent. One that cannot be had
     // is no reason to keep the pairing; the watcher's orphan sweep ends its sessions once Mutagen answers.
-    // allow(silent-catch): no Mutagen means its sessions are left to that sweep, and the pairing is forgotten regardless.
+    // no Mutagen means its sessions are left to that sweep, and the pairing is forgotten regardless.
     const mutagen = ids.length === 0 ? undefined : await resolve().catch(() => undefined);
     const retired: Retired[] = [];
     for (const sandboxId of ids) {

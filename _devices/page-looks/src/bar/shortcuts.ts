@@ -52,7 +52,7 @@ const parsed = (text: string): unknown => {
     try {
         return JSON.parse(text) as unknown;
     } catch {
-        // allow(silent-catch): a manifest that is none names nothing.
+        // a manifest that is none names nothing.
         return undefined;
     }
 };

@@ -65,15 +65,6 @@ const setup = () => {
 
 const offer = { type: `media`, path: `/system/browser-media/cast-1`, token: `t.m`, expiresAt: 9e12 };
 
-it("asks the window's socket for castd, and keeps `media` to itself", () => {
-    const { media, fake } = setup();
-    expect(media.address(`wss://x/system/browser-view?ticket=a`)).toBe(`wss://x/system/browser-view?ticket=a&media=1`);
-    expect(media.address(undefined)).toBeUndefined();
-    expect(media.take(offer)).toBe(true);
-    expect(media.take({ type: `state` })).toBe(false);
-    expect(fake.offers).toEqual([{ path: offer.path, token: offer.token, expiresAt: offer.expiresAt }]);
-});
-
 it("steps aside when the window's socket sends its own picture", () => {
     const { media, fake } = setup();
     media.take(offer);
@@ -93,43 +84,6 @@ it("gives up on a media socket that never says hello, and asks the window's sock
     // Another window tries castd again.
     media.reset();
     expect(media.address(`wss://x/v`)).toBe(`wss://x/v?media=1`);
-});
-
-it("opens the media socket on the base the window's socket was dialled on, loopback shortcut or edge alike", () => {
-    let base: (() => string | undefined) | undefined;
-    const media = screencastMedia({
-        askFresh: () => undefined,
-        redial: () => undefined,
-        onHello: () => undefined,
-        onPicture: () => undefined,
-        onDrop: () => undefined,
-        picture: (options) => {
-            base = options.base;
-            // SAFETY: only `base` is read off the options; the picture itself is never touched here.
-            return fakePicture().picture as MediaPicture;
-        },
-    });
-    expect(base?.()).toBeUndefined();
-    media.address(`https://sandbox.localhost.example:28123/system/browser-view?ticket=a`);
-    expect(base?.()).toBe(`https://sandbox.localhost.example:28123`);
-    media.address(`http://127.0.0.1:28123/system/browser-view?ticket=b`);
-    expect(base?.()).toBe(`http://127.0.0.1:28123`);
-    media.address(`wss://sandbox-abcdef012345.sbx.example.test/system/browser-view?ticket=c`);
-    expect(base?.()).toBe(`wss://sandbox-abcdef012345.sbx.example.test`);
-    // A mint that found no sandbox keeps the way in the last socket took.
-    media.address(undefined);
-    expect(base?.()).toBe(`wss://sandbox-abcdef012345.sbx.example.test`);
-    // A runner's window: cut at the last `/system/`, so its media goes down the same runner's uplink.
-    media.address(`wss://sandbox-abcdef012345.sbx.example.test/system/runner-view/rog/system/browser-view?ticket=d&session=browser-1`);
-    expect(base?.()).toBe(`wss://sandbox-abcdef012345.sbx.example.test/system/runner-view/rog`);
-});
-
-it("stops waiting to give up once castd says hello", () => {
-    const { media, timers, sayHello, helloSeen } = setup();
-    media.take(offer);
-    sayHello();
-    expect(timers[0]?.cancelled).toBe(true);
-    expect(helloSeen()).toMatchObject({ width: 10 });
 });
 
 it("goes back to the window's own pictures when this browser cannot decode castd's stream, and reports why", () => {

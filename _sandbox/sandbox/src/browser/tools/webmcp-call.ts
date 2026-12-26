@@ -140,7 +140,7 @@ const askPage = async (name: string, inputJson: string, graceMs: number): Promis
             return await execute(tool, input);
         } catch (error) {
             // Chromium's executeTool once took the input as JSON text (upstream webmcp.ts callToolInPage).
-            // allow(dependency-text): Chromium's own wording, which upstream reads the same way; any other wording rethrows as it came.
+            // Chromium's own wording, which upstream reads the same way; any other wording rethrows as it came.
             if (error instanceof Error && error.message.includes("Failed to parse input arguments")) {
                 return execute(tool, inputJson);
             }

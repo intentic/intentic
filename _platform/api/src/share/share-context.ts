@@ -59,7 +59,7 @@ const resolveViewerDist = (): string | undefined => {
             viewerRoot = dirname(page);
         }
     } catch {
-        // allow(silent-catch): a package not installed is a viewer not built; pages answer 503 until it is.
+        // a package not installed is a viewer not built; pages answer 503 until it is.
         return undefined;
     }
     return viewerRoot;

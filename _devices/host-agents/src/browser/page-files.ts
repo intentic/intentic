@@ -40,7 +40,7 @@ const fromItsOwnSite =
                 Promise.reject(new Refused(`Neither the page nor this browser could fetch that file from ${host} (${again}).`));
             return await fetchFrom(within(desk, tab.id, origin, refused), url, WEBEXT_MEDIA_MAX_BYTES);
         } finally {
-            // allow(silent-catch): a tab the person closed meanwhile is closed
+            // a tab the person closed meanwhile is closed
             await desk.browser.close(tab.id).catch(() => undefined);
         }
     };

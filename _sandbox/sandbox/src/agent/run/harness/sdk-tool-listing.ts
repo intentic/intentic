@@ -27,7 +27,7 @@ const jsonSchemaOf = (schema: z.ZodType | undefined): z.core.JSONSchema.BaseSche
     try {
         return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
     } catch {
-        // allow(silent-catch): a schema the converter cannot read is counted by its description alone (above).
+        // a schema the converter cannot read is counted by its description alone (above).
         return undefined;
     }
 };

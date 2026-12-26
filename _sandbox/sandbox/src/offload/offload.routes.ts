@@ -46,7 +46,7 @@ const signatureOf = ({ label, command, dir }: OffloadedLine): CommandSignature |
 // What this line took on its last runs, here or on a runner; undefined for one never measured or that says too little.
 const expectedOf = async (deps: OffloadDeps, line: OffloadedLine): Promise<ExpectedRun | undefined> => {
     const signature = signatureOf(line);
-    // allow(silent-catch): an unreadable record places and sizes the line by what was said alone
+    // an unreadable record places and sizes the line by what was said alone
     return signature === undefined ? undefined : await deps.commandPeaks.expected(signature.key).catch(() => undefined);
 };
 

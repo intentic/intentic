@@ -89,7 +89,7 @@ const passed = async (deps: HostGuardGateDeps, conversationId: string, names: re
     if (deps.grants === undefined) {
         return false;
     }
-    // allow(silent-catch): an unreadable grant file reads as no grant, which asks a person rather than sends.
+    // an unreadable grant file reads as no grant, which asks a person rather than sends.
     const granted = await deps.grants.of(conversationId).catch((): readonly string[] => []);
     return names.every((name) => granted.includes(name));
 };

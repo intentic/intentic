@@ -163,7 +163,7 @@ const askTrack = (peer: PeerLike, options: MediaRtcOptions): MediaStreamTrack | 
         transceiver.receiver.jitterBufferTarget = 0;
         return transceiver.receiver.track;
     } catch {
-        // allow(silent-catch): a browser that refuses the section keeps the pictures on `media`, which every castd sends.
+        // a browser that refuses the section keeps the pictures on `media`, which every castd sends.
         return undefined;
     }
 };
@@ -249,7 +249,7 @@ const makeOffer = async (
             await gathered(peer, later);
         }
     } catch {
-        // allow(silent-catch): a browser that cannot make an offer keeps the socket, which is every viewer's way in.
+        // a browser that cannot make an offer keeps the socket, which is every viewer's way in.
         return undefined;
     }
     return { sdp: peer.localDescription?.sdp };
@@ -285,7 +285,7 @@ export const mediaRtc = (options: MediaRtcOptions): MediaRtc => {
         try {
             was.peer.close();
         } catch {
-            // allow(silent-catch): a connection that already closed is the state asked for.
+            // a connection that already closed is the state asked for.
         }
         if (tell) {
             options.signal({ type: `rtcClose` });
@@ -350,7 +350,7 @@ export const mediaRtc = (options: MediaRtcOptions): MediaRtc => {
             }
         },
         answer: (sdp) => {
-            // allow(silent-catch): an answer this connection cannot take leaves it to its own deadline, which gives up.
+            // an answer this connection cannot take leaves it to its own deadline, which gives up.
             void current?.peer.setRemoteDescription({ type: `answer`, sdp }).catch(() => undefined);
         },
         closed: () => {

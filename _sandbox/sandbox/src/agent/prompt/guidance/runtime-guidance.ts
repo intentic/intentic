@@ -82,7 +82,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         deps.hostReach(granted),
         deps.webextReach(granted),
         deps.phoneReach(granted),
-        // allow(silent-catch): the paragraph is advice; a fleet that cannot be read leaves the turn as it was.
+        // the paragraph is advice; a fleet that cannot be read leaves the turn as it was.
         fleetPressure(deps).catch(() => undefined),
     ]);
     const hostDevices =

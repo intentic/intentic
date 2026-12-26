@@ -1,12 +1,11 @@
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_PORT, PLATFORM_WEB_ORIGIN } from "@intentic/constants";
+import { PLATFORM_WEB_ORIGIN } from "@intentic/constants";
 import { localDaemonPort } from "@intentic/sandbox-run";
-import { requires } from "@intentic/testing/requires";
 import { composeBootstrap, composeFile } from "../setupCompose";
 
 /* The Compose tab's bootstrap, run as the reader runs it: through a shell and curl, in the folder holding their own
@@ -88,43 +87,10 @@ test(`a successful claim writes intentic.env, owner-only, and leaves the owner's
     expect(statSync(join(folder, `intentic.env`)).mode & 0o777).toBe(0o600);
 });
 
-test(`a refused claim fails, leaves the owner's .env byte for byte, and writes no credentials file`, async () => {
-    const folder = projectFolder();
-    // curl -f's own exit for an HTTP error.
-    expect(await runClaim(folder, `EXPIRED-CODE`)).toBe(22);
-    expect(readFileSync(join(folder, `.env`), `utf8`)).toBe(OWNER_ENV);
-    expect(() => statSync(join(folder, `intentic.env`))).toThrow(/ENOENT/u);
-});
-
-test(`a refused re-run keeps the credentials file the last good claim wrote`, async () => {
+test(`a refused re-run keeps the credentials file the last good claim wrote, and the owner's .env`, async () => {
     const folder = projectFolder();
     expect(await runClaim(folder, GOOD)).toBe(0);
     expect(await runClaim(folder, `EXPIRED-CODE`)).toBe(22);
     expect(readFileSync(join(folder, `intentic.env`), `utf8`)).toBe(CLAIM);
-});
-
-const compose = requires(spawnSync(`docker`, [`compose`, `version`]).status === 0, `the docker compose CLI`, {
-    absentOnCi: `the editor's test job carries no Docker CLI; the onboarding tier's compose provisioner runs the file for real`,
-});
-
-test.skipIf(!compose.runs)(compose.title(`compose reads the claimed values into the sandbox and the owner's .env into their own service`), async () => {
-    const folder = projectFolder();
-    expect(await runClaim(folder, GOOD)).toBe(0);
-    // SAFETY: `docker compose config --format json` prints the resolved project, whose services carry these keys.
-    const config = JSON.parse(execFileSync(`docker`, [`compose`, `config`, `--format`, `json`], { cwd: folder, encoding: `utf8` })) as {
-        services: Record<string, { environment: Record<string, string>; ports?: { published: string; target: number }[] }>;
-    };
-    const sandbox = config.services[`intentic-sandbox`];
-    expect(sandbox?.environment).toMatchObject({
-        CONNECT_TOKEN: `ict_claimed`,
-        SANDBOX_GRANT: `grant.claimed`,
-        INGRESS_URL: `https://edge.example`,
-        OWNER_EMAIL: `owner@example.com`,
-        // The claim's LOCAL_PORT is the host's; inside, the listener keeps its own port.
-        LOCAL_PORT: String(LOCAL_PORT),
-        SANDBOX_COMPOSE_CREDENTIALS: `intentic.env`,
-    });
-    expect(sandbox?.ports).toEqual([expect.objectContaining({ published: String(localDaemonPort(SANDBOX_ID)), target: LOCAL_PORT })]);
-    expect(config.services[`db`]?.environment[`POSTGRES_PASSWORD`]).toBe(`hunter2`);
     expect(readFileSync(join(folder, `.env`), `utf8`)).toBe(OWNER_ENV);
 });

@@ -23,7 +23,7 @@ export const snapshotRefs = async (worktrees: AgentWorktrees, repos: readonly { 
             try {
                 return [repo, await branchTips(worktrees.mainDir(repo), git)];
             } catch {
-                // allow(silent-catch): an unreadable repository has no floor, and a carry with no floor carries nothing.
+                // an unreadable repository has no floor, and a carry with no floor carries nothing.
                 return undefined;
             }
         }),
@@ -170,11 +170,11 @@ export const strayStandings = async (
         (await worktrees.elsewhere(id, repos)).map(async ({ repo, branch }) => {
             const worktree = worktrees.worktreeDir(id, repo);
             const [head, marker, status, operation] = await Promise.all([
-                // allow(silent-catch): a worktree with no readable HEAD has nothing carried, which is what undefined reports.
+                // a worktree with no readable HEAD has nothing carried, which is what undefined reports.
                 headSha(worktree, git).catch(() => undefined),
-                // allow(silent-catch): a marker that cannot be read says nothing was carried, as one that is not there does.
+                // a marker that cannot be read says nothing was carried, as one that is not there does.
                 carriedSha(worktrees.mainDir(repo), id, git).catch(() => undefined),
-                // allow(silent-catch): a copy git cannot read holds nothing it could say is uncommitted.
+                // a copy git cannot read holds nothing it could say is uncommitted.
                 checkoutStatus(worktree, git).catch(() => undefined),
                 operationInProgress(worktree),
             ]);

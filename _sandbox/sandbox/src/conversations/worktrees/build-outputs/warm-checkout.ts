@@ -137,7 +137,7 @@ const lenderFor = async (deps: WarmCheckoutDeps, rel: string, dest: string, pref
 const ignored = (git: GitRunner, checkout: string, rel: string): Promise<boolean> =>
     git(checkout, ["check-ignore", "-q", "--", rel === "" ? "target" : `${rel}/target`]).then(
         () => true,
-        // allow(silent-catch): check-ignore exits 1 for a path it does not ignore, which is its answer.
+        // check-ignore exits 1 for a path it does not ignore, which is its answer.
         () => false,
     );
 

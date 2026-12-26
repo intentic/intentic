@@ -26,7 +26,7 @@ export const untouchedCheckout = async (services: Worktrees, { id, placement }: 
     const nested = new Set(placement.repos.flatMap(({ repo }) => (repo === ROOT_REPO ? [] : [repo, `${repo}/`])));
     const read = await Promise.all(
         placement.repos.map(({ repo, base }) =>
-            // allow(silent-catch): a checkout that cannot be read is no proof it is empty, so the conversation stays.
+            // a checkout that cannot be read is no proof it is empty, so the conversation stays.
             untouchedRepo(services.agentWorktrees.worktreeDir(id, repo), base, repo === ROOT_REPO ? nested : NONE).catch(() => false),
         ),
     );

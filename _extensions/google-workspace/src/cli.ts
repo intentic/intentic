@@ -81,7 +81,7 @@ const fetchFile = async (card: string, { path, file, size }: Download, as: strin
         await target.close();
         await rename(partial, path);
     } catch (error) {
-        // allow(silent-catch): the download's own failure is the one to say, and the half-written file goes next.
+        // the download's own failure is the one to say, and the half-written file goes next.
         await target.close().catch(() => undefined);
         await rm(partial, { force: true });
         throw error;

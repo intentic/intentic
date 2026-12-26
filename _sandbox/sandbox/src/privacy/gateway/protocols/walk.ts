@@ -114,7 +114,7 @@ export const parseJson = (text: string): Json | undefined => {
     try {
         return toJson(JSON.parse(text));
     } catch {
-        // allow(silent-catch): text that is not JSON is an answer here (forward it as it came), not a failure.
+        // text that is not JSON is an answer here (forward it as it came), not a failure.
         return undefined;
     }
 };

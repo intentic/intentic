@@ -18,7 +18,7 @@ import { listKeyOf } from "../runners/deviceOpKeys";
 // The sandbox on screen's daemon, as each test says it answers.
 let daemon = fakeSandboxRpc();
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): a press runs through the plain client of the sandbox on screen; only its daemon stands in.
+// a press runs through the plain client of the sandbox on screen; only its daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: {

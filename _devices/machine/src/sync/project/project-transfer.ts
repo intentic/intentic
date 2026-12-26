@@ -141,7 +141,7 @@ const mutagenDigestHere = async (root: string, path: string): Promise<string | u
     try {
         return await hashFile(await localTarget(root, path), "sha1");
     } catch {
-        // allow(silent-catch): a file this device cannot read now is no evidence that it did not move, which is the answer.
+        // a file this device cannot read now is no evidence that it did not move, which is the answer.
         return undefined;
     }
 };
@@ -253,7 +253,7 @@ const holdStill = async (context: FolderContext, flush: boolean): Promise<Held> 
         await context.recordHold(Date.now());
         await context.session.pause();
     } catch (error) {
-        // allow(silent-catch): the pause's failure is the one to report; a hold left behind is let go by the watcher once
+        // the pause's failure is the one to report; a hold left behind is let go by the watcher once
         // this operation's lock is released.
         await context.recordHold(undefined).catch(() => undefined);
         await rm(pausedPath(context), { force: true });
@@ -298,7 +298,7 @@ export const whileHeld = async <T>(context: FolderContext, flush: boolean, opera
     try {
         result = await operation(held.standing);
     } catch (error) {
-        // allow(silent-catch): the operation's own failure is the one to report; the marker left behind lifts the pause later.
+        // the operation's own failure is the one to report; the marker left behind lifts the pause later.
         await held.release?.().catch(() => undefined);
         throw error;
     }

@@ -218,7 +218,7 @@ const navigate = (url: string): boolean => {
     try {
         typed = new URL(url);
     } catch {
-        // allow(silent-catch): not an address at all is not this tab's; the caller decides what a search means.
+        // not an address at all is not this tab's; the caller decides what a search means.
         return false;
     }
     // Typed as the bar shows it, or as it was minted; the frame stays on the minted name (`shownAddress`).

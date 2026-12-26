@@ -306,7 +306,7 @@ export const keyIntent = (event: KeyboardEvent, isMac: boolean = isApplePlatform
         }
         return host;
     }
-    // allow(modifier-tiers): the page is Linux, where ⌘ on a Mac and Ctrl on a PC are both its Ctrl.
+    // the page is Linux, where ⌘ on a Mac and Ctrl on a PC are both its Ctrl.
     if (event.ctrlKey || event.metaKey) {
         return chordIntent(event, isMac);
     }

@@ -32,7 +32,7 @@ export const useSearchSuggestions = (
                 suggestions.value = answer.suggestions;
             }
         } catch {
-            // allow(silent-catch): no suggestions is what an unreachable sandbox has to offer; the rest of the list stands.
+            // no suggestions is what an unreachable sandbox has to offer; the rest of the list stands.
         }
     };
 

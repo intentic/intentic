@@ -63,7 +63,7 @@ export const readPageApp = async (path: string): Promise<FiledApp | undefined> =
 
 // What a file beside the page reads as: everything was carried in when the page was shown, so this reaches only a page
 // built from a file (`source`), whose own relative links still name files beside it.
-// allow(silent-catch): a file the page names that cannot be read draws as missing, as a broken link does on the web.
+// a file the page names that cannot be read draws as missing, as a broken link does on the web.
 const loadAsset = (path: string): Promise<Blob | undefined> => readShared(path).catch(() => undefined);
 
 // How far a page may draw past its own edges, in px. Pages lay cards flush with their edges and mark the chosen one with
@@ -123,14 +123,14 @@ export const mediaFailed = async (path: string): Promise<void> => {
         return;
     }
     try {
-        // allow(daemon-doors): the media route answers bytes, not JSON, and only its status is read here.
+        // the media route answers bytes, not JSON, and only its status is read here.
         const answer = await sandboxRequest(`/pages/media/${encodeURIComponent(held.ticket)}/0`, { headers: { range: `bytes=0-0` } });
         await answer.body?.cancel();
         if (answer.status === 401 && tickets.get(keyOf(base, path)) === held) {
             tickets.delete(keyOf(base, path));
         }
     } catch {
-        // allow(silent-catch): a sandbox that cannot be asked keeps the ticket; reconnecting lets every ticket go anyway.
+        // a sandbox that cannot be asked keeps the ticket; reconnecting lets every ticket go anyway.
     }
 };
 
@@ -145,7 +145,7 @@ const mediaAddresses = async (path: string, count: number): Promise<readonly str
         const ticket = encodeURIComponent(await ticketFor(base, path));
         return Array.from({ length: count }, (_, index) => elementAddress(`${base}/pages/media/${ticket}/${index}`));
     } catch {
-        // allow(silent-catch): a page whose media cannot be streamed still draws; each player shows its own error.
+        // a page whose media cannot be streamed still draws; each player shows its own error.
         return [];
     }
 };

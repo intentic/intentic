@@ -174,7 +174,7 @@ export class Sheets {
         try {
             return sheet.cssRules;
         } catch {
-            // allow(silent-catch): another site's stylesheet, or one still on its way; the page is told of the first.
+            // another site's stylesheet, or one still on its way; the page is told of the first.
             if (!this.unread.has(sheet)) {
                 this.unread.add(sheet);
                 this.outside.closed(sheet);

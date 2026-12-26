@@ -23,7 +23,7 @@ type Info = Awaited<ReturnType<actualSandboxRpc.SandboxRpc[`system`][`info`]>>;
 const info = async (): Promise<Info> => ({ version: `1.0.0`, ...(boot === undefined ? {} : { running: { bootedAt: boot, build: { base: `intentic-sandbox:dev` } } }) }) as Info;
 // The sandbox on screen's daemon.
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the move is followed through the plain client of the sandbox on screen; only its daemon stands in.
+// the move is followed through the plain client of the sandbox on screen; only its daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ system: { info } }) }));
 const { followMove, resumeMove, startMoveRun, useHandover } = await import("./useSandboxMove");
 // The window's connection to the sandbox on screen, up or lost.

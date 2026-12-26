@@ -77,7 +77,7 @@ const ticketAt = (payload: Buffer, nowMs: number): OwnerTicket | undefined => {
         }
         return { sandboxId: parsed.sub, email: parsed.email, issuedAt: parsed.iat, expiresAt: parsed.exp };
     } catch {
-        // allow(silent-catch): a payload that is not JSON is a malformed claim, said as undefined.
+        // a payload that is not JSON is a malformed claim, said as undefined.
         return undefined;
     }
 };

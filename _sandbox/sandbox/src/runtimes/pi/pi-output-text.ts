@@ -8,7 +8,7 @@ const parseJson = (text) => {
     try {
         return JSON.parse(text);
     } catch {
-        // allow(silent-catch): text that is not JSON is not a call's arguments, which is the answer
+        // text that is not JSON is not a call's arguments, which is the answer
         return undefined;
     }
 };

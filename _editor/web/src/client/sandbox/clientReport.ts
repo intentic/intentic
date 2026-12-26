@@ -29,6 +29,6 @@ export const postClientDiagnostics = (events: readonly ClientDiagnostic[], page?
         // Never worth interrupting anyone for: a missing credential just loses the report, which beats raising a
         // sign-in gate from inside an error handler.
         { background: true },
-        // allow(silent-catch): a report that cannot go is lost; reporting must never be the thing that fails
+        // a report that cannot go is lost; reporting must never be the thing that fails
     ).catch(() => undefined);
 };

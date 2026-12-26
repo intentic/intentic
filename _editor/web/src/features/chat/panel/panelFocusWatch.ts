@@ -40,7 +40,7 @@ export const livePanel = (): LivePanel => {
 };
 
 // Part of the docked panel's key (PoppablePanels.vue): bumped, the panel is unmounted and built again.
-// allow(module-state): which build of this window's one docked panel stands, not a fact about any sandbox
+// which build of this window's one docked panel stands, not a fact about any sandbox
 export const panelEpoch = ref(0);
 
 const onScreen = (element: HTMLElement): boolean => {

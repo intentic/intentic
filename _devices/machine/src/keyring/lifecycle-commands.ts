@@ -43,7 +43,7 @@ const start = buildCommand<JsonFlags>({
 const stepLine =
     (cli: CommandContext): StepReport =>
     (step, progress) => {
-        // allow(terminal-output): the progress line the desktop app reads while the answer is still coming
+        // the progress line the desktop app reads while the answer is still coming
         cli.process.stderr.write(`intentic-step ${JSON.stringify({ step, ...progress })}\n`);
     };
 

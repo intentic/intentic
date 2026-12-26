@@ -133,7 +133,7 @@ export const openMuseHost: MuseHostOpener = async (launch) => {
             return;
         }
         closing = true;
-        // allow(silent-catch): a connection already broken has nothing to flush; the exit wait and kill below still run.
+        // a connection already broken has nothing to flush; the exit wait and kill below still run.
         await connection.close().catch(() => undefined);
         const gone = await within(exited.then(() => true), CLOSE_GRACE_MS, false);
         // The whole group either way: a host that drained and exited can still leave what it started running.

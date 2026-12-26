@@ -91,7 +91,7 @@ const queueWords = (queue: JobQueue | undefined, seen: LaneSeen | undefined): st
 
 // The queue as one job's line reads it, or nothing: a progress answer never fails over the queue.
 const jobQueueNow = (job: BackgroundJob, seen: LaneSeen | undefined): Promise<JobQueue | undefined> =>
-    // allow(silent-catch): an unreadable /proc or queue directory only leaves the queue words out of the line
+    // an unreadable /proc or queue directory only leaves the queue words out of the line
     jobQueueOf(job.dir, seen?.lane).catch(() => undefined);
 
 /** A command's progress since the last answer about it, in a few lines; files this as the new last look. */

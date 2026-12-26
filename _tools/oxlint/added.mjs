@@ -139,7 +139,7 @@ export const report = (oxlint, checkout, config, ...files) => {
         try {
             return read(error.stdout ?? `{}`);
         } catch {
-            // allow(silent-catch): output that is not oxlint's JSON is the "did not answer" every caller reports
+            // output that is not oxlint's JSON is the "did not answer" every caller reports
             return undefined;
         }
     }

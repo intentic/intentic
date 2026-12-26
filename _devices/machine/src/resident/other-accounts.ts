@@ -43,14 +43,14 @@ export const findOtherAccountAgents = async (platform: NodeJS.Platform = process
     if (platform === "win32" || ownUid === undefined) {
         return [];
     }
-    // allow(silent-catch): a process table that cannot be read shows no other agent, the answer before this check existed
+    // a process table that cannot be read shows no other agent, the answer before this check existed
     const listed = await execBounded("ps", ["-A", "-o", "pid=,uid=,args="], { timeoutMs: 15_000 }).catch(() => ({ stdout: "" }));
     return otherAccountAgents(listed.stdout, ownUid);
 };
 
 // The account's name for the sentence; its home's last part where `id` will not say. Best-effort.
 export const accountName = async (agent: OtherAgent): Promise<string> => {
-    // allow(silent-catch): a name is for the sentence alone
+    // a name is for the sentence alone
     const named = (await execBounded("id", ["-nu", String(agent.uid)], { timeoutMs: 5_000 }).catch(() => ({ stdout: "" }))).stdout.trim();
     return named === "" ? basename(agent.home) : named;
 };

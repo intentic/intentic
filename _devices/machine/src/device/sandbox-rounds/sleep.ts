@@ -157,7 +157,7 @@ export interface SleepSeams {
 
 // One pass after the keeper's sweep. Said: what fell asleep, and once per reason, an ic that cannot do it.
 export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<string, string>, log: Log): Promise<readonly string[]> => {
-    // allow(silent-catch): a config that does not read is the keeper's own switch failing, said by it; nothing sleeps meanwhile
+    // a config that does not read is the keeper's own switch failing, said by it; nothing sleeps meanwhile
     const minutes = await seams.minutes().catch(() => 0);
     if (minutes <= 0) {
         return [];

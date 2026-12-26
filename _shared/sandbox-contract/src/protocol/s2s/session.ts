@@ -194,7 +194,7 @@ export const openCall = (key: SessionKey, context: CallContext, sealed: S2sCallS
     try {
         json = fromUtf8(gcm(key, nonceBytes, aadOf(context, sealed.at, sealed.nonce)).decrypt(body));
     } catch {
-        // allow(silent-catch): a tag that does not verify is a tampered body, another session's, or another call's.
+        // a tag that does not verify is a tampered body, another session's, or another call's.
         return { ok: false, reason: "decrypt" };
     }
     // After the tag, so a forged nonce cannot fill the window.

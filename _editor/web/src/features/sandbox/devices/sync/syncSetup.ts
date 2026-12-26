@@ -13,9 +13,9 @@ export interface PendingSetup {
     readonly startedAt: number;
 }
 
-// allow(module-state): typed folders, kept past the remount a setup's own agent restart causes
+// typed folders, kept past the remount a setup's own agent restart causes
 const drafts = shallowRef<Readonly<Record<string, string>>>({});
-// allow(module-state): setups in flight, kept past the same remount
+// setups in flight, kept past the same remount
 const pending = shallowRef<Readonly<Record<string, PendingSetup>>>({});
 
 const rowKey = (machine: string, sandboxId: string): string => `${activeSandboxId.value ?? ``}\n${machine}\n${sandboxId}`;

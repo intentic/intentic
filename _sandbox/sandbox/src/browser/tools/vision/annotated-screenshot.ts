@@ -96,7 +96,7 @@ const snapshotYaml = (answer: RpcMessage): { readonly yaml: string } | { readonl
 // keep the box the frame offsets gave them (screenshot-labels.ts).
 const FRAME_BOXES = (refs: readonly string[]): string =>
     `async (page) => Promise.all(${JSON.stringify(refs)}.map(async (ref) => {` +
-    // allow(silent-catch): runs in Playwright's process, where an element it cannot measure (detached, hidden) answers
+    // runs in Playwright's process, where an element it cannot measure (detached, hidden) answers
     // null, which keeps the box the frame offsets gave it; nothing is lost but a few pixels of precision.
     "const box = await page.locator(`aria-ref=${ref}`).boundingBox({ timeout: 2000 }).catch(() => null);" +
     "return box && [box.x, box.y, box.width, box.height]; }))";

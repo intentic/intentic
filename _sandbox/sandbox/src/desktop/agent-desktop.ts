@@ -145,7 +145,7 @@ const readRoot = async (display: Display, watch: () => void): Promise<void> => {
                 env: { ...process.env, DISPLAY: display.name },
                 timeout: ROOT_READ_MS,
             })
-                // allow(silent-catch): a display that did not answer leaves what was heard last; its next change reads again.
+                // a display that did not answer leaves what was heard last; its next change reads again.
                 .catch(() => undefined);
             if (watcher !== watch) {
                 return;
@@ -209,7 +209,7 @@ const readList = async (display: Display): Promise<DesktopWindow[] | undefined> 
         const windows = await screenOn(display).windows();
         return windows.map(({ id, app, title, focused }) => ({ id, app, title, focused }));
     } catch {
-        // allow(silent-catch): a desktop with no window manager, or no wmctrl, has no list to give; `list` is then absent.
+        // a desktop with no window manager, or no wmctrl, has no list to give; `list` is then absent.
         return undefined;
     }
 };
@@ -342,7 +342,7 @@ export const readWindowPlace = async (display: Display, id: string): Promise<Ret
         return windowPlace(stdout);
     } catch (error) {
         const said = error instanceof Error && "stderr" in error ? String(error.stderr) : "";
-        // allow(silent-catch): any failure but "no such window" is a read to retry, said by the undefined answer.
+        // any failure but "no such window" is a read to retry, said by the undefined answer.
         return /No such window|BadWindow|Bad Drawable/i.test(said) ? "gone" : undefined;
     }
 };
@@ -424,7 +424,7 @@ export const closeDesktopWindow = async (id: string): Promise<void> => {
     const display = await displayUp();
     if (display !== undefined) {
         await exec("wmctrl", ["-i", "-c", id], { env: { ...process.env, DISPLAY: display.name }, timeout: ROOT_READ_MS })
-            // allow(silent-catch): a window gone already has nothing to close; one that would not is still listed, which the caller reads.
+            // a window gone already has nothing to close; one that would not is still listed, which the caller reads.
             .catch(() => undefined);
     }
 };

@@ -38,14 +38,14 @@ export interface PageAccount {
     readonly email: string;
 }
 
-// allow(module-state): the one account this page is drawn for, fixed for its life once entered
+// the one account this page is drawn for, fixed for its life once entered
 let held: PageAccount | undefined;
-// allow(module-state): whether this page is on its way to another account, after which it sends the platform nothing
+// whether this page is on its way to another account, after which it sends the platform nothing
 let leaving = false;
-// allow(module-state): how the page finds out who is signed in after an answer said it is someone else (useAuth's refresh)
+// how the page finds out who is signed in after an answer said it is someone else (useAuth's refresh)
 let reconciler: (() => Promise<void>) | undefined;
 let reconciling: Promise<void> | undefined;
-// allow(module-state): who is told when this page next enters an account (`onceAccountEntered`)
+// who is told when this page next enters an account (`onceAccountEntered`)
 const entering = new Set<(account: PageAccount) => void>();
 
 /** The account this page is drawn for; undefined before the platform said, in a local window, or once it has gone. */
@@ -78,10 +78,10 @@ const stopActing = (): void => {
     leaving = true;
 };
 
-// allow(module-state): the account the workspace shell was drawn for in this page, and whether the shell is up right now
+// the account the workspace shell was drawn for in this page, and whether the shell is up right now
 let drawnFor: string | undefined;
 let inShell = false;
-// allow(module-state): whether this page may hold another account's state: read at import from a drawer that was not the
+// whether this page may hold another account's state: read at import from a drawer that was not the
 // one now open, or drawn for someone else. Such a page enters the shell only by a full navigation.
 let stale = false;
 
@@ -219,7 +219,7 @@ const refusedAsChanged = async (response: Response): Promise<boolean> => {
     try {
         return RefusalSchema.safeParse(await response.clone().json()).success;
     } catch {
-        // allow(silent-catch): a 409 whose body is not JSON is some other conflict, the caller's to read.
+        // a 409 whose body is not JSON is some other conflict, the caller's to read.
         return false;
     }
 };

@@ -74,13 +74,13 @@ const getJson = async <T>(url: string, schema: z.ZodType<T>, fetchImpl: OAuthFet
         return undefined;
     }
     const asked = fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(ANSWER_MS) });
-    // allow(silent-catch): an address that does not answer is a candidate that held nothing; the next one is tried
+    // an address that does not answer is a candidate that held nothing; the next one is tried
     const response = await asked.catch(() => undefined);
     if (response?.ok !== true) {
         await response?.body?.cancel();
         return undefined;
     }
-    // allow(silent-catch): a body that is not JSON is a candidate that held no metadata
+    // a body that is not JSON is a candidate that held no metadata
     const parsed = schema.safeParse(await response.json().catch(() => undefined));
     return parsed.success ? parsed.data : undefined;
 };

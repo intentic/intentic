@@ -32,7 +32,7 @@ const UNIT_SECONDS = new Map([
 // few seconds to the word "quota", which read them as spent (failure-sentences.ts SPENT_QUOTA). A bare "reset after" is
 // not read: Kimi's "(reset after 52s)" rides beside its own "Your quota will reset when the current 5-hour window ends",
 // and the one met here came with that window two and a half hours from reopening (2026-11-28).
-// allow(dependency-text): the vendors' own wording (Google's "Resets in 166h40m39s." and "Your quota will reset after
+// the vendors' own wording (Google's "Resets in 166h40m39s." and "Your quota will reset after
 // 3h20m35s.", Anthropic's "resets in 3h"); an unread countdown names no reset, as before.
 const RESETS_IN =
     /\b(?:resets?\s+in|will\s+reset\s+after)\s+((?:\d+(?:\.\d+)?\s*(?:d(?:ays?)?|h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])[\s,]*(?:and\s+)?)+)/i;
@@ -43,13 +43,13 @@ const COUNTED = /(\d+(?:\.\d+)?)\s*([dhms])/gi;
    with this one's zone: a UTC container's by default (time/zone.ts), so "try again at 10:05 PM" said at 18:15 UTC was
    its reading's 22:05:58 UTC (2026-10-13, run-outs.ts). Read in this process's zone rather than in UTC, so a container
    started with TZ set reads its loop's clock too instead of an offset away. */
-// allow(dependency-text): Codex's "send a request to your admin or try again at 5:46 PM", Cursor's "try again at 3:38 PM".
+// Codex's "send a request to your admin or try again at 5:46 PM", Cursor's "try again at 3:38 PM".
 const AT_CLOCK = /\b(?:try\s+again|resets?|available\s+again)\s+(?:at|after)\s+(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?![\d:])/i;
 
 // "try again at Oct 16th, 2026 12:54 AM": Codex's wording for a reset on another day than today, the same wall clock
 // with its date. Read by nothing before, so a team credit refused at 21:29 to reopen at 00:54 was filed with no reset,
 // and as an allowance no reading measures it stood a week (2026-10-15).
-// allow(dependency-text): Codex's "send a request to your admin or try again at Oct 16th, 2026 12:54 AM".
+// Codex's "send a request to your admin or try again at Oct 16th, 2026 12:54 AM".
 const AT_DATE =
     /\b(?:try\s+again|resets?|available\s+again)\s+(?:at|after|on)\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?(?:\s+(\d{4}))?,?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?![\d:])/i;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -67,7 +67,7 @@ const AT_INSTANT =
    20261206040400, eight hours on, beside a reset on the same clock (pingdotgg/t3code#49653), and two other clients
    measured the same (NousResearch/hermes-agent#170517, jsboige/claudish#875). Read as UTC it held a plan eight hours past
    its reset. Z.ai's documentation names no zone. BigModel writes the same instant as "您的限额将在 … 重置". */
-// allow(dependency-text): Z.ai's documented error codes; an unread instant names no reset, as before.
+// Z.ai's documented error codes; an unread instant names no reset, as before.
 const AT_ZONELESS = /(?:\bresets?\s+at|限额将在)\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?!\s*(?:Z\b|UTC|GMT|[+-]\d))/i;
 
 // A JSON body's own count: `"reset_seconds": 3600`, `"resets_in_seconds": 3600`.
@@ -188,7 +188,7 @@ export const namedReset = (message: string, now: number = Date.now(), zone: Zone
 };
 
 // "your 5-hour usage limit", "the weekly limit", "daily quota": the pool the sentence says ran out, by its length.
-// allow(dependency-text): Kimi's "You've reached your 5-hour usage limit", Anthropic's "weekly limit".
+// Kimi's "You've reached your 5-hour usage limit", Anthropic's "weekly limit".
 const NAMED_POOL =
     /\b((?:\d+|five|seven)[-\s](?:hour|day|minute)s?|weekly|daily|monthly)\b[^.]{0,24}?\b(?:usage\s+)?(?:limit|quota|allowance|window)\b/i;
 

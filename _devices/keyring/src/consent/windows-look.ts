@@ -54,7 +54,7 @@ namespace IntenticKeyring {
       try {
         SetProcessDPIAware();
       } catch (Exception) {
-        // allow(silent-catch): a Windows too old to say it leaves the box stretched from 96 DPI, still usable
+        // a Windows too old to say it leaves the box stretched from 96 DPI, still usable
       }
       Application.EnableVisualStyles();
       using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) { scale = screen.DpiX / 96f; }
@@ -63,7 +63,7 @@ namespace IntenticKeyring {
         object light = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
         dark = light is int && (int)light == 0;
       } catch (Exception) {
-        // allow(silent-catch): no app-mode setting to read is Windows' default, the light look
+        // no app-mode setting to read is Windows' default, the light look
       }
       // The app's face is Public Sans, which Windows does not carry; Windows 11's own Segoe UI Variable is the nearest.
       if (Installed("Segoe UI Variable Text")) Face = "Segoe UI Variable Text";
@@ -161,7 +161,7 @@ namespace IntenticKeyring {
         DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, ref edge, 4);
         return true;
       } catch (Exception) {
-        // allow(silent-catch): a Windows without the compositor's attributes keeps square corners, which the sheet draws
+        // a Windows without the compositor's attributes keeps square corners, which the sheet draws
         return false;
       }
     }

@@ -29,7 +29,7 @@ export const refreshPresentation = async (url: string): Promise<void> => {
         signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
     })
         .then(async (response) => (response.ok ? WebExtPresentationSchema.safeParse(await response.json()) : undefined))
-        // allow(silent-catch): out of reach or not answering is the same as an old sandbox: what was kept stays
+        // out of reach or not answering is the same as an old sandbox: what was kept stays
         .catch(() => undefined);
     if (answer?.success !== true) {
         return;

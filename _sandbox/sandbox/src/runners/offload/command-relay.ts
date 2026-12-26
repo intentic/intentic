@@ -194,7 +194,7 @@ export async function* relayCommand(context: CommandRelayContext, client: Runner
         const drained = yield* drain(context, runId, stream);
         received += drained.frames;
         if (drained.exited) {
-            // allow(silent-catch): an ack only gives the run's tree back sooner; the runner lets a run nobody follows go by itself
+            // an ack only gives the run's tree back sooner; the runner lets a run nobody follows go by itself
             void current.ackCommand({ runId }).catch(() => undefined);
             return;
         }
@@ -219,7 +219,7 @@ export const stopRemoteCommand = (hub: Pick<RunnerHub, "client" | "reconnected">
         void hub
             .reconnected(runnerId, previous, COMMAND_UNFOLLOWED_MS)
             .then((back) => back?.cancelCommand({ runId }))
-            // allow(silent-catch): a stop that cannot be delivered meets a run the runner stops by itself once nobody follows it
+            // a stop that cannot be delivered meets a run the runner stops by itself once nobody follows it
             .catch(() => undefined);
     const live = hub.client(runnerId);
     if (live === undefined) {

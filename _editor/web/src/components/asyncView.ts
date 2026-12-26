@@ -36,7 +36,7 @@ const loaderOf = new WeakMap<Component, () => Promise<void>>();
 
 /** Starts fetching an asyncView's chunk ahead of its mount; anything else is ignored. A failure is left to the mount. */
 export const warmView = (component: Component): void => {
-    // allow(silent-catch): a warm that fails is retried by the mount, which owns the failure path (loadChunk, notice).
+    // a warm that fails is retried by the mount, which owns the failure path (loadChunk, notice).
     loaderOf.get(component)?.().catch(() => undefined);
 };
 

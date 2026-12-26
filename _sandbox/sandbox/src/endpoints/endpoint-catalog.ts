@@ -113,12 +113,12 @@ const servedProps = async (config: EndpointConfig, fetchImpl: typeof fetch): Pro
     const response = await fetchImpl(`${unversionedBase(config.baseUrl)}/props`, {
         headers: endpointHeaders(config),
         signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-        // allow(silent-catch): /props is llama-server's alone; a server without it, or one that does not answer in time, just says nothing extra.
+        // /props is llama-server's alone; a server without it, or one that does not answer in time, just says nothing extra.
     }).catch(() => undefined);
     if (response === undefined || !response.ok) {
         return {};
     }
-    // allow(silent-catch): a body that is not JSON fails both schemas below, which reads as no window and no tool answer.
+    // a body that is not JSON fails both schemas below, which reads as no window and no tool answer.
     const body: unknown = await response.json().catch(() => undefined);
     const window = WindowPropsSchema.safeParse(body);
     const caps = CapsPropsSchema.safeParse(body);
@@ -229,7 +229,7 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
         fetchImpl(modelsUrl(config), {
             headers: endpointHeaders(config),
             signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-            // allow(silent-catch): a server that cannot be reached discovers nothing, and the catalog falls back to the persisted list (see the top of this file).
+            // a server that cannot be reached discovers nothing, and the catalog falls back to the persisted list (see the top of this file).
         }).catch(() => undefined),
         servedProps(config, fetchImpl),
         nativeLists(config, fetchImpl),
@@ -237,7 +237,7 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
     if (response === undefined || !response.ok) {
         return [];
     }
-    // allow(silent-catch): a body that is not JSON fails the schema like any malformed list, which falls back to the persisted one.
+    // a body that is not JSON fails the schema like any malformed list, which falls back to the persisted one.
     const parsed = ModelsResponseSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
         return [];

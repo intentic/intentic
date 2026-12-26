@@ -100,7 +100,7 @@ const keepingPageStill = (move: () => void): void => {
     try {
         page = window.parent === window ? undefined : { x: window.parent.scrollX, y: window.parent.scrollY };
     } catch {
-        // allow(silent-catch): a parent of another origin is not ours to hold still.
+        // a parent of another origin is not ours to hold still.
         page = undefined;
     }
     move();

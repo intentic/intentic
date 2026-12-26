@@ -116,12 +116,12 @@ const tooMany = (path: string): SnapshotRefusal =>
 // shared as the file it names, only when that is a regular file inside the shared folder; a linked folder never, so a walk
 // cannot loop or leave.
 const entryFile = async (root: string, scope: IgnoreScope, abs: string, entry: Dirent, inShare: string, inWorkspace: string): Promise<SnapshotFile | undefined> => {
-    // allow(silent-catch): a dangling or looping link names no file, and is left out of the copy like any other.
+    // a dangling or looping link names no file, and is left out of the copy like any other.
     const real = entry.isFile() ? abs : entry.isSymbolicLink() ? await realpath(abs).catch(() => undefined) : undefined;
     if (real === undefined || isUnder(root, real) === undefined || scope.isIgnored(entry.name, inWorkspace, false)) {
         return undefined;
     }
-    // allow(silent-catch): a file gone between the listing and the look is left out, as one never there.
+    // a file gone between the listing and the look is left out, as one never there.
     const info = await stat(real).catch(() => undefined);
     if (info === undefined || !info.isFile()) {
         return undefined;
@@ -147,7 +147,7 @@ const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snap
     const candidates: SnapshotFile[] = [];
     const visit = async (dir: string, shareRel: string, parentScope: IgnoreScope): Promise<void> => {
         const scope = await parentScope.descend(dir, shareRel === "" ? workspaceRel : `${workspaceRel}/${shareRel}`);
-        // allow(silent-catch): a folder that cannot be listed shares nothing of itself, as one the walk cannot reach.
+        // a folder that cannot be listed shares nothing of itself, as one the walk cannot reach.
         const entries = (await readdir(dir, { withFileTypes: true }).catch(() => [])).toSorted(byName);
         // Hidden names are never shared (the outbox's rule), .git and .env among them.
         for (const entry of entries.filter((each) => !each.name.startsWith("."))) {

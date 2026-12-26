@@ -44,7 +44,7 @@ const ResumeBodySchema = z.object({
 // A write's body as its schema reads it, or undefined for one that is not JSON or not that shape: the caller answers
 // either with its own usage line.
 const bodyOf = async <T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T | undefined> => {
-    // allow(silent-catch): an unreadable body is answered as a 400 naming the shape it should have had.
+    // an unreadable body is answered as a 400 naming the shape it should have had.
     const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
     return parsed.success ? parsed.data : undefined;
 };

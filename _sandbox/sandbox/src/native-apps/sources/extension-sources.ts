@@ -60,7 +60,7 @@ const ask = async (services: Backend, installId: string, label: string, asked: E
         const why = (await answered.text()).slice(0, 300);
         throw new AppRefusal("failed", answered.status === 404 ? `${label} is still starting, or its version does not serve the Apps view.` : `${label} failed: ${why}`);
     }
-    // allow(silent-catch): a body that is not JSON is no answer, which is refused just below
+    // a body that is not JSON is no answer, which is refused just below
     const body: unknown = await answered.json().catch(() => undefined);
     const answer = ExtensionAppsAnswerSchema.safeParse(body).data;
     if (answer === undefined) {

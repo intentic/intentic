@@ -74,7 +74,7 @@ const askIntroduction = async (deps: ReportOverS2sDeps, target: RouteTarget, doc
         const said = RefusedSchema.safeParse(body).data?.error;
         return { ok: false, status: response.status, why: said ?? `it answered ${response.status}` };
     } catch {
-        // allow(silent-catch): a sandbox that does not answer at all is the commonest case here, said as status 0.
+        // a sandbox that does not answer at all is the commonest case here, said as status 0.
         return { ok: false, status: 0, why: "it did not answer" };
     }
 };

@@ -260,7 +260,7 @@ const readState = (path) => {
     try {
         parsed = JSON.parse(readFileSync(path, "utf8"));
     } catch {
-        // allow(silent-catch): no manifest (a first run, or one lost with the container) is a full send, which the run says
+        // no manifest (a first run, or one lost with the container) is a full send, which the run says
         return { generation: "", files: new Map() };
     }
     const files = new Map(Object.entries(parsed.files ?? {}).map(([file, [size, mtimeMs, sha, x]]) => [file, { size, mtimeMs, sha: String(sha), x }]));

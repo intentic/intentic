@@ -76,7 +76,7 @@ export const registerClient = async (
     if (!response.ok) {
         return { refused: (await refusalOf(response)).said };
     }
-    // allow(silent-catch): a registration answer that is not JSON is refused below like one missing its client_id
+    // a registration answer that is not JSON is refused below like one missing its client_id
     const parsed = RegistrationSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
         return { refused: "the registration answer named no client_id" };
@@ -152,7 +152,7 @@ export const tokenRequest = async (
         const { code, said } = await refusalOf(response);
         return { refused: said, final: code === undefined ? response.status === 400 || response.status === 401 : FINAL_ERRORS.has(code) };
     }
-    // allow(silent-catch): a token answer that is not JSON is refused below like one missing its access_token
+    // a token answer that is not JSON is refused below like one missing its access_token
     const parsed = TokenAnswerSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
         return { refused: "the token endpoint answered without an access_token", final: false };

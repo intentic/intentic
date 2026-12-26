@@ -2,11 +2,11 @@ import type { HostedPlanMachine, HostedPlanState } from "@intentic/api-contract"
 import { FREE_TIER, hostedTier } from "@intentic/constants";
 import { hostedLane, hostedMachine, spentHours } from "../../../testing/hostedPlan";
 import { planMove, planMoving } from "../../../models/hosted-plan/planMoves";
-import { billOf, cardLead, moveSteps, newSandboxPlan, openingTier, periodLeft, planDiff, planOffer, prorationUsd, rowActLabel } from "./planChange";
+import { billOf, cardLead, moveSteps, newSandboxPlan, openingTier, periodLeft, planDiff, planOffer, prorationUsd } from "./planChange";
 import { planLadder, rungOf } from "./planLadder";
 
-// The words and figures a change of plan is said in: the one sentence about money, the button that says the act, which
-// press a sandbox's card leads with, and what the bill adds up to. Each case is one rule the owner reads on the page.
+// What a change of plan does and costs: the act each press sends, whether it spends money and how much, which press a
+// sandbox's card leads with, and what the bill adds up to. The sentences around the figures are the catalog's.
 
 const STANDARD = hostedTier(`standard`);
 const MAX = hostedTier(`max`);
@@ -46,6 +46,12 @@ describe(`the rest of the month`, () => {
         expect(periodLeft(RENEWS_AT, Date.parse(`2026-11-01T00:00:00.000Z`))).toBe(1);
     });
 
+    // February has no 31st: read as one, the month before began on 3 March and an upgrade was quoted too much.
+    test(`began on the last day of a month too short for the renewal's`, () => {
+        expect(periodLeft(`2026-03-31T00:00:00.000Z`, Date.parse(`2026-02-28T00:00:00.000Z`))).toBe(1);
+        expect(periodLeft(`2026-03-31T00:00:00.000Z`, Date.parse(`2026-03-03T00:00:00.000Z`))).toBe(28 / 31);
+    });
+
     test(`an upgrade adds the difference in price for that share, to the cent, never less than nothing`, () => {
         expect(prorationUsd(20, 0, 0.5)).toBe(10);
         expect(prorationUsd(50, 20, 2 / 3)).toBe(20);
@@ -54,66 +60,64 @@ describe(`the rest of the month`, () => {
     });
 });
 
-describe(`the sentence about money and the button that says the act`, () => {
-    test(`an upgrade on a subscription is about the rest of this month on the next bill, then the monthly price`, () => {
-        const shown = offer(account([machine(`test-chmura`, `free`)]), `test-chmura`, `standard`);
-        expect(shown).toMatchObject({ act: `change`, paid: true, restarts: true, label: `Upgrade test-chmura · $20/month` });
-        expect(shown.price).toBe(`About $10.00 for the rest of this month on your next bill (Dec 26), then $20 a month.`);
+// The amounts a sentence about money names, in order.
+const amounts = (price: string | undefined): readonly string[] => price?.match(/\$[\d.]*\d/gu) ?? [];
+const UNPAID: Partial<HostedPlanState> = { onPlan: false, status: undefined, renewsAt: undefined };
+
+describe(`what a press does, and what it says it costs`, () => {
+    const free = [machine(`box`, `free`)];
+
+    test(`an upgrade on a subscription charges the rest of this month, then the monthly price`, () => {
+        const shown = offer(account(free), `box`, `standard`);
+        expect(shown).toMatchObject({ act: `change`, tier: `standard`, paid: true, restarts: true });
+        expect([amounts(shown.price), amounts(shown.label)]).toEqual([[`$10.00`, `$20`], [`$20`]]);
     });
 
     test(`from a paid plan, only the difference is prorated`, () => {
-        const shown = offer(account([machine(`api`, `standard`)]), `api`, `max`);
-        expect(shown.price).toBe(`About $15.00 for the rest of this month on your next bill (Dec 26), then $50 a month.`);
+        expect(amounts(offer(account([machine(`api`, `standard`)]), `api`, `max`).price)).toEqual([`$15.00`, `$50`]);
     });
 
-    test(`a first purchase is Stripe's page, at the monthly price from today`, () => {
-        const shown = offer(account([machine(`test-chmura`, `free`)], { onPlan: false, status: undefined, renewsAt: undefined }), `test-chmura`, `standard`);
-        expect(shown).toMatchObject({ act: `checkout`, paid: true, label: `Continue to payment` });
-        expect(shown.price).toBe(`$20 a month from today, paid on Stripe's page; you come straight back here.`);
+    test(`a first purchase is Stripe's page, at the monthly price`, () => {
+        const shown = offer(account(free, UNPAID), `box`, `standard`);
+        expect(shown).toMatchObject({ act: `checkout`, paid: true });
+        expect(amounts(shown.price)).toEqual([`$20`]);
     });
 
-    test(`while a charge is being retried, an upgrade waits for the card rather than opening a second subscription`, () => {
-        const shown = offer(account([machine(`test-chmura`, `free`)], { onPlan: false, status: `past_due` }), `test-chmura`, `standard`);
-        expect(shown).toMatchObject({ act: `blocked`, paid: false, why: `Payment failed. Until it goes through, your paid sandboxes spend the free hours.` });
-    });
-
-    test(`a plan already paid for on no sandbox is used, with nothing more to pay`, () => {
-        const shown = offer(account([machine(`test-chmura`, `free`)], {}, { openSeats: { standard: 1 } }), `test-chmura`, `standard`);
-        expect(shown).toMatchObject({ act: `change`, paid: false, price: `Goes on the Standard plan you already pay for: nothing more is charged.` });
-    });
-
-    test(`a downgrade waits for the renewal date and keeps what was paid for until then`, () => {
+    test(`a downgrade waits for the renewal date, charging and restarting nothing`, () => {
         const shown = offer(account([machine(`docs`, `max`)]), `docs`, `standard`);
-        expect(shown).toMatchObject({ act: `change`, paid: false, restarts: false, label: `Switch to Standard on Dec 26` });
-        expect(shown.price).toBe(`From Dec 26 on Standard. Until then it stays Max.`);
+        expect(shown).toMatchObject({ act: `change`, paid: false, restarts: false });
+        expect([shown.label, shown.price].every((words) => words?.includes(`Dec 26`))).toBe(true);
+        expect(amounts(shown.price)).toEqual([]);
     });
 
-    test(`a downgrade waiting is withdrawn by keeping the plan it is on`, () => {
-        const scheduled = machine(`docs`, `max`, { change: { tier: `standard`, at: RENEWS_AT } });
-        expect(offer(account([scheduled]), `docs`, `max`)).toMatchObject({ act: `keep`, tier: `max`, label: `Keep Max` });
-    });
-
-    test(`an upgrade whose resize did not finish is tried again, already paid for`, () => {
-        const failed = machine(`box`, `free`, {
-            change: { tier: `standard`, at: `2026-12-10T00:00:00.000Z` },
-            migration: { state: `rolledBack`, toTier: `standard`, startedAt: `2026-12-10T00:00:00.000Z`, error: `The new machine did not start.` },
-        });
-        expect(offer(account([failed]), `box`, `standard`)).toMatchObject({ act: `retry`, label: `Try again`, price: `Already paid for: nothing more is charged.` });
+    // Every press here spends nothing: a second subscription, a plan already paid for or a retry must never be charged.
+    test.each<[string, HostedPlanState, string, string]>([
+        [`an upgrade waits for the card while a charge is being retried`, account(free, { onPlan: false, status: `past_due` }), `standard`, `blocked`],
+        [`a plan already paid for on no sandbox is used`, account(free, {}, { openSeats: { standard: 1 } }), `standard`, `change`],
+        [`a comped account moves up at once`, account(free, { comped: true, status: undefined }), `standard`, `change`],
+        [`a comped account moves down at once`, account([machine(`box`, `max`)], { comped: true, status: undefined }), `standard`, `change`],
+        [`a waiting downgrade is withdrawn`, account([machine(`box`, `max`, { change: { tier: `standard`, at: RENEWS_AT } })]), `max`, `keep`],
+        [
+            `an upgrade whose resize did not finish is tried again`,
+            account([
+                machine(`box`, `free`, {
+                    change: { tier: `standard`, at: `2026-12-10T00:00:00.000Z` },
+                    migration: { state: `rolledBack`, toTier: `standard`, startedAt: `2026-12-10T00:00:00.000Z`, error: `The new machine did not start.` },
+                }),
+            ]),
+            `standard`,
+            `retry`,
+        ],
+        [`the plan it is on is nothing to press`, account([machine(`box`, `standard`)]), `standard`, `current`],
+    ])(`%s, with nothing more to pay`, (_case, state, tier, act) => {
+        const shown = offer(state, `box`, tier);
+        expect(shown).toMatchObject({ act, tier, paid: false });
+        expect(amounts(shown.price)).toEqual([]);
     });
 
     test(`Free is refused while another sandbox holds it, naming that sandbox`, () => {
         const state = account([machine(`scratch`, `free`), machine(`api`, `standard`)], {}, { freeLeft: 0 });
-        expect(offer(state, `api`, `free`)).toMatchObject({ act: `blocked`, why: `Used by scratch` });
-    });
-
-    test(`a comped account moves at once and is told nothing about money`, () => {
-        const state = account([machine(`box`, `free`), machine(`big`, `max`)], { comped: true, status: undefined });
-        expect(offer(state, `box`, `standard`)).toMatchObject({ act: `change`, price: undefined, paid: false, label: `Upgrade box` });
-        expect(offer(state, `big`, `standard`)).toMatchObject({ act: `change`, price: undefined, label: `Switch to Standard` });
-    });
-
-    test(`the plan it is on offers nothing to press`, () => {
-        expect(offer(account([machine(`api`, `standard`)]), `api`, `standard`).act).toBe(`current`);
+        expect(offer(state, `api`, `free`)).toMatchObject({ act: `blocked`, why: expect.stringContaining(`scratch`) });
     });
 });
 
@@ -125,8 +129,8 @@ describe(`what a change changes`, () => {
         if (box === undefined) {
             throw new Error(`no machine`);
         }
-        const disk = planDiff(box, rungOf(ladder, `max`), rungOf(ladder, `standard`)).find((row) => row.label === `Disk`);
-        expect(disk).toEqual({ label: `Disk`, from: `${MAX.volumeGb} GB`, to: `${MAX.volumeGb} GB, kept`, more: false });
+        const disk = planDiff(box, rungOf(ladder, `max`), rungOf(ladder, `standard`)).find((row) => row.from === `${MAX.volumeGb} GB`);
+        expect(disk).toMatchObject({ to: expect.stringContaining(`${MAX.volumeGb} GB`), more: false });
     });
 });
 
@@ -153,13 +157,10 @@ describe(`what a sandbox's Plan card leads with`, () => {
         expect(lead(machine(`box`, `free`, { change: due, migration: { state: `applying`, toTier: `standard`, startedAt: due.at } }))).toEqual({ kind: `none` });
     });
 
-    test(`the dialog opens on the plan the press is about, and a Billing row names its press`, () => {
+    test(`the dialog opens on the plan the press is about`, () => {
         const context = (box: HostedPlanMachine) => ({ ladder, machine: box, now: HALFWAY });
         expect(openingTier(context(machine(`box`, `free`)))).toBe(`standard`);
         expect(openingTier(context(machine(`docs`, `max`, { change: { tier: `standard`, at: RENEWS_AT } })))).toBe(`max`);
-        expect(rowActLabel(context(machine(`docs`, `max`, { change: { tier: `standard`, at: RENEWS_AT } })))).toBe(`Keep Max`);
-        expect(rowActLabel(context(machine(`box`, `free`)))).toBe(`Upgrade`);
-        expect(rowActLabel(context(machine(`api`, `standard`)))).toBe(`Change`);
     });
 });
 
@@ -194,11 +195,11 @@ describe(`a plan on its way`, () => {
         if (move.kind !== `moving`) {
             throw new Error(`not moving`);
         }
-        expect(moveSteps(move, `free`, false).map((step) => [step.label, step.state])).toEqual([
-            [`Paid`, `done`],
-            [`Snapshot taken`, `done`],
-            [`Resizing`, `active`],
-            [`Starting`, `todo`],
+        expect(moveSteps(move, `free`, false).map((step) => [step.key, step.state])).toEqual([
+            [`paid`, `done`],
+            [`snapshot`, `done`],
+            [`resizing`, `active`],
+            [`starting`, `todo`],
         ]);
         expect(planMoving(account([box]), HALFWAY)).toBe(true);
         expect(planMoving(account([machine(`b`, `free`)]), HALFWAY)).toBe(false);
@@ -206,44 +207,16 @@ describe(`a plan on its way`, () => {
 });
 
 describe(`a new sandbox on a plan`, () => {
-    const plan = (state: HostedPlanState, tier: string) => newSandboxPlan(state, rungOf(planLadder(state), tier), HALFWAY);
-
-    test(`Free is a plain create, with nothing about money`, () => {
-        expect(plan(account([]), `free`)).toEqual({ act: `create`, label: undefined, price: undefined, paid: false });
-    });
-
-    test(`a subscriber reserves a plan first, the rest of this month prorated, and the press carries the price`, () => {
-        expect(plan(account([]), `standard`)).toEqual({
-            act: `reserve`,
-            label: `Create · $20/month`,
-            price: `About $10.00 for the rest of this month on your next bill (Dec 26), then $20 a month.`,
-            paid: true,
-        });
-    });
-
-    test(`a plan already paid for and waiting is used`, () => {
-        expect(plan(account([], {}, { openSeats: { max: 1 } }), `max`)).toMatchObject({ act: `reserve`, paid: false, label: undefined });
-    });
-
-    test(`an account paying for nothing yet goes to Stripe's page first`, () => {
-        expect(plan(account([], { onPlan: false, status: undefined, renewsAt: undefined }), `standard`)).toMatchObject({
-            act: `checkout`,
-            label: `Continue to payment · $20/month`,
-            paid: true,
-        });
-    });
-
     // Stripe sent the browser back before its webhook landed: the same payment must not be offered a second time.
-    test(`back from Stripe's page, the press waits for the plan just bought instead of selling it again`, () => {
-        const notYet = account([], { onPlan: false, status: undefined, renewsAt: undefined });
-        const confirming = (state: HostedPlanState) => newSandboxPlan(state, rungOf(planLadder(state), `standard`), HALFWAY, true);
-        expect(confirming(notYet)).toEqual({
-            act: `confirming`,
-            label: `Confirming your payment…`,
-            price: `Stripe has your payment; your plan shows up here in a few seconds.`,
-            paid: false,
-        });
-        // Once the webhook landed it is the subscriber's offer, whatever the address still says.
-        expect(confirming(account([], {}, { openSeats: { standard: 1 } }))).toMatchObject({ act: `reserve`, paid: false });
+    test.each<[string, HostedPlanState, string, boolean, { act: ReturnType<typeof newSandboxPlan>["act"]; paid: boolean; costs: string[] }]>([
+        [`Free is a plain create`, account([]), `free`, false, { act: `create`, paid: false, costs: [] }],
+        [`a subscriber reserves a plan first, the rest of this month prorated`, account([]), `standard`, false, { act: `reserve`, paid: true, costs: [`$10.00`, `$20`] }],
+        [`a plan already paid for and waiting is used`, account([], {}, { openSeats: { max: 1 } }), `max`, false, { act: `reserve`, paid: false, costs: [] }],
+        [`an account paying for nothing yet goes to Stripe's page`, account([], UNPAID), `standard`, false, { act: `checkout`, paid: true, costs: [`$20`] }],
+        [`back from Stripe's page, the press waits for the plan just bought`, account([], UNPAID), `standard`, true, { act: `confirming`, paid: false, costs: [] }],
+        [`once that plan landed it is used, whatever the address still says`, account([], {}, { openSeats: { standard: 1 } }), `standard`, true, { act: `reserve`, paid: false, costs: [] }],
+    ])(`%s`, (_case, state, tier, confirming, expected) => {
+        const { act, paid, price } = newSandboxPlan(state, rungOf(planLadder(state), tier), HALFWAY, confirming);
+        expect({ act, paid, costs: amounts(price) }).toEqual(expected);
     });
 });

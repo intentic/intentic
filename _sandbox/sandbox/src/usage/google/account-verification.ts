@@ -66,7 +66,7 @@ export const readGoogleVerification = async (params: {
             header: { Authorization: `Bearer $TOKEN$`, "Content-Type": `application/json`, "User-Agent": GOOGLE_USER_AGENT },
             data,
             signal,
-            // allow(silent-catch): an unanswered host is no answer; the next host is asked, and none leaves the account as it was.
+            // an unanswered host is no answer; the next host is asked, and none leaves the account as it was.
         }).catch(() => undefined);
         const load = answer !== undefined && `payload` in answer ? GoogleLoadSchema.safeParse(answer.payload) : undefined;
         const verdict = load?.success === true ? verificationFromLoad(load.data) : undefined;

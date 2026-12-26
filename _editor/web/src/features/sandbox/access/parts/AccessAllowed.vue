@@ -21,7 +21,7 @@ const t = useT();
 const { isOwner } = useTier();
 const { conversations, loaded, ownerWide, stacks, unreadable } = useStandingGrants();
 // A daemon from before the list has no route for it, and nothing to show.
-// allow(compat-untagged): the browser-access routes ship after v1.443.0, in a release not yet tagged to name here
+// the browser-access routes ship after v1.443.0, in a release not yet tagged to name here
 const browserSites = computed(() => isOwner.value && supportsRoute(`system.screenBrowserAccess`));
 const { access, loaded: sitesRead } = useScreenBrowserAccess(browserSites);
 const screenBrowser = computed(() => browserSites.value && hasScreenBrowser(access.value));

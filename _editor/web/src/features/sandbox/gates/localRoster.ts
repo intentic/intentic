@@ -10,9 +10,9 @@ import { type LocalRoster, localHost } from "../../../app/environments/localHost
 // windows.rs `when_drawn`): without it the unrolled rail came up with no sandbox on it, every tile the workspace's rail
 // had just shown gone, and back a moment later when the platform answered.
 
-// allow(module-state): the local window's one copy of the app's record, read at the start and on each unrolling
+// the local window's one copy of the app's record, read at the start and on each unrolling
 const held = ref<LocalRoster | undefined>(undefined);
-// allow(module-state): the read made as the window starts, which main.ts waits on before mounting
+// the read made as the window starts, which main.ts waits on before mounting
 let first: Promise<LocalRoster | undefined> | undefined;
 
 /** The app's record as last read; undefined before any read has answered. */

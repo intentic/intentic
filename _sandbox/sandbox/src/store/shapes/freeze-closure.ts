@@ -57,7 +57,7 @@ export const recordClosure = (repo: string, packageDir: string, loaded: readonly
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, JSON.stringify(closure));
     } catch {
-        // allow(silent-catch): no record only means the next freeze runs in full
+        // no record only means the next freeze runs in full
     }
 };
 
@@ -68,7 +68,7 @@ export const closureUnchanged = (repo: string, packageDir: string): boolean => {
         const { files, digest } = JSON.parse(readFileSync(join(packageDir, CLOSURE_FILE), "utf8")) as Closure;
         return files.length > 0 && digestOf(repo, files) === digest;
     } catch {
-        // allow(silent-catch): no record, or a file of it gone: the freeze runs
+        // no record, or a file of it gone: the freeze runs
         return false;
     }
 };

@@ -153,7 +153,7 @@ const chains = new Map<string, Promise<unknown>>();
 const serialized = <T>(provider: string, run: () => Promise<T>): Promise<T> => {
     const before = chains.get(provider) ?? Promise.resolve();
     const next = before.then(run, run);
-    // allow(silent-catch): the caller is handed `next` itself and hears its failure; the chain only orders the next claim.
+    // the caller is handed `next` itself and hears its failure; the chain only orders the next claim.
     chains.set(provider, next.catch(() => undefined));
     return next;
 };
@@ -304,7 +304,7 @@ export interface PlanAccounts {
 
 const planAccounts = async (deps: PlannerDeps, input: PlanInput, now: number = Date.now()): Promise<PlanAccounts> => {
     await deps.burnRates.ready();
-    // allow(silent-catch): an unreadable run-out record only costs the planner a prior; the generic one stands.
+    // an unreadable run-out record only costs the planner a prior; the generic one stands.
     const runOuts = await deps.runOuts.read().catch((): RunOuts => ({}));
     const model = { id: input.model };
     const ready = input.accounts.filter((account) => account.state.kind === "ready" && account.state.room > 0);

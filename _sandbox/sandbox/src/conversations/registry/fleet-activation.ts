@@ -21,6 +21,6 @@ export const activateLoadedFleet = (
                 broadcast();
             }
         })
-        // allow(silent-catch): reprobe never throws; a broadcast that does leaves the next change to carry the standings.
+        // reprobe never throws; a broadcast that does leaves the next change to carry the standings.
         .catch(() => undefined);
 };

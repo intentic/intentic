@@ -254,7 +254,7 @@ const stopDaemon = async (id: string): Promise<void> => {
         return;
     }
     await tailscale(["down"], 10_000)
-        // allow(silent-catch): best-effort; the TERM below has tailscaled take its routes and DNS out all the same.
+        // best-effort; the TERM below has tailscaled take its routes and DNS out all the same.
         .catch(() => undefined);
     await halt(pidPath(id), "tailscaled");
     // allow(product-polling): a tailscaled this daemon may have adopted, not started, exiting has no event in Node (no pidfd); bounded.
@@ -278,7 +278,7 @@ async function* runUp(args: readonly string[], unattended: boolean): AsyncGenera
         child.once("error", reject);
         child.once("close", (code, signal) => resolve(signal === null ? (code ?? 1) : 124));
     });
-    // allow(silent-catch): awaited below once the output ends, which throws the same rejection; this only keeps a spawn failure from being unhandled meanwhile.
+    // awaited below once the output ends, which throws the same rejection; this only keeps a spawn failure from being unhandled meanwhile.
     exited.catch(() => undefined);
     const output = new PassThrough();
     let streams = 2;
@@ -377,7 +377,7 @@ export const tailscaleDriver: VpnDriver = {
                 await startDaemon(id);
                 await tailscale(["logout"], 15_000);
             } catch {
-                // allow(silent-catch): the state is removed below either way; an unreachable tailnet only leaves the machine listed there.
+                // the state is removed below either way; an unreachable tailnet only leaves the machine listed there.
             } finally {
                 await stopDaemon(id);
             }

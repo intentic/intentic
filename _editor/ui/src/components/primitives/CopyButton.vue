@@ -44,7 +44,7 @@ const copy = async (): Promise<void> => {
     try {
         value = typeof text === `function` ? await text() : text;
     } catch {
-        // allow(silent-catch): a resolver that failed has nothing to copy, and the press acknowledges nothing.
+        // a resolver that failed has nothing to copy, and the press acknowledges nothing.
         return;
     }
     if (await write(value, rootEl())) {

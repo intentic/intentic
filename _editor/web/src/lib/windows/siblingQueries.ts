@@ -221,7 +221,7 @@ const joinable = (here: Window, hash: string, on: string | undefined): SiblingFe
 const answer = (here: Window, note: CompletedAnswer): void => {
     try {
         here.channel.post(note);
-        // allow(silent-catch): the window that asked fetches for itself on hearing the failure.
+        // the window that asked fetches for itself on hearing the failure.
     } catch {
         here.channel.post({ kind: `failed`, from: here.id, hash: note.hash });
     }

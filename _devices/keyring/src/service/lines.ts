@@ -91,7 +91,7 @@ export class LineSocket {
             const parsed = schema.safeParse(JSON.parse(line));
             return parsed.success ? parsed.data : undefined;
         } catch {
-            // allow(silent-catch): a line that is not JSON is no answer, which every caller refuses
+            // a line that is not JSON is no answer, which every caller refuses
             return undefined;
         }
     }

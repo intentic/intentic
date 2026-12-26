@@ -135,7 +135,7 @@ export const createMaskWrapper = (root: string): MaskWrapper => {
         },
         dispose: async () => {
             if (dir !== undefined) {
-                // allow(silent-catch): the run has already settled; a temp dir it cannot remove (owner-only, 0700) must not fail it after the fact.
+                // the run has already settled; a temp dir it cannot remove (owner-only, 0700) must not fail it after the fact.
                 await rm(await dir, { recursive: true, force: true }).catch(() => undefined);
             }
         },

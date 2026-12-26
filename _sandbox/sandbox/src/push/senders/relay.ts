@@ -26,7 +26,7 @@ export const sendRelay: ChannelSend<RelayChannel> = async (channel: RelayChannel
         if (response.ok) {
             return { delivered: true };
         }
-        // allow(silent-catch): a body that cannot be read says nothing the relay meant, so the status alone is logged.
+        // a body that cannot be read says nothing the relay meant, so the status alone is logged.
         const body = await response.text().catch(() => "");
         if (relaySaysGone(response.status, body)) {
             return { delivered: false, dead: true };

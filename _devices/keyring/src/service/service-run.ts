@@ -112,7 +112,7 @@ export const serviceLog = (path: string, limit?: number): ((message: string) => 
             await rotateIfLarge(path, limit);
             await appendFile(path, line);
         });
-        // allow(silent-catch): the log is where a failure would be said, so a line it cannot take has nowhere else to go.
+        // the log is where a failure would be said, so a line it cannot take has nowhere else to go.
         void written.catch(() => undefined);
     };
 };

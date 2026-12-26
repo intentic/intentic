@@ -79,7 +79,7 @@ const hostOfPage = (url: string): string | undefined => {
     try {
         return new URL(url).host || undefined;
     } catch {
-        // allow(silent-catch): a page with no address to read a host from
+        // a page with no address to read a host from
         return undefined;
     }
 };

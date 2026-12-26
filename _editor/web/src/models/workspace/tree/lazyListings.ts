@@ -141,7 +141,7 @@ export const relist = (path: string): void => {
    could see: the steadiest daemon call in every window, hidden ones included (2026-10-27). A listing is read while a
    surface drawing listings is mounted in a window on screen; a change landing while none is, is read once one is. */
 
-// allow(module-state): how many surfaces this window has mounted that draw a folder's listing; a sandbox switch keeps them
+// how many surfaces this window has mounted that draw a folder's listing; a sandbox switch keeps them
 const listingViews = ref(0);
 
 /** Whether this window draws a folder listing that is on screen now. */
@@ -244,7 +244,7 @@ export const forgetFollowed = (): void => {
    five days of reports (2026-11-06). A conversation's own checkout is read on each change of its tree instead. */
 export const UNNAMED_RELIST_MS = 30_000;
 
-// allow(module-state): the one clock for every tree surface in this window, running only while a listing is seen
+// the one clock for every tree surface in this window, running only while a listing is seen
 let unnamedClock: ReturnType<typeof setInterval> | undefined;
 
 /** Reads the shared tree's loaded folders `lookedAt` names, and no delta keeps, on the slow clock: called once. */

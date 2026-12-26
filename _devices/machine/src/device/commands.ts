@@ -42,7 +42,7 @@ export const enroll = async (
     if (!response.ok) {
         throw new Error(explain(NOT_CONNECTED, `the sandbox answered ${response.status}: ${await response.text()}`));
     }
-    // allow(silent-catch): a body that is not JSON fails the schema below and is reported as not an enrollment
+    // a body that is not JSON fails the schema below and is reported as not an enrollment
     const answer = PeerEnrollmentAnswerSchema.safeParse(await response.json().catch(() => undefined));
     if (!answer.success) {
         throw new Error(explain(NOT_CONNECTED, `the sandbox's answer is not an enrollment (${answer.error.issues[0]?.message ?? "unreadable"}).`));

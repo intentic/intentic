@@ -106,7 +106,7 @@ export const useDeviceScreen = (device: () => string, monitor: Readonly<Ref<stri
         try {
             offer(await keeper.fresh(), Date.now());
         } catch (error) {
-            // allow(silent-catch): any other refusal leaves the socket's own ladder to dial again with what it holds.
+            // any other refusal leaves the socket's own ladder to dial again with what it holds.
             if (error instanceof Error && sessionGone(error)) {
                 void open();
             }

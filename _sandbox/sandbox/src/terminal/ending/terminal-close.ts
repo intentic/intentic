@@ -121,7 +121,7 @@ const tmuxCloseMarks: CloseMarks = {
 
 // tmux's words for an option command aimed at a session it does not hold: "no such session: =name:" (3.5a), beside
 // the lookup failures isNoTmuxTarget already reads.
-// allow(dependency-text): tmux 3.5a; an unmatched wording is a failed command, rethrown, never a session that is gone.
+// tmux 3.5a; an unmatched wording is a failed command, rethrown, never a session that is gone.
 const isGone = (cause: unknown): boolean => isNoTmuxTarget(cause) || /^no such session/m.test(stderrOf(cause) ?? "");
 
 const scheduleUnref = (run: () => void, ms: number): (() => void) => {

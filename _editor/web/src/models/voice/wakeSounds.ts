@@ -28,7 +28,7 @@ export const playWakeSound = (sound: WakeSound): void => {
     }
     context ??= new AudioContext();
     const audio = context;
-    // allow(silent-catch): a context the browser will not start yet plays nothing, which is all a sound can lose.
+    // a context the browser will not start yet plays nothing, which is all a sound can lose.
     void audio.resume().catch(() => {});
     const start = audio.currentTime + 0.02;
     NOTES[sound].forEach((frequency, index) => {

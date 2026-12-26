@@ -62,7 +62,7 @@ const isLockContention = (error: unknown): boolean => LOCK_CONTENTION.test(stder
 
 // Whether the lock git refused on was stale and is gone now.
 const clearedStaleLock = async (dir: string, error: unknown): Promise<boolean> => {
-    // allow(silent-catch): a lock that cannot be read or removed stays, and git's own error surfaces as it always did.
+    // a lock that cannot be read or removed stays, and git's own error surfaces as it always did.
     return (await clearStaleLock(dir, stderrOf(error) ?? "").catch(() => undefined)) !== undefined;
 };
 

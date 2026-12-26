@@ -24,7 +24,7 @@ const OPEN_AT_ONCE = 16;
 
 // Whether a file starts with `#!`: what makes an executable bit on it a script's, rather than a sync's leftover.
 const opensWithShebang = async (path: string): Promise<boolean> => {
-    // allow(silent-catch): a file gone or unreadable since the diff named it is no script to mark.
+    // a file gone or unreadable since the diff named it is no script to mark.
     const handle = await open(path, "r").catch(() => undefined);
     if (handle === undefined) {
         return false;

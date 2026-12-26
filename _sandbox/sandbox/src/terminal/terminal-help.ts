@@ -109,7 +109,7 @@ export const ownedAgentSession = async (conversationId: string): Promise<string 
     try {
         ({ stdout } = await forkedExec("tmux", ["list-sessions", "-F", "#{session_activity} #{session_name} #{@intentic_owner}"]));
     } catch {
-        // allow(silent-catch): no tmux server at all is nothing to hand over, the same answer as no session of its own.
+        // no tmux server at all is nothing to hand over, the same answer as no session of its own.
         return undefined;
     }
     return stdout

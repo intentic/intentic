@@ -61,7 +61,7 @@ const notice = (text: string, level: "info" | "warning"): TranscriptRow => ({ ro
 
 // What the runner holds of the conversation's turns that would be lost by moving now; undefined when nothing.
 const heldBack = async (client: MoveDoor, conversationId: string, runner: string): Promise<string | undefined> => {
-    // allow(silent-catch): a runner too old to say holds nothing it could hand over, as the dispatch reads it (runner-relay.ts).
+    // a runner too old to say holds nothing it could hand over, as the dispatch reads it (runner-relay.ts).
     const held = await client.heldTurn({ conversationId }).catch(() => undefined);
     if (held?.state === "live") {
         return `its turn is still running on the runner "${runner}": stop it first, then move it`;

@@ -47,7 +47,7 @@ export const forgetKeptJob = (historyRoot: string | undefined, id: string): void
     try {
         rmSync(join(recordsDir(historyRoot), `${id}.json`), { force: true });
     } catch {
-        // allow(silent-catch): a receipt left behind only costs one boot check, which retires it once its job has a status.
+        // a receipt left behind only costs one boot check, which retires it once its job has a status.
     }
 };
 

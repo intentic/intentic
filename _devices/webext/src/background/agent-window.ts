@@ -24,7 +24,7 @@ export const agentWindow = async (from: SandboxKey): Promise<chrome.windows.Wind
     if (id === undefined) {
         return undefined;
     }
-    // allow(silent-catch): Chrome rejects `get` for a window that no longer exists, which is the answer asked for
+    // Chrome rejects `get` for a window that no longer exists, which is the answer asked for
     const found = await chrome.windows.get(id, { populate: true }).catch(() => undefined);
     if (found === undefined) {
         await store.setAgentWindowId(from, undefined);
@@ -117,7 +117,7 @@ export const forgetClosedWindow = async (windowId: number): Promise<void> => {
 // Only ever for their own click in the popup, or for a step only they can take on that page: never as part of the
 // agent's work.
 export const showTab = async (target: { readonly tabId: number } | { readonly sandbox: SandboxKey }): Promise<boolean> => {
-    // allow(silent-catch): a tab that closed meanwhile has nothing to show, which is what false says
+    // a tab that closed meanwhile has nothing to show, which is what false says
     const tab = "tabId" in target ? await chrome.tabs.get(target.tabId).catch(() => undefined) : await agentTab(target.sandbox);
     if (tab?.id === undefined || tab.windowId === undefined) {
         return false;

@@ -9,7 +9,7 @@ import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // Each start answers when the case says so: a loop spends money every round, so what a second press does meanwhile matters.
 const starts: { readonly goal: string; readonly started: () => void; readonly refused: (why: Error) => void }[] = [];
-// allow(editor-module-mock): a start goes to the sandbox on screen through its plain client; only the daemon stands in.
+// a start goes to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         loops: {

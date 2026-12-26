@@ -63,7 +63,7 @@ const kindOf = (raw) => {
     try {
         return statSync(resolve(process.cwd(), raw)).isDirectory() ? "folder" : "file";
     } catch {
-        // allow(silent-catch): a path this shell cannot see is the daemon's to resolve, or refuse in its own words.
+        // a path this shell cannot see is the daemon's to resolve, or refuse in its own words.
         return "file";
     }
 };

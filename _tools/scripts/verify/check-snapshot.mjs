@@ -182,7 +182,7 @@ const lendNeighbours = (root, snapshot) => {
             symlinkSync(join(beside, name), at, "junction");
             links.push(at);
         } catch {
-            // allow(silent-catch): a neighbour that cannot be linked is read as absent, as it was before any were lent
+            // a neighbour that cannot be linked is read as absent, as it was before any were lent
         }
     }
     return links;
@@ -211,7 +211,7 @@ export const sweepSnapshots = (root, now = Date.now(), maxAgeMs = STALE_AFTER_MS
         try {
             age = now - statSync(parent).mtimeMs;
         } catch {
-            // allow(silent-catch): a directory already gone is taken back by the prune below
+            // a directory already gone is taken back by the prune below
             age = Infinity;
         }
         if (age > maxAgeMs) {
@@ -280,7 +280,7 @@ const claimSlot = (pool, now = Date.now()) => {
     try {
         mkdirSync(pool, { recursive: true });
     } catch {
-        // allow(silent-catch): a cache dir that takes no folder means no pool; the throwaway snapshot is tried next and fails visibly
+        // a cache dir that takes no folder means no pool; the throwaway snapshot is tried next and fails visibly
         return undefined;
     }
     for (let slot = 0; slot < POOL_SLOTS; slot += 1) {
@@ -477,7 +477,7 @@ const keptReport = (folder, commit, id) => {
         const { ok, lines, findings, blind } = JSON.parse(readFileSync(join(folder, commit, `${id}.json`), "utf8"));
         return { ok, lines: new Map(lines), findings: new Map(findings), blind };
     } catch {
-        // allow(silent-catch): an answer never kept, or one that does not read, is asked of the base again
+        // an answer never kept, or one that does not read, is asked of the base again
         return undefined;
     }
 };
@@ -499,7 +499,7 @@ const keptReports = (root, rev, ids) => {
             renameSync(draft, file);
             forgetOldReports(folder);
         } catch {
-            // allow(silent-catch): an answer that cannot be kept is asked again next time, which is what happened before
+            // an answer that cannot be kept is asked again next time, which is what happened before
         }
     };
     return { folder, reports, keep };

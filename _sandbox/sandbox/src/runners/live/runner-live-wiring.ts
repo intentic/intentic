@@ -37,7 +37,7 @@ export const runnerLiveDeps = (
         closeBrowserPage: async (name, pageId) => {
             await browserSessionPage(name, pageId)
                 ?.close()
-                // allow(silent-catch): a page or browser already gone is the close asked for
+                // a page or browser already gone is the close asked for
                 .catch(() => undefined);
         },
         desktop: () => desktopState(),

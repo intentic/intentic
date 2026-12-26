@@ -55,7 +55,7 @@ export interface SideViewEntry {
     readonly lent?: (input: SideInput) => boolean;
 }
 
-// allow(module-state): what side views exist is the app's and its extensions', not one sandbox's
+// what side views exist is the app's and its extensions', not one sandbox's
 const entries = shallowRef<readonly SideViewEntry[]>([]);
 
 // A second registration of one id replaces the first in place: an extension activated again (a language change) is the

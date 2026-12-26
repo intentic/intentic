@@ -133,7 +133,7 @@ const fetchLarge = async (deps: FetchDeps, entry: S2sFileEntry, fetched: Fetched
         await rename(staged, abs);
         fetched.written.set(entry.path, writtenOf(entry.sha256, await lstat(abs)));
     } finally {
-        // allow(silent-catch): closed already on the way that finished; a second close has nothing left to report
+        // closed already on the way that finished; a second close has nothing left to report
         await handle.close().catch(() => undefined);
         await rm(staged, { force: true });
     }

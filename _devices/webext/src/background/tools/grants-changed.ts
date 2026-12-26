@@ -17,7 +17,7 @@ export const notifySandboxGrantsChanged = async (): Promise<void> => {
                     method: "POST",
                     headers: { authorization: `Bearer ${sandbox.token}` },
                     signal: AbortSignal.timeout(TELL_TIMEOUT_MS),
-                    // allow(silent-catch): best-effort; the sandbox's fallback check reads this browser's sites anyway.
+                    // best-effort; the sandbox's fallback check reads this browser's sites anyway.
                 }).catch(() => undefined),
         ),
     );

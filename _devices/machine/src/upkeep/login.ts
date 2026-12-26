@@ -83,7 +83,7 @@ const mutagenRetire: UpkeepEntry = {
         if (context.platform !== "win32") {
             return [];
         }
-        // allow(silent-catch): an unreadable Run value is taken for an absent one; the next pass reads it again
+        // an unreadable Run value is taken for an absent one; the next pass reads it again
         const value = await readRegistryValue(WINDOWS_RUN_KEY, MUTAGEN_RUN_VALUE).catch(() => undefined);
         return value === undefined
             ? []

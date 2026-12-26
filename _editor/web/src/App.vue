@@ -43,7 +43,7 @@ onMounted(() => {
         .isReady()
         .then(
             () => nextTick(),
-            // allow(silent-catch): the router reports its own failed navigation; the screen is whatever it drew
+            // the router reports its own failed navigation; the screen is whatever it drew
             () => undefined,
         )
         .then(() => {

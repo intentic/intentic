@@ -11,7 +11,7 @@ import type { Endpoint } from "./endpoint";
 
 const IdsSchema = z.array(z.string());
 
-// allow(module-state): one browser's memory, mirrored so every row redraws on a write
+// one browser's memory, mirrored so every row redraws on a write
 const seen = ref<ReadonlySet<string>>(new Set(storedJson(ON_THIS_COMPUTER_KEY, IdsSchema) ?? []));
 
 onAccountCleared(() => {

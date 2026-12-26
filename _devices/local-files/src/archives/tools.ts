@@ -54,7 +54,7 @@ const TOOLS = {
 const isThere = async (command: string): Promise<boolean> => {
     const places = /[\\/]/.test(command) ? [command] : (process.env[`PATH`] ?? ``).split(delimiter).map((folder) => join(folder, command));
     const found = await Promise.all(
-        // allow(silent-catch): a place that holds no such program is what the false says
+        // a place that holds no such program is what the false says
         places.map((place) => access(place, constants.X_OK).then(() => true, () => false)),
     );
     return found.includes(true);
@@ -62,12 +62,12 @@ const isThere = async (command: string): Promise<boolean> => {
 
 // Whether a folder holds more than it may by now.
 const isOver = async (dir: string, limits: Limits): Promise<boolean> => {
-    // allow(silent-catch): a tool is writing here: what is not there yet, or not any more, is counted the next time
+    // a tool is writing here: what is not there yet, or not any more, is counted the next time
     const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
     let bytes = 0;
     await mapPool(entries, 32, async (entry) => {
         if (entry.isFile()) {
-            // allow(silent-catch): as above
+            // as above
             bytes += (await stat(join(entry.parentPath, entry.name)).catch(() => undefined))?.size ?? 0;
         }
     });

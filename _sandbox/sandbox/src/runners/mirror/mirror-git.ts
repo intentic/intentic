@@ -77,7 +77,7 @@ export const git = async (identity: AskingAs, cwd: string, args: readonly string
 export const pathsOf = (listed: string): string[] => listed.split("\0").filter((path) => path !== "");
 
 export const revParse = (identity: AskingAs, cwd: string, ref: string): Promise<string> =>
-    // allow(silent-catch): an absent ref is an answer here (no branch yet, nothing delivered yet), not a failure.
+    // an absent ref is an answer here (no branch yet, nothing delivered yet), not a failure.
     git(identity, cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => "");
 
 // Whether `ancestor` is `descendant` or behind it; false for an absent commit.
@@ -91,5 +91,5 @@ export const isAncestor = async (identity: AskingAs, cwd: string, ancestor: stri
         )));
 
 export const mergeBase = (identity: AskingAs, cwd: string, a: string, b: string): Promise<string> =>
-    // allow(silent-catch): unrelated histories, or an absent side, have no base, which is an answer here.
+    // unrelated histories, or an absent side, have no base, which is an answer here.
     git(identity, cwd, ["merge-base", a, b]).catch(() => "");

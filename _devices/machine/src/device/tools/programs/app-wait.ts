@@ -57,7 +57,7 @@ export const waitForLogMatch = async ({ path, pattern, timeoutMs, read, ended }:
         };
         const drain = async (reading: Extract<LogReadState, { kind: "reading" }>, final: boolean): Promise<void> => {
             for (;;) {
-                // allow(silent-catch): a log unreadable for now (being rotated, locked on Windows) is read again on the next change.
+                // a log unreadable for now (being rotated, locked on Windows) is read again on the next change.
                 const text = await read().catch(() => "");
                 if (state !== reading) {
                     return;

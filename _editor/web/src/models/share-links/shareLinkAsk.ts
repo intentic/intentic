@@ -25,7 +25,7 @@ export interface ShareLinkAsk {
     readonly settle: (link: ShareLink | undefined) => void;
 }
 
-// allow(module-state): the one dialog on screen, asked for by any surface and drawn by the shell
+// the one dialog on screen, asked for by any surface and drawn by the shell
 const asked = shallowRef<ShareLinkAsk>();
 // Read-only to the rest of the app, and shallow: a deep `readonly` would type the anchor as a frozen copy of an element.
 export const shareLinkAsk = computed(() => asked.value);
@@ -33,7 +33,7 @@ export const shareLinkAsk = computed(() => asked.value);
 // A PRESS ANSWERS ITS ASK, NOT THE DIALOG (2026-12-16). Create and Save are ledger runs that outlive the dialog: closed
 // while one is still in the air, the asker (an extension's `shareLinks.open`) is answered by the run's end rather than
 // by the close, which knew of no link yet. Save's end also puts the dialog away, if it is still the one up.
-// allow(module-state): the asks a run still in the air will answer, put away from the screen or not
+// the asks a run still in the air will answer, put away from the screen or not
 const awaiting = new WeakSet<ShareLinkAsk>();
 
 /** Puts the dialog away, answering whoever asked with what it made, if anything; or, with nothing made and a press still in the air, leaves the answer to that press. */

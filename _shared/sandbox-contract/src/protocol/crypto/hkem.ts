@@ -124,7 +124,7 @@ export const hkemDecapsulate = (enc: HkemEncapsulation, keys: HkemKeyPair, conte
     try {
         return combine(ml_kem1024.decapsulate(enc.mlkem1024, keys.mlkem1024), x25519.getSharedSecret(keys.x25519, enc.x25519), enc, keys.public, context, info);
     } catch {
-        // allow(silent-catch): the library throws on a low-order point or a malformed key; no key derives from it.
+        // the library throws on a low-order point or a malformed key; no key derives from it.
         return undefined;
     }
 };
@@ -156,7 +156,7 @@ export const hkemOpen = (sealed: HkemSealed, keys: HkemKeyPair, context: Uint8Ar
     try {
         return gcm(key, sealed.nonce, context).decrypt(sealed.ciphertext);
     } catch {
-        // allow(silent-catch): a wrong key, context or a changed byte fails the tag; that is the refusal.
+        // a wrong key, context or a changed byte fails the tag; that is the refusal.
         return undefined;
     }
 };

@@ -30,7 +30,7 @@ export const slotFileKeys = async (dir: string, total: number): Promise<Map<File
             const { major, minor } = decodeDev(info.dev);
             keys.set(fileKey(major, minor, info.ino), slot);
         } catch {
-            // allow(silent-catch): a slot file nobody has made yet is a slot nobody holds
+            // a slot file nobody has made yet is a slot nobody holds
         }
     }
     return keys;

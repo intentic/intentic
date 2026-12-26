@@ -91,7 +91,7 @@ export const credentialHostOf = (run: PushRun): `github` | `gitlab` | undefined 
 // Only Git's rejected-ref verdict justifies pulling before retrying. A hook or branch-protection refusal needs its
 // own fix, even if its output happens to quote the same words; a push that tried bringing the commits in and was stopped
 // (`stoppedBy`) would only be stopped again.
-// allow(dependency-text): Git's rejected-ref reasons, emitted in English by the daemon.
+// Git's rejected-ref reasons, emitted in English by the daemon.
 export const pushNeedsPull = (run: PushRun): boolean =>
     run.status === `failed` &&
     run.timedOut !== true &&

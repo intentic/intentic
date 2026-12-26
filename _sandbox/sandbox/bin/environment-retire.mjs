@@ -86,7 +86,7 @@ const keep = async (config, block, why) => {
     try {
         kept = JSON.parse(readFileSync(keptPath(config), "utf8"));
     } catch {
-        // allow(silent-catch): no record yet, or one nobody could read: this one starts it again.
+        // no record yet, or one nobody could read: this one starts it again.
         kept = {};
     }
     const path = keptPath(config);

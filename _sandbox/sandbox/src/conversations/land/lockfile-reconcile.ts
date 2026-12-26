@@ -44,7 +44,7 @@ const lockfileBehind = async (dir: string, from: string, tip: string, git: GitRu
     }
     const changed = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, tip])
         .then((result) => materializedPaths(result.stdout))
-        // allow(silent-catch): a delta git cannot list is left as it is; the plan reads it next, and says what is wrong.
+        // a delta git cannot list is left as it is; the plan reads it next, and says what is wrong.
         .catch((): string[] => []);
     return changed.some((path) => MANIFEST.test(path)) && !changed.includes(LOCKFILE);
 };

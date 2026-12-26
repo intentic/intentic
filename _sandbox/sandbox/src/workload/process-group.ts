@@ -31,7 +31,7 @@ const hardKillAfter = (pid: number, graceMs: number): ReturnType<typeof setTimeo
         try {
             signalGroup(pid, "SIGKILL");
         } catch {
-            // allow(silent-catch): EPERM past the grace means the id now names someone else's group, which is not ours to kill.
+            // EPERM past the grace means the id now names someone else's group, which is not ours to kill.
         }
     }, graceMs);
     hardKill.unref();

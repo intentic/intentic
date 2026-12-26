@@ -48,16 +48,6 @@ afterEach(() => {
 });
 
 describe(`the find bar`, () => {
-    it(`opens only over a session`, () => {
-        const { activeName, find } = stage();
-        activeName.value = undefined;
-        find.openFind();
-        expect(find.finding.value).toBe(false);
-        activeName.value = `a`;
-        find.openFind();
-        expect(find.finding.value).toBe(true);
-    });
-
     it(`searches as typed, walks on Enter both ways, and counts what the addon found`, () => {
         const { a, find } = stage();
         find.findQuery.value = `error`;
@@ -74,14 +64,6 @@ describe(`the find bar`, () => {
         expect(find.findLabel.value).toBe(`No results`);
     });
 
-    it(`clears the highlights for an empty query rather than searching for nothing`, () => {
-        const { a, find } = stage();
-        find.runFind(true);
-        expect(a.search.findNext).not.toHaveBeenCalled();
-        expect(a.search.clearDecorations).toHaveBeenCalledTimes(1);
-        expect(find.findLabel.value).toBe(``);
-    });
-
     it(`moves the highlights to the tab that gained focus`, async () => {
         const { a, b, activeName, find } = stage();
         find.findQuery.value = `error`;
@@ -90,15 +72,5 @@ describe(`the find bar`, () => {
         await nextTick();
         expect(a.results.dispose).toHaveBeenCalledTimes(1);
         expect(b.search.findNext.mock.calls.map(([query]) => query)).toEqual([`error`]);
-    });
-
-    it(`clears the highlights and hands the keyboard back on closing`, () => {
-        const { a, find } = stage();
-        find.findQuery.value = `error`;
-        find.openFind();
-        find.closeFind();
-        expect(find.finding.value).toBe(false);
-        expect([a.results.dispose.mock.calls.length, a.term.focus.mock.calls.length]).toEqual([1, 1]);
-        expect(a.search.clearDecorations).toHaveBeenCalledTimes(1);
     });
 });

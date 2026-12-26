@@ -27,7 +27,7 @@ const askStart = async (token: string, { appName, machineId }: HostedMachineRef)
         await startMachine(token, appName, machineId);
         return undefined;
     } catch (error) {
-        // allow(silent-catch): a state that cannot be read leaves Fly's own refusal to stand
+        // a state that cannot be read leaves Fly's own refusal to stand
         const machine = await getMachine(token, appName, machineId).catch(() => undefined);
         const state = machine?.state ?? ``;
         return LIVE_STATES.has(state) ? undefined : { error, state };

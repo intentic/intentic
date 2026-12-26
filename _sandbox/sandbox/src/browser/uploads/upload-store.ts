@@ -55,18 +55,18 @@ export const uploadPath = (root: string, id: string, name: string): string => {
 // How many bytes the folder holds now, every upload's file summed.
 const folderBytes = async (root: string): Promise<number> => {
     let total = 0;
-    // allow(silent-catch): no folder yet holds nothing.
+    // no folder yet holds nothing.
     for (const id of await readdir(root).catch((): string[] => [])) {
-        // allow(silent-catch): an upload swept between the two reads holds nothing.
+        // an upload swept between the two reads holds nothing.
         for (const name of await readdir(join(root, id)).catch((): string[] => [])) {
-            // allow(silent-catch): as above.
+            // as above.
             total += (await stat(join(root, id, name)).catch(() => undefined))?.size ?? 0;
         }
     }
     return total;
 };
 
-// allow(silent-catch): a path that cannot be read holds no first part, which is the refusal it leads to.
+// a path that cannot be read holds no first part, which is the refusal it leads to.
 const onDisk = async (path: string): Promise<boolean> => (await stat(path).catch(() => undefined)) !== undefined;
 
 /**
@@ -116,7 +116,7 @@ export const uploadedFiles = async (ids: readonly string[], root = UPLOAD_ROOT):
         if (!ID.test(id)) {
             throw new UploadRefused(`no upload ${id}`, 404);
         }
-        // allow(silent-catch): an upload that is not there is the refusal below.
+        // an upload that is not there is the refusal below.
         const [name] = await readdir(join(root, id)).catch((): string[] => []);
         if (name === undefined) {
             throw new UploadRefused(`no upload ${id}`, 404);
@@ -128,10 +128,10 @@ export const uploadedFiles = async (ids: readonly string[], root = UPLOAD_ROOT):
 
 /** Removes every upload older than the limits keep. */
 export const sweepUploads = async (now: number, root = UPLOAD_ROOT, limits: UploadLimits = UPLOAD_LIMITS): Promise<void> => {
-    // allow(silent-catch): no folder yet has nothing to sweep.
+    // no folder yet has nothing to sweep.
     for (const id of await readdir(root).catch((): string[] => [])) {
         const folder = join(root, id);
-        // allow(silent-catch): an upload removed meanwhile is swept already.
+        // an upload removed meanwhile is swept already.
         const info = await stat(folder).catch(() => undefined);
         if (info !== undefined && now - info.mtimeMs > limits.keepMs) {
             await rm(folder, { recursive: true, force: true });

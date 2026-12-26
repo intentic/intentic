@@ -120,7 +120,7 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
                 try {
                     return [...(await within(source.places(), PLACES_DEADLINE_MS, source.label))];
                 } catch {
-                    // allow(silent-catch): no computers this time; the source's own state read names its problem
+                    // no computers this time; the source's own state read names its problem
                     return [];
                 }
             }),
@@ -164,7 +164,7 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
                         try {
                             lastFits.set(source.id, await within(source.fitsFor(listings, places), STATE_DEADLINE_MS, source.label));
                         } catch {
-                            // allow(silent-catch): its first answer stands, with the fits it last made
+                            // its first answer stands, with the fits it last made
                         }
                     }
                     return (lastFits.get(source.id) ?? []).filter((fit) => fit.source === source.id && known.has(fit.place));

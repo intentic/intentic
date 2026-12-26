@@ -37,7 +37,7 @@ export const forgetAccountTraces = async (which: Forgotten = {}): Promise<void> 
     // sandbox was open); app/storage/browserStorage.ts declares which. The extension bundles kept per sandbox
     // (extension-host/bundleCache.ts) are the sandboxes' code, no account's, and go only when every account does, deleted
     // by name: this layer may not import the host.
-    // allow(silent-catch): a page with no Cache Storage (an insecure context, storage denied) kept no bundles to delete
+    // a page with no Cache Storage (an insecure context, storage denied) kept no bundles to delete
     const bundles = every ? (async () => caches.delete(`intentic.extensionBundles`))().catch(() => false) : Promise.resolve(false);
     await Promise.all([
         clearPersistedQueries(every ? `every` : which),

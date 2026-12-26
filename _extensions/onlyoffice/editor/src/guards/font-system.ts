@@ -80,7 +80,7 @@ export const awaitFontSystem = (win: FontSystemWindow, original: (cb: (fonts: un
             try {
                 cb([]);
             } catch {
-                // allow(silent-catch): the frame really is gone and nothing waits on the callback.
+                // the frame really is gone and nothing waits on the callback.
             }
         }
     });

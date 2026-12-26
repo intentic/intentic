@@ -98,14 +98,14 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
 
     const build = async (bytes: number): Promise<void> => {
         const release = diskLedger.promise(bytes, "Nix profile");
-        // allow(silent-catch): the rebuild logs its own failure to the restore log; the runner's facts say the rest.
+        // the rebuild logs its own failure to the restore log; the runner's facts say the rest.
         await (deps.restore ?? runRestore)(deps.workspaceRoot).catch(() => undefined);
         release();
         building = false;
         const next = waiting;
         waiting = undefined;
         if (next !== undefined) {
-            // allow(silent-catch): a declaration that cannot be written now is sent again on the next connect.
+            // a declaration that cannot be written now is sent again on the next connect.
             await catchUp(next).catch(() => undefined);
         }
     };
@@ -117,7 +117,7 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
         }
         await writeNixDeclaration(deps.workspaceRoot, sent.files);
         const text = await readFile(nixPackagesPath(deps.workspaceRoot), "utf8");
-        // allow(silent-catch): a profile that cannot be read is taken as none, which the restore itself decides on again.
+        // a profile that cannot be read is taken as none, which the restore itself decides on again.
         const profile = await profileHere().catch(() => undefined);
         if (nixLacking(declaredNixPackages(text), profile).length === 0) {
             return { state: "current" };
@@ -125,7 +125,7 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
         if (text === tried) {
             return { state: "tried", detail: `its build did not bring every package; ${restoreLog()} on the runner says why` };
         }
-        // allow(silent-catch): a profile that cannot be measured counts as nothing held, the larger figure.
+        // a profile that cannot be measured counts as nothing held, the larger figure.
         const bytes = nixBuildBytes(sent.profileBytes, await bytesHere().catch(() => undefined));
         const verdict = await judge(bytes).catch((error: Error): DiskVerdict => ({
             allowed: false,
@@ -144,7 +144,7 @@ export const createNixCatchUp = (deps: NixCatchUpDeps): ((sent: NixDeclarationSe
 
     const catchUp = (sent: NixDeclarationSent): Promise<RunnerNixOutcome> => {
         const decided = deciding.then(() => decide(sent));
-        // allow(silent-catch): its caller hears of a failure; the next declaration is decided on all the same.
+        // its caller hears of a failure; the next declaration is decided on all the same.
         deciding = decided.catch(() => undefined);
         return decided;
     };

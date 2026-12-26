@@ -47,9 +47,9 @@ const replayOntoParent = async (identity: RunnerIdentity, checkout: string, base
         await git(identity, checkout, [...RUNNER_COMMITTER, "rebase", "--no-autostash", "--onto", PARENT_TURN_REF, base]);
         return true;
     } catch {
-        // allow(silent-catch): a conflict is an answer here: the branch stays as it was, and the caller says so.
+        // a conflict is an answer here: the branch stays as it was, and the caller says so.
         // An abort with no rebase under way (one that refused to start) has nothing to undo.
-        // allow(silent-catch): that refusal is the same answer.
+        // that refusal is the same answer.
         await git(identity, checkout, ["rebase", "--abort"]).catch(() => undefined);
         return false;
     }

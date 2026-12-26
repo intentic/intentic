@@ -37,7 +37,7 @@ export const fakeDpapi = (): FakeDpapi => {
                 decipher.setAuthTag(raw.subarray(12, 28));
                 return Promise.resolve({ ok: true, value: Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]) });
             } catch {
-                // allow(silent-catch): a blob this account did not make is DPAPI's "the data is invalid", which is the answer
+                // a blob this account did not make is DPAPI's "the data is invalid", which is the answer
                 return Promise.resolve({ ok: false, reason: "DPAPI: the data is invalid" });
             }
         },

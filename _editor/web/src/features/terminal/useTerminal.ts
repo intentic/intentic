@@ -25,7 +25,7 @@ import { onPhone } from "./touch/onPhone";
 import { terminalFontPx } from "./touch/terminalFont";
 import { createTerminalReveals } from "./terminalReveals";
 import { onScreen } from "../../workbench/window/onScreen";
-import { unclosed } from "./panel/closeLedger";
+import { closingTabs, unclosed } from "./panel/closeLedger";
 import { noteTyped, settleStops } from "./panel/terminalStops";
 import { type EndingSource, type TabEnds, tabEnds } from "./panel/tabEnds";
 
@@ -116,11 +116,10 @@ export interface TerminalTabs extends TabEnds {
     // `cwd` is where the empty panel's own shell starts, when it spawns one.
     readonly attach: (el: HTMLElement, awaited?: string, cwd?: string) => Promise<boolean>;
     readonly detach: () => void;
+    // Relists: a newly-appeared session tabs without mounting or stealing the active tab.
     readonly refresh: () => Promise<void>;
     // Focuses a session, relisting first if it isn't tabbed yet (a row's terminal button).
     readonly focus: (name: string) => Promise<void>;
-    // Relists so a newly-appeared session tabs without mounting or stealing the active tab.
-    readonly surface: () => Promise<void>;
     // Opens (and focuses) a background process's read-only log view as a tab.
     readonly viewProcess: (name: string) => Promise<void>;
     readonly switchTab: (name: string) => void;
@@ -318,7 +317,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
             const arrived = pending.value;
             pending.value = undefined;
             if (processes.value.some((process) => process.name === arrived)) {
-                void viewProcess(arrived);
+                void viewProcess(arrived).catch(() => undefined);
             } else {
                 mount(arrived);
             }
@@ -506,11 +505,6 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         mount(name);
     };
 
-    // Relists so a newly-appeared session shows up as a tab without mounting it; refresh() keeps the active tab.
-    const surface = async (): Promise<void> => {
-        await refresh();
-    };
-
     // Switching away lets a finished work terminal's reveal go, since it was held only for being on screen; relists
     // only if that changed anything.
     const switchTab = (name: string): void => {
@@ -572,26 +566,26 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         mount(name);
     };
 
+    const viewing: TerminalTabs = {
+        order,
+        groups,
+        answer,
+        remembered,
+        processes,
+        activeName,
+        pending,
+        attach,
+        detach,
+        refresh,
+        focus,
+        viewProcess,
+        switchTab,
+        sendInput,
+        joinTabs,
+        unsplit,
+    };
     if (source.create === undefined || source.kill === undefined) {
-        return {
-            order,
-            groups,
-            answer,
-            remembered,
-            processes,
-            activeName,
-            pending,
-            attach,
-            detach,
-            refresh,
-            focus,
-            surface,
-            viewProcess,
-            switchTab,
-            sendInput,
-            joinTabs,
-            unsplit,
-        };
+        return viewing;
     }
     const create = source.create;
     const kill = source.kill;
@@ -633,6 +627,9 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         if (name === undefined) {
             return;
         }
+        // Held out of every list, as a close is: one read before the kill lands would tab it again, and dialling it would
+        // start it anew.
+        closingTabs.value.hold(name, Date.now());
         void kill(name);
         dropSession(name);
         const tab = claim(create());
@@ -642,27 +639,5 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         activeName.value = undefined;
         mount(tab.name, true);
     };
-    return {
-        order,
-        groups,
-        answer,
-        remembered,
-        processes,
-        activeName,
-        pending,
-        attach,
-        detach,
-        refresh,
-        focus,
-        surface,
-        viewProcess,
-        switchTab,
-        sendInput,
-        joinTabs,
-        unsplit,
-        newTab,
-        splitTab,
-        ...ends,
-        restart,
-    };
+    return { ...viewing, newTab, splitTab, ...ends, restart };
 };

@@ -264,7 +264,7 @@ const observersOf = (): Observing => {
                 try {
                     observer(id, event, before, after);
                 } catch {
-                    // allow(silent-catch): the event is applied whatever a listener does with it.
+                    // the event is applied whatever a listener does with it.
                 }
             }
         },

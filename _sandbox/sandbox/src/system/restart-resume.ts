@@ -62,7 +62,7 @@ export const fileRestartResume = (historyRoot: string): RestartResume => {
             try {
                 writeRestartIntent(logsRoot(historyRoot), intent);
             } catch {
-                // allow(silent-catch): the restart goes ahead either way; only the next boot's account of who asked is poorer
+                // the restart goes ahead either way; only the next boot's account of who asked is poorer
             }
         },
         take: async (now) => {

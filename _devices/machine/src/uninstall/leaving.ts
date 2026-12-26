@@ -25,7 +25,7 @@ const parentName = (): string | undefined => {
             return command === "" ? undefined : basename(command);
         }
     } catch {
-        // allow(silent-catch): a parent that cannot be read leaves the reason without its name, which is all it adds
+        // a parent that cannot be read leaves the reason without its name, which is all it adds
     }
     return undefined;
 };
@@ -55,7 +55,7 @@ const tellOne = async (link: Pick<HostLink, "sandboxUrl" | "token">, left: HostL
         });
         return response.ok;
     } catch {
-        // allow(silent-catch): best effort; a sandbox that did not hear sees the computer gone by itself
+        // best effort; a sandbox that did not hear sees the computer gone by itself
         return false;
     }
 };

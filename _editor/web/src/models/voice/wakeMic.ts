@@ -27,7 +27,7 @@ export const openWakeMic: OpenWakeMic = async (onFrame) => {
     const audio = new AudioContext();
     const close = (): void => {
         stream.getTracks().forEach((track) => track.stop());
-        // allow(silent-catch): closing a context that is already closing has nothing left to report.
+        // closing a context that is already closing has nothing left to report.
         void audio.close().catch(() => {});
     };
     try {

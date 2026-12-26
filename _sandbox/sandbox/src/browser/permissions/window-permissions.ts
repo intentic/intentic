@@ -102,7 +102,7 @@ const applyStored = async (state: WindowPermissions): Promise<void> => {
         for (const permission of BROWSER_PERMISSIONS) {
             const setting = site[permission];
             if (setting !== undefined) {
-                // allow(silent-catch): an origin Chromium refuses to key an override on (an opaque one) has no decision to keep.
+                // an origin Chromium refuses to key an override on (an opaque one) has no decision to keep.
                 await override(state, origin, permission, setting).catch(() => undefined);
             }
         }
@@ -116,7 +116,7 @@ export const armWindowPermissions = (window: PermissionWindow, changed: () => vo
     }
     const state: WindowPermissions = {
         store: storeFor(window.server),
-        // allow(silent-catch): a browser gone before its session opened has nothing to grant.
+        // a browser gone before its session opened has nothing to grant.
         browserSession: window.browser?.newBrowserCDPSession().catch(() => undefined) ?? Promise.resolve(undefined),
         asks: [],
         pages: new Map(),
@@ -145,7 +145,7 @@ const WebOriginSchema = z.string().regex(/^https?:\/\/[^/]+$/u);
 const originOf = async (session: CDPSession, contextId: number): Promise<string | undefined> => {
     const answer = await session
         .send("Runtime.evaluate", { expression: "location.origin", contextId, returnByValue: true })
-        // allow(silent-catch): a frame gone as it asked has no origin left to answer for.
+        // a frame gone as it asked has no origin left to answer for.
         .catch(() => undefined);
     const origin = WebOriginSchema.safeParse(answer?.result.value);
     return origin.success ? origin.data : undefined;
@@ -181,7 +181,7 @@ const onMessage = async (state: WindowPermissions, page: { readonly id: string; 
     const answer = (id: number, value: "granted" | "denied" | "default"): void => {
         void page.session
             .send("Runtime.evaluate", { expression: `globalThis[${JSON.stringify(reply)}](${String(id)}, ${JSON.stringify(value)})`, contextId })
-            // allow(silent-catch): a frame that navigated away has no one waiting for the answer.
+            // a frame that navigated away has no one waiting for the answer.
             .catch(() => undefined);
     };
     if (message.type === "notify") {
@@ -205,7 +205,7 @@ const onMessage = async (state: WindowPermissions, page: { readonly id: string; 
     const setting = await state.store.settingOf(origin, message.permission);
     if (setting !== "ask") {
         // Set again on the way: an override the session dropped (a browser restarted under a long-lived page) is back.
-        // allow(silent-catch): the stored answer is what the page gets either way.
+        // the stored answer is what the page gets either way.
         await override(state, origin, message.permission, setting).catch(() => undefined);
         answer(message.id, setting === "allow" ? "granted" : "denied");
         return;
@@ -220,7 +220,7 @@ const onMessage = async (state: WindowPermissions, page: { readonly id: string; 
 const setLocation = async (state: WindowPermissions, location: Geolocation): Promise<void> => {
     state.location = location;
     for (const session of state.pages.values()) {
-        // allow(silent-catch): a page closing as the location is set needs none.
+        // a page closing as the location is set needs none.
         await session.send("Emulation.setGeolocationOverride", { ...location }).catch(() => undefined);
     }
 };

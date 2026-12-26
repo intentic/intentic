@@ -24,19 +24,19 @@ export const MAIN_BRANCH_CONFIG = "intentic.mainBranch";
 const FALLBACKS = ["main", "master"] as const;
 
 const configured = async (dir: string, git: GitRunner): Promise<string | undefined> => {
-    // allow(silent-catch): `config --get` exits 1 for a key nobody set, which is the answer "not latched yet".
+    // `config --get` exits 1 for a key nobody set, which is the answer "not latched yet".
     const read = await git(dir, ["config", "--get", MAIN_BRANCH_CONFIG]).catch(() => undefined);
     const name = read?.stdout.trim() ?? "";
     return name === "" ? undefined : name;
 };
 
 const localBranch = async (dir: string, name: string, git: GitRunner): Promise<boolean> =>
-    // allow(silent-catch): `rev-parse -q --verify` exits 1 for a name that is not there, which is the answer.
+    // `rev-parse -q --verify` exits 1 for a name that is not there, which is the answer.
     (await git(dir, ["rev-parse", "-q", "--verify", `refs/heads/${name}`]).catch(() => undefined)) !== undefined;
 
 // HEAD's branch even on an unborn repo, which `rev-parse --abbrev-ref` cannot name.
 const symbolicHead = async (dir: string, git: GitRunner): Promise<string | undefined> => {
-    // allow(silent-catch): a detached HEAD makes `symbolic-ref -q` exit 1, and a detached HEAD has no branch to name.
+    // a detached HEAD makes `symbolic-ref -q` exit 1, and a detached HEAD has no branch to name.
     const read = await git(dir, ["symbolic-ref", "-q", "--short", "HEAD"]).catch(() => undefined);
     const name = read?.stdout.trim() ?? "";
     return name === "" ? undefined : name;
@@ -67,7 +67,7 @@ export const lockedBranchOf = async (dir: string, git: GitRunner = defaultGit): 
     }
     const resolved = await resolveMainBranch(dir, git);
     if (resolved !== undefined) {
-        // allow(silent-catch): an unwritable config still answers this call, and the next one resolves the same way.
+        // an unwritable config still answers this call, and the next one resolves the same way.
         await git(dir, ["config", MAIN_BRANCH_CONFIG, resolved]).catch(() => undefined);
     }
     return resolved;
@@ -88,7 +88,7 @@ export const configIdentity = async (dir: string): Promise<string | undefined> =
     if (gitDir === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a config that cannot be looked at has no identity, so every ask goes to git as before.
+    // a config that cannot be looked at has no identity, so every ask goes to git as before.
     const stats = await stat(join(await commonDirOf(gitDir), "config")).catch(() => undefined);
     return stats === undefined ? undefined : `${stats.dev}:${stats.ino}:${stats.mtimeMs}:${stats.size}`;
 };
@@ -119,7 +119,7 @@ interface MainLineStanding {
 
 export const mainLineStanding = async (dir: string, git: GitRunner = defaultGit): Promise<MainLineStanding> => {
     const locked = await lockedBranchOf(dir, git);
-    // allow(silent-catch): an unborn HEAD fails `rev-parse`, and the symbolic read below still names its branch.
+    // an unborn HEAD fails `rev-parse`, and the symbolic read below still names its branch.
     const current = (await mainBranchOf(dir, git).catch(() => undefined)) ?? (await symbolicHead(dir, git));
     return { locked, current, on: locked === undefined || current === locked };
 };

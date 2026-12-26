@@ -147,7 +147,7 @@ const wireSchema = (schema: z.ZodType): Schema | undefined => {
     try {
         return toJSONSchema(schema, { io: `input`, unrepresentable: `any` });
     } catch {
-        // allow(silent-catch): a schema with no JSON form samples as nothing, and its parse failing names the route as unparsed
+        // a schema with no JSON form samples as nothing, and its parse failing names the route as unparsed
         return undefined;
     }
 };

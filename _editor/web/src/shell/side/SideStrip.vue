@@ -125,12 +125,12 @@ onScopeDispose(() => resized.disconnect());
 </script>
 
 <template>
-    <!-- allow(substitutes): the side panel's open documents, each closable: documents, not the parts of one view -->
+    <!-- the side panel's open documents, each closable: documents, not the parts of one view -->
     <!-- Never narrower than about one tab: the tools of the tab on screen share the bar (sideBar.ts) and give way first. -->
     <div ref="scroller" class="scrollbar-none flex min-w-24 flex-1 items-stretch overflow-x-auto" role="tablist" :aria-label="t(`shell.sidePanel.label`)" @wheel="wheelSideways($event, scroller)" @contextmenu.self="emit('contextmenu', undefined, $event)">
         <!-- The tab and its close press side by side in one box: a role="tab" makes its children presentational, so a
              button inside it would be no button at all to a screen reader. The box carries the pointer gestures. -->
-        <!-- allow(substitutes): one of the documents above -->
+        <!-- one of the documents above -->
         <div
             v-for="tab in tabs"
             :key="tab.id"

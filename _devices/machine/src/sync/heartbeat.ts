@@ -21,7 +21,7 @@ const BEAT_EVERY_MS = 5_000;
 let writing: Promise<void> = Promise.resolve();
 
 // A failed write must not stop mirroring, so it silently under-claims.
-// allow(silent-catch): a stamp that could not be written reads as stale, which `intentic-machine status` already reports.
+// a stamp that could not be written reads as stale, which `intentic-machine status` already reports.
 const stamp = async (at: number): Promise<void> => await writeFileAtomic(mirrorHeartbeatPath, String(at)).catch(() => {});
 
 /** The pulse of one run of the loop, called on every step it marks; it writes when the last write is old enough. */
@@ -47,6 +47,6 @@ export const createHeartbeat = (now: () => number = Date.now): Heartbeat => {
 // The loop ended because nothing is paired any more: no pulse is owed, so none is left to be read as a stopped one.
 export const stopHeartbeat = async (): Promise<void> => {
     await writing;
-    // allow(silent-catch): a stamp that could not be removed is left out of the report anyway while nothing is paired.
+    // a stamp that could not be removed is left out of the report anyway while nothing is paired.
     await rm(mirrorHeartbeatPath, { force: true }).catch(() => {});
 };

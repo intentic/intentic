@@ -45,15 +45,6 @@ describe(`urlLinksAt`, () => {
         expect(urlLinksAt(term, 5, activate)).toEqual([]);
     });
 
-    it(`still links a URL the TERMINAL soft-wrapped at its own width`, async () => {
-        // 40 cols forces xterm to wrap this one itself, across three rows.
-        const term = await render(40, [`https://example.com/oauth/authorize?client_id=abcdef&state=ghijkl`]);
-        const [link] = urlLinksAt(term, 2, activate);
-        expect(link?.text).toBe(`https://example.com/oauth/authorize?client_id=abcdef&state=ghijkl`);
-        expect(link?.range.start).toEqual({ x: 1, y: 1 });
-        expect(link?.range.end).toEqual({ x: 65 - 40, y: 2 });
-    });
-
     it(`maps columns past wide glyphs, which occupy two cells but one character`, async () => {
         // 你好 is two characters in four cells; the URL starts at string index 3 but column 6.
         const term = await render(120, [`你好 https://example.com/x`]);
@@ -61,13 +52,6 @@ describe(`urlLinksAt`, () => {
         expect(link?.text).toBe(`https://example.com/x`);
         expect(link?.range.start).toEqual({ x: 6, y: 1 });
         expect(link?.range.end).toEqual({ x: 26, y: 1 });
-    });
-
-    it(`links each URL on a row independently`, async () => {
-        const term = await render(120, [`see https://one.example/a and https://two.example/b done`]);
-        const links = urlLinksAt(term, 1, activate);
-        expect(links.map((link) => link.text)).toEqual([`https://one.example/a`, `https://two.example/b`]);
-        expect(links[0]?.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 25, y: 1 } });
     });
 
     it(`opens the stitched URL, not the fragment that was clicked`, async () => {

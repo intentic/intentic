@@ -41,7 +41,7 @@ const soon = (run: () => void): (() => void) => {
         return () => clearTimeout(task);
     }
     const task = new TaskController({ priority: `user-blocking` });
-    // allow(silent-catch): it rejects only with the AbortError of a step taken back.
+    // it rejects only with the AbortError of a step taken back.
     scheduler.postTask(run, { signal: task.signal }).catch(() => undefined);
     return () => task.abort();
 };

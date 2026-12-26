@@ -116,7 +116,7 @@ watch([index, edge], () => {
     for (const neighbour of [entries[index.value - 1], entries[index.value + 1]]) {
         const kind = neighbour === undefined ? undefined : galleryArtOf(neighbour);
         if (neighbour !== undefined && kind !== undefined) {
-            // allow(silent-catch): a neighbour that will not load is fetched again when it is the one looked at
+            // a neighbour that will not load is fetched again when it is the one looked at
             void tileArt(neighbour, kind, at).catch(() => undefined);
         }
     }

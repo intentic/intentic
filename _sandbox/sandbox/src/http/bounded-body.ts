@@ -37,7 +37,7 @@ const readBytes = async (request: BodySource, max: number): Promise<Uint8Array |
         }
         size += value.byteLength;
         if (size > max) {
-            // allow(silent-catch): the sender is refused either way; a cancel that fails has nothing left to stop.
+            // the sender is refused either way; a cancel that fails has nothing left to stop.
             await reader.cancel().catch(() => undefined);
             return undefined;
         }

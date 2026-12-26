@@ -205,11 +205,19 @@ export class PhraseGate {
         this.host.speaking.value = false;
         const phrase = this.open;
         this.open = undefined;
-        if (phrase?.sent !== undefined) {
-            this.host.wire().drop(phrase.id);
-            this.letGo(phrase);
-            this.forget(phrase);
+        if (phrase === undefined) {
+            return;
         }
+        if (phrase.sent === undefined && phrase.verdict === `pending`) {
+            // Its probe is still being heard back: whatever the words are, the phrase they open is gone.
+            phrase.verdict = `talk`;
+            return;
+        }
+        if (phrase.sent !== undefined) {
+            this.host.wire().drop(phrase.id);
+        }
+        this.letGo(phrase);
+        this.forget(phrase);
     };
 
     /* ---- the wire's side ---- */
@@ -232,6 +240,10 @@ export class PhraseGate {
     readonly final = (id: number, text: string): void => {
         const phrase = this.settle(id);
         if (phrase === undefined) {
+            return;
+        }
+        if (phrase.verdict === `talk`) {
+            this.forget(phrase);
             return;
         }
         if (phrase.mode !== `wake`) {

@@ -97,7 +97,7 @@ const unquote = (quoted: string | undefined): string => {
     try {
         return String(JSON.parse(quoted));
     } catch {
-        // allow(silent-catch): a string the renderer escaped some other way is shown as it was printed.
+        // a string the renderer escaped some other way is shown as it was printed.
         return quoted.slice(1, -1);
     }
 };

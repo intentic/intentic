@@ -14,7 +14,7 @@ const OriginSchema = z.string().refine((value) => {
         const url = new URL(value);
         return (url.protocol === `https:` || url.protocol === `http:`) && url.origin === value;
     } catch {
-        // allow(silent-catch): a value that does not parse as a URL is not an origin, which the false says.
+        // a value that does not parse as a URL is not an origin, which the false says.
         return false;
     }
 }, `not an origin such as https://app.intentic.dev`);

@@ -29,7 +29,7 @@ export const recordSiblings = async (overlays: string, repos: readonly string[])
 };
 
 export const recordedSiblings = async (overlays: string): Promise<readonly string[]> =>
-    // allow(silent-catch): absent is the ordinary answer, and an unreadable record shows no siblings (above).
+    // absent is the ordinary answer, and an unreadable record shows no siblings (above).
     (await readFile(recordPath(overlays), "utf8").catch(() => "")).split("\n").filter((repo) => repo !== "");
 
 /** Which of these repositories have a checkout of the conversation's own on disk. */

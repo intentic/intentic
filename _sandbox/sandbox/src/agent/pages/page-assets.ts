@@ -158,13 +158,13 @@ const carrierFor = (context: PageCarryContext) => {
         if (reading === undefined) {
             reading = (async () => {
                 // Resolved through links first, so a link inside the workspace pointing out of it carries nothing.
-                // allow(silent-catch): a file the page names that cannot be resolved is left out of it, whatever the reason.
+                // a file the page names that cannot be resolved is left out of it, whatever the reason.
                 const real = await realpath(path).catch(() => undefined);
                 if (real === undefined || !inside(real)) {
                     return undefined;
                 }
                 // Asked again of the file as opened: the name could be swapped for a link out between the check and the read.
-                // allow(silent-catch): as above, a file that cannot be opened (gone, or its last part now a link) is left out.
+                // as above, a file that cannot be opened (gone, or its last part now a link) is left out.
                 const read = await readRegularFile(real, { follow: false, roots: context.roots, maxBytes: MAX_FILE_BYTES }).catch(() => undefined);
                 return read === undefined ? undefined : new Uint8Array(read.bytes);
             })();
@@ -187,7 +187,7 @@ const carrierFor = (context: PageCarryContext) => {
                     const { bytes, truncated } = await readCappedBytes(response, MAX_FILE_BYTES);
                     return truncated ? undefined : bytes;
                 } catch {
-                    // allow(silent-catch): an asset that cannot be fetched is not carried, and the page draws it as missing.
+                    // an asset that cannot be fetched is not carried, and the page draws it as missing.
                     return undefined;
                 }
             })();

@@ -16,7 +16,7 @@ import { platformHealth } from "../../../lib/platform/platformHealth";
 
 // Whether the window still waits for the platform's own list after opening without it: set by every way in, cleared
 // once a list the platform answered replaces the remembered one, or a sign-out ends the window's account.
-// allow(module-state): one window waits for one list
+// one window waits for one list
 let listOwed = false;
 
 // A remembered sandbox as a list row: no token (none is remembered; only a first bind spends one), no hosted record (its

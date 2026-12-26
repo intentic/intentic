@@ -104,7 +104,7 @@ const writeSafely = (path: string, record: ExitRecord): void => {
     try {
         writeFileSync(path, `${JSON.stringify(record)}\n`, { mode: 0o600 });
     } catch (error) {
-        // allow(terminal-output): a line of the resident agent's own log, which its supervisor captures from stderr
+        // a line of the resident agent's own log, which its supervisor captures from stderr
         process.stderr.write(`could not record why the agent ends in ${path} (${errorMessage(error)})\n`);
     }
 };
@@ -132,7 +132,7 @@ export const stampAlive = async (path: string = lastExitPath, now: number = Date
     if (current !== undefined && (current.pid !== mine.pid || current.reason !== "running")) {
         return;
     }
-    // allow(silent-catch): a missed stamp only makes "last alive" older by one tick
+    // a missed stamp only makes "last alive" older by one tick
     await writeFileAtomic(path, `${JSON.stringify({ ...mine, aliveAt: new Date(now).toISOString() })}\n`).catch(() => undefined);
 };
 

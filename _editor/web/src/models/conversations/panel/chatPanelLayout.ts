@@ -88,7 +88,7 @@ export const chatOnScreen = computed(() => floating.here.value || (chatInSidePan
 // WHETHER THE CHAT'S OWN SIDE RAIL (its checklist, then Usage left) IS DRAWN IN THIS WINDOW, written by the panel
 // (ChatPanel.vue `showsRail`). The Agents board puts Usage left in its own corner only while it is not (features/agents/fleet/Agents.vue),
 // so the figures are on screen once, wherever there is room for them.
-// allow(module-state): what this window's one chat panel draws, published for a page beside it to read
+// what this window's one chat panel draws, published for a page beside it to read
 export const chatRailDrawn = shallowRef(false);
 /** The chat's side rail is on screen here: drawn, and not folded away with the chat into its bookmark. */
 export const chatRailOnScreen = computed(() => chatRailDrawn.value && (floating.here.value || !chatTucked.value));

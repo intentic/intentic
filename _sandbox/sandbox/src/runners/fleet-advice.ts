@@ -106,7 +106,7 @@ const memoryStrained = (facts: Pick<RunnerFacts, "memoryFreeMb" | "memoryStall">
  * cannot be read is no shortage.
  */
 export const shortOfMemory = async (budget: Pick<Services["resources"], "snapshot">): Promise<boolean> =>
-    // allow(silent-catch): an unreadable budget measures nothing, and nothing measured is never "short" (host-room.ts fails open the same way).
+    // an unreadable budget measures nothing, and nothing measured is never "short" (host-room.ts fails open the same way).
     memoryStrained(budgetFigures(await budget.snapshot().catch(() => undefined)));
 
 const strainsOf = (facts: RunnerFacts, agents: number, slots: number, diskNeedMb: number): Strains => {

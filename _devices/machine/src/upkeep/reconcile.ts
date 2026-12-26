@@ -88,12 +88,12 @@ export const summaryLine = (report: UpkeepReport, fix: boolean): string => {
 // first pass that fixes moves to the new name.
 const done = async (entry: UpkeepEntry, context: UpkeepContext, fix: boolean): Promise<boolean> => {
     const marker = markerOf(context.base, entry);
-    // allow(silent-catch): a marker that cannot be read is no marker; the entry runs, and is idempotent anyway
+    // a marker that cannot be read is no marker; the entry runs, and is idempotent anyway
     if ((await readFile(marker, "utf8").catch(() => undefined)) !== undefined) {
         return true;
     }
     const former = entry.formerMarker === undefined ? undefined : join(context.base, entry.formerMarker);
-    // allow(silent-catch): as above
+    // as above
     if (former === undefined || (await readFile(former, "utf8").catch(() => undefined)) === undefined) {
         return false;
     }

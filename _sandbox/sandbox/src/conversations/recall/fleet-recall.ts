@@ -457,7 +457,7 @@ export const fleetRecall = async (
     const [repos, messages, refusedBy] = await Promise.all([
         repoStates(deps, entry, options.diff !== false),
         deps.transcripts.rows(entry).catch((): TranscriptRow[] => []),
-        // allow(silent-catch): who landed the other side is an aid to reading a refusal; git failing to say leaves it out.
+        // who landed the other side is an aid to reading a refusal; git failing to say leaves it out.
         options.diff === false ? undefined : fleetRefusedBy(deps, entry).catch(() => undefined),
     ]);
     const { placement, totals } = entry;

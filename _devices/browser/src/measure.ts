@@ -106,7 +106,7 @@ const areaScript = (selector: string | undefined): string => `(function () {
 // blank. The tab is brought to the front first: a background tab is not composited, so it would answer stale or not at
 // all. The image is shrunk to what a model reads whole (MODEL_IMAGE_LIMITS) by the browser itself, through the clip's scale.
 export const captureScreenshot = async (session: CdpSession, selector: string | undefined, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<PageShot> => {
-    // allow(silent-catch): bringing the tab forward helps the capture; a browser that refuses still captures what it can
+    // bringing the tab forward helps the capture; a browser that refuses still captures what it can
     await session.send("Page.bringToFront").catch(() => undefined);
     const raw = (await evaluateRaw(session, areaScript(selector), 10_000)).result?.value;
     // SAFETY: areaScript answers exactly this object, or throws.

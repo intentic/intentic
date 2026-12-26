@@ -156,7 +156,7 @@ export const restartListenerProcesses = async (services: Services): Promise<void
 // Which workspace extensions wait for approval moves both ways at once now: a land's files reach the watcher, which
 // stops what the pending ones run, as the land's own approval starts them (landed-extensions.ts). Run one after the
 // other, the stop never reads the list from before the yes and then stops what the yes just started.
-// allow(module-state): one queue for the daemon's one process supervisor, holding nothing once it drains
+// one queue for the daemon's one process supervisor, holding nothing once it drains
 const pendingTurns = keyedLock<"pending">();
 export const whilePendingSettles = <T>(task: () => Promise<T>): Promise<T> => pendingTurns("pending", task);
 

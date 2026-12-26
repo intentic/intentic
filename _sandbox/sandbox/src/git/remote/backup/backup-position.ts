@@ -39,7 +39,7 @@ const builtOn = async (dir: string, ancestor: string, descendant: string): Promi
         await defaultGit(dir, ["merge-base", "--is-ancestor", ancestor, descendant]);
         return true;
     } catch {
-        // allow(silent-catch): exit 1 is git's "no"; any other failure is no answer either, and the upstream stands in.
+        // exit 1 is git's "no"; any other failure is no answer either, and the upstream stands in.
         return false;
     }
 };
@@ -69,7 +69,7 @@ export const remoteUrlOf = async (dir: string, remote: string): Promise<string |
     try {
         return (await defaultGit(dir, ["remote", "get-url", remote])).stdout.trim() || undefined;
     } catch {
-        // allow(silent-catch): a remote git cannot name has no host to name; the problem goes without one.
+        // a remote git cannot name has no host to name; the problem goes without one.
         return undefined;
     }
 };

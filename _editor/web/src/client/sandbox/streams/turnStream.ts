@@ -175,7 +175,7 @@ const drain = async (
             }
         }
     } catch {
-        // allow(silent-catch): a stream that broke mid-read is a drop like any other; the caller attaches again.
+        // a stream that broke mid-read is a drop like any other; the caller attaches again.
         return undefined;
     }
     return undefined;

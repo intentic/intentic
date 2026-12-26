@@ -142,7 +142,7 @@ test.skipIf(!tmux.runs)(tmux.title("a command routed into the pane runs there, w
         expect(stdout).toMatch(/^probe=forwarded secret=(?:\{\{secret:API_TOKEN\}\}|\*\*\*)$/m);
         expect(stdout).not.toContain(VALUE);
     } finally {
-        // allow(silent-catch): a session tmux already ended has nothing to kill
+        // a session tmux already ended has nothing to kill
         await run("tmux", ["kill-session", "-t", `=${pane.session}`]).catch(() => {});
     }
 });

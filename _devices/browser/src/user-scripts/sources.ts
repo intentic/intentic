@@ -39,7 +39,7 @@ const { id, name, version } = ${script};
 ${WORDS}
 ${OURS}
 const say = ${say};
-// allow(silent-catch): a line the browser cannot take (it is reloading) has nowhere else to go, and must not throw in the page
+// a line the browser cannot take (it is reloading) has nowhere else to go, and must not throw in the page
 const log = (level) => (...values) => { say({ op: "log", level, text: words(values).slice(0, 2000) }).catch(() => undefined); };
 const ask = async (message) => {
     const answer = await say(message);

@@ -24,7 +24,7 @@ export interface ChatHandoff {
 }
 
 // Until the shell says otherwise there is no chat to send to, and the button says so rather than dropping the picks.
-// allow(module-state): handed in once by the runtime above every route, as functions reading the chat panel, which follows the current sandbox itself
+// handed in once by the runtime above every route, as functions reading the chat panel, which follows the current sandbox itself
 const handoff = shallowRef<ChatHandoff>({ target: () => undefined, deliver: () => undefined });
 
 export const provideChatHandoff = (next: ChatHandoff): void => {

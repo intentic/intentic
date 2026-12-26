@@ -133,7 +133,7 @@ const untrackGeneratedSkills = async (root: string, gitDir: string, git: GitRunn
     try {
         await untrackCommitted(root, gitDir, await trackedGeneratedSkills(root, git), "chore: untrack skills the sandbox generates", git);
     } catch {
-        // allow(silent-catch): housekeeping only; the tracked copies keep working, and the next boot tries again.
+        // housekeeping only; the tracked copies keep working, and the next boot tries again.
     }
 };
 
@@ -152,7 +152,7 @@ const commitClaudeSkillsMove = async (root: string, gitDir: string, git: GitRunn
         }
         const head = await git(root, ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ".claude/skills"])
             .then(({ stdout }) => stdout.split("\0").filter((path) => path.startsWith(".claude/skills/")))
-            // allow(silent-catch): an unborn HEAD tracks nothing to drop.
+            // an unborn HEAD tracks nothing to drop.
             .catch(() => []);
         if (head.length === 0) {
             return;
@@ -168,7 +168,7 @@ const commitClaudeSkillsMove = async (root: string, gitDir: string, git: GitRunn
         }
         await untrackCommitted(root, gitDir, head, "chore(skills): move .claude/skills to the single .agents/skills link", git, moved);
     } catch {
-        // allow(silent-catch): housekeeping only; the next boot tries again, and Commit all takes the same change meanwhile.
+        // housekeeping only; the next boot tries again, and Commit all takes the same change meanwhile.
     }
 };
 
@@ -192,7 +192,7 @@ const stagedGeneratedSkills = async (dir: string, git: GitRunner): Promise<strin
     }
     const head = await git(dir, ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ".agents/skills", ".claude/skills"])
         .then(({ stdout }) => new Set(stdout.split("\0")))
-        // allow(silent-catch): an unborn HEAD tracks nothing, so every staged copy is new.
+        // an unborn HEAD tracks nothing, so every staged copy is new.
         .catch(() => new Set<string>());
     return staged.filter((path) => !head.has(path));
 };
@@ -213,7 +213,7 @@ const nothingToCapture = async (dir: string, git: GitRunner): Promise<boolean> =
         }
         const head = await headSha(dir, git);
         return head !== undefined && (await committedGitlinks(dir, head, git)).length === 0;
-        // allow(silent-catch): a checkout git could not answer for is captured the long way, which fails with git's own reason.
+        // a checkout git could not answer for is captured the long way, which fails with git's own reason.
     } catch {
         return false;
     }
@@ -244,7 +244,7 @@ export const captureWorktreeRemainder = async (
     // Never onto a line someone else stands on: a conversation's checkout found on the main line or on a branch another
     // checkout holds is detached in place first (worktree-links.ts). The shared checkout itself is never detached.
     const main = repo === "root" ? workspaceRoot : join(workspaceRoot, repo);
-    // allow(silent-catch): a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
+    // a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
     await detachFromSharedLine(dir, await latchedMainBranch(main, git).catch(() => undefined), git);
     if (await nothingToCapture(dir, git)) {
         return "clean";

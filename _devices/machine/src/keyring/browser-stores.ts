@@ -92,7 +92,7 @@ const parseJson = <T>(schema: z.ZodType<T>, raw: string): T | undefined => {
         const parsed = schema.safeParse(JSON.parse(raw));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a file mid-write is read as holding nothing, and the caller falls back to its default
+        // a file mid-write is read as holding nothing, and the caller falls back to its default
         return undefined;
     }
 };
@@ -118,7 +118,7 @@ export const chromiumProfiles = async (home: BrowserHome = hereHome()): Promise<
         }
         const state = parseLocalState((await readIfThere(path.join(data, "Local State"))) ?? "");
         // A browser that has not written Local State yet still has its folders.
-        // allow(silent-catch): a browser folder that cannot be listed has no profile to offer
+        // a browser folder that cannot be listed has no profile to offer
         const named = state.profiles.length > 0 ? state.profiles : (await readdir(data).catch(() => [])).filter((dir) => PROFILE_DIR.test(dir)).map((dir) => ({ dir, name: dir }));
         for (const { dir, name } of named) {
             const at = path.join(data, dir);
@@ -197,7 +197,7 @@ export const readChromiumLogins = async (profile: string): Promise<StoredLogin[]
         try {
             logins = await readLoginFile(path.join(profile, name));
         } catch {
-            // allow(silent-catch): a store that cannot be copied or read is counted as unknown, never as empty
+            // a store that cannot be copied or read is counted as unknown, never as empty
             return undefined;
         }
         if (logins === undefined) {
@@ -261,12 +261,12 @@ export const parseUserDirs = (text: string, home: string): string | undefined =>
 /** This user's Downloads folder, as the system names it. */
 const systemDownloads = async (home: BrowserHome): Promise<string> => {
     if (home.platform === "win32") {
-        // allow(silent-catch): no answer from the registry leaves Downloads in the home folder, where Windows puts it
+        // no answer from the registry leaves Downloads in the home folder, where Windows puts it
         const read = await runBounded("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders", "/v", DOWNLOADS_GUID], { timeoutMs: 10_000 }).catch(() => undefined);
         return (read?.exitCode === 0 ? parseShellFolder(read.stdout.text) : undefined) ?? win32.join(home.home, "Downloads");
     }
     const config = home.env["XDG_CONFIG_HOME"] || posix.join(home.home, ".config");
-    // allow(silent-catch): an unreadable user-dirs.dirs leaves ~/Downloads, as xdg-user-dir answers then
+    // an unreadable user-dirs.dirs leaves ~/Downloads, as xdg-user-dir answers then
     const dirs = await readIfThere(posix.join(config, "user-dirs.dirs")).catch(() => undefined);
     return (dirs === undefined ? undefined : parseUserDirs(dirs, home.home)) ?? posix.join(home.home, "Downloads");
 };
@@ -281,7 +281,7 @@ export const preferredDownloads = (preferences: string): string | undefined => {
  * download folder, which is the system's Downloads unless changed. Both are watched.
  */
 export const exportFolders = async (profile: ChromiumProfile, home: BrowserHome = hereHome()): Promise<string[]> => {
-    // allow(silent-catch): a profile whose Preferences cannot be read saves into the system's Downloads
+    // a profile whose Preferences cannot be read saves into the system's Downloads
     const own = preferredDownloads((await readIfThere(pathOf(home).join(profile.path, "Preferences")).catch(() => undefined)) ?? "");
     const folders = [own, await systemDownloads(home)].filter((folder): folder is string => folder !== undefined);
     const key = (folder: string): string => (home.platform === "win32" ? win32.normalize(folder).toLowerCase() : posix.normalize(folder));
@@ -330,16 +330,16 @@ export const findExportFile = async (folders: readonly string[], since: number, 
     const path = pathOf(home);
     const candidates: ExportFile[] = [];
     for (const folder of folders) {
-        // allow(silent-catch): a folder that cannot be listed holds no export to take
+        // a folder that cannot be listed holds no export to take
         const names: readonly string[] = await readdir(folder).catch(() => []);
         for (const name of names.filter((candidate) => candidate.toLowerCase().endsWith(".csv"))) {
             const file = path.join(folder, name);
-            // allow(silent-catch): a file gone between the listing and the look is not the export
+            // a file gone between the listing and the look is not the export
             const info = await stat(file).catch(() => undefined);
             if (info === undefined || !info.isFile() || info.mtimeMs < since - SINCE_SLACK_MS || info.size === 0 || info.size > EXPORT_MAX_BYTES) {
                 continue;
             }
-            // allow(silent-catch): a file that cannot be opened is not taken for the export
+            // a file that cannot be opened is not taken for the export
             if (isPasswordExport(await firstLineOf(file).catch(() => ""))) {
                 candidates.push({ path: file, modifiedAt: info.mtimeMs, size: info.size });
             }
@@ -350,7 +350,7 @@ export const findExportFile = async (folders: readonly string[], since: number, 
         return undefined;
     }
     await sleep(250);
-    // allow(silent-catch): a file gone while it settled is not taken
+    // a file gone while it settled is not taken
     const again = await stat(newest.path).catch(() => undefined);
     return again !== undefined && again.size === newest.size && again.mtimeMs === newest.modifiedAt ? newest : undefined;
 };
@@ -360,7 +360,7 @@ export const findExportFile = async (folders: readonly string[], since: number, 
  * folders are watched, never looked at on a clock. One look runs at a time; changes meanwhile ask for one more.
  */
 export const waitForExportFile = async (folders: readonly string[], since: number, waitMs: number, home: BrowserHome = hereHome()): Promise<ExportFile | undefined> => {
-    // allow(silent-catch): a look that fails finds nothing, and the next change looks again
+    // a look that fails finds nothing, and the next change looks again
     const lookOnce = (): Promise<ExportFile | undefined> => findExportFile(folders, since, home).catch(() => undefined);
     const first = await lookOnce();
     if (first !== undefined || waitMs <= 0) {
@@ -402,11 +402,11 @@ export const waitForExportFile = async (folders: readonly string[], since: numbe
         for (const folder of folders) {
             try {
                 const watcher = watch(folder, () => void look());
-                // allow(silent-catch): a folder that stops being watchable is looked at once more, at the deadline
+                // a folder that stops being watchable is looked at once more, at the deadline
                 watcher.on("error", () => undefined);
                 watchers.push(watcher);
             } catch {
-                // allow(silent-catch): a folder that cannot be watched (gone, not allowed) is looked at once more, at the deadline
+                // a folder that cannot be watched (gone, not allowed) is looked at once more, at the deadline
             }
         }
     });
@@ -515,7 +515,7 @@ const browserProgram = async (browser: BrowserPlace, home: BrowserHome): Promise
         }
         const name = win32.basename(browser.windowsExe);
         for (const hive of ["HKCU", "HKLM"]) {
-            // allow(silent-catch): a hive with no App Paths entry for it names no program
+            // a hive with no App Paths entry for it names no program
             const read = await runBounded("reg.exe", ["query", `${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${name}`, "/ve"], { timeoutMs: 10_000 }).catch(() => undefined);
             const exe = read?.exitCode === 0 ? /REG_(?:EXPAND_)?SZ\s+(.+)$/mu.exec(read.stdout.text)?.[1]?.trim().replace(/^"|"$/gu, "") : undefined;
             if (exe !== undefined && exe !== "" && (await exists(exe))) {

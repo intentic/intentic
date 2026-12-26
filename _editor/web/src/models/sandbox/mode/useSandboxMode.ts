@@ -53,7 +53,7 @@ export function useSandboxMode() {
         try {
             await save.mutateAsync({ mode: next });
         } catch {
-            // allow(silent-catch): the refusal is on `refusal`, which the editor that pressed it shows beside its Save.
+            // the refusal is on `refusal`, which the editor that pressed it shows beside its Save.
             return false;
         }
         await refreshSandboxWords();

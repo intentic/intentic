@@ -11,7 +11,7 @@ export function hrefSanitizer(selector?: string, source?: string): void {
         try {
             return atob(text);
         } catch {
-            // allow(silent-catch): not what the list took it for: the link stays as it is.
+            // not what the list took it for: the link stays as it is.
             return undefined;
         }
     };

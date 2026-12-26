@@ -55,7 +55,7 @@ const exitOf = (program: string, args: readonly string[], timeoutMs: number): Pr
         try {
             child = spawn(program, [...args], { stdio: "ignore", windowsHide: true });
         } catch {
-            // allow(silent-catch): a helper that cannot start answers as one that failed; the caller forces after its grace
+            // a helper that cannot start answers as one that failed; the caller forces after its grace
             resolve(null);
             return;
         }

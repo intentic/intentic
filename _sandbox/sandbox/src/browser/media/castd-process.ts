@@ -173,7 +173,7 @@ export class CastdProcess {
         this.control = castControl(this.socket, deps.ask);
         this.framingNow = spec.framing;
         this.readyNow = this.adoptOrLaunch();
-        // allow(silent-catch): a first start that threw is `ready()`'s to report; a move behind it still runs.
+        // a first start that threw is `ready()`'s to report; a move behind it still runs.
         this.moving = this.readyNow.then(
             () => undefined,
             () => undefined,
@@ -226,7 +226,7 @@ export class CastdProcess {
     // viewer's socket. A castd serving its whole screen is left as it is: a crop is never made of it here.
     moveCrop(rect: CropRect): Promise<void> {
         const moved = this.moving.then(() => this.applyCrop(rect));
-        // allow(silent-catch): a failed move is its own caller's to hear; the next one still runs.
+        // a failed move is its own caller's to hear; the next one still runs.
         this.moving = moved.catch(() => undefined);
         return moved;
     }

@@ -298,7 +298,7 @@ const readSignals = async (seams: MemorySleepSeams, rows: readonly ListedSandbox
     new Map(
         await Promise.all(
             rows.map(async ({ slug, container }) => {
-                // allow(silent-catch): a container that will not say is one with no signal, which stayUp keeps awake
+                // a container that will not say is one with no signal, which stayUp keeps awake
                 const text = await seams.signal(container ?? `intentic-sandbox-${slug}`).catch(() => undefined);
                 return [slug, workSignalOf(text)] as const;
             }),
@@ -308,9 +308,9 @@ const readSignals = async (seams: MemorySleepSeams, rows: readonly ListedSandbox
 // One pass, run on the keeper's tick: the reading, and when the streak has held and the pace allows, one look that puts
 // at most one sandbox to sleep. Answers the sandbox it put to sleep.
 export const runMemorySleep = async (state: MemorySleepState, seams: MemorySleepSeams, deps: MemoryLookDeps, log: Log): Promise<MemorySlept | undefined> => {
-    // allow(silent-catch): a switch that does not read holds this off; the keeper's own switch says a machine.json fault
+    // a switch that does not read holds this off; the keeper's own switch says a machine.json fault
     const on = await seams.enabled().catch(() => false);
-    // allow(silent-catch): a reading that fails is none, which ends the streak (noteReading)
+    // a reading that fails is none, which ends the streak (noteReading)
     const memory = on ? await seams.memory().catch(() => undefined) : undefined;
     const shortFor = noteReading(state, memory, deps.now());
     if (memory === undefined || shortFor === undefined) {
@@ -321,7 +321,7 @@ export const runMemorySleep = async (state: MemorySleepState, seams: MemorySleep
         return undefined;
     }
     state.nextLookAt = deps.now() + LOOK_AGAIN_MS;
-    // allow(silent-catch): a listing that fails is Docker being down; the next look asks again
+    // a listing that fails is Docker being down; the next look asks again
     const listed = await deps.listing().catch(() => undefined);
     if (listed === undefined) {
         return undefined;
@@ -377,7 +377,7 @@ const hostMemory = async (): Promise<HostMemory | undefined> => {
     if (side !== "native" || process.platform !== "linux") {
         return undefined;
     }
-    // allow(silent-catch): a kernel without /proc/meminfo has no reading, and nothing sleeps on a guess
+    // a kernel without /proc/meminfo has no reading, and nothing sleeps on a guess
     const meminfo = await readFile("/proc/meminfo", "utf8").catch(() => undefined);
     return meminfo === undefined ? undefined : linuxMemoryOf(meminfo, totalmem());
 };
@@ -386,7 +386,7 @@ export const machineMemorySleepSeams = (runIc: (args: readonly string[], deadlin
     enabled: memorySleepOn,
     memory: hostMemory,
     signal: async (container) => {
-        // allow(silent-catch): an exec that fails (a container stopping, an image from before the signal) is no signal
+        // an exec that fails (a container stopping, an image from before the signal) is no signal
         const read = await execBounded("docker", ["exec", container, "cat", WORK_SIGNAL_PATH], { timeoutMs: SIGNAL_READ_MS }).catch(() => undefined);
         return read?.stdout;
     },

@@ -33,7 +33,7 @@ const icListingText = async (): Promise<string | undefined> => {
 };
 
 export const readLocalSandboxes = async (): Promise<LocalSandboxes> => {
-    // allow(silent-catch): an ic that cannot list (none installed, Docker down) is no answer, which the caller reads as unknown
+    // an ic that cannot list (none installed, Docker down) is no answer, which the caller reads as unknown
     const listed = await fleet({ current: false }).then(
         (rows) => rows.map((row) => row.slug),
         () => undefined,

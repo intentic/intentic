@@ -41,7 +41,7 @@ try {
         buildEnv = { ...process.env, INTENTIC_HEAVY: JSON.stringify({ ...spec, offload }) };
     }
 } catch {
-    // allow(silent-catch): an unreadable table preserves the original invocation
+    // an unreadable table preserves the original invocation
 }
 if (build !== undefined) {
     const compiled = spawnSync(process.execPath, [__filename, shims, program, ...build], { stdio: "inherit", env: buildEnv });
@@ -60,7 +60,7 @@ try {
         command: [real, ...args],
     });
 } catch {
-    // allow(silent-catch): a table that does not parse runs the program as if unjudged
+    // a table that does not parse runs the program as if unjudged
 }
 // `real` passed the executable check above, so this execve does not fail the way that aborts a process.
 become(real, [program, ...args], process.env);

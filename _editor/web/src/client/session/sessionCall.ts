@@ -17,7 +17,7 @@ export interface SandboxBearer {
 
 // How far ahead of this browser's clock each sandbox's is, as the daemon last said: a proof is dated by the daemon's, or
 // a laptop whose clock is a few minutes off would be asked to sign in over and over.
-// allow(module-state): per sandbox id, a number
+// per sandbox id, a number
 const skews = new Map<string, number>();
 
 /** Notes the daemon's clock off an answer that carries it. */
@@ -55,7 +55,7 @@ export const mayProveAgain = async (target: Pick<SandboxTarget, `sandboxId`>, be
 export const provenAgain = async (target: Pick<SandboxTarget, `sandboxId`>, bearer: SandboxBearer, response: Response): Promise<boolean> =>
     response.status === 401 &&
     bearer.bound === true &&
-    // allow(silent-catch): a 401 whose body is not JSON is something in front of the daemon, and names no reason
+    // a 401 whose body is not JSON is something in front of the daemon, and names no reason
     mayProveAgain(
         target,
         bearer,

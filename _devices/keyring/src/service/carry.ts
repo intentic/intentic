@@ -17,7 +17,7 @@ export const readDoor = async (path: string): Promise<DoorFile | undefined> => {
         const parsed = DoorFileSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): no door yet is the service not having started, which the caller waits out
+        // no door yet is the service not having started, which the caller waits out
         return undefined;
     }
 };

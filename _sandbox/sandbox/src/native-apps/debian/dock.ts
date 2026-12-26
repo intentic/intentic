@@ -50,7 +50,7 @@ const afterWindowsSettle = (onWindows: LinuxAppsSystem["onWindows"], recheck: ()
         timer = setTimeout(
             () =>
                 void recheck()
-                    // allow(silent-catch): an unread process table leaves `running` as it was drawn; the next window change reads it again.
+                    // an unread process table leaves `running` as it was drawn; the next window change reads it again.
                     .catch(() => undefined),
             WINDOWS_SETTLE_MS,
         );

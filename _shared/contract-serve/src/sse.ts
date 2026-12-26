@@ -43,7 +43,7 @@ export const eventStream = <T>(request: Request, start: (sink: StreamSink<T>) =>
                 try {
                     controller.enqueue(encoder.encode(text));
                 } catch {
-                    // allow(silent-catch): the consumer went away between the check and the enqueue; the abort listener cleans up.
+                    // the consumer went away between the check and the enqueue; the abort listener cleans up.
                 }
             };
             const commentIn = (ms: number): void => {

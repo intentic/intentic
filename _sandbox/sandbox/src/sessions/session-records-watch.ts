@@ -40,7 +40,7 @@ export const watchSessionRecords = (projectsDir: string, changed: () => void): (
             });
             watchers.set(dir, watcher);
         } catch {
-            // allow(silent-catch): gone before it could be watched, which its parent's next event says if it comes back
+            // gone before it could be watched, which its parent's next event says if it comes back
         }
     };
     const watchProject = async (dir: string): Promise<void> => {
@@ -64,7 +64,7 @@ export const watchSessionRecords = (projectsDir: string, changed: () => void): (
                     void watchProject(join(projectsDir, name));
                 }
             });
-            // allow(silent-catch): a projects folder that cannot be listed is still watched, and each project's folder is from its next event.
+            // a projects folder that cannot be listed is still watched, and each project's folder is from its next event.
             const entries = await readdir(projectsDir, { withFileTypes: true }).catch(() => []);
             await Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => watchProject(join(projectsDir, entry.name))));
             return;

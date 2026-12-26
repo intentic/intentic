@@ -65,7 +65,7 @@ export const readWindow = async (abs: string, offset = 0, limit = MAX_TEXT_BYTES
         const read = { content: slice.toString(`utf8`, start, end), size, offset: from + start, bytes: end - start };
         return isUtf8(slice.subarray(start, end)) ? read : { ...read, lossy: true };
     } catch {
-        // allow(silent-catch): an unreadable file reads as absent, which is what the explorer can do something with.
+        // an unreadable file reads as absent, which is what the explorer can do something with.
         return undefined;
     } finally {
         await handle?.close();
@@ -140,7 +140,7 @@ export const openFile = async (abs: string): Promise<OpenedFile | undefined> => 
             body: () => webStream<Uint8Array>(Readable.toWeb(createReadStream(abs))),
         };
     } catch {
-        // allow(silent-catch): an unreadable file is answered as absent, a 404 the viewer shows as such.
+        // an unreadable file is answered as absent, a 404 the viewer shows as such.
         return undefined;
     }
 };

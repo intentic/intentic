@@ -39,5 +39,5 @@ export const titleTheSetup = (): void => {
     );
 };
 
-// allow(silent-catch): a title the platform refused leaves the one it had, which is all a failure here costs.
+// a title the platform refused leaves the one it had, which is all a failure here costs.
 const ignore = (): undefined => undefined;

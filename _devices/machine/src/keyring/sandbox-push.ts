@@ -17,12 +17,12 @@ const tell = async (link: HostLink): Promise<void> => {
         method: "POST",
         headers: { authorization: `Bearer ${link.token}` },
         signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
-        // allow(silent-catch): best-effort; the sandbox's minute refresh reads this keyring anyway.
+        // best-effort; the sandbox's minute refresh reads this keyring anyway.
     }).catch(() => undefined);
 };
 
 export const pushKeyringChanged = async (sandboxUrl?: string): Promise<void> => {
-    // allow(silent-catch): no readable config means no sandbox to tell; the command it rides on reports its own errors.
+    // no readable config means no sandbox to tell; the command it rides on reports its own errors.
     const config = await readDeviceConfig().catch(() => undefined);
     await Promise.all(linksToTell(config?.links ?? [], sandboxUrl).map(tell));
 };

@@ -26,7 +26,7 @@ const json = (body: DoorBody, status: number): Response => new Response(JSON.str
 // JSON-RPC message in, its answer out.
 const answerTools: Door = async (slots, id, request) => {
     // SAFETY: a JSON body or undefined, from the daemon's MCP door; its one required field is checked just below.
-    // allow(silent-catch): a body that is not JSON is answered as the 400 just below
+    // a body that is not JSON is answered as the 400 just below
     const body = (await request.json().catch(() => undefined)) as ToolRequest | undefined;
     if (body?.message === undefined) {
         return json({ error: "a tools request carries { card?, conversationId?, message }" }, 400);
@@ -117,7 +117,7 @@ const answerCheck: Door = async (slots, id, request) => {
 // yet, or not at all); a refusal, a throw or an answer that is not one is a 200 `{ error }` in the owner's words, which
 // the daemon says as the press refused.
 const answerApps: Door = async (slots, id, request) => {
-    // allow(silent-catch): a body that is not JSON is no request, which is answered as the 400 just below
+    // a body that is not JSON is no request, which is answered as the 400 just below
     const body: unknown = await request.json().catch(() => undefined);
     // The daemon's side (native-apps/sources/extension-sources.ts) sends and reads with the same contract schemas.
     const asked = ExtensionAppsRequestSchema.safeParse(body).data;
@@ -137,7 +137,7 @@ const answerApps: Door = async (slots, id, request) => {
 // (problems/problems.routes.ts). 404 means it serves none (not yet, or not at all); a throw answers 500 with its message,
 // which the daemon logs.
 const answerProblems: Door = async (slots, id, request) => {
-    // allow(silent-catch): a body that is not JSON is no ask, which is answered as the 400 just below
+    // a body that is not JSON is no ask, which is answered as the 400 just below
     const asked = ExtensionOwedAskSchema.safeParse(await request.json().catch(() => undefined)).data;
     if (asked === undefined) {
         return json({ error: "a problems ask carries { job, open? }" }, 400);

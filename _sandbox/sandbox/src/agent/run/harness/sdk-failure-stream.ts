@@ -36,7 +36,7 @@ export class SdkFailures {
     }
 
     repeats(error: Error): boolean {
-        // allow(dependency-text): Claude Agent SDK's Query.readMessages wraps the result in this exact prefix; any unmatched error is rethrown.
+        // Claude Agent SDK's Query.readMessages wraps the result in this exact prefix; any unmatched error is rethrown.
         return this.reported !== undefined && error.message.trim() === `Claude Code returned an error result: ${this.reported}`;
     }
 }
@@ -56,7 +56,7 @@ export async function* drainSdkMessages(messages: AsyncIterable<SDKMessage>, fol
                 // A terminal retry leaves the CLI sleeping, and a refused credential leaves it held open by its background
                 // work. Interrupt before sdkTurns closes it to avoid the SDK's stdin-close grace while the chat still shows
                 // a loader under the refusal.
-                // allow(silent-catch): a CLI that cannot take the interrupt is still ended by the close, only later.
+                // a CLI that cannot take the interrupt is still ended by the close, only later.
                 await session.interrupt?.().catch(() => undefined);
                 return;
             }

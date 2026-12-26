@@ -77,7 +77,7 @@ interface CallOptions {
 const within = (ms: number): CallOptions => ({ signal: AbortSignal.timeout(ms) });
 
 const closeQuietly = async (client: Client, copy: string): Promise<void> => {
-    // allow(silent-catch): closing only tidies the computer's half of a copy that already failed and says why
+    // closing only tidies the computer's half of a copy that already failed and says why
     await client.copyFile({ op: "close", copy }, within(CHUNK_DEADLINE_MS)).catch(() => undefined);
 };
 

@@ -26,7 +26,7 @@ const originOf = (url: string): string | undefined => {
     try {
         parsed = new URL(url);
     } catch {
-        // allow(silent-catch): an address that does not parse has no origin, which is the answer.
+        // an address that does not parse has no origin, which is the answer.
         return undefined;
     }
     return parsed.protocol === `https:` || parsed.protocol === `http:` ? parsed.origin : undefined;
@@ -80,7 +80,7 @@ export const passRequestOf = (query: LocationQuery): PassRequest | undefined => 
     try {
         parsed = new URL(named.data.url);
     } catch {
-        // allow(silent-catch): a value that is not an address names no preview.
+        // a value that is not an address names no preview.
         return undefined;
     }
     const sandboxId = parsed.protocol === `https:` ? (hostOwnerId(parsed.host) ?? named.data.sandbox) : undefined;

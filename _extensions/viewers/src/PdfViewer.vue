@@ -307,7 +307,7 @@ const fit = (to: Preset): void => {
 // Ctrl/⌘ with the wheel (or a trackpad pinch, which the browser reports as one) zooms about the pointer; the wheel alone
 // scrolls the pages, as in any document.
 const onWheel = (event: WheelEvent): void => {
-    // allow(modifier-tiers): a trackpad pinch reaches the page as Ctrl+wheel on every platform, a Mac's included, and ⌘
+    // a trackpad pinch reaches the page as Ctrl+wheel on every platform, a Mac's included, and ⌘
     // with the wheel is a Mac's own zoom; no text field is under the pages to lose a chord.
     if (!(event.ctrlKey || event.metaKey) || session === undefined) {
         return;

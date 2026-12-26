@@ -87,7 +87,7 @@ const readingOf = (sheet: CSSStyleSheet): SheetReading | undefined => {
         read.set(sheet, reading);
         return reading;
     } catch {
-        // allow(silent-catch): another origin's sheet cannot be read, and none of the app's own rules are in one.
+        // another origin's sheet cannot be read, and none of the app's own rules are in one.
         return undefined;
     }
 };

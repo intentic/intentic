@@ -267,7 +267,7 @@ test(`today's editor opens its main pages on the released sandbox with nothing f
                 .waitFor({ state: `attached`, timeout: 60_000 })
                 .then(
                     () => (tooOld = true),
-                    // allow(silent-catch): never drawn, or the page closed first; either way it is not the too-old page
+                    // never drawn, or the page closed first; either way it is not the too-old page
                     () => false,
                 );
             const outcome = (): string => (seen.settled() ? `settled` : tooOld ? `too old` : `busy`);

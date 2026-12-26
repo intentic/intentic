@@ -45,7 +45,7 @@ const parsedReport = (stdout) => {
         const parsed = JSON.parse(stdout);
         return Number.isInteger(parsed.number_of_files) ? { files: parsed.number_of_files, diagnostics: parsed.diagnostics ?? [] } : undefined;
     } catch {
-        // allow(silent-catch): output that is not oxlint's JSON leaves the question to the plugin tier's own report
+        // output that is not oxlint's JSON leaves the question to the plugin tier's own report
         return undefined;
     }
 };
@@ -95,7 +95,7 @@ const renamedFrom = (checkout, rel) => {
     try {
         staged = gitIn(checkout, `diff`, `--cached`, `--name-status`, `--find-renames`, `--diff-filter=R`, `HEAD`).toString(`utf8`);
     } catch {
-        // allow(silent-catch): no HEAD or no index to ask is no rename on record, and the file is judged as new
+        // no HEAD or no index to ask is no rename on record, and the file is judged as new
         return undefined;
     }
     for (const line of staged.split(`\n`)) {

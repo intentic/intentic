@@ -126,13 +126,13 @@ export const engineFacts = async (): Promise<DeviceFacts["engine"]> => {
     return info === undefined ? undefined : { memoryBytes: info.memoryBytes, cpus: info.cpus };
 };
 
-// allow(silent-catch): a process gone between the listing and this read, or one not ours to read, is not a dockerd.
+// a process gone between the listing and this read, or one not ours to read, is not a dockerd.
 const isDockerd = async (pid: string): Promise<boolean> => (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "")).trim() === "dockerd";
 
 // Whether the engine runs in this environment's own process table, so its data root is a folder here: a Linux host, or
 // a WSL distro with its own dockerd. A distro whose docker reaches Docker Desktop's or the intentic engine's sees none.
 const dockerdHere = async (): Promise<boolean> => {
-    // allow(silent-catch): no /proc to read (not Linux) is no dockerd here, so no disk is said, never a wrong one.
+    // no /proc to read (not Linux) is no dockerd here, so no disk is said, never a wrong one.
     const pids = (await readdir("/proc").catch((): string[] => [])).filter((entry) => /^\d+$/.test(entry));
     for (let at = 0; at < pids.length; at += 64) {
         // in batches: a server's thousand processes read at once would spend its file descriptors
@@ -151,14 +151,14 @@ const readEngineDisk = async (): Promise<DeviceFacts["disk"]> => {
     }
     const path = info.dataRoot ?? "/var/lib/docker";
     if (platform() === "win32") {
-        // allow(silent-catch): an ic that could not answer leaves `disk` absent, which the board reads as "not reported".
+        // an ic that could not answer leaves `disk` absent, which the board reads as "not reported".
         const ran = await runIcRead(["engine", "disk", "--json"], IC_DISK_TIMEOUT_MS).catch(() => undefined);
         return ran === undefined || ran.code !== 0 ? undefined : diskFromIc(ran.output, path);
     }
     if (platform() !== "linux" || info.dataRoot === undefined || !(await dockerdHere())) {
         return undefined;
     }
-    // allow(silent-catch): a data root this environment cannot stat leaves `disk` absent ("not reported"), never guessed.
+    // a data root this environment cannot stat leaves `disk` absent ("not reported"), never guessed.
     const volume = await statfs(info.dataRoot).catch(() => undefined);
     return volume === undefined || volume.blocks <= 0 ? undefined : { path, freeBytes: volume.bavail * volume.bsize, totalBytes: volume.blocks * volume.bsize };
 };

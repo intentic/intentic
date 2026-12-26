@@ -58,7 +58,7 @@ const firstThatFinishes = async (attempts: readonly (readonly string[])[], outpu
         if (await finishes(argv, timeoutMs)) {
             return true;
         }
-        // allow(silent-catch): the scratch file may never have been written
+        // the scratch file may never have been written
         await rm(output, { force: true }).catch(() => undefined);
     }
     return false;
@@ -198,7 +198,7 @@ const byMagick =
                 PICTURE_TIMEOUT_MS,
             );
         } finally {
-            // allow(silent-catch): a link left behind is only a name in the cache, pointing at the file it was made for
+            // a link left behind is only a name in the cache, pointing at the file it was made for
             await rm(source, { force: true }).catch(() => undefined);
         }
     };
@@ -277,7 +277,7 @@ const inFlight = new SingleFlight<string, string | undefined>();
 const sweep = async (dir: string): Promise<void> => {
     const held = (await readdir(dir).catch((): string[] => [])).filter((name) => !name.endsWith(".part"));
     if (held.length > MAX_CACHED) {
-        // allow(silent-catch): a rendition that cannot be removed just stays until the next render tries again
+        // a rendition that cannot be removed just stays until the next render tries again
         await Promise.all(held.map((name) => rm(join(dir, name), { force: true }).catch(() => undefined)));
     }
 };
@@ -288,9 +288,9 @@ const render = async (target: string, file: string, rendering: Rendering): Promi
     await mkdir(dir, { recursive: true });
     // Written beside the final name, so a second reader never streams a half-made file, and moved into place whole.
     const partial = `${file}.${randomBytes(6).toString("hex")}.part`;
-    // allow(silent-catch): a maker that throws (a link it could not make, a picture sharp refused) made no rendition
+    // a maker that throws (a link it could not make, a picture sharp refused) made no rendition
     if (!(await rendering.make(target, partial).catch(() => false))) {
-        // allow(silent-catch): the scratch file may never have been written
+        // the scratch file may never have been written
         await rm(partial, { force: true }).catch(() => undefined);
         return undefined;
     }
@@ -314,7 +314,7 @@ export const playableMedia = async (root: string, target: string, waitMs: number
     if (rendering === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a file gone since the route sized it is nothing to render, which undefined says
+    // a file gone since the route sized it is nothing to render, which undefined says
     const version = await stat(target).catch(() => undefined);
     if (version === undefined) {
         return undefined;
@@ -322,11 +322,11 @@ export const playableMedia = async (root: string, target: string, waitMs: number
     // Which file and which version of it: an edit moves size or mtime, so a rendition never outlives what it was made from.
     const key = createHash("sha256").update(`${target}\n${version.size}\n${Math.trunc(version.mtimeMs)}\n${rendering.encoding}`).digest("hex");
     const file = join(cacheDir(root), `${key}.${rendering.extension}`);
-    // allow(silent-catch): no rendition made yet is what a miss here means
+    // no rendition made yet is what a miss here means
     if ((await stat(file).catch(() => undefined)) !== undefined) {
         return { path: file, type: rendering.type };
     }
-    // allow(silent-catch): a render that could not be written is no rendition, which undefined says
+    // a render that could not be written is no rendition, which undefined says
     const made = inFlight.run(file, () => render(target, file, rendering)).catch(() => undefined);
     const answer = await within(made, waitMs, "rendering" as const);
     return answer === "rendering" || answer === undefined ? answer : { path: answer, type: rendering.type };

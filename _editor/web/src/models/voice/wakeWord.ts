@@ -89,7 +89,7 @@ interface Word {
 }
 
 /** Lowercased, accents gone, ł and Cyrillic as Latin: how a heard word and the wake word are compared ("Léon" and "Леон" are "leon"). */
-export const foldWord = (text: string): string => latin(text.normalize(`NFKD`).replaceAll(/\p{M}/gu, ``).toLowerCase()).replaceAll(/['’-]/gu, ``);
+const foldWord = (text: string): string => latin(text.normalize(`NFKD`).replaceAll(/\p{M}/gu, ``).toLowerCase()).replaceAll(/['’-]/gu, ``);
 
 const wordsOf = (text: string): Word[] =>
     Array.from(text.matchAll(/[\p{L}\p{M}\p{N}'’-]+/gu), (match) => ({ folded: foldWord(match[0]), end: (match.index ?? 0) + match[0].length })).filter(

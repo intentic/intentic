@@ -40,7 +40,7 @@ type CommandSpec = readonly [number, (rest: readonly string[]) => GatewayRequest
 const COMMANDS = new Map<string, CommandSpec>([
     ["chats", [0, (rest) => get("/chats", { q: rest.join(" ") })]],
     ["contacts", [1, (rest) => get("/contacts", { q: rest.join(" ") })]],
-    // path-literals: content, "/history" is the gateway's own HTTP route, not the daemon's history root
+    // "/history" is the gateway's own HTTP route, not the daemon's history root
     ["history", [1, ([chat = "", count = ""]) => get("/history", { chat, limit: count })]],
     ["send", [2, ([chat, ...text]) => post("/send", { chat, text: text.join(" ") })]],
     ["reply", [3, ([chat, reply, ...text]) => post("/send", { chat, reply, text: text.join(" ") })]],

@@ -236,7 +236,7 @@ const deflateRawAsync = promisify(deflateRaw);
 // file can no longer be opened or read: nothing of it is written yet, so it is left out cleanly (a failure in `exact`
 // mode still aborts, in zipChunks), the same answer openSource gives a big file it cannot open.
 const readUpTo = async (path: string, size: number): Promise<Buffer | undefined> => {
-    // allow(silent-catch): an unopenable file is left out, as openSource leaves out a big one; nothing of it is written yet.
+    // an unopenable file is left out, as openSource leaves out a big one; nothing of it is written yet.
     const handle = await open(path, "r").catch(() => undefined);
     if (handle === undefined) {
         return undefined;
@@ -253,10 +253,10 @@ const readUpTo = async (path: string, size: number): Promise<Buffer | undefined>
         }
         return buffer.subarray(0, got);
     } catch {
-        // allow(silent-catch): a small file is read whole before its header is written, so a failed read leaves it out cleanly instead of breaking the archive.
+        // a small file is read whole before its header is written, so a failed read leaves it out cleanly instead of breaking the archive.
         return undefined;
     } finally {
-        // allow(silent-catch): a read-only handle that will not close loses nothing, and its error must not replace the read's answer.
+        // a read-only handle that will not close loses nothing, and its error must not replace the read's answer.
         await handle.close().catch(() => undefined);
     }
 };
@@ -293,7 +293,7 @@ export async function* zipChunks(entries: readonly ZipEntry[], exact: boolean): 
             }
             if (entry.kind === "file") {
                 const prepared = prepare(entry);
-                // allow(silent-catch): settled either way, so a read the consumer never reaches (a cancelled download) is no
+                // settled either way, so a read the consumer never reaches (a cancelled download) is no
                 // unhandled rejection; the consumer's own await below still gets the error.
                 prepared.catch(() => undefined);
                 ahead.set(nextAhead, prepared);

@@ -31,7 +31,7 @@ const acceptOf = (attribute: string | null | undefined): string[] | undefined =>
 export const watchFileChooser = (page: Page, changed: () => void): void => {
     page.on("filechooser", (chooser) => {
         void (async () => {
-            // allow(silent-catch): an input gone before its attribute could be read takes anything, as it would have.
+            // an input gone before its attribute could be read takes anything, as it would have.
             const accept = acceptOf(await chooser.element().getAttribute("accept").catch(() => null));
             held.set(page, { id: randomUUID(), chooser, multiple: chooser.isMultiple(), accept });
             changed();
@@ -60,7 +60,7 @@ export const answerFileChooser = async (page: Page, id: string, files: readonly 
         await chooser.chooser
             .element()
             .evaluate((input) => input.dispatchEvent(new Event("cancel", { bubbles: true })))
-            // allow(silent-catch): an input gone with its page has nobody to tell.
+            // an input gone with its page has nobody to tell.
             .catch(() => undefined);
         return true;
     }

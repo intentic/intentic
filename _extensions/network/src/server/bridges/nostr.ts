@@ -47,7 +47,7 @@ interface NostrChecks { readonly hash: boolean; readonly signature: boolean }
 export const checkNostr = (event: SignedNostr): NostrChecks => {
     const hash = nostrEventId(event) === event.id;
     try { return { hash, signature: schnorr.verify(Buffer.from(event.sig, "hex"), Buffer.from(event.id, "hex"), Buffer.from(event.pubkey, "hex")) }; }
-    // allow(silent-catch): a malformed key or signature throws in the library; it verifies nothing
+    // a malformed key or signature throws in the library; it verifies nothing
     catch { return { hash, signature: false }; }
 };
 // Why an event does not verify, or undefined when it does.

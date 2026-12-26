@@ -141,7 +141,7 @@ const BY_STATUS: ReadonlyMap<number, ShareApiFailure> = new Map([
 
 // A response's JSON body as `schema` reads it, or undefined for a body that is not JSON or not that.
 const bodyAs = async <T>(response: Response, schema: z.ZodType<T>): Promise<T | undefined> => {
-    // allow(silent-catch): a body that does not parse says no more than a missing one; the status still speaks for it.
+    // a body that does not parse says no more than a missing one; the status still speaks for it.
     const result = schema.safeParse(await response.json().catch(() => undefined));
     return result.success ? result.data : undefined;
 };

@@ -29,7 +29,7 @@ export const errorDetail = (error: StructuredError): string => (error.response =
 // xAI surfaces an unknown/retired model id as a "model not found" error naming valid alternatives (read with every
 // vendor's, isModelRefusalText); OpenCode itself says "Model unavailable" for one it cannot route at all. Tagged so the
 // client reloads the catalog and drops the bad pinned model.
-// allow(dependency-text): OpenCode's own sentence; an unmatched wording stays an uncoded failure, the pin kept.
+// OpenCode's own sentence; an unmatched wording stays an uncoded failure, the pin kept.
 const OPENCODE_MODEL_UNAVAILABLE = /\bmodel unavailable\b/i;
 
 export const isModelInvalid = (message: string): boolean => isModelRefusalText(message, OPENCODE_MODEL_UNAVAILABLE);

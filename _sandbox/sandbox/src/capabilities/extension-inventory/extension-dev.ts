@@ -137,7 +137,7 @@ export interface DevRoots {
 
 // Whether a path, once every link on it is followed, is still inside `base` (itself already resolved).
 const staysWithin = async (base: string, path: string): Promise<boolean> => {
-    // allow(silent-catch): a link that cannot be followed (a loop, a refusal) is not shown to stay inside, so it is held
+    // a link that cannot be followed (a loop, a refusal) is not shown to stay inside, so it is held
     const resolved = await realpath(path).catch(() => undefined);
     return resolved !== undefined && insideRel(base, resolved) !== undefined;
 };
@@ -242,7 +242,7 @@ const uncommittedIn = async (checkout: string, git: GitRunner): Promise<number |
             STATUS_AGE_MS,
         );
     } catch {
-        // allow(silent-catch): not a repository, or git could not read it; the row simply carries no count
+        // not a repository, or git could not read it; the row simply carries no count
         return undefined;
     }
 };

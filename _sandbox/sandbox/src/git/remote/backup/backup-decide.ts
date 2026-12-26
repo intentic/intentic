@@ -75,7 +75,7 @@ const considerNow = async (engine: Engine, repo: string, trigger: SendTrigger, b
 export const consider = (engine: Engine, repo: string, trigger: SendTrigger, by?: Presser): Promise<ConsiderOutcome> => {
     const rec = recordOf(engine, repo);
     const next = rec.chain.then(() => considerNow(engine, repo, trigger, by));
-    // allow(silent-catch): the chain only orders decisions; a failure reaches whoever asked, through `next`.
+    // the chain only orders decisions; a failure reaches whoever asked, through `next`.
     rec.chain = next.catch(() => undefined).finally(() => touch(engine, repo));
     return next;
 };

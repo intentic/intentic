@@ -66,7 +66,7 @@ export const createVerificationLedger = (params: { readonly file?: JsonFile<Veri
         await params.file.update(change);
     };
     return {
-        // allow(silent-catch): an unreadable ledger waits on nobody; the next ask writes it again.
+        // an unreadable ledger waits on nobody; the next ask writes it again.
         awaiting: () => read().catch((): VerificationLedgerContents => ({})),
         want: async (name, url) => {
             let fresh = false;
@@ -133,7 +133,7 @@ export const createAccountVerification = (params: {
                 return;
             }
             if (verdict.wanted) {
-                // allow(silent-catch): an ask that could not be kept is kept by the next read, or by the next refusal.
+                // an ask that could not be kept is kept by the next read, or by the next refusal.
                 await ledger.want(file.name, verdict.url).catch(() => false);
                 return;
             }
@@ -141,14 +141,14 @@ export const createAccountVerification = (params: {
             if (authFileCooling(file)?.verify !== undefined && file.auth_index !== undefined) {
                 await params.resetQuota(file.auth_index);
             }
-            // allow(silent-catch): an ask that could not be dropped is dropped by the next read.
+            // an ask that could not be dropped is dropped by the next read.
             await ledger.clear(file.name).catch(() => false);
         },
         keepProxyAsks: async (files, awaiting) => {
             await Promise.all(
                 files.flatMap((file) => {
                     const url = authFileCooling(file)?.verify;
-                    // allow(silent-catch): an ask that could not be kept here is kept by the next listing, read or refusal.
+                    // an ask that could not be kept here is kept by the next listing, read or refusal.
                     return url === undefined || file.name === undefined || awaiting[file.name] !== undefined ? [] : [ledger.want(file.name, url).catch(() => false)];
                 }),
             );

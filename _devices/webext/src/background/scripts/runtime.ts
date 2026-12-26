@@ -39,10 +39,10 @@ export const scriptsApi = (): chrome.UserScriptsApi | undefined => {
         return undefined;
     }
     try {
-        // allow(silent-catch): an answer that rejects later says nothing about whether the API is there
+        // an answer that rejects later says nothing about whether the API is there
         void api.getScripts().catch(() => undefined);
         return api;
-        // allow(silent-catch): a build that defines the API but throws on calling it has none to use, which is what undefined says
+        // a build that defines the API but throws on calling it has none to use, which is what undefined says
     } catch {
         return undefined;
     }
@@ -225,7 +225,7 @@ const pageOf = (url: string | undefined): string => {
     try {
         const parsed = new URL(url ?? "");
         return `${parsed.host}${parsed.pathname}`.slice(0, 120);
-        // allow(silent-catch): an address that does not parse names no page, which is what the empty string says
+        // an address that does not parse names no page, which is what the empty string says
     } catch {
         return "";
     }

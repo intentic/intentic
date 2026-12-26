@@ -413,7 +413,7 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
         },
         sweep: (gone) => {
             const run = sweeps.then(() => sweepOnce(gone));
-            // allow(silent-catch): this sweep's caller has its rejection from `run`; the chain only orders the next sweep.
+            // this sweep's caller has its rejection from `run`; the chain only orders the next sweep.
             sweeps = run.catch(() => undefined);
             return run;
         },

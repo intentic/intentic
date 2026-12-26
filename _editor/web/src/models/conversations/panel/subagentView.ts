@@ -19,7 +19,7 @@ export interface SubagentOnScreen {
     readonly id: string;
 }
 
-// allow(module-state): per window, as the panes it rides are.
+// per window, as the panes it rides are.
 export const subagentOnScreen = shallowRef<SubagentOnScreen | undefined>();
 
 export const showSubagent = (parentId: string, id: string): void => {
@@ -61,7 +61,7 @@ export const parentCardOf = (agent: FleetAgent | undefined, cardOf: (id: string)
 
 // The spawned subagents the reader chose to write to directly ("Write to it" on the subagent bar), whose chats show the
 // composer again. By conversation, for as long as this window holds it: a choice about this chat, not a setting.
-// allow(module-state): per window, as the conversations it names are.
+// per window, as the conversations it names are.
 const writing = shallowReactive(new WeakSet<Conversation>());
 
 export const writesTo = (conversation: Conversation): boolean => writing.has(conversation);

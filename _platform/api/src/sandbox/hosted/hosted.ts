@@ -350,7 +350,7 @@ export const wakeHosted = async (
     // it names (hosted-project.ts).
     let held: Readonly<Record<string, string>> | undefined;
     if (heal !== undefined && ingressEnabled(config)) {
-        // allow(silent-catch): a read that fails is not a verdict; the plain start below runs and the next wake asks again
+        // a read that fails is not a verdict; the plain start below runs and the next wake asks again
         const launch = await getMachineLaunch(config.hosted.flyApiToken, hosted.appName, hosted.machineId).catch(() => undefined);
         const probing = launch?.env?.[STATE_PROBE_ENV] !== undefined;
         held = launch?.env;

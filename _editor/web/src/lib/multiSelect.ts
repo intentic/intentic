@@ -8,7 +8,7 @@ export const clickIntent = (keys: Pick<MouseEvent, `shiftKey` | `ctrlKey` | `met
     if (keys.shiftKey && anchored) {
         return `range`;
     }
-    // allow(modifier-tiers): a click, where a Mac's ⌃ opens the context menu before it could toggle anything.
+    // a click, where a Mac's ⌃ opens the context menu before it could toggle anything.
     return keys.ctrlKey || keys.metaKey ? `toggle` : `single`;
 };
 

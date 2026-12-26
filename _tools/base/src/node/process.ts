@@ -193,7 +193,7 @@ const groupHasLivingMember = (pgid: number): boolean | undefined => {
     try {
         names = readdirSync("/proc").filter((name) => NUMERIC.test(name));
     } catch {
-        // allow(silent-catch): no readable /proc (a sandboxed runtime) is "cannot say", which keeps signal 0's answer.
+        // no readable /proc (a sandboxed runtime) is "cannot say", which keeps signal 0's answer.
         return undefined;
     }
     for (const name of names.toReversed()) {
@@ -201,7 +201,7 @@ const groupHasLivingMember = (pgid: number): boolean | undefined => {
         try {
             stat = procStatOf(name);
         } catch {
-            // allow(silent-catch): a process this one may not read (a hidepid mount) is "cannot say", the stricter side.
+            // a process this one may not read (a hidepid mount) is "cannot say", the stricter side.
             return undefined;
         }
         if (stat !== "gone" && stat.group === pgid && !EXITED_STATES.has(stat.state)) {

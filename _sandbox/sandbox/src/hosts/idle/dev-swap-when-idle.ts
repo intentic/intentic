@@ -49,7 +49,7 @@ const readGate = async (deps: DevSwapWhenIdleDeps, host: string): Promise<GateLo
         }
         return result.ok ? readDevRebuildLog(result.message) : undefined;
     } catch {
-        // allow(silent-catch): a device asleep or a read killed at its deadline; the build carries on, and so does the wait
+        // a device asleep or a read killed at its deadline; the build carries on, and so does the wait
         return undefined;
     }
 };

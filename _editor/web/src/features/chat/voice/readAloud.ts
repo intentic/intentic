@@ -14,7 +14,7 @@ export interface Reading {
     readonly excerpt: string;
 }
 
-// allow(module-state): the page's one player reads one reply at a time, so what it reads is the page's too
+// the page's one player reads one reply at a time, so what it reads is the page's too
 const reading = shallowRef<Reading | undefined>();
 
 const EXCERPT_CHARS = 72;

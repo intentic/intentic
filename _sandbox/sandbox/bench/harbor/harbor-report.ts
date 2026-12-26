@@ -181,7 +181,7 @@ const streamCostOf = async (agentDir: string): Promise<number | undefined> => {
         let event: { type?: string; total_cost_usd?: unknown };
         try {
             event = JSON.parse(line);
-            // allow(silent-catch): a line cut off as a stopped CLI was writing it is no result; the others still are.
+            // a line cut off as a stopped CLI was writing it is no result; the others still are.
         } catch {
             continue;
         }

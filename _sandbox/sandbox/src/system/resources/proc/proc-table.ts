@@ -24,7 +24,7 @@ const procFile = (path: string): string => {
         // allow(daemon-sync-io): as above; the whole file is one read
         return line.toString("utf8", 0, readSync(fd, line, 0, LINE_BYTES, 0));
     } catch {
-        // allow(silent-catch): the process exited between the listing and this read, the ordinary case; it is not in the table
+        // the process exited between the listing and this read, the ordinary case; it is not in the table
         return "";
     } finally {
         if (fd !== undefined) {

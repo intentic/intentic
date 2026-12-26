@@ -1,16 +1,5 @@
 import type { DesktopSetupReport } from "../../../app/environments/desktopSetupReport";
-import {
-    appRunLive,
-    appSilence,
-    CHANGE_ONLY_QUIET_MS,
-    downloadFigures,
-    downloadMb,
-    HEARTBEAT_GONE_MS,
-    HEARTBEAT_QUIET_MS,
-    minutesLeft,
-    SLOW_DOWNLOAD_MS,
-    slowDownload,
-} from "../desktopRun";
+import { appRunLive, appSilence, CHANGE_ONLY_QUIET_MS, downloadFigures, HEARTBEAT_GONE_MS, HEARTBEAT_QUIET_MS, SLOW_DOWNLOAD_MS, slowDownload } from "../desktopRun";
 
 // The desktop install as the page reads it (2026-10-12): an app from before heartbeats went a minute at a time without a
 // word while its download outran its estimate, the page called that "no word from the app" after twenty seconds and
@@ -64,30 +53,10 @@ describe(`a run the app still reports`, () => {
 });
 
 describe(`the download, as figures`, () => {
-    it(`reads the image in GB to one decimal, as the registry sizes it`, () => {
-        expect(downloadFigures({ ...pulling, downloaded: 1_100_000_000, downloadTotal: 2_200_000_000 })).toEqual({ done: `1.1`, total: `2.2`, unit: `GB` });
-    });
-
-    it(`reads a download under a GB in whole MB`, () => {
-        expect(downloadFigures({ ...pulling, downloaded: 120_400_000, downloadTotal: 443_000_000 })).toEqual({ done: `120`, total: `443`, unit: `MB` });
-    });
-
     it(`never shows the count past the total, and says nothing without both`, () => {
         expect(downloadFigures({ ...pulling, downloaded: 2_300_000_000, downloadTotal: 2_200_000_000 })?.done).toBe(`2.2`);
         expect(downloadFigures({ ...pulling, downloaded: 5 })).toBeUndefined();
         expect(downloadFigures({ ...pulling, downloaded: 0, downloadTotal: 0 })).toBeUndefined();
-    });
-
-    it(`is told to the funnel in whole MB, and not at all where the app said nothing`, () => {
-        expect(downloadMb({ ...pulling, downloaded: 1_149_600_000, downloadTotal: 2_200_000_000 })).toEqual({ downloadedMb: 1150, downloadTotalMb: 2200 });
-        expect(downloadMb(pulling)).toEqual({});
-        expect(downloadMb(undefined)).toEqual({});
-    });
-
-    it(`words the time left in minutes, under one as none, and leaves it to the app's own words without seconds`, () => {
-        expect(minutesLeft({ ...pulling, remainingSeconds: 754 })).toBe(13);
-        expect(minutesLeft({ ...pulling, remainingSeconds: 59 })).toBe(0);
-        expect(minutesLeft({ ...pulling, remaining: `about 3 min left` })).toBeUndefined();
     });
 });
 

@@ -49,7 +49,7 @@ const json = (status: number, body: unknown): Response =>
 
 // A request's JSON body, or undefined for one that does not parse.
 const bodyOf = (request: Request): Promise<unknown> =>
-    // allow(silent-catch): a body that does not parse is the caller's mistake, which the route answers with a 400 or 404.
+    // a body that does not parse is the caller's mistake, which the route answers with a 400 or 404.
     request.json().catch(() => undefined);
 
 // Generated once per workspace, shared with the container as its JWT secret. Only an absent file is minted over: one
@@ -196,7 +196,7 @@ const adoptLegacyState = async (api: ExtensionServerApi): Promise<void> => {
         await adopt(join(legacy, SECRET_FILE), join(api.stateDir, SECRET_FILE));
         await adopt(join(legacy, PORT_FILE), join(api.stateDir, PORT_FILE));
         await adopt(join(api.workspaceRoot, LEGACY_BUNDLE), join(api.cacheDir, BUNDLE_DIR));
-        // allow(silent-catch): the old directory holding something else of its own is reason enough to leave it
+        // the old directory holding something else of its own is reason enough to leave it
         await rmdir(legacy).catch(() => undefined);
     } catch (error) {
         api.log(`what an earlier version kept could not be moved into this extension's own directories: ${errorMessage(error)}`);

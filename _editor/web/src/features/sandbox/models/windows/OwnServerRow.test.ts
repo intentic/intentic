@@ -19,7 +19,7 @@ jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }
 // opened a second time.
 const largerWindow = jest.fn(async (_ask: { id: string; model: string; tokens: number }): Promise<LargerWindow> => ({ model: ``, catalog: { models: [], default: `` } }));
 const realSandboxRpc = { ...(await import("../../../../client/sandbox/sandboxRpc")) };
-// allow(editor-module-mock): the row presses through the plain client of the sandbox on screen; only the daemon stands in.
+// the row presses through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ endpoints: { largerWindow } }) }));
 
 const { queryClient } = await import("../../../../lib/queryPersistence");

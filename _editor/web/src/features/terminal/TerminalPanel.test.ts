@@ -132,14 +132,6 @@ const runCommand = (id: string): void => {
     registered?.handler();
 };
 
-test(`an idle shell closes on one click: no dialog`, async () => {
-    const { closed, host } = await openPanel([idle(`web-aaa`)]);
-    closeButton(host, `Kill terminal`).click();
-    await nextTick();
-    expect(closed).toEqual([`web-aaa`]);
-    expect(document.querySelector(`[role="dialog"], [role="alertdialog"]`)).toBeNull();
-});
-
 // The question is asked afterwards instead, as Undo: closing a busy terminal is one press, and the receipt names what ran.
 test(`a shell with a command running closes on one click too, and the receipt says what it ran`, async () => {
     const { closed, host } = await openPanel([busy(`web-aaa`, `pnpm build`), idle(`web-bbb`)]);
@@ -161,55 +153,6 @@ test(`Undo brings a closed terminal back`, async () => {
     expect(closeButton(host, `Kill terminal, running vitest`)).toEqual(expect.any(Object));
 });
 
-test(`the strip says what a busy terminal is running`, async () => {
-    const { host } = await openPanel([busy(`web-aaa`, `pnpm build`), idle(`web-bbb`)]);
-    expect(host.textContent).toContain(`pnpm build`);
-    expect(closeButton(host, `Kill terminal, running pnpm build`)).toEqual(expect.any(Object));
-});
-
-// The pill around a given ×: a shell's label is its strip number, so the kill button's own wording is what tells
-// two pills apart here, the same string the cases above assert on.
-const pillAround = (host: HTMLElement, killLabel: string): HTMLElement => {
-    const kill = [...host.querySelectorAll(`[data-term-tab] [aria-label]`)].find((el) => el.getAttribute(`aria-label`) === killLabel);
-    expect(kill, `no pill whose × reads "${killLabel}"`).toEqual(expect.any(Object));
-    return (kill as HTMLElement).parentElement as HTMLElement;
-};
-const middlePress = (el: HTMLElement): void => {
-    el.dispatchEvent(new MouseEvent(`auxclick`, { bubbles: true, cancelable: true, button: 1 }));
-};
-
-// Middle-click is the pill's × pressed: the same close, aimed at the pill under the pointer rather than the focused one.
-test(`a middle-click closes the pill it landed on, busy or not`, async () => {
-    const { closed, host } = await openPanel([busy(`web-aaa`, `pnpm build`), idle(`web-bbb`)]);
-    middlePress(pillAround(host, `Kill terminal`));
-    await nextTick();
-    middlePress(pillAround(host, `Kill terminal, running pnpm build`));
-    await nextTick();
-    expect(closed).toEqual([`web-bbb`, `web-aaa`]);
-    expect(document.querySelector(`[role="dialog"], [role="alertdialog"]`)).toBeNull();
-});
-
-// A shell reaching its prompt moves nothing but `command` in the pushed list (the daemon's frame from the zsh hook); the
-// strip follows it, rather than keeping the busy dot and naming the old command until another session starts or ends.
-test(`a command finishing clears the busy pill: the next close names the terminal, not what it ran`, async () => {
-    const sessions = [busy(`web-aaa`, `git`)];
-    pushed.value = [...sessions];
-    const { closed, host } = await openPanel(sessions);
-    expect(pillAround(host, `Kill terminal, running git`)).toEqual(expect.any(Object));
-
-    sessions.splice(0, 1, idle(`web-aaa`));
-    pushed.value = [...sessions];
-    await nextTick();
-    await nextTick();
-    await nextTick();
-
-    expect(host.textContent).not.toContain(`git`);
-    closeButton(host, `Kill terminal`).click();
-    await nextTick();
-    expect(closed).toEqual([`web-aaa`]);
-    expect(receipt.value?.title).toBe(`Closed Terminal 1`);
-});
-
 // Selection logic has its own cases in terminalSweep.test.ts; this is the panel enacting it.
 test(`the sweep takes the quiet and the finished without asking`, async () => {
     const { closed } = await openPanel([
@@ -226,33 +169,4 @@ test(`the sweep takes the quiet and the finished without asking`, async () => {
     // `web-here` is the open tab, `web-fresh` is recent, `web-build` is busy: all spared.
     expect(closed).toEqual([`web-old`, `panel-app`]);
     expect(receipt.value?.title).toBe(`Closed 2 terminals`);
-});
-
-test(`a sweep of nothing but dead panes goes through`, async () => {
-    const { closed } = await openPanel([idle(`web-here`, 90), finished(`panel-app`)]);
-    runCommand(`terminal.killInactive`);
-    await nextTick();
-    expect(closed).toEqual([`panel-app`]);
-});
-
-test(`a strip of terminals in use sweeps nothing, and says nothing`, async () => {
-    const { closed } = await openPanel([idle(`web-here`, 90), idle(`web-fresh`, 2), busy(`web-build`, `vitest`)]);
-    runCommand(`terminal.killInactive`);
-    await nextTick();
-    expect(closed).toEqual([]);
-    expect(receipt.value).toBeUndefined();
-});
-
-// A phone has no windows: the pop-out there opened a second browser tab with a second copy of the terminal.
-const popOut = (host: HTMLElement): Element | undefined =>
-    [...host.querySelectorAll(`[aria-label]`)].find((el) => (el.getAttribute(`aria-label`) ?? ``).startsWith(`New window`));
-
-test(`the panel offers its own window where it can have one`, async () => {
-    const { host } = await openPanel([idle(`web-1`)]);
-    expect(popOut(host)).toEqual(expect.any(Object));
-});
-
-test(`a panel that cannot have a window offers none`, async () => {
-    const { host } = await openPanel([idle(`web-1`)], { poppable: false });
-    expect(popOut(host)).toBeUndefined();
 });

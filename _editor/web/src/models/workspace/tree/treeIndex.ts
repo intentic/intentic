@@ -14,7 +14,7 @@ type Lazy = ReadonlyMap<string, Listing>;
  * search, its picker) builds the whole map, once per index, in the order the walk always gave.
  */
 
-// allow(module-state): keyed by the listings themselves, which are replaced and never edited, so it cannot go stale or cross sandboxes.
+// keyed by the listings themselves, which are replaced and never edited, so it cannot go stale or cross sandboxes.
 const keyedListings = new WeakMap<Listing, ReadonlyMap<string, WorkspaceTreeEntry>>();
 const keyed = (listing: Listing): ReadonlyMap<string, WorkspaceTreeEntry> => {
     const known = keyedListings.get(listing);

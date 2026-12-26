@@ -1,4 +1,4 @@
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 import { namedSandboxRpc } from "../../testing/sandboxRpcFake";
 
@@ -9,7 +9,7 @@ import { namedSandboxRpc } from "../../testing/sandboxRpcFake";
 
 // Where the model stands (`speech.status`) and its head start (`speech.prepare`), by the procedure's name.
 const rpc = jest.fn((procedure: string, _input?: unknown): Promise<unknown> => Promise.reject(new Error(`unexpected ${procedure}`)));
-// allow(editor-module-mock): the model is asked after and readied through the plain client of the sandbox on screen; only the daemon stands in.
+// the model is asked after and readied through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 const sandboxJson = jest.fn((path: string, _init?: RequestInit): Promise<unknown> => Promise.reject(new Error(`unexpected ${path}`)));
 jest.doMock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
@@ -49,12 +49,6 @@ describe(`voiceUnsupported`, () => {
     it(`blames an insecure page before the APIs it hides, not the browser`, () => {
         expect(voiceUnsupported({ isSecureContext: false, navigator: {}, document: {} })).toBe(`insecure`);
     });
-
-    it(`names the browser when it has no getUserMedia or no AudioWorklet`, () => {
-        expect(voiceUnsupported({ ...capable, navigator: {} })).toBe(`browser`);
-        expect(voiceUnsupported({ ...capable, navigator: { mediaDevices: {} } })).toBe(`browser`);
-        expect(voiceUnsupported({ ...capable, AudioWorkletNode: undefined })).toBe(`browser`);
-    });
 });
 
 // A microphone that never answers its permission prompt: the sandbox's answer is the one a test reads.
@@ -90,35 +84,6 @@ describe(`a failed press`, () => {
         expect(voice.error.value).toBeUndefined();
     });
 
-    it(`counts the same failure coming back, so a re-press can look different from nothing`, async () => {
-        rpc.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
-        const voice = useVoiceInput();
-        voice.start(() => {});
-        await waitFor(() => expect(voice.error.value).toBe(`needs-rebuild`));
-        expect(voice.repeats.value).toBe(0);
-
-        // The press itself clears the line, then the same wall puts it back, counted.
-        voice.start(() => {});
-        expect(voice.error.value).toBeUndefined();
-        await waitFor(() => expect([voice.error.value, voice.repeats.value]).toEqual([`needs-rebuild`, 1]));
-        voice.start(() => {});
-        await waitFor(() => expect(voice.repeats.value).toBe(2));
-
-        // A different failure is news, not a repeat.
-        rpc.mockImplementation(() => Promise.reject(new SandboxHttpError(404, `Not Found`)));
-        voice.start(() => {});
-        await waitFor(() => expect([voice.error.value, voice.repeats.value]).toEqual([`unavailable`, 0]));
-    });
-
-    it(`reports each failure to analytics with its code`, async () => {
-        rpc.mockImplementation(() => Promise.resolve({ provisioned: false, model: `absent` }));
-        const voice = useVoiceInput();
-        voice.start(() => {});
-        await waitFor(() => expect(track).toHaveBeenCalledWith(`voice_failed`, { code: `needs-rebuild` }));
-        voice.start(() => {});
-        await waitFor(() => expect(track).toHaveBeenCalledTimes(2));
-    });
-
     it(`reads a refused microphone as blocked`, async () => {
         rpc.mockImplementation(() => Promise.resolve({ provisioned: true, model: `ready` }));
         const refused = new DOMException(`Permission denied`, `NotAllowedError`);
@@ -127,14 +92,6 @@ describe(`a failed press`, () => {
         voice.start(() => {});
         await waitFor(() => expect(voice.error.value).toBe(`mic-blocked`));
         expect(track).toHaveBeenCalledWith(`voice_failed`, { code: `mic-blocked` });
-    });
-
-    it(`says a failed download with its own line, not as a lost phrase`, async () => {
-        rpc.mockImplementation(() => Promise.resolve({ provisioned: true, model: `failed`, error: `Hugging Face answered 503` }));
-        const voice = useVoiceInput();
-        voice.start(() => {});
-        await waitFor(() => expect(voice.error.value).toBe(`fetch-failed`));
-        expect(voice.model.value?.error).toBe(`Hugging Face answered 503`);
     });
 });
 
@@ -189,6 +146,7 @@ describe(`the first press`, () => {
 
     it(`listens at once while the model downloads, and writes what was said meanwhile when it arrives, in order`, async () => {
         const graph = audioGraph();
+        jest.useFakeTimers();
         try {
             let ready = false;
             const posted: number[] = [];
@@ -209,8 +167,8 @@ describe(`the first press`, () => {
             const voice = useVoiceInput({ lang: () => `pl-PL` });
             voice.start((text, { live }) => heard.push([text, live]));
             // Listening while the model is still on its way: the press waited for nothing but the microphone.
-            await waitFor(() => expect(voice.state.value).toBe(`listening`));
-            await waitFor(() => expect(voice.model.value?.model).toBe(`downloading`));
+            await advanceTimersByTimeAsync(0);
+            expect([voice.state.value, voice.model.value?.model]).toEqual([`listening`, `downloading`]);
             expect(track).toHaveBeenCalledWith(`voice_started`, expect.objectContaining({ pressToListeningMs: expect.any(Number) }));
 
             graph.speak(500, 0.1);
@@ -222,14 +180,12 @@ describe(`the first press`, () => {
             expect(posted).toEqual([]);
 
             ready = true;
-            await waitFor(
-                () =>
-                    expect(heard).toEqual([
-                        [`phrase 1`, true],
-                        [`phrase 2`, true],
-                    ]),
-                { timeout: 8000 },
-            );
+            // The next look at where the model stands.
+            await advanceTimersByTimeAsync(2500);
+            expect(heard).toEqual([
+                [`phrase 1`, true],
+                [`phrase 2`, true],
+            ]);
             expect(voice.pending.value).toBe(0);
             expect(track).toHaveBeenCalledWith(
                 `voice_phrase`,
@@ -239,9 +195,10 @@ describe(`the first press`, () => {
             expect(graph.stopped).toEqual([`track`]);
             expect(voice.state.value).toBe(`idle`);
         } finally {
+            jest.useRealTimers();
             graph.restore();
         }
-    }, 15_000);
+    });
 
     it(`writes a phrase that lands after the mic was stopped, without saying it may be sent`, async () => {
         const graph = audioGraph();

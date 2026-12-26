@@ -232,7 +232,7 @@ export class Keyring {
             unlocked: () => this.#unlocked,
             unlock: (unlocked) => this.#hold(unlocked),
             record: async (record) => await this.#record(record),
-            // allow(silent-catch): what waits is taken in at the next unlock if it cannot be now, as before
+            // what waits is taken in at the next unlock if it cannot be now, as before
             takeIn: (opened) => void this.#lock(async () => await this.#takeInPending(opened)).catch(() => undefined),
         });
     }
@@ -456,7 +456,7 @@ export class Keyring {
         try {
             await this.deps.audit(record);
         } catch {
-            // allow(silent-catch): a full disk must not turn a decision already made into a different one
+            // a full disk must not turn a decision already made into a different one
         }
     }
 
@@ -719,7 +719,7 @@ export class Keyring {
         await this.#record({ op: "unlock", outcome: "done", how: opened.how });
         // After the answer, behind whatever is asked next: each sandbox pinned before it showed a post-quantum key is
         // asked for it from its own address (passwords/pins.ts), which may take a network round trip each.
-        // allow(silent-catch): a sandbox that cannot be reached keeps its pin as it is, and is asked again after the next unlock
+        // a sandbox that cannot be reached keeps its pin as it is, and is asked again after the next unlock
         void this.#lock(async () => await this.#pins.completeAll()).catch(() => undefined);
         return { ok: true, unlockedUntil: until };
     }

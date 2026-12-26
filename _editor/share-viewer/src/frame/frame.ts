@@ -127,7 +127,7 @@ const linkClick =
             try {
                 history.pushState({ intenticPage: page }, ``);
             } catch {
-                // allow(silent-catch): a frame that may not add history still opens the page; Back just leaves it.
+                // a frame that may not add history still opens the page; Back just leaves it.
             }
             show(page);
             return;

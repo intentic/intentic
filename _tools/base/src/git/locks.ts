@@ -51,7 +51,7 @@ export const gitProcessRunning = async (procRoot = "/proc"): Promise<boolean | u
         }
         return false;
     } catch {
-        // allow(silent-catch): a /proc that cannot be read is the "cannot tell" this answers, which keeps every lock.
+        // a /proc that cannot be read is the "cannot tell" this answers, which keeps every lock.
         return undefined;
     }
 };

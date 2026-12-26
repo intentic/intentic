@@ -108,7 +108,7 @@ export const toolInput = (input: ToolCardCall["input"], target: string | undefin
     try {
         json = JSON.stringify(input);
     } catch {
-        // allow(silent-catch): a cyclic or BigInt-bearing input is one the card cannot carry, not a failed call.
+        // a cyclic or BigInt-bearing input is one the card cannot carry, not a failed call.
         return undefined;
     }
     if (json === undefined || json === "{}" || json === "[]") {

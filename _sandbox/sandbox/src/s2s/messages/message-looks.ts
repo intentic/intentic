@@ -73,7 +73,7 @@ const blurOf = async (still: Buffer): Promise<string | undefined> => {
         .resize({ ...BLUR, fit: "inside" })
         .webp({ quality: 40 })
         .toBuffer()
-        // allow(silent-catch): a picture with no blur is held by its box alone
+        // a picture with no blur is held by its box alone
         .catch(() => undefined);
     return bytes?.toString("base64");
 };
@@ -92,7 +92,7 @@ const seenVideo = async (name: string, bytes: Buffer): Promise<Seen | undefined>
     if (!isFilm(bytes) || !(await videoToolsPresent())) {
         return undefined;
     }
-    // allow(silent-catch): no memory to write it through is no still, as with no ffmpeg
+    // no memory to write it through is no still, as with no ffmpeg
     const dir = await mkdtemp(join(MEMORY_DIR, "s2s-video-")).catch(() => undefined);
     if (dir === undefined) {
         return undefined;
@@ -151,7 +151,7 @@ export const createMessageLooks = ({ threads, contacts, changed, logger }: Messa
         if (bytes === undefined) {
             return undefined;
         }
-        // allow(silent-catch): a file that is not what it is named, or is broken, has no look: it is offered as the file it is.
+        // a file that is not what it is named, or is broken, has no look: it is offered as the file it is.
         const seen = await (isVideo(name) ? seenVideo(name, bytes) : seenPicture(bytes)).catch(() => undefined);
         const worth = seen !== undefined && !seen.moving && (isVideo(name) || bytes.byteLength > SMALL_BYTES);
         const encoded = worth
@@ -188,7 +188,7 @@ export const createMessageLooks = ({ threads, contacts, changed, logger }: Messa
     return {
         picture,
         prepare: async (message) =>
-            // allow(silent-catch): said in the log; the picture is made again when it is asked for
+            // said in the log; the picture is made again when it is asked for
             prepare(message).catch((error: unknown) => logger.warn({ err: errorMessage(error), message }, "s2s: working out how a message's pictures look failed")),
         catchUp: async (signal) => {
             const messages = (await threads.list()).flatMap((thread) => thread.messages).toSorted((a, b) => b.sentAt - a.sentAt);

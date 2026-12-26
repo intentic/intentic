@@ -142,9 +142,9 @@ const cameras = async (state: BrokerState): Promise<Camera[]> => {
         devices.map(async (device) => {
             const refusal = state.deps.refusal(device);
             const [sees, said] = await Promise.all([
-                // allow(silent-catch): a card that cannot be read sees nothing, and the listing says the switch is off
+                // a card that cannot be read sees nothing, and the listing says the switch is off
                 state.deps.cardSees(device).catch(() => false),
-                // allow(silent-catch): remoted not answering is what the card's own listing is for, below
+                // remoted not answering is what the card's own listing is for, below
                 refusal === undefined ? state.deps.listed(device).catch(() => undefined) : undefined,
             ]);
             return deviceListing({ device, refusal, sees, listed: said }, (ref) => liveOf(state, ref));

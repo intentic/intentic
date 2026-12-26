@@ -28,7 +28,7 @@ const gitSite = (url: string): string | undefined => {
     try {
         parsed = new URL(url);
     } catch {
-        // allow(silent-catch): a prompt naming no URL is then read as plain prompt text, which is the fallback below
+        // a prompt naming no URL is then read as plain prompt text, which is the fallback below
         return undefined;
     }
     return `${parsed.protocol}//${parsed.host.toLowerCase()}`;
@@ -107,7 +107,7 @@ const gitUser = (prompt: string): string | undefined => {
         const user = url === undefined ? "" : decodeURIComponent(new URL(url).username);
         return user === "" ? undefined : user;
     } catch {
-        // allow(silent-catch): a prompt naming no URL names no account, which the box then asks for
+        // a prompt naming no URL names no account, which the box then asks for
         return undefined;
     }
 };

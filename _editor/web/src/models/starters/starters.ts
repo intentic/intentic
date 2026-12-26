@@ -47,7 +47,7 @@ export const useStarters = (): ComputedRef<readonly Starter[]> => {
     return computed(() => startersFor({ repos: computerAgents.value ? [`.`] : panels.value.map((panel) => panel.repo), changes: count.value }));
 };
 
-// allow(module-state): how many places on this window's screen offer the starters outside a chat, so a chat beside one does not offer them twice
+// how many places on this window's screen offer the starters outside a chat, so a chat beside one does not offer them twice
 const boards = ref(0);
 
 /** Whether the board's first slot, which offers the same starters, is on screen. */

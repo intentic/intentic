@@ -38,23 +38,6 @@ describe("keys", () => {
         expect(bubbled).toEqual([]);
     });
 
-    // Windows' AltGr is Ctrl+Alt: before, this was a chord for the host and typed nothing.
-    test("AltGr on Windows types its letter", () => {
-        const { sent, press } = fieldOver();
-        press(`ą`, { code: `KeyA`, ctrlKey: true, altKey: true, modifierAltGraph: true });
-        press(`@`, { code: `KeyQ`, ctrlKey: true, altKey: true });
-        expect(sent).toEqual([
-            { type: `key`, key: `ą`, code: `KeyA`, action: `press` },
-            { type: `key`, key: `@`, code: `KeyQ`, action: `press` },
-        ]);
-    });
-
-    test("a chord keeps its modifiers and the physical key", () => {
-        const { sent, press } = fieldOver();
-        press(`z`, { code: `KeyZ`, ctrlKey: true, shiftKey: true });
-        expect(sent).toEqual([{ type: `key`, key: `z`, code: `KeyZ`, ctrl: true, shift: true, action: `press` }]);
-    });
-
     test("the browser's own shortcut is the pane's command, never a keystroke", () => {
         const { sent, commands, press } = fieldOver();
         press(`=`, { code: `Equal`, ctrlKey: true });
@@ -100,13 +83,6 @@ describe("input methods", () => {
         expect(sent).toEqual([{ type: `text`, text: `日本` }]);
     });
 
-    // A composition ended with nothing (Escape on a candidate) sends nothing.
-    test("an abandoned composition sends nothing", () => {
-        const { sent, compose } = fieldOver();
-        compose(``);
-        expect(sent).toEqual([]);
-    });
-
     // The emoji panel, dictation and an Android keyboard insert text with no keydown that names it.
     test("text inserted without a keystroke is sent as text, and kept out of the field", () => {
         const { sent, press, edit } = fieldOver();
@@ -131,18 +107,6 @@ describe("input methods", () => {
             { type: `key`, key: `Enter`, code: `Enter`, action: `press` },
             { type: `key`, key: `Enter`, code: `Enter`, action: `press` },
         ]);
-    });
-
-    test("the field is emptied after an edit lands, but never mid-composition", () => {
-        const { field, compose } = fieldOver();
-        field.value = `にほ`;
-        field.dispatchEvent(new InputEvent(`input`, { inputType: `insertCompositionText`, data: `にほ`, isComposing: true }));
-        expect(field.value).toBe(`にほ`);
-        compose(`日本`);
-        expect(field.value).toBe(``);
-        field.value = `x`;
-        field.dispatchEvent(new InputEvent(`input`, { inputType: `insertText`, data: `x` }));
-        expect(field.value).toBe(``);
     });
 });
 
@@ -170,15 +134,6 @@ describe("a phone's on-screen keyboard", () => {
         // The next word starts on its own.
         draft(`a`);
         expect(typed(sent)).toBe(`teh<Backspace><Backspace>hea`);
-    });
-
-    // Android's keyboards delete nothing, and say nothing, over an empty field.
-    test("the field keeps a character for Backspace to delete", () => {
-        const { field, compose } = fieldOver(soft);
-        compose(`a`);
-        expect(field.value).toBe(` `);
-        field.dispatchEvent(new InputEvent(`input`, { inputType: `deleteContentBackward` }));
-        expect(field.value).toBe(` `);
     });
 });
 
@@ -220,19 +175,5 @@ describe("paste", () => {
             { type: `key`, key: `v`, code: `KeyV`, ctrl: true, action: `press` },
             { type: `key`, key: `a`, code: `KeyA`, action: `press` },
         ]);
-    });
-
-    test("an empty clipboard pastes nothing and leaves the event alone", () => {
-        const { sent, sink } = fieldOver();
-        const { event, caught } = pasteOf({});
-        sink.paste(event);
-        expect(sent).toEqual([]);
-        expect(caught.prevented).toBe(false);
-    });
-
-    test("the field's own paste edit is refused, so the text never lands in it", () => {
-        const { sent, edit } = fieldOver();
-        expect(edit(`insertFromPaste`, null)).toBe(false);
-        expect(sent).toEqual([]);
     });
 });

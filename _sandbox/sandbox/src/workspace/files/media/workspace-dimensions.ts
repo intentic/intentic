@@ -46,7 +46,7 @@ const videoBox = async (target: string): Promise<Measured | undefined> => {
 };
 
 const measureFile = async (target: string): Promise<Measured | undefined> => {
-    // allow(silent-catch): a file gone between the listing and this read has no box, and is left out like any other
+    // a file gone between the listing and this read has no box, and is left out like any other
     const info = await stat(target).catch(() => undefined);
     if (info === undefined || !info.isFile() || info.size === 0) {
         return undefined;
@@ -56,7 +56,7 @@ const measureFile = async (target: string): Promise<Measured | undefined> => {
     if (known !== undefined) {
         return known ?? undefined;
     }
-    // allow(silent-catch): a header that will not parse is a file with no box to draw, which is the answer it gets
+    // a header that will not parse is a file with no box to draw, which is the answer it gets
     const measured = await (isVideo(target) ? videoBox(target) : pictureBox(target)).catch(() => undefined);
     held.set(key, measured ?? null);
     return measured;

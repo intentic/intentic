@@ -31,7 +31,7 @@ export const generatedSkillNames = async (skillsRoot: string): Promise<string[]>
     const names = await skillFolderNames(skillsRoot);
     const generated = await Promise.all(
         names.map(async (name) => {
-            // allow(silent-catch): a folder without a readable SKILL.md names no writer, so it is nobody's generated skill.
+            // a folder without a readable SKILL.md names no writer, so it is nobody's generated skill.
             const text = await readFile(join(skillsRoot, name, SKILL_FILE), "utf8").catch(() => undefined);
             return text !== undefined && skillWriterOf(text) !== undefined;
         }),

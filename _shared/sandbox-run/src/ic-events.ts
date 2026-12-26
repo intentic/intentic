@@ -24,7 +24,7 @@ export const icLine = (line: string): IcLine => {
         // SAFETY: only `text` is read here, and it is checked; the rest is ic's own event, whose kinds every reader picks from by name.
         const { text, ...event } = JSON.parse(line) as IcEvent & { text?: unknown };
         return typeof text === `string` ? { text, event: event as IcEvent } : { text: line };
-        // allow(silent-catch): a line that only looks like an event is a line like any other
+        // a line that only looks like an event is a line like any other
     } catch {
         return { text: line };
     }

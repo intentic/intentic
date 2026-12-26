@@ -113,7 +113,7 @@ export const startStage = async (options: StageOptions): Promise<Stage> => {
                 await sleep(1000);
             },
             close: async () => {
-                // allow(silent-catch): a browser that already exited is closed; Xvfb is stopped next either way.
+                // a browser that already exited is closed; Xvfb is stopped next either way.
                 await context.close().catch(() => undefined);
                 await stopXvfb();
             },

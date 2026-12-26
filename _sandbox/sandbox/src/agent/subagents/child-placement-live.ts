@@ -51,7 +51,7 @@ const pendingWork = (services: Pick<Services, "conversations">, now: number): Pe
 let line: Promise<unknown> = Promise.resolve();
 const oneAtATime = <T>(work: () => Promise<T>): Promise<T> => {
     const next = line.then(work);
-    // allow(silent-catch): the failure is the caller's to see on `next`; the line only has to keep moving.
+    // the failure is the caller's to see on `next`; the line only has to keep moving.
     line = next.catch(() => undefined);
     return next;
 };

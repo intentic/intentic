@@ -167,7 +167,7 @@ const startHostGuard = async (services: Pick<Services, "hostGuards" | "secretHos
     try {
         return await startGuard(services.secretHostGuards, services.hostGuards, name, hosts);
     } catch {
-        // allow(silent-catch): answered as "failed", which the agent reads; the value is stored either way.
+        // answered as "failed", which the agent reads; the value is stored either way.
         return "failed";
     }
 };

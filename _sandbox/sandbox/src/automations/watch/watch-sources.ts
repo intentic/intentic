@@ -51,7 +51,7 @@ const timed = async (context: SourceContext, url: string, headers: Record<string
         });
         if (!response.ok) {
             // These checks report refusals by status alone. Release the unread body rather than holding its connection.
-            // allow(silent-catch): cancellation cannot change the HTTP refusal the check already received.
+            // cancellation cannot change the HTTP refusal the check already received.
             await response.body?.cancel().catch(() => undefined);
         }
         return response;

@@ -17,7 +17,7 @@ const tailOf = async (job: BackgroundJob, name: string, bytes: number): Promise<
     try {
         return readRunFile(job.dir, name, bytes).text;
     } catch {
-        // allow(silent-catch): a capture not yet written, already swept or refused as a link has nothing this may show, which the report reads as empty.
+        // a capture not yet written, already swept or refused as a link has nothing this may show, which the report reads as empty.
         return "";
     }
 };
@@ -49,7 +49,7 @@ const capturedAt = (job: BackgroundJob): number | undefined => {
     try {
         return Math.max(job.startedAt, statSync(jobOutputPath(job)).mtimeMs);
     } catch {
-        // allow(silent-catch): a capture the tmp sweep already took has no silence to measure.
+        // a capture the tmp sweep already took has no silence to measure.
         return undefined;
     }
 };

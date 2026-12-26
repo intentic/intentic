@@ -73,7 +73,7 @@ const streamedDispatch = async (services: Services, message: ListenerMessage, ke
     const writer = pipe.writable.getWriter();
     let tail: Promise<unknown> = Promise.resolve();
     const writeLine = (line: string): void => {
-        // allow(silent-catch): a gateway that hung up takes no more frames, and the turn goes on without it
+        // a gateway that hung up takes no more frames, and the turn goes on without it
         tail = tail.then(() => writer.write(`${line}\n`)).catch(() => {});
     };
     const sinks = new Map<string, Promise<void>>();
@@ -105,7 +105,7 @@ const streamedDispatch = async (services: Services, message: ListenerMessage, ke
     const matched = (await admitOnce(services, message.provider, key, () => dispatchListenerMessage(services, message, DEBOUNCE_MS, makeStream))) ?? [];
     void Promise.all(matched.map((id) => sinks.get(id) ?? Promise.resolve()))
         .then(() => tail)
-        // allow(silent-catch): closing a pipe the gateway already hung up on has nobody left to tell
+        // closing a pipe the gateway already hung up on has nobody left to tell
         .finally(() => writer.close().catch(() => {}));
     return new Response(pipe.readable.pipeThrough(new TextEncoderStream()), { headers: { "content-type": "application/x-ndjson" } });
 };

@@ -394,7 +394,7 @@ export const createFrameLedger = (shellEdits?: ShellEdits, now: () => number = D
         }
         try {
             return await shellEdits(startedAt);
-            // allow(silent-catch): a tree that could not be read attributes no edit, leaving what the edit calls said.
+            // a tree that could not be read attributes no edit, leaving what the edit calls said.
         } catch {
             return [];
         }

@@ -94,7 +94,7 @@ export const leaveKitTab = async (place: KitPlace): Promise<void> => {
     if (place.restore === undefined || place.restore === place.tabId) {
         return;
     }
-    // allow(silent-catch): the agent's tab may have closed meanwhile, and then there is nothing to give back
+    // the agent's tab may have closed meanwhile, and then there is nothing to give back
     await chrome.tabs.update(place.restore, { active: true }).catch(() => undefined);
 };
 
@@ -102,12 +102,12 @@ export const leaveKitTab = async (place: KitPlace): Promise<void> => {
 // still showing in the agent's own window that the kit no longer remembers), else left where it is but discardable again,
 // since it may be one the person has since started using.
 export const releaseKitTab = async (tabId: number, close: boolean): Promise<void> => {
-    // allow(silent-catch): a tab already closed is released
+    // a tab already closed is released
     await (close ? chrome.tabs.remove(tabId) : chrome.tabs.update(tabId, { autoDiscardable: true }).then(() => undefined)).catch(() => undefined);
 };
 
 const keepLoaded = async (tabId: number): Promise<void> => {
-    // allow(silent-catch): an older browser without autoDiscardable leaves the tab discardable, which costs only a reload
+    // an older browser without autoDiscardable leaves the tab discardable, which costs only a reload
     await chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => undefined);
 };
 

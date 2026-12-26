@@ -6,7 +6,7 @@ import type { Logger } from "pino";
 // during it fires late by the whole of it. What keeps a wall-clock schedule hears the wake here and looks again, instead
 // of a backstop timer.
 
-// allow(module-state): the listeners of this process's own schedules, each taken back out by its owner's stop
+// the listeners of this process's own schedules, each taken back out by its owner's stop
 const listeners = new Set<() => void>();
 
 /** Hears the machine waking, the moment it is noticed; returns the unsubscribe. */

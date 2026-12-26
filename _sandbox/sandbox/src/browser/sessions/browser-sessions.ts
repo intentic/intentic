@@ -161,7 +161,7 @@ const watchPageSession = async (record: BrowserSessionRecord, context: BrowserCo
     });
     entry.page.once("close", () => void session.detach().catch(() => undefined));
     await session.send("Page.enable").catch(() => undefined);
-    // allow(silent-catch): its file chooser and permission asks (permissions/arm-page.ts); a page closing has none left.
+    // its file chooser and permission asks (permissions/arm-page.ts); a page closing has none left.
     void armPageTools(record, entry.page, entry.id, session, () => windowChanged(record, true)).catch(() => undefined);
     await watchLoading(session, entry.navigation, () => navigationMoved(record, entry), hear);
     // Its target id, which the tab helper's sound is keyed by (window-summary.ts): read now, so the tab is listed with its
@@ -519,7 +519,7 @@ export const pickBrowserPage = async (name: string, pageId: string): Promise<Pag
     if (record === undefined || entry === undefined || entry.closed) {
         return undefined;
     }
-    // allow(silent-catch): a tab closing as it is picked is answered by its own close event.
+    // a tab closing as it is picked is answered by its own close event.
     await entry.page.bringToFront().catch(() => undefined);
     record.picks = (record.picks ?? 0) + 1;
     bringForward(record, entry.id);

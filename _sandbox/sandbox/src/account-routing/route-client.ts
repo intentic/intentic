@@ -185,7 +185,7 @@ const platformRouteCall =
     (call) => callPlatform(config, { ...call, unreached: "nothing was sent" });
 
 // One client per daemon (keyed by its config, the one object every caller holds), so every sender shares its cache of passes.
-// allow(module-state): one route client per daemon's services, shared by the outbox and every routed send.
+// one route client per daemon's services, shared by the outbox and every routed send.
 const clients = new WeakMap<Config, RouteClient>();
 
 export const routeClientOf = (services: { readonly config: Config }): RouteClient => {

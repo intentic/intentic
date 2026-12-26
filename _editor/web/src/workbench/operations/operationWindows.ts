@@ -69,7 +69,7 @@ const travels = (sent: unknown): boolean => {
         structuredClone(sent);
         return true;
     } catch {
-        // allow(silent-catch): the answer is the finding; what cannot travel is told without it, and said by its caller
+        // the answer is the finding; what cannot travel is told without it, and said by its caller
         return false;
     }
 };

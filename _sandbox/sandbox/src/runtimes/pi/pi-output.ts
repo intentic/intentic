@@ -62,7 +62,7 @@ const createRepair = ({ full, tools, report, notify }) => {
             Promise.resolve()
                 .then(() => report(kind))
                 .catch(
-                    // allow(silent-catch): a count the daemon could not take loses one figure from the usage row, never the turn
+                    // a count the daemon could not take loses one figure from the usage row, never the turn
                     () => undefined,
                 ),
         );
@@ -78,7 +78,7 @@ const createRepair = ({ full, tools, report, notify }) => {
             const names = tools();
             return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
         } catch {
-            // allow(silent-catch): a Pi that cannot list its tools gets no name repair, which is Pi's own behaviour
+            // a Pi that cannot list its tools gets no name repair, which is Pi's own behaviour
             return [];
         }
     };

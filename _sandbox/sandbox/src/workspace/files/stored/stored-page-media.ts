@@ -121,7 +121,7 @@ const headOf = async (path: string, handle?: FileHandle): Promise<Uint8Array | u
     if (handle !== undefined) {
         return readHead(handle);
     }
-    // allow(silent-catch): a file that cannot be opened is refused by the caller, which says why.
+    // a file that cannot be opened is refused by the caller, which says why.
     const own = await open(path, "r").catch(() => undefined);
     if (own === undefined) {
         return undefined;
@@ -162,7 +162,7 @@ export const openRecorded = async (file: PageMediaFile, roots: readonly string[]
     if (!inside(file.path)) {
         return NOT_SERVED;
     }
-    // allow(silent-catch): a file that cannot be resolved is not served, in the one answer every such file gets.
+    // a file that cannot be resolved is not served, in the one answer every such file gets.
     const real = await realpath(file.path).catch(() => undefined);
     // Served as the type its name says, never the manifest's word for it.
     const type = real === undefined ? undefined : streamedTypeOf(real);
@@ -171,7 +171,7 @@ export const openRecorded = async (file: PageMediaFile, roots: readonly string[]
     }
     // Without following a link, and without waiting: a pipe named like a take would otherwise hold the open, and a thread of
     // the daemon's file I/O with it, until something wrote to it. Neither changes how a regular file reads.
-    // allow(silent-catch): a file that cannot be opened (gone, or its last part now a link) is answered as gone.
+    // a file that cannot be opened (gone, or its last part now a link) is answered as gone.
     const handle = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
     if (handle === undefined) {
         return NOT_SERVED;

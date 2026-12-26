@@ -78,10 +78,10 @@ export const moveFile = async (from: string, target: string): Promise<void> => {
 
 // Removes the staged files nobody will come for. Best-effort: a file another daemon life is still moving is younger.
 export const sweepStaged = async (dir: string, now: number = Date.now()): Promise<void> => {
-    // allow(silent-catch): no directory yet is nothing staged.
+    // no directory yet is nothing staged.
     const names = await readdir(dir).catch((): string[] => []);
     for (const name of names.filter((entry) => STAGED.test(entry))) {
-        // allow(silent-catch): a file gone between the list and the look was moved or swept already.
+        // a file gone between the list and the look was moved or swept already.
         const at = await stat(join(dir, name)).catch(() => undefined);
         if (at !== undefined && now - at.mtimeMs > STAGED_FOR_MS) {
             await rm(join(dir, name), { force: true });
@@ -129,14 +129,14 @@ interface Part {
 
 const turnParts = async (outputDir: string): Promise<Part[]> => {
     const parts: Part[] = [];
-    // allow(silent-catch): no artifacts folder yet holds no recording.
+    // no artifacts folder yet holds no recording.
     const folders = await readdir(outputDir, { withFileTypes: true }).catch(() => []);
     for (const folder of folders.filter((entry) => entry.isDirectory())) {
-        // allow(silent-catch): a folder removed between the two reads holds nothing.
+        // a folder removed between the two reads holds nothing.
         const names = await readdir(join(outputDir, folder.name)).catch((): string[] => []);
         for (const name of names.filter((entry) => TURN_PART.test(entry))) {
             const file = join(outputDir, folder.name, name);
-            // allow(silent-catch): a part removed between the list and the look is already gone.
+            // a part removed between the list and the look is already gone.
             const at = await stat(file).catch(() => undefined);
             if (at?.isFile() === true) {
                 parts.push({ file, at: at.mtimeMs, bytes: at.size });

@@ -26,7 +26,7 @@ afterEach(() => {
         try {
             process.kill(-(child.pid ?? 0), "SIGKILL");
         } catch {
-            // allow(silent-catch): the session already ended.
+            // the session already ended.
         }
     }
     for (const dir of dirs.splice(0)) {

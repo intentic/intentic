@@ -38,12 +38,12 @@ const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name 
 // leading out of the tree would hand out what the file API refuses to. One that leads nowhere this walk can follow (its
 // target gone, a loop back on itself, a path it may not read) is left out the same way.
 const followLink = async (realRoot: string, path: string): Promise<Stats | undefined> => {
-    // allow(silent-catch): a link that cannot be resolved is left out like any other it will not follow; one bad link must not make the folder undownloadable.
+    // a link that cannot be resolved is left out like any other it will not follow; one bad link must not make the folder undownloadable.
     const real = await realpath(path).catch(() => undefined);
     if (real === undefined || isUnder(realRoot, real) === undefined) {
         return undefined;
     }
-    // allow(silent-catch): the same answer for a target that went, or cannot be read, between the resolve and the stat.
+    // the same answer for a target that went, or cannot be read, between the resolve and the stat.
     const info = await stat(real).catch(() => undefined);
     return info?.isFile() === true ? info : undefined;
 };

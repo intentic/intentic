@@ -136,7 +136,7 @@ const DIFF = ["diff", "--name-only", "--no-renames", "--ignore-submodules=all", 
 const onDisk = async (dir: string, paths: readonly string[]): Promise<string[]> => {
     const found: string[] = [];
     await mapPool(paths, LSTATS_AT_ONCE, async (path) => {
-        // allow(silent-catch): a path that cannot be looked at (a file where a folder is due) holds nothing to keep.
+        // a path that cannot be looked at (a file where a folder is due) holds nothing to keep.
         if ((await lstat(join(dir, path)).catch(() => undefined)) !== undefined) {
             found.push(path);
         }

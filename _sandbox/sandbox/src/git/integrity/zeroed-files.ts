@@ -70,13 +70,13 @@ const headSizes = async (dir: string, paths: readonly string[], git: GitRunner):
 
 // Whether HEAD's copy of the file reads as text to git (no NUL in its first 8000 bytes).
 const headIsText = async (dir: string, path: string, git: GitRunner): Promise<boolean> => {
-    // allow(silent-catch): a blob that cannot be read is not one this vouches for, and the file is taken as written.
+    // a blob that cannot be read is not one this vouches for, and the file is taken as written.
     const blob = await git(dir, ["cat-file", "blob", `HEAD:${path}`]).catch(() => undefined);
     return blob !== undefined && !blob.stdout.slice(0, TEXT_PROBE).includes("\0");
 };
 
 const judge = async (dir: string, path: string, headSize: number, git: GitRunner): Promise<ZeroedFile | undefined> => {
-    // allow(silent-catch): a path gone between the diff and this read is a delete, not damage.
+    // a path gone between the diff and this read is a delete, not damage.
     const stats = await lstat(join(dir, path)).catch(() => undefined);
     if (stats?.isFile() !== true || headSize === 0) {
         return undefined;

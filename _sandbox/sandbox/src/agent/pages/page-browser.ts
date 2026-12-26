@@ -47,7 +47,7 @@ const keepWarm = (): void => {
         }
         const closing = browser;
         browser = undefined;
-        // allow(silent-catch): an idle browser that fails to close is already gone or going; nothing waits on it.
+        // an idle browser that fails to close is already gone or going; nothing waits on it.
         void closing?.then((open) => open?.close()).catch(() => undefined);
     }, IDLE_CLOSE_MS);
     idle.unref?.();

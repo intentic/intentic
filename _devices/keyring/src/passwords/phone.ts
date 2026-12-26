@@ -159,7 +159,7 @@ const decodeDevice = (signed: SignedKeyringPhoneFill): string => {
         const parsed = z.object({ device: z.string() }).safeParse(JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")));
         return parsed.success ? parsed.data.device : "";
     } catch {
-        // allow(silent-catch): a payload that is not JSON names no device, and checkPhoneFill refuses it as unreadable
+        // a payload that is not JSON names no device, and checkPhoneFill refuses it as unreadable
         return "";
     }
 };

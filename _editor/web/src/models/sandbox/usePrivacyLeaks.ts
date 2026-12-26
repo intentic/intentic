@@ -36,7 +36,7 @@ const settled = async <T>(write: Promise<T>): Promise<T | undefined> => {
     try {
         return await write;
     } catch {
-        // allow(silent-catch): the mutation keeps its own error, which the caller's notice says.
+        // the mutation keeps its own error, which the caller's notice says.
         return undefined;
     }
 };

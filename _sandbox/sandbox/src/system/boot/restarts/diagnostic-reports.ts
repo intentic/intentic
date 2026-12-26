@@ -21,7 +21,7 @@ export const pruneDiagnosticReports = (logsDir: string, keep = REPORTS_KEPT): nu
         // allow(daemon-sync-io): boot-only, inside the synchronous boot-marker claim, before the daemon serves anything
         names = readdirSync(logsDir).filter((name) => REPORT_NAME.test(name));
     } catch {
-        // allow(silent-catch): no logs directory yet is nothing to prune
+        // no logs directory yet is nothing to prune
         return 0;
     }
     let deleted = 0;
@@ -31,7 +31,7 @@ export const pruneDiagnosticReports = (logsDir: string, keep = REPORTS_KEPT): nu
             rmSync(join(logsDir, name), { force: true });
             deleted += 1;
         } catch {
-            // allow(silent-catch): a report that cannot be deleted is tried again at the next boot
+            // a report that cannot be deleted is tried again at the next boot
         }
     }
     return deleted;

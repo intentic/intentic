@@ -464,7 +464,7 @@ const adoptRunning = async (run: DevRebuildRun, slug: string, hostId: string): P
     try {
         result = await runDeviceCommand(hostId, `dev-rebuild-log`);
     } catch {
-        // allow(silent-catch): the start's refusal is what the card shows when this read cannot add to it
+        // the start's refusal is what the card shows when this read cannot add to it
         return false;
     }
     if (!result.ok) {

@@ -260,7 +260,7 @@ export const liveInput = (options: LiveInputOptions): LiveInput => {
             }
             event.preventDefault();
             const { dx, dy } = wheelPixels(event, picture.getBoundingClientRect().height);
-            // allow(modifier-tiers): the page is Linux, where a Mac's ⌘-wheel and a PC's Ctrl-wheel are both its Ctrl-wheel.
+            // the page is Linux, where a Mac's ⌘-wheel and a PC's Ctrl-wheel are both its Ctrl-wheel.
             const ctrl = event.ctrlKey || event.metaKey;
             scrollAt({ x: event.clientX, y: event.clientY }, dx, dy, picture, { ctrl, shift: event.shiftKey, alt: event.altKey });
         },

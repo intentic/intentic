@@ -46,7 +46,7 @@ const readLiveEnvironment = async (createdHash: string, path: string): Promise<L
 // The marker as followLiveEnvironment last read it, so what reads it on every request (runningBuild, the drift sweep)
 // reads memory rather than the disk. Undefined until it is followed: a process that never follows it (a test, the
 // image's own composer) reads every container as running the build it was created from.
-// allow(module-state): this one process's view of one file in its own container, which ends with the process.
+// this one process's view of one file in its own container, which ends with the process.
 let held: LiveEnvironment | undefined;
 
 /** The live apply this container carries, as last read, when it was made over the overlay `createdHash`. */
@@ -183,7 +183,7 @@ export const followLiveEnvironment = (deps: LiveEnvironmentDeps): LiveEnvironmen
     let unwatch: (() => void) | undefined;
     const looked = (async () => {
         // ic makes the directory when it writes the marker; made here first so there is a directory to watch.
-        // allow(silent-catch): an unwritable /var/lib leaves the marker read once, at boot.
+        // an unwritable /var/lib leaves the marker read once, at boot.
         await mkdir(dirname(path), { recursive: true }).catch(() => undefined);
         await look();
         // ic writes `<name>.tmp` and renames it over the marker, which the watch sees as the marker's own name.

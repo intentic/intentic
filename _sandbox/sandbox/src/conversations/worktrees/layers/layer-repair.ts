@@ -43,7 +43,7 @@ export const withLayerRepair = async (
     try {
         return await start();
     } catch (error) {
-        // allow(dependency-text): bwrap's and mount(8)'s words for a refused overlay; a wording neither matches is not repaired and goes up as workspace-broken.
+        // bwrap's and mount(8)'s words for a refused overlay; a wording neither matches is not repaired and goes up as workspace-broken.
         if (!(error instanceof NamespaceSetupError) || error.transient || !LAYER_REFUSED.test(error.message)) {
             throw error;
         }

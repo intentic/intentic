@@ -406,7 +406,7 @@ export function startTurnRun(
     // names this run, so its clear cannot take off the record of a run started after it finished.
     const journal = (event: { readonly kind: "journalled"; readonly entry: JournalledTurn } | { readonly kind: "unjournalled" }): void => {
         if (journalled) {
-            // allow(silent-catch): a failed journal write costs the journal, never the turn.
+            // a failed journal write costs the journal, never the turn.
             void deps.conversations.send(input.conversationId, { ...event, run: run.id }).settled.catch(() => undefined);
         }
     };
@@ -463,7 +463,7 @@ export function startTurnRun(
         try {
             report(observer);
         } catch {
-            // allow(silent-catch): an observer's own throw is its problem; the run it watches carries on.
+            // an observer's own throw is its problem; the run it watches carries on.
         }
     };
     // Asks `route` for the turn the provider runs, once the run is claimed. A turn it moved to another provider or model is

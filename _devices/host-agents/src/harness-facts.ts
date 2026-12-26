@@ -36,7 +36,7 @@ const statedSignIn = async (connection: HarnessConnection): Promise<Pick<Harness
     if (!AdvertisesStatusSchema.safeParse(connection.capabilities).success) {
         return undefined;
     }
-    // allow(silent-catch): an agent that advertises the method and refuses it has said nothing of its sign-in, which is what undefined reads as below
+    // an agent that advertises the method and refuses it has said nothing of its sign-in, which is what undefined reads as below
     const answered = AuthStatusSchema.safeParse(await connection.agent.request(`auth/status`, {}).catch(() => undefined));
     if (!answered.success) {
         return undefined;
@@ -97,7 +97,7 @@ export const readHarnessFacts = async (connection: HarnessConnection, cwd: strin
         defaultModel: models?.current,
     };
     if (connection.capabilities.sessionCapabilities?.close != null) {
-        // allow(silent-catch): a session that would not close costs the harness an idle session, nothing a reader sees.
+        // a session that would not close costs the harness an idle session, nothing a reader sees.
         void connection.agent.request(methods.agent.session.close, { sessionId: session }).catch(() => undefined);
     }
     return facts;

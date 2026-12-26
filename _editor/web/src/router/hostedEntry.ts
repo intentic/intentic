@@ -52,7 +52,7 @@ export const hostedEntry = async (to: RouteLocationNormalized): Promise<RouteLoc
     }
     const rows = await useSandbox()
         .list()
-        // allow(silent-catch): a list the platform could not give is the shell gate's to say; Home's ask is a safe landing.
+        // a list the platform could not give is the shell gate's to say; Home's ask is a safe landing.
         .catch(() => undefined);
     return hostedLanding(rows ?? [], to);
 };

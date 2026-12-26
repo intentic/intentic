@@ -49,7 +49,7 @@ const localRemotedBuild = (from: string = import.meta.url): string | undefined =
     try {
         root = repoRoot(from);
     } catch {
-        // allow(silent-catch): a compiled agent has no checkout around it, so there is no local build to find
+        // a compiled agent has no checkout around it, so there is no local build to find
         return undefined;
     }
     const candidate = join(root, "_devices", "remoted", "dist-bin", remotedAssetName());
@@ -128,7 +128,7 @@ const fetchRemoted = async (version: string, target: string): Promise<void> => {
         await vacate(target);
         await renameOver(part, target);
     } finally {
-        // allow(silent-catch): gone already after the rename; a part that will not go is overwritten by the next fetch
+        // gone already after the rename; a part that will not go is overwritten by the next fetch
         await rm(part, { force: true }).catch(() => undefined);
     }
 };

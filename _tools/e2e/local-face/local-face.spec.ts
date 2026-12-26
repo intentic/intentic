@@ -71,7 +71,7 @@ const pointAt = (face: LocalFace): boolean => {
     try {
         window.sessionStorage.setItem(`intentic.local.face`, JSON.stringify(face));
     } catch {
-        // allow(silent-catch): local.rs swallows a refused storage the same way.
+        // local.rs swallows a refused storage the same way.
     }
     const taken = !window.dispatchEvent(new CustomEvent(`intentic:repoint`, { cancelable: true, detail: face }));
     if (!taken) {

@@ -301,7 +301,7 @@ const waitingOf = (call: ForegroundCall, result: string | undefined): string | u
         const line = readFileSync(join(call.dir, "input-wait"), "utf8").split("\n")[0]?.trim();
         return line === "" ? undefined : line;
     } catch {
-        // allow(silent-catch): no marker is the ordinary case, a call that came back at its soft timeout
+        // no marker is the ordinary case, a call that came back at its soft timeout
         return undefined;
     }
 };
@@ -465,7 +465,7 @@ const heavyPrefixes = async (line: HeavyLine, from: HeavySources): Promise<strin
             await writeRunFiles(line.dir, [{ name: SIGNATURE_FILE, content: JSON.stringify(signature) }]);
         }
     } catch {
-        // allow(silent-catch): a line whose signature cannot be written is not measured; it still runs, and may still queue
+        // a line whose signature cannot be written is not measured; it still runs, and may still queue
     }
     return `${judged.env}${await learnedQueuePrefix({ peaks: from.learned, signature, heavy: judged.table, queueRun: queueRunOf(), background: line.background })}`;
 };

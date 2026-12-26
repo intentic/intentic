@@ -48,7 +48,7 @@ const run = buildCommand<RunFlags>({
     async func(this: CommandContext, flags: RunFlags) {
         if (flags.foreground) {
             // The log is long-lived: every line is timestamped since bare lines would be useless.
-            // allow(terminal-output): the foreground agent's own log stream, read from a file or a supervisor, not a person's report
+            // the foreground agent's own log stream, read from a file or a supervisor, not a person's report
             await runForeground((message) => void this.process.stdout.write(`[${new Date().toISOString()}] ${message}\n`), { beforeSignIn: flags.beforeSignIn });
             return;
         }
@@ -79,7 +79,7 @@ const version = buildCommand({
     docs: { brief: "Print this agent's version" },
     parameters: {},
     func(this: CommandContext) {
-        // allow(terminal-output): the bare X.Y.Z the release build and `upgrade` parse
+        // the bare X.Y.Z the release build and `upgrade` parse
         this.process.stdout.write(`${MACHINE_VERSION}\n`);
         return Promise.resolve();
     },

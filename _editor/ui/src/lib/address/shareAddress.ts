@@ -22,7 +22,7 @@ const browserShare = (): ((shared: SharedAddress) => void) | undefined =>
     typeof navigator === `undefined` || typeof navigator.share !== `function`
         ? undefined
         : (shared) => {
-              // allow(silent-catch): the sheet put away without choosing is a rejection too, and there is nothing to say about it.
+              // the sheet put away without choosing is a rejection too, and there is nothing to say about it.
               navigator.share({ url: shared.url, ...(shared.title === undefined ? {} : { title: shared.title }) }).catch(() => undefined);
           };
 

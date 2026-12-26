@@ -28,7 +28,7 @@ import { rememberRoute } from "./onThisComputer";
 // Resolved endpoint per sandbox id, kept in memory only; a reload re-probes cheaply (LNA grant persists). A map, not an
 // object: the id can come off the address (`?sandbox=`), and one named like an inherited property (`constructor`) must
 // read as nothing resolved. Replaced whole on every change, which is what the shallow ref tracks.
-// allow(module-state): the resolved endpoint per sandbox id, one entry per sandbox
+// the resolved endpoint per sandbox id, one entry per sandbox
 const endpoints = shallowRef<ReadonlyMap<string, Endpoint>>(new Map());
 // A demotion expires on a backoff that doubles per consecutive failure and caps at `DEMOTION_MAX_MS`; expiry
 // permits the next reconnect's probe, it does not trigger one itself.
@@ -84,7 +84,7 @@ const degradedTransport = computed(() => {
 // The sandbox whose plain-HTTP pool actually made a stream wait (the overflow below). The plain address alone costs
 // nothing until a third agent streams at once, and a brand-new sandbox answers on it for its first minute or so while
 // its tunnel and certificate come up: telling the reader then names a limit that has not touched them.
-// allow(module-state): one flag for the one window's active route
+// one flag for the one window's active route
 const starvedOn = ref<string | undefined>(undefined);
 const transportStarved = computed(() => degradedTransport.value && starvedOn.value === activeSandboxId.value);
 
@@ -107,7 +107,7 @@ const unmultiplexedBase = (): string | undefined => {
 };
 // Started by the app's boot (main.ts), never on import: the watch reads the active sandbox at once, and a module that
 // is only imported (a suite whose useSandbox stands in for part of it, an import cycle) has none to read yet.
-// allow(module-state): the one window's one driver
+// the one window's one driver
 let drivingMux = false;
 export const startStreamMux = (): void => {
     if (!drivingMux) {
@@ -170,14 +170,14 @@ const armPlainHttpReprobe = (id: string): void => {
     // allow(product-polling): nothing announces a better route coming back (the tunnel healing, a stalled sandbox
     // answering again); armed only while plain HTTP is in use, backing off to a minute, gone the moment the route changes,
     // and brought forward by a starved stream, the one event that says the wait costs something.
-    // allow(silent-catch): a probe that could not run leaves the route as it was, and the next frame or starve asks again.
+    // a probe that could not run leaves the route as it was, and the next frame or starve asks again.
     plainHttpReprobe = setTimeout(() => void resolve().catch(() => undefined), Math.max(0, left));
 };
 
 // A stream waited on plain HTTP's full pool: the route is asked again now, or once the last probe is the floor old.
 const plainHttpStarve = (id: string): void => {
     plainHttpStarved.add(id);
-    // allow(silent-catch): a probe that could not run leaves the route as it was, and the stream's next wait asks again.
+    // a probe that could not run leaves the route as it was, and the stream's next wait asks again.
     void resolve().catch(() => undefined);
 };
 
@@ -322,7 +322,7 @@ const recheckAfterWake = (): void => {
         }
         await demoteIfUnreachable(id);
     })()
-        // allow(silent-catch): a re-check that could not run leaves the address as it was, which a missed deadline still demotes.
+        // a re-check that could not run leaves the address as it was, which a missed deadline still demotes.
         .catch(() => undefined)
         .finally(() => rechecking.delete(id));
     rechecking.set(id, check);

@@ -53,7 +53,7 @@ export const fileOfHref = (href: string): string | undefined => {
     try {
         return decodeURIComponent(target);
     } catch {
-        // allow(silent-catch): a stray `%` is part of the name, not an escape.
+        // a stray `%` is part of the name, not an escape.
         return target;
     }
 };

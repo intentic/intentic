@@ -73,7 +73,7 @@ export const createTranslatorWindows = (params: {
     });
     const last = new Map<string, Windows>();
     const read = async (key: string, load: () => Promise<Windows>): Promise<Windows | undefined> => {
-        // allow(silent-catch): a list that cannot be read is no list, which leaves the last one standing.
+        // a list that cannot be read is no list, which leaves the last one standing.
         const windows = await kept.get(key, load).catch((): Windows => new Map());
         if (windows.size > 0) {
             last.set(key, windows);
@@ -86,7 +86,7 @@ export const createTranslatorWindows = (params: {
             if (provider !== "kimi") {
                 return table;
             }
-            // allow(silent-catch): accounts that cannot be listed vouch for nothing, which holds the model to every plan's window.
+            // accounts that cannot be listed vouch for nothing, which holds the model to every plan's window.
             const accounts = await params.kimiAccounts().catch(() => []);
             return kimiWindow(table, await Promise.all(accounts.map((account) => read(`account:${account.name}`, account.read))), model);
         },

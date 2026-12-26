@@ -35,7 +35,7 @@ export const installed = (binary: string): boolean => {
         execFileSync("sh", ["-c", `command -v ${binary}`], { stdio: "ignore" });
         return true;
     } catch {
-        // allow(silent-catch): `command -v` failing is the answer: the binary is not on PATH.
+        // `command -v` failing is the answer: the binary is not on PATH.
         return false;
     }
 };

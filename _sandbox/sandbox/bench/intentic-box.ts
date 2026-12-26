@@ -226,7 +226,7 @@ const boxClient = (name: string) => {
     const settle = async (deadline: number, quietMs: number): Promise<boolean> => {
         let quietSince = Date.now();
         while (Date.now() < deadline) {
-            // allow(silent-catch): one missed poll of a busy daemon is retried two seconds on; the cap bounds the wait.
+            // one missed poll of a busy daemon is retried two seconds on; the cap bounds the wait.
             const agents = await fleet().catch((): AgentSummary[] => []);
             if (agents.some((agent) => BUSY.has(agent.status) || agent.awaitingWake === true)) {
                 quietSince = Date.now();
@@ -276,7 +276,7 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
     await docker(["start", name]);
     let ready = false;
     for (let attempt = 0; attempt < 240 && !ready; attempt += 1) {
-        // allow(silent-catch): the daemon refuses connections until it listens; the loop's own deadline is the failure.
+        // the daemon refuses connections until it listens; the loop's own deadline is the failure.
         ready = (await daemon("GET", "/health").catch(() => "")).includes('"ready":true');
         if (!ready) {
             await sleep(1000);

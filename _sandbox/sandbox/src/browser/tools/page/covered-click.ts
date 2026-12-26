@@ -128,7 +128,7 @@ export const verdictOf = (answer: RpcMessage): CoverVerdict | undefined => {
     try {
         return VerdictSchema.safeParse(JSON.parse(line)).data;
     } catch {
-        // allow(silent-catch): an unreadable verdict is no verdict; the action goes on to its own wait.
+        // an unreadable verdict is no verdict; the action goes on to its own wait.
         return undefined;
     }
 };

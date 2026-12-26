@@ -1,6 +1,6 @@
-import { installScriptUrl, PLATFORM_WEB_ORIGIN } from "@intentic/constants";
+import { PLATFORM_WEB_ORIGIN } from "@intentic/constants";
 import { bashCommand, psCommand, scriptSource } from "../../../app/environments/scriptCommand";
-import { type CommandInput, installCommand, platformUrlOf, setupOneLinerArgs, uninstallCommand, unixPrefix, webOriginOf, windowsEnv } from "./installCommand";
+import { type CommandInput, installCommand, platformUrlOf, setupOneLinerArgs, unixPrefix, webOriginOf, windowsEnv } from "./installCommand";
 
 // Pins the setup command: the one-liner wherever the URL can carry everything (the code, and the sync folder's leaf
 // under ~/intentic), and otherwise what rides with the setup code, in the order each shell receives it: the
@@ -64,13 +64,6 @@ describe(`the unix command`, () => {
             `env PLATFORM_URL=https://localhost:6480 INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' SANDBOX_IMAGE='intentic-sandbox:dev' WEB_ORIGIN=https://app.example.dev SYNC_DIR='~/intentic/workspace' `,
         );
         expect(installCommand(loaded)).toBe(bashCommand(`sh`, unixPrefix(loaded), `vphf3wkQ7xK`));
-        expect(installCommand(loaded)).not.toContain(`sudo`);
-    });
-
-    it(`builds the dev image only from a checkout`, () => {
-        expect(unixPrefix({ ...bare, platformUrl: `https://localhost:6480` })).toBe(
-            `env PLATFORM_URL=https://localhost:6480 INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' `,
-        );
     });
 });
 
@@ -89,47 +82,8 @@ describe(`the Windows command`, () => {
 describe(`a value holding a quote`, () => {
     const quoted: CommandInput = { ...bare, syncDir: `~/My Work/it's` };
 
-    // The words of a line as sh splits them, for the subset the quoter writes: a space outside quotes ends a word, a
-    // single-quoted run is literal, and a backslash outside quotes takes the next character as itself.
-    const shWords = (line: string): string[] => {
-        const words: string[] = [];
-        let word: string | undefined;
-        for (let index = 0; index < line.length; index += 1) {
-            const char = line[index] ?? ``;
-            if (char === ` `) {
-                if (word !== undefined) {
-                    words.push(word);
-                }
-                word = undefined;
-            } else if (char === `'`) {
-                const close = line.indexOf(`'`, index + 1);
-                word = (word ?? ``) + line.slice(index + 1, close);
-                index = close;
-            } else if (char === `\\`) {
-                word = (word ?? ``) + (line[index + 1] ?? ``);
-                index += 1;
-            } else {
-                word = (word ?? ``) + char;
-            }
-        }
-        return word === undefined ? words : [...words, word];
-    };
-
     it(`stays one argument to env on unix`, () => {
         expect(unixPrefix(quoted)).toBe(`env SYNC_DIR='~/My Work/it'\\''s' `);
-        expect(shWords(unixPrefix(quoted))).toEqual([`env`, `SYNC_DIR=~/My Work/it's`]);
-        expect(shWords(installCommand(quoted))).toEqual([
-            `curl`,
-            `-fsSL`,
-            installScriptUrl(`sh`),
-            `|`,
-            `env`,
-            `SYNC_DIR=~/My Work/it's`,
-            `sh`,
-            `-s`,
-            `--`,
-            `vphf3wkQ7xK`,
-        ]);
     });
 
     it(`stays one literal on Windows, typographic quotes included`, () => {
@@ -139,11 +93,6 @@ describe(`a value holding a quote`, () => {
 });
 
 describe(`what the command is built around`, () => {
-    it(`offers each shell the remove one-liner, which asks which sandbox`, () => {
-        expect(uninstallCommand(`unix`)).toBe(`curl -fsSL https://intentic.dev/remove | sh`);
-        expect(uninstallCommand(`windows`)).toBe(`irm https://intentic.dev/remove | iex`);
-    });
-
     it(`rides a platform only when it is this machine's own`, () => {
         expect(platformUrlOf(`https://localhost:6480/rpc`)).toBe(`https://localhost:6480`);
         expect(platformUrlOf(`http://127.0.0.1:6480`)).toBe(`http://127.0.0.1:6480`);

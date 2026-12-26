@@ -73,7 +73,7 @@ export const watchPath = (path: string, changed: () => void, { within = false, f
                 watching = true;
                 return;
             } catch {
-                // allow(silent-catch): a folder that is absent or cannot be listed is passed for the one above it
+                // a folder that is absent or cannot be listed is passed for the one above it
                 const up = dirname(at);
                 if (up === at) {
                     return;

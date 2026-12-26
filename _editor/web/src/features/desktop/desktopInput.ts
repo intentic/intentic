@@ -157,7 +157,7 @@ export const keyMessage = (event: KeyboardEvent, isMac: boolean = isApplePlatfor
     if (caret !== undefined) {
         return caret;
     }
-    // allow(modifier-tiers): the desktop is Linux, where ⌘ on a Mac and Ctrl on a PC are both its Ctrl.
+    // the desktop is Linux, where ⌘ on a Mac and Ctrl on a PC are both its Ctrl.
     const primary = event.ctrlKey || event.metaKey;
     const character = [...event.key].length === 1;
     // AltGr arrives as Ctrl+Alt on Windows, and Option alone types a letter of its own on a Mac (ą, ß, é): the character

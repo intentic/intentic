@@ -8,7 +8,7 @@ export const profileCommands = () => {
     try {
         return readdirSync(join(PROFILE, "bin"));
     } catch {
-        // allow(silent-catch): no profile yet has no commands, which is what the empty list says.
+        // no profile yet has no commands, which is what the empty list says.
         return [];
     }
 };
@@ -28,7 +28,7 @@ const runnable = (path) => {
         const stats = statSync(path);
         return stats.isFile() && (stats.mode & 0o111) !== 0;
     } catch {
-        // allow(silent-catch): nothing there (or a dangling link) runs nothing, so it shadows nothing.
+        // nothing there (or a dangling link) runs nothing, so it shadows nothing.
         return false;
     }
 };

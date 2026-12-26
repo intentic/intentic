@@ -223,7 +223,7 @@ export const discoverGeminiModels = async (
     const [catalog, published, scales] = await Promise.all([
         getJson<unknown>(`${base(translatorUrl)}/v1/models`, translatorToken, fetchImpl),
         publishedModels(translatorUrl, translatorToken, fetchImpl),
-        // allow(silent-catch): an unread thinking scale offers no effort; the catalog itself still stands
+        // an unread thinking scale offers no effort; the catalog itself still stands
         efforts().catch((): ReadonlyMap<string, readonly string[]> => new Map()),
     ]);
     return (

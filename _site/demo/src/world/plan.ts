@@ -112,7 +112,7 @@ const load = (): Held => {
         // SAFETY: only `save` below writes this key, from a `Held`.
         return saved === null ? seeded() : (JSON.parse(saved) as Held);
     } catch {
-        // allow(silent-catch): a value that no longer parses is a plan to start again from the seed.
+        // a value that no longer parses is a plan to start again from the seed.
         return seeded();
     }
 };

@@ -22,7 +22,7 @@ const firstPaint = async (context: BrowserContext, page: Page, logger: Warn): Pr
         session.on("Page.lifecycleEvent", ({ name, frameId }) => {
             if (name === "firstContentfulPaint" && frameId === frameTree.frame.id) {
                 resolve();
-                // allow(silent-catch): a page closed as it painted took the session with it.
+                // a page closed as it painted took the session with it.
                 void session.detach().catch(() => undefined);
             }
         });

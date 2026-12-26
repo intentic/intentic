@@ -60,7 +60,7 @@ interface ModelProcessKind {
 
 /** Whether memory reads short now; a reading that cannot be taken is no shortage, the way the daemon's room fails open. */
 export const shortNow = async (short: ModelProcessDeps["short"]): Promise<boolean> =>
-    // allow(silent-catch): a memory reading that fails measures nothing, and nothing measured is never short.
+    // a memory reading that fails measures nothing, and nothing measured is never short.
     (await short?.().catch(() => false)) === true;
 
 // The worker, through tsx when this runs from source under node; bun runs TypeScript itself.

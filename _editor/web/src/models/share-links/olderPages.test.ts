@@ -33,7 +33,7 @@ const rpc = fakeSandboxRpc({
     },
 });
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the pages are read through the window's own plain client; only the daemon stands in.
+// the pages are read through the window's own plain client; only the daemon stands in.
 jest.doMock("../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: rpc }));
 const { createPage, rpcWithPages, withPages } = await import("./olderPages");
 

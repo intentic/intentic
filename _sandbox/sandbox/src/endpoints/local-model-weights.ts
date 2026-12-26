@@ -265,7 +265,7 @@ export const deleteLocalModelWeights = async (
     const running = fetches.get(destination);
     if (running !== undefined) {
         running.abort.abort();
-        // allow(silent-catch): An aborted transfer rejects by design; what matters is that it has stopped writing.
+        // An aborted transfer rejects by design; what matters is that it has stopped writing.
         await running.promise.catch(() => undefined);
     }
     await Promise.all([destination, stagedPath(destination), digestRecordPath(destination)].map((path) => rm(path, { force: true })));

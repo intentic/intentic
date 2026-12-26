@@ -16,7 +16,7 @@ const marking = (key: string, sandboxId?: string): readonly RunGoing[] => operat
 // components/progress/progress.ts): "Cloning acme" read the same after ten seconds as after ten minutes, and the second is the one worth
 // opening the section for. The window's seconds clock (useNow) is followed while a run marks a row and not
 // otherwise, so an idle hub is never woken by it; it stands still while the window is out of sight.
-// allow(module-state): the rows' own view of the clock, outliving any section, armed only while a run marks one
+// the rows' own view of the clock, outliving any section, armed only while a run marks one
 const clock = effectScope(true).run(() => useNow(() => operationsGoing().some((run) => run.hub !== undefined)))!;
 const sayRun = (run: RunGoing): string => {
     const elapsed = elapsedWords({ elapsedMs: clock.value - run.startedAt });

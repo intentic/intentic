@@ -113,7 +113,7 @@ const named = (manifest: ExtensionManifest | undefined, fallback: string): Pick<
 
 const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit): Promise<CopyFacts> => {
     if (hit.kind === "baked") {
-        // allow(silent-catch): a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
+        // a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
         const manifest = await readExtensionManifest(join(deps.bakedRoot() ?? "", hit.name)).catch(() => undefined);
         const repos = await discoverRepos(deps.root);
         let source: string | undefined;
@@ -128,9 +128,9 @@ const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit): Promise<CopyFacts
     }
     const capability = (await deps.capabilities()).find((each) => each.kind === "extension" && each.id === hit.dir);
     const config = capability?.kind === "extension" ? capability.config : undefined;
-    // allow(silent-catch): a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
+    // a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
     const manifest = await readExtensionManifest(extensionRootOf(extensionDir(deps.root, hit.dir), config?.path)).catch(() => undefined);
-    // allow(silent-catch): a source no repo here can be asked about is a source this workspace has no checkout of, which the note says
+    // a source no repo here can be asked about is a source this workspace has no checkout of, which the note says
     const source = config === undefined ? undefined : await checkoutOf(deps.root, config.url).catch(() => undefined);
     return {
         ...named(manifest, hit.dir),

@@ -146,7 +146,7 @@ const parsedJson = (text: string): ResultValue | undefined => {
         // SAFETY: JSON.parse yields exactly the JSON value grammar ResultValue spells.
         return JSON.parse(text) as ResultValue;
     } catch {
-        // allow(silent-catch): text that is not JSON is the ordinary case for a report, and means no value in it.
+        // text that is not JSON is the ordinary case for a report, and means no value in it.
         return undefined;
     }
 };

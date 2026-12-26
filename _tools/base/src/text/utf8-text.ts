@@ -55,7 +55,7 @@ export const isUtf8 = (bytes: Uint8Array): boolean => {
         new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         return true;
     } catch {
-        // allow(silent-catch): the decoder's only complaint is the one this answers.
+        // the decoder's only complaint is the one this answers.
         return false;
     }
 };

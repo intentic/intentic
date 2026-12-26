@@ -56,7 +56,7 @@ export const clearOfTurn = async (
             return false;
         }
         return (await mergeConflicts(worktree, anchor, head, await asItStands(worktree, tip, git), git)).length === 0;
-        // allow(silent-catch): held back as before, and the Stop's own rebase says what git could not do.
+        // held back as before, and the Stop's own rebase says what git could not do.
     } catch {
         return false;
     }

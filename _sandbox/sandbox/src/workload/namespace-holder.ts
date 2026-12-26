@@ -119,7 +119,7 @@ const readProc = (path: string): string | undefined => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a process that ended between two reads has nothing more to say.
+        // a process that ended between two reads has nothing more to say.
         return undefined;
     }
 };

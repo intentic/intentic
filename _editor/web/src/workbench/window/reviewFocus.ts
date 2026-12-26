@@ -8,7 +8,7 @@ import { useLayout } from "./useLayout";
 // mounted), and the terminal reopens only if focus is what closed it. Nothing here is a preference: a reload, or
 // leaving the review, ends it.
 
-// allow(module-state): one window's arrangement for as long as one review is on screen; no sandbox owns it
+// one window's arrangement for as long as one review is on screen; no sandbox owns it
 export const reviewFocused = ref(false);
 // Whether entering focus closed the docked terminal, so exiting reopens it and nothing else.
 let closedTerminal = false;

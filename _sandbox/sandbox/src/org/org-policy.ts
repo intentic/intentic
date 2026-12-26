@@ -25,7 +25,7 @@ const askAgain = async (refresh: (signal: AbortSignal) => Promise<void>, logger:
     // allow(product-polling): the platform has no push channel to a sandbox's daemon; an admin's lock reaches every bound sandbox within ORG_POLICY_POLL_MS only because it is asked.
     while (!signal.aborted) {
         await refresh(signal).catch((error: Error) => logger.warn({ err: error }, "org policy: could not apply the platform's answer"));
-        // allow(silent-catch): the wait rejects only when stop() aborts it, which is the loop being told to end.
+        // the wait rejects only when stop() aborts it, which is the loop being told to end.
         await sleep(ORG_POLICY_POLL_MS, { signal }).catch(() => undefined);
     }
 };
@@ -166,7 +166,7 @@ export const createOrgPolicyHolder = (deps: {
     };
     const refresh = (signal: AbortSignal = new AbortController().signal): Promise<void> => {
         const run = queue.then(() => refreshOnce(signal));
-        // allow(silent-catch): the caller is handed `run` and sees its failure; the queue only needs to move on.
+        // the caller is handed `run` and sees its failure; the queue only needs to move on.
         queue = run.catch(() => undefined);
         return run;
     };

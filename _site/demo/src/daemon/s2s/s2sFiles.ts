@@ -242,7 +242,7 @@ export const smallerPicture = async (name: string, bytes: Uint8Array<ArrayBuffer
     if (name === RECORDING) {
         return walkthroughFrame(3);
     }
-    // allow(silent-catch): what this browser cannot draw has no smaller picture, as on the daemon
+    // what this browser cannot draw has no smaller picture, as on the daemon
     const picture = await createImageBitmap(new Blob([bytes])).catch(() => undefined);
     if (picture === undefined) {
         return undefined;

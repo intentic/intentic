@@ -19,7 +19,7 @@ export interface GoogleIdentity {
     readonly renderButton: (parent: HTMLElement, options: GoogleButtonOptions) => void;
 }
 
-// allow(module-state): one script tag for the page, shared by every render of the wall; cleared when it fails.
+// one script tag for the page, shared by every render of the wall; cleared when it fails.
 let loading: Promise<GoogleIdentity> | undefined;
 
 const identityOf = (): GoogleIdentity | undefined =>

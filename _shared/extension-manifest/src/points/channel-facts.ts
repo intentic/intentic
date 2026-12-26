@@ -16,7 +16,7 @@ const compiles = (source: string): boolean => {
     try {
         return new RegExp(source, "u") instanceof RegExp;
     } catch {
-        // allow(silent-catch): a pattern that does not compile is exactly what `false` reports
+        // a pattern that does not compile is exactly what `false` reports
         return false;
     }
 };

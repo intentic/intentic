@@ -243,7 +243,7 @@ const INSTALL_PREF_KEY = settingKey(`intentic.install-on-import`);
 // Sticky default rather than a separate "always" toggle; the last choice predicts better than a fixed one, and
 // a wrong "yes" is a cancellable install while a wrong "no" silently leaves the workspace unset up.
 const readInstallPreference = (): boolean => storedValue(INSTALL_PREF_KEY) !== `never`;
-// allow(module-state): a preference persisted for the account, the same whichever sandbox is open
+// a preference persisted for the account, the same whichever sandbox is open
 const installAfterUpload = ref(readInstallPreference());
 const setInstallAfterUpload = (enabled: boolean): void => {
     installAfterUpload.value = enabled;

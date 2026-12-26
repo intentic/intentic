@@ -41,7 +41,7 @@ const daily = jest.fn(
         }),
 );
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): the backup presses go to the sandbox on screen through its plain client; only the daemon stands in.
+// the backup presses go to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({

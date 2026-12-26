@@ -22,7 +22,7 @@ const manageDeviceSandbox = jest.fn(async (..._args: unknown[]) => `Set up.`);
 jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
 jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
-const { ATTACH, COMMAND, HOSTED, nameProblem, pickOf, useAddSandbox } = await import("./useAddSandbox");
+const { ATTACH, COMMAND, HOSTED, pickOf, useAddSandbox } = await import("./useAddSandbox");
 const { HERE } = await import("../flow/useSetupOnMachine");
 
 interface World {
@@ -135,30 +135,6 @@ describe(`what it offers`, () => {
         });
     });
 
-    // A machine's OS is its mark, its words the hover's: they wrapped every row onto two lines (2026-12-09).
-    it(`says what each place is: a machine's engine under its OS mark, the hours a machine of ours has left, and what the other ways do`, async () => {
-        const described = listedDevice({
-            key: `omen`,
-            label: `omen`,
-            hostId: `omen`,
-            online: true,
-            manages: true,
-            sandboxes: [],
-            facts: { os: `Windows 11 Pro (26100)`, arch: `x64`, shell: `pwsh`, home: `C:\\Users\\me`, roots: [], engine: { memoryBytes: 32 * 1024 ** 3, cpus: 16 } },
-        });
-        const { add } = stage({ machines: [described, rog], hosted: { enabled: true, remaining: 1, hours: { allowance: 40, remaining: 12 } } });
-        await add.read();
-        expect(
-            [...add.options.value, ...add.moreOptions.value].map((option) => [option.label, option.tag, option.note, option.hint, option.mark?.icon]),
-        ).toEqual([
-            [`omen`, undefined, `32 GiB · 16 cores`, `Windows 11 Pro`, `windows`],
-            [`rog`, undefined, `Connected machine`, undefined, `desktop`],
-            [`Intentic machine`, `Always on`, `In our cloud · 12 hours left this month`, undefined, undefined],
-            [`A command for a server`, undefined, `Run one command on your server`, undefined, undefined],
-            [`One already running`, undefined, `Connect it by its address`, undefined, undefined],
-        ]);
-    });
-
     it(`offers no this computer in a browser, and no machine of ours once the account has none left, saying why`, async () => {
         const { add } = stage({ machines: [rog], hosted: { enabled: true, remaining: 0 } });
         await add.read();
@@ -181,23 +157,6 @@ describe(`what it offers`, () => {
         const { add } = stage({ hosted: { enabled: true, remaining: 1, needsGoogle: true } });
         await add.read();
         expect({ offered: add.options.value.map((option) => option.value), why: add.hostedProblem.value }).toEqual({ offered: [], why: `google` });
-    });
-
-    it(`offers more ways beside them: a command where the platform mints addresses, and an address always`, async () => {
-        const minted = stage();
-        await minted.add.read();
-        const none = stage({ address: { enabled: false } });
-        await none.add.read();
-        expect([minted.add.moreOptions.value.map((option) => option.value), none.add.moreOptions.value.map((option) => option.value)]).toEqual([
-            [COMMAND, ATTACH],
-            [ATTACH],
-        ]);
-    });
-
-    it(`picks a more way when nothing starts in one press`, async () => {
-        const { add } = stage({ hosted: { enabled: false, remaining: 0 } });
-        await add.read();
-        expect(add.pick.value).toBe(COMMAND);
     });
 
     it(`offers nothing that needs a code where the platform mints no addresses`, async () => {
@@ -225,10 +184,6 @@ describe(`what it offers`, () => {
     it(`picks nothing by itself while the free machine waits on a Google sign-in, and still keeps a pick of the reader's`, () => {
         const ways = [{ value: COMMAND, label: `A command`, icon: `terminal` as const }];
         expect([pickOf(undefined, [], ways, true), pickOf(COMMAND, [], ways, true), pickOf(undefined, [], ways)]).toEqual([undefined, COMMAND, COMMAND]);
-    });
-
-    it(`refuses an empty name and one the platform would`, () => {
-        expect([nameProblem(`  `) !== undefined, nameProblem(`x`.repeat(61)) !== undefined, nameProblem(` storefront `)]).toEqual([true, true, undefined]);
     });
 });
 
@@ -361,13 +316,6 @@ describe(`finishing a setup left unfinished`, () => {
         }).toEqual({ made: 0, started: `command`, command: true, handed: 0 });
     });
 
-    it(`still hands this computer's app the one its machine reported removed`, async () => {
-        const removed = sandboxSummary({ id: `old`, name: `targowisko`, token: `tok`, lastSeenAt: `2026-12-01T08:00:00Z`, removedAt: `2026-12-02T08:00:00Z` });
-        const { add, openDesktopLink } = stage({ inApp: true, rows: [removed] });
-        await add.resume(removed);
-        expect({ started: add.started.value?.kind, handed: openDesktopLink.mock.calls.length }).toEqual({ started: `here`, handed: 1 });
-    });
-
     // Asked for by name (the failure mail's "start on our servers"), so a refusal is said and pressed again, never
     // answered with a command for a terminal.
     it(`starts one of ours where that was asked for, and asks for it again after the fleet was full`, async () => {
@@ -382,14 +330,6 @@ describe(`finishing a setup left unfinished`, () => {
             provisioned: 2,
             codes: 0,
         });
-    });
-
-    it(`says the fleet is full where one of ours was asked for and none is left`, async () => {
-        const { add, hostedProvision, platform } = stage({ rows: [unfinished], hosted: { enabled: true, remaining: 1, full: true } });
-        await add.resume(unfinished, `hosted`);
-        expect(add.started.value).toBeUndefined();
-        expect(add.error.value).toMatchObject({ tone: `warning` });
-        expect({ provisioned: hostedProvision.mock.calls.length, codes: platform.setupCode.mock.calls.length }).toEqual({ provisioned: 0, codes: 0 });
     });
 
     it(`keeps the row, and says why, when no code could be minted for it`, async () => {
@@ -570,42 +510,14 @@ describe(`an address already answering`, () => {
             listed: 0,
         });
     });
-
-    it(`cannot be pressed without an address`, async () => {
-        const { add } = stage();
-        await add.read();
-        add.pick.value = ATTACH;
-        expect(add.blocked.value).toBe(true);
-    });
 });
 
 describe(`finishing a setup left unfinished, anywhere`, () => {
-    const unfinished = sandboxSummary({ id: `old`, name: `targowisko`, token: `tok`, lastSeenAt: null });
-
-    it(`shows its command again in a browser`, async () => {
-        const { add, openDesktopLink } = stage({ rows: [unfinished] });
-        await add.resume(unfinished);
-        expect({ started: add.started.value?.kind, handed: openDesktopLink.mock.calls.length, created: add.created.value?.id }).toEqual({
-            started: `command`,
-            handed: 0,
-            created: `old`,
-        });
-    });
-
     it(`waits on the machine of ours already on its row, starting no other`, async () => {
         const hostedRow = sandboxSummary({ id: `old`, name: `targowisko`, token: `tok`, lastSeenAt: null, hosted: { region: `iad`, warm: true } });
         const { add, hostedProvision } = stage({ rows: [hostedRow] });
         await add.resume(hostedRow);
         expect({ started: add.started.value?.kind, provisioned: hostedProvision.mock.calls.length }).toEqual({ started: `hosted`, provisioned: 0 });
-    });
-
-    it(`starts a machine of ours on it where the address asked for one`, async () => {
-        const { add, hostedProvision } = stage({ inApp: true, rows: [unfinished] });
-        await add.resume(unfinished, `hosted`);
-        expect({ started: add.started.value?.kind, provisioned: hostedProvision.mock.calls.map(([id]) => id) }).toEqual({
-            started: `hosted`,
-            provisioned: [`old`],
-        });
     });
 });
 

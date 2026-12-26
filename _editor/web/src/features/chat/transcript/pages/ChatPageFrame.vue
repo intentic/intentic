@@ -116,7 +116,7 @@ const report = async (path: string): Promise<void> => {
             emit(`fault`, errors.value, told.value);
         }
     } catch {
-        // allow(silent-catch): nobody heard, which the reader's line already says by offering the ask.
+        // nobody heard, which the reader's line already says by offering the ask.
     }
 };
 

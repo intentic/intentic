@@ -188,7 +188,7 @@ const withScriptRead = async (cwd: string, args: ToolArgs): Promise<ToolArgs> =>
         }
         return { ...rest, script: await readFile(real, "utf8") };
     } catch {
-        // allow(silent-catch): a file that cannot be read here goes as named, and the parent's refusal says why
+        // a file that cannot be read here goes as named, and the parent's refusal says why
         return args;
     }
 };

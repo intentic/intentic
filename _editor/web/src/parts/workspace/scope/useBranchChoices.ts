@@ -28,7 +28,7 @@ export const useBranchChoices = () => {
                 staleTime: FRESH_MS,
             })
             .then((listing) => [repo, listing] as const)
-            // allow(silent-catch): a repository whose branches cannot be read offers none; the rest still list theirs
+            // a repository whose branches cannot be read offers none; the rest still list theirs
             .catch(() => undefined);
 
     watch(

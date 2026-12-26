@@ -100,7 +100,7 @@ export const installOfflineCopy = (): void => {
     }
 };
 
-// allow(module-state): armed once when the signed-in shell mounts, surviving shell breakpoint remounts
+// armed once when the signed-in shell mounts, surviving shell breakpoint remounts
 let warmArmed = false;
 
 const askWorkerToWarm = (): void => {
@@ -114,7 +114,7 @@ const askWorkerToWarm = (): void => {
                 registration.active?.postMessage(WARM_OFFLINE_MESSAGE);
             })
             .catch(() => {
-                // allow(silent-catch): background offline cache warming; the app keeps working if no worker is active.
+                // background offline cache warming; the app keeps working if no worker is active.
             });
     }, 5_000);
 };

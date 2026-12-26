@@ -95,11 +95,11 @@ class Relay implements ClientLink, VerdictHost {
         });
         this.upstream.on("message", (raw: RawData) => this.fromUpstream(raw));
         this.upstream.on("close", () => this.close());
-        // allow(silent-catch): an error is followed by the socket's close, which ends the link.
+        // an error is followed by the socket's close, which ends the link.
         this.upstream.on("error", () => undefined);
         client.on("message", (raw: RawData) => this.fromClient(raw));
         client.on("close", () => this.close());
-        // allow(silent-catch): as above, for the client's socket.
+        // as above, for the client's socket.
         client.on("error", () => undefined);
     }
 

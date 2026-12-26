@@ -5,7 +5,7 @@ import { type RegisteredSource, rowsOf, viewSources } from "../../workbench/view
    surface shares, the Inbox page, its tile's badge and the rail that hides each source's own view. Pure but for the
    registry, so the order rows take and the count the tile and each place wear are tested here rather than in a component. */
 
-// allow(module-state): the sources the extensions registered, retired by whoever registered them, like the view registry
+// the sources the extensions registered, retired by whoever registered them, like the view registry
 export const { register: registerInboxSource, all: inboxSources, claims: inboxClaims } = viewSources<InboxSource>();
 
 // Where a row's Fix press runs in the operations ledger, one run per row key under it: the row spins on its own run, the

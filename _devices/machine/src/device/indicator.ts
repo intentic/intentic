@@ -241,7 +241,7 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
     const remotedSaid = async (now: readonly unknown[], said: Log): Promise<void> => {
         peopleLog = said;
         if (now.length > 0 && paused === undefined) {
-            // allow(silent-catch): a pause that cannot be read is remoted's to apply from its config; the notice only words it
+            // a pause that cannot be read is remoted's to apply from its config; the notice only words it
             const onDisk = await deps.paused().catch(() => undefined);
             paused ??= onDisk;
         }

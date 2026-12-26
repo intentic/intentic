@@ -24,7 +24,7 @@ const spentSentence = (subject: string, pool: string | undefined, reopensAt: num
 
 /** A rung's capacity on file, or undefined where the read failed: a failed lookup never fails the helper, it asks. */
 export const rungCapacity = async (services: Services, choice: ModelChoice, now: number = Date.now()): Promise<FleetCapacity | undefined> =>
-    // allow(silent-catch): a failed quota lookup should not fail the helper; it falls through to asking normally.
+    // a failed quota lookup should not fail the helper; it falls through to asking normally.
     fleetCapacityOf(services, choice.provider, rungModel(choice), now, rungAccounts(choice)).catch(() => undefined);
 
 // Who a spent rung's sentence names: the account it names by its own name, else the provider's connected accounts.
@@ -32,7 +32,7 @@ const spentSubject = async (services: Services, choice: ModelChoice, accounts: n
     const vendor = choice.provider === `claude` ? ` Claude` : ``;
     const named = pinnedAccount(choice);
     if (named !== undefined) {
-        // allow(silent-catch): the name is only words in the sentence; the verdict was already read.
+        // the name is only words in the sentence; the verdict was already read.
         const facts = await accountFactsOf(services, choice.provider).catch(() => []);
         return `The${vendor} account ${facts.find((entry) => entry.account === named)?.label ?? named} is`;
     }

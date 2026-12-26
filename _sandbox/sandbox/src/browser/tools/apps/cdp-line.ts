@@ -28,7 +28,7 @@ export const cdpMessageOf = (raw: RawData | string): CdpMessage | undefined => {
         const parsed = CdpMessageSchema.safeParse(JSON.parse(raw.toString()));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): a frame that is not JSON is no DevTools message, and is dropped as one.
+        // a frame that is not JSON is no DevTools message, and is dropped as one.
         return undefined;
     }
 };
@@ -88,7 +88,7 @@ export const openCdpLine = async (socket: string): Promise<CdpLine> => {
             closer();
         }
     });
-    // allow(silent-catch): a socket error is followed by its close, which answers everything still waiting.
+    // a socket error is followed by its close, which answers everything still waiting.
     ws.on("error", () => undefined);
     return {
         send: (method, params = {}, sessionId) =>

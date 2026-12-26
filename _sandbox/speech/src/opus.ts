@@ -34,7 +34,7 @@ const linuxBinding = (): Codec | undefined => {
             // SAFETY: the package's index re-exports this module's OpusEncoder under the same `create`.
             return beside(`mediaplex-linux-${process.arch}-${libc}`) as Codec;
         } catch {
-            // allow(silent-catch): not installed or not this libc's; the package itself has the last word below
+            // not installed or not this libc's; the package itself has the last word below
         }
     }
     return undefined;
@@ -46,7 +46,7 @@ const mediaplex = (): Codec | null => {
             // SAFETY: the module's own type is what `typeof import` names; require returns that module.
             binding = linuxBinding() ?? (createRequire(import.meta.url)("mediaplex") as typeof import("mediaplex"));
         } catch {
-            // allow(silent-catch): no binary for this platform is an answer (PCM), not a failure
+            // no binary for this platform is an answer (PCM), not a failure
             binding = null;
         }
     }

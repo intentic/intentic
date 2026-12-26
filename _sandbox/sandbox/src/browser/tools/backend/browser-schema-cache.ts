@@ -30,7 +30,7 @@ export const onMessages = (stdout: Readable, onMessage: (message: RpcMessage) =>
                 onMessage(message.data);
             }
         }
-        // allow(silent-catch): a stdout torn down with its process ends the reading; the exit handlers settle what was pending.
+        // a stdout torn down with its process ends the reading; the exit handlers settle what was pending.
     })().catch(() => undefined);
 };
 
@@ -114,7 +114,7 @@ export const createSchemaCache = (timeoutMs = 30_000) => {
                 return cached;
             }
             const tools = await probeTools(probe, timeoutMs);
-            // allow(silent-catch): a cache that could not be written costs the next boot one more probe; this answer is in hand.
+            // a cache that could not be written costs the next boot one more probe; this answer is in hand.
             await file.update(() => tools).catch(() => undefined);
             return tools;
         })();

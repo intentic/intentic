@@ -41,7 +41,7 @@ export const learnedSignatureOf = (command: string, cwd: string | undefined): Le
     try {
         return lineSignature(command, cwd);
     } catch {
-        // allow(silent-catch): a line that cannot be named is neither measured nor queued; it runs as it would anyway
+        // a line that cannot be named is neither measured nor queued; it runs as it would anyway
         return undefined;
     }
 };
@@ -80,7 +80,7 @@ export const learnedQueuePrefix = async ({ peaks, signature, heavy, queueRun, ba
         const flags = [...queueArgs(match, heavy), "--size", `${String(peakMiB)}m`, "--key", signature.key, "--command", signature.command, "--note", note];
         return `${[queueRun, ...flags, "--"].map((word) => shellQuote(word)).join(" ")} `;
     } catch {
-        // allow(silent-catch): peaks that cannot be read leave the line as it would run without them
+        // peaks that cannot be read leave the line as it would run without them
         return "";
     }
 };

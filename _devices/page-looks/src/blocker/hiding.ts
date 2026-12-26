@@ -180,7 +180,7 @@ export class Hiding {
         try {
             sheet.insertRule(rule, sheet.cssRules.length);
         } catch {
-            // allow(silent-catch): a selector of another engine's: the rule is left out.
+            // a selector of another engine's: the rule is left out.
         }
     }
 

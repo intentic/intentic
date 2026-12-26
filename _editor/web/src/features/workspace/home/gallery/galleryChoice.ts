@@ -32,7 +32,7 @@ const readChoices = (raw: string | null): Choices => {
     try {
         return ChoicesSchema.parse(JSON.parse(raw));
     } catch {
-        // allow(silent-catch): stored text that is not JSON is no choice either; the guess stands
+        // stored text that is not JSON is no choice either; the guess stands
         return {};
     }
 };

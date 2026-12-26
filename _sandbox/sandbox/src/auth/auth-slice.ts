@@ -205,7 +205,7 @@ export const createAuthSlice = (
     // Bound owner, hoisted since the Access roster and gate routes both need to read, never write, the email.
     const ownerStore = noticedOwnerStore(fileOwnerStore(join(config.historyRoot, ownerDocument.path)), logger, config.connectToken);
     // Read once now, so a file that cannot be read is said at boot rather than at the owner's first refused sign-in.
-    // allow(silent-catch): the read exists only for the notice above; every sign-in reads the file again.
+    // the read exists only for the notice above; every sign-in reads the file again.
     void ownerStore.read().catch(() => undefined);
     // Session secret under historyRoot, daemon-private and persistent, so a restart doesn't sign every browser out.
     const sessions = createSessions(join(config.historyRoot, "session-secret"));

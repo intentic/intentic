@@ -13,7 +13,7 @@ const PERMISSION = { permissions: ["downloads"] };
 let wired = false;
 
 const reflect = async (input: HTMLInputElement): Promise<void> => {
-    // allow(silent-catch): a browser that cannot say (the preview page) shows the switch off, which is what it is there
+    // a browser that cannot say (the preview page) shows the switch off, which is what it is there
     input.checked = await chrome.permissions.contains(PERMISSION).catch(() => false);
 };
 

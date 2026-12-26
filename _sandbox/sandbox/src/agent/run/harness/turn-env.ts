@@ -13,7 +13,7 @@ import type { SandboxMode } from "@intentic/sandbox-contract/schemas/sandbox-mod
 // says, so a turn never reaches the owner's socket. Absent while the sandbox holds no key, so a sandbox without ssh
 // machines binds nothing; a key added mid-conversation is reachable from its next turn.
 const sshAgentEnv = async (services: Services, conversationId: string | undefined): Promise<Record<string, string>> => {
-    // allow(silent-catch): an unreadable key store holds nothing this turn could sign with.
+    // an unreadable key store holds nothing this turn could sign with.
     if ((await services.sshKeys.aliases().catch((): readonly string[] => [])).length === 0) {
         return {};
     }

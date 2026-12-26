@@ -40,7 +40,7 @@ const reopeningOf = async (read: () => Promise<number | undefined>): Promise<num
     try {
         return await read();
     } catch {
-        // allow(silent-catch): an unreadable allowance names no instant, and the patience timer still answers the wait.
+        // an unreadable allowance names no instant, and the patience timer still answers the wait.
         return undefined;
     }
 };

@@ -24,7 +24,7 @@ const parsedWith = <T>(schema: z.ZodType<T>, bytes: Buffer | undefined): T | und
         const parsed = schema.safeParse(JSON.parse(bytes.toString("utf8")));
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): text that is not JSON (a torn or hand-edited marker) says nothing, which is this read's answer
+        // text that is not JSON (a torn or hand-edited marker) says nothing, which is this read's answer
         return undefined;
     }
 };
@@ -60,7 +60,7 @@ const cappedBytesSync = (path: string, maxBytes: number): Buffer | undefined => 
 };
 
 export const readJsonMarker = async <T>(path: string, schema: z.ZodType<T>, { maxBytes = MARKER_MAX_BYTES }: JsonMarkerOptions = {}): Promise<T | undefined> =>
-    // allow(silent-catch): absent and unreadable both read as nothing said, the policy above
+    // absent and unreadable both read as nothing said, the policy above
     parsedWith(schema, await cappedBytes(path, maxBytes).catch(() => undefined));
 
 // For the boot and exit paths, which run before anything is awaited or where nothing can be.
@@ -69,7 +69,7 @@ export const readJsonMarkerSync = <T>(path: string, schema: z.ZodType<T>, { maxB
     try {
         bytes = cappedBytesSync(path, maxBytes);
     } catch {
-        // allow(silent-catch): absent and unreadable both read as nothing said, the policy above
+        // absent and unreadable both read as nothing said, the policy above
         return undefined;
     }
     return parsedWith(schema, bytes);

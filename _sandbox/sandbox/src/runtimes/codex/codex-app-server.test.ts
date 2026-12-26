@@ -476,7 +476,7 @@ test("a thread skill named review keeps the name, and is sent as that skill", as
     expect(sent("review/start")).toEqual([]);
 });
 
-// path-literals: content, the file a Codex finding names as its rendered review carries it
+// the file a Codex finding names as its rendered review carries it
 const REVIEW_TEXT = [
     "The retry path can lose an upload.",
     "",

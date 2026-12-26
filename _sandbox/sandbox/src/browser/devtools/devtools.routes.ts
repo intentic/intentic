@@ -52,7 +52,7 @@ export const createDevtoolsRoutes = (services: Pick<Services, "mediaTickets">) =
                 throw new ORPCError("NOT_FOUND", { message: "That browser window is closed." });
             }
             const tab = await context.newPage();
-            // allow(silent-catch): Chromium shows its own error page for a source it cannot fetch.
+            // Chromium shows its own error page for a source it cannot fetch.
             void tab.goto(`view-source:${url}`, { waitUntil: "commit" }).catch(() => undefined);
             const opened = [...record.pages.values()].find((candidate) => candidate.page === tab);
             return opened === undefined ? {} : { pageId: opened.id };

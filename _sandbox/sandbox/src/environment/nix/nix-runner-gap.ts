@@ -90,5 +90,5 @@ export const parentNixForTest = (fake: (() => Promise<readonly string[] | undefi
 
 /** The packages this sandbox's Nix profile was built from; undefined while it has none or it cannot be read. */
 export const parentNixPackages = async (): Promise<readonly string[] | undefined> =>
-    // allow(silent-catch): a profile that cannot be read is compared with nothing, so it holds no runner back.
+    // a profile that cannot be read is compared with nothing, so it holds no runner back.
     await readParent().catch(() => undefined);

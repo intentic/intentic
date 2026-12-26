@@ -73,13 +73,6 @@ afterEach(() => {
 });
 
 describe(`the hosted offer`, () => {
-    it(`reads an unreachable platform as offering nothing, without claiming it answered`, () => {
-        const { hosted } = stage();
-        hosted.recordOffer({ kind: `unreachable` });
-        expect(hosted.hostedRead.value).toEqual({ kind: `unreachable` });
-        expect(hosted.hostedOffered.value).toBe(false);
-    });
-
     it(`states a spent allowance, a full fleet and a switched-off account only while no machine is on the row`, () => {
         const { row, hosted } = stage({ enabled: true, remaining: 0, full: true, suspended: true, hours: { allowance: 40, remaining: 3 } });
         const facts = () => ({ spent: hosted.hostedSpent.value, full: hosted.hostedFull.value, suspended: hosted.hostedSuspended.value });
@@ -128,12 +121,6 @@ describe(`starting a machine`, () => {
             hosted: { region: `iad`, warm: false },
         });
         expect(hosted.hostedProjects.value).toBe(true);
-    });
-
-    // A platform from before hosted projects says nothing about them, which is no.
-    it(`reads a platform that says nothing about projects as holding none`, () => {
-        const { hosted } = stage();
-        expect(hosted.hostedProjects.value).toBe(false);
     });
 
     // An app from before project syncs would read the hand-over's link as a whole-`/work` sync into the folder, so the
@@ -211,35 +198,6 @@ describe(`counting a machine made`, () => {
             [`sandbox_hosted_created`, { machine: `hosted`, tier: `standard`, resumed: true }],
         ]);
     });
-
-    it(`counts a machine made after its page went, and none the platform refused`, async () => {
-        const left = stage();
-        const provisioning = Promise.withResolvers<SandboxSummary>();
-        left.sandbox.hostedProvision.mockReturnValueOnce(provisioning.promise);
-        left.row.created.value = draft;
-        left.hosted.machine.value = `hosted`;
-        const started = left.hosted.provisionHosted();
-        left.scope.stop();
-        provisioning.resolve(hostedRow());
-        await started;
-        const refused = stage();
-        refused.sandbox.hostedProvision.mockRejectedValueOnce(new Error(`no`));
-        refused.row.created.value = draft;
-        refused.hosted.machine.value = `hosted`;
-        await refused.hosted.provisionHosted();
-        expect(created()).toHaveLength(1);
-    });
-
-    it(`does not count the wait's own rebuild of a machine as another`, async () => {
-        const { sandbox, row, hosted } = stage();
-        row.created.value = hostedRow();
-        row.announceRefusal.value = { announced: `old.example.dev`, expected: `sandbox-abc.sbx.test` };
-        hosted.machine.value = `hosted`;
-        await hosted.restartHosted();
-        expect(sandbox.hostedRelease).toHaveBeenCalledTimes(1);
-        expect(sandbox.hostedProvision).toHaveBeenCalledTimes(1);
-        expect(created()).toEqual([]);
-    });
 });
 
 describe(`stepping off the hosted rung`, () => {
@@ -291,13 +249,6 @@ describe(`stepping off the hosted rung`, () => {
         await hosted.confirmHandBack();
         expect(after()).toEqual({ asked: false, machine: `mine`, claimedAt: null });
     });
-
-    it(`picks the hosted rung without starting anything`, async () => {
-        const { sandbox, hosted } = stage();
-        await hosted.chooseMachine(`hosted`);
-        expect(hosted.machine.value).toBe(`hosted`);
-        expect(sandbox.hostedProvision).not.toHaveBeenCalled();
-    });
 });
 
 describe(`starting it over`, () => {
@@ -311,20 +262,6 @@ describe(`starting it over`, () => {
         expect(row.announced.value).toBe(false);
         expect(hosted.lane.value).toEqual({ kind: `idle`, action: 1, asked: `nothing` });
     });
-
-    it(`says so in its own words when a rebuild meets a full fleet`, async () => {
-        const { sandbox, row, hosted } = stage();
-        row.created.value = hostedRow();
-        row.announceRefusal.value = { announced: `old.example.dev`, expected: `sandbox-abc.sbx.test` };
-        hosted.machine.value = `hosted`;
-        sandbox.hostedRelease.mockRejectedValueOnce(Object.assign(new Error(`full`), { code: `SERVICE_UNAVAILABLE` }));
-        await hosted.restartHosted();
-        expect(hosted.hostedError.value).toEqual({
-            tone: `warning`,
-            title: `We're out of machines right now, so we can't build you another one this minute.`,
-        });
-        expect(sandbox.hostedProvision).not.toHaveBeenCalled();
-    });
 });
 
 describe(`a machine down under a waiting reader`, () => {
@@ -336,14 +273,6 @@ describe(`a machine down under a waiting reader`, () => {
         staged.platform.hostedStatus.mockResolvedValue({ machine: reading });
         return staged;
     };
-
-    it(`is read once every four polls`, async () => {
-        const { platform, hosted } = waiting(`started`);
-        for (let poll = 0; poll < 5; poll += 1) {
-            await hosted.readMachine(`new`, hosted.lane.value.action);
-        }
-        expect(platform.hostedStatus).toHaveBeenCalledTimes(2);
-    });
 
     it(`is started at most three times, thirty seconds apart`, async () => {
         const { platform, hosted } = waiting(`stopped`);

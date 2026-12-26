@@ -29,7 +29,7 @@ const forgeWords = (body: string): string => {
         const parsed = ForgeMessageSchema.safeParse(JSON.parse(body));
         return parsed.success ? parsed.data.message : body;
     } catch {
-        // allow(silent-catch): a body that is not JSON is the forge's words as they came
+        // a body that is not JSON is the forge's words as they came
         return body;
     }
 };

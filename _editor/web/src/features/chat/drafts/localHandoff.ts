@@ -61,7 +61,7 @@ export const fromBase64Url = (value: string): string | undefined => {
         const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, `=`));
         return new TextDecoder(`utf-8`, { fatal: true }).decode(Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0));
     } catch {
-        // allow(silent-catch): bytes that aren't base64 or UTF-8 carry no handoff, which is the answer.
+        // bytes that aren't base64 or UTF-8 carry no handoff, which is the answer.
         return undefined;
     }
 };
@@ -79,7 +79,7 @@ const tabStorage = (): Storage | undefined => {
     try {
         return sessionStorage;
     } catch {
-        // allow(silent-catch): a browser that refuses storage refuses the handoff with it; the file stays where it is.
+        // a browser that refuses storage refuses the handoff with it; the file stays where it is.
         return undefined;
     }
 };
@@ -89,7 +89,7 @@ export const keepHandoff = (handoff: LocalHandoff, now: number = Date.now()): vo
     try {
         tabStorage()?.setItem(HANDOFF_KEY, JSON.stringify({ ...handoff, at: now }));
     } catch {
-        // allow(silent-catch): a tab whose storage is full keeps nothing, as if nothing was handed.
+        // a tab whose storage is full keeps nothing, as if nothing was handed.
     }
 };
 

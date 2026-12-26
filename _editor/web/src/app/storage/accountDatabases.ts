@@ -33,7 +33,7 @@ const everyDatabase = async (base: string): Promise<readonly string[]> => {
         });
         return [...new Set([base, ...names])];
     } catch {
-        // allow(silent-catch): a browser that cannot list its databases still deletes the one every build has used.
+        // a browser that cannot list its databases still deletes the one every build has used.
         return [base];
     }
 };

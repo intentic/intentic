@@ -30,7 +30,7 @@ const objectAt = async (dir: string, revision: string, git: GitRunner): Promise<
 // commit of the parent's own, when its pointer was following that checkout up to the commit just made there. Returns the
 // commit the parent now points at, or undefined when the pointer stays where it was.
 export const followSubmoduleCommit = async (parentDir: string, path: string, signer: CommitSigner, git: GitRunner = defaultGit): Promise<string | undefined> => {
-    // allow(silent-catch): a .gitmodules git cannot parse declares nothing this move could rely on.
+    // a .gitmodules git cannot parse declares nothing this move could rely on.
     const declared = await submodulePaths(parentDir, git).catch(() => new Set<string>());
     if (!declared.has(path)) {
         return undefined;

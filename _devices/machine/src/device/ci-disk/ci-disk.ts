@@ -50,7 +50,7 @@ export const linuxPlaces = ({ home, config, state }: { readonly home: string; re
         if (await pathExists(config)) {
             return true;
         }
-        // allow(silent-catch): a home that cannot be listed shows no runner, and the next reading asks again
+        // a home that cannot be listed shows no runner, and the next reading asks again
         const folders = (await readdir(home).catch((): string[] => [])).filter((name) => RUNNER_FOLDER.test(name));
         const registered = await Promise.all(folders.map(async (name) => await pathExists(join(home, name, ".runner"))));
         return registered.includes(true);

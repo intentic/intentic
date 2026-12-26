@@ -106,7 +106,7 @@ const dialPlayer = async (
     lost: (socket: PlayerSocket) => void,
 ): Promise<PlayerSocket | undefined> => {
     const opus = await deps.opus();
-    // allow(silent-catch): no address to dial is the same answer as an unreachable sandbox, which `say` reports in words
+    // no address to dial is the same answer as an unreachable sandbox, which `say` reports in words
     const url = await deps.socketUrl(`/speech/say`, opus ? { codec: `opus` } : {}).catch(() => undefined);
     if (url === undefined) {
         return undefined;
@@ -147,7 +147,7 @@ interface Current {
     readonly onSpoken?: ((text: string) => void) | undefined;
     readonly settle: (end: SpeechEnd) => void;
     // The audio header waiting for its binary frame.
-    header?: { readonly sampleRate: number; readonly samples: number; readonly opus: boolean } | undefined;
+    header?: { readonly sampleRate: number; readonly opus: boolean } | undefined;
     // An Opus utterance's decoder, and the decoding its frames wait on in turn, so chunks play in the order they came.
     decoder?: UtteranceDecoder | undefined;
     decoding?: Promise<void> | undefined;
@@ -186,7 +186,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
             try {
                 source.stop();
             } catch {
-                // allow(silent-catch): a source that never started, or already ended, has nothing to stop
+                // a source that never started, or already ended, has nothing to stop
             }
         }
         state.value = `idle`;
@@ -249,7 +249,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
                     }
                 }
             })
-            // allow(silent-catch): a chunk that will not decode is a gap in the speech, not its end; the rest plays on
+            // a chunk that will not decode is a gap in the speech, not its end; the rest plays on
             .catch(() => undefined);
     };
 
@@ -284,7 +284,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
                 playing.onSpoken?.(said.text);
                 return;
             case `audio`:
-                playing.header = { sampleRate: said.sampleRate, samples: said.samples, opus: said.codec === `opus` };
+                playing.header = { sampleRate: said.sampleRate, opus: said.codec === `opus` };
                 return;
             case `notice`:
                 notice.value = said.message;
@@ -311,7 +311,8 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
     };
 
     const connect = (): Promise<PlayerSocket | undefined> => {
-        if (socket !== undefined && socket.readyState <= WebSocket.OPEN) {
+        // One still connecting is `opening`'s to answer with: a send on it throws, and what was asked is never said.
+        if (socket?.readyState === WebSocket.OPEN) {
             return Promise.resolve(socket);
         }
         const adopt = (opened: PlayerSocket): void => {
@@ -348,7 +349,7 @@ export const createSpeechPlayer = (overrides: Partial<SpeechPlayerDeps> = {}): S
         notice.value = undefined;
         // Made inside the press that asked, where the browser lets a page start sound.
         audio ??= deps.audioContext();
-        // allow(silent-catch): a context the browser will not resume stays silent, and the reply is still on screen to read
+        // a context the browser will not resume stays silent, and the reply is still on screen to read
         void audio.resume().catch(() => undefined);
         const id = nextId++;
         return new Promise<SpeechEnd>((settle) => {

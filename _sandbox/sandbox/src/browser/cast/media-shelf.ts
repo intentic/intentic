@@ -109,7 +109,7 @@ export const releasable = async (root: string, asked: string): Promise<Releasabl
     if (real === undefined) {
         return { ok: false, refusal: `${asked} is not on the artifacts shelf. ${SHELF_HINT}` };
     }
-    // allow(silent-catch): a missing file is the refusal below
+    // a missing file is the refusal below
     const stat = await lstat(real).catch(() => undefined);
     if (stat === undefined) {
         return { ok: false, refusal: `There is no file at ${asked}.` };

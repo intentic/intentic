@@ -4,7 +4,7 @@ import { computed, shallowRef, type ComputedRef } from "vue";
 // suite's, says here which paths it holds changes for. The close guard reads it beside the buffers' own dirty set, so
 // closing a tab or a local window asks first whichever editor the edits are in (tabs/useCloseGuard.ts).
 
-// allow(module-state): the one set every editor reports into and the close guard reads
+// the one set every editor reports into and the close guard reads
 const paths = shallowRef<ReadonlySet<string>>(new Set());
 
 /** Marks `path` as holding unsaved changes, or no longer. The set is replaced, never edited, so a reader recomputes. */

@@ -90,7 +90,7 @@ export const createPublisher = (deps: PublisherDeps) => {
     let chain: Promise<unknown> = Promise.resolve();
     const serial = <T>(run: () => Promise<T>): Promise<T> => {
         const next = chain.then(run, run);
-        // allow(silent-catch): the caller of `next` hears its failure; the chain only orders the appends after it
+        // the caller of `next` hears its failure; the chain only orders the appends after it
         chain = next.catch(() => undefined);
         return next;
     };
@@ -135,7 +135,7 @@ export const createPublisher = (deps: PublisherDeps) => {
         overview: async (): Promise<V1Publishing> => {
             const catalogUrl = await identity.document().then(
                 (document) => `https://${document.host}/door/${EXTENSION_ID}/catalog`,
-                // allow(silent-catch): a daemon from before 2.60.0 names no identity; the tab then shows no address
+                // a daemon from before 2.60.0 names no identity; the tab then shows no address
                 () => undefined,
             );
             const waiting = logs.drafts().map((draft) => ({

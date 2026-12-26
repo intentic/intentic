@@ -51,7 +51,7 @@ export const deleteDownloadFiles = async (dir: string, id: string): Promise<void
 // in `.incoming` is a download that will never finish, and goes.
 export const restoreDownloads = async (dir: string, profile: string): Promise<DownloadRecord[]> => {
     await rm(incomingDir(dir), { recursive: true, force: true });
-    // allow(silent-catch): a profile that never downloaded anything has no folder yet, which is an empty list.
+    // a profile that never downloaded anything has no folder yet, which is an empty list.
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     const records: DownloadRecord[] = [];
     for (const entry of entries) {
@@ -59,14 +59,14 @@ export const restoreDownloads = async (dir: string, profile: string): Promise<Do
             continue;
         }
         const folder = join(dir, entry.name);
-        // allow(silent-catch): a folder removed between the listing and the read has nothing to list.
+        // a folder removed between the listing and the read has nothing to list.
         const [file] = await readdir(folder).catch((): string[] => []);
         if (file === undefined) {
             await rm(folder, { recursive: true, force: true });
             continue;
         }
         const path = join(folder, file);
-        // allow(silent-catch): as above, a file gone between the two reads is not listed.
+        // as above, a file gone between the two reads is not listed.
         const info = await stat(path).catch(() => undefined);
         if (info === undefined || !info.isFile()) {
             continue;

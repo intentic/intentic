@@ -40,7 +40,7 @@ const refreshFacts = async (services: FactServices, id: string): Promise<void> =
     try {
         await services.hostHub.refresh(id, DESCRIBE_TIMEOUT_MS);
     } catch {
-        // allow(silent-catch): a machine that did not re-describe itself keeps its facts from hello, which the row shows
+        // a machine that did not re-describe itself keeps its facts from hello, which the row shows
         return;
     }
     if (changeable(services, id) !== before) {
@@ -86,6 +86,6 @@ export const refreshFactsUntilSettled = (services: FactServices, id: string): vo
             await ask();
         }
     };
-    // allow(silent-catch): detached once the flow has ended; refreshFacts already keeps the last facts on a failed ask
+    // detached once the flow has ended; refreshFacts already keeps the last facts on a failed ask
     void ask().catch(() => undefined);
 };

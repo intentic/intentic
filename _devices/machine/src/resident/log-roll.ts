@@ -16,7 +16,7 @@ const LOG_ROLL_EVERY_MS = 10 * 60_000;
 
 // Whether it rolled. A log that is not there is not too big.
 export const rollOpenLog = async (path: string, limit: number = LOG_ROTATE_BYTES): Promise<boolean> => {
-    // allow(silent-catch): no log yet is nothing to roll
+    // no log yet is nothing to roll
     const size = await stat(path).then(
         (file) => file.size,
         () => 0,

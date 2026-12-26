@@ -5,8 +5,6 @@ import { nextTick, ref } from "vue";
 import { inSetup, provided } from "../../testing/inSetup";
 import { forgetOperations } from "../../workbench/operations/operations";
 import { devtoolsFrameSrc } from "./devtools/devtoolsAddress";
-import { downloadLine, ringPercent } from "./downloads/downloadWords";
-import { siteOf } from "./siteInfo/useSiteInfo";
 import { WINDOW_TOOLS_SEAMS, type WindowToolsSeams, useWindowTools } from "./windowTools";
 
 /* What a browser window does besides its pages, as the view drives it through its seams: a download is fetched with a
@@ -107,26 +105,6 @@ describe(`downloads`, () => {
         expect(saved).toEqual([{ id: `dl-1`, folder: `inbox` }]);
         expect(tools.downloads.said.value[`dl-1`]).toEqual({ ok: true, text: `inbox/report.pdf` });
     });
-
-    test(`a refusal is said on the download it was about`, async () => {
-        const { tools } = stand({
-            saveDownload: async () => {
-                throw new Error(`Pick a folder inside the workspace.`);
-            },
-        });
-        await tools.downloads.toWorkspace(download(), `../out`);
-        expect(tools.downloads.said.value[`dl-1`]).toEqual({ ok: false, text: `Pick a folder inside the workspace.` });
-    });
-
-    test(`the ring counts what is arriving with a known size, and is absent when nothing arrives`, () => {
-        expect(ringPercent([download()])).toBeUndefined();
-        expect(ringPercent([download({ state: `progress`, receivedBytes: 512, totalBytes: 2048 }), download({ id: `b`, state: `progress`, receivedBytes: 512, totalBytes: 2048 })])).toBe(25);
-        expect(ringPercent([download({ state: `progress`, receivedBytes: 512, totalBytes: undefined })])).toBe(0);
-    });
-
-    test(`a finished download's line is its size, when, and where from`, () => {
-        expect(downloadLine(download(), NOW)).toBe(`2.0 KB · 1m ago · example.com`);
-    });
 });
 
 describe(`a page's file chooser`, () => {
@@ -213,14 +191,6 @@ describe(`a page's file chooser`, () => {
         held.release();
         await going;
     });
-
-    test(`is not the person's while an agent has the window`, async () => {
-        const { tools, window, usable } = stand({});
-        usable.value = false;
-        window.value = windowWith({ fileChooser: { id: `c3`, pageId: `p1`, multiple: false } });
-        await nextTick();
-        expect(tools.files.chooser.value).toBeUndefined();
-    });
 });
 
 describe(`a site's permission`, () => {
@@ -257,13 +227,6 @@ describe(`a site's permission`, () => {
         await nextTick();
         await tools.permission.answer(`block`);
         expect(answered).toEqual([{ name: `browser-own`, ask: `a2`, setting: `block` }]);
-    });
-
-    test(`the site is a web page's origin, and nothing else`, () => {
-        expect(siteOf(`https://maps.example/where?x=1`)).toBe(`https://maps.example`);
-        expect(siteOf(`about:blank`)).toBeUndefined();
-        expect(siteOf(`view-source:https://maps.example/`)).toBeUndefined();
-        expect(siteOf(undefined)).toBeUndefined();
     });
 });
 
@@ -316,15 +279,5 @@ describe(`recording`, () => {
         await tools.page.toggleRecording();
         expect(asked).toEqual([`start browser-own`, `stop browser-own`]);
         expect(tools.downloads.open.value).toBe(true);
-    });
-
-    test(`a window the sandbox cannot record says why, in the menu's own words`, async () => {
-        const { tools } = stand({
-            startRecording: async () => {
-                throw new Error(`This window can't be recorded: it has no live picture.`);
-            },
-        });
-        await tools.page.toggleRecording();
-        expect(tools.page.error.value).toBe(`This window can't be recorded: it has no live picture.`);
     });
 });

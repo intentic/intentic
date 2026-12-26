@@ -49,7 +49,7 @@ export const refreshRunnerFacts = async (
                 }
                 const asked = hub
                     .refresh(id, DESCRIBE_TIMEOUT_MS)
-                    // allow(silent-catch): `refresh` keeps the last answer on a failure; nothing more to recover here.
+                    // `refresh` keeps the last answer on a failure; nothing more to recover here.
                     .catch(() => undefined)
                     .finally(() => {
                         state.at.set(id, now());

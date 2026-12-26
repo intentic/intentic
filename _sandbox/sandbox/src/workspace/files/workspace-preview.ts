@@ -255,7 +255,7 @@ const askedSegments = (pathname: string, ticketPrefix: string): { readonly named
     try {
         segments = rest === `` ? [] : rest.split(`/`).map((segment) => decodeURIComponent(segment));
     } catch {
-        // allow(silent-catch): an address whose escapes do not decode names no file, and is answered as not found.
+        // an address whose escapes do not decode names no file, and is answered as not found.
         return undefined;
     }
     const named = segments.filter((segment) => segment !== ``);

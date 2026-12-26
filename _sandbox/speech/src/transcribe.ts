@@ -263,7 +263,7 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
 
     // Fetches in the background, reported through status and `subscribe`; a failure is the status's to tell.
     const fetchInBackground = (engine: SpeechEngine): Promise<string | undefined> =>
-        // allow(silent-catch): the model store logs a failed fetch and keeps its error for the status to report
+        // the model store logs a failed fetch and keeps its error for the status to report
         store.ensure(SPEECH_MODELS[engine]).catch(() => undefined);
 
     const hear = async (samples: Float32Array, locale: string | undefined): Promise<string> => {

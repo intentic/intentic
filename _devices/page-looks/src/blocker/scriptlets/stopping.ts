@@ -83,7 +83,7 @@ export function abortCurrentScript(path?: string, needle?: string, context?: str
             const body = script.src.slice(script.src.indexOf(`,`) + 1);
             return /^data:[^,]*;base64/.test(script.src) ? atob(body) : decodeURIComponent(body);
         } catch {
-            // allow(silent-catch): an address that is not what it says it is has no text.
+            // an address that is not what it says it is has no text.
             return ``;
         }
     };

@@ -117,7 +117,7 @@ const unescaped = (token: string): string => {
     try {
         return decodeURIComponent(key);
     } catch {
-        // allow(silent-catch): a token that is not percent-encoded is the key as written.
+        // a token that is not percent-encoded is the key as written.
         return key;
     }
 };

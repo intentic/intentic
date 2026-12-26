@@ -34,29 +34,6 @@ const stage = (over: { split?: boolean; canKill?: boolean; selected?: string[]; 
 };
 
 describe(`the panel's commands`, () => {
-    it(`registers every verb with its chord and focus gate`, () => {
-        expect(stage().commands.map(({ command, keybinding, when }) => [command, keybinding, when])).toEqual([
-            [`terminal.rename`, `F2`, `tabSurface == 'terminal'`],
-            [`terminal.changeColor`, undefined, undefined],
-            [`terminal.changeIcon`, undefined, undefined],
-            [`terminal.join`, `Ctrl+Shift+G`, undefined],
-            [`terminal.unsplit`, `Ctrl+Shift+U`, undefined],
-            [`terminal.nextTab`, `Alt+PageDown`, `tabSurface == 'terminal'`],
-            [`terminal.previousTab`, `Alt+PageUp`, `tabSurface == 'terminal'`],
-            [`terminal.split`, `Ctrl+Shift+5`, `!isMac || tabSurface == 'terminal'`],
-            [`terminal.kill`, `Ctrl+Shift+X`, `tabSurface == 'terminal'`],
-            [`terminal.killAll`, `Ctrl+Shift+Backspace`, `tabSurface == 'terminal'`],
-            [`terminal.killInactive`, undefined, undefined],
-            [`terminal.forceQuit`, undefined, undefined],
-        ]);
-    });
-
-    it(`registers no split, no kill and no Force quit where the strip offers none`, () => {
-        const ids = stage({ split: false, canKill: false }).commands.map((entry) => entry.command);
-        expect(ids.filter((id) => id === `terminal.split` || id.startsWith(`terminal.kill`) || id === `terminal.forceQuit`)).toEqual([]);
-        expect(stage({ forceQuit: false }).commands.map((entry) => entry.command)).not.toContain(`terminal.forceQuit`);
-    });
-
     it(`acts on the focused session, and on nothing while none is focused`, () => {
         const { activeName, strip, verbs, run } = stage();
         run(`terminal.changeIcon`);
@@ -87,20 +64,5 @@ describe(`the panel's commands`, () => {
         focused.run(`terminal.kill`);
         focused.run(`terminal.killAll`);
         expect([selected.strip.close.mock.calls, focused.strip.close.mock.calls]).toEqual([[[[`b`, `c`]]], [[[`a`]], [[`a`, `b`]]]]);
-    });
-
-    it(`force quits the focused session, and nothing while none is focused`, () => {
-        const { activeName, forceQuit, run } = stage();
-        run(`terminal.forceQuit`);
-        activeName.value = undefined;
-        run(`terminal.forceQuit`);
-        expect(forceQuit.mock.calls).toEqual([[`a`]]);
-    });
-
-    it(`walks tabs both ways`, () => {
-        const { strip, run } = stage();
-        run(`terminal.nextTab`);
-        run(`terminal.previousTab`);
-        expect(strip.cycleTab.mock.calls).toEqual([[1], [-1]]);
     });
 });

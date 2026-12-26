@@ -72,7 +72,7 @@ const drawAsFrame = (painter: Painter, copy: ExactCopy, seams: Pick<DecodeSeams,
         painter.drawImage(frame, copy.rect.x, copy.rect.y);
         return true;
     } catch {
-        // allow(silent-catch): a browser with no BGRX VideoFrame takes the copy as ImageData instead.
+        // a browser with no BGRX VideoFrame takes the copy as ImageData instead.
         return false;
     } finally {
         frame?.close();

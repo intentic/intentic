@@ -163,7 +163,7 @@ const childRoute =
         if (refusal !== undefined || supervisor === undefined) {
             return c.json({ ok: false, message: refusal ?? door.unarmed ?? `This conversation may not supervise agents: ${NO_AGENCY}.` }, 403);
         }
-        // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
+        // a body that is not JSON is answered as a malformed one, just below.
         const parsed = door.body.safeParse(await c.req.json().catch(() => undefined));
         if (!parsed.success) {
             return c.json({ ok: false, message: typeof door.usage === "string" ? door.usage : await door.usage() }, 400);
@@ -198,7 +198,7 @@ const createChildrenRoutes = (services: Services) => ({
      * own refusal where nothing else can (spent-by-hand.ts unmarkSpentByHand).
      */
     markSpent: async (c: Context<AppEnv>): Promise<Response> => {
-        // allow(silent-catch): a body that is not JSON is answered by the refusal below, which says what to send; the
+        // a body that is not JSON is answered by the refusal below, which says what to send; the
         // parse error itself adds nothing a caller could act on.
         const parsed = SpentBodySchema.safeParse(await c.req.json().catch(() => undefined));
         if (!parsed.success) {

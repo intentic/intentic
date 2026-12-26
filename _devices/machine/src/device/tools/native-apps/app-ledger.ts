@@ -24,7 +24,7 @@ export interface AppLedger {
 
 export const fileLedger = (path: string = join(baseDir, "apps.json")): AppLedger => {
     const read = async (): Promise<Map<string, Remembered>> => {
-        // allow(silent-catch): an unreadable ledger is one that remembers nothing; the next install writes it again
+        // an unreadable ledger is one that remembers nothing; the next install writes it again
         const text = await readTextIfExists(path).catch(() => undefined);
         return new Map(Object.entries(text === undefined ? {} : (parseJsonWith(text, LedgerSchema)?.apps ?? {})));
     };

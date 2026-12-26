@@ -177,7 +177,7 @@ const oauthErrorCode = (body: string): string | undefined => {
             return parsed.data.error;
         }
     } catch {
-        // allow(silent-catch): a body cut at its bound is not JSON; the key is still read below.
+        // a body cut at its bound is not JSON; the key is still read below.
     }
     return OAUTH_ERROR_FIELD.exec(body)?.[1];
 };
@@ -470,7 +470,7 @@ export const ensureFreshToken = async (store: ClaudeStore, id: string, refresh: 
 // timer's (claude-refresh.ts) and each turn's start's; a refusal asks replaceRejectedToken. undefined when unconnected
 // or revoked.
 export const currentToken = async (store: ClaudeStore, id: string): Promise<string | undefined> => {
-    // allow(silent-catch): only waited on; a rotation that failed has logged itself, and the stored token is read below.
+    // only waited on; a rotation that failed has logged itself, and the stored token is read below.
     await refreshes.joined(id)?.catch(() => undefined);
     const account = await store.read(id);
     return account === undefined || account.revokedAt !== undefined ? undefined : account.accessToken;

@@ -152,7 +152,7 @@ const outcomeOf = (state: TurnProgress, stoppedBy: string | undefined): Outcome 
 const keepTyping = (typing: ChatSurface<unknown>["typing"], timing: ReplyTiming): ReturnType<typeof setInterval> | undefined => {
     const startedAt = timing.now();
     const say = (): void => {
-        // allow(silent-catch): "typing…" is a courtesy said every few seconds; a room that refuses it still gets its answer
+        // "typing…" is a courtesy said every few seconds; a room that refuses it still gets its answer
         void typing?.say().catch(() => undefined);
     };
     say();
@@ -207,7 +207,7 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             const ref = { channelId: message.channelId, id: message.id };
             void write(`marking ${mark}`, async () => {
                 await surface.mark(ref, mark);
-                // allow(silent-catch): the mark it replaces may already be gone (taken off by hand); the new one stands either way
+                // the mark it replaces may already be gone (taken off by hand); the new one stands either way
                 await surface.unmark(ref, previous).catch(() => undefined);
             });
         }

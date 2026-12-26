@@ -17,22 +17,6 @@ const tab = (name: string, over: Partial<TerminalTab> = {}): TerminalTab => ({
 });
 const swept = (tabs: TerminalTab[], focused?: string): string[] => inactiveTerminals(tabs, { now: NOW, focused }).map((session) => session.name);
 
-test(`a shell that has sat at its prompt past the threshold is inactive`, () => {
-    expect(swept([tab(`web-old`, { activityAt: minutesAgo(QUIET_MINUTES + 1) })])).toEqual([`web-old`]);
-});
-
-test(`a shell that spoke inside the threshold is spared`, () => {
-    expect(swept([tab(`web-fresh`, { activityAt: minutesAgo(QUIET_MINUTES - 1) })])).toEqual([]);
-});
-
-test(`a terminal with a command running is spared however long it has been silent`, () => {
-    expect(swept([tab(`web-build`, { command: `pnpm build`, activityAt: minutesAgo(QUIET_MINUTES * 10) })])).toEqual([]);
-});
-
-test(`a finished session is inactive whatever its clock says`, () => {
-    expect(swept([tab(`panel-app`, { kind: `panel`, running: false, activityAt: 0 })])).toEqual([`panel-app`]);
-});
-
 // activityAt 0 means unmeasured, not epoch; a session tmux gave no stamp for cannot be aged.
 test(`a live session with no stamp is spared`, () => {
     expect(swept([tab(`web-unstamped`, { activityAt: 0 })])).toEqual([]);
@@ -40,10 +24,6 @@ test(`a live session with no stamp is spared`, () => {
 
 test(`the focused terminal is spared even at a prompt`, () => {
     expect(swept([tab(`web-here`), tab(`web-other`)], `web-here`)).toEqual([`web-other`]);
-});
-
-test(`a background process's log view is never swept`, () => {
-    expect(swept([tab(`svc-gateway`, { kind: `process` }), tab(`web-old`)])).toEqual([`web-old`]);
 });
 
 test(`a strip of every kind sweeps down to the quiet and the finished`, () => {

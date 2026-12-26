@@ -213,7 +213,7 @@ export const skillFolderFiles = async (dir: string | undefined): Promise<string[
     if (dir === undefined) {
         return [];
     }
-    // allow(silent-catch): a folder gone or unreadable since its SKILL.md was read lists nothing, as no folder does
+    // a folder gone or unreadable since its SKILL.md was read lists nothing, as no folder does
     const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
     return entries
         .filter((entry) => entry.isFile())

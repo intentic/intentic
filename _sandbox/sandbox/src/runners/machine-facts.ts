@@ -58,7 +58,7 @@ const realOs = (): OsReading => ({
    already promised its own jobs, and whether it refuses disk work (its host wants its disk back, or no room is left):
    the same verdict its own admissions reach, so its parent stops placing there exactly while it would refuse. */
 const realDisk = async (path: string): Promise<DiskFacts | undefined> => {
-    // allow(silent-catch): a disk that can't be read reports nothing free, the answer a host should plan around.
+    // a disk that can't be read reports nothing free, the answer a host should plan around.
     const room = await readDiskRoom(() => readHistorySpace(path, false)).catch(() => undefined);
     return room === undefined ? undefined : diskFactsOf(room, diskLedger.promised(room.at));
 };
@@ -192,14 +192,14 @@ const measured = async (
     const os = (sources.os ?? realOs)();
     const [disk, snapshot, pressure, gpus, nix] = await Promise.all([
         (sources.disk ?? realDisk)(workspaceRoot),
-        // allow(silent-catch): a budget that cannot read its files measures nothing, and the facts say so by omission.
+        // a budget that cannot read its files measures nothing, and the facts say so by omission.
         sources.budget.snapshot().catch(() => undefined),
-        // allow(silent-catch): a kernel without PSI reports no pressure, which the schema already reads as absent.
+        // a kernel without PSI reports no pressure, which the schema already reads as absent.
         (sources.pressure ?? readPressure)().catch(() => undefined),
         (sources.gpus ?? cachedGpus)(),
         // One small file off the profile's current generation. A profile that cannot be read says nothing of it, which
         // the schema reads as unknown: never as "none", which keeps work away (environment/nix/nix-runner-gap.ts).
-        // allow(silent-catch): unreadable is unknown, said by omission.
+        // unreadable is unknown, said by omission.
         (sources.nix ?? nixProfilePackages)().then((packages) => [...(packages ?? [])], () => undefined),
     ]);
     const cores = Math.max(1, os.cores);

@@ -91,7 +91,7 @@ interface Slot {
 const heldBody = (body: ReadableStream<Uint8Array>, signal: AbortSignal, release: () => void): ReadableStream<Uint8Array> => {
     const reader = body.getReader();
     const onCut = (): void => {
-        // allow(silent-catch): the stream is being torn down for the cut; a cancel that fails has nothing left to stop
+        // the stream is being torn down for the cut; a cancel that fails has nothing left to stop
         void reader.cancel(signal.reason).catch(() => undefined);
         // Now rather than at the next read, which a client that stopped reading never makes.
         release();
@@ -244,7 +244,7 @@ export const createOpenCalls = (limits: Readonly<Record<CallPool, CallLimits>> =
             if (slot.abort.signal.aborted) {
                 continue;
             }
-            // allow(silent-catch): a check that cannot be answered cuts nothing; the next sweep asks again
+            // a check that cannot be answered cuts nothing; the next sweep asks again
             const why = await stillValid(slot.call).catch(() => undefined);
             if (why !== undefined) {
                 slot.abort.abort(new CallCut(why));

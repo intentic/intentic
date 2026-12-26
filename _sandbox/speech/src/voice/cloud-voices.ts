@@ -53,7 +53,7 @@ export async function* pcmChunks(body: AsyncIterable<Uint8Array>, sampleRate: nu
 
 // A refusal in the owner's terms: a key that does not open, credits that ran out, or the provider's own words.
 export const providerRefusal = async (label: string, response: Response): Promise<CloudVoiceError> => {
-    // allow(silent-catch): the provider's own words are a courtesy on top of its status, which is said either way
+    // the provider's own words are a courtesy on top of its status, which is said either way
     const said = (await response.text().catch(() => "")).replaceAll(/\s+/gu, " ").trim().slice(0, 200);
     const { status } = response;
     const refused =

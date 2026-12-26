@@ -112,7 +112,7 @@ const printDocument = async (source: string, webPage = false): Promise<void> => 
     await loaded;
     const inside = frame.contentDocument;
     await inside?.fonts.ready;
-    // allow(silent-catch): a picture that cannot decode prints as the browser draws it; waiting on it was only for timing.
+    // a picture that cannot decode prints as the browser draws it; waiting on it was only for timing.
     await Promise.all([...(inside?.images ?? [])].map((image) => image.decode().catch(() => undefined)));
     const remove = (): void => frame.remove();
     frame.contentWindow?.addEventListener(`afterprint`, remove, { once: true });

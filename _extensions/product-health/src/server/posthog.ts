@@ -203,13 +203,13 @@ export interface PostHogClient {
 }
 
 const refusalOf = async (response: Response): Promise<string> => {
-    // allow(silent-catch): a refusal whose body cannot be read is said by its status and status text below.
+    // a refusal whose body cannot be read is said by its status and status text below.
     const text = await response.text().catch(() => ``);
     let parsed: z.ZodSafeParseResult<z.infer<typeof RefusalSchema>> | undefined;
     try {
         parsed = RefusalSchema.safeParse(JSON.parse(text));
     } catch {
-        // allow(silent-catch): not JSON, so the text itself, cut, is the best account there is.
+        // not JSON, so the text itself, cut, is the best account there is.
     }
     return parsed?.success === true ? parsed.data.detail : text.slice(0, 300) || response.statusText;
 };

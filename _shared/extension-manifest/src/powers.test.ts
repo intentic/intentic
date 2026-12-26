@@ -33,7 +33,7 @@ const EVERYTHING = {
     },
     contributes: {
         views: [{ id: "board", label: "Board", surface: "rail", badge: true }],
-        // path-literals: content, the extension manifest fixture declares a contributed file path.
+        // the extension manifest fixture declares a contributed file path.
         files: [{ path: ".intentic/config/acme.json", invalidates: ["acme"] }],
         notes: { folder: "handbook" },
         viewers: [{ id: "office", extensions: ["docx", "xlsx"], fetch: "blob", edit: true }],

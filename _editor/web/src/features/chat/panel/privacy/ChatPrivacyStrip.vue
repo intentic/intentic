@@ -40,7 +40,7 @@ const grant = async (on: boolean): Promise<void> => {
     try {
         await updatePolicy((policy) => withConversationTrust(policy, conversation.value.conversationId, now.provider, on));
     } catch {
-        // allow(silent-catch): the strip says it failed beside the press; the policy query puts back what is held.
+        // the strip says it failed beside the press; the policy query puts back what is held.
         failed.value = true;
         return;
     }

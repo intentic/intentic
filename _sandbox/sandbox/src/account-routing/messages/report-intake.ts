@@ -81,7 +81,7 @@ export const createReportIntake = (deps: { readonly file: (filed: AccountReportF
 };
 
 // One intake per daemon, so the door and the `report` kind spend one day's ceiling.
-// allow(module-state): one intake per daemon's services, shared by both ways a report arrives.
+// one intake per daemon's services, shared by both ways a report arrives.
 const intakes = new WeakMap<Services, ReportIntake>();
 
 /** This daemon's intake: the issues extension's fire handler, under the day's ceiling. */

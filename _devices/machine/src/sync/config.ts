@@ -418,7 +418,7 @@ export const updateState = async (mutate: (state: SyncState) => SyncState): Prom
         assertPairings(next.pairings);
         await writeSecretFile(configPath, baseDir, JSON.stringify(next, undefined, 2));
     });
-    // allow(silent-catch): the caller below awaits `run` and gets its error; the queue only needs to move on.
+    // the caller below awaits `run` and gets its error; the queue only needs to move on.
     writing = run.catch(() => undefined);
     await run;
 };

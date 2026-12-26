@@ -21,7 +21,7 @@ const NONE: MicList = { mics: [], named: false };
 
 const list = shallowRef<MicList>(NONE);
 const refresh = async (): Promise<void> => {
-    // allow(silent-catch): a page that may not see devices (an insecure address) lists none, and the note says why names are missing.
+    // a page that may not see devices (an insecure address) lists none, and the note says why names are missing.
     list.value = await listMics().catch(() => NONE);
 };
 void refresh();

@@ -226,7 +226,7 @@ export type PrincipalChainOf = (conversationId: string | undefined, also?: Chain
 // a limited person being refused over a file that only ever widens it.
 const connectedOf = async (deps: PrincipalChainDeps, people: readonly string[], roster: readonly Member[]): Promise<(email: string) => string[]> => {
     const listed = people.some((email) => roster.some((row) => lower(row.email) === email && row.aiAccounts !== undefined));
-    // allow(silent-catch): an unreadable record narrows each person to their row, as said above.
+    // an unreadable record narrows each person to their row, as said above.
     const connectors = listed ? await deps.connectors?.all().catch(() => undefined) : undefined;
     return (email) => (connectors === undefined ? [] : [...connectors].filter(([, by]) => by === email).map(([key]) => key));
 };

@@ -187,7 +187,7 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, ve
             if (!controlScoped(token.scope, method, path)) {
                 return OUT_OF_SCOPE;
             }
-            // allow(silent-catch): a failed last-used stamp must not reject an otherwise valid request.
+            // a failed last-used stamp must not reject an otherwise valid request.
             await controlTokens.touch(token.id).catch(() => undefined);
             return { verdict: "ok", principal: { kind: "control", id: token.id, label: token.label, scope: token.scope, ...opt("runAs", token.runAs) } };
         },

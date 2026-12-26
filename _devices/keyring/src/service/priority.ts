@@ -25,7 +25,7 @@ export const atNormalPriority = (pid?: number, platform: NodeJS.Platform = proce
         setPriority(pid ?? 0, NORMAL);
         return true;
     } catch {
-        // allow(silent-catch): a process this user may not reach, or one that has exited, keeps whatever priority it had
+        // a process this user may not reach, or one that has exited, keeps whatever priority it had
         return false;
     }
 };

@@ -62,7 +62,7 @@ class BundledData {
 // The options every document opens with: the bundled data above, and nothing that runs the PDF's own scripts.
 export const DOCUMENT_OPTIONS = { BinaryDataFactory: BundledData, useWorkerFetch: false, enableXfa: false } as const;
 
-// allow(module-state): one load of a 2 MB library for the window, shared by every PDF pane; cleared when it fails.
+// one load of a 2 MB library for the window, shared by every PDF pane; cleared when it fails.
 let loaded: Promise<Pdfjs> | undefined;
 
 // The workers and the stylesheet come in as addresses and text, imported here rather than at the top so none of it is

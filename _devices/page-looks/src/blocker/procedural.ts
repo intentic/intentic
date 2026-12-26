@@ -20,7 +20,7 @@ const finder = (words: string): ((text: string) => boolean) => {
             const made = new RegExp(pattern[1], pattern[2]);
             return (text) => made.test(text);
         } catch {
-            // allow(silent-catch): not a pattern this engine reads: taken as the text it is.
+            // not a pattern this engine reads: taken as the text it is.
         }
     }
     return (text) => text.includes(words);
@@ -60,7 +60,7 @@ const xpath = (words: string): Taken | undefined => {
             return Array.from({ length: found.snapshotLength }, (_, at) => found.snapshotItem(at)).filter((node) => node instanceof Element);
         };
     } catch {
-        // allow(silent-catch): not a path this engine reads: the rule is left out.
+        // not a path this engine reads: the rule is left out.
         return undefined;
     }
 };
@@ -85,7 +85,7 @@ const selected = (words: string, isFirst: boolean): Taken | undefined => {
     try {
         document.querySelector(on ?? words);
     } catch {
-        // allow(silent-catch): not a selector this engine reads: the rule is left out.
+        // not a selector this engine reads: the rule is left out.
         return undefined;
     }
     if (on === undefined) {

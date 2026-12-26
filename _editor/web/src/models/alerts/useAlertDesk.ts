@@ -3,7 +3,7 @@ import { computed, shallowRef } from "vue";
 import { frontAlert } from "./alertDesk";
 import { useAlerts } from "./useAlerts";
 
-// allow(module-state): the failed alerts put away in this window; the sandbox forgets each a few minutes later
+// the failed alerts put away in this window; the sandbox forgets each a few minutes later
 const away = shallowRef<ReadonlySet<string>>(new Set());
 
 /** The alert in front of the reader and what they can do with it: one reading for the card, the lane and the tab. */

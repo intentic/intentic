@@ -77,7 +77,7 @@ export const mcpHolds = (host: () => Promise<McpServerHost>) => {
             await connectedOrGone(server, directory, name);
             return true;
         })
-            // allow(silent-catch): a server OpenCode could not mount is a tool the turn goes without, not a failed turn
+            // a server OpenCode could not mount is a tool the turn goes without, not a failed turn
             .catch(() => false);
     };
 

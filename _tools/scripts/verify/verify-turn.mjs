@@ -99,7 +99,7 @@ export const checksAt = async (root, base) => {
         const { CHECKS } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
         return new Set(CHECKS.map(({ id }) => id));
     } catch {
-        // allow(silent-catch): a manifest that no longer loads on its own is asked about whole, as before this read
+        // a manifest that no longer loads on its own is asked about whole, as before this read
         return undefined;
     }
 };
@@ -110,7 +110,7 @@ const checksHere = async (root) => {
     try {
         return (await import(pathToFileURL(join(root, MANIFEST)).href)).CHECKS;
     } catch {
-        // allow(silent-catch): a manifest that does not load leaves the choice to the runner, which says why it failed
+        // a manifest that does not load leaves the choice to the runner, which says why it failed
         return undefined;
     }
 };

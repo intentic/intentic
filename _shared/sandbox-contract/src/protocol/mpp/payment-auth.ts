@@ -213,7 +213,7 @@ const decodedWith = <T>(bytes: Uint8Array | undefined, schema: z.ZodType<T>): T 
     try {
         text = fromUtf8(bytes);
     } catch {
-        // allow(silent-catch): bytes that are not UTF-8 are no JSON, said by the caller
+        // bytes that are not UTF-8 are no JSON, said by the caller
         return undefined;
     }
     return parseJsonWith(text, schema);

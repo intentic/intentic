@@ -167,7 +167,7 @@ export const stampSkill = (text: string, writer: SkillWriter): string => {
 export const writeLoadedSkill = async (files: SkillFiles, root: string, name: string, text: string, writer: SkillWriter): Promise<void> => {
     const file = loadedSkillFile(root, name);
     const next = stampSkill(text, writer);
-    // allow(silent-catch): a file that cannot be read is written, whose own failure is the caller's to hear.
+    // a file that cannot be read is written, whose own failure is the caller's to hear.
     if ((await readFile(file, "utf8").catch(() => undefined)) !== next) {
         await files.write(file, next);
     }

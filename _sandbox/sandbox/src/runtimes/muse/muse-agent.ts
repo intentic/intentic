@@ -168,7 +168,7 @@ const servedModel = async (host: MuseHost, request: MuseRequest): Promise<Pick<M
     if (request.credential.endpoint !== undefined) {
         return { model: requested };
     }
-    // allow(silent-catch): a host that cannot list its models still serves the pick as asked; the turn's own failure says why.
+    // a host that cannot list its models still serves the pick as asked; the turn's own failure says why.
     const list = await host.request("model/list", {}, ModelListSchema).catch(() => undefined);
     const row = list?.models.find((entry) => entry.modelId === requested) ?? list?.models.find((entry) => entry.isDefault) ?? list?.models[0];
     return row === undefined ? { model: requested } : { model: row.modelId, ...opt("efforts", Array.isArray(row.variants) ? row.variants : undefined) };
@@ -316,7 +316,7 @@ async function* allowanceFrames(host: MuseHost): AsyncGenerator<AgentEvent> {
             yield { kind: "allowance_usage", groups: musePlanGroups(usage) };
         }
     } catch {
-        // allow(silent-catch): a host that will not say leaves the account's last reading standing; the turn itself is done
+        // a host that will not say leaves the account's last reading standing; the turn itself is done
     }
 }
 
@@ -339,7 +339,7 @@ async function* runTurn(run: Run, text: string, images: Phase["images"], state: 
     state.turnId = turnId;
     const running = new Map<string, () => void>();
     const interrupt = (): void => {
-        // allow(silent-catch): an interrupt refused is a turn already over; the deadline or the close ends it regardless.
+        // an interrupt refused is a turn already over; the deadline or the close ends it regardless.
         void run.host.command("turn/interrupt", { sessionId: run.session.sessionId, turnId }, AcceptedSchema).catch(() => undefined);
     };
     // A stop that came while the turn was being started is delivered now that there is a turn to stop.
@@ -403,7 +403,7 @@ const openingProfile = (request: MuseRequest, session: MuseSession, planning: bo
 
 // One phase: its turn, then a turn for each steer that arrived after the last one ended; returns what a plan needs.
 async function* runPhase(run: Run, phase: Phase): AsyncGenerator<AgentEvent, PlanPhaseResult> {
-    // allow(silent-catch): the profile switch is experimental on the wire; refused, the phase's posture still answers every approval.
+    // the profile switch is experimental on the wire; refused, the phase's posture still answers every approval.
     await standOn(run, readsOnly(run.request, phase.planning) ? READ_ONLY : ORDINARY).catch(() => undefined);
     const posture = musePosture(run.request.policy.permissionMode, readsOnly(run.request, phase.planning));
     const state = museStreamState({ holdMessages: phase.planning });
@@ -533,7 +533,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
             }
         } finally {
             detach?.();
-            // allow(silent-catch): the turn is over; a host that will not close cleanly is killed by close's own escalation.
+            // the turn is over; a host that will not close cleanly is killed by close's own escalation.
             await host?.close().catch(() => undefined);
             release();
         }

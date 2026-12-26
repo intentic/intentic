@@ -36,7 +36,7 @@ export const readStat = (pid: number): ProcStat | undefined => {
     try {
         return parseStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
     } catch {
-        // allow(silent-catch): the process is gone, which reads as no process.
+        // the process is gone, which reads as no process.
         return undefined;
     }
 };
@@ -72,7 +72,7 @@ export const processesWithArg = (comm: string, arg: string): number[] =>
             try {
                 return readFileSync(`/proc/${stat.pid}/cmdline`, "utf8").split("\0").some((part) => part.includes(arg));
             } catch {
-                // allow(silent-catch): gone between the listing and the read, so not one of them.
+                // gone between the listing and the read, so not one of them.
                 return false;
             }
         })

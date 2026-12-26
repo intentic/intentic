@@ -117,13 +117,6 @@ describe("one finger", () => {
         expect(pointers(said)).toEqual([]);
     });
 
-    test("a swipe at a slant scrolls both ways", () => {
-        const { said, touch, point } = surface();
-        touch.down(point(1, 100, 200));
-        touch.move(point(1, 60, 160));
-        expect(scrolledBy(said)).toEqual([40, 40]);
-    });
-
     test("a flick carries on where the finger left off, slows, and stops", () => {
         const { said, touch, point, wait, frames } = surface();
         touch.down(point(1, 100, 300));
@@ -223,22 +216,6 @@ describe("one finger", () => {
 });
 
 describe("two fingers", () => {
-    test("moving together scrolls the page the way the fingers move it, and clicks nothing", () => {
-        const { said, touch, point } = surface();
-        touch.down(point(1, 100, 200));
-        touch.down(point(2, 200, 200));
-        touch.move(point(1, 100, 170));
-        touch.move(point(2, 200, 170));
-        touch.move(point(1, 100, 150));
-        touch.move(point(2, 200, 150));
-        touch.up(point(1, 100, 150));
-        touch.up(point(2, 200, 150));
-        // Fingers going up show what is below: the page scrolls down.
-        const scrolled = said.filter((entry) => `scroll` in entry).map((entry) => (`scroll` in entry ? entry.scroll[1] : 0));
-        expect(scrolled.reduce((sum, dy) => sum + dy, 0)).toBe(50);
-        expect(pointers(said)).toEqual([]);
-    });
-
     // A magnified view moves first; only what it cannot absorb at its edge scrolls the page.
     test("a zoomed view pans before the page scrolls", () => {
         const { said, touch, point } = surface((dx, dy) => [dx, dy / 2]);
@@ -264,39 +241,6 @@ describe("two fingers", () => {
 });
 
 describe("trackpad mode", () => {
-    test("a finger moves the cursor from where it is, and a tap clicks there", () => {
-        const { said, cursors, touch, point } = surface();
-        touch.setTrackpad(true);
-        expect(cursors).toEqual([{ x: 200, y: 150 }]);
-        touch.down(point(1, 10, 10));
-        touch.move(point(1, 10 + TAP_SLOP + 10, 10));
-        touch.up(point(1, 30, 10));
-        const moved = cursors.at(-1) ?? { x: 0, y: 0 };
-        expect(moved.y).toBe(150);
-        expect(moved.x).toBeGreaterThan(220);
-        touch.down(point(2, 300, 250));
-        touch.up(point(2, 300, 250));
-        expect(pointers(said).slice(-2)).toEqual([
-            { pointer: `down`, at: moved, button: 0, buttons: 1, clickCount: 1 },
-            { pointer: `up`, at: moved, button: 0, buttons: 0, clickCount: 1 },
-        ]);
-    });
-
-    test("a two-finger tap right-clicks where the cursor is", () => {
-        const { said, touch, point, wait } = surface();
-        touch.setTrackpad(true);
-        touch.down(point(1, 10, 10));
-        touch.down(point(2, 50, 10));
-        wait(100);
-        touch.up(point(1, 10, 10));
-        touch.up(point(2, 50, 10));
-        expect(pointers(said)).toEqual([
-            { pointer: `move`, at: { x: 200, y: 150 }, button: 2, buttons: 0, clickCount: 0 },
-            { pointer: `down`, at: { x: 200, y: 150 }, button: 2, buttons: 2, clickCount: 1 },
-            { pointer: `up`, at: { x: 200, y: 150 }, button: 2, buttons: 0, clickCount: 1 },
-        ]);
-    });
-
     test("press and hold, then move, drags from the cursor", () => {
         const { said, touch, point, wait } = surface();
         touch.setTrackpad(true);

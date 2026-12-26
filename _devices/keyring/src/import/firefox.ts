@@ -220,7 +220,7 @@ const lockedWithPassword = async (profile: string): Promise<boolean> => {
         const store = await readKeyStore(profile);
         return store !== undefined && !passwordChecks(store.check, store.globalSalt, "");
     } catch {
-        // allow(silent-catch): a key store this cannot read is said when its logins are asked for, not in the list
+        // a key store this cannot read is said when its logins are asked for, not in the list
         return false;
     }
 };
@@ -240,7 +240,7 @@ export const findFirefoxProfiles = async (options: { readonly home?: string; rea
                 continue;
             }
             seen.add(entry.path);
-            // allow(silent-catch): a profile whose logins cannot be read is left out of the list; importing it would say why
+            // a profile whose logins cannot be read is left out of the list; importing it would say why
             const logins = await loginsIn(entry.path).catch(() => undefined);
             if (logins === undefined || logins.length === 0) {
                 continue;
@@ -285,7 +285,7 @@ export const readFirefoxLogins = async (profile: string, primaryPassword = ""): 
                 if (error instanceof NssFormatError) {
                     throw error;
                 }
-                // allow(silent-catch): a key that does not open is one no login below can use; those are counted
+                // a key that does not open is one no login below can use; those are counted
             }
         }
     } catch (error) {
@@ -313,7 +313,7 @@ const decryptAll = (stored: readonly unknown[], keys: LoginKeys): FirefoxRead =>
             }
             logins.push({ url: hostname, username, password });
         } catch {
-            // allow(silent-catch): one login Firefox left corrupt is counted, and the rest still come in
+            // one login Firefox left corrupt is counted, and the rest still come in
             skipped += 1;
         }
     }
@@ -335,7 +335,7 @@ const originOfFirefoxLogin = (url: string): KeyringOrigin | undefined => {
         const host = normalizeHost(parsed.hostname);
         return host === "" || (!host.includes(".") && host !== "localhost") ? undefined : { kind: "site", host };
     } catch {
-        // allow(silent-catch): an origin that is no address is a login with no place, counted as skipped by the caller
+        // an origin that is no address is a login with no place, counted as skipped by the caller
         return undefined;
     }
 };

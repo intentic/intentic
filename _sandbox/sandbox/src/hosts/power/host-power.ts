@@ -121,7 +121,7 @@ export const raiseHostPowerCard = async (deps: HostPowerCheckDeps, conversationI
     if (host === undefined) {
         return undefined;
     }
-    // allow(silent-catch): a computer that does not re-describe itself in time is judged by what it said last
+    // a computer that does not re-describe itself in time is judged by what it said last
     await deps.refresh(host.device).catch(() => undefined);
     // Absent from an agent older than the field, and where the settings could not be read: nothing to say either way.
     const power = deps.power(host.device);

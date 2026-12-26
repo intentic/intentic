@@ -73,7 +73,7 @@ export const verifyExtensionPayload = (extension: string, purpose: string, paylo
     try {
         bytes = canonicalBytes(payload);
     } catch {
-        // allow(silent-catch): a value JSON cannot carry was never signed, so it verifies nothing
+        // a value JSON cannot carry was never signed, so it verifies nothing
         return false;
     }
     return s2sVerify(extensionSignDomain(extension, purpose), bytes, sig, keys);

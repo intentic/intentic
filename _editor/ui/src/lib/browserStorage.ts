@@ -34,7 +34,7 @@ const area = (which: StorageArea): Storage | undefined => {
     try {
         return which === `local` ? globalThis.localStorage : globalThis.sessionStorage;
     } catch {
-        // allow(silent-catch): naming the storage global throws where site data is off; no storage is the answer.
+        // naming the storage global throws where site data is off; no storage is the answer.
         return undefined;
     }
 };
@@ -44,7 +44,7 @@ const rawValue = (key: string, which: StorageArea): string | undefined => {
     try {
         return area(which)?.getItem(key) ?? undefined;
     } catch {
-        // allow(silent-catch): a read storage refuses is a value never stored, the same answer as absent.
+        // a read storage refuses is a value never stored, the same answer as absent.
         return undefined;
     }
 };
@@ -53,7 +53,7 @@ const rawStore = (key: string, value: string, which: StorageArea): void => {
     try {
         area(which)?.setItem(key, value);
     } catch {
-        // allow(silent-catch): off or over quota: the write is dropped and the caller's in-memory value holds for the window.
+        // off or over quota: the write is dropped and the caller's in-memory value holds for the window.
     }
 };
 
@@ -61,7 +61,7 @@ const rawRemove = (key: string, which: StorageArea): void => {
     try {
         area(which)?.removeItem(key);
     } catch {
-        // allow(silent-catch): a removal storage refuses leaves absence, which is already the caller's in-memory state.
+        // a removal storage refuses leaves absence, which is already the caller's in-memory state.
     }
 };
 
@@ -80,7 +80,7 @@ const rawKeys = (which: StorageArea): readonly string[] => {
         }
         return keys;
     } catch {
-        // allow(silent-catch): storage that refuses to list holds nothing this window can reach.
+        // storage that refuses to list holds nothing this window can reach.
         return [];
     }
 };
@@ -142,7 +142,7 @@ export const storedJson = <T>(key: string, schema: StoredSchema<T>, which: Stora
         const parsed = schema.safeParse(JSON.parse(raw) as StoredJsonValue);
         return parsed.success ? parsed.data : undefined;
     } catch {
-        // allow(silent-catch): text that is not JSON is no value, the same answer as one of the wrong shape.
+        // text that is not JSON is no value, the same answer as one of the wrong shape.
         return undefined;
     }
 };
@@ -153,7 +153,7 @@ export const storeJson = <T>(key: string, value: T, which: StorageArea = `local`
     try {
         raw = JSON.stringify(value);
     } catch {
-        // allow(silent-catch): a value JSON cannot hold (a cycle) is dropped like a write storage refused.
+        // a value JSON cannot hold (a cycle) is dropped like a write storage refused.
         return;
     }
     storeValue(key, raw, which);
@@ -167,15 +167,15 @@ export const storeJson = <T>(key: string, value: T, which: StorageArea = `local`
  */
 export type AccountClearer = (account: string | undefined) => void | Promise<void>;
 
-// allow(module-state): the account's exact keys, declared once each at import
+// the account's exact keys, declared once each at import
 const accountExact = new Set<string>();
-// allow(module-state): the account's key families, by prefix
+// the account's key families, by prefix
 const accountPrefixes = new Set<string>();
-// allow(module-state): what the account left outside storage keys, each told to forget it
+// what the account left outside storage keys, each told to forget it
 const accountClearers = new Set<AccountClearer>();
-// allow(module-state): the browser's own keys, declared once each at import; they outrank the settings' namespace
+// the browser's own keys, declared once each at import; they outrank the settings' namespace
 const deviceExact = new Set<string>();
-// allow(module-state): the account's settings, by exact name and by prefix: in its drawer, and kept across sign-out
+// the account's settings, by exact name and by prefix: in its drawer, and kept across sign-out
 const settingExact = new Set<string>();
 const settingPrefixes = new Set<string>();
 
@@ -249,9 +249,9 @@ export const ACCOUNT_POINTER_KEY = deviceKey(`intentic.signedInAs`);
 // slash into another's drawer.
 const partitionPrefix = (account: string): string => `${PARTITION_MARK}${/^[\w-]+$/u.test(account) ? account : encodeURIComponent(account)}/`;
 
-// allow(module-state): the drawer this page reads and writes, fixed for its life once read (a change is a reload)
+// the drawer this page reads and writes, fixed for its life once read (a change is a reload)
 let opened: { readonly account: string | undefined } | undefined;
-// allow(module-state): whether this page's account has gone from it, so what it still writes on its way out (a snapshot on
+// whether this page's account has gone from it, so what it still writes on its way out (a snapshot on
 // `pagehide`, a debounced draft) cannot put back what was just cleared, or land in a drawer that is no longer its
 let sealed = false;
 

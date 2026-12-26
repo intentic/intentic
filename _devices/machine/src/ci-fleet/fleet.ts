@@ -24,7 +24,7 @@ const settings = async (sys: FleetSys): Promise<{ stateDir: string; cacheRoot: s
     try {
         raw = text === undefined ? undefined : JSON.parse(text);
     } catch {
-        // allow(silent-catch): settings that do not read leave the defaults, as for a computer without the service
+        // settings that do not read leave the defaults, as for a computer without the service
         raw = undefined;
     }
     const parsed = FleetConfigSchema.safeParse(raw);

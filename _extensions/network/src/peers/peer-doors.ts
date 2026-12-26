@@ -54,7 +54,7 @@ const matches = (catalog: string, type: string | null, keyword: string | null, l
 
 export const peerDoorOf = (deps: PeerDoorDeps): PublicRouteHandler => {
     const witness = async (request: Request): Promise<Response> => {
-        // allow(silent-catch): a body that is not JSON is no request, which the schema refuses
+        // a body that is not JSON is no request, which the schema refuses
         const body = WitnessRequestSchema.safeParse(await request.json().catch(() => undefined));
         if (!body.success) {
             return json({ error: `a cosign request is { address, checkpoint }` }, 400);

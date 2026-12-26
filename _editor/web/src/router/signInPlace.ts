@@ -20,7 +20,7 @@ export const installSignInPlace = (router: Router): void => {
     // view behind the dialog was entered, and vue-router runs them again only for a navigation that enters the shell, never
     // for one inside it, so the one navigation `enter` starts asks them here, after the redirect it met (the bare address
     // to Home). A destination outside the shell meets its own guards.
-    // allow(module-state): the one navigation in flight that a sign-in in place started
+    // the one navigation in flight that a sign-in in place started
     let entering = false;
     router.beforeEach(async (to) => {
         if (!entering) {

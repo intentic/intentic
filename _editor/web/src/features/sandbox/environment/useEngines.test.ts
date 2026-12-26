@@ -6,7 +6,7 @@ import { createApp, defineComponent, h, ref } from "vue";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const engines = { view: jest.fn(), setChannel: jest.fn(), update: jest.fn(), updateAll: jest.fn(), revert: jest.fn() };
-// allow(editor-module-mock): the engines are read and changed through the plain client of the sandbox on screen; only the daemon stands in.
+// the engines are read and changed through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { engines } }));
 jest.doMock("../../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],

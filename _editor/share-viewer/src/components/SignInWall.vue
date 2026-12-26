@@ -113,7 +113,7 @@ onMounted(async () => {
             locale: activeLocale.value,
         });
     } catch {
-        // allow(silent-catch): a blocked or unreachable Google script leaves the mailed code, which always works.
+        // a blocked or unreachable Google script leaves the mailed code, which always works.
         googleFailed.value = true;
     }
 });

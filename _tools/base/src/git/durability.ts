@@ -18,7 +18,7 @@ export const GIT_DURABILITY_ARGS: readonly string[] = GIT_DURABILITY_CONFIG.flat
 // "inflate: data stream error … loose object ff5612cb… is corrupt"), one left empty, an index whose bytes are gone.
 // These say the repository's storage is damaged, which no retry and no rebase changes; a missing object a checkout
 // never had ("bad object", "unknown revision") is a different failure and is not matched here.
-// allow(dependency-text): git's stderr wording; the daemon's git runs untranslated, so it is git's English.
+// git's stderr wording; the daemon's git runs untranslated, so it is git's English.
 const GIT_CORRUPTION = /\bis corrupt\b|unable to unpack [0-9a-f]+|inflate: data stream error|object file \S+ is empty|index file corrupt|bad signature 0x[0-9a-f]+/iu;
 
 /** Whether git's message says the repository's own storage is damaged. */
@@ -39,6 +39,6 @@ export const reportGitFailure = (dir: string, said: string | undefined): void =>
     try {
         corruptionListener(dir, said);
     } catch {
-        // allow(silent-catch): the listener only starts a background repair; the git failure itself still throws.
+        // the listener only starts a background repair; the git failure itself still throws.
     }
 };

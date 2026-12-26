@@ -81,7 +81,7 @@ const logsDir = (sandboxUrl: string): string => join(sandboxRunsDir(sandboxUrl),
 const children = new Map<string, ChildProcess>();
 // Their ends, settled once `exit` fired and is on record, so a waiter reads the exit code (2026-10-20).
 const endings = new Map<string, Promise<void>>();
-// allow(silent-catch): a record that failed to write still means the program ended; a waiter re-reads its state.
+// a record that failed to write still means the program ended; a waiter re-reads its state.
 const holdEnding = (id: string, exited: Promise<void>): void => void endings.set(id, exited.finally(() => endings.delete(id)).catch(() => undefined));
 // One write at a time per registry, so two exits in one tick do not undo each other.
 const inTurn = serialLock();
@@ -142,7 +142,7 @@ const processStartedAt = async (pid: number): Promise<number | undefined> => {
         const at = Date.parse(stdout.trim().replace(/\s+/g, " "));
         return Number.isNaN(at) ? undefined : at;
     } catch {
-        // allow(silent-catch): no such process, or no `ps`: the caller treats an unknown start as not this run's
+        // no such process, or no `ps`: the caller treats an unknown start as not this run's
         return undefined;
     }
 };
@@ -396,7 +396,7 @@ const startIsolated = async (program: string, request: StartRequest, sandboxUrl:
 // An isolated run ends when its Windows Sandbox closes, which nothing here hears: it is read when someone asks.
 export const refreshIsolated = async (sandboxUrl: string): Promise<void> => {
     const running = (await readRuns(sandboxUrl)).filter((run) => run.isolated === true && run.endedAt === undefined);
-    // allow(silent-catch): a process list that cannot be read proves nothing closed, so the runs stay open until it can.
+    // a process list that cannot be read proves nothing closed, so the runs stay open until it can.
     if (running.length === 0 || (await windowsSandboxRunning().catch(() => true))) {
         return;
     }

@@ -55,7 +55,7 @@ export const cardPreview = (entry: WorkspaceTreeEntry): Promise<CardPreview | un
         return held;
     }
     const reading = read(entry)
-        // allow(silent-catch): a preview is decoration; a read that fails leaves the card its glyph, and opening the file reports the failure.
+        // a preview is decoration; a read that fails leaves the card its glyph, and opening the file reports the failure.
         .catch(() => undefined)
         .then((preview) => {
             settled.set(version, preview);

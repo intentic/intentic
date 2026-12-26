@@ -76,7 +76,7 @@ const storedHomeSection = (): HomeSection | undefined => {
 };
 
 /** The section Home shows of every sandbox; nothing is the home conversation. Chosen with `chooseHomeSection`. */
-// allow(module-state): one choice per device, the same whichever sandbox is selected
+// one choice per device, the same whichever sandbox is selected
 export const homeSection = ref<HomeSection | undefined>(storedHomeSection());
 
 /** Chooses what Home shows of every sandbox, and keeps it on this device; nothing goes back to the home conversation. */

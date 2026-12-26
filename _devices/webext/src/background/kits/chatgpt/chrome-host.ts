@@ -106,7 +106,7 @@ const attachFiles = async (page: number, files: readonly Collected[]): Promise<v
 // A chat the kit no longer remembers: its tab is closed while it sits in the agent's own window still on that chat,
 // else (the person's tab, or one moved on) made discardable again and left.
 const forget = async (from: SandboxKey, page: number, showsChat: boolean): Promise<void> => {
-    // allow(silent-catch): a tab closed since needs nothing
+    // a tab closed since needs nothing
     const tab = await chrome.tabs.get(page).catch(() => undefined);
     if (tab === undefined) {
         return;
@@ -163,7 +163,7 @@ const chromeHost = (from: SandboxKey): ChatgptHost<Collected> => {
         },
         forget: async (page, showsChat) => await forget(from, page, showsChat),
         // A tab whose site Chrome hides from this extension has no url: "" says so.
-        // allow(silent-catch): a tab closed meanwhile is a page gone, which undefined says
+        // a tab closed meanwhile is a page gone, which undefined says
         address: async (page) => await chrome.tabs.get(page).then((tab) => tab.url ?? "", () => undefined),
         navigate: async (page, url) => {
             await chrome.tabs.update(page, { url });

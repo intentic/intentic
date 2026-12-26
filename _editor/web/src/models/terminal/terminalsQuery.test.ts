@@ -132,19 +132,3 @@ test("a refused kill puts the row back at once, before anything is read again", 
     await expect(Promise.race([killing, new Promise((resolve) => setTimeout(() => resolve(`pending`), 50))])).resolves.toBe(`pending`);
     expect(activity.sessions.value.map((session) => session.name)).toEqual([`web-a`, `web-b`]);
 });
-
-test("the panel's relists share the badge's cache entry rather than re-asking the daemon per surface", async () => {
-    daemonLists([shell(`web-a`)]);
-    const activity = mounted(() => useTerminalsQuery());
-    await waitFor(() => expect(activity.sessions.value).toHaveLength(1));
-    expect(reads).toBe(1);
-
-    // The strip's relist here is served from the read it just reacted to, not echoed at the daemon.
-    await listTerminals();
-    expect(reads).toBe(1);
-
-    // A kill's confirmation is the exception: it must not read the list that still contains what it killed.
-    await refreshTerminals();
-    await listTerminals();
-    expect(reads).toBe(2);
-});

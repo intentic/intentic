@@ -51,7 +51,7 @@ export const sealedWords = (request: AgentRequest): string => {
 // already-aborted signal a bare listener would miss; the wake starts the stop's grace (phasePull) on a loop parked for
 // the silence window, which would otherwise not look again until that window ran out.
 export const cancelOnStop = (connection: AcpConnection, sessionId: string, signal: AbortSignal, wait: IdleWait) => {
-    // allow(silent-catch): a cancel refused is a phase already over; the grace or the watchdog ends it regardless.
+    // a cancel refused is a phase already over; the grace or the watchdog ends it regardless.
     const cancel = (): void => void connection.agent.notify(acpSdk().methods.agent.session.cancel, { sessionId }).catch(() => {});
     const unwatch = whenAborted(signal, () => {
         cancel();

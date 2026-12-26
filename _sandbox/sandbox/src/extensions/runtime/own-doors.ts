@@ -29,7 +29,7 @@ export const bodyOf = async <S extends z.ZodType>(c: Context<AppEnv>, schema: S)
     try {
         raw = await c.req.json();
     } catch {
-        // allow(silent-catch): a body that is not JSON is no request, which the schema below refuses
+        // a body that is not JSON is no request, which the schema below refuses
         raw = undefined;
     }
     return schema.safeParse(raw);
@@ -46,7 +46,7 @@ export const heldOpen = <Frame>(c: Context<AppEnv>, begin: (send: (frame: Frame)
         const gone = new Promise<void>((resolve) => ndjson.onAbort(resolve));
         let tail: Promise<unknown> = Promise.resolve();
         const send = (frame: Frame | Extract<ExtensionEvent, { kind: "heartbeat" }>): void => {
-            // allow(silent-catch): the only failure is a reader that went away, which `gone` also ends
+            // the only failure is a reader that went away, which `gone` also ends
             tail = tail.then(() => ndjson.writeln(JSON.stringify(frame))).catch(() => undefined);
         };
         const release = await begin(send);

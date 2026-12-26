@@ -46,7 +46,7 @@ export const serviceInstalledHere = async (runner: Runner, platform: NodeJS.Plat
         const id = await serviceUserId(runner, platform);
         return platform === "win32" ? windowsServiceInstalled(id) : linuxServiceInstalled(id);
     } catch {
-        // allow(silent-catch): a user the system cannot name has no marker of its own, which reads as not installed
+        // a user the system cannot name has no marker of its own, which reads as not installed
         return false;
     }
 };

@@ -95,12 +95,12 @@ const openPathsUnder = async (root: string): Promise<ReadonlySet<string> | undef
         pids
             .filter((name) => /^\d+$/u.test(name))
             .map(async (pid) => {
-                // allow(silent-catch): a process that ended meanwhile (ENOENT), or another user's this one may not look
+                // a process that ended meanwhile (ENOENT), or another user's this one may not look
                 // into (EACCES), holds nothing this daemon's turns opened.
                 const fds = await readdir(`/proc/${pid}/fd`).catch(() => []);
                 for (const fd of fds) {
                     // one process's descriptors at a time; the processes themselves are read side by side
-                    // allow(silent-catch): a descriptor closed between the listing and the read names nothing open.
+                    // a descriptor closed between the listing and the read names nothing open.
                     const target = await readlink(`/proc/${pid}/fd/${fd}`).catch(() => undefined);
                     if (target?.startsWith(prefix) === true) {
                         open.add(target);

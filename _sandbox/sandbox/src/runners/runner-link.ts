@@ -41,7 +41,7 @@ const writeReading = async (path: string, reading: RunnerLinkReading): Promise<v
         await mkdir(dirname(path), { recursive: true });
         await writeFileAtomic(path, `${JSON.stringify(reading)}\n`);
     } catch {
-        // allow(silent-catch): /run/intentic is the container's; a daemon outside one has no keeper to tell
+        // /run/intentic is the container's; a daemon outside one has no keeper to tell
     }
 };
 // Dialled with ws rather than Node's own WebSocket, which reads deflated frames but never sends one: a runner's

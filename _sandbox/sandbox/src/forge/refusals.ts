@@ -40,7 +40,7 @@ const linksRateLimitDocs = (body: string): boolean => {
     try {
         parsed = JSON.parse(body);
     } catch {
-        // allow(silent-catch): a body that is not JSON links no docs page; the headers and the words still say it.
+        // a body that is not JSON links no docs page; the headers and the words still say it.
         return false;
     }
     const refusal = GithubRefusalSchema.safeParse(parsed);
@@ -53,7 +53,7 @@ const saysLimited = (headers: Headers, body: string): boolean =>
     (headers.get("x-ratelimit-remaining") ?? headers.get("ratelimit-remaining")) === "0" ||
     headers.get("retry-after") !== null ||
     linksRateLimitDocs(body) ||
-    // allow(dependency-text): GitHub's own refusal message, the last resort; an unmatched wording is a plain refusal, thrown with its status and body.
+    // GitHub's own refusal message, the last resort; an unmatched wording is a plain refusal, thrown with its status and body.
     /rate limit|abuse detection/i.test(body);
 
 // The moment a spent limit lifts, by the headers it came with.
@@ -80,7 +80,7 @@ export const refusalOf = (response: Response, what: string, body: string): CiRat
 // A forge answer as a value, or its refusal thrown.
 export const throwOn = async (response: Response, what: string): Promise<Response> => {
     if (!response.ok) {
-        // allow(silent-catch): a body that cannot be read leaves the status and headers, which still say the refusal.
+        // a body that cannot be read leaves the status and headers, which still say the refusal.
         throw refusalOf(response, what, await response.text().catch(() => ""));
     }
     return response;

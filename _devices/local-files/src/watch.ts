@@ -128,7 +128,7 @@ const watchFolders = (root: string, add: (path: string | undefined) => void, log
             return;
         }
         const abs = rel === `` ? root : join(root, rel);
-        // allow(silent-catch): a folder whose .gitignore cannot be read has unknown rules, and the explorer lists nothing
+        // a folder whose .gitignore cannot be read has unknown rules, and the explorer lists nothing
         // under it (walk.ts), so there is nothing it shows to watch.
         const own = await scope.descend(abs, rel).catch(() => undefined);
         if (own === undefined || closed || watchers.has(rel)) {
@@ -146,13 +146,13 @@ const watchFolders = (root: string, add: (path: string | undefined) => void, log
                 if (path !== undefined && !own.isIgnored(String(name), path, true) && !isLockedWorkspacePath(path)) {
                     void readdir(join(root, path)).then(
                         () => watchDir(path, own),
-                        // allow(silent-catch): a name that is not a readable folder (a file, gone again) has nothing to watch.
+                        // a name that is not a readable folder (a file, gone again) has nothing to watch.
                         () => undefined,
                     );
                 }
             });
         } catch {
-            // allow(silent-catch): a folder that vanished or cannot be read is one there is nothing to watch in.
+            // a folder that vanished or cannot be read is one there is nothing to watch in.
             return;
         }
         watcher.on(`error`, () => {
@@ -160,7 +160,7 @@ const watchFolders = (root: string, add: (path: string | undefined) => void, log
             watchers.delete(rel);
         });
         watchers.set(rel, watcher);
-        // allow(silent-catch): a folder that cannot be listed is watched for itself only.
+        // a folder that cannot be listed is watched for itself only.
         const dirents = await readdir(abs, { withFileTypes: true }).catch(() => []);
         for (const dirent of dirents) {
             const path = rel === `` ? dirent.name : `${rel}/${dirent.name}`;

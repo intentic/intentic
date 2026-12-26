@@ -33,10 +33,10 @@ export const probeOverlay = async (dir: string, attempt: (parts: { readonly lowe
         await attempt(parts);
         return true;
     } catch {
-        // allow(silent-catch): any failure is the answer: this container cannot do it.
+        // any failure is the answer: this container cannot do it.
         return false;
     } finally {
-        // allow(silent-catch): the probe's scratch is removed again by the next probe's first step.
+        // the probe's scratch is removed again by the next probe's first step.
         await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
 };
@@ -49,7 +49,7 @@ const LAYER_BOOT = "volatile-boot";
 const readTrimmed = (path: string): Promise<string | undefined> =>
     readFile(path, "utf8").then(
         (text) => text.trim(),
-        // allow(silent-catch): an absent file is the answer here (no boot recorded, or a kernel that names none).
+        // an absent file is the answer here (no boot recorded, or a kernel that names none).
         () => undefined,
     );
 

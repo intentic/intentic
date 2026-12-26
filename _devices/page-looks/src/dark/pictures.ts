@@ -114,7 +114,7 @@ export class Pictures {
         try {
             return this.read(picture);
         } catch {
-            // allow(silent-catch): another site's picture, which a page may show and not read: fetched again to be looked at.
+            // another site's picture, which a page may show and not read: fetched again to be looked at.
             const blob = await this.fetchPicture(picture.currentSrc);
             return blob === undefined ? `other` : this.fetched(blob);
         }
@@ -128,7 +128,7 @@ export class Pictures {
             await image.decode();
             return this.read(image);
         } catch {
-            // allow(silent-catch): nothing that can be drawn is nothing to turn light.
+            // nothing that can be drawn is nothing to turn light.
             return `other`;
         } finally {
             URL.revokeObjectURL(address);

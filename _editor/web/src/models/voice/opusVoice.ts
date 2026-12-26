@@ -29,7 +29,7 @@ const opusInBrowser = (): Promise<boolean> => {
             ]);
             return encoding.supported === true && decoding.supported === true;
         } catch {
-            // allow(silent-catch): a config the browser cannot even judge is one it cannot run; the sockets stay PCM
+            // a config the browser cannot even judge is one it cannot run; the sockets stay PCM
             return false;
         }
     })();

@@ -53,7 +53,7 @@ const deltaChangeOf = (change: GitChange): DeltaChange => ({
 
 // How `git apply` names the file a refusal or a failed write is about, one line each, the path as the capture. A line
 // none of these place is scanned for a known path instead, so an unknown wording still names what it names.
-// allow(dependency-text): git apply, run untranslated by the base runner; a refusal naming nothing placeable is probed change by change (probeEach), a failed write naming nothing is rethrown.
+// git apply, run untranslated by the base runner; a refusal naming nothing placeable is probed change by change (probeEach), a failed write naming nothing is rethrown.
 const REFUSAL_LINES: readonly RegExp[] = [
     /^error: patch failed: (.+):\d+$/,
     /^error: (.+): (?:patch does not apply|already exists in (?:working directory|index)|does not (?:exist|match) in index|No such file or directory|wrong type|has type \d+, expected \d+)$/,
@@ -76,7 +76,7 @@ const boundedAt = (line: string, path: string, at: number): boolean => {
 
 // The changes a refusal names, matched by any of their paths (a rename is named on either leg). Empty when the message
 // held nothing this reader could place, which callers treat as unknown, never as nothing.
-// allow(dependency-text): git apply's stderr (REFUSAL_LINES, then its `error:` verdict lines); unplaced reads as unknown, as above.
+// git apply's stderr (REFUSAL_LINES, then its `error:` verdict lines); unplaced reads as unknown, as above.
 export const changesNamedIn = (stderr: string, byPath: ReadonlyMap<string, DeltaChange>): Set<DeltaChange> => {
     const named = new Set<DeltaChange>();
     for (const line of stderr.split("\n")) {

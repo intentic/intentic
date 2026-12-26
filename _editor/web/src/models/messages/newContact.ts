@@ -20,7 +20,7 @@ export const typedAddress = (raw: string): string | undefined => {
         const url = new URL(`https://${text}`);
         host = `${url.hostname.replace(/\.$/u, ``)}${url.port === `` ? `` : `:${url.port}`}`;
     } catch {
-        // allow(silent-catch): the URL parser refusing it is the answer: it is no host.
+        // the URL parser refusing it is the answer: it is no host.
         return undefined;
     }
     return S2sAddressSchema.safeParse(host).success ? host : undefined;

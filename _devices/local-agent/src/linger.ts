@@ -25,7 +25,7 @@ const userName = (): string | undefined => {
     try {
         return userInfo().username;
     } catch {
-        // allow(silent-catch): a user the system cannot name has no linger file to find, which reads as unknown
+        // a user the system cannot name has no linger file to find, which reads as unknown
         return undefined;
     }
 };

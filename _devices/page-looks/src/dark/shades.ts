@@ -47,7 +47,7 @@ export class Shades {
             pen?.drawImage(picture, 0, 0);
             return pen?.getImageData(0, 0, SIDE, SIDE).data;
         } catch {
-            // allow(silent-catch): a kind of picture that is only ever shown (SVG): words on it stay as they are.
+            // a kind of picture that is only ever shown (SVG): words on it stay as they are.
             return undefined;
         }
     }

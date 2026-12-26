@@ -153,7 +153,7 @@ export const healthOnceListening = async (host: ListeningHost, signal: AbortSign
         // SAFETY: the host is this build's own child (backend-host.ts), which answers /health with its BackendHealth.
         return health as BackendHealth | undefined;
     } catch {
-        // allow(silent-catch): a host that listens and cannot answer /health is a miss like any other, which the caller reports.
+        // a host that listens and cannot answer /health is a miss like any other, which the caller reports.
         return undefined;
     }
 };

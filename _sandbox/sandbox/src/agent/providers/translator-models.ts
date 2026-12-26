@@ -156,12 +156,12 @@ const createHeldLists = (params: {
                     }
                 }
             })
-            // allow(silent-catch): an unreadable file brings back no lists, which is where a boot started before them.
+            // an unreadable file brings back no lists, which is where a boot started before them.
             .catch(() => undefined));
     const keep = async (name: string, models: readonly string[]): Promise<void> => {
         await params.lists
             ?.update((all) => (sameList(all[name], models) ? all : { ...all, [name]: models }))
-            // allow(silent-catch): a list that cannot be kept on disk is still held; the next change of it writes again.
+            // a list that cannot be kept on disk is still held; the next change of it writes again.
             .catch(() => undefined);
     };
 
@@ -176,7 +176,7 @@ const createHeldLists = (params: {
         }
         const read = params
             .read(name)
-            // allow(silent-catch): a list that cannot be read is no list, which judges nothing.
+            // a list that cannot be read is no list, which judges nothing.
             .catch(() => [])
             .then(async (ids) => {
                 const bare = ids.filter((id) => !PINNED_MODEL_ID.test(id));
@@ -232,7 +232,7 @@ export const createCredentialModels = (params: {
 
     // Read from the store once, then kept here and written through.
     let refusals: Promise<RefusedModels> | undefined;
-    // allow(silent-catch): an unreadable store holds no refusals, which leaves the translator's lists as they are.
+    // an unreadable store holds no refusals, which leaves the translator's lists as they are.
     const loaded = (): Promise<RefusedModels> => (refusals ??= (params.store?.read() ?? Promise.resolve({})).catch((): RefusedModels => ({})));
     // The models refused on one credential that still stand.
     const standing = (all: RefusedModels, name: string): ReadonlySet<string> =>
@@ -262,7 +262,7 @@ export const createCredentialModels = (params: {
             const next = loaded().then((all) => pruned({ ...all, [name]: { ...all[name], [model]: now() } }));
             refusals = next;
             const kept = await next;
-            // allow(silent-catch): the refusal holds in memory; the next one written carries it to disk.
+            // the refusal holds in memory; the next one written carries it to disk.
             await params.store?.update(() => kept).catch(() => undefined);
         },
         withdrawn: async (names) => {
@@ -274,7 +274,7 @@ export const createCredentialModels = (params: {
             const [all] = await Promise.all([loaded(), heldLists.stale()]);
             const stood = pruned(all);
             refusals = Promise.resolve({});
-            // allow(silent-catch): the refusals are let go in memory; a file that kept them is rewritten by the next one.
+            // the refusals are let go in memory; a file that kept them is rewritten by the next one.
             await params.store?.update(() => ({})).catch(() => undefined);
             return Object.entries(stood).flatMap(([name, models]) => Object.keys(models).map((model) => `${name}:${model}`));
         },

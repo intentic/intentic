@@ -31,11 +31,11 @@ const BACK_GRACE_MS = 250;
 // so it stops waiting: its own view comes back rather than a cover nobody lifts.
 const STRANDED_MS = 12_000;
 
-// allow(module-state): whether this page sent the reader to This computer and they are not back yet
+// whether this page sent the reader to This computer and they are not back yet
 const away = ref(false);
-// allow(module-state): whether this page has been out of sight since that press: This computer was drawn in its place
+// whether this page has been out of sight since that press: This computer was drawn in its place
 const swapped = ref(false);
-// allow(module-state): the app's opens of this page under way (`whileAppOpens`)
+// the app's opens of this page under way (`whileAppOpens`)
 const opening = ref(0);
 
 /** The reader is on This computer, gone there from this page: its tile on the unrolled rail is the lit one. */
@@ -47,7 +47,7 @@ export const leavingForThisComputer = computed(() => away.value && !swapped.valu
 /** The app is taking this page somewhere (a sandbox picked on This computer): the rail's change is not this page's press. */
 export const appOpening = computed(() => opening.value > 0);
 
-// allow(module-state): the wait for the app to swap This computer in, after which this page stops waiting
+// the wait for the app to swap This computer in, after which this page stops waiting
 let stranded: ReturnType<typeof setTimeout> | undefined;
 
 const back = (): void => {
@@ -83,7 +83,7 @@ const pressedHere = (event: Event): void => {
     back();
 };
 
-// allow(module-state): whether this page listens for the reader's presses and keys, from its first way to This computer
+// whether this page listens for the reader's presses and keys, from its first way to This computer
 let listening = false;
 
 /**
@@ -127,7 +127,7 @@ onNavigation((router) => {
     });
 });
 
-// allow(module-state): the wait, once this page is on screen again, for an open of the app's to follow
+// the wait, once this page is on screen again, for an open of the app's to follow
 let grace: ReturnType<typeof setTimeout> | undefined;
 watch(onScreen, (seen) => {
     clearTimeout(grace);

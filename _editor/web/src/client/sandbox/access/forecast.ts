@@ -8,9 +8,9 @@ import type { MemberRefusal } from "@intentic/sandbox-contract/protocol/member-r
 /** Why the active sandbox would refuse this request from the signed-in person, or undefined when it would not, or nobody knows yet. */
 export type Forecast = (sandboxId: string | undefined, method: string, path: string, target: string | undefined) => MemberRefusal | undefined;
 
-// allow(module-state): the one forecaster for the page, installed once by useAccess.ts
+// the one forecaster for the page, installed once by useAccess.ts
 let forecaster: Forecast | undefined;
-// allow(module-state): what to do when the daemon refused something the forecast let through: the access it read is stale
+// what to do when the daemon refused something the forecast let through: the access it read is stale
 let unforeseen: (() => void) | undefined;
 
 /** Installs the check, and what to do when the daemon refuses a request the check let through. */

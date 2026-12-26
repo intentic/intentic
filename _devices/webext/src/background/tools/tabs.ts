@@ -70,7 +70,7 @@ export const listTabs = async (from: SandboxKey): Promise<string> => {
 // allowed to see it. Working in its own window, the agent switches only among its own tabs: one of the person's is
 // left where it is, since bringing it forward is taking over what they look at.
 export const selectTab = async (id: number, from: SandboxKey): Promise<string> => {
-    // allow(silent-catch): a tab that closed has nothing to switch to, which is what the answer below says
+    // a tab that closed has nothing to switch to, which is what the answer below says
     const found = await chrome.tabs.get(id).catch(() => undefined);
     if (found === undefined) {
         return `There is no tab ${id} in this browser any more. List the tabs again.`;

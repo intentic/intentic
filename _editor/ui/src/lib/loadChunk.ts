@@ -76,7 +76,7 @@ export interface ChunkReloadGuard {
     readonly check?: (status: ChunkAssetStatus) => Promise<ChunkReloadDecision>;
 }
 
-// allow(module-state): one chunk-recovery guard per document, registered at boot by the host app
+// one chunk-recovery guard per document, registered at boot by the host app
 let reloadGuard: ChunkReloadGuard | undefined;
 
 /** Registers (or clears) the origin-health guard consulted before a failed chunk reloads the window. */
@@ -116,7 +116,7 @@ const assetStatusOf = (error?: unknown): ChunkAssetStatus => {
         }
         return { hasMissingAsset: status === 404 || status === 410, hasOutageAsset: isOutageHttpStatus(status) };
     } catch {
-        // allow(silent-catch): no Resource Timing means no status evidence; the guard decides without it
+        // no Resource Timing means no status evidence; the guard decides without it
         return { hasMissingAsset: false, hasOutageAsset: false };
     }
 };
@@ -135,7 +135,7 @@ const refusedFiles = (): readonly string[] => {
         });
         return [...new Set(urls)];
     } catch {
-        // allow(silent-catch): no Resource Timing means nothing to refetch, and the reload goes ahead as it would have
+        // no Resource Timing means nothing to refetch, and the reload goes ahead as it would have
         return [];
     }
 };
@@ -174,7 +174,7 @@ const executeReload = (target: string): boolean => {
         }
         sessionStorage.setItem(CHUNK_RELOADED_KEY, `${Date.now()}\n${target}`);
     } catch {
-        // allow(silent-catch): storage access may be blocked in sandboxed contexts or private windows
+        // storage access may be blocked in sandboxed contexts or private windows
         return false;
     }
     const refused = refusedFiles();

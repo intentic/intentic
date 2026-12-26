@@ -213,7 +213,7 @@ const parsedUrl = (url: string): URL | undefined => {
     try {
         return new URL(url);
     } catch {
-        // allow(silent-catch): not an address; the page is drawn as typed.
+        // not an address; the page is drawn as typed.
         return undefined;
     }
 };

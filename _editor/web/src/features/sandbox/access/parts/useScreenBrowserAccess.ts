@@ -42,7 +42,7 @@ const writeOf = (current: ScreenBrowserAccess, change: ScreenBrowserChange) => {
  * that no agent can meet the list, and "agents can't use this browser" would read as the owner's own or the agents'. A
  * daemon from before `opened` cannot say, and its refusals send the owner here, so there the list is shown. */
 export const hasScreenBrowser = (access: ScreenBrowserAnswer | undefined): boolean =>
-    // allow(compat-untagged): `opened` ships after v1.468.0, in a release not yet tagged to name here
+    // `opened` ships after v1.468.0, in a release not yet tagged to name here
     access !== undefined && (access.opened !== false || access.paused || access.sites.length > 0);
 
 export function useScreenBrowserAccess(enabled: MaybeRefOrGetter<boolean>) {

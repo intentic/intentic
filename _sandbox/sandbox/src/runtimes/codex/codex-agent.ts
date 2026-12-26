@@ -215,7 +215,7 @@ const failureFrame = (message: string, info: CodexFailureInfo | undefined): Erro
 // Codex retrying inside the turn: the counters its sentence carries where it carries them, else this turn's own count.
 const retryFrame = (event: Extract<CodexEvent, { type: "error" }>, retries: { count: number }): AgentEvent => {
     retries.count += 1;
-    // allow(dependency-text): the Codex CLI's retry notice (codex-models.ts); without its counters, this turn's own count.
+    // the Codex CLI's retry notice (codex-models.ts); without its counters, this turn's own count.
     const counters = CODEX_RETRY_COUNTERS.exec(event.message);
     return {
         kind: "provider_retry",
@@ -240,7 +240,7 @@ const limitRetry = (event: Extract<CodexEvent, { type: "error" }>): boolean => r
 
 // `hosted`: another provider's model, whose fallback-metadata advisory is expected and says nothing (CodexStreamContext).
 const codexError = (event: Extract<CodexEvent, { type: "error" }>, retries: { count: number }, hosted = false): CodexErrorReading => {
-    // allow(dependency-text): the Codex CLI's notices (codex-models.ts); an unmatched one shows as the failure it came as.
+    // the Codex CLI's notices (codex-models.ts); an unmatched one shows as the failure it came as.
     if (codexDropped(event.message) || (hosted && CODEX_ADVISORY.test(event.message))) {
         return { frames: [], errored: false };
     }
@@ -249,7 +249,7 @@ const codexError = (event: Extract<CodexEvent, { type: "error" }>, retries: { co
         return limitRetry(event) ? { ...retry, limited: true } : retry;
     }
     // An advisory isn't a failure: the turn still answers normally, so it must not mark the phase errored.
-    // allow(dependency-text): the Codex CLI's fallback-metadata advisory; an unmatched one shows as a failure.
+    // the Codex CLI's fallback-metadata advisory; an unmatched one shows as a failure.
     if (CODEX_ADVISORY.test(event.message)) {
         return { frames: [{ kind: "error", code: "codex-advisory", message: event.message }], errored: false };
     }

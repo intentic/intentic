@@ -123,7 +123,7 @@ export function useGuardrails(): GuardrailsModel {
         knows: (useCase) => view.value === undefined || view.value.effective.some((known) => known.useCase === useCase),
         postureRule: (useCase) => (document.value === undefined ? undefined : postureDefault(document.value.posture, useCase)),
         write: async (change) => {
-            // allow(silent-catch): the mutation keeps its own error, which `refusal` below shows beside the control that
+            // the mutation keeps its own error, which `refusal` below shows beside the control that
             // made the write; rethrowing would only reach a picker's change handler, which has nothing to do with it.
             await save.mutateAsync(change).catch(() => undefined);
         },

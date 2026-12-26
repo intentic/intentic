@@ -105,7 +105,7 @@ const isMainNavigation = (page: Page, request: Request): boolean => {
     try {
         return request.isNavigationRequest() && request.frame() === page.mainFrame();
     } catch {
-        // allow(silent-catch): Playwright throws for a request with no frame (a service worker's) rather than answering
+        // Playwright throws for a request with no frame (a service worker's) rather than answering
         // null, and such a request is no page's navigation.
         return false;
     }
@@ -178,7 +178,7 @@ const WITHIN_THE_PAGE: ReadonlySet<string> = new Set(["sameDocument", "historySa
  */
 export const watchLoading = async (session: CDPSession, state: NavigationState, changed: () => void, hear: HearRequests): Promise<void> => {
     // A page target's main frame keeps its id across every navigation, cross-process ones included.
-    // allow(silent-catch): a page closed before its frame tree was read has no loading left to follow; the page's own
+    // a page closed before its frame tree was read has no loading left to follow; the page's own
     // load and crash events (watchNavigation) still bring its tab to rest.
     const tree = await session.send("Page.getFrameTree").catch(() => undefined);
     const main = tree?.frameTree.frame.id;
@@ -228,7 +228,7 @@ export const stopLoading = async (page: Page): Promise<void> => {
     try {
         await session.send("Page.stopLoading");
     } finally {
-        // allow(silent-catch): a page closed under the call has no session left to detach
+        // a page closed under the call has no session left to detach
         await session.detach().catch(() => undefined);
     }
 };

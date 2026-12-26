@@ -65,7 +65,7 @@ export const openKernelLog = (path = "/dev/kmsg"): KernelLogReader => {
         try {
             fd ??= unreadable ? undefined : openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
         } catch {
-            // allow(silent-catch): a container without CAP_SYSLOG or /dev/kmsg is one where kills are told by the processes that vanished instead.
+            // a container without CAP_SYSLOG or /dev/kmsg is one where kills are told by the processes that vanished instead.
             unreadable = true;
         }
         if (fd === undefined) {
@@ -307,7 +307,7 @@ export const createOomDetector = (deps: OomDetectorDeps): OomDetector => {
     // One look at a time, in order: a notification and a tick arriving together must not name one kill twice.
     const serial = (run: () => Promise<readonly MemoryKill[]>): Promise<readonly MemoryKill[]> => {
         const next = queue.then(run, run);
-        // allow(silent-catch): the caller of the look that failed is handed its failure; the chain only orders the next look after it.
+        // the caller of the look that failed is handed its failure; the chain only orders the next look after it.
         queue = next.catch(() => undefined);
         return next;
     };
@@ -334,10 +334,10 @@ const watchOomEvents = (leaf: string, look: () => void): (() => void) => {
     let watcher: FSWatcher | undefined;
     try {
         watcher = watch(`${leaf}/memory.events`, { persistent: false }, () => look());
-        // allow(silent-catch): a watch that breaks later leaves the minute's tick, which names the same kill a little later.
+        // a watch that breaks later leaves the minute's tick, which names the same kill a little later.
         watcher.on("error", () => undefined);
     } catch {
-        // allow(silent-catch): a cgroup filesystem that cannot be watched leaves the minute's tick, which names the same kill a little later.
+        // a cgroup filesystem that cannot be watched leaves the minute's tick, which names the same kill a little later.
         return () => undefined;
     }
     return () => watcher?.close();
@@ -354,7 +354,7 @@ export const startDaemonOomDetector = (path: string, logger: Pick<Logger, "error
     const kernelLog = openKernelLog();
     let unwatch: (() => void) | undefined;
     const look = (): void => {
-        // allow(silent-catch): a look the notification started that fails leaves the sampler's tick, which looks again within the minute and says its own failure.
+        // a look the notification started that fails leaves the sampler's tick, which looks again within the minute and says its own failure.
         void detector.check().catch(() => undefined);
     };
     const leaf = async (): Promise<string | undefined> => {

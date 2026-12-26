@@ -2,7 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { ReviewFindings } from "@intentic/sandbox-contract/events/review";
 import { findingPlace, fixRequest, openFindings, summaryParts } from "./reviewCard";
 
-// path-literals: content, the files a review's findings name as the card shows them
+// the files a review's findings name as the card shows them
 const REVIEW: ReviewFindings = {
     id: `review-1`,
     source: `claude`,

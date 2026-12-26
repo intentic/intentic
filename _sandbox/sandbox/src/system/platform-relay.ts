@@ -26,7 +26,7 @@ export const callPlatform = async <K extends DaemonIngressRoute>(config: Config,
         const answer = await exchangeWithPlatform(config, exchange);
         return { status: answer.status === 0 ? 502 : answer.status, body: answer.body, contentType: answer.contentType ?? "application/json" };
     } catch {
-        // allow(silent-catch): an unreachable platform is answered as one, in the caller's own words about what did not happen.
+        // an unreachable platform is answered as one, in the caller's own words about what did not happen.
         return jsonAnswer(502, { error: `the platform could not be reached, ${unreached}` });
     }
 };

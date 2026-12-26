@@ -26,7 +26,7 @@ const desktopPresenceLink = (rows: readonly DesktopPresence[]): string =>
         list: JSON.stringify(rows.map(({ id, presence, needsYou, working }) => ({ id, presence, needsYou, working }))),
     }).toString()}`;
 
-// allow(module-state): the last list handed over, so a poll that found nothing new sends nothing
+// the last list handed over, so a poll that found nothing new sends nothing
 let sent: string | undefined;
 
 /** Tells the app how the sandboxes stand, when that changed since it was last told. */

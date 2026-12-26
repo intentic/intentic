@@ -24,7 +24,7 @@ const voiceConnection = async (services: ConnectedModelDeps, { provider, model }
     }
     const [listed, voices] = await Promise.all([
         connectionLists(services, at, model, "speech"),
-        // allow(silent-catch): a connection that can't say which voices it has is asked for the one every such server knows.
+        // a connection that can't say which voices it has is asked for the one every such server knows.
         services.endpointModels.voices(at.id, at.config, model).catch((): readonly string[] => []),
     ]);
     return { server: serverOf(at), listed, voices };

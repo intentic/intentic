@@ -457,7 +457,7 @@ export interface GraphLighting {
 const litFromYou = (graph: AccountGraph): GraphLighting => {
     const nodes = new Set<string>([YOU_ID]);
     const edges = new Set<string>();
-    const driving = new Set<string>();
+    let driving = new Set<string>();
     for (const edge of graph.edges) {
         if (edge.kind === `member`) {
             nodes.add(edge.to);
@@ -470,15 +470,17 @@ const litFromYou = (graph: AccountGraph): GraphLighting => {
     }
     // Two hops past the account's own sandboxes at most, as a link carries a task on once more and no further.
     for (let hop = 0; hop < 2; hop += 1) {
+        const next = new Set<string>();
         for (const edge of graph.edges) {
             if (edge.kind !== `member` && edge.kind !== `runs` && edge.yours && driving.has(edge.from)) {
                 edges.add(edge.id);
                 nodes.add(edge.to);
                 if (edge.kind === `link` && edge.terms?.tasks === true) {
-                    driving.add(edge.to);
+                    next.add(edge.to);
                 }
             }
         }
+        driving = next;
     }
     return { nodes, edges };
 };

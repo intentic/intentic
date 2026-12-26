@@ -13,7 +13,7 @@ const alive = (pid: number): boolean => {
         process.kill(pid, 0);
         return true;
     } catch {
-        // allow(silent-catch): ESRCH is the answer "gone"
+        // ESRCH is the answer "gone"
         return false;
     }
 };

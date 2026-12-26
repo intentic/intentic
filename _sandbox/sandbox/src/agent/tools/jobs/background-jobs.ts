@@ -196,7 +196,7 @@ const endInPlace = (job: BackgroundJob, status: string, output?: string): void =
         writeRunFile(job.dir, `${STATUS_FILE}.part`, `${status}\n`);
         renameRunFile(job.dir, `${STATUS_FILE}.part`, STATUS_FILE);
     } catch {
-        // allow(silent-catch): a dir that cannot be written is one the tmp sweep already took, with nobody left to read the end.
+        // a dir that cannot be written is one the tmp sweep already took, with nobody left to read the end.
     }
 };
 
@@ -367,7 +367,7 @@ const persist = (record: JobRecord): void => {
         );
         renameRunFile(dir, `${JOB_FILE}.tmp`, JOB_FILE);
     } catch {
-        // allow(silent-catch): the record lives on in memory; only a restart under the job (or a recreate, for the receipt) would miss what this write carried.
+        // the record lives on in memory; only a restart under the job (or a recreate, for the receipt) would miss what this write carried.
     }
 };
 
@@ -389,7 +389,7 @@ export const makeJobDir = async (seed: BackgroundJobSeed): Promise<JobPlace | un
         await mkdir(place.dir, { recursive: true, mode: 0o700 });
         return place;
     } catch {
-        // allow(silent-catch): a dir that cannot be made leaves the command an ordinary one, as openBackgroundJob promises; it still runs.
+        // a dir that cannot be made leaves the command an ordinary one, as openBackgroundJob promises; it still runs.
         return undefined;
     }
 };
@@ -410,7 +410,7 @@ export const openBackgroundJob = (
             mkdirSync(dir, { recursive: true, mode: 0o700 });
         }
     } catch {
-        // allow(silent-catch): a dir that cannot be made leaves the command an ordinary one, as the doc above promises; it still runs.
+        // a dir that cannot be made leaves the command an ordinary one, as the doc above promises; it still runs.
         return undefined;
     }
     return fileJob(seed, { ...spec, id, dir, startedAt: Date.now() }, false);
@@ -509,7 +509,7 @@ const recordOf = (dir: string): JobRecord | undefined => {
             cut: cut === true,
         };
     } catch {
-        // allow(silent-catch): an entry whose file is unreadable or torn is not a job this can adopt, and a bad entry must not fail a boot.
+        // an entry whose file is unreadable or torn is not a job this can adopt, and a bad entry must not fail a boot.
         return undefined;
     }
 };
@@ -536,7 +536,7 @@ export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
             .filter(keptRunning)
             .map((record) => record.job.dir);
     } catch {
-        // allow(silent-catch): a tmp that cannot be listed holds no job dir the sweeps could spare, and this runs at boot, where it must not throw.
+        // a tmp that cannot be listed holds no job dir the sweeps could spare, and this runs at boot, where it must not throw.
         return [];
     }
 };
@@ -546,7 +546,7 @@ export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
  * first. Tmp is listed once and off the main thread: listed synchronously three times over, it held boot 0.3-0.4 s.
  */
 export const restorableJobSessions = async (root: string = tmpdir(), now = Date.now()): Promise<readonly string[]> => {
-    // allow(silent-catch): an unlistable tmp holds no record to spare by, and boot must not throw.
+    // an unlistable tmp holds no record to spare by, and boot must not throw.
     const records = jobRecordsIn(root, await readdir(root, { withFileTypes: true }).catch(() => []));
     const unfinished = records.filter((record) => jobStarted(record.job) && !jobFinished(record.job) && !expired(record, now));
     return [...new Set([...records.filter(keptRunning), ...unfinished].map((record) => record.job.session))];

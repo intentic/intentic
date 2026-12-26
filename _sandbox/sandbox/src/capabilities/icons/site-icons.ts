@@ -92,7 +92,7 @@ const fetchSiteIcon = async (site: string, request: OAuthFetch): Promise<Uint8Ar
             const response = await request(url, { signal, headers: { accept, "user-agent": "Mozilla/5.0 (compatible)" } });
             return response.ok ? response : undefined;
         } catch {
-            // allow(silent-catch): a page that refuses or is too long still leaves /favicon.ico, and no icon is the glyph.
+            // a page that refuses or is too long still leaves /favicon.ico, and no icon is the glyph.
             return undefined;
         }
     };

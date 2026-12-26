@@ -107,7 +107,7 @@ const markOf = (pattern: string | undefined, program: string, flags: ReadonlySet
         const compiled = new RegExp(flags.has(`w`) ? `\\b(?:${source})\\b` : source, flags.has(`i`) || flags.has(`ignore-case`) ? `gi` : `g`);
         return { source: compiled.source, flags: compiled.flags };
     } catch {
-        // allow(silent-catch): a pattern JS cannot read (rg's own syntax, a lookbehind it lacks) only goes unmarked
+        // a pattern JS cannot read (rg's own syntax, a lookbehind it lacks) only goes unmarked
         return undefined;
     }
 };

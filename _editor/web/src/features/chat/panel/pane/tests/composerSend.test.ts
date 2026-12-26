@@ -439,7 +439,7 @@ describe(`a plan waiting on an answer`, () => {
 
 // Words typed while a question or a page waits answer it now: "neither of these" could once only be said by picking one.
 describe(`a question or page waiting on an answer`, () => {
-    // path-literals: content, a page's stored path as the event carries it
+    // a page's stored path as the event carries it
     const page = { id: `p1`, title: `Pick a style`, path: `.intentic/records/artifacts/pages/c/p1.r0.html` };
     const question = { question: `Which style?`, header: `Style`, multiSelect: false, options: [{ label: `A`, description: `a` }] };
 

@@ -59,7 +59,7 @@ export const usePoll = ({ everyMs, check, immediate = true, visible }: PollOptio
                 try {
                     done = (await check()) === true;
                 } catch {
-                    // allow(silent-catch): a failed look is "not yet", which the next tick asks again; the check says why if it cares.
+                    // a failed look is "not yet", which the next tick asks again; the check says why if it cares.
                 }
                 if (run.value === observed && (done || Date.now() > observed.deadline)) {stop();}
             }

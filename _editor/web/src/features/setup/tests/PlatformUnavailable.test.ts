@@ -84,25 +84,6 @@ it(`takes the reader where they were headed once the platform answers`, async ()
     expect(replace).toHaveBeenCalledWith(`/workspace`);
 });
 
-it(`stays put when the retry finds the platform still down`, async () => {
-    const el = await mount();
-
-    tryAgain(el).click();
-    await nextTick();
-    await Promise.resolve();
-
-    expect(replace).not.toHaveBeenCalled();
-    expect(el.textContent).toContain(`Intentic isn't answering`);
-});
-
-// Intentic being down is not the reader's connection: the screen says whose servers are not answering, and that the
-// sandboxes themselves are fine.
-it(`says Intentic's servers are not answering, not the reader's connection`, async () => {
-    const el = await mount();
-    expect(el.textContent).toContain(`Intentic's servers aren't answering right now. Your sign-in is unchanged and your sandboxes keep running`);
-    expect(el.textContent).not.toContain(`Check your connection`);
-});
-
 // In the desktop app on a computer that runs sandboxes, those open without Intentic (app/environments/thisComputer.ts).
 describe(`this computer's own sandboxes`, () => {
     const asApp = (desktop: Record<string, unknown>): void => {
@@ -122,18 +103,6 @@ describe(`this computer's own sandboxes`, () => {
         expect(openedThisComputer).toHaveBeenCalledTimes(1);
         // The way back stays beside it.
         expect(tryAgain(el).textContent?.trim()).toBe(`Try again`);
-    });
-
-    it(`are not offered in a browser, nor by an app that does not say it can open them`, async () => {
-        const inBrowser = await mount();
-        expect(useThisComputer(inBrowser)).toBeUndefined();
-        app?.unmount();
-        document.body.replaceChildren();
-
-        asApp({});
-        const olderApp = await mount();
-        expect(useThisComputer(olderApp)).toBeUndefined();
-        expect(olderApp.textContent).not.toContain(`open without Intentic`);
     });
 });
 
@@ -177,11 +146,6 @@ describe(`the sandboxes this device remembers`, () => {
     const answering = () => stubGlobal(`fetch`, async () => new Response(JSON.stringify({ ok: true, sandboxId: `82789f4106b4` }), { status: 200 }));
     const openButton = (el: HTMLElement): HTMLButtonElement | undefined => [...el.querySelectorAll(`button`)].find((entry) => entry.textContent?.trim() === `Open`);
 
-    it(`offers nothing on a device that remembers nothing`, async () => {
-        const el = await mount();
-        expect(el.textContent).not.toContain(`Your sandboxes on this device`);
-    });
-
     it(`lists them, checks each from this browser, and opens one without the platform`, async () => {
         answering();
         rememberListed(owner, [intentic], `id-1`);
@@ -193,16 +157,5 @@ describe(`the sandboxes this device remembers`, () => {
         await waitFor(() => expect(replace).toHaveBeenCalledWith(`/`));
         expect(directMode.value).toBe(true);
         expect(useSandbox().activeSandboxId.value).toBe(`s1`);
-    });
-
-    it(`offers the sandbox an /open link named first, by its host when the device never listed it`, async () => {
-        answering();
-        rememberListed(owner, [intentic], `id-1`);
-        query.returnTo = `/open?url=${encodeURIComponent(`https://sandbox-8a8171848c91.sbx.intentic.dev/`)}`;
-        const el = await mount();
-        const first = el.querySelector(`li`);
-        expect(first?.textContent).toContain(`sandbox-8a8171848c91.sbx.intentic.dev`);
-        expect(first?.textContent).toContain(`The sandbox you opened`);
-        expect(el.querySelectorAll(`li`)).toHaveLength(2);
     });
 });

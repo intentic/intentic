@@ -109,7 +109,7 @@ const assetPath = (path: string): string | undefined => {
     try {
         relative = decodeURIComponent(path.slice(ASSETS.length));
     } catch {
-        // allow(silent-catch): a path that does not decode names no asset.
+        // a path that does not decode names no asset.
         return undefined;
     }
     const clean = normalize(join("assets", relative));
@@ -135,7 +135,7 @@ const done = { ok: true } as const;
 const acting =
     <S extends z.ZodType>(keeper: ShareKeeper, schema: S, act: (id: string, body: z.output<S>, request: ViewerRequest) => Promise<ViewerOutcome<object | true>> | undefined) =>
     async (c: Context): Promise<Response> => {
-        // allow(silent-catch): a body that is not JSON is a bad request, answered below.
+        // a body that is not JSON is a bad request, answered below.
         const body = schema.safeParse(await c.req.json().catch(() => undefined));
         const outcome = (body.success ? await act(c.req.param("id") ?? "", body.data, requestOf(keeper, c)) : undefined) ?? BAD_REQUEST;
         if (!("ok" in outcome)) {

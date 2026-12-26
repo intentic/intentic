@@ -12,7 +12,7 @@ export interface AccountWaysIn {
     readonly methods: readonly SignInMethod[] | undefined;
 }
 
-// allow(module-state): the signed-in account's address and ways in, above every sandbox, written only by useAuth
+// the signed-in account's address and ways in, above every sandbox, written only by useAuth
 export const accountWaysIn = ref<AccountWaysIn | undefined>(undefined);
 
 // A platform from before email sign-in says nothing, and every account it holds is a Google one.

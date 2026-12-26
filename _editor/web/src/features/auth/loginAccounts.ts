@@ -26,11 +26,11 @@ export const useLoginAccounts = (destination: Readonly<Ref<string>>) => {
 
     onMounted(async () => {
         if (asked.value && user.value === null) {
-            // allow(silent-catch): an unanswered session check leaves the screen unnamed; the add still adds.
+            // an unanswered session check leaves the screen unnamed; the add still adds.
             await refresh().catch(() => undefined);
         }
         if (user.value === null) {
-            // allow(silent-catch): an unanswered list offers no one to continue as; signing in is still on screen.
+            // an unanswered list offers no one to continue as; signing in is still on screen.
             remaining.value = await listDeviceSessions().catch((): readonly DeviceSession[] => []);
         }
     });

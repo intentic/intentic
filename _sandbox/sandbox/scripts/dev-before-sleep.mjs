@@ -89,7 +89,7 @@ const stopHungRebuild = () => {
         } catch {
             try {
                 process.kill(sid, name);
-                // allow(silent-catch): the session ended between the check and the signal, which is what was wanted.
+                // the session ended between the check and the signal, which is what was wanted.
             } catch {}
         }
     };

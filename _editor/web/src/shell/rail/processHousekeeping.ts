@@ -43,7 +43,7 @@ const liveSeams = (): HousekeepingSeams => {
 };
 
 // Each finished setup put away once: the app's list answers the press a moment later, and is not pressed again meanwhile.
-// allow(module-state): the setups this window has put away, by run id, while the app's list still names them
+// the setups this window has put away, by run id, while the app's list still names them
 const putAway = new Set<string>();
 
 /** Test seam: the setups put away are module state, and one left by a test would be skipped by the next. */

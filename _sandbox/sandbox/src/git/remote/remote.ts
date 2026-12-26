@@ -39,9 +39,9 @@ const configuredRemote = async (dir: string, git: GitRunner): Promise<string | u
 // The daemon's own runners read it off HEAD (head-files.ts): following the remote and the backup status asked it of every
 // repository on every pass, 16,500 processes a day (2026-12-22). A runner of the caller's own is answered by git.
 const currentBranch = async (dir: string, git: GitRunner): Promise<string | undefined> => {
-    // allow(silent-catch): a HEAD this cannot read is git's to read.
+    // a HEAD this cannot read is git's to read.
     const read = isDaemons(git) ? await headBranchFromFiles(dir).catch(() => undefined) : undefined;
-    // allow(silent-catch): a repo git cannot read has no branch to name either, and every caller answers that case already.
+    // a repo git cannot read has no branch to name either, and every caller answers that case already.
     return read === undefined ? (await git(dir, ["branch", "--show-current"]).catch(() => undefined))?.stdout.trim() || undefined : read.branch;
 };
 
@@ -57,7 +57,7 @@ export const remoteState = async (
     const branch = known.branch ?? (await currentBranch(dir, git));
     const remotes = (): Promise<string | undefined> => {
         const read = (): Promise<string | undefined> => configuredRemote(dir, git);
-        // allow(silent-catch): a repository git cannot read reads as one with no remote.
+        // a repository git cannot read reads as one with no remote.
         return (isDaemons(git) ? keptRemote(dir, git, read) : read()).catch(() => undefined);
     };
     // No branch to send (detached HEAD, or one with no commit yet): report the configured remote so a sync bar still shows.
@@ -67,7 +67,7 @@ export const remoteState = async (
     if (branch === undefined || branch === "") {
         return branchless();
     }
-    // allow(silent-catch): a repository git cannot read reads as one with no upstream.
+    // a repository git cannot read reads as one with no upstream.
     const tracking = await upstreamOf(dir, branch, git).catch(() => undefined);
     // Unborn (a clone of an empty repository) reads as branchless: read as "remote, no upstream" it would offer a
     // Publish whose push git refuses (`src refspec … does not match any`).
@@ -91,7 +91,7 @@ export const remoteState = async (
 export const fetchRemote = async (dir: string, git: GitRunner = defaultGit): Promise<ActionResult> => run(dir, ["fetch", "--prune", "--quiet"], git);
 
 // `reset --keep` names each refused path in quotes on an `error:` line; the trailing `fatal:` names only a sha.
-// allow(dependency-text): git reset --keep (run untranslated); no path read falls back to git's own verdict line.
+// git reset --keep (run untranslated); no path read falls back to git's own verdict line.
 const refusedPaths = (error: unknown): string[] =>
     (stderrOf(error) ?? "")
         .split("\n")

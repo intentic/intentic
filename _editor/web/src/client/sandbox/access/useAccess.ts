@@ -51,7 +51,7 @@ interface Caller {
     readonly manages?: MemberSelf[`manages`] | undefined;
 }
 
-// allow(module-state): the signed-in person's access, one for the page, built once on first use
+// the signed-in person's access, one for the page, built once on first use
 let state: AccessState | undefined;
 
 const build = (): AccessState => {
@@ -109,7 +109,7 @@ const refusalOf = (route: AccessRoute, params?: RouteParams): AccessReason | und
 // Asks again for what the person may do: the daemon refused something the editor thought they could, so its record of
 // their access is older than the daemon's. At most once per window, since every refused request of a stale page says so.
 const REFRESH_WINDOW_MS = 10_000;
-// allow(module-state): when access was last asked for again, so a burst of refusals asks once
+// when access was last asked for again, so a burst of refusals asks once
 let refreshedAt = Number.NEGATIVE_INFINITY;
 const refreshAccess = (): void => {
     const now = Date.now();

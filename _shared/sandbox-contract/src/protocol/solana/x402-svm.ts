@@ -119,7 +119,7 @@ export const onCurve = (bytes: Uint8Array): boolean => {
         ed25519.Point.fromBytes(bytes, true);
         return true;
     } catch {
-        // allow(silent-catch): not decoding as a point is the answer, off the curve
+        // not decoding as a point is the answer, off the curve
         return false;
     }
 };
@@ -450,7 +450,7 @@ const memoText = (data: Uint8Array): string | undefined => {
     try {
         return UTF8.decode(data);
     } catch {
-        // allow(silent-catch): bytes that are not UTF-8 are no memo the scheme allows
+        // bytes that are not UTF-8 are no memo the scheme allows
         return undefined;
     }
 };
@@ -577,7 +577,7 @@ export const svmSignedBy = (transaction: SvmTransaction, signer: string): boolea
     try {
         return ed25519.verify(signature, transaction.messageBytes, bytesOf(signer, 32, "the signer"));
     } catch {
-        // allow(silent-catch): a signature or key the curve cannot read verifies nothing
+        // a signature or key the curve cannot read verifies nothing
         return false;
     }
 };

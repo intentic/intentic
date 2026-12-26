@@ -95,12 +95,12 @@ const nativeRead = async <S extends z.ZodType>(
         init.method = "POST";
         init.body = post.body;
     }
-    // allow(silent-catch): these native routes are Ollama's and LM Studio's only; any other server, or a slow one, simply has no windows to add.
+    // these native routes are Ollama's and LM Studio's only; any other server, or a slow one, simply has no windows to add.
     const response = await fetchImpl(`${unversionedBase(config.baseUrl)}${path}`, init).catch(() => undefined);
     if (response?.ok !== true) {
         return undefined;
     }
-    // allow(silent-catch): a body that is not JSON fails the schema, the same "nothing known" as a missing route.
+    // a body that is not JSON fails the schema, the same "nothing known" as a missing route.
     return schema.safeParse(await response.json().catch(() => undefined)).data;
 };
 

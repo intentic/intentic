@@ -41,7 +41,7 @@ export const decodeImage = async (data: Buffer): Promise<DecodedImage | undefine
             frames: Math.max(1, pages ?? 1),
         };
     } catch {
-        // allow(silent-catch): bytes that will not decode are not an image this reader can read, which is its answer.
+        // bytes that will not decode are not an image this reader can read, which is its answer.
         return undefined;
     }
 };

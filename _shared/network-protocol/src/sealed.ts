@@ -115,7 +115,7 @@ const decrypt = (key: Uint8Array, nonce: Uint8Array, context: Uint8Array, cipher
     try {
         return gcm(key, nonce, context).decrypt(ciphertext);
     } catch {
-        // allow(silent-catch): a wrong key, a wrong context or a changed byte fails the tag; that is the refusal.
+        // a wrong key, a wrong context or a changed byte fails the tag; that is the refusal.
         return undefined;
     }
 };
@@ -126,7 +126,7 @@ const recordIn = (plaintext: Uint8Array): NetworkRecord | undefined => {
     try {
         json = z.json().parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)));
     } catch {
-        // allow(silent-catch): bytes that are not UTF-8 JSON are no record; the caller refuses them as such.
+        // bytes that are not UTF-8 JSON are no record; the caller refuses them as such.
         return undefined;
     }
     return RecordSchema.safeParse(json).data;

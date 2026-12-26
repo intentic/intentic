@@ -1,14 +1,5 @@
 import type { SetupReport } from "@intentic/api-contract";
-import {
-    handoffOf,
-    type HandoffInput,
-    nudgeAfterMs,
-    type NudgeReader,
-    nudgeVariantOf,
-    SLOW_BUILD_MS,
-    STALLED_MS,
-    waitedFrom,
-} from "./commandHandoff";
+import { handoffOf, type HandoffInput, type NudgeReader, nudgeVariantOf, waitedFrom } from "./commandHandoff";
 
 // Pins the command's journey as values (locked until ready, claimed on either proof, handed once copied or given to the
 // app), and which reader a stuck wait's correction addresses and when.
@@ -44,11 +35,6 @@ describe(`a stuck wait's correction`, () => {
         [`the app's button nobody pressed, whatever an earlier run said`, { ...reader, pcSetup: true }, `button`],
     ])(`addresses %s`, (_, input, variant) => {
         expect(nudgeVariantOf(input)).toBe(variant);
-    });
-
-    it(`waits three minutes where the command is not the path, forty seconds beside it`, () => {
-        expect([nudgeAfterMs(true), nudgeAfterMs(false)]).toEqual([180_000, 40_000]);
-        expect([STALLED_MS, SLOW_BUILD_MS]).toEqual([180_000, 360_000]);
     });
 
     it(`dates the wait from the later of the command and the reader's last act`, () => {

@@ -369,7 +369,7 @@ const hearGuess = async (live: Live, open: Piece, models: Models): Promise<void>
     try {
         text = spokenText(live.engine, await live.background.decode(models.recognizer, live.audio.read(open.start, end)));
     } catch {
-        // allow(silent-catch): a failed guess is only a missing preview; the segment's final says what went wrong, if anything did.
+        // a failed guess is only a missing preview; the segment's final says what went wrong, if anything did.
     }
     live.guessEnded = performance.now();
     live.guessMs = live.guessEnded - began;

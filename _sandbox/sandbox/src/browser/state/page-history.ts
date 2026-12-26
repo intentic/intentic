@@ -9,7 +9,7 @@ export const historyOf = async (session: CDPSession): Promise<PageHistory | unde
         const { currentIndex, entries } = await session.send("Page.getNavigationHistory");
         return { back: currentIndex > 0, forward: currentIndex < entries.length - 1 };
     } catch {
-        // allow(silent-catch): a page gone mid-read has no history left to show; its tab leaves the strip anyway.
+        // a page gone mid-read has no history left to show; its tab leaves the strip anyway.
         return undefined;
     }
 };

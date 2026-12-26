@@ -42,7 +42,7 @@ const readHostDiskHint = (engine: string, directory: string, now: number): Promi
             }
             return parsed.data;
         })
-        // allow(silent-catch): host hints are optional; missing, unreadable, or malformed hints preserve the statfs reading.
+        // host hints are optional; missing, unreadable, or malformed hints preserve the statfs reading.
         .catch(() => undefined);
     hostDiskHints.set(key, { until: now + HOST_DISK_HINT_CACHE_MS, read });
     return read;

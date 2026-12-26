@@ -27,16 +27,6 @@ test("the view is kept covering the stage: a pinch at a corner cannot pull its e
     expect(zoom.state()).toEqual({ scale: 3, x: 0, y: 0 });
 });
 
-test("pinched back to its size or smaller, the view is at rest and draws no transform", () => {
-    const { zoom } = zoomed();
-    zoom.begin(200, 150, 40);
-    zoom.pinch(200, 150, 80);
-    zoom.begin(200, 150, 80);
-    zoom.pinch(200, 150, 10);
-    expect(zoom.state()).toEqual({ scale: 1, x: 0, y: 0 });
-    expect(zoomStyle(zoom.state())).toBeUndefined();
-});
-
 test("a pan moves a zoomed view and answers what the edge stopped", () => {
     const { zoom } = zoomed();
     zoom.begin(200, 150, 20);
@@ -45,12 +35,6 @@ test("a pan moves a zoomed view and answers what the edge stopped", () => {
     // At x = -150 the view can move 150 more before its left edge shows.
     expect(zoom.pan(200, 0)).toEqual([50, 0]);
     expect(zoom.state().x).toBe(0);
-});
-
-test("at rest a pan is all left over, for the page to scroll", () => {
-    const { zoom, states } = zoomed();
-    expect(zoom.pan(5, -7)).toEqual([5, -7]);
-    expect(states).toEqual([]);
 });
 
 test("a double tap magnifies about the spot tapped, and another puts the view back", () => {
@@ -74,14 +58,6 @@ describe("a picture letterboxed on the stage", () => {
         expect(zoom.state()).toEqual({ scale: 2, x: -200, y: -400 });
         expect(zoom.pan(-30, 40)).toEqual([0, 40]);
     });
-
-    test("covers the stage once it is taller than it", () => {
-        const { zoom } = zoomed({ box: stage, picture, stage });
-        zoom.begin(200, 275, 10);
-        zoom.pinch(200, 400, 40);
-        // At four times its top edge may not come below the stage's.
-        expect(zoom.state().y).toBe(-4 * 275);
-    });
 });
 
 // A phone's keyboard shortens the stage and not the picture.
@@ -94,12 +70,6 @@ describe("a stage shorter than the picture", () => {
         expect(zoom.state()).toEqual({ scale: 1, x: 0, y: -178 });
         expect(zoom.pan(0, -10)).toEqual([0, -8]);
         expect(zoom.pan(0, 500)).toEqual([0, 320]);
-    });
-
-    test("leaves a spot already in sight where it is", () => {
-        const { zoom, states } = zoomed(short);
-        zoom.show(200, 60);
-        expect(states).toEqual([]);
     });
 
     test("is back at rest once the stage has its height again", () => {

@@ -63,7 +63,7 @@ const ask = async (batch: readonly { readonly entry: WorkspaceTreeEntry; readonl
             keep(key, item === undefined ? null : { width: item.width, height: item.height, duration: item.duration, exact: true }, into);
         }
     } catch {
-        // allow(silent-catch): a sandbox that cannot measure (older, or gone a moment) leaves the tiles to measure themselves
+        // a sandbox that cannot measure (older, or gone a moment) leaves the tiles to measure themselves
         for (const { key } of batch) {
             keep(key, null, into);
         }

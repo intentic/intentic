@@ -116,7 +116,7 @@ export function observePerformance(): void {
                     }
                 }
             }).observe(init);
-            // allow(silent-catch): Unsupported performance entry types supply no measurements on that browser.
+            // Unsupported performance entry types supply no measurements on that browser.
         } catch {
             // An entry type this browser does not have records nothing.
         }

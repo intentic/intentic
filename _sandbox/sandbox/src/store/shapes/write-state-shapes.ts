@@ -48,7 +48,7 @@ const gitWithInput = (args: string[], input?: string): string | undefined => {
     try {
         return execFileSync("git", ["-C", REPO, ...args], { input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
     } catch {
-        // allow(silent-catch): a path absent at a tag, or no git at all, is simply nothing to seed from
+        // a path absent at a tag, or no git at all, is simply nothing to seed from
         return undefined;
     }
 };
@@ -99,7 +99,7 @@ const shapeOf = (schema: unknown): string => {
     try {
         return typeFromSchema(z.toJSONSchema(schema as z.ZodType, { io: "input", unrepresentable: "any", override: markAnything }));
     } catch {
-        // allow(silent-catch): a schema JSON Schema cannot spell freezes as unknown, which every later shape fits
+        // a schema JSON Schema cannot spell freezes as unknown, which every later shape fits
         return "unknown";
     }
 };

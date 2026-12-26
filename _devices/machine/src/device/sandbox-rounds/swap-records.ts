@@ -36,7 +36,7 @@ export const slugOfRecord = (name: string): string | undefined =>
 // while Docker is down, which is when the keeper needs it. A removed sandbox's record outlives it until
 // `ic sandbox tidy` archives it, so the listing is preferred wherever Docker answers (keeper.ts, hostedSlugs).
 export const readChannelSlugs = async (home: string = icHome()): Promise<string[]> => {
-    // allow(silent-catch): no readable home is no record, the same answer as a machine ic never ran on
+    // no readable home is no record, the same answer as a machine ic never ran on
     const names = await readdir(home).catch((): string[] => []);
     return names
         .map(slugOfRecord)

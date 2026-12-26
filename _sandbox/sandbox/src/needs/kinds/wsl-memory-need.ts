@@ -41,7 +41,7 @@ export const wslMemoryNeed = (deps: WslMemoryNeedDeps): NeedKindHandler => {
         if ("refused" in ran) {
             return ran;
         }
-        // allow(silent-catch): a refresh that times out leaves the last facts, which the check below reads as they are
+        // a refresh that times out leaves the last facts, which the check below reads as they are
         await deps.refresh(subject.device).catch(() => undefined);
         if (ran.result === undefined && !wslMemoryApplied(subject, deps.facts(subject.device))) {
             return { refused: `${name} stopped answering before it said .wslconfig was written: press again once it is back.` };

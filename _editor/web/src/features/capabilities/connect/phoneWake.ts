@@ -55,7 +55,7 @@ export const registerPhoneWake = async (
     try {
         await hand(phone.id, registrationOf(token, grant));
         return `ready`;
-        // allow(silent-catch): a sandbox that cannot be reached leaves the phone as unwakeable as one that refused, which `failed` tells the caller.
+        // a sandbox that cannot be reached leaves the phone as unwakeable as one that refused, which `failed` tells the caller.
     } catch {
         return `failed`;
     }

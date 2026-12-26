@@ -107,7 +107,7 @@ export const readHiddenOffers = (): HiddenOffers => {
         const stored = Object.entries(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? `{}`) ?? {}).map(([store, count]) => [store, Number(count)] as const);
         return Object.fromEntries(stored.filter(([, count]) => Number.isFinite(count)));
     } catch {
-        // allow(silent-catch): storage refused or a value from elsewhere is nothing hidden
+        // storage refused or a value from elsewhere is nothing hidden
         return {};
     }
 };
@@ -118,6 +118,6 @@ export const keepHiddenOffers = (hidden: HiddenOffers): void => {
         // allow(primitive-tiers): an extension may not import @intentic/ui/storage, and the app runs in one desktop webview, so this is a fact of this computer
         localStorage.setItem(HIDDEN_KEY, JSON.stringify(hidden));
     } catch {
-        // allow(silent-catch): hidden for this visit where the webview keeps nothing
+        // hidden for this visit where the webview keeps nothing
     }
 };

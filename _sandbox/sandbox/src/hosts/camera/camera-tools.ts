@@ -164,7 +164,7 @@ const forModel = async (jpeg: Buffer): Promise<{ readonly data: string; readonly
         const { data, info } = await sharp(jpeg).rotate().resize(MODEL_IMAGE_EDGE, MODEL_IMAGE_EDGE, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true });
         return { data: data.toString("base64"), width: info.width, height: info.height, fullWidth: meta.width ?? info.width, fullHeight: meta.height ?? info.height };
     } catch {
-        // allow(silent-catch): a frame that does not decode is said in words, its file still kept for a look by hand
+        // a frame that does not decode is said in words, its file still kept for a look by hand
         return undefined;
     }
 };

@@ -79,7 +79,7 @@ export const useDocumentApp = (page: () => Page, engine: typeof appEngine = appE
         async (path, _before, onCleanup) => {
             let isOver = false;
             onCleanup(() => (isOver = true));
-            // allow(silent-catch): a page that cannot be read has its document to say so.
+            // a page that cannot be read has its document to say so.
             const filed = await readPageApp(path).catch(() => undefined);
             if (isOver) {
                 return;

@@ -43,7 +43,7 @@ const systemDns: DomainDns = {
     zoneOf,
     lookUp: lookUpName,
     addresses: async (name) =>
-        // allow(silent-catch): a name that resolves to nothing has no addresses, which is the answer.
+        // a name that resolves to nothing has no addresses, which is the answer.
         (await Promise.all([resolve4(name).catch((): string[] => []), resolve6(name).catch((): string[] => [])])).flat(),
 };
 

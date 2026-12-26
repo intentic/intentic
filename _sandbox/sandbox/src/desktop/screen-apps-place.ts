@@ -13,7 +13,7 @@ export const sandboxScreenApps = (): ScreenAppsPlace => ({
         try {
             return (await import("playwright")).chromium.executablePath();
         } catch {
-            // allow(silent-catch): a sandbox without the browser pack has no Chromium of its own to offer
+            // a sandbox without the browser pack has no Chromium of its own to offer
             return undefined;
         }
     },

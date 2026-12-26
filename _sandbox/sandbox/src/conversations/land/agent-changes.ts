@@ -88,7 +88,7 @@ export const carriesContent = async (dir: string, from: string, tip: string, git
     try {
         const [fromTree, tipTree] = await treesOf(dir, [from, tip], git);
         return fromTree !== tipTree;
-        // allow(silent-catch): An unreadable revision is treated as changed so landing surfaces the real error.
+        // An unreadable revision is treated as changed so landing surfaces the real error.
     } catch {
         // An unresolvable sha is not an emptiness claim; report content as changed and let land surface the real error.
         return true;
@@ -104,7 +104,7 @@ export const absorbedIn = async (dir: string, from: string, head: string, tip: s
         const merged = (await git(dir, ["merge-tree", "--write-tree", `--merge-base=${from}`, head, tip])).stdout.trim().split("\n")[0];
         const [headTree] = await treesOf(dir, [head], git);
         return merged !== undefined && merged !== "" && merged === headTree;
-        // allow(silent-catch): a merge that conflicts, or a revision git cannot read, is no proof the work is there.
+        // a merge that conflicts, or a revision git cannot read, is no proof the work is there.
     } catch {
         return false;
     }
@@ -132,7 +132,7 @@ export const portedInto = async (dir: string, from: string, line: string, tip: s
         const paths = materializedPaths((await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, tip, ...UNDERIVED])).stdout);
         const [left, moved] = await Promise.all([differingLines(dir, tip, line, git), differingLines(dir, from, line, git)]);
         return paths.length > 0 && paths.every((path) => !left.has(path) || (left.get(path) ?? 0) < (moved.get(path) ?? 0));
-        // allow(silent-catch): a revision git cannot read is no proof the work is there.
+        // a revision git cannot read is no proof the work is there.
     } catch {
         return false;
     }
@@ -219,7 +219,7 @@ export interface AgentRepoReview {
 const reviewRows = async (dir: string, rows: GitChange[], sides: (change: GitChange) => Sides, range: readonly string[], git: GitRunner): Promise<ReviewChange[]> => {
     const [counted, revisions] = await Promise.all([
         withCodeCounts(dir, rows, sides),
-        // allow(silent-catch): rows without a revision are versioned by their counts, as an older daemon's are.
+        // rows without a revision are versioned by their counts, as an older daemon's are.
         revisionsOf(dir, range, rows, git).catch((): string[] => []),
     ]);
     return counted.map((change, index) => {
@@ -362,7 +362,7 @@ const untrackedMatches = async (main: string, tip: string, paths: readonly strin
                     matched.add(path);
                 }
             }
-            // allow(silent-catch): An unreadable batch stays outstanding; it is never falsely counted as absorbed.
+            // An unreadable batch stays outstanding; it is never falsely counted as absorbed.
         } catch {
             // A vanished file or bad ref leaves this batch reported as outstanding, not falsely absorbed.
         }

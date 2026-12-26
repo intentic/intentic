@@ -17,7 +17,7 @@ export interface TourSource {
 }
 
 // What it holds is scoped per sandbox where it is computed (useGettingStarted), so a switch moves every answer with it.
-// allow(module-state): the window's one checklist, published once by the shell
+// the window's one checklist, published once by the shell
 const source = shallowRef<TourSource | undefined>(undefined);
 
 export const publishTour = (published: TourSource): void => {

@@ -6,7 +6,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // The default hand-over is the sandbox's own procedure.
 const wakePhone = jest.fn<SandboxRpc[`peers`][`wakePhone`]>();
-// allow(editor-module-mock): the wake goes out through the plain client of the sandbox on screen; only the daemon stands in.
+// the wake goes out through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ peers: { wakePhone } }) }));
 
 const { followPhoneWake, registerPhoneWake, wakeOutcome } = await import(`./phoneWake`);

@@ -160,7 +160,7 @@ const settleThought = async (connection: AcpConnection, sessionId: string, effor
     const answer = await step("option", "while setting the reasoning depth (session/set_config_option)", () =>
         connection.agent
             .request(acpSdk().methods.agent.session.setConfigOption, { sessionId, configId: thoughts.configId, value: wanted })
-            // allow(silent-catch): reasoning depth is advisory; the session keeps the agent's own level
+            // reasoning depth is advisory; the session keeps the agent's own level
             .catch(() => undefined),
     );
     if (answer !== undefined) {

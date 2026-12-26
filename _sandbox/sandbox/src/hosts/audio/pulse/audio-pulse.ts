@@ -279,7 +279,7 @@ const followScreen = (state: PulseState, failed: (error: Error) => void): (() =>
 // One pass at a time of those that bring the server up or down, in the order asked.
 const inTurn = (state: PulseState, pass: () => Promise<void>): Promise<void> => {
     const run = state.turn.then(pass, pass);
-    // allow(silent-catch): the caller hears this pass's failure through `run`; the chain only waits for it to end.
+    // the caller hears this pass's failure through `run`; the chain only waits for it to end.
     state.turn = run.catch(() => undefined);
     return run;
 };

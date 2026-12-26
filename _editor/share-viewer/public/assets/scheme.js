@@ -5,5 +5,5 @@ try {
         document.documentElement.setAttribute("data-mode", "dark");
     }
 } catch {
-    // allow(silent-catch): a browser without matchMedia reads the page in light, which is what no attribute means.
+    // a browser without matchMedia reads the page in light, which is what no attribute means.
 }

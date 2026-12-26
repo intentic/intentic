@@ -40,7 +40,7 @@ export const browserTargetPath = async (port: number): Promise<string | undefine
         const url = String(body?.webSocketDebuggerUrl);
         return URL.canParse(url) ? new URL(url).pathname : undefined;
     } catch {
-        // allow(silent-catch): a port that refuses, hangs or answers something else is simply not a debugging endpoint
+        // a port that refuses, hangs or answers something else is simply not a debugging endpoint
         return undefined;
     }
 };

@@ -59,7 +59,7 @@ const profileFor = async (pubkey: string, deps: ReverifyDeps): Promise<NostrProf
     try {
         return await fetchNostrProfile(pubkey, { ...deps.nostr, get, cache, now, signal });
     } catch {
-        // allow(silent-catch): a profile that cannot be read leaves the binding as it was
+        // a profile that cannot be read leaves the binding as it was
         return undefined;
     }
 };

@@ -209,7 +209,7 @@ export const createHarnessConnections = (log: (line: string) => void): HarnessCo
             const launchKey = JSON.stringify([launch.argv, launch.env]);
             const pooled = pool.get(key);
             if (pooled !== undefined && pooled.launchKey === launchKey) {
-                // allow(silent-catch): a start that failed is retried below, and its error is that retry's to report
+                // a start that failed is retried below, and its error is that retry's to report
                 const live = await pooled.connection.catch(() => undefined);
                 if (live?.alive() === true) {
                     return live;

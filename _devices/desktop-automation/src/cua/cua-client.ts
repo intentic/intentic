@@ -142,7 +142,7 @@ export class CuaClient {
                     pending.resolve(message);
                 }
             }
-            // allow(silent-catch): a stdout torn down with the driver ends the reading; its exit fails what was pending.
+            // a stdout torn down with the driver ends the reading; its exit fails what was pending.
         })().catch(() => undefined);
     }
 

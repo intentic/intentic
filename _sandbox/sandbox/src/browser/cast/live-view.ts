@@ -101,14 +101,14 @@ const keepScreen = (window: CastWindow, shown: () => Shown | undefined): Screen 
         if (phone === undefined || at === undefined || wearer?.page === at.page) {
             return;
         }
-        // allow(silent-catch): a page closed under the phone is followed by the next one, dressed then.
+        // a page closed under the phone is followed by the next one, dressed then.
         await putPhoneOn(at.session, phone).catch(() => undefined);
         wearer = at;
     };
     const undress = async (): Promise<void> => {
         const worn = wearer;
         wearer = undefined;
-        // allow(silent-catch): a page that closed while dressed has nothing left to take off.
+        // a page that closed while dressed has nothing left to take off.
         await (worn === undefined ? undefined : takePhoneOff(worn.session, worn.page).catch(() => undefined));
     };
     // A window someone took out of fullscreen (Esc held, the menu's "Exit full screen") would show its toolbar in the
@@ -116,12 +116,12 @@ const keepScreen = (window: CastWindow, shown: () => Shown | undefined): Screen 
     // page's arrival included, since a window left so before the view opened moves nothing that would set off a look.
     const cover = async (): Promise<void> => {
         const at = shown();
-        // allow(silent-catch): a page gone mid-read has no window to put back; the next look asks again.
+        // a page gone mid-read has no window to put back; the next look asks again.
         const target = await at?.session.send("Browser.getWindowForTarget").catch(() => undefined);
         if (at === undefined || target === undefined || target.bounds.windowState === "fullscreen") {
             return;
         }
-        // allow(silent-catch): as above, a window closed between the read and the change.
+        // as above, a window closed between the read and the change.
         await at.session.send("Browser.setWindowBounds", { windowId: target.windowId, bounds: { windowState: "fullscreen" } }).catch(() => undefined);
         await window.fit();
     };
@@ -224,13 +224,13 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
         session = undefined;
         if (left !== undefined) {
             await screen.leaving(left);
-            // allow(silent-catch): detaching from a page already gone.
+            // detaching from a page already gone.
             await left.session.detach().catch(() => undefined);
         }
-        // allow(silent-catch): a page that closed as it was picked has no session; the follow finds the next one.
+        // a page that closed as it was picked has no session; the follow finds the next one.
         const next = await context.newCDPSession(page).catch(() => undefined);
         if (next === undefined || current !== page || stopped) {
-            // allow(silent-catch): detaching from a page already gone.
+            // detaching from a page already gone.
             await next?.detach().catch(() => undefined);
             return;
         }
@@ -258,7 +258,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
         page: () => current,
         bind: async (page) => {
             // Brought in front for real: the picture is the display, and shows only that.
-            // allow(silent-catch): a tab closed as it was picked cannot come in front, and the view follows the next.
+            // a tab closed as it was picked cannot come in front, and the view follows the next.
             await page.bringToFront().catch(() => undefined);
             await attach(page);
         },
@@ -293,7 +293,7 @@ const viewOf = (context: BrowserContext, window: CastWindow, display: string, si
             await screen.stop();
             const open = session;
             session = undefined;
-            // allow(silent-catch): detaching from a page already gone.
+            // detaching from a page already gone.
             await open?.detach().catch(() => undefined);
         },
     };

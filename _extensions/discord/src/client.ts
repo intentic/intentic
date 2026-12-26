@@ -95,7 +95,7 @@ export const releaseDiscordClient = (token: string, consumer: Consumer): void =>
 
 // The gateway closing on a token (4004) or on a privileged intent (4014) reaches login as @discordjs/ws's plain Error,
 // with no code and no close code on it, so only its words say which.
-// allow(dependency-text): @discordjs/ws; any other wording is passed on as it came, still fatal.
+// @discordjs/ws; any other wording is passed on as it came, still fatal.
 const gatewayRefused = (message: string, refusal: "token" | "intents"): boolean =>
     refusal === "token" ? /^Authentication failed$/.test(message) : /disallowed intents/i.test(message);
 

@@ -12,7 +12,7 @@ import { onProcessAct, onProcesses, processAct, processClear, processesList, pro
 
 /* THE LIST, for this window's rail and pages. */
 
-// allow(module-state): the app's list as this window last heard it
+// the app's list as this window last heard it
 const list = ref<readonly ProcessReport[]>([]);
 let following: Promise<void> | undefined;
 

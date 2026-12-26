@@ -146,7 +146,7 @@ interface RemoteState {
 
 // The config with `change` applied and the person's pause as the `paused` file says now, written when it differs.
 const writeConfig = async (state: RemoteState, change: (config: RemotedConfig) => RemotedConfig): Promise<RemotedConfig> => {
-    // allow(silent-catch): a pause that cannot be read holds, as it does for agents (indicator.ts)
+    // a pause that cannot be read holds, as it does for agents (indicator.ts)
     const paused = await state.seams.paused().catch(() => true);
     const written = await updateRemotedConfig((before) => {
         const changed = change(before);
@@ -183,7 +183,7 @@ const watchPeople = (seams: RemoteSeams, log: Log) => {
         hearing((status?.listening ?? []).map((capture) => ({ ...capture, id: capture.source })));
         seeing((status?.watching ?? []).map((capture) => ({ ...capture, id: capture.camera })));
         if (status === undefined) {
-            // allow(silent-catch): a status file left behind names a pid that is gone, which `remote status` reads as not running
+            // a status file left behind names a pid that is gone, which `remote status` reads as not running
             void rm(seams.statusPath, { force: true }).catch(() => undefined);
         } else {
             void writeRemotedStatus(status, seams.statusPath);

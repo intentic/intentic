@@ -51,7 +51,7 @@ const httpStatus = async (url: string): Promise<number | undefined> => {
         const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
         return response.status;
     } catch {
-        // allow(silent-catch): a refused or timed-out GET is what "nothing answered" means; the caller polls again.
+        // a refused or timed-out GET is what "nothing answered" means; the caller polls again.
         return undefined;
     }
 };

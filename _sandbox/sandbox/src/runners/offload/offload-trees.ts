@@ -71,7 +71,7 @@ const memoryCeiling = (): number => {
             return Number(limit);
         }
     } catch {
-        // allow(silent-catch): no cgroup v2 file means no container limit; the machine's memory is the ceiling
+        // no cgroup v2 file means no container limit; the machine's memory is the ceiling
     }
     return totalmem();
 };
@@ -144,7 +144,7 @@ const slotOfName = (offloadRoot: string, name: string): { readonly repo: string;
                 return { repo, slot };
             }
         } catch {
-            // allow(silent-catch): a name that is not percent-encoding is no tree this pool made
+            // a name that is not percent-encoding is no tree this pool made
         }
     }
     return undefined;
@@ -153,7 +153,7 @@ const slotOfName = (offloadRoot: string, name: string): { readonly repo: string;
 // When a tree was last used, by the files every run writes in its git dir; 0 where none can be read.
 const usedOnDisk = async (tree: string): Promise<number> => {
     const times = await Promise.all(
-        // allow(silent-catch): a file a tree lacks says nothing of its use
+        // a file a tree lacks says nothing of its use
         ["index", "HEAD", TREE_BYTES_STAMP].map(async (file) => (await stat(join(tree, ".git", file)).catch(() => undefined))?.mtimeMs ?? 0),
     );
     return Math.max(0, ...times);
@@ -169,7 +169,7 @@ class TreeSpaceRefused extends Error {
 
 /** What a tree took after its last run, as recordTreeBytes kept it; undefined for a tree never measured. */
 const treeBytesOf = async (tree: string): Promise<number | undefined> => {
-    // allow(silent-catch): a tree with no stamp was never measured, which is what undefined says
+    // a tree with no stamp was never measured, which is what undefined says
     const text = await readFile(join(tree, ".git", TREE_BYTES_STAMP), "utf8").catch(() => "");
     return /^\d+$/u.test(text.trim()) ? Number(text.trim()) : undefined;
 };
@@ -184,7 +184,7 @@ export const measureTree = async (tree: string): Promise<number | undefined> => 
 
 /** Keeps a tree's measured size beside it, for the next tree of its repo to be judged by. */
 const recordTreeBytes = async (tree: string, bytes: number): Promise<void> => {
-    // allow(silent-catch): an unwritten stamp only leaves the next new tree judged by the parent's figure alone
+    // an unwritten stamp only leaves the next new tree judged by the parent's figure alone
     await writeFile(join(tree, ".git", TREE_BYTES_STAMP), String(Math.round(bytes))).catch(() => undefined);
 };
 
@@ -196,7 +196,7 @@ interface RepoTrees {
 
 // The disk as the pool reads it, or undefined where it cannot be read: a pool that cannot see its disk behaves as it did
 // before it looked.
-// allow(silent-catch): an unreadable disk does not hold a line back; the checkout floor still guards its fetch
+// an unreadable disk does not hold a line back; the checkout floor still guards its fetch
 const roomOf = async (room: TreeRoom | undefined): Promise<DiskRoom | undefined> => await room?.room().catch(() => undefined);
 
 // Why a host's reserve refuses `what`, in the words a line's status says it with.
@@ -266,7 +266,7 @@ const giveBack = (state: RepoTrees, slot: number): void => {
 
 const madeTree = (offloadRoot: string, repo: string, slot: number): boolean => existsSync(join(treeSlotPath(offloadRoot, repo, slot), ".git"));
 
-// allow(silent-catch): no offload folder is a runner that never ran a line, which holds no tree
+// no offload folder is a runner that never ran a line, which holds no tree
 const namesIn = async (offloadRoot: string): Promise<string[]> => await readdir(offloadRoot).catch((): string[] => []);
 
 const listTrees = async (offloadRoot: string, repos: ReadonlyMap<string, RepoTrees>): Promise<TreeState[]> => {
@@ -320,10 +320,10 @@ interface Pool {
     readonly growth: GrowthBook | undefined;
 }
 
-// allow(silent-catch): a book that cannot be read sizes nothing; the tree's own stamp and the parent's figure still do
+// a book that cannot be read sizes nothing; the tree's own stamp and the parent's figure still do
 const expectedOf = async (pool: Pool, kind: "tree" | "tree-run", repo: string): Promise<number | undefined> => await pool.growth?.expected(kind, repo).catch(() => undefined);
 
-// allow(silent-catch): an unwritten observation only leaves the next job sized by the ones before it
+// an unwritten observation only leaves the next job sized by the ones before it
 const observe = async (pool: Pool, kind: "tree" | "tree-run", repo: string, bytes: number): Promise<void> => await pool.growth?.record(kind, repo, bytes).catch(() => undefined);
 
 // The free tree to use: one already made over a new one (its outputs are warm), the most recently used of those, then the

@@ -82,7 +82,7 @@ export const createRouteAdmission = (deps: RouteAdmissionDeps) => {
 export type AdmitRoute = ReturnType<typeof createRouteAdmission>;
 
 // One admission per daemon, so a sender's minute is one count however the route table is built.
-// allow(module-state): one admission per daemon's services.
+// one admission per daemon's services.
 const admissions = new WeakMap<Services, AdmitRoute>();
 
 /** This daemon's admission, for the introduction's door. */

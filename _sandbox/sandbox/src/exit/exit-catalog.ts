@@ -43,10 +43,10 @@ export const providerCatalog = async <K extends string, T>(
         return { entries: cached?.[key], live: false };
     }
     // The cache is best-effort: entries fetched but not kept are fetched again next time, and are returned either way.
-    // allow(silent-catch): a cache directory that cannot be made only means the write below fails the same quiet way
+    // a cache directory that cannot be made only means the write below fails the same quiet way
     await mkdir(exitDir(), { recursive: true, mode: 0o700 }).catch(() => undefined);
     // SAFETY: Stored<K, T> itself, spelled with a computed key TypeScript widens to an index signature.
-    // allow(silent-catch): an unwritten cache costs one more fetch next time, never this answer
+    // an unwritten cache costs one more fetch next time, never this answer
     await file.update(() => ({ at: Date.now(), [key]: fresh }) as Stored<K, T>).catch(() => undefined);
     return { entries: fresh, live: true };
 };

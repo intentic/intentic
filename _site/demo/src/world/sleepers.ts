@@ -52,7 +52,7 @@ interface Sleeper {
     wokenAt: number | undefined;
 }
 
-// allow(module-state): the sandboxes this page load put to sleep, by the address each answers at
+// the sandboxes this page load put to sleep, by the address each answers at
 const sleepers = new Map<string, Sleeper>();
 const addressOf = new Map<string, string>();
 

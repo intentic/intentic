@@ -67,7 +67,7 @@ const pngWidth = (base64: string): number => {
         }
         return ((head.charCodeAt(16) << 24) | (head.charCodeAt(17) << 16) | (head.charCodeAt(18) << 8) | head.charCodeAt(19)) >>> 0;
     } catch {
-        // allow(silent-catch): a header that is not base64 is no image; the arrow stands in for it.
+        // a header that is not base64 is no image; the arrow stands in for it.
         return 0;
     }
 };

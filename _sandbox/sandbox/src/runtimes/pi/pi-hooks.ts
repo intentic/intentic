@@ -253,7 +253,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         const notes = await Promise.all(
             reviewers.map((reviewer) =>
                 reviewer(file, "this edit").catch(
-                    // allow(silent-catch): a reviewer that throws has nothing to say about this edit, as on the Claude loop
+                    // a reviewer that throws has nothing to say about this edit, as on the Claude loop
                     () => undefined,
                 ),
             ),

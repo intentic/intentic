@@ -155,7 +155,7 @@ export class Standing {
                 }
             }
         } catch {
-            // allow(silent-catch): a page that may keep nothing kept nothing.
+            // a page that may keep nothing kept nothing.
         }
     }
 

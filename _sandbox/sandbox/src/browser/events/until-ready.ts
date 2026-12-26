@@ -24,7 +24,7 @@ export const watchEntry = (path: string, changed: () => void): (() => void) => {
         watcher.unref();
         return () => watcher.close();
     } catch {
-        // allow(silent-catch): a folder that cannot be watched leaves the deadline's last look to answer.
+        // a folder that cannot be watched leaves the deadline's last look to answer.
         return () => undefined;
     }
 };
@@ -49,7 +49,7 @@ export const untilReady = ({ check, watch: hook, gone, timeoutMs }: ReadyWait): 
         let running = false;
         let again = false;
         let unhook = (): void => undefined;
-        // allow(silent-catch): a check that threw is a server not up yet; the next event or the deadline asks again.
+        // a check that threw is a server not up yet; the next event or the deadline asks again.
         const asked = (): Promise<boolean> => check().catch(() => false);
         const finish = (up: boolean): void => {
             if (done) {
@@ -109,7 +109,7 @@ export const rerunner = (run: () => Promise<void>): (() => void) => {
             // Runs back to back only while events keep coming in during them.
             for (;;) {
                 again = false;
-                // allow(silent-catch): a run that failed is the next event's to redo; nobody awaits a trigger.
+                // a run that failed is the next event's to redo; nobody awaits a trigger.
                 await run().catch(() => undefined);
                 if (!again) {
                     return;

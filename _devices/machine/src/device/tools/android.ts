@@ -219,7 +219,7 @@ const formOfPhone = async (phone: Phone): Promise<AndroidForm> => {
     if (known !== undefined && known.of === identityOf(phone.device)) {
         return known.form;
     }
-    // allow(silent-catch): a build that will not say what it is reads as a phone, which is how every phone was driven before watches were told apart.
+    // a build that will not say what it is reads as a phone, which is how every phone was driven before watches were told apart.
     const form = formOf(await shellOn(phone, "getprop ro.build.characteristics").catch(() => ""));
     phone.view.form = { of: identityOf(phone.device), form };
     return form;
@@ -266,7 +266,7 @@ const settleScreen = async (context: AndroidContext, phone: Phone): Promise<void
     try {
         await context.deps.settle(async () => (await shrunkScreencap(phone)).digest, phone.view.frames.latest()?.digest);
     } catch {
-        // allow(silent-catch): a screencap that fails while waiting fails again in the confirming screenshot, which says so.
+        // a screencap that fails while waiting fails again in the confirming screenshot, which says so.
     }
 };
 
@@ -361,7 +361,7 @@ const dump = async ({ run, device }: Phone): Promise<AndroidHierarchy> => {
     const file = "/sdcard/window_dump.xml";
     const written = await run(["-s", device.serial, "shell", `uiautomator dump ${file}`], DUMP_MS);
     const read = await run(["-s", device.serial, "exec-out", "cat", file], QUICK_MS);
-    // allow(silent-catch): a dump file left on the phone is overwritten by the next dump; the answer was already read above.
+    // a dump file left on the phone is overwritten by the next dump; the answer was already read above.
     await run(["-s", device.serial, "shell", `rm -f ${file}`], QUICK_MS).catch(() => undefined);
     const xml = read.stdout.toString("utf8");
     try {
@@ -376,7 +376,7 @@ const dump = async ({ run, device }: Phone): Promise<AndroidHierarchy> => {
 // The frame a listing places its elements in: the newest screenshot when it is of the screen as it is turned now,
 // else a screenshot-sized frame of the screen, which is what the next screenshot will be.
 const listingFrame = async (phone: Phone, hierarchy: AndroidHierarchy): Promise<Frame> => {
-    // allow(silent-catch): a `wm size` that fails leaves the size unknown, which falls back to the latest screenshot or the elements' extent below.
+    // a `wm size` that fails leaves the size unknown, which falls back to the latest screenshot or the elements' extent below.
     const natural = parseWmSize(await shellOn(phone, "wm size").catch(() => ""));
     const size = natural === undefined ? undefined : rotated(natural, hierarchy.rotation);
     const latest = phone.view.frames.latest();
@@ -610,7 +610,7 @@ const watchInput = (input: AndroidActInput): PhoneInput | undefined => {
 // the face whichever it started from.
 const homeToWatchFace = async (context: AndroidContext, phone: Phone): Promise<void> => {
     await settleScreen(context, phone);
-    // allow(silent-catch): a focus that cannot be read leaves the watch where the one press put it, which the confirming screenshot shows.
+    // a focus that cannot be read leaves the watch where the one press put it, which the confirming screenshot shows.
     const focused = focusedWindow(await shellOn(phone, "dumpsys window | grep mCurrentFocus=").catch(() => ""));
     if (isWatchAppList(focused)) {
         await shellOn(phone, "input keyevent KEYCODE_HOME", INPUT_MS);
@@ -749,7 +749,7 @@ const assertLogFilters = ({ package: app, tag }: LogcatInput): void => {
 
 // The process an app runs as, which is how logcat narrows to it.
 const pidOf = async (phone: Phone, app: string): Promise<string> => {
-    // allow(silent-catch): pidof exits non-zero when nothing runs under that name, which is the "not running" answered just below.
+    // pidof exits non-zero when nothing runs under that name, which is the "not running" answered just below.
     const pid = (await shellOn(phone, `pidof ${app}`).catch(() => ""))
         .trim()
         .split(/\s+/)
@@ -821,7 +821,7 @@ const describeDevice = async (run: AdbRunner, device: AndroidDevice): Promise<Li
         QUICK_MS,
     )
         .then((output) => (output.code === 0 ? output.stdout.toString("utf8") : ""))
-        // allow(silent-catch): a listing still names a device whose properties cannot be read; its version and screen read as unknown.
+        // a listing still names a device whose properties cannot be read; its version and screen read as unknown.
         .catch(() => "");
     const [release = "", sdk = "", characteristics = ""] = props.split(/\r?\n/).map((line) => line.trim());
     const screen = parseWmSize(props);

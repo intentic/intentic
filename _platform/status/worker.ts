@@ -95,7 +95,7 @@ const jsonOf = async (response: Response): Promise<Record<string, string | numbe
         // SAFETY: only ever read by key and compared against literals below, so a value of another shape compares unequal.
         return (await response.json()) as Record<string, string | number | boolean | null>;
     } catch {
-        // allow(silent-catch): a body that is not JSON is exactly what undefined says here; the caller judges the status.
+        // a body that is not JSON is exactly what undefined says here; the caller judges the status.
         return undefined;
     }
 };

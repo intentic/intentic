@@ -24,7 +24,7 @@ export const useFileWords = (message: () => string, file: () => MessageFile | un
                 .then(wordsIn)
                 .then(
                     (text): FileWords => (text === undefined ? { state: `none` } : { state: `read`, text: setOut(name, text) }),
-                    // allow(silent-catch): what cannot be read is shown by its name, whose download says why.
+                    // what cannot be read is shown by its name, whose download says why.
                     (): FileWords => ({ state: `none` }),
                 )
                 .then((read) => {

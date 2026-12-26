@@ -235,7 +235,7 @@ const dropDeclaredSubmodules = async (dir: string, scope: ScratchScope, found: M
     if (scope.root || checkouts.length === 0) {
         return;
     }
-    // allow(silent-catch): a .gitmodules git cannot parse declares nothing here; leaving a checkout out loses no work.
+    // a .gitmodules git cannot parse declares nothing here; leaving a checkout out loses no work.
     const declared = await submodulePaths(dir, git).catch(() => new Set<string>());
     for (const path of checkouts) {
         if (declared.has(path.slice(0, -1))) {
@@ -362,7 +362,7 @@ const readScratch = async (dir: string, scope: ScratchScope, git: GitRunner): Pr
     const found = new Map<string, ScratchReason>();
     const committed = await committedDirs(dir, outer, git);
     let deletedPromise: Promise<ReadonlyMap<string, string>> | undefined;
-    // allow(silent-catch): a deletion read that fails leaves scratch judgement conservative rather than aborting status.
+    // a deletion read that fails leaves scratch judgement conservative rather than aborting status.
     const deletedInHead = (): Promise<ReadonlyMap<string, string>> => (deletedPromise ??= deletedFromHead(dir, git).catch(() => new Map()));
     await judgeOuter(dir, outer, scope, found, committed);
     const open = outer.filter((path) => isDirectoryRow(path) && !found.has(path));

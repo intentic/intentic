@@ -114,7 +114,7 @@ export const afterwards = async (desk: Desk, { tab: before, site, open }: Pick<A
     try {
         now = await desk.browser.settle(before.id);
     } catch {
-        // allow(silent-catch): the one way a tab stops answering for itself is that it closed
+        // the one way a tab stops answering for itself is that it closed
         return textResult(`${did}. The tab then closed.`);
     }
     if (now.site === site) {

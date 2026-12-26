@@ -178,7 +178,7 @@ export const daemonGitConfig = async (): Promise<[string, string][]> => {
         const { stdout } = await exec("git", ["config", "--global", "--list", "-z"], { timeout: 10_000, encoding: "utf8" });
         return parseGitConfigList(stdout);
     } catch {
-        // allow(silent-catch): git exits 1 for a missing global config, which gives a domain nothing to copy.
+        // git exits 1 for a missing global config, which gives a domain nothing to copy.
         return [];
     }
 };

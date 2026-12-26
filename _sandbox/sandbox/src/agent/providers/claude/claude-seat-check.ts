@@ -35,7 +35,7 @@ const refusalSentence = (status: number, body: string): string => {
     try {
         line = ErrorBodySchema.safeParse(JSON.parse(body)).data?.error.message.split("\n")[0]?.trim();
     } catch {
-        // allow(silent-catch): a body that is not JSON has no sentence to lift, and the status still says what failed.
+        // a body that is not JSON has no sentence to lift, and the status still says what failed.
         line = undefined;
     }
     return line === undefined || line === "" ? `HTTP ${String(status)}` : line;

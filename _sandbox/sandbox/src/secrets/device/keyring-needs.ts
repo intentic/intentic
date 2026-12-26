@@ -218,7 +218,7 @@ export const createKeyringNeeds = (deps: KeyringNeedsDeps): KeyringNeeds => {
     let rechecking: Promise<void> = Promise.resolve();
     const recheck = (machine: string): Promise<void> => {
         const run = rechecking.then(async () => await recheckNow(machine));
-        // allow(silent-catch): the failure is the caller's, through `run`; the queue only waits for it to end
+        // the failure is the caller's, through `run`; the queue only waits for it to end
         rechecking = run.catch(() => undefined);
         return run;
     };

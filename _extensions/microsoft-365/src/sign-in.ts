@@ -46,7 +46,7 @@ export const createSignIns = (deps: SignInDeps): SignIns => {
             done: deviceLogin(
                 account,
                 async (refreshToken, previous, login) => {
-                    // allow(silent-catch): an unreadable card falls back to the token the sign-in started from; the daemon's store refuses a stale one in words
+                    // an unreadable card falls back to the token the sign-in started from; the daemon's store refuses a stale one in words
                     const current = (await deps.current(account.id).catch(() => undefined)) ?? previous;
                     await deps.store({ id: account.id, binding: bindingOf(account), previous: current, refreshToken, login: login === true });
                 },

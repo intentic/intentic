@@ -74,7 +74,7 @@ const bundleIcon = async (bundle: string, iconFile: string | undefined): Promise
         try {
             const png = join(scratch, "icon.png");
             await output("sips", ["-s", "format", "png", "-Z", "32", icns, "--out", png]);
-            // allow(silent-catch): sips could not convert it; the app is drawn with its letter
+            // sips could not convert it; the app is drawn with its letter
             const bytes = await readFile(png).catch(() => undefined);
             url = bytes === undefined ? undefined : iconUrl(bytes, "png");
         } finally {
@@ -87,7 +87,7 @@ const bundleIcon = async (bundle: string, iconFile: string | undefined): Promise
 
 export const readMacApps = async (): Promise<PlatformApp[]> => {
     const folders = ["/Applications", join(homeDir(), "Applications")];
-    // allow(silent-catch): a folder that is not there holds no apps
+    // a folder that is not there holds no apps
     const bundles = (await Promise.all(folders.map(async (folder) => (await readdir(folder).catch((): string[] => [])).filter((name) => name.endsWith(".app")).map((name) => join(folder, name))))).flat();
     const brew = await macBrew();
     const casks = brew === undefined ? new Map<string, string>() : caskApps(await output(brew, ["info", "--cask", "--installed", "--json=v2"], 60_000));

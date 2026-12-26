@@ -62,7 +62,7 @@ const readHinted = (sandboxId: string | undefined): ReadonlySet<string> => {
     try {
         const raw: unknown = JSON.parse(localStorage.getItem(hintedKey(sandboxId)) ?? `[]`);
         return new Set(Array.isArray(raw) ? raw.filter((item): item is string => typeof item === `string`) : []);
-        // allow(silent-catch): unreadable storage reads as nothing hinted yet, so each hint may open once more.
+        // unreadable storage reads as nothing hinted yet, so each hint may open once more.
     } catch {
         return new Set();
     }
@@ -77,6 +77,6 @@ export const markHinted = (step: MarkStep, place: string): void => {
     hinted.value = next;
     try {
         localStorage.setItem(hintedKey(activeSandboxId.value), JSON.stringify([...next]));
-        // allow(silent-catch): a browser that refuses storage opens the hint again next visit, which is harmless.
+        // a browser that refuses storage opens the hint again next visit, which is harmless.
     } catch {}
 };

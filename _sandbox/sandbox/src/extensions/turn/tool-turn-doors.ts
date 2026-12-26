@@ -132,7 +132,7 @@ const heldNames = (names: readonly string[]): string => (names.length === 0 ? "n
 const answeredAsItComes = (c: Context<AppEnv>, answer: () => Promise<ExtensionToolResult>): Response => {
     c.header("content-type", "application/json");
     return stream(c, async (out) => {
-        // allow(silent-catch): the only failure is a reader that went away, whose call its own signal already ends.
+        // the only failure is a reader that went away, whose call its own signal already ends.
         // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
         const beat = setInterval(() => void out.write(" ").catch(() => undefined), EXTENSION_EVENTS_HEARTBEAT_MS);
         let result: ExtensionToolResult;
@@ -261,7 +261,7 @@ const jobStream = (c: Context<AppEnv>, frames: ReturnType<typeof frameQueue>, fi
     return stream(c, async (out) => {
         out.onAbort(() => gone.abort());
         let tail: Promise<unknown> = Promise.resolve();
-        // allow(silent-catch): the only failure is a reader that went away, which `gone` already ends the job for.
+        // the only failure is a reader that went away, which `gone` already ends the job for.
         const write = (frame: ExtensionJobFrame): void => void (tail = tail.then(() => out.writeln(JSON.stringify(frame))).catch(() => undefined));
         frames.open(write, filed);
         // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.

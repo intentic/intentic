@@ -497,7 +497,7 @@ const stretchFindings = (pkg: OoxmlPackage, pictures: readonly PictureUse[]): Fi
         try {
             size = imageSize(bytes);
         } catch {
-            // allow(silent-catch): a format image-size cannot read (EMF, a damaged file) has no proportions to compare.
+            // a format image-size cannot read (EMF, a damaged file) has no proportions to compare.
             return [];
         }
         if (size.width === undefined || size.height === undefined || size.width === 0 || size.height === 0) {

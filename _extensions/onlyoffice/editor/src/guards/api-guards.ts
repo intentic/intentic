@@ -257,7 +257,7 @@ const clampedSelection = (target: SeriesApi, Range: RangeConstructor): { apply: 
             restore: () => select(new Range(last.c1, last.r1, last.c2, last.r2)),
         };
     } catch {
-        // allow(silent-catch): any probing failure falls through to the vendor's own behaviour, as the original does.
+        // any probing failure falls through to the vendor's own behaviour, as the original does.
         return undefined;
     }
 };
@@ -397,7 +397,7 @@ export const installFontLoadAcceleration = (frame: Window): boolean => {
             try {
                 prefetchQueued(loader);
             } catch {
-                // allow(silent-catch): acceleration is best effort; the vendor's serial path still loads every face.
+                // acceleration is best effort; the vendor's serial path still loads every face.
             }
             return out;
         };

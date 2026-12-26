@@ -32,7 +32,7 @@ export const startClaudeRefresh = (store: ClaudeStore, retryMs = 5 * 60_000, ref
             await ensureFreshToken(store, account.id, refresh).catch((error: Error) =>
                 store.logger.warn({ err: error, account: account.id }, "claude proactive refresh failed, retrying"),
             );
-            // allow(silent-catch): an account that cannot be read now is looked at with the next account change or turn.
+            // an account that cannot be read now is looked at with the next account change or turn.
             const after = await store.read(account.id).catch(() => undefined);
             const due = after === undefined ? undefined : refreshDueAt(after, Date.now(), retryMs);
             if (due !== undefined && (next === undefined || due < next)) {

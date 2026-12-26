@@ -63,7 +63,7 @@ const ran = async ({ command, args, cwd }: Invocation, onLine: (line: string) =>
         const run = await runRg(command, cwd, args, signal, take);
         return run.stopped || lined || [0, 1, 2].includes(run.code) ? run : undefined;
     } catch {
-        // allow(silent-catch): a way that cannot run is the undefined its caller tries the next way on.
+        // a way that cannot run is the undefined its caller tries the next way on.
         return signal?.aborted === true ? { stopped: true, code: 0, stderr: `` } : undefined;
     }
 };

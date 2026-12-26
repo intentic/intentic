@@ -190,7 +190,7 @@ export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot:
             pending.has(handshake) ? withLastWords(`${cli.name} did not finish signing in`, attempt.output) : "That sign-in has expired or was cancelled: start it again.",
         );
     });
-    // allow(silent-catch): the promise is handed on whole and its owner reads the failure; this only stops one that ends
+    // the promise is handed on whole and its owner reads the failure; this only stops one that ends
     // before it has an owner (while the page is still awaited, or when no page comes) from surfacing as unhandled.
     signedIn.catch(() => undefined);
     const offered = await offerOf(attempt, exited, cli.login.deviceCode);

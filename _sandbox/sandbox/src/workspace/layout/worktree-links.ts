@@ -68,7 +68,7 @@ export const linkOne = async (admin: string, checkout: string, shared: readonly 
 
 // A path with its symlinks resolved, so two spellings of one git dir compare alike: git writes resolved paths into the
 // files it makes, while the layout names `/history` as configured. One that does not resolve is kept as named.
-// allow(silent-catch): a path that is not there has no other spelling, which is the answer asked for.
+// a path that is not there has no other spelling, which is the answer asked for.
 const real = async (path: string): Promise<string> => realpath(path).catch(() => resolve(path));
 
 /** The admin dir main keeps for a checkout at `target`, found by its backlink; undefined once pruned. */
@@ -94,7 +94,7 @@ export const adminFor = async (main: string, target: string): Promise<string | u
  * branch is checked out elsewhere), before the checkout is touched.
  */
 export const freshAdminFor = async (main: string, target: string, branch: string, git: GitRunner): Promise<string> => {
-    // allow(silent-catch): pruning stale records is optional; the add below reports its own failure.
+    // pruning stale records is optional; the add below reports its own failure.
     await git(main, ["worktree", "prune"]).catch(() => undefined);
     const scratch = await mkdtemp(join(tmpdir(), "intentic-relink-"));
     try {
@@ -164,7 +164,7 @@ const ownerOf = async (layout: LinkLayout, repo: string, admin: string): Promise
 /** Whether `git worktree prune` has anything to drop in `main`'s repository: a record whose checkout is gone, names none,
  *  or names one another record names too. Yes where the records cannot be read, which is git's to say. */
 export const hasStaleWorktree = async (main: string): Promise<boolean> => {
-    // allow(silent-catch): as said above.
+    // as said above.
     const gitDir = await gitDirOf(main).catch(() => undefined);
     if (gitDir === undefined) {
         return true;
@@ -173,7 +173,7 @@ export const hasStaleWorktree = async (main: string): Promise<boolean> => {
     const names = (await readdir(admins).catch(undefinedIfMissing)) ?? [];
     const checkouts = await Promise.all(
         names.map(async (name) => {
-            // allow(silent-catch): as said above.
+            // as said above.
             const pointer = (await readFile(join(admins, name, "gitdir"), "utf8").catch(() => "")).trim();
             const checkout = pointer === "" ? undefined : resolve(admins, name, pointer);
             return checkout !== undefined && (await pathExists(checkout)) ? checkout : undefined;

@@ -35,7 +35,7 @@ const transitionOf = async (cdp: NavigationHistoryReader | undefined): Promise<V
         const type = entries[currentIndex]?.transitionType;
         return type === undefined ? "link" : TYPED.has(type) ? "typed" : type === "reload" ? "reload" : "link";
     } catch {
-        // allow(silent-catch): a tab closed or gone elsewhere mid-read still went where it went; a link is the safe guess.
+        // a tab closed or gone elsewhere mid-read still went where it went; a link is the safe guess.
         return "link";
     }
 };

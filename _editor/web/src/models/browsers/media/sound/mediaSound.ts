@@ -53,7 +53,7 @@ const rememberMuted = (name: string, muted: boolean): void => {
 const activated = (): boolean => navigator.userActivation?.hasBeenActive ?? false;
 
 /** The jitter buffer's floor (AudioRing's minTargetMs): 20 ms on this computer's loopback, 40 over a network. */
-export const soundFloorMs = (local: boolean | undefined): number => (local === true ? 20 : 40);
+const soundFloorMs = (local: boolean | undefined): number => (local === true ? 20 : 40);
 
 // The sound castd sends, and the floor it is buffered to.
 type SoundFormat = NonNullable<MediaHello[`audio`]> & { readonly floorMs: number };
@@ -70,7 +70,7 @@ const startPlayback = async (audio: SoundFormat, report: (value: AudioReport) =>
     try {
         await context.audioWorklet.addModule(url);
     } catch {
-        // allow(silent-catch): a browser that refuses the worklet plays the picture without its sound.
+        // a browser that refuses the worklet plays the picture without its sound.
         await context.close();
         return undefined;
     } finally {
@@ -88,7 +88,7 @@ const startPlayback = async (audio: SoundFormat, report: (value: AudioReport) =>
         await context.resume();
         return { context, node };
     } catch {
-        // allow(silent-catch): a node the browser refuses is a worklet refused; its context goes with it.
+        // a node the browser refuses is a worklet refused; its context goes with it.
         await context.close();
         return undefined;
     }
@@ -109,7 +109,7 @@ const playbackStarts = (report: (value: AudioReport) => void) => {
             const mine = generation;
             starting = true;
             void startPlayback(audio, report)
-                // allow(silent-catch): a context the browser refuses to make (a rate it cannot run) is a worklet refused.
+                // a context the browser refuses to make (a rate it cannot run) is a worklet refused.
                 .catch(() => undefined)
                 .then((playback) => {
                     if (mine !== generation) {

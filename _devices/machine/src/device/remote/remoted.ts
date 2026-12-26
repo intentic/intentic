@@ -162,7 +162,7 @@ const killPid = (pid: number): void => {
     try {
         process.kill(pid, "SIGKILL");
     } catch {
-        // allow(silent-catch): gone already, which is what the kill wanted
+        // gone already, which is what the kill wanted
     }
 };
 

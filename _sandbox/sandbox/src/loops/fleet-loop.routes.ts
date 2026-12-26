@@ -47,7 +47,7 @@ const targetOf = async (services: Services, c: Context<AppEnv>, readerOf: FleetR
 
 // A body as its schema reads it, or the 400 naming what was wrong with it.
 const bodyOf = async <T>(c: Context<AppEnv>, schema: z.ZodType<T>, example: string): Promise<T | Response> => {
-    // allow(silent-catch): an unreadable body is answered as a 400 naming the shape it should have had.
+    // an unreadable body is answered as a 400 naming the shape it should have had.
     const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
     return parsed.success ? parsed.data : c.json({ ok: false, message: `${parsed.error.issues[0]?.message ?? "invalid body"}. Pass JSON like ${example}.` }, 400);
 };

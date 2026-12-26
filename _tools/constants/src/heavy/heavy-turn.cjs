@@ -45,14 +45,14 @@ const applyClass = (klass) => {
             writeFileSync("/proc/self/oom_score_adj", String(klass.oomScoreAdj));
         }
     } catch {
-        // allow(silent-catch): procfs hidden by a hardened runtime; the kernel then weighs size alone
+        // procfs hidden by a hardened runtime; the kernel then weighs size alone
     }
     try {
         if (getPriority() < klass.nice) {
             setPriority(klass.nice);
         }
     } catch {
-        // allow(silent-catch): a priority this process may not set leaves it where it was
+        // a priority this process may not set leaves it where it was
     }
     if (klass.lowIo) {
         spawnSync("ionice", ["-c", "2", "-n", "7", "-p", String(process.pid)], { stdio: "ignore" });
@@ -72,7 +72,7 @@ const runnable = (path) => {
         accessSync(path, constants.X_OK);
         return true;
     } catch {
-        // allow(silent-catch): absent or not executable is exactly "cannot run it"
+        // absent or not executable is exactly "cannot run it"
         return false;
     }
 };

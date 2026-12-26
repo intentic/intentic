@@ -88,7 +88,7 @@ const SETTLED_MS = 100;
 export const countedUnstaged = async (dir: string, rows: readonly GitChange[], { blobs, gitlinks }: Names, git: GitRunner): Promise<GitChange[]> => {
     const onDisk = new Map<string, string>();
     await mapPool(rows, STAT_LANES, async ({ path }) => {
-        // allow(silent-catch): a file that is gone has one state, whatever the reason it cannot be looked at.
+        // a file that is gone has one state, whatever the reason it cannot be looked at.
         const file = await lstat(join(dir, path), { bigint: true }).catch(() => undefined);
         if (file === undefined) {
             onDisk.set(path, "gone");

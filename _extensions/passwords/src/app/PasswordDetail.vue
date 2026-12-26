@@ -195,9 +195,9 @@ const readAround = async (name: string): Promise<void> => {
     versions.value = [];
     allActivity.value = false;
     const [lines, history] = await Promise.all([
-        // allow(silent-catch): the record of use is context; a password still shows when it cannot be read
+        // the record of use is context; a password still shows when it cannot be read
         port.activity(name).catch(() => []),
-        // allow(silent-catch): likewise its earlier values, whose section is then not drawn
+        // likewise its earlier values, whose section is then not drawn
         item.versions > 0 ? port.history(name).catch(() => []) : Promise.resolve([]),
     ]);
     if (name === item.name) {

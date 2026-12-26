@@ -46,7 +46,7 @@ export const insideRel = (root: string, path: string, options: InsideOptions = {
 export const realPathThrough = async (path: string): Promise<string> => {
     const missing: string[] = [];
     for (let head = resolve(path); ; head = dirname(head)) {
-        // allow(silent-catch): a name that does not resolve is the one this walk steps over.
+        // a name that does not resolve is the one this walk steps over.
         // one ancestor at a time, nearest first
         const real = await realpath(head).catch(() => undefined);
         if (real !== undefined) {

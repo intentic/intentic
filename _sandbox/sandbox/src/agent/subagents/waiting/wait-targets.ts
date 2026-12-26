@@ -70,11 +70,11 @@ const nextMove = (actors: Actors, conversationId: string, until: number, signal:
         for (const dir of subagentDirsOf(actors, conversationId)) {
             try {
                 const watcher = watch(dir, { persistent: false }, move);
-                // allow(silent-catch): a folder that stops being watchable leaves the conversation's events and the deadline.
+                // a folder that stops being watchable leaves the conversation's events and the deadline.
                 watcher.on("error", () => watcher.close());
                 stops.push(() => watcher.close());
             } catch {
-                // allow(silent-catch): a folder not made yet has no meta file to wait for; the child's start is an event.
+                // a folder not made yet has no meta file to wait for; the child's start is an event.
             }
         }
         stops.push(whenAborted(signal, move));
@@ -95,7 +95,7 @@ const targetNamed = async (actors: Actors, conversationId: string, name: string,
         if (found !== undefined) {
             return found.id;
         }
-        // allow(silent-catch): an unreadable meta dir pairs nothing this look; the next look reads it again.
+        // an unreadable meta dir pairs nothing this look; the next look reads it again.
         await pairLiveSubagents(actors).catch(() => undefined);
         const paired = childNamed(actors, conversationId, name);
         if (paired !== undefined) {

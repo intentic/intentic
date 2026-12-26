@@ -105,7 +105,7 @@ export const checkInSince = async (record: HostedGateRecord, logger: Logger | un
         return null;
     });
     return async () => {
-        // allow(silent-catch): an unreadable row is one more poll without a check-in; the wait's budget is the verdict
+        // an unreadable row is one more poll without a check-in; the wait's budget is the verdict
         const seen = await lastSeenAtOf(record).catch(() => null);
         return seen !== null && seen.getTime() > (mark?.getTime() ?? 0);
     };

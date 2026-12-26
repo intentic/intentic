@@ -231,7 +231,7 @@ const jobFileId = (text: string | undefined): string | undefined => {
     try {
         return JobFileIdSchema.safeParse(JSON.parse(text)).data?.id;
     } catch {
-        // allow(silent-catch): a job file torn mid-rename names no job yet; the next scan reads it whole.
+        // a job file torn mid-rename names no job yet; the next scan reads it whole.
         return undefined;
     }
 };

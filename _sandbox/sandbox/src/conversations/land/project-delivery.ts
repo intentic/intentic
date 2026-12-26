@@ -113,7 +113,7 @@ const hostOf = (url: string): string | undefined => {
     try {
         return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`).host;
     } catch {
-        // allow(silent-catch): an address that does not parse names nothing, and the other names still stand
+        // an address that does not parse names nothing, and the other names still stand
         return undefined;
     }
 };
@@ -519,7 +519,7 @@ export const createProjectDelivery = (
     const underWay = new Set<Promise<unknown>>();
     const inOrder = <T>(project: string, task: () => Promise<T>): Promise<T> => {
         const next = lock(project, task);
-        // allow(silent-catch): the caller holds `next` and hears its rejection; this only marks when it is done
+        // the caller holds `next` and hears its rejection; this only marks when it is done
         const done = next.catch(() => undefined);
         underWay.add(done);
         void done.then(() => underWay.delete(done));

@@ -446,7 +446,7 @@ const takeFailure = (kid: ChildRecord, turn: DrivenTurn, event: Extract<AgentEve
         turn.movingOn = { failure: event.message };
         return;
     }
-    // allow(dependency-text): this daemon's own words for the refusal (runner-dispatch.ts); unmatched, the child ends failed as before
+    // this daemon's own words for the refusal (runner-dispatch.ts); unmatched, the child ends failed as before
     if (event.message.startsWith(RUNNER_PREP_FAILED)) {
         turn.movingOn = { failure: event.message, here: true };
     }

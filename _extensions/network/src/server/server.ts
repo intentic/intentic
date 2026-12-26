@@ -40,7 +40,7 @@ const relaysOf = (value: string): readonly string[] => {
     try {
         return relayUrls(value);
     } catch {
-        // allow(silent-catch): the poller's read of a Nostr source reports the broken setting on the source
+        // the poller's read of a Nostr source reports the broken setting on the source
         return [];
     }
 };

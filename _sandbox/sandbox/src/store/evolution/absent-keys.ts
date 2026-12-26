@@ -42,7 +42,7 @@ const convertedEmpty = (history: DocumentSpec["history"]): Readonly<Record<strin
     try {
         return JsonUnit.safeParse(convertDocument(history, "object", {}).value).data ?? {};
     } catch {
-        // allow(silent-catch): a conversion that cannot read an empty unit pins nothing, and the schema's defaults answer
+        // a conversion that cannot read an empty unit pins nothing, and the schema's defaults answer
         return {};
     }
 };
@@ -59,7 +59,7 @@ const readAs = (property: z.ZodType, raw: JsonValue | undefined): JsonValue | un
         const json = text === undefined ? undefined : z.json().safeParse(JSON.parse(text)).data;
         return json === undefined ? undefined : canonical(json);
     } catch {
-        // allow(silent-catch): a value JSON cannot spell (a bigint, a cycle) is none a file could have held
+        // a value JSON cannot spell (a bigint, a cycle) is none a file could have held
         return undefined;
     }
 };

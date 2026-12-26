@@ -59,7 +59,7 @@ const forgeHostOf = (capability: Capability): GitHost | undefined => {
     try {
         return gitHostOf(capability.config);
     } catch {
-        // allow(silent-catch): a gitlab capability with an unparseable instance url maps nothing; it fails its own status probe
+        // a gitlab capability with an unparseable instance url maps nothing; it fails its own status probe
         return undefined;
     }
 };
@@ -219,7 +219,7 @@ const ensureKeyPair = async (host: GitHost, keys: SshKeyStore, log: GitAccessLog
     if (publicLine === undefined) {
         throw new Error(`the key held for ${host.host} could not be read`);
     }
-    // allow(silent-catch): an unreadable public half is rewritten from the private key held in the store, just below.
+    // an unreadable public half is rewritten from the private key held in the store, just below.
     const written = (await readFile(hostPublicKeyPath(host.host), "utf8").catch(() => "")).trim();
     if (keyOfLine(written) === keyOfLine(publicLine)) {
         const pair = { publicLine, rewritten: false };
@@ -256,7 +256,7 @@ const uploadKeyReal = async (host: GitHost, publicKey: string, title: string): P
         body: JSON.stringify({ title, key: publicKey }),
     });
     if (!response.ok && response.status !== taken) {
-        // allow(silent-catch): The failed HTTP status is still thrown when its optional response body cannot be read.
+        // The failed HTTP status is still thrown when its optional response body cannot be read.
         throw new Error(`${name} SSH key upload failed (${response.status}): ${await response.text().catch(() => "")}`);
     }
 };
@@ -274,7 +274,7 @@ const deleteKeyReal = async (host: GitHost, title: string): Promise<void> => {
         for (const key of keys.filter((entry) => entry.title === title)) {
             await fetch(`${host.apiBase}/user/keys/${key.id}`, { method: "DELETE", headers: listHeaders });
         }
-        // allow(silent-catch): Offline or revoked credentials must not prevent local connection teardown.
+        // Offline or revoked credentials must not prevent local connection teardown.
     } catch {}
 };
 
@@ -371,7 +371,7 @@ export const connectedAccountIdentity = async (
         if (host === undefined) {
             continue;
         }
-        // allow(silent-catch): an account that cannot be asked suggests nothing; the next connection may.
+        // an account that cannot be asked suggests nothing; the next connection may.
         const identity = await deps.accountIdentity?.(host).catch(() => undefined);
         if (identity !== undefined) {
             return identity;
@@ -517,7 +517,7 @@ export const restoreGitAccess = async (
 // Whether both halves of access are in place: the https line alone doesn't work ssh remotes without the key or rewrite.
 // Neither route present looks active but fails Permission denied, what repointing ~/.ssh/intentic-hosts leaves behind.
 export const gitAccessWired = async (host: GitHost, keys: SshKeyStore): Promise<boolean> => {
-    // allow(silent-catch): a credentials file that cannot be read wires nothing, which is the answer this reports.
+    // a credentials file that cannot be read wires nothing, which is the answer this reports.
     const current = await readFile(credentialsPath(), "utf8").catch(() => "");
     if (!current.split("\n").some((entry) => entry.endsWith(`@${host.host}`))) {
         return false;

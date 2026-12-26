@@ -31,7 +31,7 @@ const tabOpenedBy = async (record: BrowserSessionRecord, act: () => Promise<bool
     if (context === undefined) {
         return undefined;
     }
-    // allow(silent-catch): no tab within the wait is the helper not having opened one; the fresh-tab way follows.
+    // no tab within the wait is the helper not having opened one; the fresh-tab way follows.
     const opened = context.waitForEvent("page", { timeout: OPEN_WAIT_MS }).catch(() => undefined);
     if (!(await act())) {
         return undefined;
@@ -43,7 +43,7 @@ const tabOpenedBy = async (record: BrowserSessionRecord, act: () => Promise<bool
 // A new tab sent to `url`, not awaited past setting off.
 const freshTab = async (name: string, url: string): Promise<string | undefined> => {
     const tab = await browserSessionNewTab(name);
-    // allow(silent-catch): an address that no longer answers is Chromium's own error page, which the tab then shows.
+    // an address that no longer answers is Chromium's own error page, which the tab then shows.
     void tab?.page.goto(url, { waitUntil: "commit" }).catch(() => undefined);
     return tab?.id;
 };
@@ -118,7 +118,7 @@ export const tabAction = async (name: string, pageId: string, action: BrowserPag
     switch (action) {
         case "reload":
             if (entry.deferred === undefined) {
-                // allow(silent-catch): a reload that fails shows Chromium's own error page in the tab.
+                // a reload that fails shows Chromium's own error page in the tab.
                 void entry.page.reload({ waitUntil: "commit" }).catch(() => undefined);
             } else {
                 wakeDeferred(entry);

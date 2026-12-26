@@ -61,7 +61,7 @@ export interface InstalledIc {
 
 const readInstalledIc = async (): Promise<InstalledIc | undefined> => {
     for (const candidate of icCandidates(process.platform, homeDir())) {
-        // allow(silent-catch): a candidate that is missing or will not say its version is not the installed ic, and the next is tried
+        // a candidate that is missing or will not say its version is not the installed ic, and the next is tried
         const answer = await execBounded(candidate, ["--version"], { timeoutMs: 30_000 }).catch(() => undefined);
         if (answer !== undefined) {
             // A bare name found on PATH is not a file this agent can stat; its time is simply not said.
@@ -120,7 +120,7 @@ export const fetchIc = async (target: string, installed: string | undefined, age
         await rename(part, target);
         return undefined;
     } catch (error) {
-        // allow(silent-catch): a partial download that cannot be removed is overwritten by the next fetch; the failure that matters is reported below
+        // a partial download that cannot be removed is overwritten by the next fetch; the failure that matters is reported below
         await rm(part, { force: true }).catch(() => undefined);
         const note = icStaleNote(installed, agent, errorMessage(error));
         io.warn(note);
@@ -181,7 +181,7 @@ export const icOutOfDate = (): string | undefined => staleNote;
 // Said on stderr with the protocol's warning prefix: in the resident agent that is its log, and before a pass-through
 // hands ic the terminal there is no renderer of this agent's own to draw it.
 const warn = (line: string): void => {
-    // allow(terminal-output): the agent log's warning line, and the one line before ic takes a person's terminal
+    // the agent log's warning line, and the one line before ic takes a person's terminal
     process.stderr.write(`intentic: ${line}\n`);
 };
 

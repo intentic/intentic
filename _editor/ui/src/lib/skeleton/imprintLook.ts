@@ -259,7 +259,7 @@ const pen = (settings?: CanvasRenderingContext2DSettings): CanvasRenderingContex
     try {
         return document.createElement(`canvas`).getContext(`2d`, settings) ?? undefined;
     } catch {
-        // allow(silent-catch): a DOM with no canvas (a test's) measures no line and reads no colour: a field is a block there.
+        // a DOM with no canvas (a test's) measures no line and reads no colour: a field is a block there.
         return undefined;
     }
 };

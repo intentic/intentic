@@ -95,12 +95,12 @@ const headOf = async (stream: ReadableStream<Uint8Array>, limit: number): Promis
             chunks.push(value);
             size += value.byteLength;
         }
-        // allow(silent-catch): a body the client stopped sending is recorded as far as it got; the row is all it feeds
+        // a body the client stopped sending is recorded as far as it got; the row is all it feeds
     } catch {
         complete = false;
     } finally {
         if (!complete) {
-            // allow(silent-catch): letting go of a branch that already ended or failed has nothing left to report
+            // letting go of a branch that already ended or failed has nothing left to report
             void reader.cancel().catch(() => undefined);
         }
     }

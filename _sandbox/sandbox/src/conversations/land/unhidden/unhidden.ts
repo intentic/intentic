@@ -163,7 +163,7 @@ const moveRow = async (main: string, row: string, files: readonly string[], to: 
             await mkdir(dirname(join(main, to)), { recursive: true });
             await rename(join(main, row), join(main, to));
             return [...files];
-            // allow(silent-catch): a folder that will not move is moved file by file below, or kept hidden in place.
+            // a folder that will not move is moved file by file below, or kept hidden in place.
         } catch {}
     }
     const moved: string[] = [];
@@ -175,7 +175,7 @@ const moveRow = async (main: string, row: string, files: readonly string[], to: 
                 await rename(join(main, file), target);
                 moved.push(file);
             }
-            // allow(silent-catch): a file that will not move stays where it is, hidden there as the old rules hid it.
+            // a file that will not move stays where it is, hidden there as the old rules hid it.
         } catch {}
     }
     return moved;

@@ -38,7 +38,7 @@ const trashPrune: UpkeepEntry = {
     reason: "what went into this agent's trash (trash_file, and the upkeep's own moves) more than 30 days ago",
     find: async ({ base, now }) => {
         const trash = trashDirOf(base);
-        // allow(silent-catch): no trash folder is an empty trash
+        // no trash folder is an empty trash
         const { expired, undated } = expiredTrash(await readdir(trash).catch((): string[] => []), now);
         return [
             ...expired.map((name): Finding => ({
@@ -139,7 +139,7 @@ const runLogs: UpkeepEntry = {
     reason: `what programs started with app_start printed, kept ${RUN_LOG_KEEP_MS / 86_400_000} days and at most the newest ${RUN_LOGS_KEPT} per sandbox`,
     find: async ({ base, now }) => {
         const runs = join(base, "runs");
-        // allow(silent-catch): no runs folder is a device no sandbox ever started a program on
+        // no runs folder is a device no sandbox ever started a program on
         const sandboxes = await readdir(runs).catch((): string[] => []);
         const found = await Promise.all(
             sandboxes.map(async (sandbox): Promise<Finding[]> => {
@@ -168,7 +168,7 @@ const runLogs: UpkeepEntry = {
 // The sandboxes' own folders under runs/, each holding what it pushed here.
 const sandboxFolders = async (base: string): Promise<string[]> => {
     const runs = join(base, "runs");
-    // allow(silent-catch): no runs folder is a device no sandbox ever pushed to
+    // no runs folder is a device no sandbox ever pushed to
     return (await readdir(runs).catch((): string[] => [])).map((sandbox) => join(runs, sandbox));
 };
 

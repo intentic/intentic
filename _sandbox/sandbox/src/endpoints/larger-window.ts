@@ -56,7 +56,7 @@ const createOn = async (ask: LargerWindowAsk, derived: string, fetchImpl: typeof
     if (response.ok) {
         return undefined;
     }
-    // allow(silent-catch): an error body that is not JSON fails the schema, and the status alone is then what is said.
+    // an error body that is not JSON fails the schema, and the status alone is then what is said.
     const said = CreateErrorSchema.safeParse(await response.json().catch(() => undefined));
     return said.success ? said.data.error : `The server answered ${response.status}`;
 };

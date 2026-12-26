@@ -15,9 +15,9 @@ import { onScopeDispose, ref, watch } from "vue";
 // hand: its check-in counted, or the row given up (discarded, or left for another). A mark whose page closed first stays
 // until its sandbox answers (`startSettingUpRelease`): from then on the gate reads the sandbox's own switch, as for any.
 
-// allow(module-state): one window's own setups, shared by the setup row that marks them and the gate that reads them
+// one window's own setups, shared by the setup row that marks them and the gate that reads them
 const ids = ref<ReadonlySet<string>>(new Set());
-// allow(module-state): of those, the ones a setup page still follows: only it can count the check-in, so only it lets go
+// of those, the ones a setup page still follows: only it can count the check-in, so only it lets go
 const followed = ref<ReadonlySet<string>>(new Set());
 
 const withId = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => (set.has(id) ? set : new Set([...set, id]));

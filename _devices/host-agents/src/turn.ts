@@ -289,7 +289,7 @@ const prompted = async (connection: HarnessConnection, sessionId: string, ask: T
     const response = await Promise.race([answer, stopped]);
     if (response === undefined) {
         // Its process is every conversation's on this harness, so it is left running and only this session's turn is let go.
-        // allow(silent-catch): the abandoned prompt's own ending, whenever it comes, is nobody's to read.
+        // the abandoned prompt's own ending, whenever it comes, is nobody's to read.
         void answer.catch(() => undefined);
     }
     return response;
@@ -359,7 +359,7 @@ export const runTurn = async (connection: HarnessConnection, ask: TurnAsk, run: 
     ask.onReach(reachOf(connection, sessionId, ask, publish, posture, () => over));
     // The cancel is a notice: the prompt settles when the agent has stopped, or the grace (`prompted`) gives up on it.
     const cancel = (): void => {
-        // allow(silent-catch): a cancel refused is a turn already over; the grace ends the wait either way.
+        // a cancel refused is a turn already over; the grace ends the wait either way.
         void connection.agent.notify(methods.agent.session.cancel, { sessionId }).catch(() => undefined);
     };
     ask.signal.addEventListener(`abort`, cancel, { once: true });

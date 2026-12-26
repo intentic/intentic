@@ -37,7 +37,7 @@ const remove = (dir: string): void => {
     try {
         rmSync(dir, { recursive: true, force: true });
     } catch {
-        // allow(silent-catch): a file already gone, or a root no longer mounted, has nothing left to remove.
+        // a file already gone, or a root no longer mounted, has nothing left to remove.
     }
 };
 
@@ -46,7 +46,7 @@ const sweep = (root: string, now: number): void => {
     try {
         names = readdirSync(root).filter((name) => name.startsWith(PREFIX));
     } catch {
-        // allow(silent-catch): an unreadable root has nothing this module can clear; the write below says why it failed.
+        // an unreadable root has nothing this module can clear; the write below says why it failed.
         return;
     }
     for (const name of names) {
@@ -56,7 +56,7 @@ const sweep = (root: string, now: number): void => {
                 remove(dir);
             }
         } catch {
-            // allow(silent-catch): one gone between the listing and the stat is the outcome the sweep wanted.
+            // one gone between the listing and the stat is the outcome the sweep wanted.
         }
     }
 };

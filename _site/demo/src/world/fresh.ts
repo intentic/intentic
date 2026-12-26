@@ -51,7 +51,7 @@ const conversationOf = async (request: Request): Promise<string | undefined> => 
     const sent = await request
         .clone()
         .json()
-        // allow(silent-catch): a body that is not JSON names no conversation, and the contract's schema below refuses it anyway.
+        // a body that is not JSON names no conversation, and the contract's schema below refuses it anyway.
         .catch(() => undefined);
     const read = RUN === undefined ? undefined : await RUN[`~standard`].validate(sent);
     return read === undefined || read.issues !== undefined ? undefined : read.value.conversationId;

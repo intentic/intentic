@@ -50,7 +50,7 @@ const outcomeOf = async (answered: Response): Promise<ApprovedActionOutcome> => 
         try {
             raw = JSON.parse(text);
         } catch {
-            // allow(silent-catch): an answer that is not JSON is no outcome, which the schema refuses just below
+            // an answer that is not JSON is no outcome, which the schema refuses just below
             raw = undefined;
         }
         const parsed = ApprovedActionOutcomeSchema.safeParse(raw);

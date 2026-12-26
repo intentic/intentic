@@ -28,7 +28,7 @@ export const platformDoor =
         }
         // One provider today, so one platform door; a second provider adds its own route beside this one.
         return callIngress(config, { route: "googleAccessToken", input: { refreshToken }, idleMs: 30_000 }).catch(() => {
-            // allow(silent-catch): an unreachable platform is said as one; the CLI keeps any token it cached.
+            // an unreachable platform is said as one; the CLI keeps any token it cached.
             throw new ORPCError("BAD_GATEWAY", { status: 502, message: "the platform could not be reached to refresh the sign-in" });
         });
     };

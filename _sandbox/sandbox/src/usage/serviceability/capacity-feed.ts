@@ -76,7 +76,7 @@ const accountOf = (facts: ServiceFacts, state: CapacityAccount["state"], flappin
 });
 
 const placementOr = (ports: CapacityPorts, provider: AgentProvider): Promise<string | undefined> =>
-    // allow(silent-catch): the placement is advice beside the verdicts; a picture without it still says what can serve.
+    // the placement is advice beside the verdicts; a picture without it still says what can serve.
     ports.placementOf?.(provider, undefined).catch(() => undefined) ?? Promise.resolve(undefined);
 
 /** One provider's capacity judged at `now`, the sandbox's clock. */

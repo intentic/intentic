@@ -41,7 +41,7 @@ export const ApprovedActionOutcomeSchema: z.ZodType<ApprovedActionOutcome> = z.d
 
 // The action or post a request to the door carries, or undefined for a body that is neither.
 export const approvalIn = async (request: Request): Promise<ApprovalRequest | undefined> => {
-    // allow(silent-catch): a body that is not JSON is no action, which the door answers with a 400
+    // a body that is not JSON is no action, which the door answers with a 400
     const body: unknown = await request.json().catch(() => undefined);
     return ApprovalRequestSchema.safeParse(body).data;
 };

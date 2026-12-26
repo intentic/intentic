@@ -211,7 +211,7 @@ const phraseGuesser = (speech: Speech, locale: string | undefined, spoken: () =>
                 tell({ type: "partial", id: current.id, text });
             }
         } catch {
-            // allow(silent-catch): a failed guess is only a missing preview; the final says what went wrong, if anything did.
+            // a failed guess is only a missing preview; the final says what went wrong, if anything did.
         } finally {
             current.guessing = false;
             consider();

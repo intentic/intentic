@@ -140,8 +140,3 @@ export const settleStops = (tabs: readonly TerminalTab[], now = Date.now()): voi
         put(name, settled(stop, byName.get(name), now));
     }
 };
-
-/** A tab's session ended or was closed: nothing is left to say about its stop. */
-export const dropStop = (name: string): void => {
-    put(name, undefined);
-};

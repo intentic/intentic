@@ -49,7 +49,7 @@ export const repoFolder = async (root: string, repo: string): Promise<string> =>
         throw refused(`"${repo}" is not a repository in this workspace: name it by its folder under the workspace, like my-app or apps/web`);
     }
     const [real, realRoot] = await Promise.all([
-        // allow(silent-catch): a folder that cannot be resolved is refused by name just below, whatever kept it from resolving
+        // a folder that cannot be resolved is refused by name just below, whatever kept it from resolving
         realpath(repoDirOf(root, repo)).catch(() => undefined),
         realpath(root),
     ]);
@@ -94,7 +94,7 @@ const composeFileIn = async (dir: string, repo: string, commit: string, composeF
         // `-t` rather than `-e`: a folder of that name is in the commit too, and compose cannot run a folder.
         const kind = await defaultGit(dir, ["cat-file", "-t", `${commit}:${composeFile}`]).then(
             ({ stdout }) => stdout.trim(),
-            // allow(silent-catch): git's only answer for a path missing from a commit is a failure, refused by name just below
+            // git's only answer for a path missing from a commit is a failure, refused by name just below
             () => undefined,
         );
         if (kind !== "blob") {
@@ -115,7 +115,7 @@ const composeFileIn = async (dir: string, repo: string, commit: string, composeF
 const resolvedCommit = async (dir: string, wanted: string): Promise<string | undefined> =>
     defaultGit(dir, ["rev-parse", "--verify", "--quiet", `${wanted}^{commit}`]).then(
         ({ stdout }) => stdout.trim() || undefined,
-        // allow(silent-catch): `--quiet` makes a commit the repository lacks a bare failure, which is the answer asked for
+        // `--quiet` makes a commit the repository lacks a bare failure, which is the answer asked for
         () => undefined,
     );
 

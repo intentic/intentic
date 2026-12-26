@@ -126,7 +126,7 @@ export const watchStableOnce = async (): Promise<void> => {
         stableAsks.count += 1;
         await refreshLatestVersion();
     } catch {
-        // allow(silent-catch): an unreachable registry is the ordinary offline case, and the hourly refresh carries on regardless.
+        // an unreachable registry is the ordinary offline case, and the hourly refresh carries on regardless.
     }
 };
 

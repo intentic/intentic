@@ -67,7 +67,7 @@ const stallLine = ${stallLine.toString()};
 const sleepLine = ${sleepLine.toString()};
 const pausedAcross = ${pausedAcross.toString()};
 const wallJump = ${wallJump.toString()};
-const say = (line) => { try { writeSync(2, line); } catch { /* allow(silent-catch): a log that will not take the line must not keep a hung agent alive */ } };
+const say = (line) => { try { writeSync(2, line); } catch { /* a log that will not take the line must not keep a hung agent alive */ } };
 let last = performance.now();
 let checked = last;
 let checkedWall = Date.now();
@@ -100,7 +100,7 @@ setInterval(() => {
     if (record !== undefined) {
         try {
             writeFileSync(record.path, JSON.stringify({ ...record.base, reason: "watchdog", at: new Date().toISOString(), detail: line.slice(line.indexOf("]") + 2).trim() }) + "\\n");
-        } catch { /* allow(silent-catch): an unwritten record must not keep a hung agent alive; the line above says it */ }
+        } catch { /* an unwritten record must not keep a hung agent alive; the line above says it */ }
     }
     process.kill(process.pid, "SIGKILL");
 }, workerData.checkMs);
@@ -137,9 +137,9 @@ export const startWatchdog = ({
         }
         asking = true;
         void explainPause(pause.data)
-            // allow(terminal-output): a line of the resident agent's own log, which its supervisor captures from stderr
+            // a line of the resident agent's own log, which its supervisor captures from stderr
             .then((line) => process.stderr.write(line))
-            // allow(silent-catch): explainPause answers every failure as a line of its own; a log that will not take it has nothing to tell
+            // explainPause answers every failure as a line of its own; a log that will not take it has nothing to tell
             .catch(() => undefined)
             .finally(() => {
                 asking = false;

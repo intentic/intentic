@@ -118,7 +118,7 @@ export const isolationScript = (fstab: string, trailer: string = ANCHOR_TRAILER)
 const isDirectory = (path: string): Promise<boolean> =>
     stat(path).then(
         (entry) => entry.isDirectory(),
-        // allow(silent-catch): absent is the answer: the main checkout has no shelf or store to bring back.
+        // absent is the answer: the main checkout has no shelf or store to bring back.
         () => false,
     );
 
@@ -140,7 +140,7 @@ const writeTable = async (plan: IsolationPlan, table: readonly MountEntry[]): Pr
     await writeFile(fstab, fstabOf(table), { mode: 0o600 });
     return {
         fstab,
-        // allow(silent-catch): a table left behind is a small file no later holder reads.
+        // a table left behind is a small file no later holder reads.
         release: () => rm(fstab, { force: true }).catch(() => undefined),
     };
 };
@@ -206,7 +206,7 @@ const carriesNested = async (main: string, worktree: string, rel: string): Promi
 // installs and builds of packages since removed (git deletes the tracked files and leaves the ignored ones); mirrored
 // into a checkout without the package, each became a ghost directory there the turn could neither use nor remove.
 export const carries = async (worktree: string, rel: string): Promise<boolean> => {
-    // allow(silent-catch): absent, or unreadable, is not carried: no mirror goes in, the same hands-off as `mirrorable`.
+    // absent, or unreadable, is not carried: no mirror goes in, the same hands-off as `mirrorable`.
     const entries = await readdir(join(worktree, rel), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
         if (!MIRRORED_DIRS.has(entry.name) || !(await mirrorable(join(worktree, rel, entry.name)))) {
@@ -406,7 +406,7 @@ const uncoverIn = (plan: IsolationPlan, namespace: NamespaceEntryReference): Unc
         });
     };
     return (repos) => {
-        // allow(silent-catch): an earlier uncover's failure was its own caller's to hear.
+        // an earlier uncover's failure was its own caller's to hear.
         last = last.catch(() => undefined).then(() => uncover(repos));
         return last;
     };

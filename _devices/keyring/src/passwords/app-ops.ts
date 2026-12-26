@@ -90,7 +90,7 @@ const activityOf = (lines: readonly string[], name: string | undefined, limit: n
         try {
             json = JSON.parse(lines[index] ?? "");
         } catch {
-            // allow(silent-catch): a line cut short by a full disk is not an event, and the rest still are
+            // a line cut short by a full disk is not an event, and the rest still are
             continue;
         }
         const parsed = AuditLineSchema.safeParse(json);

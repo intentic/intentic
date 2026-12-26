@@ -48,7 +48,7 @@ declare global {
 
 // Bumped each time the window is pointed at another folder in place (`wearFace`), so whatever reads the face inside a
 // `computed` or a render reads it again. The face itself stays on the window, where the app and the tests set it.
-// allow(module-state): the one window's one face, and how many times it has changed
+// the one window's one face, and how many times it has changed
 const faceWorn = ref(0);
 
 // Read where there is no page at all too (a model built in a test or a worker), which is no folder window either.
@@ -176,7 +176,7 @@ export const LOCAL_NAVIGATE_EVENT = `intentic:navigate`;
 // still boots: the app's local.rs `show_home_once_added`): kept by the page's entry from its first line (desktop-app
 // local/main.ts), the last one only, for local/LocalShell.vue to take as it mounts. Said to nobody, it was lost, and the
 // press brought This computer up on the screen it was built for, not the one asked for.
-// allow(module-state): one page, one navigation said before its shell
+// one page, one navigation said before its shell
 let earlyNavigation: { readonly detail: unknown } | undefined;
 const keepEarlyNavigation = (event: Event): void => {
     earlyNavigation = { detail: event instanceof CustomEvent ? event.detail : undefined };

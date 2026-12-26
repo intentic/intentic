@@ -122,7 +122,7 @@ interface RunPick {
 
 // ONE READING OF A PICK FOR EVERY BUTTON THAT NAMES IT. A list of findings has a run button on each row, nearly all on one
 // pick, and each worked the accounts and their readings out for itself: 150 rows, 150 times over, again on every change.
-// allow(module-state): derived from the account lists alone, made again when they move; as many as the picks buttons name.
+// derived from the account lists alone, made again when they move; as many as the picks buttons name.
 const servingOf = new Map<string, ComputedRef<AccountState | undefined>>();
 const pickState = (pick: RunPick): AccountState | undefined => {
     const key = JSON.stringify([pick.provider, pick.model, pick.account, pick.harness]);

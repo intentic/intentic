@@ -63,7 +63,7 @@ const checkNow = async (): Promise<PlatformHealthState> => {
         const answer = await fetch(`${environment.api.url}/api/identity`, { cache: `no-store`, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
         noteStatus(answer.status);
     } catch {
-        // allow(silent-catch): an unanswered probe is the reading it produces, down.
+        // an unanswered probe is the reading it produces, down.
         markDown();
     }
     return state.value;

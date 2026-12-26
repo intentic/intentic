@@ -136,7 +136,7 @@ export const parseLines = <T>(text: string, schema: z.ZodType<T>): T[] =>
             const parsed = schema.safeParse(JSON.parse(line));
             return parsed.success ? [parsed.data] : [];
         } catch {
-            // allow(silent-catch): a line torn by a kill mid-write is the expected damage of the moment it records
+            // a line torn by a kill mid-write is the expected damage of the moment it records
             return [];
         }
     });

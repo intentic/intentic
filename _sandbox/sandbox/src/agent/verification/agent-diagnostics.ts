@@ -265,7 +265,7 @@ export const editDiagnostics = (
             PYTHON_EXTENSIONS.has(extension) ? reviewPython(file, "this edit") : Promise.resolve(undefined),
             ...reviewers.map((reviewer) =>
                 reviewer(file, "this edit").catch(
-                    // allow(silent-catch): a reviewer that throws has nothing to say about this edit, as it always did
+                    // a reviewer that throws has nothing to say about this edit, as it always did
                     () => undefined,
                 ),
             ),

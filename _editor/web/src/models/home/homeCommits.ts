@@ -44,7 +44,7 @@ export const commitShas = (commit: Pick<HomeCommit, "commits">): string => {
 
 // The lands this window has taken back, said from the moment the press went rather than once the history read below
 // catches up with it: nothing on the card says it. What outlives the page is the repository's own history (revertedIn).
-// allow(module-state): one window's own presses, gone with the page like the press itself
+// one window's own presses, gone with the page like the press itself
 const revertedLands = reactive(new Set<string>());
 
 /** Whether this window has already taken the land back. */

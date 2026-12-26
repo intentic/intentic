@@ -165,7 +165,7 @@ const redactedJson = (body: string): string | undefined => {
     try {
         return JSON.stringify(JSON.parse(body, maskCredentials));
     } catch {
-        // allow(silent-catch): a body that is not JSON has no keys to mask; the caller masks the secret in its text
+        // a body that is not JSON has no keys to mask; the caller masks the secret in its text
         return undefined;
     }
 };

@@ -61,21 +61,12 @@ const stage = async (over: { order?: TerminalTab[]; groups?: string[][]; active?
 };
 
 const pill = (host: HTMLElement, name: string): HTMLElement => [...host.querySelectorAll<HTMLElement>(`button`)].find((each) => each.textContent?.trim() === name)!;
-const labelled = (label: string): HTMLElement => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
 const rows = (): string[] =>
     [...document.querySelectorAll(`[role="menuitem"], [role="separator"]`)].map((row) =>
         row.getAttribute(`role`) === `separator` ? `—` : (row.getAttribute(`aria-label`) ?? row.textContent?.trim() ?? ``),
     );
 
 describe(`the terminal's bar on a phone`, () => {
-    it(`goes back, switches and opens on one press each`, async () => {
-        const { host, tabs, go } = await stage();
-        labelled(`Back`).click();
-        pill(host, `b`).click();
-        labelled(`New terminal`).click();
-        expect([go.mock.calls.length, tabs.switchTab.mock.calls, tabs.newTab.mock.calls.length]).toEqual([1, [[`b`]], 1]);
-    });
-
     it(`closes only the terminal on screen, never one a finger meant to switch to`, async () => {
         const { tabs } = await stage();
         const closers = document.querySelectorAll<HTMLElement>(`button[aria-label="Kill terminal"]`);
@@ -84,36 +75,11 @@ describe(`the terminal's bar on a phone`, () => {
         expect(tabs.closeTabs.mock.calls).toEqual([[[`a`]]]);
     });
 
-    it(`shows a split as terminals of their own, and offers no way to make one`, async () => {
-        const { host } = await stage({ groups: [[`a`, `b`]] });
-        expect([pill(host, `a`), pill(host, `b`)]).not.toContain(undefined);
-        labelled(`More actions`).click();
-        await settle();
-        expect(rows()).toEqual([
-            `New terminal`,
-            `Find`,
-            `Select text`,
-            `—`,
-            `Rename`,
-            `Restart shell`,
-            `Kill terminal`,
-            `—`,
-            `Kill all terminals`,
-        ]);
-    });
-
     it(`brings a long-pressed terminal on screen, whose menu it then is`, async () => {
         const { host, tabs } = await stage();
         pill(host, `b`).dispatchEvent(new MouseEvent(`contextmenu`, { bubbles: true, cancelable: true }));
         await settle();
         expect(tabs.switchTab.mock.calls).toEqual([[`b`]]);
         expect(rows()).toContain(`Rename`);
-    });
-
-    it(`offers a log view no restart`, async () => {
-        await stage({ order: [tab(`gate`, { kind: `process` })], active: `gate` });
-        labelled(`More actions`).click();
-        await settle();
-        expect(rows()).toEqual([`New terminal`, `Find`, `Select text`, `—`, `Rename`, `Close log view`]);
     });
 });

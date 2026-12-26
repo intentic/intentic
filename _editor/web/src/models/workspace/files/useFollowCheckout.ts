@@ -33,7 +33,7 @@ export const useFollowCheckout = (paths: () => readonly string[], scope: () => V
             const { leaseMs } = await sandboxRpc.workspace.followCheckout({ agent, paths: wanted });
             next = Math.max(leaseMs / 2, RENEW_FLOOR_MS);
         } catch {
-            // allow(silent-catch): following is a nicety over the calls' own news; the next tick asks again
+            // following is a nicety over the calls' own news; the next tick asks again
         }
         if (mine === generation) {
             // allow(product-polling): a lease: the daemon's follow of these paths lapses unless renewed at half its life

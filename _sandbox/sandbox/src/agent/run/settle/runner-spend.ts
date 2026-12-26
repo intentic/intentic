@@ -83,7 +83,7 @@ let loaded: Promise<void> | undefined;
 // the netting of a turn that finishes after a restart, so it is not waited on.
 const save = (): void => {
     const entries: BookedFile = [...booked];
-    // allow(silent-catch): the book stays right in memory; only a restart before the next write would miss this change.
+    // the book stays right in memory; only a restart before the next write would miss this change.
     void file?.update(() => entries).catch(() => undefined);
 };
 

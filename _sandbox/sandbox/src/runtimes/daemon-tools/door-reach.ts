@@ -101,7 +101,7 @@ const parseDoorBody = (contentType: string, body: string): RpcMessage => {
                 last = parsed;
             }
         } catch {
-            // allow(silent-catch): skip keepalive or non-JSON SSE lines while scanning for the JSON-RPC answer frame
+            // skip keepalive or non-JSON SSE lines while scanning for the JSON-RPC answer frame
         }
     }
     if (last === undefined) {
@@ -154,7 +154,7 @@ const keptBy = async (path: string | undefined, resumed: boolean): Promise<boole
         return false;
     }
     if (!resumed) {
-        // allow(silent-catch): a stale marker left behind only mounts the server early on a later turn
+        // a stale marker left behind only mounts the server early on a later turn
         await rm(path, { force: true }).catch(() => undefined);
         return false;
     }
@@ -168,9 +168,9 @@ const recordLoaded = async (path: string | undefined): Promise<void> => {
     if (path === undefined) {
         return;
     }
-    // allow(silent-catch): best-effort persistence so resumed sessions mount the server directly
+    // best-effort persistence so resumed sessions mount the server directly
     await mkdir(dirname(path), { recursive: true }).catch(() => undefined);
-    // allow(silent-catch): as above
+    // as above
     await writeFile(path, `${new Date().toISOString()}\n`).catch(() => undefined);
 };
 

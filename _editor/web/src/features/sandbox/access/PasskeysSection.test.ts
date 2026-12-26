@@ -37,7 +37,7 @@ const state = {
     listFails: undefined as Error | undefined,
 };
 
-// allow(editor-module-mock): the section reads and presses through the plain client of the sandbox on screen; only the daemon stands in.
+// the section reads and presses through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: namedSandboxRpc(async (procedure, input) => {
         state.calls.push({ procedure, input });

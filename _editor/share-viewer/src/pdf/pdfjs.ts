@@ -46,7 +46,7 @@ class BundledData {
 // Nothing that runs the PDF's own scripts, and nothing pdf.js would compile at run time.
 export const DOCUMENT_OPTIONS = { BinaryDataFactory: BundledData, useWorkerFetch: false, enableXfa: false, isEvalSupported: false } as const;
 
-// allow(module-state): one load of a 2 MB library for the page; cleared when it fails, so the next PDF tries again.
+// one load of a 2 MB library for the page; cleared when it fails, so the next PDF tries again.
 let loaded: Promise<Pdfjs> | undefined;
 
 const load = async (): Promise<Pdfjs> => {

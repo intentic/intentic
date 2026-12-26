@@ -113,7 +113,7 @@ interface FolderEntries {
 // One folder's entries the walk may take, sorted: its subfolders to enter and its files to look at. Nothing for a folder
 // that is another checkout or a tagged cache, or that is gone or unreadable since git listed it.
 const entriesOf = async (dir: string, current: string, skip: readonly string[]): Promise<FolderEntries> => {
-    // allow(silent-catch): a folder gone or unreadable since git listed it holds nothing to offer.
+    // a folder gone or unreadable since git listed it holds nothing to offer.
     const entries = await readdir(join(dir, current), { withFileTypes: true }).catch(() => []);
     const taken: FolderEntries = { folders: [], files: [] };
     if (entries.some((entry) => entry.name === ".git" || entry.name === CACHE_TAG)) {
@@ -242,7 +242,7 @@ const judge = async (dir: string, main: string, path: string, budget: { left: nu
     if (theirs.size === own.size && Math.trunc(theirs.mtimeMs) === Math.trunc(own.mtimeMs)) {
         return "same";
     }
-    // allow(silent-catch): a side that cannot be read is no proof the two are the same, so the file is listed.
+    // a side that cannot be read is no proof the two are the same, so the file is listed.
     if (theirs.size === own.size && (await sameBytes(join(dir, path), join(main, path), own.size, budget).catch(() => false))) {
         return "same";
     }

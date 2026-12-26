@@ -323,7 +323,7 @@ export const notifyingCredentialGrants = (grants: CredentialGrants, changed: (co
         try {
             changed(conversationId);
         } catch {
-            // allow(silent-catch): the announcement only refreshes a view; the release is already made or taken back, and its failure must not undo or fail that.
+            // the announcement only refreshes a view; the release is already made or taken back, and its failure must not undo or fail that.
         }
     };
     return {

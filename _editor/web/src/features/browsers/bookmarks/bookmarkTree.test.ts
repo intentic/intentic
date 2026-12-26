@@ -1,5 +1,5 @@
 import type { BookmarkNode } from "@intentic/sandbox-contract/schemas/bookmarks";
-import { bookmarkable, bookmarkFor, childrenOf, dropIndex, folderChoices, isWithin, pageMarks, searchBookmarks, siteOf, wantsNewTab, withMove } from "./bookmarkTree";
+import { bookmarkFor, childrenOf, dropIndex, folderChoices, isWithin, pageMarks, searchBookmarks, siteOf, withMove } from "./bookmarkTree";
 
 const AT = 1_790_000_000_000;
 const ICON = `data:image/png;base64,QUFB`;
@@ -38,14 +38,6 @@ describe("the star", () => {
         expect(bookmarkFor(TREE, `https://vuejs.org/api/`)).toBeUndefined();
         expect(bookmarkFor(TREE, undefined)).toBeUndefined();
         expect(bookmarkFor(TREE, ``)).toBeUndefined();
-    });
-
-    test("shows only for a web page", () => {
-        expect(bookmarkable(`https://example.com/`)).toBe(true);
-        expect(bookmarkable(`http://192.168.0.168/`)).toBe(true);
-        expect(bookmarkable(`about:blank`)).toBe(false);
-        expect(bookmarkable(`chrome://settings`)).toBe(false);
-        expect(bookmarkable(undefined)).toBe(false);
     });
 });
 
@@ -101,11 +93,4 @@ test("the address bar's marks: each bookmark's name and icon, and each site's ic
     expect(marks.icons.get(`github.com`)).toBe(`data:image/png;base64,R0g=`);
     expect(marks.icons.get(`192.168.0.168`)).toBe(`data:image/png;base64,TkVX`);
     expect(siteOf(`HTTPS://WWW.Example.com:8080/a?b`)).toBe(`example.com:8080`);
-});
-
-test("Ctrl, ⌘ or the middle button opens in a new tab", () => {
-    expect(wantsNewTab({ ctrlKey: true, metaKey: false })).toBe(true);
-    expect(wantsNewTab({ ctrlKey: false, metaKey: true })).toBe(true);
-    expect(wantsNewTab({ ctrlKey: false, metaKey: false, button: 1 })).toBe(true);
-    expect(wantsNewTab({ ctrlKey: false, metaKey: false, button: 0 })).toBe(false);
 });

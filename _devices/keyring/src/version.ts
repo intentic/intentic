@@ -7,7 +7,7 @@ const stamped = (): string => {
     try {
         return INTENTIC_AGENT_VERSION ?? "0.0.0";
     } catch {
-        // allow(silent-catch): without the define the identifier does not exist at all, which is a working-tree build
+        // without the define the identifier does not exist at all, which is a working-tree build
         return "0.0.0";
     }
 };

@@ -71,7 +71,7 @@ export const createPressLock = (notify: (state: PressState) => void): PressLock 
     return {
         hold: (work) => {
             if (phase === `disposed`) {
-                // allow(silent-catch): the caller owns the failure even after its control has gone away.
+                // the caller owns the failure even after its control has gone away.
                 void Promise.resolve(work).catch(() => undefined);
                 return;
             }

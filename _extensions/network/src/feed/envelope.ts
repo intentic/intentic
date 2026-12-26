@@ -307,7 +307,7 @@ const readablePath = (url: URL): string => {
     try {
         return decodeURI(raw).replaceAll(DIRECTION_CONTROLS, ``);
     } catch {
-        // allow(silent-catch): a path that does not decode is shown as it was written
+        // a path that does not decode is shown as it was written
         return raw;
     }
 };
@@ -316,7 +316,7 @@ export const linkLabel = (href: string, limit = 36): string => {
     try {
         url = new URL(href);
     } catch {
-        // allow(silent-catch): not an address; segmentsOf never links one, this only names it
+        // not an address; segmentsOf never links one, this only names it
         return href.replaceAll(DIRECTION_CONTROLS, ``);
     }
     const host = url.hostname.replace(/^www\./u, ``);

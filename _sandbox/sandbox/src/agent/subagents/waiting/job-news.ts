@@ -115,7 +115,7 @@ const cleanRunning = (lines: readonly string[], command: string): readonly strin
     try {
         values = secretValues();
     } catch {
-        // allow(silent-catch): an unreadable vault leaves the name-shaped masking, as the shell filter does
+        // an unreadable vault leaves the name-shaped masking, as the shell filter does
         values = [];
     }
     return cleanLines(lines, { command, exitCode: "running", enabled: new Set(CLEANERS), values }).lines;
@@ -133,7 +133,7 @@ const shownMarkOf = (dir: string): OutputMark => {
         const cut = head.lastIndexOf(10) + 1;
         return { path: captureStart(dir).path, offset: cut, lines: newlines(head, cut) };
     } catch {
-        // allow(silent-catch): an early return that wrote no size is read from the capture's start
+        // an early return that wrote no size is read from the capture's start
         return captureStart(dir);
     }
 };
@@ -147,7 +147,7 @@ const readable = (dir: string): boolean => {
         readRunFileAt(dir, OUTPUT_FILE, 0, 0);
         return true;
     } catch {
-        // allow(silent-catch): a capture swept or never written is exactly what this asks
+        // a capture swept or never written is exactly what this asks
         return false;
     }
 };

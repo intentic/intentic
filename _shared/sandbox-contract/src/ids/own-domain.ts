@@ -75,7 +75,7 @@ export const parseOwnDomain = (typed: string): string | undefined => {
     try {
         name = new URL(`https://${bare}`).hostname.replace(/\.$/, "");
     } catch {
-        // allow(silent-catch): what is no URL is no domain, which is the answer asked for
+        // what is no URL is no domain, which is the answer asked for
         return undefined;
     }
     const labels = name.split(".");

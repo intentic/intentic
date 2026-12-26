@@ -30,7 +30,7 @@ const pressedOn = (): (() => RunningSandbox | undefined) => {
         .then((read) => {
             from = read;
         })
-        // allow(silent-catch): unread, the landing is told as swapStanding says for a sandbox that said nothing
+        // unread, the landing is told as swapStanding says for a sandbox that said nothing
         .catch(() => undefined);
     return () => from;
 };
@@ -66,7 +66,7 @@ export const followSwap = (overlay: string | undefined, on: Pick<Parameters<type
         }
         return { landed: true };
     });
-    // allow(silent-catch): whoever awaits it hears the refusal; one raced past already by the device's own answer is no unhandled one
+    // whoever awaits it hears the refusal; one raced past already by the device's own answer is no unhandled one
     landed.catch(() => undefined);
     return { ...follow, landed };
 };
@@ -118,7 +118,7 @@ export const swapRequest = ({
             const follow = followSwap(hash, { reachable: () => (here() ? reachable.value : undefined), moved: report.progress });
             try {
                 if (withdraw !== undefined) {
-                    // allow(silent-catch): a wait that could not be withdrawn is one this rebuild replaces anyway; its restart ends it
+                    // a wait that could not be withdrawn is one this rebuild replaces anyway; its restart ends it
                     await withdraw().catch(() => undefined);
                 }
                 if (!here()) {

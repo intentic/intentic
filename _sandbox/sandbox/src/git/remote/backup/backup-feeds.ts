@@ -170,7 +170,7 @@ const readRound = async (engine: Engine, { repo, outcome }: RepoFollow): Promise
 export const followed = (engine: Engine, round: RepoFollow): Promise<void> => {
     const rec = recordOf(engine, round.repo);
     const next = (rec.following ?? Promise.resolve()).then(() => readRound(engine, round));
-    // allow(silent-catch): the tail only orders the rounds; a failure reaches whoever told this one, through `next`.
+    // the tail only orders the rounds; a failure reaches whoever told this one, through `next`.
     rec.following = next.catch(() => undefined);
     return next;
 };

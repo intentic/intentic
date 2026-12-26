@@ -58,7 +58,7 @@ const keepOpen = (alert: Alert): void => {
         return;
     }
     asked.add(alert.id);
-    // allow(silent-catch): refused means it just ended, which the card is about to say by itself
+    // refused means it just ended, which the card is about to say by itself
     void answer(alert.id, { kind: `hold` }).catch(() => undefined);
 };
 

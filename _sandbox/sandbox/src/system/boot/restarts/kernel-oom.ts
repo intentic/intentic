@@ -178,7 +178,7 @@ const readOptional = (path: string): string | undefined => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a file this container does not have (no bind-mounted hostname, no procfs) is one source fewer, which containerIdOf weighs
+        // a file this container does not have (no bind-mounted hostname, no procfs) is one source fewer, which containerIdOf weighs
         return undefined;
     }
 };

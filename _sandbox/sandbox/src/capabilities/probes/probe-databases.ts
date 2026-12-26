@@ -17,7 +17,7 @@ const MYSQL_ASK = "SELECT VERSION() AS version, DATABASE() AS db, CURRENT_USER()
 // by code; pg names it by nothing but its sentence.
 const mysqlRefusedTls = (failure: DialError): boolean => failure.code === "HANDSHAKE_NO_SSL_SUPPORT";
 const postgresRefusedTls = (failure: DialError): boolean =>
-    // allow(dependency-text): pg (lib/connection.js) throws this one sentence, with no code, when the server answers its SSLRequest with "N"; an unmatched wording leaves the TLS attempt's own failure as the answer.
+    // pg (lib/connection.js) throws this one sentence, with no code, when the server answers its SSLRequest with "N"; an unmatched wording leaves the TLS attempt's own failure as the answer.
     failure.message === "The server does not support SSL connections";
 
 // Tries with TLS, and once more without it if the server has none to offer (`refusedTls` reads the client's failure).
@@ -34,7 +34,7 @@ const preferTls = async <T>(refusedTls: (failure: DialError) => boolean, dial: (
 
 // Hangs up once the answer is in, or the dial failed.
 const hangUp = async (end: () => Promise<void>): Promise<void> => {
-    // allow(silent-catch): the probe has its answer (or its failure) already; a connection that will not close cleanly changes neither, and its socket goes with it.
+    // the probe has its answer (or its failure) already; a connection that will not close cleanly changes neither, and its socket goes with it.
     await end().catch(() => undefined);
 };
 

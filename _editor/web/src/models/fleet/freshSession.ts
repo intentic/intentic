@@ -41,7 +41,7 @@ const commandsOf = async (conversation: Conversation): Promise<readonly AgentCom
         return conversation.availableCommands.value;
     }
     const provider = conversation.selection.provider.value;
-    // allow(silent-catch): a list nobody could fetch leaves the ask in words, which every harness answers
+    // a list nobody could fetch leaves the ask in words, which every harness answers
     await ensureProviderCommands(provider).catch(() => undefined);
     return providerCommands.value[provider] ?? [];
 };

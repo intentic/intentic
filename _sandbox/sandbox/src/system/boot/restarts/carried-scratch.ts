@@ -91,7 +91,7 @@ const missing = async (path: string): Promise<boolean> => (await lstat(path).cat
 const chooseScratch = async (tmp: string, now: number, late: () => boolean): Promise<Weighed[]> => {
     const found: Weighed[] = [];
     await mapPool((await readdir(tmp)).filter(isScratch), AT_ONCE, async (name) => {
-        // allow(silent-catch): an entry its owner removed or closed while it was weighed is not one to carry
+        // an entry its owner removed or closed while it was weighed is not one to carry
         const entry = late() ? undefined : await weigh(tmp, name).catch(() => undefined);
         if (entry !== undefined && now - entry.touchedAt <= UNTOUCHED_MS) {
             found.push(entry);

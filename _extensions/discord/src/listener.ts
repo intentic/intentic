@@ -186,7 +186,7 @@ const historyOf = async (message: Message, selfIds: ReadonlySet<string>): Promis
     if (!channel.isThread() || history.length >= HISTORY_LIMIT) {
         return history;
     }
-    // allow(silent-catch): a thread opened without a message, or whose opening message was deleted, has none to add
+    // a thread opened without a message, or whose opening message was deleted, has none to add
     const starter = await channel.fetchStarterMessage().catch(() => null);
     return starter === null || starter.id === message.id ? history : [...toHistory([starter], selfIds), ...history];
 };

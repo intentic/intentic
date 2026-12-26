@@ -263,7 +263,7 @@ const readSync = (path) => {
     try {
         return readFileSync(path, "utf8");
     } catch {
-        // allow(silent-catch): a file this kernel or platform does not have is the absent reading every caller handles
+        // a file this kernel or platform does not have is the absent reading every caller handles
         return undefined;
     }
 };
@@ -388,7 +388,7 @@ const getJson = (socketPath, path, timeoutMs) =>
                 try {
                     resolve(response.statusCode === 200 ? JSON.parse(body) : undefined);
                 } catch {
-                    // allow(silent-catch): an answer that does not parse is no answer; the formula below decides instead
+                    // an answer that does not parse is no answer; the formula below decides instead
                     resolve(undefined);
                 }
             });
@@ -440,7 +440,7 @@ export const askFreeSync = ({ socketPath = ROOM_SOCKET } = {}) => {
                 return answer.freeBytes;
             }
         } catch {
-            // allow(silent-catch): a daemon that did not answer leaves the formula to decide, below
+            // a daemon that did not answer leaves the formula to decide, below
         }
     }
     return freeBytesOf(readReadingSync());

@@ -74,7 +74,7 @@ export const readSourceStat = async (absPath: string): Promise<SourceStat | unde
     try {
         return sourceStatOf(await stat(absPath, { bigint: true }));
     } catch {
-        // allow(silent-catch): no stat means no hash-free answer; every caller then takes the path that hashes.
+        // no stat means no hash-free answer; every caller then takes the path that hashes.
         return undefined;
     }
 };

@@ -94,7 +94,7 @@ const refusalOf = (text) => {
             return parsed.error;
         }
     } catch {
-        // allow(silent-catch): not JSON, the raw text is all there is.
+        // not JSON, the raw text is all there is.
     }
     return text.trim() || "the daemon did not say why";
 };
@@ -245,7 +245,7 @@ const whyEnded = async (ref) => {
             return `the stream ended: ${camera.reason}`;
         }
     } catch {
-        // allow(silent-catch): the listing not answering leaves the words below.
+        // the listing not answering leaves the words below.
     }
     return "the stream ended: the camera went away or its computer stopped it (host-camera list says why)";
 };

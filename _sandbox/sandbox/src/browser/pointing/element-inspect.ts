@@ -111,7 +111,7 @@ const ViewportSchema = z.tuple([z.number(), z.number(), z.string(), z.string()])
 
 // The main frame's viewport, title and address; undefined mid-navigation or once the page is gone.
 const readViewport = async (session: CDPSession): Promise<{ readonly viewport: PictureSize; readonly title: string; readonly url: string } | undefined> => {
-    // allow(silent-catch): a page mid-navigation or closed has no viewport to read, which undefined says to every caller.
+    // a page mid-navigation or closed has no viewport to read, which undefined says to every caller.
     const read = await session.send("Runtime.evaluate", { expression: VIEWPORT_IN_PAGE, returnByValue: true }).catch(() => undefined);
     const parsed = ViewportSchema.safeParse(read?.result.value);
     return parsed.success ? { viewport: { width: parsed.data[0], height: parsed.data[1] }, title: parsed.data[2], url: parsed.data[3] } : undefined;
@@ -141,7 +141,7 @@ const rounded = (rect: PictureRect): PictureRect => ({ x: Math.round(rect.x), y:
 // The element's border box in the main frame's viewport, which is what CDP's box model is in even for an element in a
 // frame; the page's own rectangle where it has none (display: contents), right only in the main frame.
 const boundsOf = async (session: CDPSession, backendNodeId: number, facts: Facts): Promise<PictureRect> => {
-    // allow(silent-catch): an element with no box of its own (display: contents) falls back to the page's own rectangle.
+    // an element with no box of its own (display: contents) falls back to the page's own rectangle.
     const model = await session.send("DOM.getBoxModel", { backendNodeId }).catch(() => undefined);
     return rounded((model === undefined ? undefined : quadRect(model.model.border)) ?? facts.rect);
 };
@@ -149,7 +149,7 @@ const boundsOf = async (session: CDPSession, backendNodeId: number, facts: Facts
 // Chromium's role and accessible name for the node, as a screen reader is told them; nothing for a node the tree
 // leaves out (a bare div).
 const accessibleOf = async (session: CDPSession, backendNodeId: number): Promise<{ readonly role: string | undefined; readonly name: string | undefined }> => {
-    // allow(silent-catch): a node the accessibility tree cannot read is named by its tag and text instead, which the answer still has.
+    // a node the accessibility tree cannot read is named by its tag and text instead, which the answer still has.
     const tree = await session.send("Accessibility.getPartialAXTree", { backendNodeId, fetchRelatives: false }).catch(() => undefined);
     const node = tree?.nodes.find((candidate) => candidate.backendDOMNodeId === backendNodeId) ?? tree?.nodes[0];
     if (node === undefined || node.ignored) {
@@ -161,7 +161,7 @@ const accessibleOf = async (session: CDPSession, backendNodeId: number): Promise
 
 // The address of the frame a node is in, when that is not the page itself.
 const frameOf = async (session: CDPSession, frameId: string): Promise<string | undefined> => {
-    // allow(silent-catch): a frame tree that cannot be read leaves the frame unsaid; the element itself is still answered.
+    // a frame tree that cannot be read leaves the frame unsaid; the element itself is still answered.
     const tree = await session.send("Page.getFrameTree").catch(() => undefined);
     if (tree === undefined || tree.frameTree.frame.id === frameId) {
         return undefined;
@@ -241,10 +241,10 @@ const elementAt = async (session: CDPSession, x: number, y: number): Promise<Ins
         ]);
         return describe(facts, accessible, bounds, frame);
     } catch {
-        // allow(silent-catch): no node at the point, or the page navigated mid-read; the answer is that there is none.
+        // no node at the point, or the page navigated mid-read; the answer is that there is none.
         return undefined;
     } finally {
-        // allow(silent-catch): a page gone takes its objects with it; there is nothing left to release.
+        // a page gone takes its objects with it; there is nothing left to release.
         void session.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => undefined);
     }
 };
@@ -261,7 +261,7 @@ export const createPointer = (context: BrowserContext): Pointer => {
     const drop = (page: Page): void => {
         const open = sessions.get(page);
         sessions.delete(page);
-        // allow(silent-catch): detaching from a page already gone.
+        // detaching from a page already gone.
         void open?.then((session) => session?.detach()).catch(() => undefined);
     };
     return {
@@ -270,7 +270,7 @@ export const createPointer = (context: BrowserContext): Pointer => {
             if (known !== undefined) {
                 return known;
             }
-            // allow(silent-catch): a page closing as it is pointed at has nothing to inspect; the answer says none.
+            // a page closing as it is pointed at has nothing to inspect; the answer says none.
             const opened = context.newCDPSession(page).catch(() => undefined);
             sessions.set(page, opened);
             page.once(`close`, () => drop(page));

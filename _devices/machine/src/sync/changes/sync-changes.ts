@@ -128,7 +128,7 @@ const rest = async (seams: FollowSeams, ms: number, signal: AbortSignal): Promis
     try {
         await seams.wait(ms, signal);
     } catch (error) {
-        // allow(silent-catch): an abort ending the rest is the follow being stopped, which the loop reads off `signal`.
+        // an abort ending the rest is the follow being stopped, which the loop reads off `signal`.
         if (!signal.aborted) {
             throw error;
         }
@@ -153,7 +153,7 @@ export const followSyncChanges = async (seams: FollowSeams, signal: AbortSignal)
             // one held request at a time, by design
             answer = await seams.ask(target.base, target.syncToken, last, signal);
         } catch {
-            // allow(silent-catch): a failed ask is an outage the backstop scan covers; the next answer catches up.
+            // a failed ask is an outage the backstop scan covers; the next answer catches up.
             if (signal.aborted) {
                 return;
             }

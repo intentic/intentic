@@ -501,7 +501,7 @@ export const runSession = async (platformOf: (runner: Runner) => Promise<Session
     };
     const ask = async (request: KeyringRequest): Promise<KeyringResponse<KeyringOp> | undefined> => {
         const door = await readDoor(platform.doorFile);
-        // allow(silent-catch): a service that does not answer is no answer, which the watcher reads as off until next time
+        // a service that does not answer is no answer, which the watcher reads as off until next time
         return door === undefined ? undefined : await throughDoor(door, request).catch(() => undefined);
     };
     const gate = new ProofGate();

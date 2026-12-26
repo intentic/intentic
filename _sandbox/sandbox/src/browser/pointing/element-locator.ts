@@ -48,7 +48,7 @@ export const selectorFor = (path: readonly PathStep[], count: (selector: string)
     const unique = (selector: string): boolean => {
         try {
             return count(selector) === 1;
-            // allow(silent-catch): a candidate the page cannot parse names nothing, so the next one is tried.
+            // a candidate the page cannot parse names nothing, so the next one is tried.
         } catch {
             return false;
         }

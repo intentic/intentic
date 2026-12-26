@@ -63,7 +63,7 @@ const responseWithin = async (fetchFn: Fetcher, url: string, init: RequestInit, 
     });
     const requested = Promise.resolve()
         .then(() => fetchFn(url, { ...init, signal: controller.signal }))
-        // allow(silent-catch): a fetch that failed is a model that said nothing, which the walk answers by moving on.
+        // a fetch that failed is a model that said nothing, which the walk answers by moving on.
         .catch(() => undefined);
     try {
         return await Promise.race([requested, expired]);
@@ -102,7 +102,7 @@ export const callRepairModel = async (fetchFn: Fetcher, call: RepairCall): Promi
             if (response === undefined) {
                 break;
             }
-            // allow(silent-catch): dropping the body of an answer that was passed over is best-effort.
+            // dropping the body of an answer that was passed over is best-effort.
             await last?.body?.cancel().catch(() => undefined);
             last = response;
             if (!poolRefused(response.status)) {

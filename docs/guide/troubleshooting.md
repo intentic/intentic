@@ -1,6 +1,6 @@
 # Fix a sandbox that does not answer
 
-Find out why a sandbox will not open, and get it running again. Your files stay through restarts and updates.
+Get a sandbox that will not open running again. Your files stay through restarts and updates.
 
 ## Check in this order
 
@@ -61,7 +61,7 @@ The Microsoft Store shows an exit code when the silent Windows installer (`/S`) 
 | Code | Means | Fix |
 | --- | --- | --- |
 | `0` | Installed. | Nothing. |
-| `1` | Cancelled: you closed it, or declined a Windows prompt. | Run it again and accept the prompt. It installs for your user only and does not need administrator. |
+| `1` | Cancelled: you closed it, or declined a Windows prompt. | Run it again and accept the prompt. It needs no administrator. |
 | `2` | Install failed: usually low disk space, antivirus holding a file, or intentic already running. | Quit intentic from the tray and try again. |
 
 ## Still stuck

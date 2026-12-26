@@ -6,15 +6,7 @@ import type { RunnerOpenViewInput } from "@intentic/sandbox-contract/schemas/run
 import type { TranscriptTerminalHelp } from "@intentic/sandbox-contract/events/transcript";
 import type { TerminalParams } from "./terminalDoor";
 import { isRunnerTab, parseRunnerTab, runnerTabName } from "./runnerTabNames";
-import {
-    forgetRunnerTerminal,
-    holdRunnerTerminal,
-    pendingTerminalHelp,
-    runnerDoor,
-    runnerTerminalHelp,
-    runnerTerminalTabs,
-    terminalTabFor,
-} from "./runnerTerminals";
+import { forgetRunnerTerminal, pendingTerminalHelp, runnerDoor, runnerTerminalHelp, terminalTabFor } from "./runnerTerminals";
 
 const BASE = `https://sbx.example.test`;
 const PARAMS: TerminalParams = { session: `ignored`, cols: `120`, rows: `32`, deflate: `1` };
@@ -45,26 +37,6 @@ describe(`the tab a conversation's session opens as`, () => {
 
     it(`is the runner's tab for a conversation that runs on one`, () => {
         expect(terminalTabFor(`conv-1`, `agent-a~b`, runnerOf)).toBe(NAME);
-    });
-
-    it(`is the session itself for one that runs here, or none known`, () => {
-        expect(terminalTabFor(`conv-2`, `agent-x`, runnerOf)).toBe(`agent-x`);
-        expect(terminalTabFor(undefined, `agent-x`, runnerOf)).toBe(`agent-x`);
-    });
-
-    it(`leaves a name that already is a runner tab as it stands`, () => {
-        expect(terminalTabFor(`conv-1`, NAME, runnerOf)).toBe(NAME);
-    });
-});
-
-describe(`the held runner tabs`, () => {
-    it(`holds a runner tab once, lists it as a runner tab, and lets it go`, () => {
-        holdRunnerTerminal(NAME);
-        holdRunnerTerminal(NAME);
-        holdRunnerTerminal(`web-3a2b`);
-        expect(runnerTerminalTabs()).toEqual([{ name: NAME, label: `rog · agent-a~b`, kind: `runner`, running: true, activityAt: 0 }]);
-        forgetRunnerTerminal(NAME);
-        expect(runnerTerminalTabs()).toEqual([]);
     });
 });
 

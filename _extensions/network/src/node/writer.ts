@@ -45,7 +45,7 @@ export const createWriter = (deps: WriterDeps) => {
     let chain: Promise<unknown> = Promise.resolve();
     const serial = <T>(run: () => Promise<T>): Promise<T> => {
         const next = chain.then(run, run);
-        // allow(silent-catch): the caller of `next` hears its failure; the chain only orders the writes after it
+        // the caller of `next` hears its failure; the chain only orders the writes after it
         chain = next.catch(() => undefined);
         return next;
     };

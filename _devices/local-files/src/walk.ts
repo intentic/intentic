@@ -48,7 +48,7 @@ interface Entry {
     readonly link?: WorkspaceLink;
 }
 
-// allow(silent-catch): each of these reads failing is a fact about the entry (dangling, unreadable), which the entry says.
+// each of these reads failing is a fact about the entry (dangling, unreadable), which the entry says.
 const quietly = <T>(read: Promise<T>): Promise<T | undefined> => read.catch(() => undefined);
 
 // A link as the explorer shows it: what it points at, and whether that is somewhere this folder cannot open.
@@ -147,7 +147,7 @@ const hiddenEntry = (reach: Reach, job: Job, entry: Entry): boolean =>
 
 // A folder's own ignore rules and its entries the window may see, or undefined when either cannot be read.
 const listJob = async (job: Job, reach: Reach): Promise<{ readonly scope: IgnoreScope; readonly entries: Entry[] } | undefined> => {
-    // allow(silent-catch): a .gitignore that is there but unreadable leaves the folder's rules unknown, so nothing under it
+    // a .gitignore that is there but unreadable leaves the folder's rules unknown, so nothing under it
     // lists, never with what it ignores shown as tracked (the daemon's rule, workspace-tree.ts).
     const scope = await job.scope.descend(job.abs, job.rel).catch(() => undefined);
     const entries = scope === undefined ? undefined : await entriesOf(job.abs, job.real, reach.root);
@@ -234,7 +234,7 @@ export const scopeAt = async (
     let walked = root;
     let rel = ``;
     for (const segment of segments) {
-        // allow(silent-catch): an ancestor's rules unknown, nothing under it lists, never with what it ignores shown as tracked.
+        // an ancestor's rules unknown, nothing under it lists, never with what it ignores shown as tracked.
         const descended = await scope.descend(walked, rel).catch(() => undefined);
         if (descended === undefined) {
             return undefined;

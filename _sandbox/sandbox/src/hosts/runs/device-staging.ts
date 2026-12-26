@@ -57,7 +57,7 @@ export const stageBundle = async (client: Stager, bundle: StagedBundle, chunks: 
         }
         return { path: committed.path };
     } catch (failure) {
-        // allow(silent-catch): the abort only tidies the machine's half-written upload; the send already failed and says why
+        // the abort only tidies the machine's half-written upload; the send already failed and says why
         await client.stageArtifact({ op: "abort", upload }, within(deadlines?.chunkMs)).catch(() => undefined);
         return { failure: failure instanceof Error ? failure : new Error(String(failure)), sent };
     }

@@ -75,7 +75,7 @@ export const doctor = buildCommand<DoctorFlags>({
             if (!flags.json) {
                 throw new Error(explain("The check did not run.", `${why}.`, "run the same command again in a minute."));
             }
-            // allow(terminal-output): the --json failure object
+            // the --json failure object
             this.process.stdout.write(`${JSON.stringify({ ok: false, error: `The check did not run: ${why}; try again in a minute.` })}\n`);
             markFailed(this);
             return;
@@ -83,7 +83,7 @@ export const doctor = buildCommand<DoctorFlags>({
         // The keyring is a process of its own, which no upkeep pass touches: said beside what the pass found, never fixed.
         const keyring = keyringStatusLine(await readKeyringSummary());
         if (flags.json) {
-            // allow(terminal-output): the --json document
+            // the --json document
             this.process.stdout.write(`${JSON.stringify({ ok: true, fix: flags.fix, ...run.report, items: run.items, keyring })}\n`);
             return;
         }

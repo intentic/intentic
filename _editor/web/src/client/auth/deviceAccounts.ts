@@ -32,9 +32,9 @@ export type SignedOutAs = `signed-out` | `switched`;
 
 const auth = useAuth();
 
-// allow(module-state): the browser's other accounts as last listed, for the one page drawn for one of them
+// the browser's other accounts as last listed, for the one page drawn for one of them
 const others = ref<readonly DeviceSession[]>([]);
-// allow(module-state): how many accounts the browser holds, this one included (it may be active without being listed)
+// how many accounts the browser holds, this one included (it may be active without being listed)
 const held = ref(1);
 let asking: Promise<void> | undefined;
 
@@ -93,7 +93,7 @@ const continueAs = async (target: DeviceSession, destination: string): Promise<v
 // The account the platform made active after the one in front of the reader went, and the page left for it; nobody's,
 // when it found none still signed in, which ends as a sign-out of everything.
 const carryOn = async (): Promise<SignedOutAs> => {
-    // allow(silent-catch): an unanswered ask is answered as nobody: the sign-out already happened, and the login screen lists who is left.
+    // an unanswered ask is answered as nobody: the sign-out already happened, and the login screen lists who is left.
     const next = await auth.activeAccount().catch(() => null);
     if (next !== null) {
         leaveFor(next, ACCOUNT_HOME);

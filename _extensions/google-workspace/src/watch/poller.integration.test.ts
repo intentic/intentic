@@ -156,7 +156,7 @@ test("a mail poll slower than its interval is never overlapped by the next tick"
     let releaseHistory: (response: Response) => void = () => {};
     globalThis.fetch = (async (input: string | URL | Request) => {
         const url = String(input);
-        // path-literals: content, "/history" is Gmail's history API in a stubbed fetch, not the daemon's history root
+        // "/history" is Gmail's history API in a stubbed fetch, not the daemon's history root
         if (url.includes("/history")) {
             historyCalls += 1;
             return await new Promise<Response>((resolve) => {

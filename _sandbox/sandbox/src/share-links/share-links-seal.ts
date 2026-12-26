@@ -63,7 +63,7 @@ export const uploadFile = async (target: SealTarget, blobId: string, file: Snaps
         await uploadBytes(target, blobId, file.bytes);
         return file.bytes.length;
     }
-    // allow(silent-catch): a file that cannot be opened is answered below as one that changed.
+    // a file that cannot be opened is answered below as one that changed.
     const sent = await withRegularFile(file.real, { follow: false, roots: [file.real] }, async (handle, info) => {
         if (info.size !== file.size) {
             return undefined;

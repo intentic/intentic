@@ -136,7 +136,7 @@ const zeroedOf = async (services: CheckpointDeps, conversationId: string, repo: 
 // Said here, where a logger is: commitWorktreeRemainder detaches a checkout standing on a line someone else stands on
 // before any commit of it (workspace/layout/worktree-links.ts), and this is the first commit of a turn.
 const offTheMainLine = async (services: CheckpointDeps, conversationId: string, repo: string, dir: string, git: GitRunner): Promise<void> => {
-    // allow(silent-catch): a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
+    // a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
     const locked = await latchedMainBranch(services.agentWorktrees.mainDir(repo), git).catch(() => undefined);
     const line = await detachFromSharedLine(dir, locked, git);
     if (line !== undefined) {

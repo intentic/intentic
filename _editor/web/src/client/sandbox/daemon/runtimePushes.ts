@@ -22,11 +22,11 @@ export const pushesDomain = (domain: RuntimeDomain): boolean => advertised.value
  * The timer a read keeps only while the daemon does not push `domain`: `false` (no timer) once it does, `everyMs`
  * otherwise. Read inside a computed or a `refetchInterval` function, so the answer follows the hello.
  */
-// allow(compat-untagged): retired by the daemon's own word (its hello's `pushes`), not a release number; the first release to push each domain is not cut yet
+// retired by the daemon's own word (its hello's `pushes`), not a release number; the first release to push each domain is not cut yet
 export const floorUnlessPushed = (domain: RuntimeDomain, everyMs: number): number | false => (pushesDomain(domain) ? false : everyMs);
 
 type Heard = (domains: readonly string[]) => void;
-// allow(module-state): the waits on the next frame, fed by the one /events handler (systemEvents.ts)
+// the waits on the next frame, fed by the one /events handler (systemEvents.ts)
 const listeners = new Set<Heard>();
 
 /** The /events handler's word that these domains moved; a reconnect says every domain, since a frame may have been missed. */

@@ -31,7 +31,7 @@ interface OpenPost {
 }
 const opened = sandboxShallowRef<OpenPost | undefined>(() => undefined);
 
-// allow(module-state): how many queues are open in this window, so a refusal nobody can see is said as a receipt.
+// how many queues are open in this window, so a refusal nobody can see is said as a receipt.
 let watching = 0;
 
 // What the queue runs once a write landed: its re-read, captured where the words were typed. The cache outlives the page.

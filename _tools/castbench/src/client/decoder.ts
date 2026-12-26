@@ -209,7 +209,7 @@ const onText = (text: string, from: Carrier = "socket"): void => {
         // SAFETY: only the fields named in the type are read below, each compared or checked for presence first.
         message = JSON.parse(text) as typeof message;
     } catch {
-        // allow(silent-catch): a text message that is not JSON names no stream; the viewer waits for one that does.
+        // a text message that is not JSON names no stream; the viewer waits for one that does.
         return;
     }
     if (message.type === "rtcAnswer" && message.sdp !== undefined) {

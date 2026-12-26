@@ -40,7 +40,7 @@ const parseAssistant = (
             })) ?? [];
         return { content: message.content ?? ``, toolCalls };
     } catch {
-        // allow(silent-catch): upstream JSON is untrusted; a bad body becomes a generic 502 below.
+        // upstream JSON is untrusted; a bad body becomes a generic 502 below.
         return undefined;
     }
 };
@@ -106,11 +106,11 @@ export const repairRoutes = ({ config, prisma, auth, fetchFn = fetch }: RepairDe
             return c.json({ error: { type, message } }, 502);
         };
         if (response === undefined || poolRefused(response.status)) {
-            // allow(silent-catch): cancel is best-effort on a response every key refused.
+            // cancel is best-effort on a response every key refused.
             await response?.body?.cancel().catch(() => undefined);
             return unanswered(`repair_unavailable`, `Repair could not reach the model. Try again shortly.`);
         }
-        // allow(silent-catch): an answer cut off on the way reads as one that does not parse, below.
+        // an answer cut off on the way reads as one that does not parse, below.
         const raw = await response.text().catch(() => ``);
         if (!response.ok) {
             c.get(`logger`).warn({ status: response.status, bytes: raw.length }, `repair upstream error`); // never the body: it can quote diagnostics

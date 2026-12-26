@@ -130,7 +130,7 @@ const spawned = (file, argv) =>
             try {
                 process.kill(-child.pid, "SIGKILL");
             } catch {
-                // allow(silent-catch): it ended by itself in the same moment
+                // it ended by itself in the same moment
             }
             // What the check started outside its group outlives it with the check's output open, which would keep this
             // process waiting past its answer.

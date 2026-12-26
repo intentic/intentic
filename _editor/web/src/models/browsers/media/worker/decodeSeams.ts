@@ -112,6 +112,6 @@ export const closeCodec = (codec: { readonly state: CodecState; close(): void } 
             codec.close();
         }
     } catch {
-        // allow(silent-catch): a codec already closing is the state asked for.
+        // a codec already closing is the state asked for.
     }
 };

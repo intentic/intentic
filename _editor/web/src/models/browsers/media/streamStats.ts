@@ -3,7 +3,7 @@ import type { MediaStats } from "./frameBook";
 
 // Whether the live pictures show their stream's numbers (StreamStats.vue): one switch for the whole editor, from the
 // browser's menu, or on from the start with `?streamStats` in the address, for a measurement that begins at load.
-// allow(module-state): a debugging overlay's switch, shared by every live picture in this window
+// a debugging overlay's switch, shared by every live picture in this window
 export const streamStatsShown = ref(`location` in globalThis && new URLSearchParams(globalThis.location.search).has(`streamStats`));
 
 export const toggleStreamStats = (): void => {

@@ -24,7 +24,7 @@ const parentsBehind = async (dir: string, roots: readonly string[], git: GitRunn
     const parents: string[] = [];
     for (const root of roots) {
         // one small read per root; a shallow file lists a handful
-        // allow(silent-catch): a root that cannot be read is a cut this cannot vouch for, which the caller keeps and says.
+        // a root that cannot be read is a cut this cannot vouch for, which the caller keeps and says.
         const raw = await git(dir, ["cat-file", "-p", root]).catch(() => undefined);
         if (raw === undefined) {
             return undefined;
@@ -41,7 +41,7 @@ const wholeBehind = async (dir: string, parents: readonly string[], git: GitRunn
 // Removes the file under `shallow.lock`, the lock git itself takes to write it; a lock somebody holds is a fetch writing
 // it right now, which this leaves to finish and asks about again next hour.
 const dropShallowFile = async (file: string): Promise<boolean> => {
-    // allow(silent-catch): a lock that exists (or cannot be made) is a writer this leaves alone until the next pass.
+    // a lock that exists (or cannot be made) is a writer this leaves alone until the next pass.
     const lock = await open(`${file}.lock`, "wx").catch(() => undefined);
     if (lock === undefined) {
         return false;

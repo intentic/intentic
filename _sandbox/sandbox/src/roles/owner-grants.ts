@@ -104,7 +104,7 @@ const ownerGrantsOver = (storage: OwnerGrantsStorage, now: () => number): OwnerG
                 try {
                     listener();
                 } catch {
-                    // allow(silent-catch): a listener only refreshes a view; the yes is already written, and its failure must not undo or fail that.
+                    // a listener only refreshes a view; the yes is already written, and its failure must not undo or fail that.
                 }
             }
         }

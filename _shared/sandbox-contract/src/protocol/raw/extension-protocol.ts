@@ -388,7 +388,7 @@ export const readCallerClaim = (assertion: string): ExtensionCallerClaim | undef
     try {
         return ExtensionCallerClaimSchema.parse(JSON.parse(new TextDecoder().decode(base64UrlBytes(encoded))));
     } catch {
-        // allow(silent-catch): an assertion that does not read is no caller, which the caller of this reports
+        // an assertion that does not read is no caller, which the caller of this reports
         return undefined;
     }
 };
@@ -438,7 +438,7 @@ export const readPublicDoorVerification = (header: string | null | undefined): P
     try {
         return PublicDoorVerificationSchema.parse(JSON.parse(new TextDecoder().decode(base64UrlBytes(header))));
     } catch {
-        // allow(silent-catch): a header that does not read is no verification, which the caller of this refuses
+        // a header that does not read is no verification, which the caller of this refuses
         return undefined;
     }
 };

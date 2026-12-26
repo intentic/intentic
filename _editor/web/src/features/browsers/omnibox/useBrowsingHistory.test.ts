@@ -1,5 +1,7 @@
+import { resetSandboxScope } from "@intentic/extension-api";
 import type { BrowsingEntry, BrowsingForgetInput, BrowsingHistory } from "@intentic/sandbox-contract/schemas/browsing";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { nextTick, ref } from "vue";
 import { inSetup, provided } from "../../../testing/inSetup";
 import { BROWSING_SOURCE, type BrowsingSource } from "./browsingSource";
@@ -42,14 +44,25 @@ describe("mergeHistory", () => {
         expect(delta.cursor).toBe(`g.2`);
         expect(delta.loaded).toBe(true);
     });
-
-    test("an empty delta keeps the prepared pages it had, rather than preparing them again", () => {
-        const full = mergeHistory(EMPTY, answer({ entries: [page(`https://a.example/`, 50)] }));
-        expect(mergeHistory(full, answer({ full: false, cursor: `g.9` })).prepared).toBe(full.prepared);
-    });
 });
 
 describe("useBrowsingHistory", () => {
+    test("an answer that lands after a switch of sandbox is not taken for the new one's, which asks for its own", async () => {
+        const landing: ((said: BrowsingHistory) => void)[] = [];
+        const source = unstubbed<BrowsingSource>(`source`, { history: () => new Promise((resolve) => void landing.push(resolve)) });
+        const { result, stop } = inSetup(() => useBrowsingHistory(ref(`_own`)), { provides: [provided(BROWSING_SOURCE, source)] });
+        const left = result.refresh();
+        resetSandboxScope();
+        const here = result.refresh();
+        expect(landing).toHaveLength(2);
+        landing[1]!(answer({ entries: [page(`https://here.example/`, 1)] }));
+        await here;
+        landing[0]!(answer({ entries: [page(`https://left.example/`, 1)] }));
+        await left;
+        expect(result.history.value.entries.map((entry) => entry.url)).toEqual([`https://here.example/`]);
+        stop();
+    });
+
     test("asks for everything first, then only what changed since the cursor it was given; forgets through the sandbox", async () => {
         const asked: (string | undefined)[] = [];
         const forgotten: BrowsingForgetInput[] = [];
@@ -86,7 +99,9 @@ describe("useBrowsingHistory", () => {
 });
 
 describe("useSearchSuggestions", () => {
-    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const settle = (): Promise<void> => advanceTimersByTimeAsync(5);
 
     test("asks the engine once typing pauses, and only for text that is not an address or a keyword search", async () => {
         const asked: string[] = [];

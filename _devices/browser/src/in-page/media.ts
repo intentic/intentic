@@ -79,7 +79,7 @@ export const mediaOfRef = async (ref: string): Promise<MediaTarget> => {
     const drawn = async (node: HTMLCanvasElement): Promise<Blob | null> => {
         try {
             return await new Promise<Blob | null>((resolve) => node.toBlob(resolve, "image/png"));
-            // allow(silent-catch): a tainted canvas throws a SecurityError, which means only "nothing to save here"
+            // a tainted canvas throws a SecurityError, which means only "nothing to save here"
         } catch {
             return null;
         }

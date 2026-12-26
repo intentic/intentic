@@ -21,7 +21,7 @@ type Turnable = ScreenOrientation & { readonly lock?: (orientation: `landscape`)
 
 // Refused where the screen does not turn (a desktop), and undone by the browser as full screen ends.
 const lieDown = async (): Promise<void> => {
-    // allow(silent-catch): refused, the screen fills the phone the way it is held.
+    // refused, the screen fills the phone the way it is held.
     // SAFETY: only the one method the type adds is read, and only where it is there.
     await (screen.orientation as Turnable | undefined)?.lock?.(`landscape`).catch(() => undefined);
 };
@@ -44,7 +44,7 @@ const leave = async (): Promise<void> => {
     try {
         await document.exitFullscreen();
     } catch {
-        // allow(silent-catch): nothing is in full screen any more, which is what was asked.
+        // nothing is in full screen any more, which is what was asked.
     }
 };
 
@@ -56,7 +56,7 @@ const lockPointer = async (element: HTMLElement | null): Promise<void> => {
         try {
             await element?.requestPointerLock();
         } catch {
-            // allow(silent-catch): a refused lock leaves the pointer free, which the button's unpressed state shows.
+            // a refused lock leaves the pointer free, which the button's unpressed state shows.
         }
     }
 };
@@ -115,7 +115,7 @@ export const useFullscreenLock = (root: Ref<HTMLElement | null>, stage: Ref<HTML
                 await lock.lock();
                 keysCaptured.value = true;
             } catch {
-                // allow(silent-catch): a browser that refuses the lock leaves the keys it acts on with this computer, which
+                // a browser that refuses the lock leaves the keys it acts on with this computer, which
                 // the full screen's own line says.
             }
         },

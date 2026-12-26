@@ -155,7 +155,7 @@ if (named !== undefined) {
 const atOnce = ref(firstCloudAsked(cloudAsk, sandbox.sandboxes.value));
 onMounted(async () => {
     const [rows] = await Promise.all([
-        // allow(silent-catch): a list the platform could not give reads as unread, which asks with the form.
+        // a list the platform could not give reads as unread, which asks with the form.
         atOnce.value ? sandbox.list().catch(() => undefined) : undefined,
         here.add.read(),
     ]);

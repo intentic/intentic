@@ -198,7 +198,7 @@ class TokenStore {
         if (this.file === undefined) {
             return this.#memory;
         }
-        // allow(silent-catch): no file yet, or one this code cannot read, is a session that asks again
+        // no file yet, or one this code cannot read, is a session that asks again
         const saved = await readFile(this.file, "utf8").catch(() => "");
         return parseJsonWith(saved, TokenFileSchema)?.restoreToken;
     }
@@ -256,7 +256,7 @@ export type LockBus = Pick<DBusConnection, "closed" | "call" | "subscribe" | "on
 // Whether the screen is locked now.
 const screenLocked = async (bus: LockBus): Promise<boolean> => {
     for (const saver of SAVERS) {
-        // allow(silent-catch): a desktop without this screen saver interface is asked through the next one
+        // a desktop without this screen saver interface is asked through the next one
         const [active] = await bus.call({ ...saver, member: "GetActive", timeoutMs: 2_000 }).catch(() => []);
         if (active === true) {
             return true;
@@ -294,7 +294,7 @@ export const screenLocks = async (bus: LockBus): Promise<boolean> => {
         for (const saver of SAVERS) {
             void bus.subscribe({ interface: saver.interface, member: "ActiveChanged" }, ([active]) => active === true && finish(true)).then(
                 (stop) => (done ? stop() : stops.push(stop)),
-                // allow(silent-catch): a bus that will not deliver this saver's signal still answers the question below
+                // a bus that will not deliver this saver's signal still answers the question below
                 () => undefined,
             );
         }
@@ -494,7 +494,7 @@ export class RemoteDesktop {
        again for a minute. The lock is looked at for a moment, since it may be reported just after the session ends. */
     async #ended(grant: Grant): Promise<void> {
         grant.stopListening();
-        // allow(silent-catch): a session that failed to start is no session to forget
+        // a session that failed to start is no session to forget
         if (this.#grant !== undefined && (await this.#grant.catch(() => undefined)) === grant) {
             this.#grant = undefined;
         }
@@ -514,7 +514,7 @@ export class RemoteDesktop {
                     this.#grant = undefined;
                 }
             })
-            // allow(silent-catch): a session that failed to start has already said so to the action that started it
+            // a session that failed to start has already said so to the action that started it
             .catch(() => undefined);
         if (!grant.bus.closed) {
             grant.bus.notify({ destination: PORTAL.destination, path: grant.session, interface: SESSION, member: "Close" });
@@ -565,10 +565,10 @@ export class RemoteDesktop {
     // Ends the session and the connection; the token stays, so the next session needs no dialog.
     close(): void {
         clearTimeout(this.#idle);
-        // allow(silent-catch): a session that never started has nothing to close, and its failure reached its action
+        // a session that never started has nothing to close, and its failure reached its action
         void this.#grant?.then((grant) => this.#close(grant)).catch(() => undefined);
         this.#grant = undefined;
-        // allow(silent-catch): a bus that never connected has nothing to close, and its failure reached its action
+        // a bus that never connected has nothing to close, and its failure reached its action
         void this.#bus?.then((bus) => bus.close()).catch(() => undefined);
         this.#bus = undefined;
     }

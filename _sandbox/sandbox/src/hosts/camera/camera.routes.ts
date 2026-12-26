@@ -184,7 +184,7 @@ const controls = async (services: CameraDoorServices, c: Context<AppEnv>, change
     if (!change) {
         return answered(c, async () => c.json({ camera, controls: await services.camera.controls(camera) }));
     }
-    // allow(silent-catch): a body that is not JSON is the schema's to refuse, as a 400 that says what it wanted.
+    // a body that is not JSON is the schema's to refuse, as a 400 that says what it wanted.
     const body = DeviceCameraControlsSetSchema.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {
         return badRequest(c, body.error);

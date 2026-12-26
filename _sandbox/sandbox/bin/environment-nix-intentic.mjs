@@ -61,7 +61,7 @@ export const intenticCacheConf = (flake = OWN_FLAKE) => {
     try {
         cache = JSON.parse(readFileSync(join(flake, "cache.json"), "utf8"));
     } catch {
-        // allow(silent-catch): an image without the file, or one that cannot be read, has no cache to name.
+        // an image without the file, or one that cannot be read, has no cache to name.
         return "";
     }
     const url = String(cache?.url ?? "");

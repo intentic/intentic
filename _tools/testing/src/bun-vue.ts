@@ -54,7 +54,7 @@ const cached = (key: string): string | undefined => {
     try {
         return readFileSync(join(CACHE_DIR, `${key}.js`), `utf8`);
     } catch {
-        // allow(silent-catch): an absent or unreadable entry is a miss, and a miss compiles
+        // an absent or unreadable entry is a miss, and a miss compiles
         return undefined;
     }
 };
@@ -68,7 +68,7 @@ const pruneOncePerDay = (): void => {
         statSync(marker);
         return;
     } catch {
-        // allow(silent-catch): no marker for today is the signal to prune
+        // no marker for today is the signal to prune
     }
     try {
         writeFileSync(marker, ``);
@@ -80,7 +80,7 @@ const pruneOncePerDay = (): void => {
             }
         }
     } catch {
-        // allow(silent-catch): a prune that cannot run leaves entries for the next day's
+        // a prune that cannot run leaves entries for the next day's
     }
 };
 
@@ -93,7 +93,7 @@ const store = (key: string, code: string): void => {
         renameSync(partial, join(CACHE_DIR, `${key}.js`));
         pruneOncePerDay();
     } catch {
-        // allow(silent-catch): an entry that cannot be written is compiled again next time
+        // an entry that cannot be written is compiled again next time
     }
 };
 

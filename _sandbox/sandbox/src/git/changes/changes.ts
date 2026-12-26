@@ -25,7 +25,7 @@ export const MAX_REPO_CHANGES = 500;
 // Off the files where they say it plainly (head-files.ts), from git otherwise; only for the daemon's own runners, so a
 // caller with a runner of its own (a test double) is answered by it.
 const readHead = async (dir: string, git: GitRunner): Promise<string> => {
-    // allow(silent-catch): a file this cannot read is git's to read, which answers or fails as it always did.
+    // a file this cannot read is git's to read, which answers or fails as it always did.
     const read = git === defaultGit || git === politeGit ? await headShaFromFiles(dir).catch(() => undefined) : undefined;
     return read ?? (await git(dir, ["rev-parse", "-q", "--verify", "HEAD"])).stdout.trim();
 };
@@ -61,7 +61,7 @@ const untrackedLineStats = async (dir: string, path: string): Promise<{ addition
     if (size === undefined || size > MAX_FILE_DIFF_BYTES) {
         return undefined;
     }
-    // allow(silent-catch): a count is display only; one unreadable file shows none rather than failing the repo's whole list.
+    // a count is display only; one unreadable file shows none rather than failing the repo's whole list.
     const content = await readWorkspaceFile(abs).catch(() => undefined);
     if (content === undefined || content.includes("\0")) {
         return undefined;

@@ -7,7 +7,7 @@ import * as actualCameraPreview from "../../../../models/sandbox/camera/cameraPr
 
 const realApi = { ...actualCameraApi };
 const realPreview = { ...actualCameraPreview };
-// allow(editor-module-mock): the camera is another computer's, reached through the daemon; its frame and preview stand in.
+// the camera is another computer's, reached through the daemon; its frame and preview stand in.
 jest.doMock("../../../../models/sandbox/camera/cameraApi", () => ({
     ...realApi,
     cameraApi: { ...realApi.cameraApi, snapshot: async () => new Blob([`jpeg`]) },

@@ -76,7 +76,7 @@ export const packedTiles = (
         push: (id, tiles) => {
             const copy: Waiting = { id, cameAt: seams.now(), holes: [] };
             waiting.add(copy);
-            // allow(silent-catch): a tile the browser cannot unpack leaves the video's picture there, sharpened as before.
+            // a tile the browser cannot unpack leaves the video's picture there, sharpened as before.
             const unpacked = Promise.all(tiles.map(({ png }) => seams.bitmap(png).catch(() => undefined)));
             video.after(id, () => void unpacked.then((bitmaps) => draw(copy, tiles, bitmaps)));
         },

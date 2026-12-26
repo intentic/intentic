@@ -288,7 +288,7 @@ export class EditorSlot {
             return;
         }
         if (leaving.mode === `edit` && leaving.engine === `server`) {
-            // allow(silent-catch): a forced save that did not happen is the one the server makes when the editor closes.
+            // a forced save that did not happen is the one the server makes when the editor closes.
             this.deps.forceSave(leaving.session).catch(() => undefined);
         }
     }

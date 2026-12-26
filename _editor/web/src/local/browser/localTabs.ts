@@ -20,7 +20,7 @@ export const addressShown = (url: string): string => {
         // Its `%`, `#` and `?` stay written out: read back bare, each would mean something else.
         return url.split(`%25`).map(decodeURI).join(`%25`);
     } catch {
-        // allow(silent-catch): a name that is no UTF-8 is shown as it is written.
+        // a name that is no UTF-8 is shown as it is written.
         return url;
     }
 };

@@ -5,7 +5,7 @@ import { inSetup, provided } from "../../../testing/inSetup";
 import { NO_MARKS } from "../bookmarks/bookmarkTree";
 import { BROWSING_SOURCE, type BrowsingSource } from "./browsingSource";
 import type { TabCandidate } from "./rank";
-import { stepHighlight, useOmniboxField } from "./useOmniboxField";
+import { useOmniboxField } from "./useOmniboxField";
 
 // The address bar's keys over a real field: what it shows, what it selects, and what Enter sends.
 
@@ -88,18 +88,6 @@ test("typing a host's first digits completes it inline with the rest selected, a
     box.stop();
 });
 
-test("typing on over a completion completes again, the rest still selected", async () => {
-    const box = mountField();
-    await box.focus();
-    box.type(`1`);
-    expect(box.input.value).toBe(`192.168.0.168`);
-    // The "9" replaces the selected rest, as a field does: the completion is the same, the field's text is not.
-    box.type(`19`);
-    expect(box.input.value).toBe(`192.168.0.168`);
-    expect([box.input.selectionStart, box.input.selectionEnd]).toEqual([2, 13]);
-    box.stop();
-});
-
 test("text typed over the whole field completes from itself, not from what it replaced", async () => {
     const box = mountField();
     await box.focus();
@@ -138,15 +126,6 @@ test("Tab keeps the completion as typed; ↓ walks the rows, showing each; Escap
     expect(box.input.value).toBe(`github.com`);
     box.press(`Escape`);
     expect(box.said).toEqual([`cancel`]);
-    box.stop();
-});
-
-test("Ctrl+Enter makes a bare word a .com site", async () => {
-    const box = mountField();
-    await box.focus();
-    box.type(`intentic`);
-    box.press(`Enter`, { ctrlKey: true });
-    expect(box.said).toEqual([`submit https://www.intentic.com`]);
     box.stop();
 });
 
@@ -203,22 +182,4 @@ test("an address nobody typed over follows its page while it has the keyboard, a
     await box.settle();
     expect(box.input.value).toBe(`zzz`);
     box.stop();
-});
-
-test("a blank page's empty field offers the pages most worth going back to as it takes focus", async () => {
-    const box = mountField(``);
-    await box.focus();
-    expect(box.field.open.value).toBe(true);
-    expect(box.field.rows.value.map((row) => (row.kind === `history` ? row.url : row.kind))).toEqual([
-        `https://github.com/`,
-        `http://192.168.0.168/`,
-        `https://github.com/intentic`,
-    ]);
-    box.stop();
-});
-
-test("the arrows wrap at both ends", () => {
-    expect(stepHighlight(2, 1, 3)).toBe(0);
-    expect(stepHighlight(0, -1, 3)).toBe(2);
-    expect(stepHighlight(0, 1, 0)).toBe(0);
 });

@@ -2,7 +2,7 @@ import { appSaves } from "../../testing/appSaves";
 import { ref } from "vue";
 import { mounting } from "../../testing/mounting";
 
-// allow(editor-module-mock): the export is one read of the platform; only the platform and the account stand in.
+// the export is one read of the platform; only the platform and the account stand in.
 jest.doMock("../../lib/useApi", () => ({ apiClient: { me: { export: async () => ({ user: { name: `Ada` } }) } } }));
 jest.doMock("../../client/auth/useAccount", () => ({ useAccount: () => ({ local: ref(false) }) }));
 jest.doMock("../../client/auth/deviceAccounts", () => ({ useDeviceAccounts: () => ({ deleteAndContinue: async () => `signed-out` }) }));

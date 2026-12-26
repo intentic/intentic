@@ -90,8 +90,8 @@ const putAway = async (): Promise<void> => {
 // it showed next.
 watch(
     () => nativeTakesBack() && route.name === `home`,
-    (here, before) => {
-        if (before && !here && addSandboxAsked.value) {
+    (open, before) => {
+        if (before && !open && addSandboxAsked.value) {
             close();
         }
     },
@@ -132,7 +132,7 @@ onMounted(async () => {
         void router.replace({ query: rest });
     }
     const [rows] = await Promise.all([
-        // allow(silent-catch): a list the platform could not give reads as unread, which asks with the form.
+        // a list the platform could not give reads as unread, which asks with the form.
         atOnce.value ? list().catch(() => undefined) : undefined,
         here.add.read(),
     ]);

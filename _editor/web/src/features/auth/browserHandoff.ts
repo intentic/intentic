@@ -11,13 +11,13 @@ import { returnPath } from "../../lib/routes/signIn";
 //
 // The wait is the window's, not the view's: held once here, so a sign-in page drawn again while the browser has it (a
 // route change, the wall over a sandbox coming back) still says where the sign-in went instead of offering the button.
-// allow(module-state): the desktop window's one sign-in hand-off, about the account rather than any sandbox
+// the desktop window's one sign-in hand-off, about the account rather than any sandbox
 const waiting = ref(false);
 // The wait has gone on long enough that the browser's half may never come back (a browser that would not launch the app
 // again without a fresh click: auth.rs `watch_platform`), so the dialog points at the emailed code it also offers.
-// allow(module-state): the same wait's second beat
+// the same wait's second beat
 const waitingLong = ref(false);
-// allow(module-state): the timer that raises it
+// the timer that raises it
 let longTimer: ReturnType<typeof setTimeout> | undefined;
 /** How long a wait for the browser runs before the dialog offers the emailed code as the way on. */
 export const WAITING_LONG_MS = 60_000;

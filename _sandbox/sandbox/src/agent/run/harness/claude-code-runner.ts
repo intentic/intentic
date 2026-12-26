@@ -101,7 +101,7 @@ const turnQuiet =
         if (request.spec.conversationId !== undefined && subagentInParentTree(conversations, request.spec.conversationId)) {
             return false;
         }
-        // allow(silent-catch): a shell tmux could not be asked about counts as busy, so this optional rebase waits for the
+        // a shell tmux could not be asked about counts as busy, so this optional rebase waits for the
         // next quiet point instead of running under a shell that may be writing; nothing on this path has a logger.
         return shell.sessionId === undefined || !(await agentShellBusy(shell.sessionId).catch(() => true));
     };

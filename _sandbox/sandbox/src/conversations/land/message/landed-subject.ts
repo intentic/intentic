@@ -101,7 +101,7 @@ const writtenAhead = async (services: Services, entry: PersistedAgent, claims: r
     if (taken === undefined || (taken.removed.length === 0 && claims.some(({ removed }) => removed.length > 0))) {
         return undefined;
     }
-    // allow(silent-catch): an ask that failed ahead of the land is made again at it, which reports its own failure.
+    // an ask that failed ahead of the land is made again at it, which reports its own failure.
     const value = await taken.message.catch(() => undefined);
     return value === undefined || commitSubjectFlaw(value.subject, recentSubjects(taken.diffs)) !== undefined ? undefined : { value, source: taken };
 };

@@ -213,7 +213,7 @@ export const takeDraftAhead = async (
         return undefined;
     }
     ahead.delete(entry.id);
-    // allow(silent-catch): a change that cannot be read again is not known to be the one described, so it is written anew.
+    // a change that cannot be read again is not known to be the one described, so it is written anew.
     const change = await branchChange(services, entry, async ({ landedTip }) => landedTip).catch(() => undefined);
     if (change === undefined || change.key !== draft.key || !(await claimsExactly(services, claims, change))) {
         draft.stop.abort();

@@ -71,7 +71,7 @@ export const verifyAtprotoSignature = (key: AtprotoKey, message: Uint8Array, sig
     try {
         const curve = key.curve === `secp256k1` ? secp256k1 : p256;
         return curve.verify(signature, message, key.publicKey, { prehash: true, lowS: true, format: `compact` });
-    // allow(silent-catch): a key that is no point on the curve throws in the library; it verifies nothing
+    // a key that is no point on the curve throws in the library; it verifies nothing
     } catch {
         return false;
     }

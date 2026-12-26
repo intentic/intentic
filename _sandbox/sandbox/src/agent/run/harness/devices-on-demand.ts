@@ -118,13 +118,13 @@ export const sessionHandle = (logsDir: string | undefined, conversationId: strin
         // A CLI a prune restarts is handed every server the one before had, added ones included, as its own.
         started: (running, servers) => {
             held = { running, servers, added: [] };
-            // allow(silent-catch): the record is a measurement (diagnostics tools); failing to write it costs the turn nothing.
+            // the record is a measurement (diagnostics tools); failing to write it costs the turn nothing.
             void recordSdkToolSchemas(logsDir, conversationId, servers).catch(() => undefined);
         },
         mounted: (name, config) => {
             held = held === undefined ? undefined : { running: held.running, servers: { ...held.servers, [name]: config }, added: [...held.added, name] };
             // An in-process server a loader added is recorded as it joins; an HTTP one is recorded by the door when listed.
-            // allow(silent-catch): the record is a measurement, as above.
+            // the record is a measurement, as above.
             void recordSdkToolSchemas(logsDir, conversationId, { [name]: config }).catch(() => undefined);
         },
         current: () => held,
@@ -212,7 +212,7 @@ const keptBy = async (note: DevicesNote): Promise<boolean> => {
         return false;
     }
     if (!note.resumed) {
-        // allow(silent-catch): a note left standing only mounts them early in a later turn, which every other runtime does.
+        // a note left standing only mounts them early in a later turn, which every other runtime does.
         await rm(note.path, { force: true }).catch(() => undefined);
         return false;
     }
@@ -276,7 +276,7 @@ export const devicesOnDemand = async (
         session.mounted(name, config);
         const path = notes.get(name);
         if (path !== undefined) {
-            // allow(silent-catch): unnoted, the next turn starts without them and its loader adds them again; this load stands.
+            // unnoted, the next turn starts without them and its loader adds them again; this load stands.
             await writeFile(path, `${new Date().toISOString()}\n`).catch(() => undefined);
         }
         return undefined;

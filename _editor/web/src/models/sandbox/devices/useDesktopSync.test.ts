@@ -1,7 +1,7 @@
 // What Enable sends the sandbox when it mints a sync pairing: the folder and takeover ride with the mint, and the
 // sandbox refuses a folder that is empty.
 const pair = jest.fn<SandboxRpc[`desktopSync`][`pair`]>(async () => ({ token: `pair`, mode: `sync`, code: `ABCD1234`, expiresIn: 600 }));
-// allow(editor-module-mock): a pairing is minted through the plain client of the sandbox on screen; only the daemon stands in.
+// a pairing is minted through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ desktopSync: { pair } }) }));
 
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";

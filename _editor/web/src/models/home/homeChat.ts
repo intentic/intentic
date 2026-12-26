@@ -12,12 +12,12 @@ import { useChat } from "../conversations/run/useChat";
 // opening the master view moves nothing in the shell's own chat. A tab of it already open is the same conversation, and
 // is reused rather than twinned.
 
-// allow(module-state): the conversation the master view's panel draws, one per window
+// the conversation the master view's panel draws, one per window
 export const homeConversation = shallowRef<Conversation | undefined>();
 
 // The sandbox whose home conversation the master view has on screen, ready for a message: what a sandbox made on Home
 // waits on for its first start, where no workspace is drawn for its gate to pass (AddSandboxOpening.vue).
-// allow(module-state): one master view per window
+// one master view per window
 export const homeShownFor = shallowRef<string | undefined>();
 
 // Each sandbox's home kept for this page load, so coming back to a sandbox finds its home as it was left.

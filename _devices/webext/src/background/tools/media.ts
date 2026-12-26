@@ -23,7 +23,7 @@ const fromWorker = async (url: string, why: string): Promise<Fetched> => {
             `The page could not fetch that file (${why}): it is served from ${host}, another site, which turns away requests from this page. This browser can fetch it itself only from a site you are allowed on, so ask_access for ${host}, then save it again.`,
         );
     }
-    // allow(silent-catch): the refusal below says the fetch failed; the network's own words name nothing to do
+    // the refusal below says the fetch failed; the network's own words name nothing to do
     const response = await fetch(url, { credentials: "include" }).catch(() => undefined);
     if (response === undefined || !response.ok) {
         throw new RefusedError(`Neither the page nor this browser could fetch that file from ${host}${response === undefined ? "" : ` (it answered ${response.status})`}.`);

@@ -78,9 +78,9 @@ export const createPageMarker = (line: CdpLine, text: string, log: (message: str
             const world = WorldSchema.parse(await line.send("Page.createIsolatedWorld", { frameId: targetId, worldName: WORLD }, sessionId));
             await line.send("Runtime.evaluate", { expression: ERASE_SCRIPT, contextId: world.executionContextId }, sessionId);
         } catch {
-            // allow(silent-catch): a page that closed or navigated away took its pill with it.
+            // a page that closed or navigated away took its pill with it.
         }
-        // allow(silent-catch): a session the browser already ended needs no letting go.
+        // a session the browser already ended needs no letting go.
         await line.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
     };
 

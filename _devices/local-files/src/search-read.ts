@@ -77,7 +77,7 @@ const compiled = (source: string, word: boolean, flags: string): RegExp | undefi
         try {
             return new RegExp(word ? bounded(source, unicode) : source, `${flags}${unicode ? `u` : ``}`);
         } catch {
-            // allow(silent-catch): a pattern the engine refuses is tried without Unicode mode, then read as plain text.
+            // a pattern the engine refuses is tried without Unicode mode, then read as plain text.
             continue;
         }
     }
@@ -109,7 +109,7 @@ const textOf = async (abs: string): Promise<string | undefined> => {
         const bytes = await handle.readFile();
         return bytes.subarray(0, SNIFF_BYTES).includes(0) ? undefined : bytes.toString(`utf8`);
     } catch {
-        // allow(silent-catch): a file that cannot be read is one there is nothing in to find.
+        // a file that cannot be read is one there is nothing in to find.
         return undefined;
     } finally {
         await handle?.close();

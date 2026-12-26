@@ -12,9 +12,9 @@ type ReaderNote = { readonly kind: `focus`; readonly id: string; readonly focuse
 
 const id = uuid();
 
-// allow(module-state): whether this window has the reader's focus, one answer per document
+// whether this window has the reader's focus, one answer per document
 const focusedHere = ref(false);
-// allow(module-state): the other windows of the app that say the reader is in them
+// the other windows of the app that say the reader is in them
 const focusedElsewhere = ref<ReadonlySet<string>>(new Set());
 
 export const readerHere: ComputedRef<boolean> = computed(() => focusedHere.value || focusedElsewhere.value.size > 0);

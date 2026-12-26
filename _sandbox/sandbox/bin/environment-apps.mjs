@@ -40,7 +40,7 @@ const containerBornAt = () => {
         const born = Date.now() - Math.round((uptime - Number(fields[19]) / 100) * 1000);
         return Number.isFinite(born) ? born : undefined;
     } catch {
-        // allow(silent-catch): no /proc to read means no birth to compare with, which reads as "not from the image".
+        // no /proc to read means no birth to compare with, which reads as "not from the image".
         return undefined;
     }
 };

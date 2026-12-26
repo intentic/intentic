@@ -71,7 +71,7 @@ export const createPhonePasswordsRoutes = (deps: PhonePasswordsDeps) => {
             if (who instanceof Response) {
                 return who;
             }
-            // allow(silent-catch): a body that is not JSON is answered as the 400 just below
+            // a body that is not JSON is answered as the 400 just below
             const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
             if (!parsed.success) {
                 return c.json({ error: `invalid request: ${parsed.error.issues[0]?.message ?? "unreadable body"}` }, 400);

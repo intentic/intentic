@@ -132,7 +132,7 @@ export const createAgentEnvelope = (store?: {
     const watched = new Map<string, Watched>();
     let latest = new Map<string, number>();
     let measured: MeasuredAgent[] = [];
-    // allow(silent-catch): measured agents that cannot be read are relearned; until then the envelope is the class's price
+    // measured agents that cannot be read are relearned; until then the envelope is the class's price
     const loaded = (store?.read() ?? Promise.resolve([])).then((agents) => {
         measured = [...agents.filter((agent) => agent.own === true), ...measured].slice(-AGENTS_KEPT);
     }, () => undefined);

@@ -49,7 +49,7 @@ const pingedNow = async (hub: Pick<Services["hostHub"], "client">, door: string,
     const answers = await Promise.all(
         doors.map(async (id): Promise<readonly [string, Pinged] | undefined> => {
             const client = hub.client(id);
-            // allow(silent-catch): a ping that fails or times out is no fresh answer; the last heartbeat is read instead.
+            // a ping that fails or times out is no fresh answer; the last heartbeat is read instead.
             const answer = await client?.ping(undefined, { signal: AbortSignal.timeout(FRESH_PING_MS) }).catch(() => undefined);
             return answer === undefined ? undefined : [id, { at: now(), answer }];
         }),
@@ -114,7 +114,7 @@ export const hostRoomSource = (whole: () => Services, now: () => number = Date.n
         self = { at: now(), door: await hostRunningSelf(services) };
         if (self.door === undefined && ownSlug(services) !== undefined && services.hostHub.connected().length > 0 && now() - listedAt >= FIND_SELF_MS) {
             listedAt = now();
-            // allow(silent-catch): a listing that failed leaves the host unknown, which is no constraint; the next one is in FIND_SELF_MS
+            // a listing that failed leaves the host unknown, which is no constraint; the next one is in FIND_SELF_MS
             void devices(services).catch(() => undefined);
         }
         return self.door;
@@ -125,7 +125,7 @@ export const hostRoomSource = (whole: () => Services, now: () => number = Date.n
             reader ??= hostRoomReader(services.hostHub, now);
             return await reader(await selfDoor(services), options);
         } catch {
-            // allow(silent-catch): a host part that cannot be read is no host part, and the sandbox's own reading stands
+            // a host part that cannot be read is no host part, and the sandbox's own reading stands
             return undefined;
         }
     };

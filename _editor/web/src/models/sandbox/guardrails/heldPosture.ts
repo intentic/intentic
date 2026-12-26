@@ -33,7 +33,7 @@ const heldFor = (sandboxId: string): GuardrailPosture | undefined => {
     return parsed.success ? parsed.data : undefined;
 };
 
-// allow(module-state): one write in flight per sandbox, across every caller in this window.
+// one write in flight per sandbox, across every caller in this window.
 const writing = new Set<string>();
 
 // A refusal the daemon will give again however often it is asked: not found (no guardrails routes), forbidden, invalid.

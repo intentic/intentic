@@ -112,7 +112,7 @@ export const mountAt = (target) => {
             }
         }
     } catch {
-        // allow(silent-catch): no mountinfo to read is no mount anybody can show, which is what undefined says.
+        // no mountinfo to read is no mount anybody can show, which is what undefined says.
         return undefined;
     }
     return found;
@@ -154,7 +154,7 @@ const readMark = () => {
     try {
         named = String(JSON.parse(readFileSync(VOLUME_MARK, "utf8"))?.volume ?? "");
     } catch {
-        // allow(silent-catch): a mark that does not parse still says a volume was seen; only its name is lost.
+        // a mark that does not parse still says a volume was seen; only its name is lost.
     }
     return { volume: VOLUME_NAME.test(named) ? named : undefined };
 };
@@ -185,7 +185,7 @@ export const storePlace = () => {
             mkdirSync(dirname(VOLUME_MARK), { recursive: true });
             writeFileSync(VOLUME_MARK, `${JSON.stringify({ volume: place.volume, seenAt: new Date().toISOString() })}\n`);
         } catch {
-            // allow(silent-catch): a history volume that cannot be written loses only the warning a detached store would get.
+            // a history volume that cannot be written loses only the warning a detached store would get.
         }
     }
     return place;
@@ -213,7 +213,7 @@ export const emptyDir = (path) => {
     try {
         return readdirSync(path).length === 0;
     } catch {
-        // allow(silent-catch): a folder that cannot be listed is not one to mount over.
+        // a folder that cannot be listed is not one to mount over.
         return false;
     }
 };
@@ -240,7 +240,7 @@ export const ensureStore = () => {
         try {
             rmdirSync("/nix");
         } catch {
-            // allow(silent-catch): an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
+            // an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
         }
         return die(
             `Nix is not available in this sandbox yet: /nix is not a volume here, and this container may not mount one (${(bound.stderr || bound.error?.message || "mount failed").trim().split("\n")[0]}). The sandbox's own Nix volume arrives with its next update or restart through ic; until then, put the tool in the overlay (\`environment propose\`, the environment skill).`,
@@ -388,7 +388,7 @@ export const boot = () => {
             try {
                 rmdirSync("/nix");
             } catch {
-                // allow(silent-catch): an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
+                // an empty /nix left behind costs nothing but a PATH entry that resolves to nothing.
             }
             process.stderr.write(
                 `intentic: the Nix store in ${FALLBACK} could not be bound onto /nix (${(bound.stderr ?? "").trim().split("\n")[0]}), so its tools are off PATH until it can\n`,
@@ -416,7 +416,7 @@ export const elfArch = (path) => {
         }
         return ELF_MACHINES[header[5] === 2 ? header.readUInt16BE(18) : header.readUInt16LE(18)];
     } catch {
-        // allow(silent-catch): no nix to read is no architecture to compare, which is what undefined says.
+        // no nix to read is no architecture to compare, which is what undefined says.
         return undefined;
     } finally {
         if (fd !== undefined) {

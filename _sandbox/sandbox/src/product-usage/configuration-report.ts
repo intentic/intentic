@@ -64,7 +64,7 @@ const readMachine = async (services: Pick<Services, "config" | "workspace">, env
         readCgroup(),
         statfs(services.workspace.root)
             .then((volume) => volume.blocks * volume.bsize)
-            // allow(silent-catch): a disk that cannot be read is left out of what is sent.
+            // a disk that cannot be read is left out of what is sent.
             .catch(() => undefined),
     ]);
     return {

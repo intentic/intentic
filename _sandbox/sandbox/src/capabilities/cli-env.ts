@@ -42,7 +42,7 @@ export const cliEnvOf = async (host: ExtensionHost, options: CliEnvOptions): Pro
             continue;
         }
         const suffix = envSuffix(capability.id);
-        // allow(silent-catch): an unreadable policy file reads as gateway delivery, which withholds rather than hands over.
+        // an unreadable policy file reads as gateway delivery, which withholds rather than hands over.
         const delivery = await options.delivery(capability.id).catch((): CredentialDelivery => "gateway");
         const brokered = delivery === "raw" ? undefined : await brokeredEnvOf(connector.spec, capability.config, capability.id, options.gateway);
         const vars = brokered?.env ?? { ...contributionEnv(connector.spec, capability.config), ...rawRouteEnv(connector.spec, capability.config) };

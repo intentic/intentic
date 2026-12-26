@@ -77,7 +77,7 @@ export const parsePqSumsSignature = (text: string): PqSumsSignature => {
     try {
         parsed = JSON.parse(text);
     } catch {
-        // allow(silent-catch): said as the refusal below, which names the file
+        // said as the refusal below, which names the file
         parsed = undefined;
     }
     const signature = PqSumsSignatureSchema.safeParse(parsed);

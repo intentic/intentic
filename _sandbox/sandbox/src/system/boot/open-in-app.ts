@@ -37,7 +37,7 @@ const appAnswersAt = async (origin: string): Promise<boolean> => {
         await response.body?.cancel();
         return response.status < 500;
     } catch {
-        // allow(silent-catch): an app that cannot be reached is the answer this asks for
+        // an app that cannot be reached is the answer this asks for
         return false;
     }
 };

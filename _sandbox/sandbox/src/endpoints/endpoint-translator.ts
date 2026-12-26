@@ -174,7 +174,7 @@ export const endpointsPut = (fetchFn: typeof fetch, managementUrl: string, auth:
         if (response.ok) {
             return { ok: true, status: response.status };
         }
-        // allow(silent-catch): a refusal whose body cannot be read is still answered, by its status alone.
+        // a refusal whose body cannot be read is still answered, by its status alone.
         const reason = (await response.text().catch(() => "")).trim().slice(0, REASON_CHARS);
         return reason === "" ? { ok: false, status: response.status } : { ok: false, status: response.status, reason };
     };

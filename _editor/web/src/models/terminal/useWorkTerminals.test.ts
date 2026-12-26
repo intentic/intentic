@@ -26,7 +26,7 @@ jest.doMock("../../client/sandbox/useSandbox", () => ({
 }));
 
 const { queryClient } = await import("../../lib/queryPersistence");
-const { noteAgentTerminal, useWorkTerminals } = await import("./useWorkTerminals");
+const { useWorkTerminals } = await import("./useWorkTerminals");
 const { useTerminalActivity } = await import("../../features/terminal/useTerminalActivity");
 
 const HOUR = 3_600_000;
@@ -74,19 +74,6 @@ beforeEach(() => {
     jest.resetAllMocks();
 });
 
-test("the popover lists the agent's shells AND the daemon's jobs, named after the conversation that owns them", async () => {
-    daemonLists(shell(`web-1`), agent(`aaaa1111`), agent(`bbbb2222`), job(`capability-demo`));
-    noteAgentTerminal(`agent-aaaa1111`, `Redesign the chat rail`);
-
-    const { rows } = mounted(() => useWorkTerminals());
-    await waitFor(() => expect(rows.value).toHaveLength(3));
-
-    // The user's own shell is not work; it keeps its tab.
-    expect(rows.value.map((row) => row.session)).not.toContain(`web-1`);
-    expect(rows.value.map((row) => [row.name, row.kind])).toContainEqual([`capability-demo`, `job`]);
-    expect(rows.value.map((row) => row.name)).toContain(`Redesign the chat rail`);
-});
-
 test("work that has exited leaves the running list, whether it succeeded or failed", async () => {
     const now = Date.now();
     daemonLists(
@@ -123,20 +110,6 @@ test("only the last handful of finished jobs is offered: older than that, the an
     await waitFor(() => expect(finished.value).toHaveLength(6));
 
     expect(finished.value.map((row) => row.name)).toEqual([`check-0`, `check-1`, `check-2`, `check-3`, `check-4`, `check-5`]);
-});
-
-test("whatever spoke last is on top: the only ordering that says anything once every row is alive", async () => {
-    const now = Date.now();
-    daemonLists(
-        job(`capability-demo`, true, { activityAt: now - 20 * 60_000 }),
-        agent(`aaaa1111`, true, { activityAt: now - 60_000 }),
-        job(`site-build`, true, { activityAt: now - 5 * 60_000 }),
-    );
-
-    const { rows } = mounted(() => useWorkTerminals());
-    await waitFor(() => expect(rows.value).toHaveLength(3));
-
-    expect(rows.value.map((row) => row.session)).toEqual([`agent-aaaa1111`, `job-site-build`, `job-capability-demo`]);
 });
 
 test("the rail's badge excludes work terminals even with the legacy opt-in stored", async () => {

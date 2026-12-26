@@ -110,7 +110,7 @@ export const answerOf = async <Args extends unknown[], Result>(tabId: number, fu
         const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
         return frame?.result ?? undefined;
     } catch {
-        // allow(silent-catch): every way Chrome fails here means the page gave no answer, which afterAction explains
+        // every way Chrome fails here means the page gave no answer, which afterAction explains
         return undefined;
     }
 };
@@ -157,7 +157,7 @@ const pageAfter = async (from: SandboxKey, permitted: TargetTab): Promise<{ read
         try {
             return await read(await targetTab(from, "read", permitted.id));
         } catch {
-            // allow(silent-catch): what refused the read is said as a page that could not be shown, never as its address
+            // what refused the read is said as a page that could not be shown, never as its address
             return { page: `(The page could not be read just now: it is still loading, or it moved again. Take a snapshot in a moment.)`, url: permitted.url };
         }
     }
@@ -168,7 +168,7 @@ const pageAfter = async (from: SandboxKey, permitted: TargetTab): Promise<{ read
 // address is a move, and its address is never repeated.
 const unreadable = async (tabId: number, before: DocumentMark, done: Done, reason: string): Promise<string> => {
     const lead = done.answered ? done.did : `UNKNOWN whether ${done.attempt} took effect`;
-    // allow(silent-catch): a closed tab is answered as closed
+    // a closed tab is answered as closed
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (tab === undefined) {
         return done.answered ? `${done.did}; the tab then closed.` : `${lead}: the tab closed before it could be checked.`;
@@ -447,7 +447,7 @@ export const screenshot = async (from: SandboxKey, tabId?: number, capMs: number
         return { data: await fitCapture(dataUrl), mimeType: "image/png" };
     } finally {
         if (restore) {
-            // allow(silent-catch): the person may have closed or moved the window meanwhile; the picture is taken either way
+            // the person may have closed or moved the window meanwhile; the picture is taken either way
             await chrome.windows.update(windowId, { state: "minimized" }).catch(() => undefined);
         }
     }

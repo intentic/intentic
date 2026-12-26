@@ -13,7 +13,7 @@ import { CODE_LENGTH, codeDigits, codeSpent, EmailCodeError, plausibleAddress } 
 
 // How long a fresh code holds the resend button back: the platform limits how often one address is mailed (HTTP 429),
 // and a countdown says so before the refusal does.
-export const RESEND_AFTER_MS = 60_000;
+const RESEND_AFTER_MS = 60_000;
 
 export type EmailCodeStep = `address` | `code`;
 

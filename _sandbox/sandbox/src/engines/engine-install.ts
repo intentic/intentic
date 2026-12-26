@@ -255,9 +255,9 @@ const stage = async (
     // Emptied first, but for the part of this version's own download, which this install goes on from: this engine has no
     // other install under way (`installing`), so what is here is what a daemon that stopped mid-install left, or a
     // download of a version nobody asks for any more, and nothing else removes it from the volume.
-    // allow(silent-catch): no staging folder yet is nothing left over, and any other failure to read it is the same to an install.
+    // no staging folder yet is nothing left over, and any other failure to read it is the same to an install.
     const left = await readdir(staging).catch(() => []);
-    // allow(silent-catch): a leftover that cannot be removed costs its space, and must not cost the install.
+    // a leftover that cannot be removed costs its space, and must not cost the install.
     await Promise.all(left.filter((name) => name !== partName).map((name) => rm(join(staging, name), { recursive: true, force: true }).catch(() => undefined)));
     await mkdir(staging, { recursive: true }).catch(() => undefined);
     const prefix = await mkdtemp(join(staging, `${version}-`)).catch(() => mkdtemp(join(tmpdir(), `engine-${descriptor.id}-`)));

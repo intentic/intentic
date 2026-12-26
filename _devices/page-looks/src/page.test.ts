@@ -58,7 +58,7 @@ describe(`the script in a frame`, () => {
         link.intenticLooks = dark(true);
         link.intenticLooksSay = (word) => said.push(word);
         drawn(document);
-        // allow(test-dynamic-import): the script runs as it is loaded, and what it runs in has to stand before it.
+        // the script runs as it is loaded, and what it runs in has to stand before it.
         await import(`./page.js`);
         await waitFor(() => {
             if (first.adoptedStyleSheets.length === 0) {

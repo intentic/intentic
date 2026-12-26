@@ -178,7 +178,7 @@ const listed = async (search: RgSearch, probe: RgProbe, options: ProbeOptions, s
         );
         more = run.stopped;
     } catch {
-        // allow(silent-catch): the budget ran out, or rg could not start; whatever it listed before is still true.
+        // the budget ran out, or rg could not start; whatever it listed before is still true.
         more = true;
     }
     return hitOf(probe.kind, found, more);
@@ -223,7 +223,7 @@ const scanned = async (kind: ProbeKind, options: TextScanOptions, signal: AbortS
         const scan = await scanText({ ...options, signal, maxHits: FILE_CAP, onGroup: (group) => found.push(group.path) });
         more = scan.ceiling;
     } catch {
-        // allow(silent-catch): the budget ran out, or the pattern does not read this way; what was found is still true.
+        // the budget ran out, or the pattern does not read this way; what was found is still true.
         more = true;
     }
     return hitOf(kind, found, more);

@@ -138,7 +138,7 @@ const portalChord = async (portal: RemoteDesktop, combo: string): Promise<void> 
         await tap(portal, chord.key);
     } finally {
         for (const modifier of held.toReversed()) {
-            // allow(silent-catch): letting go is best effort once the session itself is what failed
+            // letting go is best effort once the session itself is what failed
             await portal.keysym(modifier, false).catch(() => undefined);
         }
     }

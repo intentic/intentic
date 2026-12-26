@@ -82,7 +82,7 @@ export interface DaemonBaseline {
 }
 
 export const baselineOf = async (config: Config, machine: DaemonMachine): Promise<DaemonBaseline> => {
-    // allow(silent-catch): an unreadable machine leaves no baseline, which `read: false` says to the wait
+    // an unreadable machine leaves no baseline, which `read: false` says to the wait
     const detail = await getMachineDetail(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => undefined);
     return { read: detail !== undefined, exitedAt: detail?.exitedAt, running: detail?.state === `started` };
 };
@@ -123,7 +123,7 @@ const endOf = (baseline: DaemonBaseline, detail: FlyMachineDetail): DaemonVerdic
 
 // One exec's stdout, or undefined when Fly refused it or the command failed.
 const execOut = async (config: Config, machine: DaemonMachine, command: readonly string[]): Promise<string | undefined> => {
-    // allow(silent-catch): an exec Fly refuses says nothing of the daemon; the budget still decides what silence means
+    // an exec Fly refuses says nothing of the daemon; the budget still decides what silence means
     const answer = await execMachine(config.hosted.flyApiToken, machine.appName, machine.machineId, command, HEALTH_EXEC_SECONDS).catch(
         () => undefined,
     );
@@ -146,7 +146,7 @@ export const askCrashLoopRestarts = async (config: Config, machine: DaemonMachin
 
 // One look at the machine and its daemon; a verdict when this look decides one.
 const look = async (config: Config, machine: DaemonMachine, baseline: DaemonBaseline, seen: Seen): Promise<DaemonVerdict | undefined> => {
-    // allow(silent-catch): an unreadable machine is one more poll; its daemon's silence is judged by the budget
+    // an unreadable machine is one more poll; its daemon's silence is judged by the budget
     const detail = await getMachineDetail(config.hosted.flyApiToken, machine.appName, machine.machineId).catch(() => undefined);
     const ended = detail === undefined ? undefined : endOf(baseline, detail);
     if (ended !== undefined || detail?.state !== `started`) {

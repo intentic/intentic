@@ -54,7 +54,7 @@ export const snapshotLink = (text: string): string | undefined => SNAPSHOT_LINK.
 export const readBackendFile = async (link: string, outputDir: string | undefined): Promise<{ readonly path: string; readonly text: string } | undefined> => {
     const candidates = isAbsolute(link) ? [link] : [resolve(process.cwd(), link), ...(outputDir === undefined ? [] : [join(outputDir, basename(link))])];
     for (const path of candidates) {
-        // allow(silent-catch): a candidate that cannot be read is the wrong guess at where the file is; the next is tried.
+        // a candidate that cannot be read is the wrong guess at where the file is; the next is tried.
         const text = await readFile(path, "utf8").catch(() => undefined);
         if (text !== undefined) {
             return { path, text };
@@ -73,7 +73,7 @@ export const saveSnapshot = async (outputDir: string | undefined, yaml: string):
         mkdir(outputDir, { recursive: true })
             .then(() => writeFile(path, yaml, "utf8"))
             .then(() => path)
-            // allow(silent-catch): a snapshot that could not be saved leaves the note without a path; the answer is in hand.
+            // a snapshot that could not be saved leaves the note without a path; the answer is in hand.
             .catch(() => undefined)
     );
 };

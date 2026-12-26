@@ -163,7 +163,7 @@ export const remoteHello = (link: HelperLink, pin: () => Promise<HelloPin | unde
                 // The last answer now, and a fresh one asked for behind whatever holds the line: none yet reads as no
                 // Hello to add, which the next read corrects.
                 if (known === undefined || now() - known.at >= AVAILABLE_FRESH_MS) {
-                    // allow(silent-catch): the next read asks again; this one already answered from what was known
+                    // the next read asks again; this one already answered from what was known
                     ask().catch(() => undefined);
                 }
                 return known?.available === true;

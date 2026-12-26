@@ -23,7 +23,7 @@ export const gitDirOf = async (checkout: string): Promise<string | undefined> =>
         if ((await handle.stat()).isDirectory()) {
             return entry;
         }
-        // allow(silent-catch): an unreadable pointer has always meant no usable checkout to this filesystem probe.
+        // an unreadable pointer has always meant no usable checkout to this filesystem probe.
         named = (await handle.readFile("utf8").catch(() => "")).match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
     } finally {
         await handle.close();
@@ -54,7 +54,7 @@ export const checkedOutBranch = async (checkout: string): Promise<string | undef
 // The common dir behind an admin dir: `commondir`'s target resolved against the admin dir, or the admin dir itself
 // when it has none (a main checkout, a submodule).
 export const commonDirOf = async (gitDir: string): Promise<string> => {
-    // allow(silent-catch): preserve the probe's fallback to the admin directory when no common directory can be read.
+    // preserve the probe's fallback to the admin directory when no common directory can be read.
     const named = (await readFile(join(gitDir, "commondir"), "utf8").catch(() => "")).trim();
     return named === "" ? gitDir : resolve(gitDir, named);
 };

@@ -114,7 +114,7 @@ const withPage = async (said: string, tabId: number, read: PageReader): Promise<
 // is not named, as list_tabs does not name one (tools/tabs.ts), whatever address Chrome hands over; its refusal says
 // what may be said about it.
 const moved = async (tabId: number, from: string, waitedMs: number, read: PageReader): Promise<string> => {
-    // allow(silent-catch): a tab gone by now is said without where it went, and the read below says why
+    // a tab gone by now is said without where it went, and the read below says why
     const now = await chrome.tabs.get(tabId).catch(() => undefined);
     const ended = `The wait ended after ${spoken(waitedMs)} because the page was replaced`;
     const after = `Nothing was waited for on the new page. If what you expect belongs to it, wait again.`;
@@ -131,7 +131,7 @@ const moved = async (tabId: number, from: string, waitedMs: number, read: PageRe
 // A round that did not come back: the tab closed, was unloaded, navigated, or the page froze. Asks the page once more
 // where the wait stands, after any load in flight, and answers with what is true.
 const afterSilence = async (tabId: number, id: string, conditions: WaitConditions, waitedMs: number): Promise<WaitRound | "replaced"> => {
-    // allow(silent-catch): Chrome rejects get() for a closed tab, and a closed tab is the answer given just below
+    // Chrome rejects get() for a closed tab, and a closed tab is the answer given just below
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (tab === undefined) {
         throw new RefusedError(`The tab was closed after ${spoken(waitedMs)} of waiting, so there is nothing left to wait on.`);

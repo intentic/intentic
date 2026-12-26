@@ -15,7 +15,7 @@ export const hostAgentsHost = (): LocalAgentsHost => ({
     onDraft: (listener: () => void) => {
         const heard = listen(DRAFT_EVENT, () => listener());
         return () => {
-            // allow(silent-catch): a listener that never attached has nothing to detach
+            // a listener that never attached has nothing to detach
             void heard.then((stop) => stop()).catch(() => undefined);
         };
     },

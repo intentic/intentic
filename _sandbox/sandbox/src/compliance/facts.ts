@@ -111,7 +111,7 @@ const atRestKeyReadable = (): boolean => {
         accessSync(path, constants.R_OK);
         return true;
     } catch {
-        // allow(silent-catch): an unreadable key file is exactly what `false` reports.
+        // an unreadable key file is exactly what `false` reports.
         return false;
     }
 };

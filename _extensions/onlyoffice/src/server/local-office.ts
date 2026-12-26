@@ -73,12 +73,12 @@ const json = <Body>(status: number, body: Body): Response =>
 
 // What the viewer asks to open, or undefined for a body that is not that request.
 const openRequestOf = async (request: Request): Promise<OpenRequest | undefined> =>
-    // allow(silent-catch): a body that is not JSON is the caller's mistake, answered as a 400 like any other bad body.
+    // a body that is not JSON is the caller's mistake, answered as a 400 like any other bad body.
     parseOpen(await request.json().catch(() => undefined));
 
 // What a request's JSON body names as `path`, or undefined for a body that names none.
 const pathIn = async (request: Request): Promise<string | undefined> => {
-    // allow(silent-catch): a body that is not JSON names no path, answered as a 400 like any other bad body.
+    // a body that is not JSON names no path, answered as a 400 like any other bad body.
     const body: { readonly path?: unknown } | null = await request.json().catch(() => null);
     return workspacePath(body?.path);
 };

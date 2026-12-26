@@ -15,7 +15,7 @@ export const UNATTENDED_AFTER_MS = 30 * 60_000;
 
 type AttendanceNote = { readonly kind: `ask` } | { readonly kind: `used`; readonly at: number };
 
-// allow(module-state): one answer per window, which the app's windows agree on over the channel
+// one answer per window, which the app's windows agree on over the channel
 const inUse = ref(true);
 // The last use this window knows of beyond its own input: another window's, or this one being brought back.
 let knownAt = Date.now();

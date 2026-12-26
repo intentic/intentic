@@ -85,7 +85,7 @@ const dailyLimits = (now: () => number) => {
 
 // The body as the message route takes it, or the answer refusing it.
 const messageOf = async (request: Request): Promise<WebchatMessage | Response> => {
-    // allow(silent-catch): a body that is not JSON is refused below as an invalid message, which is all it says
+    // a body that is not JSON is refused below as an invalid message, which is all it says
     const raw: unknown = await request.json().catch(() => undefined);
     const parsed = WebchatMessageSchema.safeParse(raw);
     return parsed.success ? parsed.data : refused(`invalid message body`, 400);

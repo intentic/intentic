@@ -8,7 +8,7 @@ import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Every call the page makes, by the procedure's name.
 const rpc = jest.fn<(procedure: string, input?: unknown) => Promise<object>>();
-// allow(editor-module-mock): the doors are paired and polled through the plain client of the sandbox on screen; only the daemon stands in.
+// the doors are paired and polled through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 
 const { HOST_DOOR, usePeerConnect } = await import(`./usePeerConnect`);

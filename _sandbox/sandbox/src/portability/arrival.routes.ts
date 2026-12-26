@@ -14,7 +14,7 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 // Four calls — plan, scan, apply, delete — and the format is never one of them: the daemon sniffs it from the bytes.
 // Beside them, the two for model API keys alone (migrations/provider-keys.ts), which hold nothing between calls.
 
-// allow(module-state): one entry per composed Services, collected with it; nothing outlives the daemon that made it.
+// one entry per composed Services, collected with it; nothing outlives the daemon that made it.
 const pipelines = new WeakMap<Services, Arrivals>();
 
 // The daemon's one pipeline: the upload's plan, read by the raw route, is the one the procedures apply.

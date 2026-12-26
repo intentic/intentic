@@ -153,7 +153,7 @@ export const githubWorld = async (kind: WorldKind, clientFor: typeof forgeClient
         };
     } catch (error) {
         await cleanup.close().catch(() => {
-            // allow(silent-catch): the setup failure is the one to report; cleanup failures behind it add nothing.
+            // the setup failure is the one to report; cleanup failures behind it add nothing.
         });
         throw error;
     }

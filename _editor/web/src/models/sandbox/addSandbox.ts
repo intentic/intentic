@@ -78,7 +78,7 @@ export const newSandboxLink = (machine?: `hosted`, tier?: string): RouteLocation
     return { path: toHome(), query };
 };
 
-// allow(module-state): one Add sandbox dialog for the window, asked for from wherever its press is
+// one Add sandbox dialog for the window, asked for from wherever its press is
 const asked = ref(false);
 
 /** Whether the dialog is up. */
@@ -97,9 +97,9 @@ export const closeAddSandbox = (): void => {
 // THE DIALOG'S RUN OUTLIVES THE DIALOG (2026-12-16), as Home's new sandbox does (features/home/newSandbox/newSandbox.ts):
 // from Create, the shell keeps the dialog's run mounted with the dialog put away, until the run is over, so closing it
 // mid-press and opening it again shows the press still going rather than a fresh form whose Create made a second sandbox.
-// allow(module-state): the dialog's run kept once Create was pressed, whether the dialog is up or not
+// the dialog's run kept once Create was pressed, whether the dialog is up or not
 const kept = ref(false);
-// allow(module-state): bumped as a kept run ends, so the next press is made by a fresh run rather than a spent one
+// bumped as a kept run ends, so the next press is made by a fresh run rather than a spent one
 const generation = ref(0);
 
 /** Whether a run the dialog started is kept going with the dialog put away. */
@@ -118,7 +118,7 @@ export const endAddSandbox = (): void => {
     generation.value += 1;
 };
 
-// allow(module-state): Home's new sandbox dialog asked for in place on a desktop, over whatever the reader is on
+// Home's new sandbox dialog asked for in place on a desktop, over whatever the reader is on
 const askedHere = ref(false);
 
 /** Whether a desktop press asked for Home's new sandbox dialog where the reader is (features/home/newSandbox/newSandbox.ts). */
@@ -138,7 +138,7 @@ export const closeNewSandbox = (): void => {
 // on a dev server that is hundreds of module requests, and the owner pressed Add sandbox in a sandbox, landed on Home and
 // saw no dialog for seconds. The shell, which owns the chunk, registers its fetch here; it runs once the shell is idle
 // and again whenever a pointer rests on a way to the press (the switcher, Home's +), so the press finds it loaded.
-// allow(module-state): the shell's fetch of the add's chunk, one per window
+// the shell's fetch of the add's chunk, one per window
 let warmer: (() => Promise<void>) | undefined;
 
 /** The shell names how the add's chunk is fetched; a second call replaces the first. */
@@ -148,7 +148,7 @@ export const setAddSandboxWarmer = (load: () => Promise<void>): void => {
 
 /** Fetches the add's chunk ahead of the press; a failure is the press's to surface, not this. */
 export const warmAddSandbox = (): void => {
-    // allow(silent-catch): a warm that failed changes nothing; the press fetches again and recovers its own failure
+    // a warm that failed changes nothing; the press fetches again and recovers its own failure
     void warmer?.().catch(() => undefined);
 };
 

@@ -61,7 +61,7 @@ export const removeRolePrompt = async (root: string, id: string): Promise<void> 
     await rm(rolePromptPath(root, id), { force: true });
 };
 
-// allow(silent-catch): a kit is a folder the owner edits by hand, so a skill file that cannot be read is one the kit lacks
+// a kit is a folder the owner edits by hand, so a skill file that cannot be read is one the kit lacks
 const readKitFile = (path: string): Promise<string | undefined> => readFile(path, "utf8").catch(() => undefined);
 
 // Directory name wins over a disagreeing frontmatter `name:`, since the directory is what the loader keys by. Undefined

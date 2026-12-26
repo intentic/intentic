@@ -36,29 +36,17 @@ describe(`installDocumentAppearance`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
     });
 
-    it(`makes a skin picked in another window land here`, async () => {
+    it.each([
+        [`ui-skin`, `sanctum`, `data-skin`],
+        [`ui-wallpaper`, `mist`, `data-wallpaper`],
+        [`ui-color-scheme`, `dark`, `data-mode`],
+        [`ui-text-size`, `large`, `data-text-size`],
+    ])(`makes %s, set to %s in another window, land here`, async (key, raw, attribute) => {
         await boot();
-        receivePreferenceChange({ key: `ui-skin`, raw: `sanctum` });
+        receivePreferenceChange({ key, raw });
 
-        expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
+        expect(root().getAttribute(attribute)).toBe(raw);
     });
-
-    it(`makes a wallpaper picked in another window land here`, async () => {
-        await boot();
-        receivePreferenceChange({ key: `ui-wallpaper`, raw: `mist` });
-
-        expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);
-    });
-
-    it(`makes the scheme and the text size land here too`, async () => {
-        await boot();
-        receivePreferenceChange({ key: `ui-color-scheme`, raw: `dark` });
-        receivePreferenceChange({ key: `ui-text-size`, raw: `large` });
-
-        expect(root().getAttribute(`data-mode`)).toBe(`dark`);
-        expect(root().getAttribute(`data-text-size`)).toBe(`large`);
-    });
-
 
     // The Theme row's Light stores both halves. Dark is Sanctum (2026-12-03), so `none` is plain only under a light
     // scheme, and the scheme is one instance per window that an earlier case may have left dark.

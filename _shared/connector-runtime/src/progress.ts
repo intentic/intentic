@@ -133,7 +133,7 @@ const shortUrl = (url: string, max: number): string => {
         const parsed = new URL(url);
         return ellipsize(`${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`, max);
     } catch {
-        // allow(silent-catch): a target that is not a URL is shown as the text it is
+        // a target that is not a URL is shown as the text it is
         return ellipsize(url, max);
     }
 };

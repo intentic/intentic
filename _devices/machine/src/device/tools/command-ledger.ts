@@ -38,7 +38,7 @@ const LINUX = process.platform === "linux";
 // A kernel without the file has no boot to tell apart, and nothing is recorded.
 const bootId = async (): Promise<string> => ((await readTextIfExists("/proc/sys/kernel/random/boot_id")) ?? "").trim();
 
-// allow(silent-catch): no such process is the answer this asks for
+// no such process is the answer this asks for
 const leaderStart = async (pid: number): Promise<string | undefined> => startTimeOf(await readFile(`/proc/${pid}/stat`, "utf8").catch(() => ""));
 
 const groupAnswers = (pgid: number): boolean => {
@@ -64,7 +64,7 @@ const save = (): Promise<void> => {
         const groups = [...running].map(([pgid, started]) => ({ pgid, started }));
         await writeFileAtomic(ledgerPath, JSON.stringify({ boot: await (boot ??= bootId()), groups }));
     });
-    // allow(silent-catch): a ledger that did not land costs only the cleanup after a crash, never the command
+    // a ledger that did not land costs only the cleanup after a crash, never the command
     writes = writes.catch(() => undefined);
     return writes;
 };

@@ -22,7 +22,7 @@ const cleanStorage = jest.fn(
         }),
 );
 const realSandboxRpc = { ...actualSandboxRpc };
-// allow(editor-module-mock): a clean goes to the sandbox on screen through its plain client; only the daemon stands in.
+// a clean goes to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({ system: { cleanStorage: (input, options) => cleanStorage(input, options) } }),

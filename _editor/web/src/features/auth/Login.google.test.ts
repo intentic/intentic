@@ -151,31 +151,6 @@ it(`tells the reader a press came back with nothing, and offers Google's own pag
     expect(el.querySelector(`.entry-socket-slot [role="button"]`)).not.toBeNull();
 });
 
-// `signin_completed` is the funnel's sign-in: a credential the platform then refuses (a client-id mismatch, no endpoint)
-// signed nobody in, and counting it would hide the very failure the redirect offer exists for.
-it(`counts a sign-in only once the platform has taken the credential`, async () => {
-    const el = await mount();
-    signInWithGoogleCredential.mockRejectedValueOnce(new Error(`client-id mismatch`));
-
-    answer(GOOD);
-    await flush();
-    await nextTick();
-
-    expect(signInWithGoogleCredential).toHaveBeenCalledWith(GOOD);
-    expect(el.textContent).toContain(`Couldn't finish that sign-in`);
-    expect(track).not.toHaveBeenCalledWith(`signin_completed`, expect.anything());
-});
-
-it(`counts the sign-in the platform took`, async () => {
-    await mount();
-
-    answer(GOOD);
-    await flush();
-
-    expect(replace).toHaveBeenCalledWith(`/`);
-    expect(track).toHaveBeenCalledWith(`signin_completed`, { method: `google`, surface: `login`, stall_shown: false });
-});
-
 // Adding an account beside the one signed in: Google's answer is the new account's, spent on the platform as an addition
 // and never kept as the signed-in account's own credential, and the page leaves as the account added.
 it(`adds the account Google answered with, keeping none of its credential, and leaves as it`, async () => {

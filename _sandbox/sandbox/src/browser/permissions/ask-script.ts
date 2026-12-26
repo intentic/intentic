@@ -31,7 +31,7 @@ const prelude = (names: AskScriptNames): string => `
   // The one place a throw is let go: what the page itself made throw (a frozen global, its own callback) must never
   // break the page, so the wrapped call goes on as it would have without the wrapper, and 'otherwise' is what it
   // answers instead.
-  // allow(silent-catch): page-side, where nothing is listening and a thrown error would be the page's to see
+  // page-side, where nothing is listening and a thrown error would be the page's to see
   const quietly = (work, otherwise) => { try { return work(); } catch { return otherwise; } };
   const call = globalThis[${JSON.stringify(names.binding)}];
   if (typeof call !== 'function') return;

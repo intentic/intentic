@@ -283,7 +283,7 @@ export const isLocalModelServer = (baseUrl: string): boolean => {
     try {
         hostname = new URL(baseUrl).hostname;
     } catch {
-        // allow(silent-catch): text that is no URL names no server; the endpoint's own probe is what reports it.
+        // text that is no URL names no server; the endpoint's own probe is what reports it.
         return false;
     }
     const host = hostname.toLowerCase().replace(/\.$/, "");

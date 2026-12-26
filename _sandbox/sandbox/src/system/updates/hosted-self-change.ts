@@ -82,7 +82,7 @@ async function* followBuild(door: HostedSelfDoor, started: HostedBuildState): As
             return;
         }
         await door.wait(door.pollMs ?? POLL_MS);
-        // allow(silent-catch): a read that fails is not a verdict on the build: the next one asks again, until FOLLOW_MS.
+        // a read that fails is not a verdict on the build: the next one asks again, until FOLLOW_MS.
         const status = await door.build().catch(() => undefined);
         const now = status?.data?.build ?? undefined;
         if (now === undefined) {
@@ -98,7 +98,7 @@ async function* followBuild(door: HostedSelfDoor, started: HostedBuildState): As
 
 // Whether the platform's last build was of this recipe and failed. Unread, it is tried: a build that fails restarts nothing.
 const failedBefore = async (door: HostedSelfDoor, hash: string): Promise<boolean> => {
-    // allow(silent-catch): an unreadable status is no verdict on the recipe
+    // an unreadable status is no verdict on the recipe
     const status = await door.build().catch(() => undefined);
     const build = status?.data?.build ?? undefined;
     return build?.hash === hash && build.state === "failed";

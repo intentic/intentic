@@ -82,7 +82,7 @@ export const useMessageUrls = (message: () => string, names: () => readonly stri
                 urls.value = new Map(urls.value).set(name, url);
             }
         } catch {
-            // allow(silent-catch): a file whose bytes cannot be had is offered as the file it is, whose download says why.
+            // a file whose bytes cannot be had is offered as the file it is, whose download says why.
             unreadable(name);
         }
     };
@@ -113,13 +113,13 @@ export const useMessagePlayer = (message: () => string, unreadable: (name: strin
         }
         asked.value = new Set(asked.value).add(name);
         try {
-            // allow(silent-catch): refused a pass to stream it, it is read whole, which says for itself what is wrong.
+            // refused a pass to stream it, it is read whole, which says for itself what is wrong.
             const url = (await api.playedFrom(message(), name).catch(() => undefined)) ?? (await urlOf(name));
             if (url !== undefined) {
                 playing.value = new Map(playing.value).set(name, url);
             }
         } catch {
-            // allow(silent-catch): a file whose bytes cannot be had is offered as the file it is, whose download says why.
+            // a file whose bytes cannot be had is offered as the file it is, whose download says why.
             unreadable(name);
         }
     };
@@ -155,7 +155,7 @@ export const usePictureViewer = (message: () => string, pictures: () => readonly
                 whole.value = new Map(whole.value).set(name, url);
             }
         } catch {
-            // allow(silent-catch): the picture the conversation draws stays on the stage; with none, the stage says it is gone.
+            // the picture the conversation draws stays on the stage; with none, the stage says it is gone.
             gone.value = new Set(gone.value).add(name);
         }
     });

@@ -126,7 +126,7 @@ export const endProcess = (pid: number, leadsGroup: boolean, signal: NodeJS.Sign
     try {
         process.kill(target, signal);
     } catch {
-        // allow(silent-catch): gone already, or not ours to signal; either way nothing was ended, as false says.
+        // gone already, or not ours to signal; either way nothing was ended, as false says.
         return false;
     }
     if (signal !== "SIGKILL") {
@@ -134,7 +134,7 @@ export const endProcess = (pid: number, leadsGroup: boolean, signal: NodeJS.Sign
             try {
                 process.kill(target, "SIGKILL");
             } catch {
-                // allow(silent-catch): gone within the grace, which is the goal.
+                // gone within the grace, which is the goal.
             }
         }, TERM_GRACE_MS).unref();
     }
@@ -146,7 +146,7 @@ const argvOf = async (pid: number): Promise<string[] | undefined> => {
     return raw === undefined ? undefined : raw.split("\0").filter((part) => part !== "");
 };
 
-// allow(silent-catch): a process gone since, or one whose namespace this one may not read, is a namespace unknown.
+// a process gone since, or one whose namespace this one may not read, is a namespace unknown.
 const mountNamespace = (pid: number | "self"): Promise<string | undefined> => readlink(`/proc/${pid}/ns/mnt`).catch(() => undefined);
 
 interface GenerationSweepDeps {

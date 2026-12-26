@@ -32,7 +32,7 @@ const stillOpen = async (client: PostHogClient, finding: Finding): Promise<boole
             return (await client.errorIssue(finding.sourceId)).status === `active`;
         }
     } catch {
-        // allow(silent-catch): PostHog's own refusal of the press, rethrown by the caller, is the better account.
+        // PostHog's own refusal of the press, rethrown by the caller, is the better account.
     }
     return undefined;
 };

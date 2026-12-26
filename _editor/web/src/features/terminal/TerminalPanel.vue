@@ -249,7 +249,7 @@ watch(
     () => surfaced,
     (request) => {
         if (request !== undefined) {
-            void tabs.surface();
+            void tabs.refresh().catch(() => undefined);
         }
     },
 );

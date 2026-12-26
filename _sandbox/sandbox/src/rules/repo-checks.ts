@@ -257,7 +257,7 @@ const gitText = async (dir: string, args: readonly string[]): Promise<string | u
     try {
         return (await forkedExec("git", ["-C", dir, ...GIT_SAFETY_ARGS, ...args])).stdout;
     } catch {
-        // allow(silent-catch): no history to read offers no earlier version, so what changed stays held, the safe side
+        // no history to read offers no earlier version, so what changed stays held, the safe side
         return undefined;
     }
 };

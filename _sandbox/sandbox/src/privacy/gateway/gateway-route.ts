@@ -159,7 +159,7 @@ const answered = async (upstream: Response, restoring: Restoring | undefined, wa
     try {
         restored = JSON.stringify(restoreResponse(protocol, JSON.parse(text), restore, noteCoinedCall));
     } catch {
-        // allow(silent-catch): not the JSON it said it was, what came back is still restorable as text, which is all a token is.
+        // not the JSON it said it was, what came back is still restorable as text, which is all a token is.
         restored = restore(text);
     }
     report();

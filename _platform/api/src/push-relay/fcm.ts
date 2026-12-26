@@ -153,7 +153,7 @@ const ErrorSchema = z.object({
 });
 
 const errorOf = async (response: Response) => {
-    // allow(silent-catch): a non-JSON refusal gives no evidence of a dead token, so it stays transient
+    // a non-JSON refusal gives no evidence of a dead token, so it stays transient
     const parsed = ErrorSchema.safeParse(await response.json().catch(() => undefined));
     if (!parsed.success) {
         return { code: undefined, dead: false };
@@ -166,7 +166,7 @@ const errorOf = async (response: Response) => {
 };
 
 const discardBody = async (response: Response): Promise<void> => {
-    // allow(silent-catch): the status already decides delivery/refusal; a failed cancellation cannot change it
+    // the status already decides delivery/refusal; a failed cancellation cannot change it
     await response.body?.cancel().catch(() => undefined);
 };
 

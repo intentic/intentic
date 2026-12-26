@@ -45,7 +45,7 @@ export const markJobStopped = (dir: string, sentence: string): boolean => {
         appendRunFile(dir, OUTPUT_FILE, `\n--- intentic: ${sentence}\n`);
         return true;
     } catch {
-        // allow(silent-catch): a capture dir the tmp sweep already took has no ending left to mark.
+        // a capture dir the tmp sweep already took has no ending left to mark.
         return false;
     }
 };

@@ -155,7 +155,7 @@ const carrierFor = (load: AssetLoader) => {
     const read = (path: string): Promise<Blob | undefined> => {
         let reading = reads.get(path);
         if (reading === undefined) {
-            // allow(silent-catch): a file that cannot be read is not carried, and the preview names it among the missing.
+            // a file that cannot be read is not carried, and the preview names it among the missing.
             reading = load(path).catch(() => undefined);
             reads.set(path, reading);
         }
@@ -281,7 +281,7 @@ const LINK_GUIDE = `(() => {
         event.preventDefault();
         if (href.startsWith("#")) {
             let id = href.slice(1);
-            // allow(silent-catch): Malformed percent escapes leave the literal fragment usable as an element id.
+            // Malformed percent escapes leave the literal fragment usable as an element id.
             try { id = decodeURIComponent(id); } catch {}
             const target = id === "" ? null : document.getElementById(id) || document.getElementsByName(id)[0];
             if (target) target.scrollIntoView();

@@ -150,7 +150,7 @@ const wellKnownDid = async (handle: string, deps: HandleDeps): Promise<HandleAns
         const text = Buffer.from(answer.bytes).toString(`utf8`).trim();
         return { did: answer.status === 200 && isAtprotoDid(text) ? text : undefined, definite: true };
     } catch {
-        // allow(silent-catch): an unreachable host names no DID; the answer is not kept, so it is asked again
+        // an unreachable host names no DID; the answer is not kept, so it is asked again
         return { did: undefined, definite: false };
     }
 };

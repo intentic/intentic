@@ -98,7 +98,7 @@ const request = async (token: string, path: string, init: CloudflareInit = {}): 
     }
     // A 401/403 may carry no envelope at all, so its body is read for detail and never required. `json()` promises
     // nothing about the shape, which `isEnvelope` establishes before anything is read off it.
-    // allow(silent-catch): a body that is not JSON is no envelope, which the checks below read as no detail
+    // a body that is not JSON is no envelope, which the checks below read as no detail
     const body: Wire | undefined = await response.json().catch(() => undefined);
     const envelope = isEnvelope(body) ? body : undefined;
     const detail = envelope?.errors.map((error) => `${error.code} ${error.message}`).join("; ") ?? "";

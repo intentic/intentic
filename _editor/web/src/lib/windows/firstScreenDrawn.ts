@@ -22,16 +22,16 @@ const LONGEST_MS = 3_000;
 // In the Android app nothing waits on a press meanwhile, and the cover says it is loading: the page may take its time.
 const LONGEST_NATIVE_MS = 8_000;
 
-// allow(module-state): one page, one first screen
+// one page, one first screen
 let routeMounted = false;
-// allow(module-state): parts of the first screen still coming
+// parts of the first screen still coming
 let holds = 0;
-// allow(module-state): whether `drawn` has been said, once per page
+// whether `drawn` has been said, once per page
 let said = false;
 let drawn: () => void = () => undefined;
 /** Resolves once the first screen is drawn, inside an app; never outside one, where nothing waits for it. */
 export const firstScreen = new Promise<void>((resolve) => (drawn = resolve));
-// allow(module-state): the cap on the holds, from the route mounting
+// the cap on the holds, from the route mounting
 let cap: ReturnType<typeof setTimeout> | undefined;
 
 const inDesktop = (): boolean => desktopVersion() !== undefined;
@@ -66,11 +66,11 @@ export const announceBarReady = (): void => {
 };
 
 /**
- * Holds the first screen back until `drawn` settles, either way: a part of it that would otherwise come in a moment after
+ * Holds the first screen back until `part` settles, either way: a part of it that would otherwise come in a moment after
  * the screen is shown (the rail's sandboxes, the chat's column). Called while that screen is being built, before its
  * route has finished mounting; once the screen is said, or LONGEST_MS after its route mounted, a hold changes nothing.
  */
-export const holdFirstScreenUntil = (drawn: Promise<unknown>): void => {
+export const holdFirstScreenUntil = (part: Promise<unknown>): void => {
     if (said || !inApp()) {
         return;
     }
@@ -79,7 +79,7 @@ export const holdFirstScreenUntil = (drawn: Promise<unknown>): void => {
         holds -= 1;
         settle();
     };
-    drawn.then(release, release);
+    part.then(release, release);
 };
 
 /** The first route's components have mounted (App.vue): the screen is drawn once its parts have let go. */

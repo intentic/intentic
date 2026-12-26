@@ -105,7 +105,7 @@ export interface SpawnableProvider {
 // refusal on file. An unreadable list leaves the provider with nothing on file, read as unmetered rather than empty.
 const NOTHING_ON_FILE: AccountsJudge = { facts: [], accounts: () => [], capacity: () => ({ kind: "unknown" }) };
 const judgeOf = (services: Services, provider: AgentProvider): Promise<AccountsJudge> =>
-    // allow(silent-catch): the listing is advice, and one provider's trouble must not silence the rest.
+    // the listing is advice, and one provider's trouble must not silence the rest.
     accountsJudge(services, provider).catch(() => NOTHING_ON_FILE);
 
 // The pool a figure is about, by the name a person uses: always where the account has another pool the model spends,
@@ -248,11 +248,11 @@ const runningByModel = (provider: string): Readonly<Record<string, number>> | un
 // What a child could be started on right now, connected providers only. Failure is per provider: a slow or dead
 // model-catalog read reports that provider with no models rather than dropping the whole listing.
 export const spawnableProviders = async (services: Services): Promise<readonly SpawnableProvider[]> => {
-    // allow(silent-catch): a run-out record that cannot be read only costs the listing its rate, never its levels.
+    // a run-out record that cannot be read only costs the listing its rate, never its levels.
     const runOutsRead = async (): Promise<RunOuts> => services.runOuts.read();
     // What the owner's other sandboxes ran out of on these accounts, filed first so this listing already judges it.
     await hearPoolSignalsSoon();
-    // allow(silent-catch): a ledger that cannot be read here costs the listing its "seen in another sandbox" note only.
+    // a ledger that cannot be read here costs the listing its "seen in another sandbox" note only.
     const [ready, runOuts, refusals] = await Promise.all([
         services.providerReadiness(),
         runOutsRead().catch((): RunOuts => ({})),
@@ -296,7 +296,7 @@ const budgetModel = (services: Services, row: SpawnableProvider): string | undef
 
 // The provider's budget line for children of `model`, where its accounts read a figure.
 const budgetLine = async (services: Services, provider: AgentProvider, model: string, accounts: readonly JudgedAccount[]): Promise<string | undefined> => {
-    // allow(silent-catch): the budget line is advice beside the figures; a projection that cannot be read leaves them alone.
+    // the budget line is advice beside the figures; a projection that cannot be read leaves them alone.
     const forecast = await forecastBudget(services, { provider, model, accounts }).catch(() => undefined);
     return forecast === undefined ? undefined : forecastWords(forecast, model);
 };
@@ -539,7 +539,7 @@ export const withChildEffort = async <T extends { readonly provider: AgentProvid
     if (provider === undefined) {
         return spec;
     }
-    // allow(silent-catch): an unreadable catalog only costs the child the default, never its start.
+    // an unreadable catalog only costs the child the default, never its start.
     const catalog = await services.providerCatalogs[provider].models().catch(() => undefined);
     const efforts = catalog?.models.find((model) => model.id === spec.model)?.efforts;
     return efforts?.includes(CHILD_EFFORT) === true ? { ...spec, effort: CHILD_EFFORT } : spec;

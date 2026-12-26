@@ -16,7 +16,7 @@ const DEVICE_ACCOUNTS = `/api/auth/multi-session/list-device-sessions`;
 const SET_ACTIVE = `/api/auth/multi-session/set-active`;
 const REVOKE = `/api/auth/multi-session/revoke`;
 
-// allow(module-state): the account this window last read as signed in, one per window as the web's useAccount.ts keeps it
+// the account this window last read as signed in, one per window as the web's useAccount.ts keeps it
 let drawnFor: string | undefined;
 
 /** A call as this window sends it: one that changes something names the account the window last read as signed in, so

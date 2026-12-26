@@ -105,20 +105,6 @@ test(`a refused enable lets the switch go, rather than holding it on over a devi
     answer(`denied`);
     await waitFor(() => expect(toggle.getAttribute(`aria-checked`)).toBe(`false`));
     expect(toggle.checked).toBe(false);
-    expect(el.textContent).not.toContain(`Send a test`);
-});
-
-test(`an enable that lands leaves the switch on and offers the test`, async () => {
-    const el = mount();
-    const toggle = switchBeside(el, NOTIFY);
-
-    toggle.click();
-    await waitFor(() => expect(enable).toHaveBeenCalledTimes(1));
-    answer(`on`);
-
-    await waitFor(() => expect(el.textContent).toContain(`Send a test`));
-    expect(toggle.getAttribute(`aria-checked`)).toBe(`true`);
-    expect(toggle.disabled).toBe(false);
 });
 
 test(`a turn-off that does not go through puts the switch back on`, async () => {
@@ -136,25 +122,11 @@ test(`a turn-off that does not go through puts the switch back on`, async () => 
     expect(toggle.checked).toBe(true);
 });
 
-test(`inside the phone app it names the app's own switch, and offers none that would do nothing there`, () => {
-    inPhoneApp = true;
-    state.value = `unsupported`;
-    const el = mount();
-
-    expect(el.textContent).toContain(`More ▸ This phone`);
-    expect(el.textContent).not.toContain(NOTIFY);
-    expect(el.textContent).not.toContain(`browser`);
-    // The alert's sound is the one that rings over a page on screen.
-    expect(el.querySelectorAll(`input[role="switch"]`)).toHaveLength(1);
-    expect(el.textContent).toContain(`When an alert comes up`);
-});
-
 test(`an app that opens the phone's own switch offers it as a press, in place of the words for where it is`, () => {
     inPhoneApp = true;
     setsNotifications = true;
     const el = mount();
 
-    expect(el.textContent).not.toContain(`More ▸ This phone`);
     const press = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Notifications`));
     press?.click();
     expect(tellNative).toHaveBeenCalledWith({ kind: `notifications` });

@@ -48,7 +48,7 @@ const serialized = (): (<T>(work: () => Promise<T>) => Promise<T>) => {
     let tail: Promise<unknown> = Promise.resolve();
     return async <T>(work: () => Promise<T>): Promise<T> => {
         const turn = tail.then(work, work);
-        // allow(silent-catch): the failure reaches the caller through `turn`; the tail only keeps the next change in order
+        // the failure reaches the caller through `turn`; the tail only keeps the next change in order
         tail = turn.catch(() => undefined);
         return await turn;
     };

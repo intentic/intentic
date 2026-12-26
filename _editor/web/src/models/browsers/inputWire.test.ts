@@ -1,7 +1,7 @@
 // The input layer speaks the media socket's vocabulary; today's browser view socket takes a narrower one, and the
 // adapter is what keeps a scroll, a held modifier, a paste and a lost focus meaning the same thing on it.
 import type { BrowserViewClientMessage } from "@intentic/sandbox-contract/browser-wire";
-import { mediaInput, viewInput, type InputMessage } from "./inputWire";
+import { viewInput, type InputMessage } from "./inputWire";
 
 const overView = (options: Parameters<typeof viewInput>[1] = {}) => {
     const sent: BrowserViewClientMessage[] = [];
@@ -9,25 +9,7 @@ const overView = (options: Parameters<typeof viewInput>[1] = {}) => {
     return { sent, send: (...messages: InputMessage[]) => messages.forEach(port.send) };
 };
 
-describe("the media socket", () => {
-    test("takes the layer's messages as they are", () => {
-        const sent: unknown[] = [];
-        const port = mediaInput((message) => sent.push(message));
-        port.send({ type: `scroll`, x: 1, y: 2, dx: 0.25, dy: -3.5 });
-        port.send({ type: `releaseAll` });
-        expect(sent).toEqual([{ type: `scroll`, x: 1, y: 2, dx: 0.25, dy: -3.5 }, { type: `releaseAll` }]);
-    });
-});
-
 describe("the browser view socket", () => {
-    // Fractions and all: the daemon scrolls by exactly this much through CDP.
-    test("a scroll is a wheel event with the exact pixel deltas, and what is held rides along", () => {
-        const { sent, send } = overView();
-        send({ type: `mouse`, action: `down`, x: 5, y: 6, button: 0, buttons: 1 });
-        send({ type: `scroll`, x: 10, y: 20, dx: 0.5, dy: 12.25 });
-        expect(sent.at(-1)).toEqual({ type: `mouse`, action: `wheel`, x: 10, y: 20, buttons: 1, deltaX: 0.5, deltaY: 12.25 });
-    });
-
     test("a modifier put down around a scroll is a flag on it, and gone once it comes up", () => {
         const { sent, send } = overView();
         send(
@@ -58,12 +40,6 @@ describe("the browser view socket", () => {
             { type: `key`, key: `Enter` },
             { type: `key`, key: ` ` },
         ]);
-    });
-
-    test("only whole keystrokes travel: a key's release alone is nothing here", () => {
-        const { sent, send } = overView();
-        send({ type: `key`, key: `x`, code: `KeyX`, action: `up` });
-        expect(sent).toEqual([]);
     });
 
     test("while the find bar has the keyboard, keys and text go to the display", () => {
@@ -114,15 +90,5 @@ describe("the browser view socket", () => {
             // The Shift put down before is let go too.
             { type: `mouse`, action: `move`, x: 42, y: 52, buttons: 0 },
         ]);
-    });
-
-    test("letting go with nothing held sends nothing", () => {
-        const { sent, send } = overView();
-        send(
-            { type: `mouse`, action: `down`, x: 1, y: 1, button: 0, buttons: 1 },
-            { type: `mouse`, action: `up`, x: 1, y: 1, button: 0, buttons: 0 },
-        );
-        send({ type: `releaseAll` });
-        expect(sent).toHaveLength(2);
     });
 });

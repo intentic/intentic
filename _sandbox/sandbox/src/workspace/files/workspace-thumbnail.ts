@@ -129,7 +129,7 @@ const cutting = new SingleFlight<string, Buffer | undefined>();
 const posterOf = async (target: string, scratch: string, version: Version): Promise<Buffer | undefined> => {
     const key = createHash("sha256").update(`${target}\n${version.size}\n${Math.trunc(version.mtimeMs)}\nposter`).digest("hex");
     const file = join(scratch, `${key}.png`);
-    // allow(silent-catch): a frame not cut yet is what a miss here means
+    // a frame not cut yet is what a miss here means
     const kept = await readFile(file).catch(() => undefined);
     if (kept !== undefined) {
         return kept;
@@ -139,7 +139,7 @@ const posterOf = async (target: string, scratch: string, version: Version): Prom
         await mkdir(scratch, { recursive: true });
         const frame = await inVideoSlot(() => videoPoster(target, scratch));
         if (frame !== undefined) {
-            // allow(silent-catch): a cache is allowed to forget, see sweep
+            // a cache is allowed to forget, see sweep
             await writeFileAtomic(file, frame).catch(() => undefined);
         }
         return frame;
@@ -164,13 +164,13 @@ export const encodedPicture = async (
         .rotate()
         .resize(resize);
     const encoded = type === "image/avif" ? pipeline.avif(AVIF) : pipeline.webp({ quality: webpQuality, effort: 4 });
-    // allow(silent-catch): a picture sharp cannot read is no picture to draw, which undefined says
+    // a picture sharp cannot read is no picture to draw, which undefined says
     return inSlot(() => encoded.toBuffer()).catch(() => undefined);
 };
 
 const encode = async (target: string, scratch: string, rendition: Rendition, type: PictureType, version: Version): Promise<Buffer | undefined> => {
     const spec = SPECS[rendition];
-    // allow(silent-catch): a cache directory that cannot be made is no picture to draw, the answer encode gives below too
+    // a cache directory that cannot be made is no picture to draw, the answer encode gives below too
     const source = await sourceOf(target, scratch, version).catch(() => undefined);
     if (source === undefined) {
         return undefined;
@@ -186,7 +186,7 @@ const render = async (target: string, file: string, rendition: Rendition, type: 
     }
     // Replaced whole, so two tabs asking at once never read a half-written file. A write that fails costs the next look
     // a render, never this one its picture: the bytes are already in hand.
-    // allow(silent-catch): a cache is allowed to forget, see sweep
+    // a cache is allowed to forget, see sweep
     await writeFileAtomic(file, bytes).catch(() => undefined);
     await sweep(dir);
     return bytes;

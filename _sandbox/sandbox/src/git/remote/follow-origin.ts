@@ -104,7 +104,7 @@ const hasRemote = async (dir: string): Promise<boolean> => {
     if (gitDir === undefined) {
         return false;
     }
-    // allow(silent-catch): a config that cannot be read names no remote; the next change asks again.
+    // a config that cannot be read names no remote; the next change asks again.
     const config = await readFile(join(await commonDirOf(gitDir), "config"), "utf8").catch(() => "");
     return REMOTE_SECTION.test(config);
 };

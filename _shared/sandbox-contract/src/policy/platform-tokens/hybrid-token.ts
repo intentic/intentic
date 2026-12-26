@@ -88,7 +88,7 @@ export const openClassicalToken = (prefix: ClassicalTokenPrefix, token: string, 
         // allow(crypto-primitives): `ig1` is taken for good, a self-hosted container keeping its grant in its env for life; the rest are read until an announce answer hands the daemon the platform's hybrid key (refusesClassical)
         return edVerify(null, classicalSigned(prefix, payload), createPublicKey(publicKeyPem), Buffer.from(encodedSignature, "base64url")) ? payload : undefined;
     } catch {
-        // allow(silent-catch): a key or signature that does not parse verifies nothing: the token is invalid, said as undefined.
+        // a key or signature that does not parse verifies nothing: the token is invalid, said as undefined.
         return undefined;
     }
 };

@@ -44,7 +44,7 @@ export const symlinkRefusal = async (dir: string): Promise<string | undefined> =
     await mkdir(dir, { recursive: true });
     const scratch = await mkdtemp(join(dir, PROBE_PREFIX));
     const refusal = await linkRefusal(scratch);
-    // allow(silent-catch): the probe already has its answer. A scratch folder Windows has not let go of yet is two
+    // the probe already has its answer. A scratch folder Windows has not let go of yet is two
     // empty entries in this agent's own directory; failing the pairing's file sync over it would be the real harm.
     await rm(scratch, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     return refusal;

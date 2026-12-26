@@ -10,7 +10,7 @@ export interface FrameWindow {
 }
 
 // Frame intervals a measurement takes: half a second at 60 Hz.
-export const RATE_FRAMES = 30;
+const RATE_FRAMES = 30;
 
 /** The display's rate in whole Hz from the times of successive frames: the median interval's; undefined with none. */
 export const rateOf = (times: readonly number[]): number | undefined => {
@@ -24,7 +24,7 @@ export const rateOf = (times: readonly number[]): number | undefined => {
 };
 
 /** Counts `frames` intervals of `view`'s frames, and says the rate they make. */
-export const measureRate = (view: FrameWindow, frames = RATE_FRAMES): Promise<number | undefined> =>
+const measureRate = (view: FrameWindow, frames = RATE_FRAMES): Promise<number | undefined> =>
     new Promise((resolve) => {
         const times: number[] = [];
         const step = (time: number): void => {
@@ -39,7 +39,7 @@ export const measureRate = (view: FrameWindow, frames = RATE_FRAMES): Promise<nu
     });
 
 /** Each window's rate, measured at its first ask and shared by every ask after. */
-export const displayRates = (measure: (view: FrameWindow) => Promise<number | undefined> = measureRate) => {
+const displayRates = (measure: (view: FrameWindow) => Promise<number | undefined> = measureRate) => {
     const known = new WeakMap<FrameWindow, Promise<number | undefined>>();
     return (view: FrameWindow): Promise<number | undefined> => {
         const rate = known.get(view) ?? measure(view);

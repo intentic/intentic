@@ -133,7 +133,7 @@ const unreadable = (text: string): KeyringNativeResponse => {
             id = named.data.id;
         }
     } catch {
-        // allow(silent-catch): a message that is not JSON names no id, and is answered under "unknown"
+        // a message that is not JSON names no id, and is answered under "unknown"
     }
     return { type: "hello", id, ok: false, code: "bad-grant", refusal: "Passwords did not understand that message." };
 };
@@ -159,7 +159,7 @@ const keepStatus = async (request: NativeOf<"hello">, path: string, now: () => n
         status.version = request.extension;
     }
     await recordBrowserStatus(status, path).catch(
-        // allow(silent-catch): a status file this user cannot write costs the status line in Passwords, never the hello
+        // a status file this user cannot write costs the status line in Passwords, never the hello
         () => undefined,
     );
 };

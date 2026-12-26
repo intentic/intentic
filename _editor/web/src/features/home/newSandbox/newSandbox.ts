@@ -115,19 +115,19 @@ export interface NewSandboxRun {
     readonly dismiss: () => void;
 }
 
-// allow(module-state): the one new sandbox this window is making, published by its host while it lives
+// the one new sandbox this window is making, published by its host while it lives
 export const newSandbox = shallowRef<NewSandboxRun | undefined>();
 
-// allow(module-state): a run under way, which keeps its host mounted once its page is left
+// a run under way, which keeps its host mounted once its page is left
 export const newSandboxBusy = ref(false);
 
-// allow(module-state): bumped as a run ends, so the shell mounts a fresh host for the next one rather than reusing a spent one
+// bumped as a run ends, so the shell mounts a fresh host for the next one rather than reusing a spent one
 export const newSandboxGeneration = ref(0);
 
-// allow(module-state): sandboxes that became ready while their reader was elsewhere, marked on their tiles until opened
+// sandboxes that became ready while their reader was elsewhere, marked on their tiles until opened
 export const readySandboxes = ref<ReadonlySet<string>>(new Set());
 
-// allow(module-state): the rows a run in this window has followed, made or finished; one let go is not taken up again
+// the rows a run in this window has followed, made or finished; one let go is not taken up again
 export const followedSetups = ref<ReadonlySet<string>>(new Set());
 
 /** A run of this window's ended on this row: it is not taken up again by itself (`setupToTakeUp`). */

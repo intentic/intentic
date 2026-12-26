@@ -16,6 +16,6 @@ export const fillScreen = async (element: HTMLElement, wide: boolean): Promise<v
     };
     document.addEventListener(`fullscreenchange`, unmark);
     await element.requestFullscreen().finally(unmark);
-    // allow(silent-catch): a desktop, or a phone that will not be turned, shows it the way it is held.
+    // a desktop, or a phone that will not be turned, shows it the way it is held.
     await (screen.orientation as Turnable | undefined)?.lock?.(wide ? `landscape` : `portrait`).catch(() => undefined);
 };

@@ -817,7 +817,7 @@ export const createFleet = (
         }
         rechecking = setTimeout(() => {
             rechecking = undefined;
-            // allow(silent-catch): reprobe never throws; a broadcast that does leaves the next change to carry the standings.
+            // reprobe never throws; a broadcast that does leaves the next change to carry the standings.
             refreshStandings().catch(() => undefined);
         }, refusalRecheckMs);
     };

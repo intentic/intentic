@@ -170,7 +170,7 @@ export const readKeyFiles = async (hub: Pick<HostHub, "mcp">, device: KeyDevice)
         seq += 1;
         return seq;
     };
-    // allow(silent-catch): no agents folder (no OpenClaw here, or a refusal) is no profiles to read.
+    // no agents folder (no OpenClaw here, or a refusal) is no profiles to read.
     const agents = await listDir(hub, device.id, absolute(OPENCLAW_AGENTS), next()).catch(() => []);
     const paths = [
         ...Object.values(KEY_FILES),
@@ -181,7 +181,7 @@ export const readKeyFiles = async (hub: Pick<HostHub, "mcp">, device: KeyDevice)
     ];
     const read = await Promise.all(
         paths.map(async (rel) => {
-            // allow(silent-catch): a missing or unreadable file is an ordinary "nothing here", the device's own words unneeded.
+            // a missing or unreadable file is an ordinary "nothing here", the device's own words unneeded.
             const text = await callTool(hub, device.id, "read_file", { path: absolute(rel) }, next()).catch(() => undefined);
             return text === undefined ? [] : [[rel, text] as const];
         }),

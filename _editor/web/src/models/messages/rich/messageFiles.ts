@@ -95,7 +95,7 @@ export const setOut = (name: string, text: string): string => {
     try {
         return JSON.stringify(JSON.parse(body), undefined, 2);
     } catch {
-        // allow(silent-catch): not JSON after all, so it is read as the text it is.
+        // not JSON after all, so it is read as the text it is.
         return text;
     }
 };

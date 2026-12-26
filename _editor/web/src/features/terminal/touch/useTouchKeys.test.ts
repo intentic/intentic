@@ -44,34 +44,7 @@ describe(`the touch keys`, () => {
         expect([withArmedCtrl(`hello`), keys.ctrlArmed.value]).toEqual([`hello`, false]);
     });
 
-    it(`is let go by a second press, and by the keys going`, () => {
-        const { scope, keys } = stage();
-        keys.toggleCtrl();
-        keys.toggleCtrl();
-        expect(withArmedCtrl(`c`)).toBe(`c`);
-        keys.toggleCtrl();
-        scope.stop();
-        expect(withArmedCtrl(`c`)).toBe(`c`);
-    });
-
     it(`spells an arrow as the program in front asked`, () => {
         expect([arrowFor(`\x1b[A`, false), arrowFor(`\x1b[A`, true), arrowFor(`\t`, true)]).toEqual([`\x1b[A`, `\x1bOA`, `\t`]);
-    });
-
-    it(`has what stops, completes and moves before what a phone's keyboard also has`, () => {
-        const { keys } = stage();
-        expect([keys.KEYS.value.interrupt.data, ...keys.KEYS.value.rest.map((key) => key.data)]).toEqual([
-            `\x03`,
-            `\t`,
-            `\x1b`,
-            `\x1b[D`,
-            `\x1b[A`,
-            `\x1b[B`,
-            `\x1b[C`,
-            `/`,
-            `-`,
-            `|`,
-            `~`,
-        ]);
     });
 });

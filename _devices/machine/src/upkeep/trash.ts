@@ -76,16 +76,16 @@ export const exists = async (path: string): Promise<boolean> =>
 // moving the folder fails instead while one runs from it). Linux reads /proc, macOS asks `ps`.
 export const processesFrom = async (dir: string, platform: NodeJS.Platform = process.platform): Promise<number[] | undefined> => {
     if (platform === "linux") {
-        // allow(silent-catch): a /proc that cannot be listed cannot vouch for anything, which the caller reads as "can't tell"
+        // a /proc that cannot be listed cannot vouch for anything, which the caller reads as "can't tell"
         const pids = (await readdir("/proc").catch(() => undefined))?.filter((name) => /^\d+$/.test(name));
         if (pids === undefined) {
             return undefined;
         }
         const running = await Promise.all(
             pids.map(async (pid) => {
-                // allow(silent-catch): a process that ended between the listing and the read runs nothing from anywhere
+                // a process that ended between the listing and the read runs nothing from anywhere
                 const exe = await readlink(`/proc/${pid}/exe`).catch(() => "");
-                // allow(silent-catch): as above
+                // as above
                 const argv = (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).split("\0").slice(0, 2);
                 return [exe, ...argv].some((part) => part !== "" && isInside(part.replace(/ \(deleted\)$/, ""), dir)) ? Number(pid) : undefined;
             }),
@@ -93,7 +93,7 @@ export const processesFrom = async (dir: string, platform: NodeJS.Platform = pro
         return running.filter((pid) => pid !== undefined && pid !== process.pid) as number[];
     }
     if (platform === "darwin") {
-        // allow(silent-catch): a `ps` that does not answer cannot vouch for anything
+        // a `ps` that does not answer cannot vouch for anything
         const listed = await execBounded("ps", ["-axo", "pid=,command="], { timeoutMs: 30_000, maxOutput: 8 * 1024 * 1024 }).catch(() => undefined);
         if (listed === undefined) {
             return undefined;

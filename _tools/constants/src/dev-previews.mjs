@@ -71,7 +71,7 @@ export const startTicksOf = (pid, procRoot = "/proc") => {
         const stat = readFileSync(join(procRoot, String(pid), "stat"), "utf8");
         return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
     } catch {
-        // allow(silent-catch): no such process (or no /proc) is the answer "not running".
+        // no such process (or no /proc) is the answer "not running".
         return undefined;
     }
 };
@@ -83,7 +83,7 @@ export const ownerOf = (pid, procRoot = "/proc") => {
         const entry = environ.split("\0").find((line) => line.startsWith(`${OWNER_ENV}=`));
         return entry?.slice(OWNER_ENV.length + 1);
     } catch {
-        // allow(silent-catch): unreadable means unowned, and an unowned process is never one a record may name.
+        // unreadable means unowned, and an unowned process is never one a record may name.
         return undefined;
     }
 };
@@ -93,7 +93,7 @@ export const pidNamespaceOf = (pid = "self", procRoot = "/proc") => {
     try {
         return readlinkSync(join(procRoot, String(pid), "ns", "pid"));
     } catch {
-        // allow(silent-catch): no procfs is one namespace nobody can tell apart, named as such.
+        // no procfs is one namespace nobody can tell apart, named as such.
         return "";
     }
 };
@@ -117,7 +117,7 @@ export const parseRecord = (text) => {
     try {
         raw = JSON.parse(text) ?? {};
     } catch {
-        // allow(silent-catch): a half-written or foreign file is not a record.
+        // a half-written or foreign file is not a record.
         return undefined;
     }
     const record = {
@@ -169,7 +169,7 @@ export const readRecords = (dir = previewsDir(), procRoot = "/proc") => {
     try {
         names = readdirSync(dir);
     } catch {
-        // allow(silent-catch): no directory yet is no previews.
+        // no directory yet is no previews.
         return [];
     }
     const namespace = pidNamespaceOf("self", procRoot);
@@ -180,7 +180,7 @@ export const readRecords = (dir = previewsDir(), procRoot = "/proc") => {
         try {
             record = parseRecord(readFileSync(path, "utf8"));
         } catch {
-            // allow(silent-catch): a file removed between the listing and the read is gone either way.
+            // a file removed between the listing and the read is gone either way.
             continue;
         }
         if (record === undefined) {
@@ -202,7 +202,7 @@ export const writeRecord = (dir, record) => {
     try {
         chmodSync(dir, 0o1777);
     } catch {
-        // allow(silent-catch): a directory someone else made is theirs to keep open; writing below still says if it is not.
+        // a directory someone else made is theirs to keep open; writing below still says if it is not.
     }
     const path = recordPath(dir, record.conversation, record.label);
     writeWhole(path, `${JSON.stringify(record)}\n`);
@@ -218,7 +218,7 @@ export const touchRecord = (path, at = Date.now()) => {
     try {
         record = parseRecord(readFileSync(path, "utf8"));
     } catch {
-        // allow(silent-catch): no record is nothing to touch.
+        // no record is nothing to touch.
         return undefined;
     }
     if (record === undefined) {
@@ -243,7 +243,7 @@ export const stopReason = (dir, record) => {
     try {
         return readFileSync(stopPath(dir, record.conversation, record.label), "utf8").trim() || undefined;
     } catch {
-        // allow(silent-catch): no note means nobody but the preview's own caller stopped it.
+        // no note means nobody but the preview's own caller stopped it.
         return undefined;
     }
 };
@@ -255,7 +255,7 @@ export const endedNote = (dir, conversation, label) => {
         const ended = { reason: String(note.reason ?? ""), at: Number(note.at) };
         return ended.reason !== "" && Number.isFinite(ended.at) ? ended : undefined;
     } catch {
-        // allow(silent-catch): no note is a preview nobody stopped, or one already reported.
+        // no note is a preview nobody stopped, or one already reported.
         return undefined;
     }
 };
@@ -278,7 +278,7 @@ const signalGroup = (pid, signal) => {
             process.kill(pid, signal);
             return true;
         } catch {
-            // allow(silent-catch): already gone, which is what stopping it was for.
+            // already gone, which is what stopping it was for.
             return false;
         }
     }

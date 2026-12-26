@@ -167,7 +167,7 @@ export const openSharePass = (key: Buffer, share: PassBinding, pass: string, now
     try {
         raw = JSON.parse(Buffer.from(parts[1] ?? "", "base64url").toString("utf8"));
     } catch {
-        // allow(silent-catch): a signed body that is not JSON was never minted here; the pass is refused.
+        // a signed body that is not JSON was never minted here; the pass is refused.
         return undefined;
     }
     const claim = ClaimSchema.safeParse(raw);

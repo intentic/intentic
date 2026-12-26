@@ -64,7 +64,7 @@ export const fakeSleep = (id: string, routes: readonly WakesRoute[]): FakeSleep 
         try {
             watch.enqueue(encoder.encode(`${JSON.stringify(frame)}\n`));
         } catch {
-            // allow(silent-catch): a watch the extension already let go of is no longer one to tell
+            // a watch the extension already let go of is no longer one to tell
             watches.delete(watch);
         }
     };

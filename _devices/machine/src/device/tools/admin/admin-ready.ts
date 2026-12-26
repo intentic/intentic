@@ -72,7 +72,7 @@ const readSandboxKey = async (sandboxUrl: string): Promise<string | undefined> =
     try {
         return (await fetchSignKeys(sandboxUrl)).sign;
     } catch {
-        // allow(silent-catch): an unknown key leaves trust unjudged, so the run is the device's to refuse as before
+        // an unknown key leaves trust unjudged, so the run is the device's to refuse as before
         return undefined;
     }
 };

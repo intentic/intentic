@@ -64,7 +64,7 @@ const ask = async (seams: DownloadSeams, hostId: string, wanted: DownloadWanted)
             try {
                 await seams.prepare(hostId, wanted.slug);
             } catch {
-                // allow(silent-catch): the timer's own rule. A refusal (an older sandbox, an agent switched off) or a failure is the timer's to retry, and the card still offers Update now, which downloads by itself.
+                // the timer's own rule. A refusal (an older sandbox, an agent switched off) or a failure is the timer's to retry, and the card still offers Update now, which downloads by itself.
             } finally {
                 // Downloaded, current, or skipped: the card reads which from the sandbox rather than from this answer.
                 seams.reread();

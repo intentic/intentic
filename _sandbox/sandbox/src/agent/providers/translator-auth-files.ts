@@ -60,11 +60,11 @@ const rowOf = (name: string, parsed: OnDisk): TranslatorAuthFile[] => {
 // Connection view that doesn't need a running proxy: reads subscriptions off the auth-dir, for callers when the proxy
 // can't be asked (before it exists, or while down). A stale credential still counts as connected.
 export const authFilesOnDisk = async (authDir: string): Promise<TranslatorAuthFile[]> => {
-    // allow(silent-catch): an auth-dir that cannot be listed (not created yet: nothing signed in) holds no subscriptions.
+    // an auth-dir that cannot be listed (not created yet: nothing signed in) holds no subscriptions.
     const names = (await readdir(authDir).catch(() => [])).filter((name) => name.endsWith(".json"));
     const files = await Promise.all(
         names.map(async (name): Promise<TranslatorAuthFile[]> => {
-            // allow(silent-catch): a file gone or unreadable mid-read counts as not there, and is read again next time.
+            // a file gone or unreadable mid-read counts as not there, and is read again next time.
             const raw = await readFile(join(authDir, name), "utf8").catch(() => undefined);
             const parsed = OnDiskSchema.safeParse(raw === undefined ? undefined : parseJsonOr(raw, undefined));
             // Unread, or half-written by a login still polling: it counts on the next read.

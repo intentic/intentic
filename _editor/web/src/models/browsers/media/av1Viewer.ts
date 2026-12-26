@@ -52,7 +52,7 @@ export const av1Viewer = (world: Av1World = browser): Av1Viewer => {
                 }))
             );
         } catch {
-            // allow(silent-catch): a browser that cannot be asked is sent H.264, which every one of them decodes.
+            // a browser that cannot be asked is sent H.264, which every one of them decodes.
             return false;
         }
     };

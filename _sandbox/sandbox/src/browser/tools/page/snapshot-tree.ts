@@ -109,7 +109,7 @@ const parseName = (rest: string): ParsedName => {
     try {
         return { name: String(JSON.parse(quoted[0])), after: rest.slice(quoted[0].length) };
     } catch {
-        // allow(silent-catch): a name Playwright printed is JSON; one that is not is kept as printed, quotes and all.
+        // a name Playwright printed is JSON; one that is not is kept as printed, quotes and all.
         return { name: quoted[0], after: rest.slice(quoted[0].length) };
     }
 };

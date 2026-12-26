@@ -71,7 +71,7 @@ export const callCardTool = async (card: string, tool: string, args: CardToolArg
         },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
     });
-    // allow(silent-catch): an unreadable answer is judged by its status alone.
+    // an unreadable answer is judged by its status alone.
     const raw: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
         // The door's refusal as it writes one (`{ error }`), or the bare status when the body has none.

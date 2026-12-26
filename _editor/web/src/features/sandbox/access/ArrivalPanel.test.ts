@@ -27,7 +27,7 @@ const REPORT = {
 };
 
 const apply = jest.fn(async (_input: unknown) => REPORT);
-// allow(editor-module-mock): the panel applies and puts away a plan through the plain client of the sandbox on screen; only the daemon stands in.
+// the panel applies and puts away a plan through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { arrivals: { hosts: async () => ({ hosts: [] }), apply, abandon: async () => ({ ok: true }) } } }));
 let uploads = 0;
 // The plan a test holds back, so a read can be left running while the panel comes and goes.

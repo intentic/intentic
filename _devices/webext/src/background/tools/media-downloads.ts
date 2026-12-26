@@ -53,7 +53,7 @@ const sourceOrigin = (item: Pick<chrome.DownloadItem, "url" | "referrer">): stri
             return new URL(item.url.slice(5)).origin;
         }
         return new URL(item.referrer !== undefined && item.referrer !== "" ? item.referrer : item.url).origin;
-        // allow(silent-catch): an address that does not parse is no site, so the download is nobody's capture
+        // an address that does not parse is no site, so the download is nobody's capture
     } catch {
         return undefined;
     }
@@ -91,7 +91,7 @@ const agentTabOn = async (from: SandboxKey, origin: string): Promise<number | un
     const sameSite = (url: string | undefined): boolean => {
         try {
             return url !== undefined && new URL(url).origin === origin;
-            // allow(silent-catch): a tab whose address does not parse is on no site
+            // a tab whose address does not parse is on no site
         } catch {
             return false;
         }
@@ -120,7 +120,7 @@ const takeOut = async (api: chrome.DownloadsApi, id: number): Promise<void> => {
 const copy = async (api: chrome.DownloadsApi, from: SandboxKey, tabId: number, item: chrome.DownloadItem): Promise<void> => {
     try {
         const saved = await saveMediaFromTab(from, tabId, item.finalUrl ?? item.url, stemOf(item), { pointedAt: true });
-        // allow(silent-catch): the copy is safe in the sandbox; a browser copy left behind is said in the note below
+        // the copy is safe in the sandbox; a browser copy left behind is said in the note below
         const removed = await takeOut(api, item.id).then(() => true, () => false);
         await addNote(
             from,

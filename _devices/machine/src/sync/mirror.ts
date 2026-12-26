@@ -1155,7 +1155,7 @@ const watchGeneration = async (log: Log): Promise<"done" | "stalled"> => {
         const outcome = await Promise.race([loop.then(() => "done" as const), stall]);
         if (outcome === "stalled") {
             // Whatever the abandoned loop does when its stuck step returns is its own; it stops at its next check.
-            // allow(silent-catch): the abandoned loop was aborted on purpose, and the restart below is logged in its place.
+            // the abandoned loop was aborted on purpose, and the restart below is logged in its place.
             loop.catch(() => undefined);
             log(
                 `sync watcher: no progress for ${WATCHER_STALL_MS / 60_000} minutes (it was at: ${generation.step}); restarting it. Its heartbeat had gone stale, which \`intentic-machine status\` reports.`,

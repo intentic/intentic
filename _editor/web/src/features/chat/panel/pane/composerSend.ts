@@ -223,7 +223,7 @@ const reopenContinuation =
         if (!host.reachable.value || until === undefined || way === undefined) {
             return;
         }
-        // allow(silent-catch): the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
+        // the write is optimistic and rolls back on failure, so the card's control saying `wait` is the report.
         void host.armLimitResend().catch(() => undefined);
         if (way === `book`) {
             const chat = host.view.conversation.value;

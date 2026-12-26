@@ -9,7 +9,7 @@ import type { FixedBy } from "../wire.js";
 const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|implement(?:s|ed)?)\s*:?\s+#(\d+)\b/giu;
 
 /** The issue numbers a commit message says it closes. */
-// allow(dependency-text): GitHub's and GitLab's documented closing keywords in a commit this workspace wrote; a wording they do not match reads as no fix found, and the issue stays a plain open one.
+// GitHub's and GitLab's documented closing keywords in a commit this workspace wrote; a wording they do not match reads as no fix found, and the issue stays a plain open one.
 const closedBy = (message: string): number[] => [...message.matchAll(CLOSING)].map((match) => Number(match[1]));
 
 export interface Commit {
@@ -63,7 +63,7 @@ export const readCommits = async (git: Git, dir: string): Promise<{ readonly pus
         try {
             return commitsOf(await git(dir, [`log`, `-n`, String(COMMITS_READ), LOG_FORMAT, ref, `--`]));
         } catch {
-            // allow(silent-catch): no upstream, an empty repository or no git at all reads as nothing fixed, never a failed round.
+            // no upstream, an empty repository or no git at all reads as nothing fixed, never a failed round.
             return [];
         }
     };

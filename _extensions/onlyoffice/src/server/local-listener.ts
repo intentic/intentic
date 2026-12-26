@@ -97,7 +97,7 @@ export const createFolderListener = (deps: FolderListenerDeps): FolderListener =
         close: async () => {
             const closing = opened;
             opened = undefined;
-            // allow(silent-catch): a listener that never opened has nothing to close, and closing is all that is left to do.
+            // a listener that never opened has nothing to close, and closing is all that is left to do.
             await closing?.then(({ listener }) => listener.close()).catch(() => undefined);
         },
     };

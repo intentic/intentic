@@ -84,7 +84,7 @@ const discoverClaudeModels = async (oauthToken: string | undefined, cwd: string,
     try {
         // The same session answers the CLI's slash commands, so a `/code-review` typed before any turn runs is already
         // known for one (agent-commands.ts); a failure costs that head start, never the models.
-        // allow(silent-catch): an unread command list leaves the first turn to learn it, as before this probe asked
+        // an unread command list leaves the first turn to learn it, as before this probe asked
         const [models, commands] = await Promise.all([session.supportedModels(), session.supportedCommands().catch(() => [])]);
         recordProbedCommands(
             "claude",

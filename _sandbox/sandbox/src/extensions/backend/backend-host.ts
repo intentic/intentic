@@ -166,13 +166,13 @@ export const createBackendHostApp = async (config: BackendDeviceConfig): Promise
     const answerReload = async (request: Request): Promise<Response> => {
         // SAFETY: a JSON body or undefined, from the supervisor of this build (backend-supervisor.ts); its one field is
         // checked to be an array just below.
-        // allow(silent-catch): a body that is not JSON is answered as the 400 just below
+        // a body that is not JSON is answered as the 400 just below
         const body = (await request.json().catch(() => undefined)) as BackendReload | undefined;
         if (!Array.isArray(body?.extensions)) {
             return json({ error: "a reload carries { extensions }" }, 400);
         }
         const answer = reloads.then(() => reload(body.extensions));
-        // allow(silent-catch): the queue only orders the next reload behind this one; this one's caller gets its answer
+        // the queue only orders the next reload behind this one; this one's caller gets its answer
         reloads = answer.catch(() => undefined);
         return answer;
     };

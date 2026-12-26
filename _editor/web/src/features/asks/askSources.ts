@@ -7,7 +7,7 @@ import { type RegisteredSource, rowsOf, viewSources } from "../../workbench/view
 
 export type RegisteredAskSource = RegisteredSource<AskSource>;
 
-// allow(module-state): the sources the extensions registered, retired by whoever registered them, like the view registry
+// the sources the extensions registered, retired by whoever registered them, like the view registry
 export const { register: registerAskSource, all: askSources, claims: asksClaim } = viewSources<AskSource>();
 
 export const asksOf = (entry: RegisteredAskSource): readonly Ask[] => rowsOf(entry, (source) => source.asks());

@@ -25,7 +25,7 @@ export function useMemoryImport() {
                 replaces.value = hasImportedMemory(text);
             }
         } catch {
-            // allow(silent-catch): only decides a hint; the merge reads the file again and reports its own failure.
+            // only decides a hint; the merge reads the file again and reports its own failure.
         }
     };
 
