@@ -206,3 +206,27 @@ importers:
     const image = parsePnpmLock(IMAGE_LOCK);
     expect(missingDepsFromImage(checkout, image).map(describeMissingDep)).toEqual([]);
 });
+
+test("missingDepsFromImage names a patched package beneath the daemon's own that the image holds unpatched or patched otherwise", () => {
+    const lock = (importer: string, patch: string) =>
+        parsePnpmLock(`
+lockfileVersion: '9.0'
+importers:
+  ${importer}:
+    dependencies:
+      '@playwright/mcp':
+        specifier: 1.0.0
+        version: 1.0.0(zod@4.6.7)
+snapshots:
+  '@playwright/mcp@1.0.0(zod@4.6.7)':
+    dependencies:
+      playwright-core: 1.64.0${patch}
+  playwright-core@1.64.0${patch}: {}
+`);
+    const missing = (inCheckout: string, inImage: string) =>
+        missingDepsFromImage(lock("_sandbox/sandbox", inCheckout), lock("'.'", inImage)).map(describeMissingDep);
+    expect(missing("(patch_hash=ab12)", "")).toEqual(["playwright-core 1.64.0 (patched)"]);
+    expect(missing("(patch_hash=ab12)", "(patch_hash=cd34)")).toEqual(["playwright-core 1.64.0 (patched)"]);
+    expect(missing("(patch_hash=ab12)", "(patch_hash=ab12)")).toEqual([]);
+    expect(missing("", "")).toEqual([]);
+});

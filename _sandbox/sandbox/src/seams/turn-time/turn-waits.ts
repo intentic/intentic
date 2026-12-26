@@ -42,6 +42,12 @@ export const noteTurnWait = (conversationId: string, kind: TurnWaitKind, ms: num
     noted.set(conversationId, list);
 };
 
+/** Forgets a conversation's notes as its run ends: every turn of the run has taken its sum by then, and a conversation
+ *  nobody returns to would hold them for as long as the daemon is up (8.5 MB after a day, 2026-12-26). */
+export const forgetTurnWaits = (conversationId: string): void => {
+    noted.delete(conversationId);
+};
+
 /** A stretch of time, epoch ms. */
 export interface Span {
     readonly from: number;

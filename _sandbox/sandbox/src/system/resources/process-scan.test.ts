@@ -69,6 +69,9 @@ describe("what a process is", () => {
         ["containerd-shim /usr/bin/containerd-shim-runc-v2 -namespace moby", "container"],
         ["node /opt/@playwright/mcp/cli.js", "browser"],
         ["/usr/bin/chromium --headless", "browser"],
+        // What builds a browser names it in every path, and is a compiler all the same.
+        ["clang++ ../../third_party/llvm-build/bin/clang++ -c ../../chrome/browser/ui/browser.cc", "other"],
+        ["rustc /usr/local/bin/rustc --crate-name net /work/chromium/src/net/lib.rs", "toolchain"],
         ["/usr/local/bin/codex app-server", "agentRuntime"],
         ["git-fork-broker --socket /run/git.sock", "git"],
         ["cli-proxy-api --port 8317", "translator"],

@@ -166,6 +166,12 @@ const CONTAINER = /(^|[ /])(dockerd|containerd|docker-proxy|docker-init|runc)([ 
 const LOCAL_MODEL = /(^|[ /-])(llama-server|llama-cli|llamafile|ollama|speech-worker|voice-worker)([ /.-]|$)/u;
 
 const BROWSER = /chrom(e|ium)|firefox|webkit|playwright|browser-mcp|browser_server/u;
+// A compiler, by the kernel's name for it, is no browser whatever its paths name: building Chromium held 12.5 GB filed as
+// one (2026-12-23), which an agent's footprint leaves out (agent-envelope.ts).
+const isCompiler = (value: string): boolean => {
+    const comm = value.split(" ", 1)[0] ?? "";
+    return NATIVE_BUILD_STEP.test(comm) || RUST_PROGRAMS.some((program) => program === comm);
+};
 const LANGUAGE_SERVER =
     /typescript-language-server|tsserver|rust-analyzer|pyright|pylsp|gopls|clangd|jdtls|solargraph|intelephense|language-server|lsp-daemon/u;
 const OWN_LANGUAGE_SERVER = /@intentic[/]lsp|_agent-tools[/]lsp|[/]lsp[/]dist[/]cli|(^|[ /])lsp([ /]|$)|(^|[ /])(?:tsgo|tsc)([ .]|$)/u;
@@ -178,7 +184,7 @@ const TERMINAL = /(^|[ /])(tmux|bash|zsh|fish|sshd)([ :/]|$)/u;
 // Order matters: an engine before what it runs, a one-shot compiler before the language server it can also be.
 const ROLE_RULES: readonly (readonly [ProcessRole, (value: string) => boolean])[] = [
     ["container", (value) => CONTAINER.test(value)],
-    ["browser", (value) => BROWSER.test(value)],
+    ["browser", (value) => BROWSER.test(value) && !isCompiler(value)],
     ["localModel", (value) => LOCAL_MODEL.test(value)],
     ["toolchain", isToolchain],
     ["languageServer", (value) => LANGUAGE_SERVER.test(value) || OWN_LANGUAGE_SERVER.test(value)],

@@ -2,7 +2,8 @@
 // and node_modules never is, so this is the drift only an image build fixes. Compared over the daemon's production
 // closure alone: the image's deploy lockfile (prepare-image-trees.sh's `pnpm deploy --prod` writes it into
 // /opt/sandbox) against the checkout's importers, walked from the daemon through its workspace links. A version bump
-// counts; a dependency some other workspace package added does not, so an unrelated install never costs a rebuild.
+// counts, and so does a pnpm patch on anything beneath them; a dependency some other workspace package added does not, so
+// an unrelated install never costs a rebuild. src/environment/checkout-freshness.ts holds the daemon's own copy.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -25,9 +26,35 @@ const add = (closure, name, version) => {
     closure.set(name, versions);
 };
 
-// name → versions, as the checkout's root lockfile resolves the daemon and every workspace package it links. Pure.
-const checkoutClosure = (lock) => {
-    const closure = new Map();
+// A package pnpm patched says so in its version, ahead of its peers: `9.0.2(patch_hash=3e61…)(typescript@7.1.2)`.
+const PATCHED = /^([^(]+)\(patch_hash=([0-9a-f]+)\)/u;
+
+// `name@version` → its patch, for every patched package reachable from `start`. A patch is mostly on a dependency of a
+// dependency (playwright-core, 2026-12-26), which the closures below, direct dependencies only, never reach. Pure.
+const patchedFrom = (lock, start) => {
+    const patches = new Map();
+    const seen = new Set();
+    const waiting = [...start];
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+        const [name, version] = next;
+        // An alias, and a workspace package in a deploy lockfile, is named whole by its version.
+        const key = lock.snapshots?.[version] === undefined ? `${name}@${version}` : version;
+        if (seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const [, bareKey, patch] = PATCHED.exec(key) ?? [];
+        if (bareKey !== undefined) {
+            patches.set(bareKey, patch);
+        }
+        waiting.push(...Object.entries(runtimeDeps(lock.snapshots?.[key])));
+    }
+    return patches;
+};
+
+// Every dependency the daemon and the workspace packages it links name themselves, as [name, version]. Pure.
+const checkoutDeps = (lock) => {
+    const deps = [];
     const seen = new Set();
     const walk = (importer) => {
         if (seen.has(importer)) {
@@ -38,13 +65,25 @@ const checkoutClosure = (lock) => {
             if (version.startsWith("link:")) {
                 walk(posix.normalize(posix.join(importer, version.slice("link:".length))));
             } else {
-                add(closure, name, bare(version));
+                deps.push([name, version]);
             }
         }
     };
     walk(DAEMON_IMPORTER);
+    return deps;
+};
+
+// name → versions, as the checkout's root lockfile resolves them. Pure.
+const checkoutClosure = (lock) => {
+    const closure = new Map();
+    for (const [name, version] of checkoutDeps(lock)) {
+        add(closure, name, bare(version));
+    }
     return closure;
 };
+
+// The image's deploy lockfile names each as `{ specifier, version }`. Pure.
+const imageDeps = (lock) => Object.entries(runtimeDeps(lock.importers?.["."])).map(([name, { version }]) => [name, version]);
 
 // The same, off a deploy lockfile: the daemon is its one importer, and each workspace package it carries is a
 // `<name>@file:` snapshot holding that package's own dependencies. An importer names each as `{ specifier, version }`,
@@ -64,7 +103,7 @@ const imageClosure = (lock) => {
             }
         }
     };
-    visit(Object.entries(runtimeDeps(lock.importers?.["."])).map(([name, { version }]) => [name, version]));
+    visit(imageDeps(lock));
     return closure;
 };
 
@@ -78,6 +117,14 @@ export const missingFromImage = (checkoutLock, imageLock) => {
             if (!baked.get(name)?.has(version)) {
                 missing.push({ name, version, baked: [...(baked.get(name) ?? [])].sort() });
             }
+        }
+    }
+    const bakedPatches = patchedFrom(imageLock, imageDeps(imageLock));
+    for (const [patched, patch] of patchedFrom(checkoutLock, checkoutDeps(checkoutLock))) {
+        const at = patched.lastIndexOf("@");
+        const [name, version] = [patched.slice(0, at), patched.slice(at + 1)];
+        if (bakedPatches.get(patched) !== patch && !missing.some((entry) => entry.name === name && entry.version === version)) {
+            missing.push({ name, version: `${version} (patched)`, baked: [] });
         }
     }
     return missing.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));

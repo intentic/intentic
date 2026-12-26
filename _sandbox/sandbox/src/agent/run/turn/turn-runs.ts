@@ -15,6 +15,7 @@ import type { QueuedItem } from "../../../conversations/actor/conversation-queue
 import { Departure } from "../../../conversations/departure/departure.js";
 import type { DomainEvents } from "../../../seams/domain-events.js";
 import type { ConversationTurn, RoutedTurn, TurnStarter } from "../../../seams/turn-starter.js";
+import { forgetTurnWaits } from "../../../seams/turn-time/turn-waits.js";
 import type { JournalledTurn } from "../../../store/journals/turn-journal.js";
 import { opt } from "../../../opt.js";
 import { commandListOf, recordCommands } from "../../providers/agent-commands.js";
@@ -554,6 +555,8 @@ export function startTurnRun(
         } finally {
             await run.departure.undo((error) => deps.logger?.warn({ err: error, conversationId: input.conversationId, run: run.id }, "turn called back: something it had changed was not put back"));
             run.finish(stopped ? "stopped" : "settled");
+            // Before the conversation is free for its next run, whose own notes these are not.
+            forgetTurnWaits(input.conversationId);
             freeRun(deps.conversations, input.conversationId, run);
             expireRetained(deps, input.conversationId, run);
             // Durable transcript, written once the turn is whole, including a settled failure or an abort. Journal deletion

@@ -65,15 +65,41 @@ const runtimeDepEntries = (group: z.infer<typeof DepGroupSchema> | undefined): [
     return entries;
 };
 
+// A package pnpm patched says so in its version, ahead of its peers: `9.0.2(patch_hash=3e61…)(typescript@7.1.2)`.
+const PATCHED = /^([^(]+)\(patch_hash=([0-9a-f]+)\)/u;
+
+// `name@version` → its patch, for every patched package reachable from `start`. A patch is mostly on a dependency of a
+// dependency (playwright-core, 2026-12-26), which the closures below, direct dependencies only, never reach.
+const patchedFrom = (lock: LockDocument, start: readonly (readonly [string, string])[]): Map<string, string> => {
+    const patches = new Map<string, string>();
+    const seen = new Set<string>();
+    const waiting = [...start];
+    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+        const [name, version] = next;
+        // An alias, and a workspace package in a deploy lockfile, is named whole by its version.
+        const key = lock.snapshots?.[version] === undefined ? `${name}@${version}` : version;
+        if (seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const [, bare, patch] = PATCHED.exec(key) ?? [];
+        if (bare !== undefined && patch !== undefined) {
+            patches.set(bare, patch);
+        }
+        waiting.push(...runtimeDepEntries(lock.snapshots?.[key]));
+    }
+    return patches;
+};
+
 const addVersion = (closure: Map<string, Set<string>>, name: string, version: string): void => {
     const versions = closure.get(name) ?? new Set<string>();
     versions.add(version);
     closure.set(name, versions);
 };
 
-/** Third-party production dependencies of `@intentic/sandbox` in the checkout's root lockfile. */
-const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
-    const closure = new Map<string, Set<string>>();
+// Every dependency the daemon and the workspace packages it links name themselves, in the checkout's root lockfile.
+const checkoutDeps = (lock: LockDocument): [string, string][] => {
+    const deps: [string, string][] = [];
     const seen = new Set<string>();
     const walk = (importer: string): void => {
         if (seen.has(importer)) {
@@ -84,11 +110,20 @@ const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
             if (version.startsWith("link:")) {
                 walk(posix.normalize(posix.join(importer, version.slice("link:".length))));
             } else {
-                addVersion(closure, name, bareVersion(version));
+                deps.push([name, version]);
             }
         }
     };
     walk(DAEMON_IMPORTER);
+    return deps;
+};
+
+/** Third-party production dependencies of `@intentic/sandbox` in the checkout's root lockfile. */
+const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
+    const closure = new Map<string, Set<string>>();
+    for (const [name, version] of checkoutDeps(lock)) {
+        addVersion(closure, name, bareVersion(version));
+    }
     return closure;
 };
 
@@ -129,12 +164,20 @@ export const parsePnpmLock = (text: string): LockDocument => {
 
 export const missingDepsFromImage = (checkoutLock: LockDocument, imageLock: LockDocument): MissingDep[] => {
     const baked = imageDepClosure(imageLock);
+    const bakedPatches = patchedFrom(imageLock, runtimeDepEntries(imageLock.importers?.["."]));
     const missing: MissingDep[] = [];
     for (const [name, versions] of checkoutDepClosure(checkoutLock)) {
         for (const version of versions) {
             if (!baked.get(name)?.has(version)) {
                 missing.push({ name, version, baked: [...(baked.get(name) ?? [])].toSorted() });
             }
+        }
+    }
+    for (const [patched, patch] of patchedFrom(checkoutLock, checkoutDeps(checkoutLock))) {
+        const at = patched.lastIndexOf("@");
+        const [name, version] = [patched.slice(0, at), patched.slice(at + 1)];
+        if (bakedPatches.get(patched) !== patch && !missing.some((entry) => entry.name === name && entry.version === version)) {
+            missing.push({ name, version: `${version} (patched)`, baked: [] });
         }
     }
     return missing.toSorted((left, right) => left.name.localeCompare(right.name) || left.version.localeCompare(right.version));
