@@ -12,6 +12,8 @@ export interface RunsCache {
     readonly ttlMs: number;
     // The cached picture, or undefined when no sweep landed within the TTL, time to backfill.
     readonly sweep: () => PipelineRun[] | undefined;
+    // The picture however old, or undefined when no sweep has ever landed: what a board is drawn from while one runs.
+    readonly held: () => PipelineRun[] | undefined;
     readonly replace: (runs: PipelineRun[]) => PipelineRun[];
     readonly upsert: (run: PipelineRun) => void;
     // A run of the repository as last heard, however old the sweep: what a job's own webhook does not say of its run
@@ -28,6 +30,7 @@ export const createRunsCache = (ttlMs = TTL_MS): RunsCache => {
     return {
         ttlMs,
         sweep: () => (Date.now() - sweptAt <= ttlMs ? runs : undefined),
+        held: () => (sweptAt === 0 ? undefined : runs),
         replace: (fresh) => {
             runs = newestFirst(fresh);
             sweptAt = Date.now();

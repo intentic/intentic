@@ -40,3 +40,15 @@ test("a delivery freshens its run in place, never takes back an ending, and neve
     jest.advanceTimersByTime(200);
     expect(kept()).toBeUndefined();
 });
+
+test("a picture past its time is still held for a board to be drawn from; one never swept is not", () => {
+    jest.useFakeTimers();
+    const cache = createRunsCache(1000);
+    cache.upsert(run(1, "queued"));
+    expect(cache.held()).toBeUndefined();
+    cache.replace([run(1, "queued")]);
+    jest.advanceTimersByTime(60_000);
+    cache.upsert(run(1, "success"));
+    expect(cache.sweep()).toBeUndefined();
+    expect(cache.held()?.map((entry) => entry.status)).toEqual(["success"]);
+});

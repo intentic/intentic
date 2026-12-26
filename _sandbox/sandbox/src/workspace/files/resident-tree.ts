@@ -15,6 +15,11 @@ import { realPathOf } from "./workspace-files-paths.js";
 // the memory held, not a response.
 const MODEL_MAX_ENTRIES = 200_000;
 
+// Folders of one level read at once. One after another, listing this workspace took two to three seconds, at every start
+// and after every change of more files than a batch names (a land, a branch switched), with whoever asked for the tree
+// waiting behind it (2026-12-26).
+const LISTED_AT_ONCE = 32;
+
 // One entry of a listing, with what the walk decides about it: whether its name is ignored, and whether it is opened.
 // `real` is kept for a link alone; anything else is its listing's real path joined with its name (realOf). path.join
 // hands back a string built of one slice per segment over a copy of its arguments, so held for every entry it was 586
@@ -159,20 +164,23 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         into: Map<string, Listing>,
         prior?: ReadonlyMap<string, Listing>,
     ): Promise<void> => {
+        const openedIn = (abs: string, { nodes, real, scope }: Listing): (typeof start)[] =>
+            (nodes ?? []).filter((node) => node.opened).map((node) => ({ abs: join(abs, node.name), real: realOf(node, real), rel: node.path, parentScope: scope }));
         let level = [start];
         while (level.length > 0) {
             const next: (typeof start)[] = [];
-            for (const job of level) {
-                if (held >= maxEntries) {
-                    return;
-                }
-                const listing = await list(job.abs, job.real, job.rel, job.parentScope, prior?.get(job.rel));
-                into.set(job.rel, listing);
-                held += listing.nodes?.length ?? 0;
-                for (const node of listing.nodes ?? []) {
-                    if (node.opened) {
-                        next.push({ abs: join(job.abs, node.name), real: realOf(node, listing.real), rel: node.path, parentScope: listing.scope });
+            // Read together, then taken in order, so what the cap leaves unopened is what it always left.
+            for (let from = 0; from < level.length; from += LISTED_AT_ONCE) {
+                const jobs = level.slice(from, from + LISTED_AT_ONCE);
+                const read = held >= maxEntries ? [] : await Promise.all(jobs.map((job) => list(job.abs, job.real, job.rel, job.parentScope, prior?.get(job.rel))));
+                for (const [index, job] of jobs.entries()) {
+                    const listing = read[index];
+                    if (listing === undefined || held >= maxEntries) {
+                        return;
                     }
+                    into.set(job.rel, listing);
+                    held += listing.nodes?.length ?? 0;
+                    next.push(...openedIn(job.abs, listing));
                 }
             }
             level = next;

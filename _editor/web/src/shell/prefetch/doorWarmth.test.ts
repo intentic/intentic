@@ -16,16 +16,26 @@ jest.doMock(`./sources/sectionReads`, () => ({
 
 const { asyncView } = await import("../../components/asyncView");
 const { registerView } = await import("../../workbench/views/registry");
+const { hubOpensOn, lazySection } = await import("../../workbench/hub/lazySection");
 const { useDoorWarmth, warmDoor } = await import("./doorWarmth");
 
 const findings = { key: `findings`, band: `rail`, have: () => false, read: jest.fn(() => Promise.resolve()) };
 const held = { key: `held`, band: `rail`, have: () => true, read: jest.fn(() => Promise.resolve()) };
 const host = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
 const view = jest.fn(() => Promise.resolve({ render: () => h(`div`) }));
+const usage = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
+const overview = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
+// Settings names its sections as its own code is read, so nothing knows them before.
+const settings = jest.fn(async () => {
+    const sections = { overview: lazySection(`overview`, overview), usage: lazySection(`usage`, usage) };
+    hubOpensOn(`sandboxSettings`, (tab = `overview`) => sections[tab as keyof typeof sections]);
+    return { default: { render: () => h(`div`) } };
+});
 
 const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+        { path: `/s/:sandbox/settings/:tab?`, component: asyncView(settings) },
         { path: `/s/:sandbox/ext/:ext/:key?`, component: asyncView(host) },
         { path: `/:rest(.*)*`, component: { render: () => h(`div`) } },
     ],
@@ -107,7 +117,7 @@ it(`fetches the code of every section once the pointer is on the rail, and drops
     const registered = [registration, ...later.map((one) => ({ ...registration, ...one }))].map((one) => registerView(`builtin`, one));
     const nav = rail().querySelector(`nav`);
     over(nav, `pointerenter`);
-    await advanceTimersByTimeAsync(1_000);
+    await advanceTimersByTimeAsync(2_000);
     expect(later.map(({ view: asked }) => asked.mock.calls.length)).toEqual([1, 1]);
 
     const late = { id: `late`, view: jest.fn(() => Promise.resolve({ render: () => h(`div`) })) };
@@ -127,4 +137,16 @@ it(`reads nothing for another sandbox's section, nor from one that does not answ
     reachable.value = false;
     warmDoor(router, `/s/demo/ext/inbox`);
     expect(findings.read).not.toHaveBeenCalled();
+});
+
+// Settings opened in up to 1.6 s with nothing asked of the sandbox at all: its own code was there, its section's was not.
+it(`fetches the section a Settings address opens on, once the page has said which it is`, async () => {
+    warmDoor(router, `/s/demo/settings`);
+    await advanceTimersByTimeAsync(0);
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect([overview.mock.calls.length, usage.mock.calls.length]).toEqual([1, 0]);
+
+    warmDoor(router, `/s/demo/settings/usage`);
+    await advanceTimersByTimeAsync(0);
+    expect([overview.mock.calls.length, usage.mock.calls.length]).toEqual([1, 1]);
 });

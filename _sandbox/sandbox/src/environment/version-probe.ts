@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readTextIfExists } from "@intentic/base/fs";
-import { cachedAsync } from "@intentic/base/held";
+import { cachedAsync, lastKnown } from "@intentic/base/held";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 
 // Versions are read from the binaries themselves, not recipe pins: a pin describes what the next rebuild installs, not
 // what the container has now. Exempted from the visible-tmux rule in terminal-run.ts, since this is not a user action.
@@ -17,6 +18,8 @@ const MAX_BUFFER = 64 * 1024;
 
 // Re-probed after this so a tool installed mid-session stops reading as pending without a container recreate.
 const CACHE_TTL_MS = 5 * 60 * 1_000;
+// Longer than one tool may take to answer both its flags: a first look at a tool is waited for.
+const FIRST_PROBE_MS = VERSION_FLAGS.length * PROBE_TIMEOUT_MS + 5_000;
 
 interface Probe {
     readonly version: string | undefined;
@@ -25,8 +28,16 @@ interface Probe {
 
 type BinaryProbe = Probe & { readonly timedOut: boolean };
 
-// Timeouts are not cached, or one busy moment holds a present tool at 'unknown' for the rest of the window.
-const cache = cachedAsync<string, BinaryProbe>({ ttlMs: CACHE_TTL_MS, keep: (probe) => !probe.timedOut });
+// A page never waits for a tool it has seen answer (2026-12-26): some sixty programs were started, and waited for, on each
+// read of the Environment page more than five minutes after the last. It gets what each last said, and one that says
+// something else since is a change of the environment. A tool that ran out of time is asked again on the next read, or one
+// busy moment holds a present tool at 'unknown' for the rest of the window.
+const cache = lastKnown<string, BinaryProbe>({
+    refreshMs: (probe) => (probe.timedOut ? 0 : CACHE_TTL_MS),
+    firstWaitMs: FIRST_PROBE_MS,
+    same: (before, after) => before.found === after.found && before.version === after.version,
+    changed: () => publishRuntimeChange("environment"),
+});
 // Filled by hand rather than through `get`: one dpkg query answers a whole batch of names.
 const packageCache = cachedAsync<string, Probe>({ ttlMs: CACHE_TTL_MS });
 
@@ -78,8 +89,8 @@ const probeOnce = async (bin: string): Promise<BinaryProbe> => {
 };
 
 const probeVersion = async (bin: string): Promise<Probe> => {
-    const { version, found } = await cache.get(bin, async () => probeOnce(bin));
-    return { version, found };
+    const probe = await cache.get(bin, async () => probeOnce(bin));
+    return { version: probe?.version, found: probe?.found ?? false };
 };
 
 // Deduplicates candidates (callers' lists overlap) so cost scales with distinct binaries, not the recipe.

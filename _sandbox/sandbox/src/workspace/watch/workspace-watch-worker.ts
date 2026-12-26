@@ -29,7 +29,7 @@ const announce = (delta: WorkspaceTreeDelta | undefined): void => {
 };
 
 // The heal's re-listing joins the queue like any batch; `queue` is bound below, before anything can fire it.
-const heal = createTreeHeal(() => void queue.change(async () => announce(await tree.rebuild())), RECONCILE_MS);
+const heal = createTreeHeal(() => void queue.change(async () => announce(await tree.rebuild()), "whole"), RECONCILE_MS);
 const watcher = createWorkspaceWatch(root, {
     warn: ({ err }: { err: unknown }) => {
         report(err);
@@ -43,7 +43,8 @@ const queue = viewQueue(Promise.all([tree.ready, watcher.ready]), () => tree.vie
 watcher.subscribe((paths) => {
     news({ kind: "paths", paths });
     heal.active();
-    void queue.change(async () => announce(await tree.apply(paths)));
+    // Too many to name is answered by listing everything again.
+    void queue.change(async () => announce(await tree.apply(paths)), paths.length === 0 ? "whole" : "in-place");
 });
 serveCalls<WatchAsk & { readonly id: number }>(port, (ask) => {
     switch (ask.kind) {

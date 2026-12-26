@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activateVersion, collectGarbage, deactivate, engineVersionDir, installedVersions, quarantineVersion, readEngineState } from "./engine-store.js";
+import { activateVersion, collectGarbage, deactivate, engineDiskBytes, engineVersionDir, installedVersions, quarantineVersion, readEngineState } from "./engine-store.js";
 
 // What the state file means: what runs, what going back means, and what this daemon has refused.
 
@@ -39,4 +39,18 @@ test("collection keeps what runs and what going back means, and nothing else", a
     await activateVersion("claude", "0.3.257");
     await collectGarbage("claude");
     expect((await installedVersions("claude")).toSorted()).toEqual(["0.3.250", "0.3.257"]);
+});
+
+test("the space engines take is every file of every version kept, and a version removed by hand counts no more", async () => {
+    for (const [name, size] of [["0.3.250", 10], ["0.3.257", 200]] as const) {
+        const dir = join(engineVersionDir("claude", name), "node_modules", "claude");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "cli.js"), "x".repeat(size));
+        writeFileSync(join(engineVersionDir("claude", name), "package.json"), "{}");
+    }
+    expect(await engineDiskBytes("claude")).toBe(214);
+    expect(await engineDiskBytes("claude")).toBe(214);
+    rmSync(engineVersionDir("claude", "0.3.250"), { recursive: true });
+    expect(await engineDiskBytes("claude")).toBe(202);
+    expect(await engineDiskBytes("codex")).toBe(0);
 });

@@ -10,6 +10,8 @@ import { type ViewLoader, viewLoaders } from "../../components/asyncView";
 export interface WalkedChunks {
     /** Ahead of the rest on a desktop, and after it on a phone, whose next tap is a card: what the rail's icons open. */
     readonly rail?: () => readonly ViewLoader[];
+    /** After the views, on a desktop: the sections inside the hubs read so far, which join as their hub is (lazySection.ts). */
+    readonly sections?: () => readonly ViewLoader[];
     /** Last: chunks that are no view (a dialog's run, say). */
     readonly extra?: readonly ViewLoader[];
 }
@@ -59,11 +61,13 @@ const warmCodeFace = async (): Promise<void> => {
 // in the seconds the reader was starting to work, and production evaluated chunk after chunk on the same thread their
 // first presses ran on. Every view is still warmed, so a later navigation is as quick as before.
 // Chunks that are not views (a dialog's run, say) follow the views, one idle moment each like them.
-const walk = async ({ rail = () => [], extra = [] }: WalkedChunks): Promise<void> => {
+const walk = async ({ rail = () => [], sections = () => [], extra = [] }: WalkedChunks): Promise<void> => {
     let fallbackMs = FIRST_FALLBACK_MS;
     // Re-read on each step so nested asyncViews registered when a view evaluates (WorkspaceDesktop) join the walk too.
-    const nextLoader = (): ViewLoader | undefined =>
-        [...prefetchOrder(viewLoaders, rail(), useDevice().mobile.value), ...extra].find((loader) => !seen.has(loader.load));
+    const nextLoader = (): ViewLoader | undefined => {
+        const mobile = useDevice().mobile.value;
+        return [...prefetchOrder(viewLoaders, rail(), mobile), ...(mobile ? [] : sections()), ...extra].find((loader) => !seen.has(loader.load));
+    };
     for (let loader = nextLoader(); loader !== undefined; loader = nextLoader()) {
         seen.add(loader.load);
         await whenIdle(fallbackMs);

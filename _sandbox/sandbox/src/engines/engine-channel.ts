@@ -3,6 +3,7 @@ import type { EngineChannel, EngineId } from "@intentic/sandbox-contract/schemas
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import { z } from "zod";
 import { opt } from "../opt.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { ENGINE_DESCRIPTORS, engineDescriptor } from "./engine-descriptors.js";
 import { type EngineState, isQuarantined } from "./engine-store.js";
 
@@ -88,6 +89,22 @@ export const blessedList = async (force = false): Promise<ListCache | undefined>
     return read ?? list;
 };
 
+const sameEntries = (left: ListCache | undefined, right: ListCache | undefined): boolean => JSON.stringify(left?.entries) === JSON.stringify(right?.entries);
+
+/**
+ * The list for a page: the last one read, at once, one past its hour read again behind it and said when it names other
+ * versions. Only a daemon that has read none yet waits for it. What installs asks `blessedList`, which waits.
+ */
+export const shownList = async (): Promise<ListCache | undefined> => {
+    const shown = list;
+    const read = blessedList();
+    if (shown === undefined) {
+        return read;
+    }
+    void read.then((now) => (sameEntries(shown, now) ? undefined : publishRuntimeChange("engines")));
+    return shown;
+};
+
 export const blessedEntry = async (id: EngineId): Promise<BlessedEntry | undefined> => (await blessedList())?.entries[id];
 
 // The sha256 this repository recorded for this machine's build of an engine's version, which the install refuses a
@@ -112,6 +129,7 @@ export const forgetUpstream = (): void => {
     list = undefined;
     freshList.clear();
     publishedCache.clear();
+    lastPublished.clear();
 };
 
 interface Published {
@@ -160,7 +178,25 @@ const publishedCache = cachedAsync<EngineId, Published | undefined>({ ttlMs: PUB
 
 // What upstream publishes for this engine, or undefined when upstream could not be reached; "no newer version" and "we
 // could not ask" must not read the same.
-const publishedVersions = (id: EngineId, fresh = false): Promise<Published | undefined> => publishedCache.get(id, () => askPublished(id), { fresh });
+const publishedVersions = async (id: EngineId, fresh = false): Promise<Published | undefined> => {
+    const answer = await publishedCache.get(id, () => askPublished(id), { fresh });
+    if (answer !== undefined) {
+        lastPublished.set(id, answer);
+    }
+    return answer;
+};
+
+// What a registry last answered, however long ago, for a page (`shownList` says why).
+const lastPublished = new Map<EngineId, Published>();
+const shownVersions = async (id: EngineId): Promise<Published | undefined> => {
+    const shown = lastPublished.get(id);
+    const read = publishedVersions(id);
+    if (shown === undefined) {
+        return read;
+    }
+    void read.then((now) => (now === undefined || now.latest === shown.latest ? undefined : publishRuntimeChange("engines")));
+    return shown;
+};
 
 // Lowest published version at or above the floor, the smallest step that clears it. Used by the card's Update-anyway
 // action, which wants the least-unblessed version available.
@@ -178,13 +214,19 @@ export const lowestSatisfying = async (id: EngineId, floor: string): Promise<str
 
 // What the channel says this engine should be on, given the owner's policy and the store's quarantine list. Quarantine
 // is applied here, not at install time, so a version already refused is not offered on every check.
-export const targetVersion = async (id: EngineId, channel: EngineChannel, state: EngineState): Promise<string | undefined> => {
-    const target = await targetOf(id, channel);
+export const targetVersion = async (
+    id: EngineId,
+    channel: EngineChannel,
+    state: EngineState,
+    // Which reading of the list and the registry it goes by: a page's (`shown`) never waits for one it can do without.
+    reading: "asked" | "shown" = "asked",
+): Promise<string | undefined> => {
+    const target = await targetOf(id, channel, reading);
     // A pin or a list naming a version this daemon cannot drive offers nothing, rather than an install that is refused.
     return target === undefined || isQuarantined(state, target) || engineDescriptor(id).incompatible?.(target) !== undefined ? undefined : target;
 };
 
-const targetOf = async (id: EngineId, channel: EngineChannel): Promise<string | undefined> => {
+const targetOf = async (id: EngineId, channel: EngineChannel, reading: "asked" | "shown"): Promise<string | undefined> => {
     switch (channel.kind) {
         case "image": {
             return undefined;
@@ -193,10 +235,10 @@ const targetOf = async (id: EngineId, channel: EngineChannel): Promise<string | 
             return channel.version;
         }
         case "latest": {
-            return (await publishedVersions(id))?.latest;
+            return (await (reading === "shown" ? shownVersions(id) : publishedVersions(id)))?.latest;
         }
         case "blessed": {
-            return (await blessedEntry(id))?.blessed;
+            return reading === "shown" ? (await shownList())?.entries[id]?.blessed : (await blessedEntry(id))?.blessed;
         }
     }
 };

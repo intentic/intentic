@@ -84,26 +84,37 @@ interface Candidate {
 // Every overlay fragment, attached to its contributor. Pack names are recovered by hashing the fragment's own content
 // and looking it up, so a rename or a new provider does not lose the label.
 const capabilityCandidates = async (services: Services): Promise<Candidate[]> => {
-    const packs = new Map((await listPacks()).map((pack) => [pack.hash, pack.name]));
+    const [listed, capabilities] = await Promise.all([listPacks(), services.capabilities.list()]);
+    const packs = new Map(listed.map((pack) => [pack.hash, pack.name]));
     const named = (content: string, fallback: string): OverlayBlock => ({ name: packs.get(sha256Hex(content.trim())) ?? fallback, body: content });
-    const candidates: Candidate[] = [];
-    for (const capability of await services.capabilities.list()) {
-        for (const fragment of await services.environmentSources.capabilityFragments(capability)) {
-            candidates.push({ block: named(fragment, capability.id), origin: "capability", originLabel: `${capability.id} capability`, source: "capability" });
-        }
-    }
-    for (const fragment of await services.environmentSources.workspaceExtensionFragments()) {
-        candidates.push({ block: named(fragment, "extension"), origin: "capability", originLabel: "workspace extension", source: "extension" });
-    }
-    for (const fragment of await services.environmentSources.providerPackFragments()) {
-        candidates.push({ block: named(fragment, "provider"), origin: "capability", originLabel: "a connected AI account", source: "provider" });
-    }
-    for (const fragment of await privacyPackFragments(services)) {
-        candidates.push({ block: named(fragment, "privacy"), origin: "capability", originLabel: "the privacy shield", source: "privacy" });
-    }
+    // Each source reads files of its own, so they are read side by side, and listed in this order.
+    const [ofCapabilities, ofExtensions, ofProviders, ofPrivacy, custom] = await Promise.all([
+        Promise.all(
+            capabilities.map(async (capability) => ({ id: capability.id, fragments: await services.environmentSources.capabilityFragments(capability) })),
+        ),
+        services.environmentSources.workspaceExtensionFragments(),
+        services.environmentSources.providerPackFragments(),
+        privacyPackFragments(services),
+        services.files.read(customPath(services)),
+    ]);
+    const candidates: Candidate[] = [
+        ...ofCapabilities.flatMap(({ id, fragments }) =>
+            fragments.map(
+                (fragment): Candidate => ({ block: named(fragment, id), origin: "capability", originLabel: `${id} capability`, source: "capability" }),
+            ),
+        ),
+        ...ofExtensions.map(
+            (fragment): Candidate => ({ block: named(fragment, "extension"), origin: "capability", originLabel: "workspace extension", source: "extension" }),
+        ),
+        ...ofProviders.map(
+            (fragment): Candidate => ({ block: named(fragment, "provider"), origin: "capability", originLabel: "a connected AI account", source: "provider" }),
+        ),
+        ...ofPrivacy.map(
+            (fragment): Candidate => ({ block: named(fragment, "privacy"), origin: "capability", originLabel: "the privacy shield", source: "privacy" }),
+        ),
+    ];
     // Nobody's decision and nothing to turn off: it comes with a Rust toolchain, the way a staple comes with the image.
-    const custom = (await services.files.read(customPath(services))) ?? "";
-    for (const fragment of await rustCachePackFragments(services, [...candidates.map((candidate) => candidate.block.body), custom])) {
+    for (const fragment of await rustCachePackFragments(services, [...candidates.map((candidate) => candidate.block.body), custom ?? ""])) {
         candidates.push({ block: named(fragment, "rust-cache"), origin: "base", originLabel: "comes with the Rust toolchain" });
     }
     return candidates;
@@ -147,7 +158,7 @@ const toolOf = (name: string, probe: { version: string | undefined; found: boole
 };
 
 export const readEnvironmentContents = async (services: Services): Promise<EnvironmentContents> => {
-    const candidates = [...(await customCandidates(services)), ...(await capabilityCandidates(services))];
+    const candidates = (await Promise.all([customCandidates(services), capabilityCandidates(services)])).flat();
     const tooling = candidates.map((candidate) => blockTools(candidate.block));
     // What each staple is asked as: its own name on PATH, or the binary its `locate` found.
     const asked = new Map(

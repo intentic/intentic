@@ -75,3 +75,23 @@ test("a view that failed is not handed to the next ask", async () => {
     expect(tree.taken()).toBe(2);
     expect(failures).toEqual(["the listing could not be read"]);
 });
+
+// A land of more files than a batch names lists everything again, and every ask waited seconds behind it.
+test("an ask while everything is listed again is answered from the tree still held, and the next from the new one", async () => {
+    const tree = counted();
+    const queue = viewQueue(Promise.resolve(), tree.take, () => undefined);
+    let swap = (): void => {};
+    let begun = (): void => {};
+    const under = new Promise<void>((resolve) => (begun = resolve));
+    const rebuilt = queue.change(async () => {
+        begun();
+        await new Promise<void>((resolve) => (swap = resolve));
+        tree.move();
+    }, "whole");
+    await under;
+    const [during, beside] = await Promise.all([queue.view(), queue.view()]);
+    expect([during.generation, during === beside, tree.taken()]).toEqual([0, true, 1]);
+    swap();
+    await rebuilt;
+    expect((await queue.view()).generation).toBe(1);
+});

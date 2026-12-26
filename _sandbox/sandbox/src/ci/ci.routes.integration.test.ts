@@ -14,6 +14,7 @@ import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 import { extensionThatStarted } from "../extensions/runtime/extension-conversations.js";
 import { fileCiStore } from "./ci-store.js";
+import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { createCiRoutes } from "./ci.routes.js";
 import { mainLinesClaimed } from "./main-line-claims.js";
 import type { FetchFn } from "../forge/http.js";
@@ -185,5 +186,47 @@ test("boards that find the runs stale together share one vendor call per project
         await Promise.all([slow, late]);
     } finally {
         jest.useRealTimers();
+    }
+});
+
+// The board waited out its forges on every opening more than twenty seconds after the last.
+test("a board opened on a stale picture is answered with it at once, and told when the forge says something else", async () => {
+    const { services } = await harness();
+    const news: string[] = [];
+    const stop = onRuntimeChange((domains) => news.push(...domains));
+    const listed = (id: number): object => ({ id, html_url: "", head_branch: "main", head_sha: "abc", status: "completed", conclusion: "success", created_at: "2026-12-26T10:00:00Z" });
+    const asked: ((response: Response) => void)[] = [];
+    const fetchFn: FetchFn = () => new Promise((resolve) => asked.push(resolve));
+    const say = async (...runs: object[]): Promise<void> => {
+        await waitFor(() => expect(asked).toHaveLength(1));
+        asked.shift()?.(Response.json({ workflow_runs: runs }));
+    };
+    const routes = createCiRoutes(services, fetchFn);
+    const board = async (): Promise<number[]> => (await call(routes.runs, undefined, { context })).runs.map((run) => run.runId);
+    const first = board();
+    await say(listed(1));
+    expect(await first).toEqual([1]);
+
+    const now = jest.spyOn(Date, "now");
+    try {
+        const later = Date.now() + 60_000;
+        now.mockReturnValue(later);
+        expect(await board()).toEqual([1]);
+        expect(news).not.toContain("ci");
+        await say(listed(1), listed(2));
+        await waitFor(() => expect(news).toContain("ci"));
+        expect((await board()).toSorted()).toEqual([1, 2]);
+        expect(asked).toHaveLength(0);
+
+        // Nothing new: nobody is asked to read again.
+        news.length = 0;
+        now.mockReturnValue(later + 60_000);
+        await board();
+        await say(listed(1), listed(2));
+        await waitFor(() => expect(services.ciRuns.sweep()?.map((run) => run.runId).toSorted()).toEqual([1, 2]));
+        expect(news).not.toContain("ci");
+    } finally {
+        now.mockRestore();
+        stop();
     }
 });

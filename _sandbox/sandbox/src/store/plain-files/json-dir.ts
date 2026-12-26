@@ -1,5 +1,6 @@
 import { readdir, readFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode, errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile } from "@intentic/base/fs";
 import { readDocument } from "@intentic/sandbox-contract/documents";
@@ -17,6 +18,9 @@ import { newerBuildRan } from "../newest-run.js";
 //   that this build does not know (passthrough.ts), so a rollback's older build edits around a newer one's keys
 // - a write over an entry this build cannot read follows jsonFile's policy: the bytes move aside first
 //   (`<id>.json.corrupt`), and after a newer build has run here the write is refused instead
+
+// Files of one directory read at once.
+const READ_AT_ONCE = 16;
 
 // Charset must mirror `entryId` in sandbox-contract's schemas/internal.ts.
 const ENTRY_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}$/;
@@ -79,30 +83,28 @@ export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, 
         read,
         list: async () => {
             const names = (await readdir(dir).catch(undefinedIfMissing)) ?? [];
-            const entries: (T & { id: string })[] = [];
-            const invalid: string[] = [];
-            // Filters to `.json` so an in-progress `.<id>.json.<pid>.<n>.tmp` write is never read as a malformed entry.
-            for (const name of names.filter((candidate) => candidate.endsWith(".json"))) {
+            // Filters to `.json` so an in-progress `.<id>.json.<pid>.<n>.tmp` write is never read as a malformed entry. Side by
+            // side: one after another, a directory cost a turn of the daemon's loop for each file in it.
+            const files = names.filter((candidate) => candidate.endsWith(".json")).map((name, at) => ({ name, at }));
+            const loaded: { readonly entry?: (T & { id: string }) | undefined; readonly unread?: string }[] = Array.from({ length: files.length }, () => ({}));
+            await mapPool(files, READ_AT_ONCE, async ({ name, at }) => {
                 const id = name.slice(0, -".json".length);
                 if (!entryId.test(id)) {
-                    invalid.push(name);
-                    continue;
+                    loaded[at] = { unread: name };
+                    return;
                 }
-                let entry: (T & { id: string }) | undefined;
                 try {
-                    entry = await read(id);
+                    loaded[at] = { entry: await read(id) };
                 } catch (error) {
                     if (!(error instanceof ManifestUnreadableError)) {
                         throw error;
                     }
-                    invalid.push(name);
-                    continue;
+                    loaded[at] = { unread: name };
                 }
-                // Undefined here is an entry removed between the listing and the read.
-                if (entry !== undefined) {
-                    entries.push(entry);
-                }
-            }
+            });
+            // An entry that is neither was removed between the listing and the read.
+            const entries = loaded.flatMap(({ entry }) => (entry === undefined ? [] : [entry]));
+            const invalid = loaded.flatMap(({ unread }) => (unread === undefined ? [] : [unread]));
             return { entries, invalid };
         },
         // Serialized per entry, since carrying forward reads the file this write replaces.

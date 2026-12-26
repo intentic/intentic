@@ -8,7 +8,7 @@ import { opt } from "../opt.js";
 import type { BootRole } from "../agent/providers/provider-module.js";
 import { refreshClaudeSdk } from "./claude-sdk.js";
 import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
-import { blessedEntry, blessedList, blessedListReadAt, blessedListSource, lowestSatisfying, targetVersion } from "./engine-channel.js";
+import { blessedEntry, blessedListReadAt, blessedListSource, lowestSatisfying, shownList, targetVersion } from "./engine-channel.js";
 import { ENGINE_DESCRIPTORS, engineDescriptor } from "./engine-descriptors.js";
 import { type EngineInstallOutcome, installEngine, isEngineInstalling } from "./engine-install.js";
 import { engineChannel, readEngineChannels, setEngineChannel, DEFAULT_CHANNEL } from "./engine-policy.js";
@@ -56,13 +56,13 @@ const rowOf = async (root: string, id: EngineId): Promise<EngineRow> => {
         readEngineState(id),
         resolveEngine(id),
         engineChannel(root, id),
-        blessedEntry(id).then((entry) => entry?.blessed),
+        shownList().then((read) => read?.entries[id]?.blessed),
         engineDiskBytes(id),
     ]);
     // A live process's copy wins over the pointer: until it restarts, that is what a turn started now reaches.
     const live = engineServing(id) ?? resolved;
     const running = live.source === "store" ? live.version : baked;
-    const target = await targetVersion(id, channel, state);
+    const target = await targetVersion(id, channel, state, "shown");
     return {
         id,
         label: descriptor.label,
@@ -84,7 +84,7 @@ const rowOf = async (root: string, id: EngineId): Promise<EngineRow> => {
 
 export const enginesView = async (host: EngineHost): Promise<EnginesView> => {
     // One list read for the whole view; five independent row reads would be five conditional requests.
-    await blessedList();
+    await shownList();
     const engines = await Promise.all(ENGINE_IDS.map((id) => rowOf(host.workspace.root, id)));
     return {
         engines,

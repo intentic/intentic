@@ -10,6 +10,7 @@ import { here, linkOf, page, type PageLink, routeSandbox } from "../../lib/route
 import { whenIdle } from "../../lib/whenIdle";
 import { warmFileWindow } from "../../models/workspace/files/fileWindow";
 import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
+import { fetchHubSection } from "../../workbench/hub/lazySection";
 import { registeredViews } from "../../workbench/views/registry";
 import { readsBehind } from "./sources/sectionReads";
 
@@ -32,11 +33,29 @@ const isView =
     (entry: { readonly registration: ViewRegistration }): boolean =>
         entry.registration.id === id;
 
-const loadersOf = (router: Router, address: string, link: Pick<PageLink, `page` | `params`>): readonly ViewLoader[] => [
-    ...router.resolve(address).matched.flatMap((record) => {
+// A hub's page is two chunks as well, its own and the section the address opens on, which only the first one knows. Made
+// once for each, so the walks that ask for a loader once (prefetch.ts `seen`) know it again.
+const hubSections = new Map<string, ViewLoader>();
+const hubSection = (hubPage: string, tab: string | undefined, hub: ViewLoader): ViewLoader => {
+    const key = `${hubPage}/${tab ?? ``}`;
+    const kept = hubSections.get(key) ?? { load: () => hub.load().then(() => fetchHubSection(hubPage, tab)) };
+    hubSections.set(key, kept);
+    return kept;
+};
+
+const routeLoaders = (router: Router, address: string): readonly ViewLoader[] =>
+    router.resolve(address).matched.flatMap((record) => {
         const load = record.components?.[`default`] === undefined ? undefined : viewLoader(record.components[`default`]);
         return load === undefined ? [] : [{ load }];
-    }),
+    });
+
+const loadersOf = (router: Router, address: string, link: Pick<PageLink, `page` | `params`>): readonly ViewLoader[] => [
+    ...routeLoaders(router, address),
+    ...(link.page === `sandboxSettings`
+        ? routeLoaders(router, address)
+              .slice(-1)
+              .map((hub) => hubSection(link.page, link.params[`tab`] || undefined, hub))
+        : []),
     // The page that hosts an extension's view is one chunk, and the view itself another.
     ...(link.page === `extension`
         ? registeredViews()

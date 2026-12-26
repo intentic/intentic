@@ -25,7 +25,10 @@ it(`pulls every registered view once, at idle, and survives a loader that fails`
     // What the rail's icons open goes ahead of the route table's order.
     const railed = jest.fn(() => Promise.resolve());
     const rail = [{ load: railed }];
-    prefetchViewsAtIdle({ rail: () => rail, extra: [{ load: extra }] });
+    // A hub's sections are known once the hub's own code is read, which the walk does (lazySection.ts).
+    const section = jest.fn(() => Promise.resolve());
+    const sections = () => (last.mock.calls.length > 0 ? [{ load: section }] : []);
+    prefetchViewsAtIdle({ rail: () => rail, sections, extra: [{ load: extra }] });
     // Nothing before idle: the walk must not compete with whatever the mounting view is fetching.
     expect(first).not.toHaveBeenCalled();
 
@@ -37,7 +40,8 @@ it(`pulls every registered view once, at idle, and survives a loader that fails`
     await advanceTimersByTimeAsync(100);
     expect(first).toHaveBeenCalledTimes(1);
     expect(failing).not.toHaveBeenCalled();
-    await advanceTimersByTimeAsync(600);
+    await advanceTimersByTimeAsync(700);
+    expect(section).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledTimes(1);
     expect(failing).toHaveBeenCalledTimes(1);
     expect(last).toHaveBeenCalledTimes(1);

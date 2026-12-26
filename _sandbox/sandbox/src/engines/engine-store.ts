@@ -1,5 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { cachedAsync } from "@intentic/base/held";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { type EngineId, type EngineQuarantine, EngineQuarantineSchema } from "@intentic/sandbox-contract/schemas/engines";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import { opt } from "../opt.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import type { JsonFile } from "../store/json-file.js";
 import { openDocument } from "../store/open-document.js";
+import { runCheck } from "../workload/run-check.js";
 
 // Versions of the upstream engines, held on the daemon's volume (/history) outside the image so they survive container
 // recreate and stay off the workspace sync. Each version gets its own directory, never upgraded in place; the pointer
@@ -102,27 +104,35 @@ export const collectGarbage = async (id: EngineId): Promise<string[]> => {
     return removable;
 };
 
-// Disk cost of this engine's kept versions, for the card. Walked fresh each time so it stays true after a GC or a
-// manual rm -rf.
+/* WHAT A KEPT VERSION TAKES ON DISK, MEASURED ONCE (2026-12-26). A version is written whole by its install and never changed
+   after, so its size stands for as long as its folder does; a version collected or removed by hand is no longer listed
+   and counts for nothing. Measured on every read of the card, it was one stat for each of 23,000 files, all asked at once
+   and in front of whatever else the daemon had to read. `find` lists the sizes off the loop. */
+const MEASURE_TIMEOUT_MS = 60_000;
+const measured = cachedAsync<string, number>({ ttlMs: 24 * 60 * 60_000 });
+
 export const engineDiskBytes = async (id: EngineId): Promise<number> => {
     const versions = await installedVersions(id);
-    const sizes = await Promise.all(versions.map((version) => directoryBytes(engineVersionDir(id, version))));
+    // A size that could not be read counts as nothing this time, and is asked for again the next.
+    const sizes = await Promise.all(versions.map((version) => directoryBytes(engineVersionDir(id, version)).catch(() => 0)));
     return sizes.reduce((total, size) => total + size, 0);
 };
 
+// Sizes, not blocks: answers what deleting this would free; a symlink's own size is noise here.
 const directoryBytes = async (dir: string): Promise<number> => {
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const sizes = await Promise.all(
-        entries.map(async (entry) => {
-            const path = join(dir, entry.name);
-            if (entry.isDirectory()) {
-                return directoryBytes(path);
-            }
-            // Sizes, not blocks: answers what deleting this would free; a symlink's own size is noise here.
-            return stat(path)
-                .then((info) => (info.isFile() ? info.size : 0))
-                .catch(() => 0);
-        }),
-    );
-    return sizes.reduce((total, size) => total + size, 0);
+    // The folder's own identity in the key: the same version installed again after its folder went is another measure.
+    const { ino, ctimeMs } = await stat(dir);
+    return measured.get(`${dir}\u0000${ino}\u0000${ctimeMs}`, async () => {
+        const ran = await runCheck({
+            argv: ["find", dir, "-type", "f", "-printf", "%s\\n"],
+            timeoutMs: MEASURE_TIMEOUT_MS,
+            workload: { class: "command" },
+            kind: "probe",
+            captureBytes: 16 * 1024 * 1024,
+        });
+        if (ran.exitCode !== 0) {
+            throw new Error(`${dir} could not be measured: ${ran.spawnError ?? ran.ended ?? ran.stderr.trim().slice(0, 200)}`);
+        }
+        return ran.stdout.split("\n").reduce((total, line) => total + Number(line), 0);
+    });
 };

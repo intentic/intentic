@@ -1,7 +1,8 @@
 <script lang="ts">
 import { loadChunk } from "@intentic/ui";
 import { type Component, defineAsyncComponent } from "vue";
-import { lazySection } from "../../workbench/hub/lazySection";
+import { SANDBOX_DEFAULT_SECTION } from "../../models/sandbox/sandboxNav";
+import { hubOpensOn, lazySection } from "../../workbench/hub/lazySection";
 // Access, Extensions and Activity are drawn as they are: their tabs are their frame, the same whatever they read, so they stand
 // while the open tab's code is on its way, and each tab's list is the chunk of its own (lazySection.ts).
 import SandboxAccess from "./access/SandboxAccess.vue";
@@ -60,6 +61,7 @@ const SECTIONS = new Map<string, Component>([
     [`messages`, SandboxMessages],
     [`models`, SandboxModels],
 ]);
+hubOpensOn(`sandboxSettings`, (tab = SANDBOX_DEFAULT_SECTION) => SECTIONS.get(tab));
 </script>
 
 <script setup lang="ts">
@@ -71,7 +73,6 @@ import { AGENT_RUN_JOBS } from "../../models/jobs/agentRunJobs";
 import {
     GUEST_SECTION,
     isTabbedRow,
-    SANDBOX_DEFAULT_SECTION,
     type SandboxNavRow,
     type SandboxSection,
     sandboxBuiltInSlugs,

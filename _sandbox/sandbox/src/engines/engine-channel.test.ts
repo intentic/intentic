@@ -1,5 +1,6 @@
 import type { EngineChannel, EngineId } from "@intentic/sandbox-contract/schemas/engines";
-import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
+import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { blessedList, blessedListReadAt, forgetUpstream, lowestSatisfying, recordedSha256, targetVersion } from "./engine-channel.js";
 import { grokArch, releaseArch } from "./engine-descriptors.js";
 import type { EngineState } from "./engine-store.js";
@@ -132,4 +133,31 @@ test.each<[string, EngineId, string, unknown, string | undefined]>([
     upstream({ engines: { [id]: { blessed: "8.1.3", sha256 } } });
     expect(await recordedSha256(id, version)).toBe(expected);
     expect(await targetVersion(id, { kind: "blessed" }, CLEAN)).toBe("8.1.3");
+});
+
+// Opening the page more than an hour after the last read waited out a server on the other side of the world.
+test("a page is shown the versions last read while they are read again, and told when they moved; what installs waits", async () => {
+    const news: string[] = [];
+    const stop = onRuntimeChange((domains) => news.push(...domains));
+    try {
+        upstream(LIST);
+        const shown = () => targetVersion("claude", { kind: "blessed" }, CLEAN, "shown");
+        // Nothing read yet: there is nothing to show meanwhile.
+        expect(await shown()).toBe("0.3.257");
+        jest.setSystemTime(Date.now() + 61 * 60_000);
+        const answers: ((response: Response) => void)[] = [];
+        stubGlobal("fetch", () => new Promise<Response>((resolve) => answers.push(resolve)));
+        expect(await shown()).toBe("0.3.257");
+        await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+        const installs = targetVersion("claude", { kind: "blessed" }, CLEAN);
+        for (const answer of answers) {
+            answer(Response.json({ engines: { claude: { blessed: "0.3.260" } } }));
+        }
+        expect(await installs).toBe("0.3.260");
+        await waitFor(() => expect(news).toContain("engines"));
+        expect(await shown()).toBe("0.3.260");
+    } finally {
+        jest.setSystemTime();
+        stop();
+    }
 });

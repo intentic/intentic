@@ -13,6 +13,7 @@ import { parseTabKey } from "../workbench/browsers/browsersPaths";
 import { revealSideView } from "../workbench/side/sideViews";
 import { railLoaders } from "./prefetch/doorWarmth";
 import { prefetchViewsAtIdle } from "./prefetch/prefetch";
+import { sectionLoaders } from "../workbench/hub/lazySection";
 import { warmOfflineCopy } from "../workbench/offline/appWorker";
 import { useChat } from "../models/conversations/run/useChat";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
@@ -89,7 +90,7 @@ setAddSandboxWarmer(loadAddSandbox);
 // Also asks the service worker at idle to cache this build's hub sections and remaining views on disk without
 // evaluating them on the main thread, so a platform outage doesn't leave unvisited settings views unable to load.
 const router = useRouter();
-const walkViews = (): void => prefetchViewsAtIdle({ rail: () => railLoaders(router), extra: [{ load: loadAddSandbox }] });
+const walkViews = (): void => prefetchViewsAtIdle({ rail: () => railLoaders(router), sections: sectionLoaders, extra: [{ load: loadAddSandbox }] });
 onMounted(() => {
     walkViews();
     warmOfflineCopy();

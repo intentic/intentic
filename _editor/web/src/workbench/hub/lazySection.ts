@@ -1,6 +1,7 @@
 import { Await } from "@intentic/ui";
 import { type Component, computed, defineComponent, h, onBeforeUnmount, onMounted } from "vue";
 import { useRouter } from "vue-router";
+import type { ViewLoader } from "../../components/asyncView";
 import { useChunkLoaded, type ViewChunk, viewChunk } from "../../components/chunk/viewChunk";
 import ChunkLoadNotice from "../../components/chunk/ChunkLoadNotice.vue";
 import { pageImprint } from "../../lib/routes/pageImprint";
@@ -24,6 +25,11 @@ type Loader<T> = () => Promise<{ readonly default: T }>;
 
 // One chunk per section component, made once as its hub's module is read
 const chunks = new WeakMap<object, ViewChunk<Component>>();
+// The same chunks in the order they were made, for the shell's idle walk (shell/prefetch/prefetch.ts): a hub is two
+// fetches, its own code and then the section it opens on, and the walk that only knew the first left every section's to
+// the press (2026-12-26: Settings opened in 0.5-1.6 s with nothing asked of the sandbox at all).
+const made: ViewLoader[] = [];
+export const sectionLoaders = (): readonly ViewLoader[] => made;
 // The waits a drawn section is in, which the warm-up lets finish before it starts its own
 const arriving = new Set<Promise<void>>();
 
@@ -68,6 +74,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>, 
         },
     });
     chunks.set(wrapper, chunk);
+    made.push({ load: chunk.fetch });
     // SAFETY: the stand-in hands every prop, attribute and slot it is given to the component `load` resolves to, so it
     // takes exactly what that component takes.
     return wrapper as T;
@@ -85,6 +92,16 @@ export const sectionLanded = (section: Component | undefined): boolean => {
 export const fetchSections = async (sections: readonly (Component | undefined)[]): Promise<void> => {
     await Promise.allSettled(sections.map((section) => chunkOf(section)?.fetch()));
 };
+
+const opensOn = new Map<string, (tab: string | undefined) => Component | undefined>();
+
+/** Says which section the hub at `page` draws for a tab of its address, none for the one it opens on: said as its module is read. */
+export const hubOpensOn = (page: string, sectionOf: (tab: string | undefined) => Component | undefined): void => {
+    opensOn.set(page, sectionOf);
+};
+
+/** Fetches the section the hub at `page` draws for `tab`; nothing while the hub's own code has not been read. */
+export const fetchHubSection = (page: string, tab: string | undefined): Promise<void> => fetchSections([opensOn.get(page)?.(tab)]);
 
 /**
  * Warms the chunks of `sections` one at a time, each in an idle moment, once the section the hub opened on has drawn:

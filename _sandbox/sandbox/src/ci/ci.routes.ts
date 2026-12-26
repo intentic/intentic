@@ -5,6 +5,7 @@ import { ciContract } from "@intentic/sandbox-contract/contracts/ci.contract";
 import type { CiLocalMain, CiRepo, CiRunParam, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { implement, ORPCError } from "@orpc/server";
 import { opt } from "../opt.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { operatorHere } from "../auth/operator.js";
 import { logsRoot } from "../seams/logs-root.js";
 import type { Services } from "../composition.js";
@@ -153,8 +154,19 @@ export const createCiRoutes = (services: Services, fetchFn: FetchFn = fetch) => 
             if (cached !== undefined) {
                 return { repos, runs: cached };
             }
-            const listed = await Promise.all(projects.map(listRuns));
-            return { repos, runs: services.ciRuns.replace(listed.flat()) };
+            // The forges take over a second to list, and every board opened more than twenty seconds after the last waited
+            // it out (2026-12-26). The picture held is drawn meanwhile, which the webhooks have kept most of, and the sweep
+            // that says something else is said as a change: the board asks again, inside the sweep's own window.
+            const held = services.ciRuns.held();
+            const sweep = Promise.all(projects.map(listRuns)).then((listed) => services.ciRuns.replace(listed.flat()));
+            if (held === undefined) {
+                return { repos, runs: await sweep };
+            }
+            void sweep.then(
+                (runs) => (JSON.stringify(runs) === JSON.stringify(held) ? undefined : publishRuntimeChange("ci")),
+                (error: unknown) => services.logger.warn({ err: error }, "ci: the runs could not be swept behind the board"),
+            );
+            return { repos, runs: held };
         }),
         // (2026-11-25) A deployment told to the repository's forge, for the Deployments extension (forge/forge-deployments.ts).
         reportDeployment: i.reportDeployment.handler(async ({ input }) => {
