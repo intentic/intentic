@@ -49,7 +49,7 @@ import { scratchRoutes } from "./scratch.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
 import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js";
-import { setAside } from "./left-open/left-open.js";
+import { answered } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
 
@@ -271,7 +271,7 @@ export const createAgentsRoutes = (services: Services) => {
         // Legal on any conversation the reader may answer for, archived ones too: what a turn left open outlives the board.
         setAsideLeftOpen: i.setAsideLeftOpen.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);
-            await services.agents.amendLeftOpen(entry.id, (held) => setAside(held, input.items));
+            await services.agents.amendLeftOpen(entry.id, (held) => answered(held, input));
             return framed(context, services.agents.get(entry.id));
         }),
         // Legal on any conversation, mid-turn too: it is read as each turn is planned (agent/run/decide/proceed.ts).

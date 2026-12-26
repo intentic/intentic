@@ -218,6 +218,32 @@ export const leftOpenLines = (part: string): string[] => {
     return items.filter((item) => item.length > 2 && !onlyShips(item)).slice(0, MAX_ITEMS).map((item) => oneLine(item, ITEM_CHARS));
 };
 
+// Words that make a line a question, an order or a sentence, and say nothing of what it is about.
+const FILLER = new Set(
+    `a all also an and any are as at be by can could do does for from go how i if in into is it its like may me my now of on or our please shall should so still that the them then these this those to too up want we what when whether which will with would you your`.split(` `),
+);
+const wordsOf = (text: string): string[] => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !FILLER.has(word));
+
+// The same word up to its ending: "drop" and "dropped", "checkout" and "checkouts". Shorter words must match whole.
+const STEM = 4;
+const ENDING = 3;
+const sameWord = (one: string, other: string): boolean => {
+    const [short, long] = one.length <= other.length ? [one, other] : [other, one];
+    return short === long || (short.length >= STEM && long.length - short.length <= ENDING && long.startsWith(short));
+};
+
+/** Whether a line put to a person already says everything another one does: "Can I restart rog now?" names "Restart rog". */
+export const namedBy = (asked: string, text: string): boolean => {
+    const [known, words] = [wordsOf(asked), wordsOf(text)];
+    return words.length > 0 && words.every((word) => known.some((one) => sameWord(one, word)));
+};
+
+/** Whether two lines are about one thing: half the words of the shorter are in the other. Loose, for what must not be missed. */
+export const sameMatter = (one: string, other: string): boolean => {
+    const [short, long] = [wordsOf(one), wordsOf(other)].toSorted((a, b) => a.length - b.length) as [string[], string[]];
+    return short.length > 0 && short.filter((word) => long.some((known) => sameWord(known, word))).length * 2 >= short.length;
+};
+
 /** An item's id: the same words name the same item, so a later turn re-listing it keeps what was set aside apart. */
 export const leftOpenId = (text: string): string =>
     createHash(`sha256`).update(text.toLowerCase().replaceAll(/\W+/gu, ` `).trim()).digest(`hex`).slice(0, 10);

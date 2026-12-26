@@ -1,7 +1,7 @@
 import { MAIN_MOVED_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { TURN_CHECKS_SOURCE } from "../../turn-checks.js";
-import { closingOf } from "../settle/turn-closing.js";
+import { closingOf, settledOf } from "../settle/turn-closing.js";
 
 /* What a child's report carries. 2026-10-17: six children answered the end-of-turn checks (findings that were their
    siblings' work), and the answer reached their parent as the whole report. */
@@ -22,4 +22,26 @@ test.each<[string, TranscriptRow[], string]>([
     ],
 ])("a turn with %s", (_, rows, closing) => {
     expect(closingOf(rows)).toBe(closing);
+});
+
+const PERSON = { kind: "person", email: "ann@example.test" } as const;
+const ENDED = { run: "r1", failure: undefined, stopped: false, rerun: undefined };
+const row = (text: string, extra: Partial<TranscriptRow> = {}): TranscriptRow => ({ role: "user", text, ...extra });
+const written = (input: Partial<Parameters<typeof settledOf>[0]>, rows: TranscriptRow[]) =>
+    settledOf({ conversationId: "c1", prompt: "", ...input }, rows, ENDED).said;
+
+describe("what people wrote to a turn", () => {
+    test("is the message that opened it and any said into it, whoever opened it", () => {
+        expect(written({ speaker: PERSON, prompt: "Yes" }, [row("Yes", { speaker: PERSON }), row("Done.", { role: "assistant" }), row("And B too", { speaker: PERSON })])).toBe("Yes\n\nAnd B too");
+        expect(written({ speaker: { kind: "sandbox" }, prompt: "CI passed" }, [row("CI passed", { speaker: { kind: "sandbox" } }), row("Yes, do it", { speaker: PERSON })])).toBe("Yes, do it");
+    });
+
+    test("is what it was sent with, where the sandbox sent it again and drew no message", () => {
+        expect(written({ speaker: PERSON, prompt: "Yes" }, [row("Done.", { role: "assistant" })])).toBe("Yes");
+    });
+
+    test("is nothing where only the sandbox or the app wrote", () => {
+        expect(written({ speaker: { kind: "sandbox" }, prompt: "CI passed" }, [row("CI passed", { speaker: { kind: "sandbox" } })])).toBeUndefined();
+        expect(written({ speaker: PERSON, errand: "ci-fix", prompt: "Fix main" }, [row("Fix main", { speaker: PERSON, errand: "ci-fix" })])).toBeUndefined();
+    });
 });

@@ -4,7 +4,7 @@ import type { Services } from "../composition.js";
 import { askRoleModel, roleModelIsSet } from "../agent/models/role-model.js";
 import { awaitingWake } from "../conversations/actor/conversation-state.js";
 import { subagentCountsOf } from "../conversations/actor/subagent-roster.js";
-import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, whatHappened } from "../conversations/left-open/left-open.js";
+import { type LeftOpenDeps, onRunSettled, onRunStarted, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, whatHappened } from "../conversations/left-open/left-open.js";
 import type { Happened } from "../conversations/left-open/left-open-read.js";
 import { reposOf } from "../conversations/registry/agents-store.js";
 import { loopRunning } from "../loops/loop-runner.js";
@@ -43,7 +43,7 @@ const sortWith =
 // was, a push of a repository for every conversation whose work in it had landed by then.
 const settleByHappening = (services: Services): (() => void)[] => {
     const settle = (conversationId: string, happened: Happened): void => {
-        services.agents.amendLeftOpen(conversationId, (held) => whatHappened(held, happened)).catch((cause: unknown) =>
+        services.agents.amendLeftOpen(conversationId, (held) => ({ ...held, leftOpen: whatHappened(held.leftOpen, happened) })).catch((cause: unknown) =>
             services.logger.warn({ err: cause, conversationId, happened }, "left open: what happened could not be taken off the card"),
         );
     };
@@ -76,9 +76,10 @@ export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
         goesOn: (conversationId) => goesOn(services, conversationId),
         landed: (conversationId) => services.agents.standingOf(conversationId) === `landed`,
         sort: sortWith(services),
-        record: async (conversationId, leftOpen) => {
-            await services.agents.amendLeftOpen(conversationId, () => leftOpen);
+        record: async (conversationId, change) => {
+            await services.agents.amendLeftOpen(conversationId, change);
         },
+        stale: services.agents.setLeftOpenStale,
         now: () => Date.now(),
         logger: services.logger,
     };
@@ -87,7 +88,8 @@ export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
             deps.logger.warn({ err: cause, conversationId: settled.conversationId }, "left open: the closing could not be read"),
         ),
     );
-    const stops = [read, ...settleByHappening(services)];
+    const began = services.events.subscribe("run.started", (started) => onRunStarted(deps, started));
+    const stops = [read, began, ...settleByHappening(services)];
     return () => {
         for (const stop of stops) {
             stop();

@@ -77,10 +77,11 @@ with a count in its corner. The chat answers both in one line over its composer:
 question, **Do it** or **Skip** on an offer, the pencil for the owner's own words. With several, a press only chooses;
 **Send answers** sends them all as one message, and an offer left alone stays listed. Offers fold to one line, **Could
 also do**, under a question or by themselves, there with **Skip all** and **Do all**. What the agent says it will do
-next by itself is never listed, and while its subagents work only its questions are. While the chat's account is out of
-allowance a press books the message for the reset and says when (**Do at 14:10**), and **Send now** on the waiting
-message tries it anyway; where nothing can send, it reads **Add to message** and goes into the message box. "Land it"
-and "push it" are neither: the card offers both itself.
+next by itself is never listed, and while its subagents work only its questions are. A thing asked about is one
+question, never an offer beside it, and one answered or skipped comes back only where a later reply asks it again. While
+the chat's account is out of allowance a press books the message for the reset and says when (**Do at 14:10**), and
+**Send now** on the waiting message tries it anyway; where nothing can send, it reads **Add to message** and goes into
+the message box. "Land it" and "push it" are neither: the card offers both itself.
 
 ## Automations that start an agent on every run
 

@@ -1,9 +1,9 @@
 import type { LeftOpen, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
-import type { PersistedAgent } from "../registry/agents-store.js";
+import type { LeftOpenHeld, PersistedAgent } from "../registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { leftOpenId } from "./left-open-read.js";
-import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, stillOpen, whatHappened } from "./left-open.js";
+import { answered, type LeftOpenDeps, onRunSettled, onRunStarted, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, stillOpen, whatHappened } from "./left-open.js";
 
 const CLOSING = [
     "Fixed the refusal notice on the Desktop toggles.",
@@ -31,9 +31,11 @@ const item = (text: string, kind?: LeftOpenItem["kind"], asks?: LeftOpenItem["as
 });
 const PERSON = { kind: "person", email: "ann@example.test" } as const;
 
-const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = false, goesOn = false } = {}) => {
+const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = false, goesOn = false, meanwhile = (held: LeftOpenHeld): LeftOpenHeld => held } = {}) => {
     const asked: SortAsk[] = [];
     const recorded: (LeftOpen | undefined)[] = [];
+    const stale: boolean[] = [];
+    let held: LeftOpenHeld = entry;
     const deps: LeftOpenDeps = {
         entryOf: (id) => (id === entry.id ? entry : undefined),
         looped: () => false,
@@ -41,15 +43,18 @@ const harness = (entry: PersistedAgent, sorted: Sorted | undefined, { landed = f
         goesOn: () => goesOn,
         sort: async (_id, ask) => {
             asked.push(ask);
+            held = meanwhile(held);
             return sorted;
         },
-        record: async (_id, leftOpen) => {
-            recorded.push(leftOpen);
+        record: async (_id, change) => {
+            held = change(held);
+            recorded.push(held.leftOpen);
         },
+        stale: (_id, is) => void stale.push(is),
         now: () => 1_000,
         logger: { info: () => undefined, warn: () => undefined },
     };
-    return { deps, asked, recorded };
+    return { deps, asked, recorded, stale, held: () => held };
 };
 
 describe("as a turn settles", () => {
@@ -90,6 +95,23 @@ describe("as a turn settles", () => {
         ]);
     });
 
+    // 2026-12-26, radio-d48f: both questions stood again under "Could also do", as the same two things to press Do it on.
+    test("what a question already asks about is not offered beside it", async () => {
+        const { deps, recorded } = harness(conversationEntry(), [
+            { kind: "yesno", text: "Can I restart everything on rog now to add the 80 GB?" },
+            { kind: "ask", text: "Should I also clear the discarded checkouts and the compiler cache in shinobi-society?" },
+            { kind: "work", text: "Clear discarded checkouts and compiler cache in shinobi-society" },
+            { kind: "work", text: "Restart everything on rog to add 80 GB" },
+            { kind: "work", text: "Clear the generated motion files in shinobi-society" },
+        ]);
+        await onRunSettled(deps, settledOf("Can I restart everything on rog now to add the 80 GB?"));
+        expect(recorded[0]?.items.map(({ text }) => text)).toEqual([
+            "Can I restart everything on rog now to add the 80 GB?",
+            "Should I also clear the discarded checkouts and the compiler cache in shinobi-society?",
+            "Clear the generated motion files in shinobi-society",
+        ]);
+    });
+
     test("a closing that names nothing, with nothing open before, asks no model and writes nothing", async () => {
         const { deps, asked, recorded } = harness(conversationEntry(), "none");
         await onRunSettled(deps, settledOf("Fixed it. Tests pass."));
@@ -113,20 +135,21 @@ describe("as a turn settles", () => {
             items: [item("Should the old column be dropped?", "owner", "yes-no"), item("Sign in to the registry", "owner"), item("Wire the emitter", "work")],
         };
         const spoken = harness(conversationEntry({ leftOpen: before }), "none");
-        await onRunSettled(spoken.deps, settledOf("Dropped it.", { speaker: PERSON }));
+        await onRunSettled(spoken.deps, settledOf("Dropped it.", { said: "Yes, drop it" }));
         expect(spoken.asked[0]?.earlier).toEqual([item("Sign in to the registry", "owner"), item("Wire the emitter", "work")]);
-        // A watch that fired, and words the app composed for a press, answered nothing.
-        for (const extra of [{ speaker: { kind: "sandbox" as const } }, { speaker: PERSON, errand: "land-conflict" as never }]) {
-            const woken = harness(conversationEntry({ leftOpen: before }), "none");
-            await onRunSettled(woken.deps, settledOf("The release is out.", extra));
-            expect(woken.asked[0]?.earlier).toEqual(before.items);
-        }
+        // A watch that fired answered nothing, unless the reader wrote into its turn.
+        const woken = harness(conversationEntry({ leftOpen: before }), "none");
+        await onRunSettled(woken.deps, settledOf("The release is out.", { speaker: { kind: "sandbox" } }));
+        expect(woken.asked[0]?.earlier).toEqual(before.items);
+        const spokenInto = harness(conversationEntry({ leftOpen: before }), "none");
+        await onRunSettled(spokenInto.deps, settledOf("Dropped it.", { speaker: { kind: "sandbox" }, said: "Yes, drop it" }));
+        expect(spokenInto.asked[0]?.earlier).toEqual(before.items.slice(1));
     });
 
     test("the last question answered clears the card with no model asked", async () => {
         const before = { at: 1, run: "run-1", items: [item("Should the old column be dropped?", "owner", "yes-no")] };
         const { deps, asked, recorded } = harness(conversationEntry({ leftOpen: before }), "none");
-        await onRunSettled(deps, settledOf("Dropped it; its tests pass.", { speaker: PERSON }));
+        await onRunSettled(deps, settledOf("Dropped it; its tests pass.", { said: "Yes" }));
         expect(asked).toEqual([]);
         expect(recorded).toEqual([undefined]);
     });
@@ -198,6 +221,92 @@ describe("as a turn settles", () => {
             await onRunSettled(deps, settledOf());
             expect(recorded).toEqual([]);
         }
+    });
+});
+
+// 2026-12-26, radio-d48f: "Can I restart everything on rog now?" was answered No, the closing said "tell me when a restart
+// suits you", and the next card asked when to restart.
+describe("what the reader has answered", () => {
+    const RESTART = item("Can I restart everything on rog now to add the 80 GB?", "owner", "yes-no");
+    const MENTIONED = "I cleared the caches.\n\n**Still open:** the extra 80 GB needs everything on rog to stop. Tell me when a restart suits you.";
+    const after = (pick: "no" | "yes" | "skip", words?: string) =>
+        conversationEntry(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, { items: [RESTART.id], answers: { [RESTART.id]: { pick, ...(words === undefined ? {} : { words }) } } }) as Partial<PersistedAgent>);
+    const AGAIN: Sorted = [{ kind: "ask", text: "When to restart everything on rog to add 80 GB" }, { kind: "work", text: "Remove the motion files" }];
+    const left = async (entry: PersistedAgent, closing: string) => {
+        const { deps, recorded, asked, held } = harness(entry, AGAIN);
+        await onRunSettled(deps, settledOf(closing, { said: "No." }));
+        return { texts: recorded[0]?.items.map(({ text }) => text), ask: asked[0]!, answers: held().leftOpenAnswered };
+    };
+
+    test("is taken off and remembered with its answer, which the sort is given with the reader's words", async () => {
+        const entry = after("no");
+        expect([entry.leftOpen, entry.leftOpenAnswered]).toEqual([undefined, [{ text: RESTART.text, pick: "no" }]]);
+        const prompt = sortPrompt((await left(entry, MENTIONED)).ask);
+        expect(prompt).toContain(`- ${RESTART.text} → no`);
+        expect(prompt).toContain("WHAT THE READER WROTE, WHICH THE REPLY ANSWERS:\n---\nNo.\n---");
+        expect(sortPrompt({ closing: MENTIONED, earlier: [], goesOn: false })).not.toMatch(/the reader has answered|WROTE/u);
+    });
+
+    test.each(["no", "skip"] as const)("does not come back for being mentioned, where the answer was %s", async (pick) => {
+        expect((await left(after(pick), MENTIONED)).texts).toEqual(["Remove the motion files"]);
+    });
+
+    test("comes back where the closing asks it outright, and then stands without its old answer", async () => {
+        const { texts, answers } = await left(after("no"), "The disk is full now. Can I restart everything on rog after all?");
+        expect(texts).toEqual(["When to restart everything on rog to add 80 GB", "Remove the motion files"]);
+        expect(answers).toEqual([]);
+    });
+
+    test("may come back after a yes, or a no with words to it: neither closes the matter", async () => {
+        for (const entry of [after("yes"), after("no", "not before six")]) {
+            expect((await left(entry, MENTIONED)).texts).toHaveLength(2);
+        }
+    });
+
+    test("by an older editor, which says no answer, is remembered as dealt with", () => {
+        expect(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, {})).toEqual({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text }] });
+    });
+
+    test("keeps the last few, each once", () => {
+        const many = Array.from({ length: 20 }, (_, index) => item(`Offer ${String(index)}`, "work"));
+        const once = answered({ leftOpen: { at: 1, run: "r", items: [RESTART, ...many] } }, {});
+        const twice = answered({ ...once, leftOpen: { at: 2, run: "r2", items: [many[19]!] } }, {});
+        expect(twice.leftOpenAnswered).toHaveLength(12);
+        expect(twice.leftOpenAnswered?.at(-1)).toEqual({ text: "Offer 19" });
+        expect(twice.leftOpenAnswered?.filter(({ text }) => text === "Offer 19")).toHaveLength(1);
+    });
+});
+
+describe("while the closing is read", () => {
+    const before = { at: 1, run: "run-1", items: [item("Wire the emitter", "work"), item("Sign in to the registry", "owner")] };
+
+    test("a list the reader has written since is kept off the card, and one they have not stays", async () => {
+        const spoken = harness(conversationEntry({ leftOpen: before }), "none");
+        onRunStarted(spoken.deps, { conversationId: "c1", speaker: PERSON, errand: undefined });
+        expect(spoken.stale).toEqual([true]);
+        await onRunSettled(spoken.deps, settledOf(CLOSING, { said: "Do it" }));
+        expect(spoken.stale.at(-1)).toBe(false);
+        const woken = harness(conversationEntry({ leftOpen: before }), "none");
+        onRunStarted(woken.deps, { conversationId: "c1", speaker: { kind: "sandbox" }, errand: undefined });
+        onRunStarted(woken.deps, { conversationId: "c1", speaker: PERSON, errand: "ci-fix" });
+        await onRunSettled(woken.deps, settledOf());
+        expect(woken.stale).not.toContain(true);
+    });
+
+    test("it stays off through a turn booked to run again, and is back after one that failed for good", async () => {
+        const { deps, stale } = harness(conversationEntry({ leftOpen: before }), "none");
+        onRunStarted(deps, { conversationId: "c1", speaker: PERSON, errand: undefined });
+        await onRunSettled(deps, settledOf(CLOSING, { failure: "overloaded", rerun: {}, said: "Do it" }));
+        expect(stale).toEqual([true]);
+        await onRunSettled(deps, settledOf(CLOSING, { failure: "overloaded", said: "Do it" }));
+        expect(stale.at(-1)).toBe(false);
+    });
+
+    test("an item answered meanwhile stays off", async () => {
+        const skipped = (held: LeftOpenHeld) => answered(held, { items: [before.items[1]!.id], answers: { [before.items[1]!.id]: { pick: "done" } } });
+        const { deps, recorded } = harness(conversationEntry({ leftOpen: before }), [{ kept: 1 }, { kept: 2 }], { meanwhile: skipped });
+        await onRunSettled(deps, settledOf());
+        expect(recorded[0]?.items).toEqual([before.items[0]!]);
     });
 });
 

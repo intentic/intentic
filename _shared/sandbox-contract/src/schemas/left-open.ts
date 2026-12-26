@@ -30,13 +30,26 @@ export const LeftOpenSchema = z.object({
     items: z.array(LeftOpenItemSchema).min(1).describe("What is still open, in the order the closing gave it."),
 });
 export type LeftOpen = z.infer<typeof LeftOpenSchema>;
-// A person's "not needed" on what a turn left open.
+// The answers one press gives where an item is read: `decide` and `doIt` hand a question or an errand back to the agent,
+// `do` and `skip` are for work it offers.
+export const LeftOpenPickSchema = z.enum(["yes", "no", "decide", "done", "doIt", "do", "skip"]);
+export type LeftOpenPick = z.infer<typeof LeftOpenPickSchema>;
+export const LeftOpenAnswerSchema = z.object({
+    pick: LeftOpenPickSchema.optional().describe("The answer that was pressed; absent where only words were given."),
+    words: z.string().optional().describe("What the person wrote beside it, or instead of it."),
+});
+export type LeftOpenAnswer = z.infer<typeof LeftOpenAnswerSchema>;
+// A person's answer to what a turn left open, "not needed" among them.
 export const AgentSetAsideLeftOpenSchema = z.object({
     id: z.string().min(1).describe("Which conversation."),
     items: z
         .array(z.string().min(1))
         .optional()
         .describe("The items to set aside, by id; every item when absent."),
+    answers: z
+        .record(z.string(), LeftOpenAnswerSchema)
+        .optional()
+        .describe("How the person answered each, by item id. Kept, so that a later turn whose closing only mentions one again does not ask it again. Absent from an editor older than it."),
 });
 export type AgentSetAsideLeftOpen = z.infer<typeof AgentSetAsideLeftOpenSchema>;
 const only = (leftOpen: LeftOpen | undefined, shown: (item: LeftOpenItem) => boolean): LeftOpen | undefined => {

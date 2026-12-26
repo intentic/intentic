@@ -1,5 +1,5 @@
 import { sandboxValue } from "@intentic/extension-api";
-import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import type { LeftOpenItem, LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
 import { t } from "@intentic/ui/i18n";
 import { reactive } from "vue";
 import { clearQuestionDraft, readQuestionDraft, writeQuestionDraft } from "../../drafts/questionDraft";
@@ -10,7 +10,7 @@ import { clearQuestionDraft, readQuestionDraft, writeQuestionDraft } from "../..
 // browser for a reload, as a question card's are, so a pane closed half-way through loses nothing.
 
 /** What one press answers: `decide` and `doIt` hand a question or an errand back to the agent; `do` and `skip` are for work it offers. */
-export type LeftPick = `yes` | `no` | `decide` | `done` | `doIt` | `do` | `skip`;
+export type LeftPick = LeftOpenPick;
 
 export interface LeftAnswer {
     readonly pick: LeftPick | undefined;
@@ -89,6 +89,9 @@ export interface GivenAnswer {
     readonly item: LeftOpenItem;
     readonly answer: LeftAnswer;
 }
+
+/** Not needed, which one press says of any item. */
+export const skipOf = (item: LeftOpenItem): GivenAnswer => ({ item, answer: { pick: `skip`, words: `` } });
 
 /** Turned down: it comes off the record on the press, and by itself is nothing to send a message about. */
 export const isSkipped = ({ answer }: GivenAnswer): boolean => answer.pick === `skip`;

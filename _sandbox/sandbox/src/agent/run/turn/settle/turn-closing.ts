@@ -1,4 +1,5 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { DomainEventMap } from "../../../../seams/domain-events.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
@@ -41,9 +42,20 @@ export const closingOf = (rows: readonly TranscriptRow[]): string => {
     return [report, ...answers].join("\n\n");
 };
 
-// What the bus hears of a run that settled: who asked, whether in their own words, how it ended, and what it ended on.
+type Asked = Pick<TurnInput, "actor" | "speaker" | "errand" | "prompt">;
+
+// What people wrote to the turn, oldest first. One the sandbox sent again carries its message without drawing it twice, so
+// there the words are the ones it was sent with.
+const saidIn = (input: Asked, rows: readonly TranscriptRow[]): string | undefined => {
+    const own = ({ speaker, errand }: Pick<Asked, "speaker" | "errand"> | Pick<TranscriptRow, "speaker" | "errand">): boolean => spokenByPerson(speaker) && errand === undefined;
+    const written = rows.filter((row) => row.role === "user" && own(row)).map(({ text }) => text);
+    const words = (written.length === 0 && own(input) ? [input.prompt] : written).join("\n\n").trim();
+    return words === "" ? undefined : words;
+};
+
+// What the bus hears of a run that settled: who asked, in what words, how it ended, and what it ended on.
 export const settledOf = (
-    input: Pick<TurnInput, "actor" | "speaker" | "errand"> & { readonly conversationId: string },
+    input: Asked & { readonly conversationId: string },
     rows: readonly TranscriptRow[],
     ended: { readonly run: string; readonly failure: string | undefined; readonly stopped: boolean; readonly rerun: { readonly at?: number } | undefined },
 ): DomainEventMap["run.settled"] => ({
@@ -52,6 +64,7 @@ export const settledOf = (
     actor: input.actor,
     speaker: input.speaker,
     ...opt("errand", input.errand),
+    ...opt("said", saidIn(input, rows)),
     failure: ended.failure,
     closing: closingOf(rows),
     ...opt("stopped", ended.stopped ? true : undefined),

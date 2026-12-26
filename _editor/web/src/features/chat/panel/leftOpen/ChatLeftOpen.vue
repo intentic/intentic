@@ -11,7 +11,7 @@ import { freshOffered } from "../../composer/fresh/composerFresh";
 import { kindWord } from "../asks/askWords";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { useDockFold } from "../dock/dockFold";
-import { answersMessage, forgetLeftAnswers, type GivenAnswer, isAnswered, isOffer, isSkipped, leftAnswer, leftKind, type LeftPick, picksOf, pickWord } from "./leftAnswers";
+import { answersMessage, forgetLeftAnswers, type GivenAnswer, isAnswered, isOffer, isSkipped, leftAnswer, leftKind, type LeftPick, picksOf, pickWord, skipOf } from "./leftAnswers";
 import { useLeftOpen } from "./leftOpen";
 import LeftOpenRow from "./LeftOpenRow.vue";
 import { useOfferedSend } from "./offeredSend";
@@ -50,13 +50,15 @@ const answered = computed(() => given.value.filter(({ answer }) => isAnswered(an
 const { open: offersOpen, toggle: toggleOffers } = useDockFold(() => `${foldKey.value}/offers`, () => answered.value.some(({ item }) => isOffer(item)));
 const onlySkips = computed(() => answered.value.length > 0 && answered.value.every(isSkipped));
 
-const setAside = (from: readonly LeftOpenItem[]): void => {
+// Off the record with the answer it got, which the sandbox keeps: the next reply goes on mentioning what was turned down,
+// and read without it that was asked again.
+const setAside = (from: readonly GivenAnswer[]): void => {
     if (held.value !== undefined && from.length > 0) {
-        const ids = from.map((item) => item.id);
-        void setAsideLeftOpen(id.value, held.value, ids);
-        forgetLeftAnswers(id.value, from);
+        void setAsideLeftOpen(id.value, held.value, new Map(from.map(({ item, answer }) => [item.id, answer])));
+        forgetLeftAnswers(id.value, from.map(({ item }) => item));
     }
 };
+const skip = (from: readonly LeftOpenItem[]): void => setAside(from.map(skipOf));
 
 // What a send takes off the record, before the message goes: from then on a turn streams here, and nothing is held
 // (useLeftOpen). An offer taken up stays on it, since the next closing says whether it was done, and so does a question
@@ -70,7 +72,7 @@ const send = (from: readonly GivenAnswer[]): void => {
     // the composer's own switch would have it. An answer is to a question that session asked.
     const fresh = !asks.value && freshOffered(agent.value, Date.now());
     const written = way.value === `draft`;
-    setAside(sent.filter(settles).map(({ item }) => item));
+    setAside(sent.filter(settles));
     if (message === undefined) {
         return;
     }
@@ -130,7 +132,7 @@ const several = computed(() => (asks.value ? t(`agents.agentStatus.needsYou`) : 
 <template>
     <ChatDockRow v-if="only !== undefined" v-bind="icons" :kind="oneKind(only)" :title="only.text" prose role="status" data-left-open>
         <template #actions>
-            <Button size="small" thumb tier="quiet" :disabled="!reachable" @click="setAside([only])">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
+            <Button size="small" thumb tier="quiet" :disabled="!reachable" @click="skip([only])">{{ t(`chat.chatLeftOpen.skip`) }}</Button>
             <Button
                 v-for="pick in presses"
                 :key="pick"
@@ -179,7 +181,7 @@ const several = computed(() => (asks.value ? t(`agents.agentStatus.needsYou`) : 
             </template>
         </div>
         <template v-if="open || takesAll || answered.length > 0" #foot>
-            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" :disabled="!reachable" @click="setAside(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
+            <Button v-if="answered.length === 0" size="small" thumb tier="quiet" :disabled="!reachable" @click="skip(items)">{{ t(`chat.chatLeftOpen.skipAll`) }}</Button>
             <Button
                 size="small"
                 thumb

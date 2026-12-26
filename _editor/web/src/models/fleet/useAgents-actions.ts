@@ -1,4 +1,4 @@
-import type { AgentStopAnswer, AgentSummary, LeftOpen } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentStopAnswer, AgentSummary, LeftOpen, LeftOpenAnswer } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { useDevice } from "@intentic/ui";
 import { embedded } from "../../app/environments/nativeApp";
@@ -65,13 +65,12 @@ export const setAvoidAccount = (id: string, account: string, avoid: boolean): Pr
     return optimistic(id, { avoidAccounts: avoidAccounts.length === 0 ? undefined : avoidAccounts }, () => sandboxRpc.agents.avoidAccount({ id, account, avoid }));
 };
 
-// Sets aside what a turn's closing said it left undone (AgentSummary.leftOpen): the named items, or all of them. Drawn
-// without them at once; the daemon's answer brings the card's lane with it.
-export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly string[] | undefined): Promise<void> => {
-    const kept = items === undefined ? [] : held.items.filter((item) => !items.includes(item.id));
-    const [first, ...rest] = kept;
+// Sets aside items of what a turn's closing said it left undone (AgentSummary.leftOpen), by id, each with how it was
+// answered. Drawn without them at once; the daemon's answer brings the card's lane with it.
+export const setAsideLeftOpen = (id: string, held: LeftOpen, answers: ReadonlyMap<string, LeftOpenAnswer>): Promise<void> => {
+    const [first, ...rest] = held.items.filter((item) => !answers.has(item.id));
     return optimistic(id, { leftOpen: first === undefined ? undefined : { ...held, items: [first, ...rest] } }, () =>
-        sandboxRpc.agents.setAsideLeftOpen(items === undefined ? { id } : { id, items: [...items] }),
+        sandboxRpc.agents.setAsideLeftOpen({ id, items: [...answers.keys()], answers: Object.fromEntries(answers) }),
     );
 };
 

@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { LeftOpen, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import type { LeftOpen, LeftOpenAnswer, LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import { type App, computed, nextTick, ref } from "vue";
 import * as useSandboxOriginal from "../../../../client/sandbox/useSandbox";
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
@@ -19,7 +19,7 @@ const EXCEL: LeftOpenItem = { id: `w1`, kind: `work`, text: `Stream the Excel ex
 const PROGRESS: LeftOpenItem = { id: `w2`, kind: `work`, text: `Show progress` };
 
 const card = ref<Partial<FleetAgent>>({});
-const setAsideLeftOpen = jest.fn(async (_id: string, _held: LeftOpen, _items: readonly string[]) => undefined);
+const setAsideLeftOpen = jest.fn(async (_id: string, _held: LeftOpen, _answers: ReadonlyMap<string, LeftOpenAnswer>) => undefined);
 jest.doMock("../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ agentById: () => card.value, setBreakPolicy: async () => undefined, setAsideLeftOpen }),
 }));
@@ -77,7 +77,8 @@ const draw = (items: readonly LeftOpenItem[], on: { spentReopensAt?: number; ser
         schedule,
         element,
         sent: () => say.mock.calls.map(([words]) => words),
-        aside: () => setAsideLeftOpen.mock.calls.map(([, , ids]) => ids),
+        aside: () => setAsideLeftOpen.mock.calls.map(([, , answers]) => [...answers.keys()]),
+        answered: () => setAsideLeftOpen.mock.calls.map(([, , answers]) => Object.fromEntries(answers)),
         words: (): string => element.textContent?.replaceAll(/\s+/gu, ` `).trim() ?? ``,
         button: (label: string) => buttons().find((button) => named(button) === label),
         press: (label: string | RegExp) => pressIn(element, label),
@@ -104,7 +105,7 @@ describe(`offers alone`, () => {
 
     // 2026-12-25: "Do this" on one of a list sent that one there and then, so it was one of them or all.
     it(`are picked one by one, nothing sent until the list's own press`, async () => {
-        const { sent, aside, press, pick, button } = draw([EXCEL, PROGRESS]);
+        const { sent, aside, answered, press, pick, button } = draw([EXCEL, PROGRESS]);
         await press(`Unfold`);
         await pick(EXCEL, `Do it`);
         await pick(PROGRESS, `Skip`);
@@ -113,6 +114,8 @@ describe(`offers alone`, () => {
         await press(`Send 2 answers`);
         expect(sent()).toEqual([`Do this too:\n- ${EXCEL.text}\n\nNot needed:\n- ${PROGRESS.text}`]);
         expect(aside()).toEqual([[`w2`]]);
+        // With how it was answered, so the next closing that mentions it does not offer it again.
+        expect(answered()).toEqual([{ w2: { pick: `skip`, words: `` } }]);
     });
 
     it(`start no turn when every one picked is turned down`, async () => {

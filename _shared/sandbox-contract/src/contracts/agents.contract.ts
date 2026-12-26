@@ -222,7 +222,7 @@ export const agentsContract = {
             path: "/agents/{id}/left-open/set-aside",
             summary: "Set aside what a conversation's last turn left open",
             description:
-                "Takes the named items (every item when none is named) off what the conversation's last turn said it left undone, so the card files as finished once none is left. A later turn whose closing names one again brings it back.",
+                "Takes the named items (every item when none is named) off what the conversation's last turn said it left undone, so the card files as finished once none is left. How each was answered is kept: one turned down comes back only where a later turn asks it anew.",
         })
         .meta({ floor: "collaborator" })
         .input(AgentSetAsideLeftOpenSchema)

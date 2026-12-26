@@ -1,6 +1,6 @@
 import { inheritedSeal } from "../seal/seal-birth.js";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
-import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type LeftOpen, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import { joinedEntry, notifiedEntry, type Person, personAsking } from "../people/participation.js";
 import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -41,7 +41,7 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type LeftOpenHeld, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
 import { landingComes, landsItself } from "../land/lands-itself.js";
@@ -425,10 +425,13 @@ export interface AgentsRegistry {
     readonly assign: (id: string, to: { email: string; name?: string }, at: number) => Promise<AgentSummary | undefined>;
     // Rewrites one conversation's seal (conversations/seal/): absent makes it shared. Its own writers decide who may.
     readonly setSeal: (id: string, seal: Seal | undefined) => Promise<AgentSummary | undefined>;
-    // Rewrites what its last turn's closing said it left undone (conversations/left-open/): `change` answers the list from
-    // the one held, undefined to clear it, the held one itself to write nothing. Leaves `updatedAt` alone: reading a
+    // Rewrites what its last turn's closing said it left undone, and how a person answered it (conversations/left-open/):
+    // `change` answers both from the ones held, the same ones to write nothing. Leaves `updatedAt` alone: reading a
     // closing, or a person setting an item aside, is not the conversation doing something.
-    readonly amendLeftOpen: (id: string, change: (held: LeftOpen | undefined) => LeftOpen | undefined) => Promise<AgentSummary | undefined>;
+    readonly amendLeftOpen: (id: string, change: (held: LeftOpenHeld) => LeftOpenHeld) => Promise<AgentSummary | undefined>;
+    // Whether the list it holds is one a person has written since and no closing has been read after: kept off the card and
+    // the chat meanwhile. Runtime only: after a restart nothing is being read.
+    readonly setLeftOpenStale: (id: string, stale: boolean) => void;
     // Takes a conversation off the runner it was placed on, for one whose turn could not start there (offRunner).
     readonly placeHere: (id: string) => Promise<AgentSummary | undefined>;
     // Adds or takes back one person's mark. `on` is the intent, not a flip, so a retried request settles where the
@@ -540,9 +543,13 @@ const presenceOnCard = (
     return { ...counts, removedBy: { ...removedBy, ...opt("title", entryOf(removedBy.id)?.social.title?.text) } };
 };
 
-// The entry with what its last turn left open replaced by `next`, or taken off; undefined when `next` is what it holds.
-const withLeftOpen = ({ leftOpen: held, ...rest }: PersistedAgent, next: LeftOpen | undefined): PersistedAgent | undefined =>
-    next === held ? undefined : next === undefined ? rest : { ...rest, leftOpen: next };
+// The entry with what its last turn left open, and what was answered of it, as `change` has them; undefined when it leaves both.
+const withLeftOpen = ({ leftOpen, leftOpenAnswered, ...rest }: PersistedAgent, change: (held: LeftOpenHeld) => LeftOpenHeld): PersistedAgent | undefined => {
+    const next = change({ leftOpen, leftOpenAnswered });
+    return next.leftOpen === leftOpen && next.leftOpenAnswered === leftOpenAnswered
+        ? undefined
+        : { ...rest, ...opt("leftOpen", next.leftOpen), ...opt("leftOpenAnswered", next.leftOpenAnswered) };
+};
 
 // The entry with a land asked for by `by`, who joins the conversation by asking.
 const landAsked = (entry: PersistedAgent, by: { email: string; name?: string | undefined }, at: number): PersistedAgent => {
@@ -667,6 +674,7 @@ export const createFleet = (
     // Live account of each agent's commit message being drafted: drafting starts after the landing turn has ended, and a
     // finished report stays until the next land replaces it.
     const messageDrafts = new Map<string, LandedMessageDraft>();
+    const staleLeftOpen = new Set<string>();
     // The roster's listeners and revision line; reads the projection below, built once the actors are.
     const sends = rosterSends({ list: () => list(), cardsOf: (ids) => cardsOf(ids) }, rosterWindowMs);
     const { broadcast } = sends;
@@ -913,6 +921,7 @@ export const createFleet = (
             for (const id of ids) {
                 deleteEntry(id);
                 messageDrafts.delete(id);
+                staleLeftOpen.delete(id);
                 dirty.delete(id);
                 journalled.delete(id);
             }
@@ -966,6 +975,7 @@ export const createFleet = (
             landsLater: byItself && landingComes({ ...held, next }),
         };
         const status = conversationStatus(state, endingStatus(entry.ending), standing, facts);
+        const atRest = { status, atWork: held, stale: staleLeftOpen.has(entry.id) };
         const card: AgentSummary = {
             id: entry.id,
             status,
@@ -984,12 +994,12 @@ export const createFleet = (
                 conflict: status === "conflict",
                 // Stands while the turn is idle too. One the turn shows as a gate's card is that card's own flag above.
                 ...(needsUndrawn(state) ? { need: true } : {}),
-                ...leftOpenFlag(entry, state, { status, atWork: held }),
+                ...leftOpenFlag(entry, state, atRest),
             },
             // The oldest permission beside the flag, so the card can answer it where it is drawn.
             ...opt("permissionAsk", permissionAskOf(state)),
             ...describedBy(entry),
-            ...reportedOpenWork(entry, state, { status, atWork: held }),
+            ...reportedOpenWork(entry, state, atRest),
             ...opt("proof", entry.proof),
             ...opt("review", entry.review),
             ...opt("reach", entry.reach),
@@ -1223,7 +1233,20 @@ export const createFleet = (
         placeHere: (id) => amend(id, offRunner),
         setSeal: (id, seal) =>
             amend(id, ({ seal: _held, ...entry }) => (seal === undefined ? entry : { ...entry, seal })),
-        amendLeftOpen: (id, change) => amend(id, (entry) => withLeftOpen(entry, change(entry.leftOpen))),
+        amendLeftOpen: (id, change) => amend(id, (entry) => withLeftOpen(entry, change)),
+        setLeftOpenStale: (id, stale) => {
+            if (staleLeftOpen.has(id) === stale) {
+                return;
+            }
+            if (stale) {
+                staleLeftOpen.add(id);
+            } else {
+                staleLeftOpen.delete(id);
+            }
+            if (entryOf(id)?.leftOpen !== undefined) {
+                broadcast();
+            }
+        },
         react: async (id, emoji, by, on, at) => {
             const entry = entryOf(id);
             if (entry === undefined) {
@@ -1254,6 +1277,7 @@ export const createFleet = (
             const moved = outcome.repos.some((row) => row.landedTip !== placement.repos.find((composed) => composed.repo === row.repo)?.landedTip);
             if (moved) {
                 messageDrafts.delete(id);
+                staleLeftOpen.delete(id);
             }
             // A land answers any pending ask too; letting it outlive the land would read as a second, phantom ask.
             const { landRequested: _answered, ...social } = entry.social;

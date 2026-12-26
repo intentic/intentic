@@ -133,6 +133,8 @@ const groupedReactions = (reactions: Social["reactions"]): AgentReaction[] | und
 export interface AtRest {
     readonly status: AgentStatus;
     readonly atWork: Pick<AgentStanding, "scriptRuns" | "subagents">;
+    /** Whether a person has written since what it left open was read, and no closing has been read after. */
+    readonly stale: boolean;
 }
 
 // Whether its closing was a report on the way: a turn is coming (`resuming`), or what it started still works (a subagent,
@@ -142,18 +144,20 @@ const goesOn = ({ status, atWork }: AtRest): boolean => status === "resuming" ||
 // What the entry says the last turn left open, its checklist and what its closing named (conversations/left-open/),
 // except while a turn is running, where it would be noise on a card already working through that very list. While it goes
 // on, what its closing offers stays on the record and only what it asks is shown: a press on an offer would send an
-// orchestrator a message about steps it is about to take (2026-12-25: seven of them under one question).
+// orchestrator a message about steps it is about to take (2026-12-25: seven of them under one question). Nor is a list a
+// person has written since: the model that reads the closing takes seconds (6 at the median, 36 at worst, 2026-12-26),
+// and until it answered, every reply ended on the questions just answered and the offers just carried out.
 export const reportedOpenWork = (entry: PersistedAgent, state: ConversationState | undefined, now: AtRest): Partial<Pick<AgentSummary, "unfinished" | "leftOpen">> =>
     state?.phase.kind === "running"
         ? {}
-        : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", goesOn(now) ? leftOpenMeanwhile(entry.leftOpen) : leftOpenAsks(entry.leftOpen)) };
+        : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", now.stale ? undefined : goesOn(now) ? leftOpenMeanwhile(entry.leftOpen) : leftOpenAsks(entry.leftOpen)) };
 
 // The Attention flag for what the closing asked of a person, a question or something only they can do; work it left or
 // offered raises nothing. Not while a turn runs, for the same reason, nor while it goes on. The question itself stays on
 // the card. Raised for the wait, it flew a parent into Attention as its turn ended and back to Active as its subagent did
 // (2026-12-23).
 export const leftOpenFlag = (entry: PersistedAgent, state: ConversationState | undefined, now: AtRest): Pick<AgentAttention, "leftOpen"> =>
-    state?.phase.kind !== "running" && !goesOn(now) && leftOpenForYou(entry.leftOpen).length > 0 ? { leftOpen: true } : {};
+    state?.phase.kind !== "running" && !now.stale && !goesOn(now) && leftOpenForYou(entry.leftOpen).length > 0 ? { leftOpen: true } : {};
 
 // Written onto the entry at every change, so a conversation no actor has heard of since a restart shows it too.
 export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queue"> => (queue === undefined ? {} : { queue: queueView(queue) });

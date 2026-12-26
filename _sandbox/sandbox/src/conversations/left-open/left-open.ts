@@ -1,9 +1,12 @@
-import { type LeftOpen, leftOpenAsks, leftOpenForYou, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import { oneLine } from "@intentic/base/one-line";
+import { type AgentSetAsideLeftOpen, type LeftOpen, leftOpenAsks, leftOpenForYou, type LeftOpenItem, type LeftOpenPick } from "@intentic/sandbox-contract/schemas/agents";
+import { spokenByPerson } from "@intentic/sandbox-contract/schemas/speaker";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
-import { type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, onlyShips, saysNothingLeft } from "./left-open-read.js";
+import { opt } from "../../opt.js";
+import { type LeftOpenAnswered, type LeftOpenHeld, type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
+import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -33,6 +36,17 @@ import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX
    ("should the 38 exports nothing here uses be retired from the npm package?") was "decide on 38 exports removal" seven
    turns on, and its id, which a half-typed answer is kept under, changed with every wording.
 
+   One thing, one line: the question where the reply asks about it. For a day (2026-12-25) `work` took what the reply did
+   not do "also where it asks whether to", so "Should I also clear the caches?" was a `yesno` and a `work` at once, and a
+   small model wrote both: 46 of the 81 closings read that day filled both lists, and a No to the question left its twin
+   offered. The ask now gives a thing asked about to the question alone, and itemsOf drops an offer a question names.
+
+   ANSWERED ONCE IS ANSWERED. A closing goes on mentioning what its reader turned down ("this still needs a restart: tell me
+   when one suits you"), and until 2026-12-26 the job read that closing with no word of what the reader had said, so a No
+   came back on the next card as a question. It is now given the reader's own words and their answers to earlier items
+   (`answered`, kept on the record since a Skip is in no transcript), and told to list one of those again only where the
+   reply puts it to them again. A No, a Skip or a You decide is held to that here too (closed): the job is a small model's.
+
    Until 2026-12-24 every kept item raised the card: of 93 closings read over two days 82 did, about half of them for work
    nobody had to answer for, and the owner answered nearly all the rest in one breath ("1. Yes. 2. Do it yourself.").
 
@@ -44,6 +58,11 @@ import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX
 
 // The tail of a closing the job reads: the open part is near its end, and the rest is context.
 const CLOSING_CHARS = 6_000;
+// As much of what the reader wrote: an answer comes first in it, and a pasted log after.
+const SAID_CHARS = 1_500;
+// How many answers are remembered, and how much of one's own words: a closing mentions what was lately talked about.
+const ANSWERS_KEPT = 12;
+const ANSWER_CHARS = 240;
 
 /** What the job is asked to sort. */
 export interface SortAsk {
@@ -51,6 +70,9 @@ export interface SortAsk {
     readonly earlier: readonly LeftOpenItem[];
     // Whether the agent runs again by itself after this closing (LeftOpenDeps.goesOn).
     readonly goesOn: boolean;
+    // What the reader wrote to the turn this closing ends, and what they answered of what earlier ones left open.
+    readonly said?: string | undefined;
+    readonly answers?: readonly LeftOpenAnswered[] | undefined;
 }
 
 // What the job sorts into, and what each is written down as; one with nothing there is dropped (stillOpen).
@@ -105,24 +127,44 @@ export const SORT_ANSWER = {
 const wordOf = ({ kind, asks }: LeftOpenItem): string => (asks === undefined ? (kind ?? `unsorted`) : asks === `yes-no` ? `yesno` : `ask`);
 const kindWords = (item: LeftOpenItem): string => `${wordOf(item)}: ${item.text}`;
 
-export const sortPrompt = ({ closing, earlier, goesOn }: SortAsk): string =>
+const PICKED = {
+    yes: `yes`,
+    no: `no`,
+    decide: `you decide`,
+    done: `I have done it`,
+    doIt: `you do it`,
+    do: `do it`,
+    skip: `not needed`,
+} as const satisfies Record<LeftOpenPick, string>;
+const answerWords = ({ text, pick, words }: LeftOpenAnswered): string =>
+    `- ${text} → ${[pick === undefined ? `` : PICKED[pick], words ?? ``].filter((part) => part !== ``).join(`. `) || `answered or turned down`}`;
+
+export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [] }: SortAsk): string =>
     [
         `A coding agent ended a turn with the reply below. List what is left for its reader to answer, do or ask for, one item per line, each as one of:`,
         `yesno: <question> a question the reply itself asks the reader that yes or no answers, written as that question`,
         `ask: <question>   any other question, choice or decision it leaves to the reader, written as a question that names the choices`,
-        `owner: <item>     something only the reader can do with their own hands: sign in, pay, press or look at something on their own device. Never a decision`,
-        `work: <item>      something more it will not do unless told, also where it asks whether to: an offer ("I can also…", "Want me to also…?"), work it left out, or a bug or wrong text it found and left as it is, whoever caused it`,
+        `owner: <item>     something it asks the reader to do that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, nor a look it only says nobody has had`,
+        `work: <item>      something more it will not do unless told and has no question about: an offer in passing, also one worded as a question ("I can also…", "Want me to also…?"), work it left out, or a bug or wrong text it found and left as it is, whoever caused it`,
         `plan: <item>      something it is doing, has queued or says comes next or later: its own steps, and what its subagents are at or will be`,
         `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it, and asking whether to`,
-        `check: <item>     a check, test or look it did not do, a check that was failing already, a limit it only mentions`,
+        `check: <item>     a check, test or look it did not do, on the reader's own device too, a check that was failing already, a limit it only mentions`,
         ...(earlier.length === 0
             ? []
             : [`kept: <numbers>   the items under OPEN BEFORE THIS TURN that still stand, not one the reply shows done, answers or takes up, by their numbers alone ("kept: 1, 3"), never written out again`]),
-        `Name each thing once, under the kind that fits it best. Write it as one plain sentence of at most 25 words, in the language of the reply, for someone who has read nothing else: say what it is about, never only a branch name, an id or a step's code.`,
+        `Name each thing once. What a yesno or ask line asks about has that line alone: no work line for doing it or for what follows from the answer, and no owner line for giving the answer. "Should I drop the old column?" is one yesno line, with no "work: drop the old column" beside it.`,
+        `Write each as one plain sentence of at most 25 words, in the language of the reply, for someone who has read nothing else: say what it is about, never only a branch name, an id or a step's code.`,
         `Leave out what the reply shows done, a question the reply answers itself, and what it says it is watching or waiting for and will then do by itself.`,
+        ...(said === undefined && answers.length === 0
+            ? []
+            : [
+                  `Leave out what the reader has answered, asked for or turned down already, also where the reply still mentions it or says how to come back to it ("tell me when it suits you"). List one again only where the reply itself puts it to them again as a question.`,
+              ]),
         `Write no line for a kind with nothing in it. If nothing is left, reply NONE.`,
         ...(goesOn ? [``, `The agent is not finished: what it started is still at work, and it goes on by itself after this reply.`] : []),
         ...(earlier.length === 0 ? [] : [``, `OPEN BEFORE THIS TURN:`, ...earlier.map((item, index) => `${String(index + 1)}. ${kindWords(item)}`)]),
+        ...(answers.length === 0 ? [] : [``, `ANSWERED BY THE READER ALREADY:`, ...answers.map(answerWords)]),
+        ...(said === undefined ? [] : [``, `WHAT THE READER WROTE, WHICH THE REPLY ANSWERS:`, `---`, oneLine(said, SAID_CHARS), `---`]),
         ``,
         `THE REPLY THAT ENDED THE TURN:`,
         `---`,
@@ -141,12 +183,15 @@ export interface LeftOpenDeps {
     readonly landed: (conversationId: string) => boolean;
     // Undefined when no model is set for the job, or it could not answer.
     readonly sort: (conversationId: string, ask: SortAsk) => Promise<Sorted | undefined>;
-    readonly record: (conversationId: string, leftOpen: LeftOpen | undefined) => Promise<void>;
+    readonly record: (conversationId: string, change: (held: LeftOpenHeld) => LeftOpenHeld) => Promise<void>;
+    // Whether the list on the record is one the reader has written since, kept off the card until this closing is read.
+    readonly stale: (conversationId: string, stale: boolean) => void;
     readonly now: () => number;
     readonly logger: Pick<Logger, "info" | "warn">;
 }
 
-// What waits on a person first, so a long list is never cut at a question.
+// What waits on a person first, so a long list is never cut at a question. What one of those lines already names is not
+// offered under it as well: a small model lists the act beside the question about it, whatever the ask says.
 const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] => {
     const items = new Map<string, LeftOpenItem>();
     for (const item of listed) {
@@ -155,7 +200,8 @@ const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] =>
             items.set(id, { id, ...item });
         }
     }
-    const [forYou, rest] = [[...items.values()].filter(({ kind }) => kind === `owner`), [...items.values()].filter(({ kind }) => kind !== `owner`)];
+    const forYou = [...items.values()].filter(({ kind }) => kind === `owner`);
+    const rest = [...items.values()].filter(({ kind, text }) => kind !== `owner` && !forYou.some((asked) => namedBy(asked.text, text)));
     return [...forYou, ...rest].slice(0, MAX_ITEMS);
 };
 
@@ -180,12 +226,24 @@ export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenIt
     return part === undefined ? [...earlier] : itemsOf(leftOpenLines(part).map((text) => (text.endsWith(`?`) ? { text, ...KINDS.ask } : { text })));
 };
 
-// What was open before this turn and may still be. A person who wrote since has read what was asked of them and said what
-// they wanted to, in their own words: a question they passed over is asked again by a closing that still needs it. Words
-// the app composed for a press (`errand`) answer nothing.
-const stillAsked = (entry: PersistedAgent, settled: DomainEventMap["run.settled"]): LeftOpenItem[] => {
+// What was open before this turn and may still be. A person who wrote since, to open the turn or into it as it ran, has read
+// what was asked of them and said what they wanted to, in their own words: a question they passed over is asked again by a
+// closing that still needs it.
+const stillAsked = (entry: PersistedAgent, { said }: DomainEventMap["run.settled"]): LeftOpenItem[] => {
     const earlier = leftOpenAsks(entry.leftOpen)?.items ?? [];
-    return settled.speaker?.kind === `person` && settled.errand === undefined ? earlier.filter(({ asks }) => asks === undefined) : earlier;
+    return said === undefined ? earlier : earlier.filter(({ asks }) => asks === undefined);
+};
+
+// Turned down, or left to the agent, with nothing added: the reader is done with it. Any other answer may come back, since
+// work handed over can fail and the reader's own words can be a question.
+const isDone = ({ pick, words }: LeftOpenAnswered): boolean => words === undefined && (pick === `no` || pick === `skip` || pick === `decide`);
+
+// Whether an item only tells again what the reader is done with. A closing that asks about it outright, in whatever words,
+// asks it anew: a question hidden costs more than one repeated.
+const closed = (answers: readonly LeftOpenAnswered[], closing: string): ((item: Pick<LeftOpenItem, "text">) => boolean) => {
+    const asked = questionsIn(closing);
+    const over = answers.filter((answer) => isDone(answer) && !asked.some((question) => sameMatter(question, answer.text)));
+    return ({ text }) => over.some((answer) => namedBy(answer.text, text));
 };
 
 // A turn whose closing is its own account: ended by itself, on a conversation a person reads. A spawned child reports to
@@ -197,7 +255,6 @@ const eligible = (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): P
         entry === undefined ||
         settled.failure !== undefined ||
         settled.stopped === true ||
-        settled.rerun !== undefined ||
         entry.archivedAt !== undefined ||
         worktreeOf(entry)?.parent !== undefined ||
         entry.identity.fresh?.by !== undefined ||
@@ -209,11 +266,8 @@ const eligible = (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): P
     return entry;
 };
 
-/**
- * A person's "not needed": the named items taken off (every one when none is named), undefined once none is left, the
- * held list itself when no item named is on it. A later turn's closing that names one again brings it back.
- */
-export const setAside = (held: LeftOpen | undefined, items?: readonly string[]): LeftOpen | undefined => {
+/** The named items taken off (every one when none is named), undefined once none is left, the held list itself when no item named is on it. */
+const setAside = (held: LeftOpen | undefined, items?: readonly string[]): LeftOpen | undefined => {
     if (held === undefined) {
         return undefined;
     }
@@ -222,6 +276,21 @@ export const setAside = (held: LeftOpen | undefined, items?: readonly string[]):
         return undefined;
     }
     return rest.length + 1 === held.items.length ? held : { ...held, items: [first, ...rest] };
+};
+
+/** A person's answer to what was left open, "not needed" among them: the items taken off, and how each was answered remembered. */
+export const answered = (held: LeftOpenHeld, { items, answers }: Omit<AgentSetAsideLeftOpen, "id">): LeftOpenHeld => {
+    const leftOpen = setAside(held.leftOpen, items);
+    const off = held.leftOpen?.items.filter(({ id }) => !leftOpen?.items.some((item) => item.id === id)) ?? [];
+    if (off.length === 0) {
+        return held;
+    }
+    const given = off.map(({ id, text }): LeftOpenAnswered => {
+        const { pick, words = `` } = answers?.[id] ?? {};
+        return { text, ...opt("pick", pick), ...opt("words", words.trim() === `` ? undefined : oneLine(words, ANSWER_CHARS)) };
+    });
+    const before = (held.leftOpenAnswered ?? []).filter(({ text }) => !given.some((answer) => answer.text === text));
+    return { leftOpen, leftOpenAnswered: [...before, ...given].slice(-ANSWERS_KEPT) };
 };
 
 /**
@@ -233,8 +302,42 @@ export const whatHappened = (held: LeftOpen | undefined, happened: Happened): Le
     return met.length === 0 ? held : setAside(held, met);
 };
 
+// The record once a closing is read. An item taken off while the model read it stays off, and one asked anew stands without
+// its old answer, which would close it at the next closing.
+const readOnto =
+    (before: LeftOpen | undefined, read: LeftOpen | undefined) =>
+    (held: LeftOpenHeld): LeftOpenHeld => {
+        const left = new Set(held.leftOpen?.items.map(({ id }) => id));
+        const off = before?.items.filter(({ id }) => !left.has(id)).map(({ id }) => id) ?? [];
+        const leftOpen = setAside(read, off);
+        const answers = held.leftOpenAnswered?.filter(({ text }) => !leftOpen?.items.some((item) => namedBy(text, item.text)));
+        return { leftOpen, leftOpenAnswered: answers?.length === held.leftOpenAnswered?.length ? held.leftOpenAnswered : answers };
+    };
+
+/** A turn began: what a person's own words open leaves the list before it answered, or about to be. */
+export const onRunStarted = (deps: Pick<LeftOpenDeps, "stale">, { conversationId, speaker, errand }: Pick<DomainEventMap["run.started"], "conversationId" | "speaker" | "errand">): void => {
+    if (spokenByPerson(speaker) && errand === undefined) {
+        deps.stale(conversationId, true);
+    }
+};
+
 /** One settled run, read: what it left open written on its record, or cleared once nothing is. */
 export const onRunSettled = async (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): Promise<LeftOpen | undefined> => {
+    // One booked to run again carries the reader's words into the turn to come, whose closing is read.
+    if (settled.rerun !== undefined) {
+        return undefined;
+    }
+    if (settled.said !== undefined) {
+        deps.stale(settled.conversationId, true);
+    }
+    try {
+        return await readClosing(deps, settled);
+    } finally {
+        deps.stale(settled.conversationId, false);
+    }
+};
+
+const readClosing = async (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): Promise<LeftOpen | undefined> => {
     const entry = eligible(deps, settled);
     if (entry === undefined) {
         return undefined;
@@ -247,14 +350,17 @@ export const onRunSettled = async (deps: LeftOpenDeps, settled: DomainEventMap["
     // A closing that says outright nothing is left needs no model to clear what was; nor does one that names nothing with
     // every earlier question answered. A small model asked anyway kept what the closing had just said was done.
     const settledAll = part === undefined && (earlier.length === 0 || saysNothingLeft(settled.closing));
-    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn: deps.goesOn(settled.conversationId) });
-    const items = stillOpen(part, earlier, sorted);
+    const { said } = settled;
+    const answers = entry.leftOpenAnswered ?? [];
+    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn: deps.goesOn(settled.conversationId), said, answers });
+    const isClosed = closed(answers, settled.closing);
+    const items = stillOpen(part, earlier, sorted).filter((item) => !isClosed(item));
     const named = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
     const leftOpen = deps.landed(settled.conversationId) ? whatHappened(named, `land`) : named;
     deps.logger.info(
         { conversationId: settled.conversationId, run: settled.run, items: items.length, forYou: leftOpenForYou(leftOpen).length, sorted: sorted !== undefined },
         "left open: the turn's closing was read",
     );
-    await deps.record(settled.conversationId, leftOpen);
+    await deps.record(settled.conversationId, readOnto(entry.leftOpen, leftOpen));
     return leftOpen;
 };

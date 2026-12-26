@@ -21,6 +21,7 @@ import {
     TurnProofSchema,
     TurnReachSchema,
     UnfinishedWorkSchema,
+    LeftOpenAnswerSchema,
     LeftOpenSchema,
 } from "@intentic/sandbox-contract/schemas/agents";
 import { TYPED_BY } from "@intentic/sandbox-contract/models/board/endings";
@@ -310,6 +311,10 @@ export const PersistedAgentSchema = z.object({
     // replaced by the next one's reading and taken down item by item as a person sets them aside. Added 2026-12-17,
     // optional: a row from before it has never had its closing read.
     leftOpen: LeftOpenSchema.optional(),
+    // How a person answered what earlier closings left open, newest last and few (left-open.ts ANSWERS_KEPT): a closing goes
+    // on mentioning what was turned down, and read without this it was asked again. Added 2026-12-26, optional: before it,
+    // an item answered was only taken off.
+    leftOpenAnswered: z.array(LeftOpenAnswerSchema.extend({ text: z.string() })).optional(),
     // What the last turn that touched code showed of its work, read off its tool calls; a turn that touched none leaves
     // it standing, since the work on the branch has not moved.
     proof: TurnProofSchema.optional(),
@@ -364,6 +369,9 @@ export const PersistedAgentSchema = z.object({
     news: NewsMarksSchema.optional(),
 });
 export type PersistedAgent = z.infer<typeof PersistedAgentSchema>;
+/** What a conversation's closings left open, and how a person answered what earlier ones did. */
+export type LeftOpenHeld = { readonly [K in "leftOpen" | "leftOpenAnswered"]?: PersistedAgent[K] | undefined };
+export type LeftOpenAnswered = NonNullable<PersistedAgent["leftOpenAnswered"]>[number];
 
 // A queue as records before per-message bookings kept a scheduled one: the booking on the queue, none on its messages.
 type LegacyBookedQueue = JsonObject & {

@@ -155,7 +155,7 @@ describe("a parent that left work open while its subagent works", () => {
     it("stays in Active through the subagent's work, its land and its report, and never reads as landing", async () => {
         const { fleet, deps, frames, preflight, running, finished, finish } = await family();
         openSpawnedChild({ conversationId: "parent-1", conversations: fleet.conversations, subagentsDir: undefined }, { id: "sub-1", description: "Port the tests" });
-        await fleet.agents.amendLeftOpen("parent-1", () => ({ ...LEFT, items: [...LEFT.items] }));
+        await fleet.agents.amendLeftOpen("parent-1", () => ({ leftOpen: { ...LEFT, items: [...LEFT.items] } }));
         frames.length = 0;
 
         let started = false;
@@ -191,7 +191,7 @@ describe("a parent that left work open while its subagent works", () => {
     // its card must still say one is running, and hear of it as it opens rather than at its next redraw.
     it("goes to Attention once nothing it started is left to report", async () => {
         const { fleet, frames } = await family();
-        await fleet.agents.amendLeftOpen("parent-1", () => ({ ...LEFT, items: [...LEFT.items] }));
+        await fleet.agents.amendLeftOpen("parent-1", () => ({ leftOpen: { ...LEFT, items: [...LEFT.items] } }));
         expect(laneOf(fleet.agents.get("parent-1")!)).toBe("attention");
         openSpawnedChild({ conversationId: "parent-1", conversations: fleet.conversations, subagentsDir: undefined }, { id: "sub-1", description: "Port the tests" });
         await fleet.conversations.send("sub-1", { kind: "watches-shown", watches: [] }).settled;

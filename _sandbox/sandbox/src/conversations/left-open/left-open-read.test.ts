@@ -1,4 +1,4 @@
-import { leftOpenId, leftOpenLines, leftOpenPart, metBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
+import { leftOpenId, leftOpenLines, leftOpenPart, metBy, namedBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
 
 // Closings as agents in this workspace wrote them (2026-12-17 audit, conversation plate-8zb4), trimmed.
 const SECTION = [
@@ -179,6 +179,24 @@ describe("metBy", () => {
         ["Sign in to the registry", "push"],
     ] as const)("%s is not met by a %s", (text, happened) => {
         expect(metBy(text, happened)).toBe(false);
+    });
+});
+
+describe("namedBy", () => {
+    test.each([
+        ["Should the old column be dropped?", "Drop the old column"],
+        ["Can I cancel last night's nightly run (51927016070)?", "Cancel last night's nightly run 51927016070"],
+        ["Czy mam usunąć starą kolumnę?", "Usunąć starą kolumnę"],
+    ])("%s names %s", (asked, text) => {
+        expect(namedBy(asked, text)).toBe(true);
+    });
+
+    test.each([
+        ["Should the old column be dropped?", "Drop the old column and its index"],
+        ["Which variant should it use: A, B or C?", "Fix the seam on Workspace"],
+        ["Can I do it?", "Do it for all"],
+    ])("%s does not name %s", (asked, text) => {
+        expect(namedBy(asked, text)).toBe(false);
     });
 });
 

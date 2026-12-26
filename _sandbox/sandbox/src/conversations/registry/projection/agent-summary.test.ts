@@ -48,7 +48,7 @@ test("asks for a person over a question or something only they can do, never ove
         leftOpenFlag(
             conversationEntry({ leftOpen: { at: 1, run: "r", items: [{ id: "i", text: "x", ...(kind === undefined ? {} : { kind }), ...(asks === undefined ? {} : { asks }) }] } }),
             idle,
-            { status: "idle", atWork: {} },
+            { status: "idle", atWork: {}, stale: false },
         );
     expect([flag("owner", "yes-no"), flag("owner"), flag("work"), flag()]).toEqual([{ leftOpen: true }, { leftOpen: true }, {}, {}]);
 });
@@ -58,6 +58,16 @@ test("holds back what its closing offers while what it started still works, and 
     const asked = { id: "q", kind: "owner", asks: "yes-no", text: "Retire the unused exports?" } as const;
     const offered = { id: "w", kind: "work", text: "Fix the export's column order" } as const;
     const entry = conversationEntry({ leftOpen: { at: 1, run: "r", items: [asked, offered] } });
-    const shown = (atWork: { subagents?: { running: number } }) => reportedOpenWork(entry, idle, { status: "idle", atWork }).leftOpen?.items;
+    const shown = (atWork: { subagents?: { running: number } }) => reportedOpenWork(entry, idle, { status: "idle", atWork, stale: false }).leftOpen?.items;
     expect([shown({ subagents: { running: 1 } }), shown({ subagents: { running: 0 } })]).toEqual([[asked], [asked, offered]]);
+});
+
+// 2026-12-26: for the seconds a model took to read each closing, the chat stood at the questions just answered.
+test("shows nothing of a list its reader has written since, until the closing after is read", () => {
+    const entry = conversationEntry({ leftOpen: { at: 1, run: "r", items: [{ id: "q", kind: "owner", asks: "yes-no", text: "Retire the unused exports?" }] } });
+    const drawn = (stale: boolean) => {
+        const now = { status: "idle", atWork: {}, stale } as const;
+        return [reportedOpenWork(entry, idle, now).leftOpen, leftOpenFlag(entry, idle, now)];
+    };
+    expect([drawn(true), drawn(false)]).toEqual([[undefined, {}], [entry.leftOpen, { leftOpen: true }]]);
 });
