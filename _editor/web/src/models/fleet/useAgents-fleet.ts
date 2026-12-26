@@ -25,9 +25,9 @@ import { rememberedProviderFor } from "../conversations/run/turnDefaults";
 import { useChat } from "../conversations/run/useChat";
 import { chatStrip } from "../conversations/panel/useChat-strip";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
-import { onScreen } from "../../workbench/window/onScreen";
 import { asStarted, endedHere, overlaid } from "./useAgents-provisional";
 import { parentOf } from "../agent-status/ownership";
+import { readInFront } from "./readInFront";
 import { archived, fingerprintOf, heldWakes, markSeen, registry, sameEntries } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
 import { activeLaneOrder } from "./board/activePhase";
@@ -338,22 +338,12 @@ export const attention = computed(() => {
     return cardsFor(fleet.value, reader) + (reader.email === undefined || reader.operates ? heldWakes.value.length : 0);
 });
 
-// Marks the focused conversation seen the moment it updates, but only while this window is on screen and watching
-// it; otherwise it stays unread for the badge.
-watch(
-    () => {
-        if (!onScreen.value) {
-            return undefined;
-        }
-        const watched = fleet.value.find((agent) => agent.id === useChat().active.value.conversationId);
-        return watched?.unread === true ? watched.id : undefined;
-    },
-    (id) => {
-        if (id !== undefined) {
-            markSeen(id);
-        }
-    },
-);
+// Marks the focused conversation seen the moment it updates, but only while the reader is at this window (readInFront.ts);
+// otherwise it stays unread for the badge.
+readInFront(() => {
+    const watched = fleet.value.find((agent) => agent.id === useChat().active.value.conversationId);
+    return watched?.unread === true ? watched.id : undefined;
+}, markSeen);
 
 // For a sandbox older than drafts of its own, which never hears the words: tells it which registered conversations this
 // browser holds unsent words for, without which the unattended sweep archived a chat whose message was still waiting

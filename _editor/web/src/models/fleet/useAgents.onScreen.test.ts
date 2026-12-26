@@ -20,18 +20,22 @@ import { nextTick, ref } from "vue";
 import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 import { Conversation } from "../conversations/session/conversation";
 import { useChat } from "../conversations/run/useChat";
+import { BACK_FOR_MS } from "./readInFront";
 import { useAgents } from "./useAgents";
 import { setAgents } from "./useAgents-registry";
 
 // The fleet store itself, whose watch is the gate under test.
 const { fleet } = useAgents();
 
-// A turn landing while its conversation is watched is not news; the card must not badge. Watching means this
-// window is on screen with that chat focused, answered per window, including a floating chat's own copy.
+// A turn landing while its conversation is watched is not news; the card must not badge. Watching means the reader is in
+// the app, with this window on screen and that chat focused: a window on a second monitor, which the chime rings for,
+// keeps the mark that says what it rang about.
 
-// jsdom's `visibilityState` can't be set directly, so it's dressed by hand the way the browser would report it.
-const show = (doc: Document, visible: boolean): void => {
+// jsdom's `visibilityState` and `hasFocus` can't be set directly, so they're dressed by hand the way the browser would
+// report them.
+const look = (doc: Document, { visible, focused }: { visible: boolean; focused: boolean }): void => {
     Object.defineProperty(doc, `visibilityState`, { value: visible ? `visible` : `hidden`, configurable: true });
+    Object.defineProperty(doc, `hasFocus`, { value: () => focused, configurable: true });
     doc.dispatchEvent(new Event(`visibilitychange`));
 };
 
@@ -49,18 +53,38 @@ const worked = (id: string): AgentSummary => ({
 beforeEach(() => {
     resetSandboxScope();
     seen.mockReset().mockImplementation(async ({ id }: { id: string }) => worked(id));
+    jest.useFakeTimers();
 });
 
-afterEach(() => show(document, true));
+afterEach(() => {
+    jest.useRealTimers();
+    look(document, { visible: true, focused: false });
+});
 
 it.each([
-    [`clears`, true],
-    [`stands`, false],
-] as const)(`%s for the focused chat with this window on screen: %p`, async (_badge, visible) => {
-    show(document, visible);
+    [`clears`, `the reader in this window`, { visible: true, focused: true }, true],
+    [`stands`, `this window beside the one they type in`, { visible: true, focused: false }, false],
+    [`stands`, `this window out of sight`, { visible: false, focused: false }, false],
+] as const)(`%s for the focused chat with %s`, async (_badge, _where, how, clears) => {
+    look(document, how);
+    await nextTick();
     useChat().conversations.value = [new Conversation(`a1`)];
     setAgents([worked(`a1`)], 1);
     await nextTick();
     expect(fleet.value.map((agent) => agent.id)).toEqual([`a1`]);
-    expect(seen.mock.calls).toEqual(visible ? [[{ id: `a1` }]] : []);
+    expect(seen.mock.calls).toEqual(clears ? [[{ id: `a1` }]] : []);
+});
+
+it(`keeps the mark a moment once the reader is back, long enough to see which card it is`, async () => {
+    look(document, { visible: true, focused: false });
+    await nextTick();
+    useChat().conversations.value = [new Conversation(`a1`)];
+    setAgents([worked(`a1`)], 1);
+    await nextTick();
+    look(document, { visible: true, focused: true });
+    await nextTick();
+    jest.advanceTimersByTime(BACK_FOR_MS - 1);
+    expect(seen.mock.calls).toEqual([]);
+    jest.advanceTimersByTime(1);
+    expect(seen.mock.calls).toEqual([[{ id: `a1` }]]);
 });

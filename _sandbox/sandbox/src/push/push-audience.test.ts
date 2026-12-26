@@ -35,6 +35,8 @@ const entries = new Map<string, PersistedAgent>([
         }),
     ],
     ["chat-child", conversationEntry({ id: "chat-child", identity: { startedBy: childActor("chat") }, social: { owner: { email: "bob@example.com", since: 1 }, reactions: [] } })],
+    // Main's CI repair, as the pipelines extension opens it: its own run, named for the person it runs for.
+    ["ci", conversationEntry({ id: "ci", identity: { extension: { id: "intentic.pipelines", job: "pipeline-repair" }, startedBy: "ada@example.com" }, social: { owner: ADA, reactions: [] } })],
     ["program", conversationEntry({ id: "program", identity: { startedBy: "token:deploy-bot" } })],
     ["channel", conversationEntry({ id: "channel", identity: { origin: { automationId: "chat-bridge", provider: "discord", channelId: "c1" } }, social: { owner: ADA, reactions: [] } })],
 ]);
@@ -42,22 +44,24 @@ const entryOf = (id: string) => entries.get(id);
 const emailsOf = (audience: Audience | undefined) => (audience?.kind === "people" ? audience.emails : audience?.kind);
 
 test("a finished turn is news to who took part and wants all of it; never to a subagent's people, a channel's, or a program's", async () => {
-    const told = async (conversationId: string): Promise<Audience | undefined> => {
+    const told = async (conversationId: string, outcome: { ok: boolean } = { ok: true }): Promise<Audience | undefined> => {
         let heard: Audience | undefined;
         const notifyIfAway = async (_notification: PushNotification, to: Audience) => {
             heard = to;
             return { delivered: 1, failed: 0 };
         };
-        await notifyTurnFinished({ agents: { entry: entryOf }, pushSender: { notifyIfAway } }, { conversationId, prompt: "Tidy up", speaker: { kind: "person", email: "ada@example.com" }, outcome: { ok: true } });
+        await notifyTurnFinished({ agents: { entry: entryOf }, pushSender: { notifyIfAway } }, { conversationId, prompt: "Tidy up", speaker: { kind: "person", email: "ada@example.com" }, outcome });
         return heard;
     };
     expect(emailsOf(await told("home-1"))).toEqual(["ada@example.com"]);
     // Bob turned it off, Eve asked only for what waits on her, Fay follows it without having taken part, a reaction is no
     // part. It names the conversation it is about, so the sender can drop whoever that is hidden from.
     expect(await told("chat")).toMatchObject({ emails: ["cy@example.com", "fay@example.com"], about: { startedBy: "bob@example.com", owner: { email: "bob@example.com" } } });
-    for (const quiet of ["sub-a", "sub-r", "channel", "program", "gone"]) {
+    for (const quiet of ["sub-a", "sub-r", "channel", "ci", "program", "gone"]) {
         expect(await told(quiet)).toBeUndefined();
     }
+    // One that failed waits on a person, as its card in Attention does.
+    expect(emailsOf(await told("ci", { ok: false }))).toEqual(["ada@example.com"]);
 });
 
 test("a card waits on the people at the top of its family who did not turn it off, and on the operators when that is nobody", () => {

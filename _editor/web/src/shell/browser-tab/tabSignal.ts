@@ -83,6 +83,8 @@ export interface TabFrame {
     // Turns someone started that are running now, and those that have settled in Finished.
     readonly working: ReadonlySet<string>;
     readonly settled: ReadonlySet<string>;
+    // Of the settled, those whose land is under way: how the turn came out is not known yet (newsHold.ts).
+    readonly landing: ReadonlySet<string>;
 }
 
 // News by name, since a desktop notification is told per ask (desktopSignal.ts).

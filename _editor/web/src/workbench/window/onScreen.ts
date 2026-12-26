@@ -4,9 +4,10 @@ import { followClockVisibility } from "@intentic/ui/async";
 import { followPushVisibility } from "../../lib/pushInvalidation";
 import { attend, attended } from "./attended";
 
-// Whether this window's document is visible (document.visibilityState), gating the chat's "Updated" badge and idle
-// reporting to the sandbox; each window answers for itself. An occluded but not minimized window still counts as
-// visible, since the browser only reports hidden for a minimized window or a background tab.
+// Whether this window's document is visible (document.visibilityState), gating idle reporting to the sandbox and, with
+// the reader in the app (models/fleet/readInFront.ts), the open chat's "Updated" badge; each window answers for itself.
+// An occluded but not minimized window still counts as visible, since the browser only reports hidden for a minimized
+// window or a background tab.
 //
 // Inside the desktop app the app says it too (desktop-app shown.rs): on Windows the webview reports "visible" for a
 // window hidden in the tray or minimised, which left the sandbox believing the reader was watching all day and holding

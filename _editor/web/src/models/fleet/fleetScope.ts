@@ -1,12 +1,12 @@
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { markSeenAcross, otherBoxes } from "../sandbox/live/fleetAcross";
-import { onScreen } from "../../workbench/window/onScreen";
 import { connectedSandboxes } from "../sandbox/live/roster";
 import { landOnAfterSwitch } from "../sandbox/sandboxScreen";
 import { page, toInside } from "../../lib/routes/links";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { turnInFlight } from "../agent-status/agentStatus-standing";
 import { answeredAt } from "../agent-status/answeredAt";
+import { readInFront } from "./readInFront";
 import type { FleetAgent } from "./useAgents-fleet";
 import { endedHere, overlaid } from "./useAgents-provisional";
 import { useChat } from "../conversations/run/useChat";
@@ -54,12 +54,12 @@ export const otherFleet = computed<readonly FleetAgent[]>(() => {
 // A conversation you're watching is not news, whichever box it runs in: `useAgents` holds this rule for the streamed
 // sandbox, but a conversation homed elsewhere fell outside it and would keep its unread mark for as long as that box
 // existed.
-export const watchRemoteSeen = (): void => {
-    watch(
+export const watchRemoteSeen = (): void =>
+    readInFront(
         () => {
             const active = useChat().active.value;
             const at = active.box.value;
-            if (!onScreen.value || at === undefined) {
+            if (at === undefined) {
                 return undefined;
             }
             const card = otherFleet.value.find((agent) => agent.id === active.conversationId && agent.sandboxId === at);
@@ -70,13 +70,12 @@ export const watchRemoteSeen = (): void => {
         (seen) => {
             // Split at the first separator: a sandbox id never holds one, and cutting at the last would hand the box
             // half of an agent's own id.
-            const cut = seen?.indexOf(`/`) ?? -1;
-            if (seen !== undefined && cut > 0) {
+            const cut = seen.indexOf(`/`);
+            if (cut > 0) {
                 markSeenAcross(seen.slice(0, cut), seen.slice(cut + 1));
             }
         },
     );
-};
 
 // The name for a card's chip, by sandbox id: a lookup rather than a copied field, so a rename reaches every card at
 // once.

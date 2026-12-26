@@ -1,4 +1,5 @@
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { automationOf } from "@intentic/sandbox-contract/models/agent-stack";
 import { audienceOf, recordFacts } from "@intentic/sandbox-contract/schemas/agent-people";
 import { NOTHING_TO_SAY } from "@intentic/sandbox-contract/schemas/automation-target";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
@@ -52,11 +53,17 @@ const reportsTo = (entryOf: (id: string) => PersistedAgent | undefined, entry: P
 /**
  * Who hears that a turn finished: the people who took part, asking for everything of it. Nobody for a subagent or a
  * fresh review, whose ending wakes the conversation it reports to, which judges it and says what it ends with; nobody for
- * a conversation an outside message opened, which answers whoever wrote in. Undefined when nobody hears it.
+ * an automation's run, or an outside message's, which answers whoever wrote in; nobody for an extension's run that went
+ * well, which the board files as a routine and the editor's chime does not ring for either
+ * (shell/browser-tab/browserTab.ts). One of those that failed waits on a person, as its card says. Undefined when nobody
+ * hears it.
  */
-const finishedAudience = (entryOf: (id: string) => PersistedAgent | undefined, conversationId: string): Audience | undefined => {
+const finishedAudience = (entryOf: (id: string) => PersistedAgent | undefined, conversationId: string, ok: boolean): Audience | undefined => {
     const entry = entryOf(conversationId);
-    if (entry === undefined || supervisorOf(entry.identity) !== undefined || entry.identity.origin !== undefined) {
+    if (entry === undefined || supervisorOf(entry.identity) !== undefined || automationOf({ id: conversationId, origin: entry.identity.origin }) !== undefined) {
+        return undefined;
+    }
+    if (ok && entry.identity.extension !== undefined) {
         return undefined;
     }
     const emails = audienceOf(recordFacts(entry), "finished");
@@ -112,7 +119,7 @@ export const notifyTurnFinished = async (
     finished: DomainEventMap["turn.finished"],
 ): Promise<void> => {
     const { conversationId, prompt, outcome } = finished;
-    const to = finishedAudience(services.agents.entry, conversationId);
+    const to = finishedAudience(services.agents.entry, conversationId, outcome.ok);
     const spoke = assistantSpoke(finished);
     if (to !== undefined && spoke !== "nothing") {
         await services.pushSender.notifyIfAway(spoke ?? turnFinished(conversationId, prompt, outcome), to);

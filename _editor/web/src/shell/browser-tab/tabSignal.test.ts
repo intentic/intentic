@@ -56,7 +56,7 @@ describe(`whether the tab says offline`, () => {
     });
 });
 
-const frame = (over: Partial<TabFrame> = {}): TabFrame => ({ asks: new Map(), working: new Set(), settled: new Set(), ...over });
+const frame = (over: Partial<TabFrame> = {}): TabFrame => ({ asks: new Map(), working: new Set(), settled: new Set(), landing: new Set(), ...over });
 
 // News is told by name, a notification per caller and per finished turn (desktopSignal.ts).
 describe(`news between two readings`, () => {
