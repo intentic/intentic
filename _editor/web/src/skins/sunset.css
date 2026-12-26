@@ -184,10 +184,16 @@
     backdrop-filter: blur(14px);
 }
 
-/* A LANE'S WORDS STAND ON THE PICTURE ITSELF, whose orange band crosses the middle of the board: each a step up in ink. */
+/* A LANE'S WORDS STAND ON THE PICTURE ITSELF, whose orange band crosses the middle of the board: each a step up in ink.
+   The lift is for words alone: a control in the same line (the archive door's glyph, the fold's chevron, Clear) keeps
+   the ink it wears everywhere else, or it reads as a white mark detached from its neighbours. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .lane-words {
     --color-muted: var(--role-content);
     --color-subtle: var(--role-muted);
+}
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .lane-words :is(button, a, [role="button"]) {
+    --color-muted: var(--role-muted);
+    --color-subtle: var(--role-subtle);
 }
 
 /* THE AGENTS UNDER A CARD stand on glass, tucked a little inside the card's left edge. Every
