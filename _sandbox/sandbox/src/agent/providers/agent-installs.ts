@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { ClassifiedInstall } from "../../environment/runtime-installs.js";
 import { flaggedDir, intoOwnFolder } from "./install-folders.js";
+import { opt } from "../../opt.js";
 import { tokenize } from "../../safety/shell-words.js";
 
 // Anything installed outside /work dies with the container. Every image-scoped install is classified here; the command
@@ -190,6 +191,18 @@ const withoutVersion = (name: string): string => {
 // `pillow==9.5` or `requests>=2` becomes the name pip resolves.
 const withoutSpecifier = (name: string): string => name.split(/[=<>~!]/, 1)[0] ?? name;
 
+// pip's and uv's flags that act on a package already installed: upgrade, reinstall, ignore what is there; `-qU` counts.
+const PIP_REPLACES = /^(?:--upgrade|--force-reinstall|--ignore-installed|--reinstall|-[A-Za-z]*[UI][A-Za-z]*)$/;
+
+// The packages a pip install names, each marked where it may change one that is already there.
+const pipPackages = (words: readonly string[], start: number): ClassifiedInstall[] => {
+    const replacesAll = words.some((word) => PIP_REPLACES.test(word));
+    return packagesAfter(words, start).map((spec) => {
+        const tool = withoutSpecifier(spec);
+        return { kind: "pip", tool, ...opt("replaces", replacesAll || tool !== spec ? (true as const) : undefined) };
+    });
+};
+
 // npx and `pnpm exec` are transparent wrappers; the tool being run sits after them.
 // `python -m pip …` is pip: the spelling changes nothing about what it installs, or where.
 const pipOf = (words: readonly string[]): string[] | undefined =>
@@ -237,11 +250,18 @@ export const classifyImageInstalls = (command: string): ClassifiedInstall[] => {
     }
     const venv = VENV_SCOPED.test(effective);
     const found: ClassifiedInstall[] = [];
-    const add = (kind: ClassifiedInstall["kind"], tool: string): void => {
-        if (named(tool) && !found.some((entry) => entry.kind === kind && entry.tool === tool)) {
-            found.push({ kind, tool });
+    const addInstall = (install: ClassifiedInstall): void => {
+        if (!named(install.tool)) {
+            return;
+        }
+        const known = found.findIndex((entry) => entry.kind === install.kind && entry.tool === install.tool);
+        if (known === -1) {
+            found.push(install);
+        } else if (install.replaces === true) {
+            found[known] = install;
         }
     };
+    const add = (kind: ClassifiedInstall["kind"], tool: string): void => addInstall({ kind, tool });
 
     // `curl | sh` read as adjacency between segments; a missed pipe is a pipe the shell never ran.
     for (const [index, segment] of segments.entries()) {
@@ -271,15 +291,15 @@ export const classifyImageInstalls = (command: string): ClassifiedInstall[] => {
             }
         } else if (/^pip3?$/.test(executable) && !venv) {
             if (words[1] === "install" && !words.includes("-r") && !words.includes("--requirement")) {
-                for (const tool of packagesAfter(words, 2)) {
-                    add("pip", withoutSpecifier(tool));
+                for (const install of pipPackages(words, 2)) {
+                    addInstall(install);
                 }
             }
         } else if (executable === "uv") {
             // Without --system a uv pip install goes into the project's own environment (projectInstallsOf).
             if (words[1] === "pip" && words[2] === "install" && words.includes("--system") && !words.includes("-r") && !words.includes("--requirement")) {
-                for (const tool of packagesAfter(words, 3)) {
-                    add("pip", withoutSpecifier(tool));
+                for (const install of pipPackages(words, 3)) {
+                    addInstall(install);
                 }
             }
         } else if (executable === "playwright") {

@@ -15,7 +15,7 @@ test.each<[string, ClassifiedInstall[]]>([
     ],
     ["apt-get -y -qq install --no-install-recommends p7zip-full", [{ kind: "apt", tool: "p7zip-full" }]],
     ["pip install pillow", [{ kind: "pip", tool: "pillow" }]],
-    ["pip3 install --break-system-packages ziglang==0.11", [{ kind: "pip", tool: "ziglang" }]],
+    ["pip3 install --break-system-packages ziglang==0.11", [{ kind: "pip", tool: "ziglang", replaces: true }]],
     ["cargo install --locked cargo-xwin", [{ kind: "cargo", tool: "cargo-xwin" }]],
     ["cargo install cargo-zigbuild@1.2.0", [{ kind: "cargo", tool: "cargo-zigbuild" }]],
     ["rustup target add x86_64-pc-windows-msvc", [{ kind: "rustup-target", tool: "x86_64-pc-windows-msvc" }]],
@@ -174,6 +174,19 @@ test("python's own pip, and uv's with --system, are image installs like pip itse
     expect(classifyImageInstalls("python3 -m pip install requests")).toEqual([{ kind: "pip", tool: "requests" }]);
     expect(classifyImageInstalls("uv pip install --system requests")).toEqual([{ kind: "pip", tool: "requests" }]);
     expect(classifyImageInstalls(".venv/bin/python -m pip install requests")).toEqual([]);
+});
+
+// The ledger drops a plain pip install of a package the image has (environment/image-python.ts), never one that may change it.
+test("a pip install is marked where it may change a package that is already there", () => {
+    const replaces = (command: string) => classifyImageInstalls(command).map((install) => install.replaces === true);
+    for (const flag of ["-U", "-qU", "--upgrade", "--force-reinstall", "--ignore-installed"]) {
+        expect(replaces(`pip install ${flag} pillow`)).toEqual([true]);
+    }
+    expect(replaces("pip install pillow 'requests>=2'")).toEqual([false, true]);
+    expect(replaces("uv pip install --system --reinstall pillow")).toEqual([true]);
+    expect(replaces("pip install -q --user pillow")).toEqual([false]);
+    // Named twice in one command, the one that may change it counts.
+    expect(replaces("pip install pillow || pip install -U pillow")).toEqual([true]);
 });
 
 // A `cd` in a subshell, a command substitution or before a `popd` does not move the shell for what follows.

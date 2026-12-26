@@ -38,6 +38,9 @@ const OFFERS_KEPT = 200;
 export interface ClassifiedInstall {
     readonly tool: string;
     readonly kind: RuntimeInstallKind;
+    // A pip install that names a version or asks to upgrade or reinstall: it may change a package that is already there,
+    // where a plain one leaves it alone (image-python.ts). Read before recording, never stored.
+    readonly replaces?: true;
 }
 
 export interface RuntimeInstallsStore {

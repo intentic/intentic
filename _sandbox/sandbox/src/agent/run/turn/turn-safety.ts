@@ -2,6 +2,7 @@ import { roleLadder, type SetupLadder } from "@intentic/sandbox-contract/models/
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../../composition.js";
 import type { CommandGuardOptions } from "../../../guard/command-guard.js";
+import { withoutImagePython } from "../../../environment/image-python.js";
 import { secretJudgeFacts } from "../../../secrets/secret-judge-facts.js";
 import { fileCommandPeaks } from "../../../system/resources/queue/command-peaks.js";
 import { opt } from "../../../opt.js";
@@ -121,10 +122,11 @@ export const withTurnSafety = async (deps: TurnSafetyDeps, input: TurnSafetyInpu
             // judge's policy from the next turn on, in every conversation, until the owner takes it back.
             safetyAnswered: (question, answer, by) => permissionAnswered(deps, question, outcomeOf(answer, by), conversationId),
             // Every image-scoped install attempt, appended best-effort to the runtime-install ledger; a second distinct
-            // session installing the same tool is what earns an auto-drafted overlay step.
+            // session installing the same tool is what earns an auto-drafted overlay step. A pip package the image already
+            // has is left out: nothing of it is lost with the container.
             onImageInstall: (installs, command) => {
-                void deps.runtimeInstalls
-                    .record(installs, command, conversationId, Date.now())
+                void withoutImagePython(installs)
+                    .then((kept) => deps.runtimeInstalls.record(kept, command, conversationId, Date.now()))
                     .catch((error: unknown) => deps.logger.warn({ err: error }, "runtime-install ledger append failed"));
             },
             projectInstalls: {

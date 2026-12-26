@@ -52,7 +52,7 @@ export const containerBornAtMs = async (): Promise<number> => {
 // (live/live-environment.ts). Every file an apply placed is newer than the birth and none of it is a runtime install; an
 // install made before the apply is no longer told apart from what the apply brought, and goes with the next recreate
 // all the same. The drift's `bornAt` stays the birth: it says which container a reading is about.
-const installedSinceMs = (bornAtMs: number, appliedAtMs: number | undefined = liveAppliedAtMs()): number => Math.max(bornAtMs, appliedAtMs ?? 0);
+export const installedSinceMs = (bornAtMs: number, appliedAtMs: number | undefined = liveAppliedAtMs()): number => Math.max(bornAtMs, appliedAtMs ?? 0);
 
 // Matches dpkg install/remove/purge lines; a later remove or purge cancels an earlier install entry.
 const DPKG_ACTION = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) (install|remove|purge) (\S+?)(?::\S+)? /;
