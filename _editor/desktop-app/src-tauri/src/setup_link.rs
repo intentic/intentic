@@ -1,6 +1,5 @@
 pub mod apps;
 pub mod bar;
-pub mod dock;
 pub mod pairing;
 
 use crate::labels;
@@ -195,7 +194,7 @@ pub struct Roster {
 const ROSTER_MAX: usize = 200;
 
 /// Text a row or the account shows: present, bounded, and on one line.
-pub(crate) fn is_shown_text(text: &str, max: usize) -> bool {
+fn is_shown_text(text: &str, max: usize) -> bool {
     (1..=max).contains(&text.chars().count()) && !text.chars().any(char::is_control)
 }
 
@@ -828,7 +827,7 @@ fn is_view_key(view: &str) -> bool {
 
 /// A page's path below its sandbox: one to four segments of [`is_view_key`]'s letters, so never `..`, a leading or a
 /// doubled slash, a query or a fragment. Pure.
-pub(crate) fn is_page_path(page: &str) -> bool {
+fn is_page_path(page: &str) -> bool {
     page.len() <= 200
         && (1..=4).contains(&page.split('/').count())
         && page.split('/').all(is_view_key)
@@ -970,13 +969,6 @@ pub enum Link {
     Apps {
         sandbox: String,
         list: Vec<apps::Installed>,
-    },
-    /// `intentic://dock?sandbox=<id>[&views=<JSON>][&apps=<JSON>]`: what a sandbox has to go to, for the dock of Intentic
-    /// OS's screen (dock.rs), whether it is in it or not; what is left out stays as it was said last. App-window only.
-    Dock {
-        sandbox: String,
-        views: Option<Vec<dock::View>>,
-        apps: Option<Vec<dock::Program>>,
     },
     /// See [`BadgeArgs`]: what the workspace's tab says, for the app's icon.
     Badge(BadgeArgs),
@@ -1218,12 +1210,6 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             list: apps::list_of(&get("list")?)?,
         }),
         "apps" => None,
-        "dock" if source.is_app() => Some(Link::Dock {
-            sandbox: get("sandbox").filter(|id| is_sandbox_id(id))?,
-            views: get("views").as_deref().and_then(dock::views_of),
-            apps: get("apps").as_deref().and_then(dock::programs_of),
-        }),
-        "dock" => None,
         "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
         "badge" => None,
         // The workspace's own page and no other: a floating panel is the same page, and has no ears (wake.rs).

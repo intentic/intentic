@@ -14,8 +14,6 @@ const words = {
     closeRight: `Close tabs to the right`,
     reopen: `Reopen closed tab`,
     recentlyClosed: `Recently closed`,
-    keepInDock: `Keep in Dock`,
-    removeFromDock: `Remove from Dock`,
 };
 
 const page = (id: string, extra: Partial<BrowserPage> = {}): BrowserPage => ({ id, url: `https://${id}.test/`, active: false, ...extra });
@@ -49,22 +47,6 @@ const run = (items: readonly MenuItem[], label: string): void => {
 };
 
 describe(`a web page tab's own menu`, () => {
-    test(`puts a sandbox's tab into the dock of a screen that has one, and takes it out`, () => {
-        const act = actions();
-        const menuFor = (held: boolean): readonly MenuItem[] =>
-            tabMenu({
-                page: page(`a`),
-                pages: [page(`a`)],
-                closed: [],
-                words,
-                act: { ...act, duplicate: undefined, dock: { held, turn: () => act.calls.push(`dock`) } },
-            });
-        expect(rows(menuFor(false))).toBe(`Reload | Keep in Dock | Copy address | — | Close tab`);
-        expect(rows(menuFor(true))).toBe(`Reload | Remove from Dock | Copy address | — | Close tab`);
-        run(menuFor(true), `Remove from Dock`);
-        expect(act.calls).toEqual([`dock`]);
-    });
-
     test(`leaves out what would do nothing: no others to close, none to the right, nothing to copy or duplicate`, () => {
         const lone = page(`a`, { url: `about:blank` });
         expect(rows(tabMenu({ page: lone, pages: [lone], closed: [], words, act: actions() }))).toBe(`Reload | — | Close tab`);

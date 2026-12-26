@@ -170,12 +170,6 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
         Some(Link::Apps { sandbox, list }) => {
             crate::browser::pinned_apps::heard(app, &sandbox, list);
         }
-        // What a sandbox has to go to, for the dock (dock.rs).
-        Some(Link::Dock {
-            sandbox,
-            views,
-            apps,
-        }) => crate::dock::heard(app, source.window(), &sandbox, views, apps),
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
         Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
         Some(Link::Notice(NoticeVerb::Show(args))) => {

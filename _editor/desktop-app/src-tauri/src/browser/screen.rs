@@ -8,14 +8,12 @@
 //!
 //! Every other window of the browser's floats over both, as one taken out of the strip does (own_window.rs).
 
-use super::tabs::Tab;
 use super::{
     act_on, ask, editor, open_host, open_host_as, own_window, pinned, view, Act, Ask, Browser,
     Host, WINDOW,
 };
 use crate::state::AppState;
 use crate::windows::HOME;
-use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tauri::{AppHandle, Manager, Url};
 
@@ -142,45 +140,6 @@ fn act(app: &AppHandle, act: Act) {
 pub fn show_sandbox(app: &AppHandle, path: &str) {
     let path = path.to_string();
     act(app, Act::Sandbox { path });
-}
-
-/// App `key` of sandbox `id`, at `path` of the editor's: the tab it is in, or one of its own.
-pub fn show_app(app: &AppHandle, id: &str, key: &str, path: &str) {
-    let Some(label) = up(app) else {
-        return;
-    };
-    let there = {
-        let browser = app.state::<Browser>();
-        let hosts = browser.hosts();
-        let mut tabs = hosts
-            .get(&label)
-            .into_iter()
-            .flat_map(|host| host.tabs.list());
-        tabs.find(|tab| editor::is_app(tab, id, key))
-            .map(|tab| tab.id)
-    };
-    if let Some(id) = there {
-        return act(app, Act::Select { id });
-    }
-    editor::open_app(app, &label, id, path);
-    own_window::raise(app, &label);
-}
-
-/// The sandboxes something is open of there, and the one that is in front of the person.
-pub fn sandboxes_up(app: &AppHandle) -> (HashSet<String>, Option<String>) {
-    let (Some(label), Some(browser)) = (label(), app.try_state::<Browser>()) else {
-        return Default::default();
-    };
-    let hosts = browser.hosts();
-    let Some(host) = hosts.get(&label) else {
-        return Default::default();
-    };
-    let of = |tab: &Tab| tab.sandbox.clone();
-    let front = host.tab().filter(|_| crate::seams::screen().shows(&label));
-    (
-        host.tabs.list().iter().filter_map(of).collect(),
-        front.and_then(|id| host.tabs.get(id)).and_then(of),
-    )
 }
 
 /// The person's `digit`th sandbox, as the strip counts them.

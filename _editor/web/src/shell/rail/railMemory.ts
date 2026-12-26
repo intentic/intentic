@@ -1,7 +1,7 @@
 import { parseJsonWith } from "@intentic/base/json";
 import { pagePath } from "@intentic/sandbox-contract/app-routes";
 import type { IconName } from "@intentic/ui";
-import { computed, type ComputedRef, type Ref, shallowRef, watch } from "vue";
+import { computed, type ComputedRef, type Ref, watch } from "vue";
 import { z } from "zod";
 import { storedValue, storeValue } from "../../app/storage/browserStorage";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -51,10 +51,6 @@ const StoredTilesSchema = z.array(
     }),
 );
 
-// Bumped on every write and read by `rememberedTiles` purely to invalidate it, since localStorage isn't reactive.
-// a counter invalidating reads of the remembered tiles
-const writes = shallowRef(0);
-
 const readTiles = (sandboxId: string | undefined): readonly RailTile[] => {
     const raw = storedValue(storageKey(sandboxId));
     if (raw === undefined) {
@@ -98,7 +94,6 @@ export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boole
             }
             written = `${key}|${payload}`;
             storeValue(key, payload);
-            writes.value += 1;
         },
         { immediate: true },
     );
@@ -113,13 +108,3 @@ export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boole
         return remembered.value.filter((tile) => !present.has(railKey(tile.to)) && keeps(tile)).map(asGhost);
     });
 }
-
-/**
- * The tiles a sandbox's rail last kept in this browser (its permanent ones and the reader's pins), whether or not it is
- * the one open: what lists a sandbox's places without opening it draws them (the OS's dock). Empty for one never opened here.
- * Reactive to the rail's own writes in this page.
- */
-export const rememberedTiles = (sandboxId: string): readonly RailTile[] => {
-    void writes.value;
-    return readTiles(sandboxId);
-};

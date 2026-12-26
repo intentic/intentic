@@ -50,8 +50,8 @@
         },
         {
             "name": "os",
-            "about": "what Intentic OS's screen adds around the browser: the machine's signs, its clock, the dock along its bottom, This computer as a place",
-            "units": ["shell/os", "local/dock"]
+            "about": "what Intentic OS's screen adds around the browser: the machine's signs, its clock, This computer as a place",
+            "units": ["shell/os"]
         },
         {
             "name": "composition",

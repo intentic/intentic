@@ -537,8 +537,6 @@ export type {
     LocalBrowserTrouble,
     LocalBrowserWanted,
 } from "./localHost/localBrowserHost";
-// The dock of Intentic OS's screen, as the app keeps it (localHost/dockHost.ts).
-export type { DockApp, DockHost, DockOver, DockPress, DockShown, DockState, DockView } from "./localHost/dockHost";
 // Repair, the agent that runs on this computer outside every sandbox (localHost/localRepairHost.ts).
 export type { LocalRepairContext, LocalRepairHost, LocalRepairMessage, LocalRepairSession, LocalRepairTool } from "./localHost/localRepairHost";
 // This computer's own shells (localHost/localTerminalsHost.ts).

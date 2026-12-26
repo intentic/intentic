@@ -83,8 +83,6 @@ fn arrive(app: &AppHandle, place: Place) -> bool {
         return false;
     }
     crate::shown::place_changed(app);
-    // What is in front there is not here.
-    crate::dock::changed(app);
     true
 }
 
@@ -424,14 +422,7 @@ pub(super) fn start(app: &AppHandle) {
                             pressed(&handle, key);
                         }
                     }
-                    ipc::EVENT_WORKSPACE if event["change"] == "focus" => {
-                        crate::dock::keyboard_went(None);
-                        crate::dock::arranged(&handle);
-                        switched(&handle);
-                    }
-                    ipc::EVENT_WINDOW if event["change"] == "focus" => {
-                        crate::dock::keyboard_went(Some(&event["container"]));
-                    }
+                    ipc::EVENT_WORKSPACE if event["change"] == "focus" => switched(&handle),
                     _ => {}
                 }
                 if moves_focus(kind, &event) || renames(kind, &event) {

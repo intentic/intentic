@@ -71,8 +71,6 @@ interface DesktopWebview {
     /* THE BROWSER'S BAR IS OVER THIS PAGE AND HAS WHAT IT ASKS FOR ON IT (`intentic://window?do=bar`, the app's
      * browser/bar.rs; shell/browserBar.ts). An older one gives a sandbox the whole window and drops the link. */
     pageBar?: boolean;
-    /* THIS SCREEN HAS A DOCK ALONG ITS BOTTOM, Intentic OS's (the app's dock.rs; presence/intenticDock.ts). */
-    dock?: boolean;
 }
 
 declare global {

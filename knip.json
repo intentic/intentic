@@ -84,10 +84,8 @@
         "_editor/web": {
             "entry": [
                 "src/main.ts",
-                // Intentic Browser's own window and Intentic OS's dock, which the desktop app builds through aliases (its
-                // vite.local.config.ts).
+                // Intentic Browser's own window, which the desktop app builds through an alias (its vite.local.config.ts).
                 "src/local/browser/browserWindow.ts",
-                "src/local/dock/dockWindow.ts",
                 "index.html",
                 "vite.config.ts",
                 "bun.setup.ts",
@@ -115,8 +113,8 @@
         "_editor/desktop-app": {
             "entry": [
                 "src/main.ts",
-                // The scripts of its other pages: browser.html, copy.html, dock.html, local.html and sandbox.html.
-                "local/{browser,copy,dock,main,sandbox}.ts",
+                // The scripts of its other pages: browser.html, copy.html, local.html and sandbox.html.
+                "local/{browser,copy,main,sandbox}.ts",
                 "index.html",
                 "vite*.config.ts",
                 "scripts/*.sh",

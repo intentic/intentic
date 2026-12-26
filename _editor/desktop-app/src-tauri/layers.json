@@ -85,8 +85,8 @@
         },
         {
             "name": "os",
-            "about": "Intentic OS: the screen this app draws there, its places, signs, dock and settings, and what the system is told to do. It answers the layers under it in shell.rs",
-            "units": ["dock", "os", "os_settings", "shell", "windows/link_card", "windows/system_settings"]
+            "about": "Intentic OS: the screen this app draws there, its places, signs and settings, and what the system is told to do. It answers the layers under it in shell.rs",
+            "units": ["os", "os_settings", "shell", "windows/link_card", "windows/system_settings"]
         },
         {
             "name": "app",

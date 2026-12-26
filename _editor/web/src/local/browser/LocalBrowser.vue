@@ -580,7 +580,7 @@ onBeforeUnmount(() => {
                 :title="t(`local.browser.privateTitle`)"
                 :line="t(`local.browser.privateNote`)"
             />
-            <NewTab v-else-if="drawn === `newTab`" :roster="roster" @open="go" @go="(path) => act({ do: `sandbox`, path })" @pin="(sandbox, pinned) => act({ do: `pinSandbox`, sandbox, pinned })" @dock="act" />
+            <NewTab v-else-if="drawn === `newTab`" :roster="roster" @open="go" @go="(path) => act({ do: `sandbox`, path })" @pin="(sandbox, pinned) => act({ do: `pinSandbox`, sandbox, pinned })" />
             <ReadingView v-else-if="drawn === `reading` && active" :host="host" :tab="active" @open-tab="(url) => act({ do: `open`, url })" />
             <!-- A sandbox on its way has the wallpaper it was chosen on, which its own page goes on with while it wakes. -->
             <div v-else-if="drawn === `arriving`" class="absolute inset-0 flex items-center justify-center" :class="isDrawn ? `os-desktop` : ``">

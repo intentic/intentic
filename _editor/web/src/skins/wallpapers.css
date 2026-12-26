@@ -180,11 +180,3 @@ html[data-wallpaper] .os-desktop {
     background-repeat: no-repeat;
     background-attachment: fixed;
 }
-/* With a dock under this page (local/dock/dockRoom.ts), the picture goes on under it: covering and centred, as above, in the
-   whole screen's height, of which this page is the upper part. Said in lengths, every picture being 16 by 9. */
-html[data-wallpaper][data-os-dock] .os-desktop {
-    --os-screen: calc(100vh + var(--os-dock-room));
-    --os-picture: max(var(--os-screen), calc(100vw * 9 / 16));
-    background-position: 50% calc((var(--os-screen) - var(--os-picture)) / 2);
-    background-size: calc(var(--os-picture) * 16 / 9) var(--os-picture);
-}

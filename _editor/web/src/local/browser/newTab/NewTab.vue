@@ -7,8 +7,8 @@
 import { OWN_BROWSING_PROFILE } from "@intentic/sandbox-contract/schemas/browsing";
 import { Button, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, onMounted, ref, useTemplateRef } from "vue";
-import type { LocalBrowserAct, LocalBrowserRoster } from "../../../app/environments/localHost";
+import { computed, onMounted, ref } from "vue";
+import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import { wantsNewTab } from "../../../features/browsers/bookmarks/bookmarkTree";
 import { useBrowsingHistory } from "../../../features/browsers/omnibox/useBrowsingHistory";
 import { useSiteIcon } from "../../../features/browsers/siteInfo/siteIcons";
@@ -17,7 +17,6 @@ import { frequentSites } from "../localTabs";
 import { SIGN_IN_PATH, sandboxPath } from "../sandboxPaths";
 import PinnedApps from "./PinnedApps.vue";
 import SandboxTile from "./SandboxTile.vue";
-import { SYSTEM_DOCK, type SystemDock } from "./systemDock";
 
 const { roster } = defineProps<{
     /** None beside a rail that holds the sandboxes itself, and until it is known. */
@@ -29,13 +28,9 @@ const emit = defineEmits<{
     go: [path: string];
     /** A sandbox at the strip's start on every computer the person signs in on, or no longer. */
     pin: [sandbox: string, on: boolean];
-    /** Asked of the screen's dock. */
-    dock: [asked: LocalBrowserAct];
 }>();
 
 const t = useT();
-const systemDock = inject(SYSTEM_DOCK, undefined);
-const dock = useTemplateRef<SystemDock>(`dock`);
 const iconOf = useSiteIcon();
 const { history, refresh } = useBrowsingHistory(ref(OWN_BROWSING_PROFILE));
 onMounted(() => void refresh());
@@ -53,10 +48,7 @@ const width = computed(() => {
 
 <template>
     <div class="os-desktop new-tab absolute inset-0 overflow-y-auto">
-        <div
-            class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center gap-10 px-6 py-10"
-            :class="dock?.isCarrying ? `pointer-events-none` : ``"
-        >
+        <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center gap-10 px-6 py-10">
             <PinnedApps v-for="box in withApps" :key="box.id" :box="box" @go="(path) => emit(`go`, path)" />
             <section v-if="roster" class="flex flex-col items-center gap-4" :aria-label="t(`shared.sandboxes`)">
                 <template v-if="boxes.length > 0">
@@ -69,8 +61,6 @@ const width = computed(() => {
                             :index="index"
                             @open="emit(`go`, sandboxPath(box.id))"
                             @pin="(on) => emit(`pin`, box.id, on)"
-                            @pointerdown="dock?.lift($event, box)"
-                            @contextmenu="dock?.openMenu($event, box)"
                         />
                     </div>
                     <Button size="small" tier="boring" :label="t(`sandbox.words.addSandbox`)" @click="emit(`go`, ADD_SANDBOX_PATH)">
@@ -107,14 +97,6 @@ const width = computed(() => {
                 </button>
             </nav>
         </div>
-        <component
-            :is="systemDock"
-            v-if="systemDock !== undefined && roster?.dock !== undefined"
-            ref="dock"
-            :room="roster.dock"
-            @ask="(asked: LocalBrowserAct) => emit(`dock`, asked)"
-            @go="(path: string) => emit(`go`, path)"
-        />
     </div>
 </template>
 

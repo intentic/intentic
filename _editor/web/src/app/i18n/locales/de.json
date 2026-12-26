@@ -6774,11 +6774,6 @@
         }
     },
     "local": {
-        "dock": {
-            "label": "Dock",
-            "keep": "Im Dock behalten",
-            "remove": "Aus dem Dock entfernen"
-        },
         "bringBackReview": {
             "header": "Aus der Sandbox zurückholen",
             "intro": "Wählen Sie die Änderungen, die in diesen Ordner kopiert werden sollen. Rückgängig stellt den vorherigen Zustand des Ordners wieder her.",

@@ -40,7 +40,7 @@ pub(super) use crate::labels::editor_tab as id_of;
 pub use crate::labels::is_editor_tab as is;
 
 /// The path of a sandbox on the editor, which opens it on the view the last one was left on (the web's shellGates.ts).
-pub(crate) fn path_of(sandbox: &str) -> String {
+pub(super) fn path_of(sandbox: &str) -> String {
     format!("/?sandbox={sandbox}")
 }
 
@@ -402,53 +402,6 @@ fn path_under(url: &Url, base: &Url) -> String {
     format!("{path}{}", &url[url::Position::AfterPath..])
 }
 
-/// Whether `tab` is app `key` of sandbox `id` (the web's workbench/browsers/appTab.ts). Pure.
-pub(super) fn is_app(tab: &Tab, id: &str, key: &str) -> bool {
-    let is_asked = |url: Url| {
-        let mut asked = url.query_pairs();
-        asked.any(|(name, value)| name == "app" && value == key)
-    };
-    tab.drawn == Some(Drawn::App)
-        && tab.sandbox.as_deref() == Some(id)
-        && Url::parse(&tab.url).is_ok_and(is_asked)
-}
-
-/// An app of sandbox `id`, at `path` of the editor's, in a tab of its own in window `host`.
-pub(super) fn open_app(app: &AppHandle, host: &str, id: &str, path: &str) {
-    let base = app.state::<AppState>().app_url();
-    let browser = app.state::<Browser>();
-    let tab = Tab::drawn(
-        browser.id(),
-        &url_at(&base, path),
-        Drawn::App,
-        Some(id.to_string()),
-    );
-    if let Some(held) = browser.hosts().get_mut(host) {
-        held.tabs.open_editor(tab);
-        held.stage.turned();
-    }
-    changed(app, host);
-}
-
-/// Has the page sandbox `id` is on hear `script`: whether one is up that can.
-pub(crate) fn tells(app: &AppHandle, id: &str, script: &str) -> bool {
-    let tab = {
-        let browser = app.state::<Browser>();
-        let hosts = browser.hosts();
-        let mut tabs = hosts.values().flat_map(|host| host.tabs.here());
-        tabs.find(|tab| tab.is_sandbox(id) && !tab.asleep)
-            .map(|tab| tab.id)
-    };
-    let up = tab
-        .map(label)
-        .filter(|label| crate::windows::chrome::screen_is_drawn(label));
-    let page = up.and_then(|label| view::of(app, &label));
-    if let Some(page) = &page {
-        page.eval(script);
-    }
-    page.is_some()
-}
-
 /// Another window of the browser's with the editor in it at `path`.
 pub(super) fn open_window(app: &AppHandle, path: &str) {
     let base = app.state::<AppState>().app_url();
@@ -502,14 +455,14 @@ pub fn pages_up(app: &AppHandle) -> Vec<View> {
     up
 }
 
-/// One of the person's sandboxes, as the strip and the dock draw it.
+/// One of the person's sandboxes, as the strip draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Listed {
-    pub(crate) id: String,
-    pub(crate) name: String,
+struct Listed {
+    id: String,
+    name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) image: Option<String>,
+    image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     presence: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -523,10 +476,7 @@ pub(crate) struct Listed {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) apps: Vec<crate::setup_link::apps::Installed>,
-    /// It is in the dock (dock.rs).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    docked: bool,
+    apps: Vec<crate::setup_link::apps::Installed>,
 }
 
 /// Who is signed in, whose face the strip has at its right end.
@@ -547,9 +497,6 @@ pub struct Sandboxes {
     account: Option<Account>,
     /// In the person's own order, which Alt+1–9 counts.
     sandboxes: Vec<Listed>,
-    /// This screen has a dock to put one in, and this much of its bottom is that dock's now (dock.rs).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dock: Option<u32>,
 }
 
 /// The list the workspace told last, each row as its sandbox stands, with what the ones in `pinned` have in them, and who is
@@ -583,36 +530,22 @@ fn listed(
                     here: entry.here,
                     pinned: pinned.contains(&entry.id),
                     apps: apps.remove(&entry.id).unwrap_or_default(),
-                    docked: false,
                     id: entry.id,
                     name: entry.name,
                     image: entry.image,
                 }
             })
             .collect(),
-        dock: None,
     }
 }
 
 fn now(app: &AppHandle) -> Sandboxes {
-    let mut now = listed(
+    listed(
         app.state::<AppState>().roster(),
         crate::presence::local_presence(),
         &pinned::ids(app),
         pinned_apps::all(app),
-    );
-    now.dock = crate::seams::screen().dock_room();
-    if now.dock.is_some() {
-        for row in &mut now.sandboxes {
-            row.docked = crate::seams::screen().in_dock(app, &row.id);
-        }
-    }
-    now
-}
-
-/// The person's sandboxes as they stand.
-pub(crate) fn rows(app: &AppHandle) -> Vec<Listed> {
-    now(app).sandboxes
+    )
 }
 
 /// The browser's windows that say something of the sandboxes: the ones with a strip, and each with one taken out.
@@ -636,7 +569,6 @@ pub fn retell(app: &AppHandle) {
     }
     #[cfg(target_os = "linux")]
     super::engine::tell_keys(app);
-    crate::seams::screen().tabs_changed(app);
 }
 
 /// The person's sandboxes, for the strip of a window of the browser's own; none in a private one.
@@ -871,8 +803,7 @@ mod tests {
             Sandboxes {
                 signed_in: false,
                 account: None,
-                sandboxes: Vec::new(),
-                dock: None
+                sandboxes: Vec::new()
             }
         );
     }

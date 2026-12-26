@@ -20,7 +20,6 @@ pub fn start(app: &tauri::AppHandle) {
     }
     #[cfg(target_os = "linux")]
     places::start(app);
-    crate::dock::start(app);
     // The strip draws the system's signs, from what this reads for it.
     status::start(app);
 }
@@ -164,27 +163,6 @@ impl crate::seams::Screen for Answers {
 
     fn resized(&self, app: &tauri::AppHandle) {
         crate::windows::system_settings::refit(app);
-        crate::dock::arranged(app);
-    }
-
-    fn tabs_changed(&self, app: &tauri::AppHandle) {
-        crate::dock::changed(app);
-    }
-
-    fn dock_room(&self) -> Option<u32> {
-        crate::dock::room()
-    }
-
-    fn in_dock(&self, app: &tauri::AppHandle, sandbox: &str) -> bool {
-        crate::dock::has(app, sandbox)
-    }
-
-    fn dock(&self, app: &tauri::AppHandle, sandbox: String, on: bool) {
-        crate::dock::turn(app, sandbox, on);
-    }
-
-    fn over_dock(&self, app: &tauri::AppHandle, sandbox: Option<String>, x: f64) {
-        crate::dock::carried(app, sandbox, x);
     }
 
     fn open_link(&self, app: &tauri::AppHandle, url: &str) -> Result<(), String> {

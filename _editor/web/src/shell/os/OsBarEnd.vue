@@ -4,7 +4,6 @@
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { type Component, computed } from "vue";
 import type { LocalBrowserRoster } from "../../app/environments/localHost";
-import { useDockRoom } from "../../local/dock/dockRoom";
 import OsInbox, { type InboxPlace } from "./OsInbox.vue";
 import OsSigns from "./OsSigns.vue";
 import { useMinuteClock } from "./osStatus";
@@ -19,7 +18,6 @@ const { roster, computer, panel } = defineProps<{
 }>();
 const emit = defineEmits<{ go: [path: string]; leaveComputer: [] }>();
 
-useDockRoom(() => roster?.dock);
 const now = useMinuteClock();
 const toAgents = (id: string): void => emit(`go`, insidePath(id, page.agents()));
 const places = computed<readonly InboxPlace[]>(() =>

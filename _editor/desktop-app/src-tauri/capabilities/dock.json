@@ -1,7 +1,0 @@
-{
-    "$schema": "../gen/schemas/desktop-schema.json",
-    "identifier": "dock",
-    "description": "The dock of Intentic OS's screen (src/dock.rs): a page of the app's own bundle along the bottom of it, there while the reader has something in it. Local content, granted its own four and nothing else of the app's: what to draw (`dock_state`), that it is drawn (`dock_drawn`), how much of its window is pressed rather than seen through (`dock_reach`), and what was pressed there (`dock_press`): something of what is in it to go to, or its place.",
-    "windows": ["dock"],
-    "permissions": ["core:default", "allow-dock-state", "allow-dock-drawn", "allow-dock-reach", "allow-dock-press"]
-}
