@@ -9,7 +9,7 @@ import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "./themeRo
 
 /** useSkin's own rule, so the cases below name the pair and the resolved skin comes out of one place. */
 const resolve = (scheme: SchemeChoice, skin: SkinChoice, os: "light" | "dark"): Skin => {
-    if (skin === `sanctum` || skin === `silver`) {
+    if (skin === `sanctum` || skin === `sanctum-sunset` || skin === `silver`) {
         return skin;
     }
     return (scheme === `system` ? os : scheme) === `dark` ? `sanctum` : `none`;
@@ -29,6 +29,7 @@ describe(`what the row shows`, () => {
         expect(rowFor(`dark`, `none`)).toBe(`dark`);
         expect(rowFor(`dark`, `sanctum`)).toBe(`dark`);
         expect(rowFor(`dark`, `silver`)).toBe(`silver`);
+        expect(rowFor(`dark`, `sanctum-sunset`)).toBe(`sunset`);
     });
 });
 

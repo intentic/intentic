@@ -7175,7 +7175,9 @@
                 "placeholder": "Busca, escribe una URL o nombra un sandbox",
                 "sites": "Sitios más visitados",
                 "signedOut": "Inicia sesión para abrir tus sandboxes",
-                "none": "Todavía no hay sandboxes"
+                "none": "Todavía no hay sandboxes",
+                "pin": "Fijar {name}",
+                "unpin": "Desfijar {name}"
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Esta vez",
@@ -15121,6 +15123,8 @@
                 "darkHint": "Piedra ceniza cálida iluminada desde arriba: sombras suaves en lugar de líneas, oro para lo que importa y la tipografía del propio sitio.",
                 "silver": "Plata",
                 "silverHint": "Pizarra fría y cristal esmerilado sobre un valle con niebla, con plata en cada resalte.",
+                "sunset": "Atardecer",
+                "sunsetHint": "Pizarra serena del color del cielo al anochecer, con oro para lo que importa. Pensado para el fondo Atardecer.",
                 "system": "Sistema",
                 "systemHint": "Sigue a tu sistema operativo: el aspecto oscuro cuando está en oscuro, el claro cuando no."
             },

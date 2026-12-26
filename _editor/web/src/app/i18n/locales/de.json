@@ -7175,7 +7175,9 @@
                 "placeholder": "Suchen, URL eingeben oder Sandbox nennen",
                 "sites": "Meistbesuchte Websites",
                 "signedOut": "Zum Öffnen deiner Sandboxes anmelden",
-                "none": "Noch keine Sandboxes"
+                "none": "Noch keine Sandboxes",
+                "pin": "{name} anheften",
+                "unpin": "{name} lösen"
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Dieses Mal",
@@ -15121,6 +15123,8 @@
                 "darkHint": "Warmer Aschestein, von oben beleuchtet: weiche Schatten statt Linien, Gold für das Wesentliche und die eigene Schrift der Website.",
                 "silver": "Silber",
                 "silverHint": "Kühler Schiefer und Milchglas über einem nebligen Tal, mit Silber für jede Hervorhebung.",
+                "sunset": "Sonnenuntergang",
+                "sunsetHint": "Ruhiger Schiefer in der Farbe des Abendhimmels, mit Gold für das Wesentliche. Passend zum Hintergrundbild Sonnenuntergang.",
                 "system": "System",
                 "systemHint": "Folgt Ihrem Betriebssystem: das dunkle Aussehen, wenn es dunkel ist, sonst das helle."
             },

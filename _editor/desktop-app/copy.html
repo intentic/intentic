@@ -36,7 +36,7 @@
                 var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
                 if (dark) document.documentElement.setAttribute("data-mode", "dark");
                 var uiSkin = setting("ui-skin");
-                var wornSkin = uiSkin === "sanctum" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
+                var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-sunset" || uiSkin === "silver" ? uiSkin : dark ? "sanctum" : null;
                 if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
             } catch (e) {}
         </script>

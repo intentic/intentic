@@ -15,12 +15,12 @@ const KIT_PLATE = `.p-button:where(:not(.p-button-text, .p-button-link, .p-butto
 const KIT_BORING = `.p-button-secondary:where(:not(.p-button-text, .p-button-link))`;
 // Sanctum's plates (_editor/web skins/sanctum.css): limestone for the accent, basalt for the boring tier, verdigris for
 // a committing success.
-const SKIN_ACCENT = `[data-skin="sanctum"] .p-button:where(:not(.p-button-secondary, .p-button-info, .p-button-contrast, .p-button-text, .p-button-outlined, .p-button-link, .p-button-danger, .p-button-warn, .p-button-success, .ui-button-loud))`;
-const SKIN_BORING_TONE = `[data-skin="sanctum"] .p-button-secondary:where(:not(.p-button-text, .p-button-link))`;
-const SKIN_BORING = `[data-skin="sanctum"] .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
-const SKIN_SUCCESS = `[data-skin="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
-const SKIN_CARD = `[data-skin="sanctum"] .session-card`;
-const SKIN_PROMPT = `[data-skin="sanctum"] .chat-surface`;
+const SKIN_ACCENT = `[data-skin|="sanctum"] .p-button:where(:not(.p-button-secondary, .p-button-info, .p-button-contrast, .p-button-text, .p-button-outlined, .p-button-link, .p-button-danger, .p-button-warn, .p-button-success, .ui-button-loud))`;
+const SKIN_BORING_TONE = `[data-skin|="sanctum"] .p-button-secondary:where(:not(.p-button-text, .p-button-link))`;
+const SKIN_BORING = `[data-skin|="sanctum"] .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
+const SKIN_SUCCESS = `[data-skin|="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
+const SKIN_CARD = `[data-skin|="sanctum"] .session-card`;
+const SKIN_PROMPT = `[data-skin|="sanctum"] .chat-surface`;
 // The web's own surfaces (_editor/web styles.css, chat.css).
 const BOARD_CARD = `.agents-board .session-card, .ground-canvas .session-card`;
 const PROMPT = `.chat-surface`;

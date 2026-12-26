@@ -96,11 +96,12 @@ const diffOpenOptions = computed(
 const { skin, choice: skinChoice, handed: handedSkin, setSkin, hand: handSkin } = useSkin();
 // Its own row rather than another look: a wallpaper is worn under any of them, in its dark or light version.
 const { wallpaper } = useWallpaper();
-// Light says what it is; the other three explain themselves (Dark is Sanctum's stone and gold).
+// Light says what it is; the others explain themselves (Dark is Sanctum's stone and gold).
 const THEME_HINT = new Map<ThemeRow, string>([
     [`system`, `systemHint`],
     [`dark`, `darkHint`],
     [`silver`, `silverHint`],
+    [`sunset`, `sunsetHint`],
 ]);
 const themeOptions = computed(() =>
     THEME_ROW.map((value) => {
@@ -109,7 +110,7 @@ const themeOptions = computed(() =>
     }),
 );
 // Icon names the look, not the light level: what the row now chooses.
-const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, silver: `cloud` };
+const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, silver: `cloud`, sunset: `sunset` };
 // A look the window was handed (the Android app's, app/environments/nativeApp.ts) is the one on screen, so it is the one
 // the row shows.
 const themeChoice = computed<ThemeRow>(() =>
@@ -128,6 +129,7 @@ const setThemeChoice = (value: ThemeRow): void => {
     // The skin goes first: pinning a skin drags the scheme dark with it, and the line below then says so outright.
     setSkin(look.skin);
     // The look never touches the wallpaper: that is its own row, worn under any look, and a pick made there stays put.
+    // Where none was ever made, Sunset brings its own picture (useWallpaper.ts).
     setScheme(look.scheme);
 };
 const wallpaperOptions = computed(() => WALLPAPERS.map((value) => ({ label: t(`settings.appearance.wallpaper.${value}`), value })));

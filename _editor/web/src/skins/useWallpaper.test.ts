@@ -3,11 +3,13 @@
 // its own evaluation.
 import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
+import { useSkin } from "./useSkin";
 
 const load = () => freshImport<typeof import("./useWallpaper")>("./useWallpaper", import.meta.url);
 const root = () => document.documentElement;
 
 beforeEach(() => {
+    useSkin().setSkin(`system`);
     localStorage.clear();
     root().removeAttribute(`data-wallpaper`);
 });
@@ -20,6 +22,21 @@ describe(`useWallpaper`, () => {
         wallpaper.value = `none`;
         expect(root().hasAttribute(`data-wallpaper`)).toBe(false);
         expect(localStorage.getItem(`ui-wallpaper`)).toBe(`none`);
+
+        wallpaper.value = `mist`;
+        expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);
+        expect(localStorage.getItem(`ui-wallpaper`)).toBe(`mist`);
+    });
+
+    // The Sunset look is made for the sunset picture, so it brings it along; a picture somebody picked is theirs.
+    it(`wears the sunset picture under the Sunset look only until somebody picks one`, async () => {
+        useSkin().setSkin(`sanctum-sunset`);
+        const { useWallpaper } = await load();
+        const { wallpaper } = useWallpaper();
+
+        expect(wallpaper.value).toBe(`sunset`);
+        expect(root().getAttribute(`data-wallpaper`)).toBe(`sunset`);
+        expect(localStorage.getItem(`ui-wallpaper`)).toBeNull();
 
         wallpaper.value = `mist`;
         expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);

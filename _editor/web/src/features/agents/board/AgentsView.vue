@@ -412,7 +412,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     :style="lane.key === 'finished' ? cornerLane : undefined"
                 >
                     <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; on a stacked board pinned while it scrolls, unless a wallpaper shows through. -->
-                    <LaneHeader :label="lane.label" class="rounded-t-xl px-1" :class="papered ? '' : 'sticky top-0 z-10 bg-card'">
+                    <LaneHeader :label="lane.label" class="lane-words rounded-t-xl px-1" :class="papered ? '' : 'sticky top-0 z-10 bg-card'">
                         <template v-if="lane.key === 'finished' && view.archive" #mark>
                             <button
                                 type="button"

@@ -67,7 +67,7 @@ const back = computed(() => {
 <template>
     <button
         type="button"
-        class="ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
+        class="child-fold ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
         :aria-expanded="group.open"
         v-tooltip.top="{
             title: t(`agents.childRows.parentNotified`),

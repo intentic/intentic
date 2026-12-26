@@ -101,7 +101,7 @@ const menu = (event: MouseEvent): void => {
 <template>
     <button
         type="button"
-        class="ui-row-select @container flex w-full min-w-0 flex-col rounded-md px-2 text-left"
+        class="child-row ui-row-select @container flex w-full min-w-0 flex-col rounded-md px-2 text-left"
         :class="{ 'ui-row-select-on': selected }"
         @click="emit(`open`, $event)"
         @dblclick="review"

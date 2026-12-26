@@ -13,12 +13,15 @@
      as rounded trays with a gutter round and between them was tried, and read as too many boxes on one screen
      (2026-12-03, the owner).
 
+   Every rule is scoped to `[data-skin|="sanctum"]`: Sanctum, and any cut of it, a look named `sanctum-…` that keeps these
+   rules and answers the materials in another stone (sunset.css).
+
    Until 2026-12-03 Sanctum was carved: pitted stone, a gold rule round every panel, engraved headings and tracked gold
    capitals. */
 
 /* THE ACCENT IS GOLD, restated as the whole ramp rather than the roles, so every selection, tab, check, toggle, focus ring and
    the Send button share the one metal (the rule is "One signal colour" in _editor/ui/README.md). */
-:root[data-skin="sanctum"] {
+:root[data-skin|="sanctum"] {
     --color-primary-0: oklch(97% 0.012 84);
     --color-primary-50: oklch(95.5% 0.02 84);
     --color-primary-100: oklch(92.5% 0.035 83);
@@ -36,11 +39,22 @@
 }
 
 /* TIER 0 · THE STONE, smoothed. */
-[data-skin="sanctum"] {
+[data-skin|="sanctum"] {
     color-scheme: dark;
 
     --sanctum-gold: #c9a05c;
     --sanctum-gold-bright: #e5c489;
+
+    /* THE MATERIALS a rule below paints with, named so a cut of Sanctum can answer them in another stone (sunset.css):
+       the quiet buttons' basalt (at rest, lit, pressed) and a disabled one's blank, a plate's stone, the nameplate's
+       umber, and the pale light of a hairline as an `r g b` triplet. */
+    --sanctum-basalt: #37312a;
+    --sanctum-basalt-lit: #423b33;
+    --sanctum-basalt-sunk: #2c2721;
+    --sanctum-blank: #2e2a25;
+    --sanctum-plate: oklch(22.5% 0.007 58);
+    --sanctum-umber: oklch(25% 0.018 56);
+    --sanctum-hairline: 255 240 210;
 
     /* Rules are rare and soft where they remain: gold at a low alpha. */
     --sanctum-rule: rgba(201, 160, 92, 0.1);
@@ -136,7 +150,7 @@
 @layer components {
     /* THE WINDOW'S GROUND, under any page that paints none of its own: the canvas, smooth but for a whisper of tooth, with
        the one light falling from the top left. */
-    [data-skin="sanctum"] body {
+    [data-skin|="sanctum"] body {
         background-color: var(--color-canvas);
         background-image:
             radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%),
@@ -147,7 +161,7 @@
     }
 
     /* A dashed card is a PLACE for something rather than a thing: no lift, no shadow. */
-    [data-skin="sanctum"] .ui-card-dashed {
+    [data-skin|="sanctum"] .ui-card-dashed {
         box-shadow: none;
         border-color: var(--sanctum-rule-strong);
         background-image: var(--sanctum-lotus);
@@ -159,55 +173,55 @@
     /* THE SESSION CARD at rest: a soft drop under it and the faintest light along its top, with no hairline round it. A
        board is many cards side by side, and the ring with the kit's lip round every one read as shiny rims (2026-12-03,
        the owner): the plate's own gradient and the drop already set it off the canvas. */
-    [data-skin="sanctum"] .session-card {
+    [data-skin|="sanctum"] .session-card {
         --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
         --card-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 24px -12px rgb(6 4 2 / 0.6);
     }
 
     /* OVERLAYS take the slab's fill; their lip, hairline and drop are the kit's. */
-    [data-skin="sanctum"] .p-popover,
-    [data-skin="sanctum"] .p-menu,
-    [data-skin="sanctum"] .p-contextmenu,
-    [data-skin="sanctum"] .p-tieredmenu,
-    [data-skin="sanctum"] .p-select-overlay,
-    [data-skin="sanctum"] .p-multiselect-overlay,
-    [data-skin="sanctum"] .p-autocomplete-overlay,
-    [data-skin="sanctum"] .ui-anchored-surface {
+    [data-skin|="sanctum"] .p-popover,
+    [data-skin|="sanctum"] .p-menu,
+    [data-skin|="sanctum"] .p-contextmenu,
+    [data-skin|="sanctum"] .p-tieredmenu,
+    [data-skin|="sanctum"] .p-select-overlay,
+    [data-skin|="sanctum"] .p-multiselect-overlay,
+    [data-skin|="sanctum"] .p-autocomplete-overlay,
+    [data-skin|="sanctum"] .ui-anchored-surface {
         background-color: var(--sanctum-overlay);
     }
 
     /* Crisp, not carved. */
-    [data-skin="sanctum"] .p-dialog-title {
+    [data-skin|="sanctum"] .p-dialog-title {
         color: var(--sanctum-stone-ink);
     }
 
     /* Controls are soft wells cut into the stone, with a faint rim. */
-    [data-skin="sanctum"] .ui-field-box,
-    [data-skin="sanctum"] .p-inputtext {
+    [data-skin|="sanctum"] .ui-field-box,
+    [data-skin|="sanctum"] .p-inputtext {
         background-color: var(--sanctum-cut);
     }
 
     /* THE RIM IS A SEPARATE RULE FROM THE MATERIAL: an inline field (a rename in place) has no rim to recolour, and the
        error box's rim is its own. */
-    [data-skin="sanctum"] .ui-field-box:not(.ui-field-inline, .ui-field-error-box),
-    [data-skin="sanctum"] .p-inputtext {
-        border-color: rgb(255 240 210 / 0.07);
+    [data-skin|="sanctum"] .ui-field-box:not(.ui-field-inline, .ui-field-error-box),
+    [data-skin|="sanctum"] .p-inputtext {
+        border-color: rgb(var(--sanctum-hairline) / 0.07);
     }
 
-    [data-skin="sanctum"] .p-inputtext:enabled:hover {
-        border-color: rgb(255 240 210 / 0.12);
+    [data-skin|="sanctum"] .p-inputtext:enabled:hover {
+        border-color: rgb(var(--sanctum-hairline) / 0.12);
     }
 
     /* THE RIM IS THE TOKEN, NOT THE COLOUR, which is how the invalid state survives this skin. */
-    [data-skin="sanctum"] {
+    [data-skin|="sanctum"] {
         --ui-field-focus-line: var(--sanctum-gold);
     }
 
     /* `focus-ring` is the kit's word on what wears one (@intentic/ui base.css), never a bare `:focus-visible`: the halo
        is a shadow, which an element's own `outline-none` does not take off. */
-    [data-skin="sanctum"] button:not(.ui-field-box),
-    [data-skin="sanctum"] a,
-    [data-skin="sanctum"] [tabindex] {
+    [data-skin|="sanctum"] button:not(.ui-field-box),
+    [data-skin|="sanctum"] a,
+    [data-skin|="sanctum"] [tabindex] {
         @variant focus-ring {
             outline: 2px solid var(--sanctum-gold);
             outline-offset: -2px;
@@ -216,35 +230,35 @@
     }
 
     /* A search FIELD is a soft well, round enough to read as a field and not a slot. */
-    [data-skin="sanctum"] .ui-search {
+    [data-skin|="sanctum"] .ui-search {
         --ui-search-fill: var(--sanctum-cut);
         --ui-search-fill-hover: color-mix(in oklab, var(--color-content) 3%, var(--sanctum-cut));
         --ui-search-fill-focus: color-mix(in oklab, var(--sanctum-gold) 5%, var(--sanctum-cut));
-        border-color: rgb(255 240 210 / 0.06);
+        border-color: rgb(var(--sanctum-hairline) / 0.06);
     }
 
-    [data-skin="sanctum"] .ui-search:hover {
-        border-color: rgb(255 240 210 / 0.1);
+    [data-skin|="sanctum"] .ui-search:hover {
+        border-color: rgb(var(--sanctum-hairline) / 0.1);
     }
 
-    [data-skin="sanctum"] .ui-search-band {
-        border-bottom-color: rgb(255 240 210 / 0.06);
+    [data-skin|="sanctum"] .ui-search-band {
+        border-bottom-color: rgb(var(--sanctum-hairline) / 0.06);
     }
 
-    [data-skin="sanctum"] .ui-search:focus-within {
+    [data-skin|="sanctum"] .ui-search:focus-within {
         border-color: color-mix(in oklab, var(--sanctum-gold) 60%, transparent);
         box-shadow:
             var(--ui-well-shadow),
             0 0 0 3px rgb(201 160 92 / 0.12);
     }
 
-    [data-skin="sanctum"] .ui-search:focus-within .ui-search-icon,
-    [data-skin="sanctum"] .ui-search-band:focus-within .ui-search-icon {
+    [data-skin|="sanctum"] .ui-search:focus-within .ui-search-icon,
+    [data-skin|="sanctum"] .ui-search-band:focus-within .ui-search-icon {
         color: var(--sanctum-gold);
     }
 
     /* The keycap's chip a step brighter, its shadow lip deeper: on stone the kit's read as flat. */
-    [data-skin="sanctum"] .ui-keycap {
+    [data-skin|="sanctum"] .ui-keycap {
         background-color: color-mix(in oklab, var(--color-content) 9%, var(--color-card));
         box-shadow:
             inset 0 1px 0 rgb(255 246 228 / 0.08),
@@ -252,21 +266,21 @@
     }
 
     /* A BUTTON IS A SMOOTH PLATE, lit from above. */
-    [data-skin="sanctum"] .p-button {
+    [data-skin|="sanctum"] .p-button {
         transition:
             box-shadow var(--motion-hover),
             background-color var(--motion-hover),
             border-color var(--motion-hover);
     }
 
-    [data-skin="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)) {
+    [data-skin|="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)) {
         background-image: linear-gradient(180deg, rgb(255 246 228 / 0.05), transparent 60%);
         border-color: color-mix(in oklab, var(--ui-button-tone, var(--sanctum-gold)) 20%, transparent);
         box-shadow: var(--ui-lip), var(--ui-drop-sm);
     }
 
     /* Committing actions are a smooth limestone plate: the same stone as Sanctum's, without the pitting. */
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button:where(
             :not(
                     .p-button-secondary,
@@ -293,22 +307,22 @@
             0 4px 12px -6px rgb(6 4 2 / 0.6);
     }
 
-    [data-skin="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):enabled:hover {
+    [data-skin|="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):enabled:hover {
         border-color: color-mix(in oklab, var(--ui-button-tone, var(--sanctum-gold)) 34%, transparent);
         box-shadow: var(--ui-lip-bright), var(--ui-drop-sm);
     }
 
     /* THE QUIET TIERS ARE BASALT, smooth: the limestone's darker sibling, lit the same way, so the two read as one family
        and only the weight differs. Severity tints the stone. */
-    [data-skin="sanctum"] .p-button-secondary:where(:not(.p-button-text, .p-button-link)) {
+    [data-skin|="sanctum"] .p-button-secondary:where(:not(.p-button-text, .p-button-link)) {
         --ui-button-tone: var(--color-content);
     }
 
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
             :not(.p-button-text, .p-button-outlined, .p-button-link)
         ) {
-        background-color: color-mix(in oklab, var(--ui-button-tone) 8%, #37312a);
+        background-color: color-mix(in oklab, var(--ui-button-tone) 8%, var(--sanctum-basalt));
         background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
         background-position: 0 0;
         background-size: 100% 100%;
@@ -317,26 +331,26 @@
         box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.08), var(--ui-drop-sm);
         text-shadow: none;
     }
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
             :not(.p-button-text, .p-button-outlined, .p-button-link)
         ):enabled:hover {
-        background-color: color-mix(in oklab, var(--ui-button-tone) 11%, #423b33);
+        background-color: color-mix(in oklab, var(--ui-button-tone) 11%, var(--sanctum-basalt-lit));
         border-color: rgb(6 4 2 / 0.55);
         box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.12), var(--ui-drop-sm);
     }
     /* Pressed sinks the plate: the lip goes and the shadow moves inside. */
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
             :not(.p-button-text, .p-button-outlined, .p-button-link)
         ):enabled:active {
-        background-color: color-mix(in oklab, var(--ui-button-tone) 6%, #2c2721);
+        background-color: color-mix(in oklab, var(--ui-button-tone) 6%, var(--sanctum-basalt-sunk));
         box-shadow:
             inset 0 1px 2px rgb(6 4 2 / 0.45),
             0 1px 0 rgb(255 250 238 / 0.03);
     }
 
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button:where(
             :not(
                     .p-button-secondary,
@@ -362,7 +376,7 @@
     }
 
     /* Committing severity is a smooth verdigris plate. */
-    [data-skin="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)) {
+    [data-skin|="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)) {
         color: #142118;
         font-weight: var(--font-weight-semibold);
         text-shadow: none;
@@ -375,7 +389,7 @@
             0 4px 12px -6px rgb(6 4 2 / 0.6);
     }
 
-    [data-skin="sanctum"]
+    [data-skin|="sanctum"]
         .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)):enabled:hover {
         color: #142118;
         background-color: #b3c5ac;
@@ -388,9 +402,9 @@
 
     /* Disabled buttons are flat and blank: no lip, no drop, nothing to press. The composer's send caret beside a refused
        send wears the same blank (chat.css), so the split still reads as one pill. */
-    [data-skin="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):disabled:not(.p-button-loading),
-    [data-skin="sanctum"] .composer-split-main:disabled + .composer-split-caret {
-        --ui-button-off-fill: #2e2a25;
+    [data-skin|="sanctum"] .p-button:where(:not(.p-button-text, .p-button-link)):disabled:not(.p-button-loading),
+    [data-skin|="sanctum"] .composer-split-main:disabled + .composer-split-caret {
+        --ui-button-off-fill: var(--sanctum-blank);
         --ui-button-off-line: rgb(18 13 9 / 0.5);
         --ui-button-off-content: #968c7d;
         background-color: var(--ui-button-off-fill);
@@ -401,13 +415,13 @@
         box-shadow: none;
     }
 
-    [data-skin="sanctum"] .p-button:where(.p-button-text, .p-button-link):disabled:not(.p-button-loading) {
+    [data-skin|="sanctum"] .p-button:where(.p-button-text, .p-button-link):disabled:not(.p-button-loading) {
         --ui-button-off-content: #9c9182;
     }
 
     /* THE LOUD BUTTON IS THE HOUSE'S CAST BRONZE CARTOUCHE (house.css): the one ornament left, for the one action that
        moves things. */
-    [data-skin="sanctum"] .p-button.ui-button-loud {
+    [data-skin|="sanctum"] .p-button.ui-button-loud {
         --cut: 5.6px;
         position: relative;
         z-index: 0;
@@ -422,13 +436,13 @@
             0 calc(100% - var(--cut)), 0 var(--cut)
         );
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud.p-button-sm {
+    [data-skin|="sanctum"] .p-button.ui-button-loud.p-button-sm {
         --cut: 4.5px;
         border-image-width: 8px;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:where(:not(:disabled), .p-button-loading),
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):hover,
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):active {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:where(:not(:disabled), .p-button-loading),
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):hover,
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):active {
         color: var(--house-bronze-ink);
         font-weight: var(--font-weight-semibold);
         letter-spacing: 0.015em;
@@ -441,15 +455,15 @@
         border-image-source: var(--house-cartouche-bronze);
         box-shadow: var(--house-bronze-bevel);
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud::before,
-    [data-skin="sanctum"] .p-button.ui-button-loud::after {
+    [data-skin|="sanctum"] .p-button.ui-button-loud::before,
+    [data-skin|="sanctum"] .p-button.ui-button-loud::after {
         content: "";
         position: absolute;
         pointer-events: none;
         opacity: 0;
         z-index: -1;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud::before {
+    [data-skin|="sanctum"] .p-button.ui-button-loud::before {
         inset: -1px;
         border: 1px solid transparent;
         border-image-source: var(--house-cartouche-bronze-lit);
@@ -459,116 +473,116 @@
         clip-path: inherit;
         transition: opacity 0.2s ease;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud::after {
+    [data-skin|="sanctum"] .p-button.ui-button-loud::after {
         inset: 0;
         background: var(--house-bronze-sheen);
         background-size: 220% 100%;
         background-position: 100% 0;
         transition: background-position 0.65s ease, opacity 0.2s ease;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):hover,
-    [data-skin="sanctum"] .p-button.ui-button-loud:focus-visible {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):hover,
+    [data-skin|="sanctum"] .p-button.ui-button-loud:focus-visible {
         box-shadow: var(--house-bronze-bevel-lit);
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):hover::before,
-    [data-skin="sanctum"] .p-button.ui-button-loud:focus-visible::before,
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):hover::after,
-    [data-skin="sanctum"] .p-button.ui-button-loud:focus-visible::after {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):hover::before,
+    [data-skin|="sanctum"] .p-button.ui-button-loud:focus-visible::before,
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):hover::after,
+    [data-skin|="sanctum"] .p-button.ui-button-loud:focus-visible::after {
         opacity: 1;
         background-position: 0% 0;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:focus-visible {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:focus-visible {
         outline: 2px solid var(--house-bronze-ink);
         outline-offset: -3px;
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):active {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):active {
         box-shadow: var(--house-bronze-bevel-pressed);
     }
-    [data-skin="sanctum"] .p-button.ui-button-loud:not(:disabled):active::after {
+    [data-skin|="sanctum"] .p-button.ui-button-loud:not(:disabled):active::after {
         opacity: 0;
     }
-    [data-motion="reduced"][data-skin="sanctum"] .p-button.ui-button-loud,
-    [data-motion="reduced"][data-skin="sanctum"] .p-button.ui-button-loud::before,
-    [data-motion="reduced"][data-skin="sanctum"] .p-button.ui-button-loud::after {
+    [data-motion="reduced"][data-skin|="sanctum"] .p-button.ui-button-loud,
+    [data-motion="reduced"][data-skin|="sanctum"] .p-button.ui-button-loud::before,
+    [data-motion="reduced"][data-skin|="sanctum"] .p-button.ui-button-loud::after {
         transition: none;
     }
 
     /* The unticked box is cut from the same stone as a field. */
-    [data-skin="sanctum"] .p-checkbox:not(.p-checkbox-checked) .p-checkbox-box,
-    [data-skin="sanctum"] .p-radiobutton:not(.p-radiobutton-checked) .p-radiobutton-box {
+    [data-skin|="sanctum"] .p-checkbox:not(.p-checkbox-checked) .p-checkbox-box,
+    [data-skin|="sanctum"] .p-radiobutton:not(.p-radiobutton-checked) .p-radiobutton-box {
         background-color: var(--sanctum-cut);
     }
 
     /* Hover is a breath of light, not a colour: gold is for what is picked. Half the plate's light (`--ui-plate`, above),
        so a pointed-at row never reads as the picked one beside it (2026-12-17: at 4.5% the two were one shade). */
     @media (hover: hover) {
-        [data-skin="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
+        [data-skin|="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
             background: rgb(255 246 228 / 0.025);
         }
     }
 
-    [data-skin="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
+    [data-skin|="sanctum"] .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
         background: rgb(255 246 228 / 0.045);
     }
 
-    [data-skin="sanctum"] .p-progressbar {
+    [data-skin|="sanctum"] .p-progressbar {
         background-color: var(--sanctum-cut);
         box-shadow: inset 0 1px 2px rgb(6 4 2 / 0.45);
     }
 
     /* Chrome headings take the stone's paler ink, crisp: a soft interface prints its type, it does not carve it. */
-    [data-skin="sanctum"] h1,
-    [data-skin="sanctum"] h2,
-    [data-skin="sanctum"] h3,
-    [data-skin="sanctum"] h4 {
+    [data-skin|="sanctum"] h1,
+    [data-skin|="sanctum"] h2,
+    [data-skin|="sanctum"] h3,
+    [data-skin|="sanctum"] h4 {
         color: var(--sanctum-stone-ink);
         letter-spacing: -0.005em;
     }
 
-    [data-skin="sanctum"] .md-prose :is(h1, h2, h3, h4) {
+    [data-skin|="sanctum"] .md-prose :is(h1, h2, h3, h4) {
         color: inherit;
         letter-spacing: normal;
     }
 
     /* EDGES OF THE WINDOW. The scrollbar is a soft, round runner in the stone's own ink rather than brass. */
-    [data-skin="sanctum"] {
+    [data-skin|="sanctum"] {
         --ui-scrollbar-ink: rgb(239 227 205 / 0.16);
     }
-    [data-skin="sanctum"]::-webkit-scrollbar-thumb,
-    [data-skin="sanctum"] ::-webkit-scrollbar-thumb {
+    [data-skin|="sanctum"]::-webkit-scrollbar-thumb,
+    [data-skin|="sanctum"] ::-webkit-scrollbar-thumb {
         background: rgb(239 227 205 / 0.16);
         border-radius: 999px;
     }
-    [data-skin="sanctum"]::-webkit-scrollbar-thumb:hover,
-    [data-skin="sanctum"] ::-webkit-scrollbar-thumb:hover {
+    [data-skin|="sanctum"]::-webkit-scrollbar-thumb:hover,
+    [data-skin|="sanctum"] ::-webkit-scrollbar-thumb:hover {
         background: rgb(239 227 205 / 0.3);
     }
-    [data-skin="sanctum"] .ui-softscroll {
+    [data-skin|="sanctum"] .ui-softscroll {
         scrollbar-color: rgb(239 227 205 / 0.07) transparent;
     }
-    [data-skin="sanctum"] .ui-softscroll:hover {
+    [data-skin|="sanctum"] .ui-softscroll:hover {
         scrollbar-color: rgb(239 227 205 / 0.16) transparent;
     }
-    [data-skin="sanctum"] .ui-softscroll::-webkit-scrollbar-thumb {
+    [data-skin|="sanctum"] .ui-softscroll::-webkit-scrollbar-thumb {
         background: rgb(239 227 205 / 0.07);
     }
-    [data-skin="sanctum"] .ui-softscroll:hover::-webkit-scrollbar-thumb {
+    [data-skin|="sanctum"] .ui-softscroll:hover::-webkit-scrollbar-thumb {
         background: rgb(239 227 205 / 0.16);
     }
 
     /* On the root, which hands it down, wherever the browser does that (styles.css, `::highlight`). */
-    [data-skin="sanctum"]::selection {
+    [data-skin|="sanctum"]::selection {
         background: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
         color: oklch(97% 0.01 80);
     }
     @supports not (scroll-marker-group: after) {
-        [data-skin="sanctum"] ::selection {
+        [data-skin|="sanctum"] ::selection {
             background: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
             color: oklch(97% 0.01 80);
         }
     }
 
-    :root[data-skin="sanctum"][data-mode="dark"] {
+    :root[data-skin|="sanctum"][data-mode="dark"] {
         --ui-skeleton-ink: color-mix(in oklab, color-mix(in oklab, var(--color-content) 55%, var(--sanctum-gold)) 18%, transparent);
     }
 }
@@ -579,7 +593,7 @@
    a shade at the foot, which lifted the rail's top quarter above the card beside it (the back layer brighter than the
    front) and left the two the same tone a third of the way down. Mixed from the surface ramp rather than the card role.
    INTENTIC OS'S BAR IS THE SAME STONE, the gilt light falling from its top on down the rail (shell/rail/iconRail.css). */
-[data-skin="sanctum"] :is(.icon-rail, .os-bar) {
+[data-skin|="sanctum"] :is(.icon-rail, .os-bar) {
     --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
     background-image: linear-gradient(180deg, color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), transparent 40%);
@@ -597,18 +611,18 @@
    its light alone, never translucent: nothing stands behind the column, and the picture behind the board belongs to the
    system's layer, which the open sandbox's columns stand in front of (wallpapers.css, 2026-12-03). A second, specular
    streak across its lower half read as a shine on the glass and went (2026-12-04, the owner). */
-[data-skin="sanctum"] .ui-side-pane {
+[data-skin|="sanctum"] .ui-side-pane {
     border-right-color: rgb(6 4 2 / 0.5);
     background-image: linear-gradient(115deg, rgb(255 246 228 / 0.041) 0, rgb(255 246 228 / 0.013) 240px, transparent 420px);
     background-attachment: fixed;
     background-repeat: no-repeat;
-    box-shadow: inset -1px 0 0 rgb(255 240 210 / 0.07);
+    box-shadow: inset -1px 0 0 rgb(var(--sanctum-hairline) / 0.07);
 }
 
 /* THE SANDBOX'S NAMEPLATE (the overview's head, SandboxOverview.vue; its shape is in styles.css) is a warm umber veneer,
    lit along its top and by the room, its grain seen only up close. 2026-12-04. */
-[data-skin="sanctum"] .sandbox-nameplate {
-    background-color: oklch(25% 0.018 56);
+[data-skin|="sanctum"] .sandbox-nameplate {
+    background-color: var(--sanctum-umber);
     background-image:
         linear-gradient(180deg, rgb(255 236 200 / 0.045), transparent 60%),
         var(--ui-room-light),
@@ -617,33 +631,33 @@
     background-attachment: scroll, fixed, scroll;
     background-repeat: no-repeat;
     box-shadow:
-        inset 0 1px 0 rgb(255 240 210 / 0.07),
+        inset 0 1px 0 rgb(var(--sanctum-hairline) / 0.07),
         0 1px 0 rgb(6 4 2 / 0.45);
 }
 /* HOVER IS A BREATH OF LIGHT, half the plate's, as on a row (above); the picked tile keeps its plate under the pointer and
    the switcher answers the kit's wash (iconRail.css). */
-[data-skin="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {
+[data-skin|="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {
     background: rgb(255 246 228 / 0.025);
 }
-[data-skin="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):active {
+[data-skin|="sanctum"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):active {
     background: rgb(255 246 228 / 0.045);
 }
-[data-skin="sanctum"] .icon-rail-tile:focus-visible {
+[data-skin|="sanctum"] .icon-rail-tile:focus-visible {
     outline: 2px solid var(--sanctum-gold);
     outline-offset: -2px;
 }
 
 /* A decision card marks itself in gold only while it waits on the reader: one waiting card should be findable in a long
    chat, and a settled one is history. */
-[data-skin="sanctum"] .chat-card-live > .chat-card-header > :first-child {
+[data-skin|="sanctum"] .chat-card-live > .chat-card-header > :first-child {
     color: var(--sanctum-gold);
 }
-[data-skin="sanctum"] .chat-card-live .chat-card-title,
-[data-skin="sanctum"] .chat-card-live .chat-question-title {
+[data-skin|="sanctum"] .chat-card-live .chat-card-title,
+[data-skin|="sanctum"] .chat-card-live .chat-question-title {
     color: var(--sanctum-gold-bright);
 }
 /* THE READER'S OWN WORDS are a smooth plate of the card's stone, lit along its top. */
-[data-skin="sanctum"] .chat-surface {
+[data-skin|="sanctum"] .chat-surface {
     --chat-prompt-fill: color-mix(in oklab, var(--color-content) 7%, var(--color-card));
     --chat-prompt-face: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent);
     --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
@@ -652,7 +666,7 @@
 /* A PICKED SESSION CARD is a plate washed flat with gold and lifted a little higher off the canvas by a deeper drop. No
    hairline: the gold edge, the one edge on the board, read as a brighter rim that spoiled the plate; the 5% wash inside it
    was too faint to find the card by, and a 17%-to-7% gradient too loud (2026-12-04, the owner). */
-[data-skin="sanctum"] .session-card.session-card-on {
+[data-skin|="sanctum"] .session-card.session-card-on {
     --card-tint: rgb(214 172 104 / 0.1);
     --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.04);
     --card-drop: 0 1px 3px rgb(6 4 2 / 0.4), 0 14px 30px -13px rgb(6 4 2 / 0.75);
@@ -662,7 +676,7 @@
    gold. Only its stone is Sanctum's: a touch redder than the card role, so the lit parts read as lamplight on umber
    rather than as grey haze (2026-12-04, the owner picked this over a fixed-height rim and a flat warm stone). Unlayered,
    because the group's `bg-card` utility outranks the kit's layered plate. */
-html[data-skin="sanctum"] .ui-card:not(.ui-card-dashed),
-[data-skin="sanctum"] section > .bg-card.divide-y {
-    background-color: oklch(22.5% 0.007 58);
+html[data-skin|="sanctum"] .ui-card:not(.ui-card-dashed),
+[data-skin|="sanctum"] section > .bg-card.divide-y {
+    background-color: var(--sanctum-plate);
 }

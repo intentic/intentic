@@ -6,15 +6,15 @@ import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 
 /**
- * The look the app wears, one of the web's five (Settings ▸ Appearance): `system` follows the phone, `light` and `dark`
- * pin a scheme, and `sanctum` and `silver` are the web's dark skins. The native screens have one night look, Sanctum's
- * (scripts/theme.mjs), which `dark`, `sanctum` and `silver` all draw as. The web's settings change it
- * (the WebView's `setLook`), it is kept across starts, and the WebView is handed it on its first load.
+ * The look the app wears, one of the web's (Settings ▸ Appearance): `system` follows the phone, `light` and `dark` pin a
+ * scheme, and `sanctum`, `silver` and `sunset` are the web's dark skins. The native screens have one night look, Sanctum's
+ * (scripts/theme.mjs), which `dark`, `sanctum`, `silver` and `sunset` all draw as. The web's settings change it (the
+ * WebView's `setLook`), it is kept across starts, and the WebView is handed it on its first load.
  */
 object Looks {
     private const val PREFS = "look"
     private const val KEY = "look"
-    val NAMES = setOf("system", "light", "dark", "sanctum", "silver")
+    val NAMES = setOf("system", "light", "dark", "sanctum", "silver", "sunset")
 
     @Volatile var name = "system"
         private set
@@ -38,7 +38,7 @@ object Looks {
         name = look
         night = when (look) {
             "light" -> false
-            "dark", "sanctum", "silver" -> true
+            "dark", "sanctum", "silver", "sunset" -> true
             else -> null
         }
         generation++

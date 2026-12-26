@@ -146,7 +146,7 @@ export interface IntenticEmbed {
     back(): boolean;
     /** Shows a route in this page without a reload; false for a path it refuses or a screen the app draws. */
     open(path: string): boolean;
-    /** Wears one of the four looks over the reader's own choice, without storing it; false for a look it does not know. */
+    /** Wears one of the five looks over the reader's own choice, without storing it; false for a look it does not know. */
     setLook(look: string): boolean;
     /** Whether the app's own bar stands over the page from here on, its way back and the page's name on it. */
     setBar(up: boolean): void;

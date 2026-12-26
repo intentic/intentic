@@ -167,6 +167,7 @@ export const ICONS = {
     stop: STATUS_GLYPHS[`stop`],
     subagents: NAVIGATION_GLYPHS[`subagents`],
     sun: STATUS_GLYPHS[`sun`],
+    sunset: STATUS_GLYPHS[`sunset`],
     sync: ACTION_GLYPHS[`refresh`],
     terminal: NAVIGATION_GLYPHS[`terminal`],
     "th-large": OBJECT_GLYPHS[`th-large`],

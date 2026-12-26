@@ -94,6 +94,7 @@ pub enum Look {
     Dark,
     Sanctum,
     Silver,
+    Sunset,
 }
 
 impl Look {
@@ -105,6 +106,7 @@ impl Look {
             "dark" => Some(Look::Dark),
             "sanctum" => Some(Look::Sanctum),
             "silver" => Some(Look::Silver),
+            "sunset" => Some(Look::Sunset),
             _ => None,
         }
     }
@@ -116,6 +118,7 @@ impl Look {
             Look::Dark => "dark",
             Look::Sanctum => "sanctum",
             Look::Silver => "silver",
+            Look::Sunset => "sunset",
         }
     }
 }
@@ -1004,6 +1007,7 @@ mod tests {
             Look::Dark,
             Look::Sanctum,
             Look::Silver,
+            Look::Sunset,
         ] {
             assert_eq!(Look::parse(look.id()), Some(look));
         }

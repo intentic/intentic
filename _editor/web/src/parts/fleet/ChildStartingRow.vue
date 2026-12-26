@@ -46,7 +46,7 @@ const titleRuns = computed(() => markSegments(look.value.title, props.matchCase 
     <button
         type="button"
         :aria-label="`${look.title}: ${look.glyph.label}`"
-        class="ui-row-select @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left outline-1 -outline-offset-1 outline-dashed outline-line-strong max-md:min-h-10"
+        class="child-row ui-row-select @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left outline-1 -outline-offset-1 outline-dashed outline-line-strong max-md:min-h-10"
         :class="{ 'ui-row-select-on': selected }"
         data-starting-child
         @click="emit(`open`)"

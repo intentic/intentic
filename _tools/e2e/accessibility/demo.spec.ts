@@ -5,7 +5,9 @@ import { demoHome, demoPage } from "../fixtures/demo-pages.js";
 
 const WCAG_22_AA = [`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`];
 
-const looks = [`light`, `dark`, `silver`] as const;
+const looks = [`light`, `dark`, `silver`, `sunset`] as const;
+// The skin each look stores (_editor/web/src/skins/themeRow.ts).
+const skins = { light: `none`, dark: `sanctum`, silver: `silver`, sunset: `sanctum-sunset` } as const satisfies Record<(typeof looks)[number], string>;
 
 test.describe(`composer model controls`, () => {
     for (const width of [1440, 375]) {
@@ -135,11 +137,14 @@ const clean = async (page: Page): Promise<void> => {
 for (const look of looks) {
     test.describe(`${look} WCAG 2.2 AA`, () => {
         test.beforeEach(async ({ page }) => {
-            await page.addInitScript((selected) => {
-                localStorage.setItem(`ui-color-scheme`, selected === `light` ? `light` : `dark`);
-                localStorage.setItem(`ui-skin`, selected === `light` ? `none` : selected === `dark` ? `sanctum` : selected);
-                localStorage.setItem(`ui-locale`, `en`);
-            }, look);
+            await page.addInitScript(
+                ([selected, skin]) => {
+                    localStorage.setItem(`ui-color-scheme`, selected === `light` ? `light` : `dark`);
+                    localStorage.setItem(`ui-skin`, skin);
+                    localStorage.setItem(`ui-locale`, `en`);
+                },
+                [look, skins[look]] as const,
+            );
         });
         for (const screen of screens) {
             test(screen, async ({ page }) => {

@@ -58,7 +58,7 @@ const when = computed(() => {
         :is="group.foldable ? `button` : `div`"
         :type="group.foldable ? `button` : undefined"
         :aria-expanded="group.foldable ? !group.folded : undefined"
-        class="flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-2xs text-muted"
+        class="lane-words flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-2xs text-muted"
         :class="[
             first ? `` : `-mt-3`,
             group.shown.length > 0 ? `-mb-3` : ``,

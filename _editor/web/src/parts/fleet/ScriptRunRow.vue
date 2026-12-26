@@ -17,7 +17,7 @@ const t = useT();
 
 <template>
     <!-- A size container, as a child's row is: on a narrow tray the name truncates and the phase gives way first. -->
-    <div class="@container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-xs max-md:min-h-10" data-script-run>
+    <div class="child-run @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-xs max-md:min-h-10" data-script-run>
         <span
             class="flex min-w-0 flex-1 items-center gap-1.5 text-content"
             v-tooltip.top="{ title: t(`agents.familyStop.workflowTip`), note: t(`agents.familyStop.workflowNote`) }"

@@ -231,7 +231,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                     <button
                         v-if="tray.folded > 0"
                         type="button"
-                        class="ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
+                        class="child-fold ui-row-select flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-2xs text-subtle max-md:min-h-10"
                         :aria-expanded="tray.open"
                         @click="board.toggle(agent, FINISHED_FOLD)"
                     >

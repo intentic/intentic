@@ -7175,7 +7175,9 @@
                 "placeholder": "Rechercher, saisir une URL ou nommer un sandbox",
                 "sites": "Sites les plus visités",
                 "signedOut": "Connectez-vous pour ouvrir vos sandboxes",
-                "none": "Aucun sandbox pour le moment"
+                "none": "Aucun sandbox pour le moment",
+                "pin": "Épingler {name}",
+                "unpin": "Désépingler {name}"
             },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
@@ -15121,6 +15123,8 @@
                 "darkHint": "Pierre cendrée chaude éclairée par le haut : des ombres douces plutôt que des traits, l'or pour l'essentiel, et la typographie du site.",
                 "silver": "Argent",
                 "silverHint": "Ardoise froide et verre dépoli sur une vallée brumeuse, avec l'argent pour chaque accent.",
+                "sunset": "Coucher de soleil",
+                "sunsetHint": "Une ardoise calme aux couleurs du ciel du soir, avec l'or pour l'essentiel. Conçu pour le fond d'écran Coucher de soleil.",
                 "system": "Système",
                 "systemHint": "Suit votre système d'exploitation : l'apparence sombre quand il est sombre, l'apparence claire sinon."
             },

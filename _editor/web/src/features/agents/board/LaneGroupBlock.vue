@@ -19,7 +19,7 @@ defineProps<{
     fill?: Pick<ReturnType<typeof useLaneFill>, `rest` | `attachSpacer`>;
 }>();
 
-const PLATE = `ground-rows gap-px rounded-2xl border border-line bg-card/70 p-1 backdrop-blur-xl backdrop-saturate-150`;
+const PLATE = `ground-rows board-plate gap-px rounded-2xl border border-line bg-card/70 p-1 backdrop-blur-xl backdrop-saturate-150`;
 </script>
 
 <template>

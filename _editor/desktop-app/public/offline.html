@@ -33,7 +33,7 @@
             // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else the OS decides, as
             // the editor does (dark wears sanctum, light the plain look; the plain look has no dark of its own).
             (function () {
-                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"] };
+                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"], sunset: ["dark", "sanctum-sunset"] };
                 // A setting is the signed-in account's, in its drawer (_editor/ui/src/lib/browserStorage.ts); one still kept for the
                 // whole browser is read until the editor moves it in.
                 function setting(name) {
@@ -55,7 +55,7 @@
                 var os = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
                 function look() {
                     var dark = scheme === "dark" || (scheme !== "light" && !!os && os.matches);
-                    if (skin === "sanctum" || skin === "silver") return skin;
+                    if (skin === "sanctum" || skin === "sanctum-sunset" || skin === "silver") return skin;
                     if (!dark) return "light";
                     return "sanctum";
                 }
@@ -99,7 +99,7 @@
                 unicode-range: U+0000-00FF, U+2000-206F;
             }
 
-            /* THE THREE LOOKS (Dark is Sanctum), as the editor's tokens resolve them (semantic-colors.css, skins/sanctum.css, skins/silver.css).
+            /* THE FOUR LOOKS (Dark is Sanctum), as the editor's tokens resolve them (semantic-colors.css, skins/sanctum.css, skins/sunset.css, skins/silver.css).
                `--wire` is the route's line, a step darker than the editor's hairline so it reads at a glance; `--signal`
                the spark that travels it; `--warn` where it breaks; `--ember` the lotus, the brand's own mark in every look. */
             :root,
@@ -129,7 +129,7 @@
             }
             /* Gold on warm stone: the bright gold is the signal, the button that does the thing is the smooth limestone
                plate, the rest the basalt one, each with the editor's own lit lip and soft drop. */
-            :root[data-look="sanctum"] {
+            :root[data-look|="sanctum"] {
                 color-scheme: dark;
                 --canvas: oklch(16% 0.007 65);
                 --ink: #efe3cd;
@@ -151,6 +151,14 @@
                 --boring-lift: inset 0 1px 0 rgb(255 246 228 / 0.08), 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
                 --wash: rgb(255 246 228 / 0.06);
                 --grain: none;
+            }
+            /* Sunset is Sanctum cut in slate: its canvas, plates and quiet button in the evening sky's colour. */
+            :root[data-look="sanctum-sunset"] {
+                --canvas: oklch(16% 0.013 268);
+                --subtle: #a8977c;
+                --plate: oklch(23.6% 0.02 268);
+                --plate-edge: rgb(196 208 245 / 0.15);
+                --boring-fill: #2c3242 linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
             }
             :root[data-look="silver"] {
                 color-scheme: dark;

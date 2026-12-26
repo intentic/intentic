@@ -57,7 +57,7 @@
        they came out the fill's own value: a bordered list inside lost its border and every divider. Here they are mixed
        onto the dialog instead, each the same step from it as from a card. Sanctum's rules are gold at an alpha and read
        on any stone, so it keeps them. */
-    :root[data-mode="dark"]:not([data-skin="sanctum"]) :is(.p-dialog, .ui-dialog-surface) {
+    :root[data-mode="dark"]:not([data-skin|="sanctum"]) :is(.p-dialog, .ui-dialog-surface) {
         --color-line: color-mix(in srgb, var(--color-content) 6%, var(--ui-dialog-fill));
         --color-line-strong: color-mix(in srgb, var(--color-content) 11%, var(--ui-dialog-fill));
         --color-line-subtle: color-mix(in srgb, var(--color-content) 3%, var(--ui-dialog-fill));

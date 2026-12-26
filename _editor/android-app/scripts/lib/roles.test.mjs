@@ -49,7 +49,7 @@ test(`a value the generator cannot read stops it with the property's name`, () =
 });
 
 test(`a skin restates the dark scheme's roles and nothing of the light one`, () => {
-    const skin = { name: `stone`, css: `[data-skin="stone"] { --stone-gold: #c9a05c; --role-line: rgba(201, 160, 92, 0.1); } :root[data-skin="stone"] { --role-content: var(--stone-gold); } .p-button { --role-content: #fff; }` };
+    const skin = { name: `stone`, css: `[data-skin|="stone"] { --stone-gold: #c9a05c; --role-line: rgba(201, 160, 92, 0.1); } :root[data-skin|="stone"] { --role-content: var(--stone-gold); } .p-button { --role-content: #fff; }` };
     const { light, dark } = roleColours(PRIMITIVES, SEMANTIC, skin);
     assert.deepEqual(light, [
         [`content`, `#FFFFFFFF`],

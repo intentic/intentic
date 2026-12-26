@@ -65,9 +65,9 @@ interface DesktopWebview {
     /* THIS BUILD SHOWS THE DESKTOP FROM THE SYSTEM BAR (`intentic://shell?open=desktop`, an app before 2026-12-25): the bar
      * over the wallpaper in a Space of its own. Any other refuses the link, so the bar then draws no such press. */
     osDesktop?: boolean;
-    /* THIS BUILD OPENS A SMALL PANEL UNDER A SYSTEM BAR SIGN (`intentic://shell?panel=sound&x=…&y=…&w=…`, the app's
-     * windows/os_panel.rs): the network, the sound, the battery, a staged update, changed where they are read. An older one
-     * refuses the link, so the bar then opens This device at the sign's card. */
+    /* THIS BUILD OPENS A SMALL PANEL UNDER A SYSTEM BAR SIGN (`intentic://shell?panel=sound&x=…&y=…&w=…`, an app before
+     * 2026-12-25): the network, the sound, the battery, a staged update, changed where they are read. An older one refuses
+     * the link, so the bar then opens This device at the sign's card; a later one draws its bar, and them, itself. */
     osPanels?: boolean;
     /* THIS BUILD KEEPS THE DOCKED SANDBOX'S WINDOWS WHERE THE READER IS (2026-12-08): it takes the sandbox Intentic OS's
      * dock holds on the roster (`intentic://roster?…&docked=<id>`) and leaves that sandbox's windows on the Space on screen
@@ -81,6 +81,9 @@ interface DesktopWebview {
     /* THIS BUILD CARRIES HOW EACH SANDBOX STANDS TO THIS COMPUTER'S RAIL (presence/desktopPresence.ts; its presence.rs), and
      * says when that rail is on screen (onScreen.ts `mirrored`). To an older one the page says nothing. */
     presence?: boolean;
+    /* THIS BUILD OFFERS THE APPS OF THE PERSON'S PINNED SANDBOXES ON A NEW TAB (presence/desktopApps.ts; its
+     * browser/pinned_apps.rs). An older one drops the link. */
+    pinnedApps?: boolean;
     /* THIS PAGE STANDS IN A TAB OF INTENTIC BROWSER (2026-12-23, the app's browser/editor.rs), where a new tab lists the
      * sandboxes and each is a tab: the rail then lists none, as under Intentic OS's bar, and the page says which one it is on
      * (presence/intenticBrowser.ts). */
@@ -160,7 +163,7 @@ export type DesktopWindowVerb = "minimize" | "maximize" | "close" | "drag" | "ra
 
 // The app's own screens are drawn in the light this page last announced, by link since it cannot read this storage; the
 // look rides beside it, handed to every page the app builds next, each its own origin (windows.rs `look_init_script`).
-export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | `light` | `dark` | `sanctum` | `silver`): void => {
+export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | `light` | `dark` | `sanctum` | `silver` | `sunset`): void => {
     if (desktopVersion() === undefined) {
         return;
     }

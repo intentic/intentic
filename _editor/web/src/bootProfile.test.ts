@@ -127,7 +127,7 @@ const looks = (result: BootResult): Frame => ({
 const worn = (row: ThemeRow, os: `light` | `dark`): Frame => {
     const { scheme, skin } = themeRowLook(row);
     const dark = scheme === `system` ? os === `dark` : scheme === `dark`;
-    const wornSkin = skin === `sanctum` || skin === `silver` ? skin : dark ? `sanctum` : `none`;
+    const wornSkin = skin === `sanctum` || skin === `sanctum-sunset` || skin === `silver` ? skin : dark ? `sanctum` : `none`;
     return { mode: dark ? `dark` : undefined, skin: wornSkin === `none` ? undefined : wornSkin };
 };
 

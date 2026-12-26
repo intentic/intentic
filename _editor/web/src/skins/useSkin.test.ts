@@ -91,6 +91,18 @@ describe(`useSkin`, () => {
         expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum`);
     });
 
+    it(`wears Sunset, Sanctum cut in slate, under its own name`, async () => {
+        // Dark already, so pinning the scheme moves nothing: an instance an earlier case loaded would answer the move too.
+        systemIs(`dark`);
+        const { useSkin } = await load();
+
+        useSkin().setSkin(`sanctum-sunset`);
+
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
+        expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum-sunset`);
+    });
+
     it(`stores "none" without moving the scheme, and keeps sanctum on while that scheme is dark`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `sanctum`);
