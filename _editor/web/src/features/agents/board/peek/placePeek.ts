@@ -1,9 +1,8 @@
-import { placeAnchored, type Placement, type Side } from "@intentic/ui";
+import { placeAnchored, type Placement } from "@intentic/ui";
 
-// WHERE THE PEEK STANDS: beside the card, level with its top, so the words are next to what they are about and no card of
-// the lane being read goes under them. On the right where it fits, else on the left; within the board first, so a card of
-// the last lane opens over the lane before it rather than over the chat, and past the board only where the board has no
-// room on either side of the card. A window with room for neither gets it under the card.
+// WHERE THE PEEK STANDS: on the edge of what it is about, flush with the end the pointer is at, so it comes up where the
+// reader is already looking and covers none of the card's own words. Over a card, since its circle is in its top corner;
+// under a line of the card (a command), whose presses are beside it. Either goes to the other side in a window with no room.
 
 export interface Box {
     readonly left: number;
@@ -12,27 +11,36 @@ export interface Box {
     readonly bottom: number;
 }
 
-export const PEEK_GAP = 10;
+interface Size {
+    readonly width: number;
+    readonly height: number;
+}
+
+export const PEEK_GAP = 6;
 const EDGE = 8;
 
-const sideIn = (area: Box, card: Box, width: number): Side | undefined => {
-    const need = width + PEEK_GAP;
-    if (area.right - card.right >= need) {
-        return `right`;
-    }
-    return card.left - area.left >= need ? `left` : undefined;
-};
+interface PeekPlace {
+    // What it is about, and the spot on it that raised it.
+    readonly about: Box;
+    readonly spot: Box;
+    readonly side: `top` | `bottom`;
+    // The card's hover bar, riding over its top edge at the far end: cleared only by a panel wide enough to reach it.
+    readonly bar: Box | undefined;
+    readonly size: Size;
+    readonly view: Size;
+}
 
-export const placePeek = ({ card, board, size, view }: { readonly card: Box; readonly board: Box; readonly size: { readonly width: number; readonly height: number }; readonly view: { readonly width: number; readonly height: number } }): Placement => {
-    // A card scrolled part way out of its lane is pointed at by the part in sight, so the peek is level with that.
-    const top = Math.min(Math.max(card.top, board.top), card.bottom);
-    const window = { left: EDGE, top: EDGE, right: view.width - EDGE, bottom: view.height - EDGE };
+export const placePeek = ({ about, spot, side, bar, size, view }: PeekPlace): Placement => {
+    const atEnd = spot.left + spot.right > about.left + about.right;
+    const left = atEnd ? about.right - size.width : about.left;
+    const reaches = bar !== undefined && left < bar.right && left + size.width > bar.left;
+    const top = reaches ? Math.min(about.top, bar.top) : about.top;
     return placeAnchored({
-        anchor: { left: card.left, top, width: card.right - card.left, height: Math.max(0, card.bottom - top) },
+        anchor: { left: about.left, top, width: about.right - about.left, height: about.bottom - top },
         box: size,
         view,
-        side: sideIn(board, card, size.width) ?? sideIn(window, card, size.width) ?? `bottom`,
-        cross: `start`,
+        side,
+        cross: atEnd ? `end` : `start`,
         gap: PEEK_GAP,
         edge: EDGE,
     });

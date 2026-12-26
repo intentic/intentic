@@ -88,7 +88,6 @@ const runAgain = (stamp: Stamp): void => {
         ref="anchor"
         class="inline-flex shrink-0 items-center gap-1"
         data-stamps
-        data-fact="checks"
         role="img"
         :aria-label="label"
         @pointerenter="onEnter"

@@ -9,7 +9,6 @@ defineProps<{ failure: CardLine; dense?: boolean }>();
 
 <template>
     <p
-        data-fact="failure"
         class="flex min-w-0 max-w-full items-center gap-1.5 text-2xs leading-4 text-muted"
         :class="dense ? 'w-full' : ''"
         data-failure

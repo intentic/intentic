@@ -36,7 +36,7 @@ const props = defineProps<{
     matchCase: boolean;
     // The surface drawing it offers a conversation's row a menu of its own; without one the browser's stays.
     menus: boolean;
-    // The surface raises one peek for whatever the pointer rests on (childRows.ts), which says all this row would hint at.
+    // The surface raises one peek for the row, from the standing at its end (childRows.ts), which says all it would hint at.
     peeks?: boolean;
     // Steps in under the row of the rider that started it (childFold.TrayLine), each drawn as a guide in the indent.
     depth?: number;
@@ -117,7 +117,7 @@ const menu = (event: MouseEvent): void => {
             <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <!-- A result's title takes a second line, as its card's does: the word it was found by may stand past the cut. -->
-                <span class="min-w-0 text-xs" :class="[look.quiet ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title data-fact="title">
+                <span class="min-w-0 text-xs" :class="[look.quiet ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title>
                     <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
                 </span>
                 <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->
@@ -126,7 +126,6 @@ const menu = (event: MouseEvent): void => {
                     :class="via ? 'max-w-2/5 shrink-0 truncate text-2xs text-subtle' : 'sr-only'"
                     v-tooltip.top="via ? { title: t(`agents.childRows.viaTitle`), rows: [{ label: t(`agents.childRows.parent`, {}, 1), value: starter }] } : undefined"
                     data-via
-                    data-fact="starter"
                     >{{ ` ${t(`agents.childRows.via`, { title: starter })}` }}</span
                 >
             </span>
@@ -141,25 +140,23 @@ const menu = (event: MouseEvent): void => {
                 class="shrink-0"
                 v-tooltip.top="{ title: t(`agents.childRows.freshTitle`), note: t(`agents.childRows.kindTip`) }"
                 data-fresh-kind
-                data-fact="kind"
             />
             <!-- Right of the title; the title gives way first. The ladder and the clock keep fixed widths, so the model names,
                  ladders and clocks of a tray's rows end on one edge rather than each hugging its own title. Under a compact board
                  card's 13rem the row keeps its title and standing, which the model and ladder had squeezed to nothing. -->
-            <span v-if="look.run !== undefined && found === undefined" class="hidden shrink-0 items-center text-2xs text-subtle @[13rem]:flex" data-fact="model">
+            <span v-if="look.run !== undefined && found === undefined" class="hidden shrink-0 items-center text-2xs text-subtle @[13rem]:flex">
                 <RunFacts :run="look.run" columns />
             </span>
             <span
                 v-if="runner !== undefined && found === undefined"
                 class="flex shrink-0 items-center gap-1 text-2xs text-subtle @md:w-16"
-                data-fact="machine"
                 v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: runner }] }"
             >
                 <Icon name="desktop" class="shrink-0" />
                 <span class="hidden min-w-0 truncate @md:inline">{{ runner }}</span>
             </span>
             <!-- The card's own tag for an ask, so the reader meets the same word here as on any card that asks. -->
-            <StatusBadge v-if="look.ask !== undefined" variant="warning" loud size="xs" :label="look.ask" class="shrink-0" />
+            <StatusBadge v-if="look.ask !== undefined" variant="warning" loud size="xs" :label="look.ask" class="shrink-0" data-peek-at="facts" />
             <!-- Its standing, at the row's end as on a session's card: a working child's clock in the working ink, else its glyph
                  beside when it settled, so no column of glyphs takes the title's room on the left. -->
             <span
@@ -167,7 +164,7 @@ const menu = (event: MouseEvent): void => {
                 role="img"
                 :aria-label="look.glyph.label"
                 v-tooltip.top="look.doing"
-                data-fact="standing"
+                data-peek-at="facts"
                 class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link"
                 >{{ formatElapsed((now - look.since) / 1000) }}</span
             >
@@ -177,12 +174,12 @@ const menu = (event: MouseEvent): void => {
                 class="flex min-w-12 shrink-0 items-center justify-end gap-1 text-2xs text-subtle tabular-nums"
                 v-tooltip.top="goesTip"
                 data-goes
-                data-fact="clock"
+                data-peek-at="facts"
             >
                 <Icon :name="SELF_START_GLYPHS[goes.kind]" role="img" :aria-label="look.glyph.label" class="shrink-0 text-2xs" />
                 <span class="max-w-32 truncate">{{ goes.text }}</span>
             </span>
-            <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle" data-fact="standing">
+            <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle" data-peek-at="facts">
                 <Icon
                     :name="look.glyph.icon"
                     :spin="look.glyph.spin"

@@ -10,8 +10,8 @@ import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 // to approve, and the chat it now opens may still be loading; the rest of the answers (always, a No that stops the
 // turn) stay on the chat's own card, which says what each would do.
 //
-// A request holding a program carries it, and the board's peek beside the card draws it, highlighted as the chat card shows
-// it (CardPeek): nobody should have to allow a command they have not seen.
+// A request holding a program carries it, and pointing at the line raises it in the board's peek, highlighted as the chat card
+// shows it (CommandPeek): nobody should have to allow a command they have not seen.
 
 const t = useT();
 const props = defineProps<{
@@ -45,8 +45,8 @@ const answer = async (choice: BoardAnswer): Promise<void> => {
     <div v-if="ask !== undefined" class="flex min-w-0 flex-col gap-1">
         <!-- A finger has no hover to read the rest with, so there the words are whole and the presses go under them. -->
         <div class="flex min-w-0 items-center gap-2 pointer-coarse:flex-wrap pointer-coarse:justify-end">
-            <!-- Dotted under the words when there is a command behind them: the cue that resting on the card shows it (its peek). -->
-            <p class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs leading-snug text-content pointer-coarse:basis-full" data-permission-ask data-fact="permission">
+            <!-- Dotted under the words when there is a command behind them: the cue that resting on them shows it (the board's peek, `data-peek-at`). -->
+            <p class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs leading-snug text-content pointer-coarse:basis-full" data-permission-ask :data-peek-at="program === undefined ? undefined : `command`">
                 <Icon name="shield" class="shrink-0 text-2xs text-accent" /><span
                     class="truncate pointer-coarse:whitespace-normal pointer-coarse:wrap-anywhere"
                     :class="program !== undefined && `underline decoration-subtle decoration-dotted underline-offset-3`"

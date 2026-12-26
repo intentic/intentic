@@ -22,7 +22,7 @@ import { useCardClock } from "./cardClock";
 import { cardServingAccount } from "./cardServingAccount";
 
 // WHAT A CARD SAYS OF ITS AGENT, READ ONCE FOR THE TWO THAT SAY IT: the card itself (AgentCard), in marks and short words,
-// and the board's peek beside it (CardPeek), in whole ones. A reading of either's own would be a card and a panel telling
+// and the board's peek (CardPeek), in whole ones. A reading of either's own would be a card and a panel telling
 // two stories about one agent.
 
 export type CardChip = StandingChip & { readonly hint?: Tip; readonly family?: true };

@@ -186,7 +186,6 @@
             "archive": "Archive",
             "archiveAgent": "Archive agent",
             "archiveCancelsScheduled": "Cancels the scheduled message; everything else is kept | Cancels the {count} scheduled messages; everything else is kept",
-            "archived": "Archived {archivedAt}",
             "asking": "Asking…",
             "back": "back {limitBackAt}",
             "backIn": "back in {limitBackAt}",
@@ -203,8 +202,6 @@
             "cost": "Cost",
             "exactId": "Exact id",
             "focusAgent": "Focus agent: {displayTitle}",
-            "lastAnswered": "Model last answered {when}",
-            "lastOpened": "Last opened",
             "machine": "Machine",
             "notNewMessage": "Not a new message",
             "renameAgent": "Rename agent",
@@ -1279,7 +1276,6 @@
             "chain": "Chain",
             "from": "From",
             "generated": "Generated",
-            "reach": "Outside its branch",
             "runs": "Earlier runs"
         },
         "selectionDock": {

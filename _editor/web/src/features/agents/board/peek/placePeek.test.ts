@@ -2,24 +2,25 @@ import { type Box, PEEK_GAP, placePeek } from "./placePeek";
 
 const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, right: left + width, bottom: top + height });
 const view = { width: 1500, height: 900 };
-const size = { width: 320, height: 400 };
-// Three lanes of a board with the chat to its right.
-const board = box(60, 40, 960, 860);
+const size = { width: 280, height: 100 };
+const card = box(90, 300, 320, 100);
+const circle = box(104, 314, 22, 22);
 
-it.each<[string, Box, { readonly left?: number; readonly top?: number }]>([
-    [`right of a card with room there, level with its top`, box(90, 100, 300, 90), { left: 390 + PEEK_GAP, top: 100 }],
-    [`left of a card in the last lane, over the lane before it and not over the chat`, box(720, 100, 280, 90), { left: 720 - PEEK_GAP - 320, top: 100 }],
-    [`whole at the window's foot`, box(90, 800, 300, 90), { left: 390 + PEEK_GAP, top: 900 - 8 - 400 }],
-    [`level with the part in sight of a card scrolled half out`, box(90, -20, 300, 90), { left: 390 + PEEK_GAP, top: 40 }],
-])(`stands %s`, (_where, card, at) => {
-    expect(placePeek({ card, board, size, view })).toMatchObject(at);
+it(`stands over the card, flush with the end its circle is at`, () => {
+    const at = { about: card, spot: circle, side: `top`, bar: undefined, size, view } as const;
+    expect(placePeek(at)).toMatchObject({ side: `top`, left: 90, top: 300 - PEEK_GAP - 100 });
+    // A tray's row is pointed at by its standing, at its other end.
+    expect(placePeek({ ...at, spot: box(360, 310, 40, 14) })).toMatchObject({ left: 410 - 280 });
 });
 
-it(`goes past a board that leaves no room beside its card, before it covers the card`, () => {
-    const stacked = box(60, 40, 560, 860);
-    const wide = box(78, 100, 524, 90);
-    expect(placePeek({ card: wide, board: stacked, size, view })).toMatchObject({ left: 602 + PEEK_GAP, top: 100 });
-    // A window with no room either gets it under the card.
-    const { top } = placePeek({ card: wide, board: stacked, size, view: { width: 640, height: 900 } });
-    expect(top).toBe(190 + PEEK_GAP);
+it(`clears the hover bar only where it reaches it`, () => {
+    const at = { about: card, spot: circle, side: `top`, view } as const;
+    const bar = box(200, 286, 198, 32);
+    expect(placePeek({ ...at, bar, size }).top).toBe(286 - PEEK_GAP - 100);
+    expect(placePeek({ ...at, bar, size: { width: 100, height: 36 } }).top).toBe(300 - PEEK_GAP - 36);
+});
+
+it(`goes to the other side of a card with no room over it, and never over the card`, () => {
+    const first = box(90, 60, 320, 100);
+    expect(placePeek({ about: first, spot: box(104, 74, 22, 22), side: `top`, bar: box(200, 46, 198, 32), size, view })).toMatchObject({ side: `bottom`, left: 90, top: 160 + PEEK_GAP });
 });

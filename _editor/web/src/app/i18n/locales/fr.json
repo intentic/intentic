@@ -186,7 +186,6 @@
             "archive": "Archiver",
             "archiveAgent": "Archiver l'agent",
             "archiveCancelsScheduled": "Annule le message programmé ; tout le reste est conservé | Annule les {count} messages programmés ; tout le reste est conservé",
-            "archived": "Archivé {archivedAt}",
             "asking": "Demande…",
             "back": "de retour {limitBackAt}",
             "backIn": "de retour dans {limitBackAt}",
@@ -203,8 +202,6 @@
             "cost": "Coût",
             "exactId": "Id exact",
             "focusAgent": "Mettre l'agent au premier plan : {displayTitle}",
-            "lastAnswered": "Dernière réponse du modèle : {when}",
-            "lastOpened": "Dernière ouverture",
             "machine": "Machine",
             "notNewMessage": "Pas un nouveau message",
             "renameAgent": "Renommer l'agent",
@@ -1279,7 +1276,6 @@
             "chain": "Chaîne",
             "from": "Depuis",
             "generated": "Générés",
-            "reach": "Hors de sa branche",
             "runs": "Exécutions précédentes"
         },
         "selectionDock": {

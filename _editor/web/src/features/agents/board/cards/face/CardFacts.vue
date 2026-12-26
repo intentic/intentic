@@ -30,7 +30,7 @@ const props = defineProps<{
     receipt: boolean;
     // The card of an automation's or an extension's runs, titled by it (extensionRuns.stackTitleOf): no branch, whose
     // name is the automation's again with a stamp, and no model or login, which its setup picked and every run repeats;
-    // both are rows of the card's peek (peekFacts.ts). What is news stays: whose it is, another sandbox or
+    // both are figures of the card's peek (peekFigures.ts). What is news stays: whose it is, another sandbox or
     // machine, its diff. The run's own page names the branch.
     stacked?: boolean;
     // What the line has given up, kept to its room from here and read by the clock closing its row too (AgentCardClock).
@@ -50,11 +50,11 @@ const box = computed(() =>
         ? undefined
         : { name: boxNameOf.value.get(props.agent.sandboxId) ?? t(`agents.agentCard.anotherSandbox`), image: boxImageOf.value.get(props.agent.sandboxId) },
 );
-// Context is deliberately absent: it is a row of the card's peek (peekFacts.ts), so a card whose only stat was its context
+// Context is deliberately absent: it is a figure of the card's peek (peekFigures.ts), so a card whose only stat was its context
 // opens no summary row at all.
 // The line is the same however the sandbox runs (useAudience.ts): a hands-off one lands the work, and its reader still
 // asks which model, login, machine and session did it.
-// The cost is a row of the peek (a total with no denominator, asking no press): in the summary row it was a stat,
+// The cost is a figure of the peek (a total with no denominator, asking no press): in the summary row it was a stat,
 // and a stat takes a row of its own, so it cost every finished card a line. The diff rides the branch's line (CardDiff),
 // and a stack's its title row (CardStackFigures).
 // Which provider/model the next turn is picked to run on: an open conversation's selection reaches this card through
@@ -66,7 +66,7 @@ const model = computed(() => {
     return props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
 });
 // Which login actually served this turn (the turn's own session frame, not the composer's pick), read against the
-// window's account list; folded into the owner's row of the peek when it is the owner's own (sessionLogin).
+// window's account list; said by the peek alone when it is the owner's own (sessionLogin).
 const login = computed(() => sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value));
 const account = computed(() => (props.stacked === true ? undefined : (login.value.badge ?? keyBadge(apiKeyName(props.agent.provider)))));
 // A lone key's name is among the first things to go; a login's, or one key's of several, is the last.
@@ -88,7 +88,6 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <span
             v-if="box !== undefined"
             class="flex shrink-0 items-center gap-1 rounded bg-content/10 px-2.5 py-1 text-muted"
-            data-fact="sandbox"
         >
             <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" class="shrink-0" />
             <CutFact step="sandbox" :cuts="cuts" class="max-w-36 truncate">{{ box.name }}</CutFact>
@@ -96,7 +95,7 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <!-- Whose it is leads what it runs on: for a card that isn't the reader's own, that outranks the model. -->
         <OwnerMark v-if="provenance !== undefined" :mark="provenance" />
         <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the model. -->
-        <CutFact v-if="model !== undefined" step="model" :cuts="cuts" class="flex shrink-0 items-center" data-fact="model">
+        <CutFact v-if="model !== undefined" step="model" :cuts="cuts" class="flex shrink-0 items-center">
             <span class="inline-flex items-center gap-1.5" :class="provenance === undefined ? `` : `-ml-1.5`">
                 <span v-if="provenance !== undefined">·</span>
                 <span class="max-w-40 truncate">{{ shortModelLabel(model) }}</span>
@@ -107,26 +106,25 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <span
             v-if="agent.runner !== undefined"
             class="flex shrink-0 items-center gap-1"
-            data-fact="machine"
         >
             <Icon name="desktop" class="shrink-0 text-2xs" />
             <CutFact step="machine" :cuts="cuts" class="max-w-32 truncate">{{ agent.runner }}</CutFact>
         </span>
         <!-- Nothing renders if the sandbox can't name the account. Floored past its glyph and gap, so a letter of it always
              stands and a read of the squeezed line (factCuts.ts) counts them. -->
-        <span v-if="account !== undefined" data-fact="account" class="flex items-center gap-1" :class="spareKey ? 'shrink-0' : 'min-w-6 shrink'" data-card-login>
+        <span v-if="account !== undefined" class="flex items-center gap-1" :class="spareKey ? 'shrink-0' : 'min-w-6 shrink'" data-card-login>
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
             <CutFact v-if="spareKey" step="key" :cuts="cuts" class="max-w-40 truncate">{{ account.label }}</CutFact>
             <span v-else class="truncate" data-line-name>{{ account.label }}</span>
         </span>
         <!-- Abbreviated on the card, whole in its peek; a label, not a control (copy is on the right-click menu). -->
         <template v-if="agent.branch !== undefined && stacked !== true">
-            <CutFact step="branch" :cuts="cuts" class="flex shrink-0 items-center" data-fact="branch"><SessionChip :branch="agent.branch" /></CutFact>
-            <CutFact step="from" :cuts="cuts" class="flex max-w-56 shrink-0 items-center" data-fact="branch"><StartedFrom :from="agent.branches" /></CutFact>
+            <CutFact step="branch" :cuts="cuts" class="flex shrink-0 items-center"><SessionChip :branch="agent.branch" /></CutFact>
+            <CutFact step="from" :cuts="cuts" class="flex max-w-56 shrink-0 items-center"><StartedFrom :from="agent.branches" /></CutFact>
         </template>
         <!-- What the branch changed, alongside the other metadata; a stack's is on its title row instead (CardStackFigures). -->
         <CutFact v-if="stacked !== true" step="diff" :cuts="cuts" class="flex shrink-0 items-center"><CardDiff :agent="agent" :receipt="receipt" /></CutFact>
         <!-- Opt-in geek metrics: what its processes and those of everything grouped under it hold now, beside the other metadata rather than on a row of its own. Draws only when the board provides a reading naming this conversation, so never for another box's card. A stack's card draws them on its title row instead (CardStackFigures), since here they were the line's only fact and cost the card a second row. -->
-        <CutFact v-if="localOnly && stacked !== true" step="metrics" :cuts="cuts" class="flex shrink-0 items-center" data-fact="usage"><SessionMetrics :card="agent.id" /></CutFact>
+        <CutFact v-if="localOnly && stacked !== true" step="metrics" :cuts="cuts" class="flex shrink-0 items-center"><SessionMetrics :card="agent.id" /></CutFact>
     </div>
 </template>

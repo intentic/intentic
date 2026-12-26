@@ -3,7 +3,7 @@
      and the metrics only once the diff fits. The slot grows into what the title leaves, and the figures follow a
      zero-width first item, so one that does not fit wraps onto the slot's second line, which the slot's one-line height
      clips, and everything after it goes with it. Never cut, since a cut number reads as a different one; the card's
-     peek names both either way (peekFacts.ts). The negative margin takes back the row's gap, so a slot drawn empty
+     peek names both either way (peekFigures.ts). The negative margin takes back the row's gap, so a slot drawn empty
      costs the title nothing. -->
 <script setup lang="ts">
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";

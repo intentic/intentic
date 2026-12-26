@@ -186,7 +186,6 @@
             "archive": "Archivieren",
             "archiveAgent": "Agent archivieren",
             "archiveCancelsScheduled": "Bricht die geplante Nachricht ab; alles andere bleibt | Bricht die {count} geplanten Nachrichten ab; alles andere bleibt",
-            "archived": "Archiviert {archivedAt}",
             "asking": "Fragt…",
             "back": "zurück {limitBackAt}",
             "backIn": "zurück in {limitBackAt}",
@@ -203,8 +202,6 @@
             "cost": "Kosten",
             "exactId": "Exakte ID",
             "focusAgent": "Agent fokussieren: {displayTitle}",
-            "lastAnswered": "Letzte Antwort des Modells: {when}",
-            "lastOpened": "Zuletzt geöffnet",
             "machine": "Maschine",
             "notNewMessage": "Keine neue Nachricht",
             "renameAgent": "Agent umbenennen",
@@ -1279,7 +1276,6 @@
             "chain": "Schrittkette",
             "from": "Von",
             "generated": "Generiert",
-            "reach": "Außerhalb des Branches",
             "runs": "Frühere Läufe"
         },
         "selectionDock": {

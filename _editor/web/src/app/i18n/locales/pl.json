@@ -186,7 +186,6 @@
             "archive": "Zarchiwizuj",
             "archiveAgent": "Zarchiwizuj agenta",
             "archiveCancelsScheduled": "Anuluje zaplanowaną wiadomość; reszta zostaje | Anuluje zaplanowane wiadomości ({count}); reszta zostaje",
-            "archived": "Zarchiwizowano {archivedAt}",
             "asking": "Pyta…",
             "back": "wraca {limitBackAt}",
             "backIn": "wraca za {limitBackAt}",
@@ -203,8 +202,6 @@
             "cost": "Koszt",
             "exactId": "Dokładne id",
             "focusAgent": "Skup się na agencie: {displayTitle}",
-            "lastAnswered": "Ostatnia odpowiedź modelu: {when}",
-            "lastOpened": "Ostatnio otwarte",
             "machine": "Maszyna",
             "notNewMessage": "To nie nowa wiadomość",
             "renameAgent": "Zmień nazwę agenta",
@@ -1279,7 +1276,6 @@
             "chain": "Łańcuch",
             "from": "Z gałęzi",
             "generated": "Wygenerowane",
-            "reach": "Poza gałęzią",
             "runs": "Wcześniejsze przebiegi"
         },
         "selectionDock": {

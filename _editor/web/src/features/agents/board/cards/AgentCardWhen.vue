@@ -26,7 +26,6 @@ const { corner, now, answered } = clock;
     <!-- The glyph follows the tool the agent itself is using; the elapsed runs from the turn's start. -->
     <span
         v-if="corner === `working`"
-        data-fact="standing"
         class="inline-flex shrink-0 items-baseline gap-1 text-2xs font-medium text-link"
         data-card-when="working"
     >
@@ -37,14 +36,13 @@ const { corner, now, answered } = clock;
     <!-- Filed away: the box says so, its age counts from when it left the board. -->
     <span
         v-else-if="corner === `archived` && agent.archivedAt !== undefined"
-        data-fact="when"
         class="inline-flex shrink-0 items-baseline gap-1 text-2xs text-subtle"
         data-card-when="archived"
     >
         <Icon name="archive" class="shrink-0 text-2xs" />
         <span class="tabular-nums"><AgentCardDate :at="agent.archivedAt" /></span>
     </span>
-    <span v-else-if="corner === `answered`" data-fact="when" class="shrink-0 text-2xs tabular-nums text-subtle" data-card-when="answered">
+    <span v-else-if="corner === `answered`" class="shrink-0 text-2xs tabular-nums text-subtle" data-card-when="answered">
         <AgentCardDate :at="answered" />
     </span>
 </template>

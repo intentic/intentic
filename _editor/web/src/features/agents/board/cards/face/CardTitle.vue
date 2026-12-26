@@ -46,7 +46,6 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
     <button
         v-else
         type="button"
-        data-fact="title"
         :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle: title })"
         class="min-w-0 rounded-sm text-left"
         :class="[quiet ? 'font-medium text-muted' : 'font-semibold text-content', CLAMP[lines], small ? 'text-2xs' : 'text-xs', hug ? 'flex-initial' : 'flex-1 basis-0']"

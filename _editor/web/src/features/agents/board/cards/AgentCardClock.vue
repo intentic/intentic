@@ -40,7 +40,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
 <template>
     <!-- Takes the date's slot: "⟳ in 62m", "sends in 12m", "back in 27m" tell the reader something to plan around, unlike "last active". -->
     <!-- Capped so a long label ("sends after <a title> lands") truncates instead of pushing past the card's edge; the peek says it whole. -->
-    <span v-if="shown !== undefined" class="relative inline-flex min-w-0 max-w-60 items-baseline gap-1" data-fact="clock">
+    <span v-if="shown !== undefined" class="relative inline-flex min-w-0 max-w-60 items-baseline gap-1">
         <Icon :name="glyph" class="shrink-0 text-2xs" />
         <CutFact step="clock" :cuts="cuts" class="min-w-0 truncate tabular-nums">
             {{ shown.text }}
@@ -54,7 +54,6 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
         class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="warm.cold ? 'text-warning' : 'text-link'"
         :aria-label="warm.text"
-        data-fact="clock"
         v-tooltip.top="t(`agents.keepWarm.title`)"
         @click.stop="emit(`warm`, $event)"
     >
@@ -68,7 +67,6 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
         class="relative inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="cooling.near ? 'font-medium text-link' : 'text-muted'"
         :aria-label="`${cooling.text} ${cooling.countdown}`"
-        data-fact="clock"
         v-tooltip.top="t(`agents.keepWarm.title`)"
         @click.stop="emit(`warm`, $event)"
     >
@@ -80,7 +78,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     ends it. One row of siblings, so the words are the only part that gives way: nested, the glyph and clock were squeezed
     under the press on a narrow card. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below, so they never wrap the corner. -->
-    <span v-if="prompt !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-warning" data-fact="clock">
+    <span v-if="prompt !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-warning">
         <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest
             ><Icon name="terminal" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
                 t(`agents.agentStatus.waitingForInput`)
@@ -101,7 +99,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     </span>
     <!-- Same slot and grammar as the running tool and the settled date: a card is only ever one of those three things at a time. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below: a watch's label names a whole CI run, and sized to that it pushed the corner onto a row of its own. -->
-    <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link" data-fact="clock">
+    <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link">
         <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest
             ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
         >

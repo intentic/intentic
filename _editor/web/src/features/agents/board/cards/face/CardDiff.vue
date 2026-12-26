@@ -1,7 +1,7 @@
 <!-- What a card's branch changed, "+641 −63": on its facts line (CardFacts), or on a stack's title row (CardStackFigures).
      A label, not a control: a click on it selects the card like anywhere else (the bar's icons open the review). Red and
      green mark a live diff; a receipt flattens it to the line's own ink. Drawn only once it counts a line, since renames
-     alone change none. The exact counts are its peek's (peekFacts.ts). -->
+     alone change none. Its exact counts are in its label. -->
 <script setup lang="ts">
 import { formatCompact } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -19,7 +19,6 @@ const diff = computed(() => (props.agent.diff === undefined || props.agent.diff.
         v-if="diff !== undefined"
         class="shrink-0 font-mono tabular-nums"
         :aria-label="t(`agents.agentCard.viewChangesCount`, { added: diff.insertions, removed: diff.deletions })"
-        data-fact="changes"
         data-card-diff
     >
         <span :class="receipt ? '' : 'text-success'">+{{ formatCompact(diff.insertions) }}</span>

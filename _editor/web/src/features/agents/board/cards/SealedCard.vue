@@ -86,12 +86,12 @@ const grab = (event: PointerEvent): void => {
             :aria-label="t(`agents.sealedCard.open`, { name: fullName(author) })"
             @click.stop="emit(`open`, $event)"
         >
-            <Avatar :size="28" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" />
+            <Avatar :size="28" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" data-peek-at="facts" />
         </button>
         <!-- A mini card's title goes under the face, where it has the card's width rather than a word's. -->
         <div v-else class="flex items-center gap-x-2.5" :class="fit === `mini` ? 'flex-wrap gap-y-1.5' : ''">
             <!-- Whose it is, by their face: what a reader recognises first, and who to ask. -->
-            <Avatar :size="22" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" class="shrink-0 self-start" />
+            <Avatar :size="22" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" class="shrink-0 self-start" data-peek-at="facts" />
             <button
                 type="button"
                 class="inline-flex min-w-0 flex-1 basis-0 gap-1.5 rounded-sm text-left italic text-muted text-xs"
@@ -103,7 +103,7 @@ const grab = (event: PointerEvent): void => {
                 <span :class="slim ? 'line-clamp-3 break-words' : 'truncate'">{{ sealedTitle() }}</span>
             </button>
             <!-- Where it stands, in the corner every card keeps it in: the glyph and its word; a slim card's, under its title. -->
-            <span v-if="!slim && cornerStandingShown(agent.status)" class="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs font-medium" :class="meta.class" data-fact="standing">
+            <span v-if="!slim && cornerStandingShown(agent.status)" class="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs font-medium" :class="meta.class">
                 <Icon :name="meta.icon" :spin="meta.spin" class="text-xs" />{{ meta.label }}
             </span>
         </div>
@@ -115,14 +115,13 @@ const grab = (event: PointerEvent): void => {
             </span>
         </div>
         <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-subtle">
-            <span class="min-w-0 truncate text-muted" data-fact="owner">{{ fullName(author) }}</span>
+            <span class="min-w-0 truncate text-muted">{{ fullName(author) }}</span>
             <!-- Its work is shared: the count and the way to the review, as on every card with a diff. -->
             <button
                 v-if="diff !== undefined"
                 type="button"
                 class="inline-flex shrink-0 items-center gap-1.5 rounded-sm hover:underline"
                 :aria-label="t(`agents.agentCard.viewChangesCount`, { added: diff.insertions, removed: diff.deletions })"
-                data-fact="changes"
                 @click.stop="emit(`changes`)"
             >
                 <span class="font-mono tabular-nums"><span class="text-success">+{{ formatCompact(diff.insertions) }}</span> <span class="text-danger">−{{ formatCompact(diff.deletions) }}</span></span>

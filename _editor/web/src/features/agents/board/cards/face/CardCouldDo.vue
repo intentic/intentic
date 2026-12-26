@@ -13,7 +13,7 @@ const every = computed(() => [t(`agents.words.couldDo`), ...props.items.map((ite
 </script>
 
 <template>
-    <span role="img" class="flex shrink-0 items-center gap-0.5 text-sm text-faint" :aria-label="every" data-could-do data-fact="couldDo">
+    <span role="img" class="flex shrink-0 items-center gap-0.5 text-sm text-faint" :aria-label="every" data-could-do>
         <Icon name="list-check" />
         <span class="text-2xs leading-none tabular-nums" aria-hidden="true">{{ items.length }}</span>
     </span>

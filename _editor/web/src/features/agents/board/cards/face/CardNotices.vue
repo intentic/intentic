@@ -67,7 +67,6 @@ watch(
         <div v-if="away !== undefined && notices.drawn.has(`away`)" class="col-start-1 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <!-- Muted when an agent took it out: a fact about its own tidying, not a press this card owes anyone. -->
             <span
-                data-fact="away"
                 class="inline-flex shrink-0 items-start gap-1.5 text-2xs leading-snug"
                 :class="away.offerReland ? `text-warning` : `text-muted`"
             >
@@ -99,7 +98,6 @@ watch(
             v-if="reach?.tone === `warning` && notices.drawn.has(`reach`)"
             class="col-start-1 flex min-w-0 items-baseline gap-2 text-2xs text-warning"
             data-reach
-            data-fact="reach"
         >
             <Icon name="exclamation-triangle" class="shrink-0 text-2xs" />
             <span class="min-w-0 flex-1 truncate">{{ reach.text }}</span>
@@ -110,7 +108,6 @@ watch(
         <!-- What the land did in the owner's own folder: warm only where they have something to look at or do, and the paths it kept out in the peek. -->
         <p
             v-if="delivery !== undefined && notices.drawn.has(`delivery`)"
-            data-fact="delivery"
             class="col-start-1 flex min-w-0 items-start gap-1.5 text-2xs leading-snug"
             :class="delivery.warm ? `text-warning` : `text-muted`"
         >

@@ -36,10 +36,10 @@ const initials = computed(() =>
 </script>
 
 <template>
-    <!-- How many agents it started, an empty disc for one that started none; tinted amber as its context fills (sessionKind.ts contextPressure). What it counts and measures is in the card's peek. -->
+    <!-- How many agents it started, an empty disc for one that started none; tinted amber as its context fills (sessionKind.ts contextPressure). What it counts and measures is in the card's peek, which pointing here raises (`data-peek-at`, peek.ts). -->
     <!-- At the scale of the corner's badges (22px), not above it: the tile is a mark beside the title, not a heading. -->
     <!-- An 18px disc and a 12px glyph: whole-pixel insets (2px, 3px), so the glyph centres crisply instead of rounding half a pixel off-centre, and the disc meets the ring with no dead band. -->
-    <span data-fact="progress" class="relative flex shrink-0 items-center justify-center rounded-full" :class="large ? 'h-7 w-7' : 'h-5.5 w-5.5'">
+    <span data-peek-at="facts" class="relative flex shrink-0 items-center justify-center rounded-full" :class="large ? 'h-7 w-7' : 'h-5.5 w-5.5'">
         <!-- A tick per checklist item, the one in hand part-lit (blue while it asks you), and the session's ending as a bead at 12 o'clock, closed once it is finished (`tileRim`); `size-full` so it scales with the rem-sized tile under a larger browser font instead of the glyph spilling onto it. -->
         <SegmentRing v-bind="rim.ring" :size="large ? 28 : 22" :stroke="1.5" class="absolute inset-0 size-full" :class="rim.tone" />
         <IdentityTile :session="agent" :children="stacked ? undefined : (family ?? null)" :initials="initials" :class="large ? 'h-5.5 w-5.5 text-sm' : 'h-4.5 w-4.5 text-xs'" />

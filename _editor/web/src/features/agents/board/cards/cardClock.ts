@@ -1,7 +1,5 @@
 import type { Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { formatWhen } from "@intentic/ui/format";
-import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { turnInFlight, watching } from "../../../../models/agent-status/agentStatus-standing";
@@ -21,7 +19,6 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 // comes or goes (a computed notifies only when its value changes).
 
 export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean, titleOf?: (conversationId: string) => string | undefined) => {
-    const t = useT();
     // Second-rate ticks only for live clocks (turn, watch, a self-start's countdown, warm cache); dates use AgentCardDate.
     // On the sandbox's clock: every instant these count to or from is one the sandbox stamped (sandboxClock.ts).
     const tick = useNow(() => {
@@ -73,15 +70,6 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
     // The settled date: when the model last answered, never when a land or a failure last touched the card, so the reader
     // can tell how cold its cache has gone.
     const answered = computed(() => answeredAt(agentOf()));
-    // Which instant the corner's date is, in words, since a bare age would read as anything. Nothing for a running card, whose
-    // elapsed ticks, nor for one that never answered.
-    const when = computed((): string | undefined => {
-        const agent = agentOf();
-        if (agent.archivedAt !== undefined) {
-            return t(`agents.agentCard.archived`, { archivedAt: formatWhen(agent.archivedAt, now.value) });
-        }
-        return workingOf() || agent.updatedAt <= 0 ? undefined : t(`agents.agentCard.lastAnswered`, { when: formatWhen(answered.value, now.value) });
-    });
     // Whether the closing row has a reading to draw. The corner's date is the default, so any of these takes its place.
     const row = computed(() => shown.value !== undefined || warm.value !== undefined || cooling.value !== undefined || watch.value !== undefined);
     // Whether that reading is a watch or prompt (a truncating label rather than a fixed short clock). A boolean, like `row`,
@@ -99,7 +87,7 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
         }
         return row.value || agent.updatedAt <= 0 ? undefined : `answered`;
     });
-    return { now, shown, warm, cooling, watch, prompt, stopsCommand, tip, answered, when, row, watchingRow, corner };
+    return { now, shown, warm, cooling, watch, prompt, stopsCommand, tip, answered, row, watchingRow, corner };
 };
 
 export type CardClock = ReturnType<typeof useCardClock>;

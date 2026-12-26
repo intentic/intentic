@@ -20,7 +20,6 @@ const TOKEN = `inline-flex min-w-6 shrink-[100] items-center gap-1`;
     <span
         v-if="mark.kind === `person`"
         :class="TOKEN"
-        data-fact="owner"
         :aria-label="t(`agents.ownerMark.ownedBy`, { name: mark.look.name })"
         v-tooltip.top="{
             title: t(`agents.ownerMark.owner`),
@@ -35,7 +34,6 @@ const TOKEN = `inline-flex min-w-6 shrink-[100] items-center gap-1`;
     <span
         v-else
         :class="TOKEN"
-        data-fact="owner"
         :aria-label="t(`agents.ownerMark.startedByControlToken`, { tokenLabel: mark.label })"
         v-tooltip.top="{ title: t(`agents.ownerMark.unclaimed`), rows: [{ label: t(`agents.ownerMark.controlToken`), value: mark.label }] }"
     >

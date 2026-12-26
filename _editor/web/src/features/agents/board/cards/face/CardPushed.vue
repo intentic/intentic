@@ -9,7 +9,7 @@ defineProps<{ reach: ReachLine }>();
 </script>
 
 <template>
-    <span role="img" class="flex shrink-0 items-center text-sm text-faint" :aria-label="reach.text" data-reach data-fact="reach">
+    <span role="img" class="flex shrink-0 items-center text-sm text-faint" :aria-label="reach.text" data-reach>
         <Icon name="cloud-upload" />
     </span>
 </template>

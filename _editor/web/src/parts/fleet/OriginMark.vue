@@ -37,7 +37,6 @@ const tip = computed((): Tip | undefined =>
         v-tooltip.top="tip"
         class="flex min-w-0 items-center gap-1.5 text-2xs text-muted"
         :aria-label="meta.hint"
-        data-fact="origin"
     >
         <BrandMark v-if="meta.logo !== undefined" plain :size="10" :name="meta.label" :logo="meta.logo" :icon="meta.icon" class="shrink-0" />
         <Icon v-else :name="meta.icon" class="shrink-0 text-2xs" />

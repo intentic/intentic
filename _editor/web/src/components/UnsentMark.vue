@@ -33,7 +33,7 @@ const spoken = computed(() => [t(`common.unsentMark.draft`), age.value, words.va
 
 <template>
     <!-- At the host's stamp size: the host sets the font size, as it does for its CardStamps. -->
-    <span v-tooltip.top="spoken" data-fact="draft" role="img" :aria-label="spoken" data-unsent-mark class="inline-flex shrink-0 items-center text-link">
+    <span v-tooltip.top="spoken" role="img" :aria-label="spoken" data-unsent-mark class="inline-flex shrink-0 items-center text-link">
         <Icon name="pencil" />
     </span>
 </template>

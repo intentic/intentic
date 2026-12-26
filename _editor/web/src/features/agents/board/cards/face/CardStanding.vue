@@ -19,7 +19,6 @@ defineProps<{
     <Icon
         v-if="chip !== undefined && wordless"
         :name="chip.family ? `subagents` : (chip.icon ?? `circle-fill`)"
-        data-fact="standing"
         :aria-label="chip.label"
         role="img"
         class="shrink-0"
@@ -29,7 +28,6 @@ defineProps<{
          children's ask wears their glyph, so it never reads as the card's own. -->
     <StatusBadge
         v-else-if="chip !== undefined"
-        data-fact="standing"
         :variant="chip.variant"
         :loud="chip.loud"
         :icon="chip.family ? `subagents` : chip.icon"
@@ -42,7 +40,6 @@ defineProps<{
         v-else-if="status !== undefined"
         :name="status.icon"
         :spin="status.spin"
-        data-fact="standing"
         :aria-label="status.label"
         role="img"
         class="shrink-0 text-base"

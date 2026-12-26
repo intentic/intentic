@@ -7,7 +7,7 @@ import { providerAccounts } from "../../models/providers/providerAccounts";
 import { childAgent } from "../../testing/fleetAgent";
 import { mounting } from "../../testing/mounting";
 import ChildRow from "./ChildRow.vue";
-import { peekedAt, subjectOf } from "../../models/fleet/board/peek";
+import { peekSpotAt, peekSubjectAt } from "../../models/fleet/board/peek";
 
 const NOW = 60_000_000;
 const MINUTE = 60_000;
@@ -93,10 +93,11 @@ it(`names the account a held child moves to, and never its id`, async () => {
     providerAccounts.value = none;
 });
 
-// On the board one panel answers for a row as it does for a card; a rail has none, and its rows keep their own hints.
+// On the board one panel answers for a row, from the standing at its end; a rail has none, and its rows keep their own hints.
 it(`is read by the board's peek where there is one, and by nothing elsewhere`, () => {
     const props = { child: child({ title: `Port the copy` }), provider: `codex`, selected: false, needle: ``, matchCase: false, menus: false };
-    const row = (peeks: boolean): HTMLElement | undefined => peekedAt(mount(ChildRow, { ...props, peeks }).querySelector(`[data-fact="title"]`));
-    expect(subjectOf(row(true)!)).toMatchObject({ kind: `card`, agent: { title: `Port the copy` } });
-    expect(row(false)).toBeUndefined();
+    const spotIn = (peeks: boolean, on: string): HTMLElement | undefined => peekSpotAt(mount(ChildRow, { ...props, peeks }).querySelector(on));
+    expect(peekSubjectAt(spotIn(true, `[data-peek-at]`)!.closest(`[data-peek]`)!)).toMatchObject({ kind: `card`, agent: { title: `Port the copy` }, riding: true });
+    expect(spotIn(true, `[data-select-title]`)).toBeUndefined();
+    expect(spotIn(false, `[data-peek-at]`)).toBeUndefined();
 });

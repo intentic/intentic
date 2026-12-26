@@ -135,7 +135,7 @@ const { mobile, coarse } = useDevice();
 // What it says of its agent, in the readings the board's peek reads too (cardReading.ts).
 const { parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, ...reading } = useCardReading(() => props.agent, () => props.call);
 const { activityText, family: tally, away, stamps, reach, couldDo, stack, unsentWords, title: displayTitle } = reading;
-// All of it, in words, is the board's one peek (v-peek), so nothing on the card's face raises a hover of its own.
+// What its face leaves out is the board's one peek (v-peek), raised from its circle, so nothing else on the card raises a hover.
 const peeked = (): PeekSubject => ({ kind: `card`, agent: props.agent, call: props.call });
 const lane = computed(() => props.placed ?? laneOf(props.agent));
 // Archive appears wherever it means something (not just the Finished lane, see canArchive), including in Attention,
@@ -858,7 +858,6 @@ const grab = (event: PointerEvent): void => {
         <button
             v-else
             type="button"
-            data-fact="title"
             :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle })"
             class="flex flex-col items-center gap-1 rounded-lg"
             @click.stop="openCard"
