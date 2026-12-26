@@ -6,10 +6,12 @@
      pill at the top instead of pushing the list down under them. j and k move between rows, Enter opens one, `/`
      searches. -->
 <script setup lang="ts">
-import { Avatar, Button, Icon, RowNote } from "@intentic/extension-ui";
+import { AgentRunButton, Avatar, Button, Icon, RowNote, useAgentRunPick } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
-import type { FeedOrder, Item, Source } from "../wire";
+import { pressOf } from "../curation";
+import { host } from "../host";
+import { type CuratePress, CURATOR_JOB, type FeedOrder, type Item, type Source } from "../wire";
 import EnvelopeCard from "./EnvelopeCard.vue";
 import { type Face, present } from "./envelope";
 import EnvelopePanel from "./EnvelopePanel.vue";
@@ -26,9 +28,10 @@ const { selection, sources, uncurated, canWrite, reading, curating } = definePro
     reading: boolean;
     curating: boolean;
 }>();
-const emit = defineEmits<{ order: [order: FeedOrder]; query: [q: string]; scope: [scope: string]; clear: []; curate: []; starter: []; sources: [] }>();
+const emit = defineEmits<{ order: [order: FeedOrder]; query: [q: string]; scope: [scope: string]; clear: []; curate: [press: CuratePress]; starter: []; sources: [] }>();
 
 const { pages, items, fresh, showFresh, replace } = useFeed(() => selection, () => reading);
+const picker = useAgentRunPick(() => host().models, CURATOR_JOB);
 const byId = computed(() => new Map(sources.map((source) => [source.id, source])));
 const enabled = computed(() => sources.filter((source) => source.enabled).length);
 const narrowed = computed(() => selection.scope !== `all` || selection.q.trim() !== ``);
@@ -158,7 +161,7 @@ const takeFresh = async (): Promise<void> => {
         <div v-if="selection.order === `top` && canWrite && uncurated > 0" class="flex items-center gap-3 rounded-xl bg-primary-tint px-4 py-2 text-xs text-content">
             <Icon name="sparkles" class="shrink-0 text-primary-500" />
             <span class="min-w-0 flex-1">{{ t(`stream.unranked`, { count: uncurated }, uncurated) }}</span>
-            <Button :label="t(`stream.rank`)" size="small" tier="boring" :loading="curating" @click="emit(`curate`)" />
+            <AgentRunButton :label="t(`stream.rank`)" size="small" tier="boring" :loading="curating" :picker @run="emit(`curate`, pressOf(picker))" />
         </div>
 
         <div role="feed" :aria-busy="pages.isFetching.value" :aria-label="t(`feedTitle`)" class="flex flex-col divide-y divide-line">

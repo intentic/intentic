@@ -1,5 +1,5 @@
 import { nativeAppsContract } from "@intentic/sandbox-contract/contracts/native-apps.contract";
-import type { AppJobPhase, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppFixPress, AppJobPhase, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
 import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
@@ -69,9 +69,9 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
     const putAgentOn = pressedFix(services);
     // The agent a Fix press puts on a failure, or the one already on it.
     const fixStarter =
-        (context: OrpcContext): FixStarter =>
+        (context: OrpcContext, press: AppFixPress): FixStarter =>
         async (failure) => {
-            const attempt = await putAgentOn(context, failure, FIX_JOB);
+            const attempt = await putAgentOn(context, failure, FIX_JOB, press);
             if (attempt.kind === "refused") {
                 throw new AppRefusal("failed", attempt.reason);
             }
@@ -127,7 +127,7 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
         fix: i.fix.handler(({ input, context }) =>
             answering(async () => {
                 const source = "job" in input ? await apps.source(input.job.source) : await apps.sourceOfKey(input);
-                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input, fixStarter(context), (extension) => assertionOfRequest(services, extension, context));
+                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input, fixStarter(context, input), (extension) => assertionOfRequest(services, extension, context));
             }, false),
         ),
     };

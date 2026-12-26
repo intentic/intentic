@@ -1,13 +1,11 @@
 import type { DaemonDoors, ExtensionCaller, ExtensionServerApi } from "@intentic/extension-api";
-import { CURATOR_TITLE, type Settings } from "../wire.js";
+import { CURATOR_JOB, CURATOR_TITLE, type CuratePress, type Settings } from "../wire.js";
 
 /* THE CURATOR: one agent run, as this extension's own `network-curator` job, that reads the items nobody has curated yet
    through the `network_search` tool and writes a score, a summary and labels back through `network_curate`, by the
    owner's rules in plain language. Started by a press (the view's Curate now), or by the poll handler while its job is on
    a rung of the model ladder (curator-switch.ts); it reads outside words, so it runs marked as such and in an isolated worktree, and it has
    no tool that publishes or changes a source. */
-
-export const CURATOR_JOB = `network-curator`;
 
 const curatorPrompt = (settings: Settings): string =>
     [
@@ -29,7 +27,7 @@ const curatorPrompt = (settings: Settings): string =>
 type AgentRun = Parameters<ExtensionServerApi[`daemon`][`rpc`][`agent`][`run`]>[0];
 
 // Starts the run as whoever pressed (held to their own access), or as the extension for a scheduled one.
-export const startCurator = async (doors: ExtensionServerApi[`daemon`], settings: Settings, caller?: ExtensionCaller): Promise<string> => {
+export const startCurator = async (doors: ExtensionServerApi[`daemon`], settings: Settings, caller?: ExtensionCaller, press: CuratePress = {}): Promise<string> => {
     const on: DaemonDoors = caller === undefined ? doors : doors.asCaller(caller);
     // A conversation of its own per run, named so the board groups them: the receipt names no conversation.
     const conversationId = `network-curate-${Date.now().toString(36)}`;
@@ -40,6 +38,9 @@ export const startCurator = async (doors: ExtensionServerApi[`daemon`], settings
         job: CURATOR_JOB,
         isolated: true,
         outsideWake: `Network`,
+        ...press.pick,
+        ...(press.sendAt === undefined ? {} : { sendAt: press.sendAt }),
+        ...(press.sendAtReopen === true ? { sendAtReopen: true } : {}),
     };
     await on.rpc.agent.run(turn);
     return conversationId;

@@ -18,9 +18,15 @@ export interface AgentRunChoice {
 /* THE OTHER TWO KNOBS THE PICKER NOW OFFERS A RUN, and they ride for exactly the reason the tier does. */
     readonly thinking?: boolean | undefined;
     readonly fast?: boolean | undefined;
+    // The reader's new chats open on Auto: the sandbox picks the model from the words, and `label` says so. Such a run
+    // names no model, so the press starts it with none (StartAgentButton).
+    readonly auto?: boolean | undefined;
 /* WHAT THE PRESS DOES TO THE ATTEMPT ALREADY MADE, when the panel was opened over one (`attempt` on the pick): continue it, or start over from it. */
     readonly resume?: "continue" | "start-over" | undefined;
 }
+
+/* WHAT A PRESS THAT BELONGS TO NO JOB RUNS AS (an app to install, code to bring in): what the reader's own next new chat would open on. */
+export const NEW_CHAT_RUN = "new-chat";
 
 /* THE ATTEMPT A RUN BUTTON STANDS BESIDE, when there is one: a line naming it, and whether it can be continued from here. */
 export interface AgentRunAttempt {
@@ -54,7 +60,8 @@ const sameChoice = (left: AgentRunChoice, right: AgentRunChoice): boolean =>
     left.harness === right.harness &&
     left.effort === right.effort &&
     left.thinking === right.thinking &&
-    left.fast === right.fast;
+    left.fast === right.fast &&
+    (left.auto === true) === (right.auto === true);
 
 /* The two questions this asks of whichever world it is running in: what would run if nobody chose, and let them choose. */
 export interface ModelPicking {
@@ -90,9 +97,10 @@ export interface AgentRunPicker {
     // Names the job this button starts, the key the sandbox lists models by. A plain string, since an
     // unknown role falls back to the model a new chat would open on rather than crashing.
     readonly model: ComputedRef<AgentRunChoice>;
-    // Whether that would start a DIFFERENT run from the sandbox's standing order. The button shows the model
-    // only when it is: a control that names the standing setting on every row of a list is noise, and one that
-    // stays silent about a deviation is a trap.
+    // The standing choice is the reader's own (NEW_CHAT_RUN), not one the sandbox keeps for a job.
+    readonly own?: boolean | undefined;
+    // Whether that would start a DIFFERENT run from the sandbox's standing order: the button then spells the pick out
+    // even in a list, where the standing one is only its mark.
     readonly overridden: ComputedRef<boolean>;
 /* Open the picker over the caret and answer whether the user pressed its button. */
     readonly choose: (anchor: HTMLElement, action: string) => Promise<boolean>;
@@ -121,6 +129,7 @@ export function useAgentRunPick(models: () => ModelPicking, role: string, attemp
     const spent = computed(() => models().allowance(model.value, now.value));
     return {
         model,
+        own: role === NEW_CHAT_RUN,
         overridden: computed(() => picked.value !== undefined && !sameChoice(picked.value, standing.value)),
         resume: computed(() => picked.value?.resume),
         spent,

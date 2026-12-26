@@ -2,7 +2,7 @@ import type { ExtensionCaller } from "@intentic/extension-api";
 import type { z } from "zod";
 import type { Publication } from "../node/build.js";
 import type { Filed } from "../node/publishing.js";
-import type { AddSourceSchema, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Publishing, RolesView, Search, Settings, Snapshot, Source } from "../wire.js";
+import type { AddSourceSchema, CuratePress, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Publishing, RolesView, Search, Settings, Snapshot, Source } from "../wire.js";
 import type { Poller } from "./poller.js";
 import { type DraftInput, DraftInputSchema, type Publisher } from "./publisher.js";
 import type { Proof } from "./records.js";
@@ -47,7 +47,7 @@ export interface NetworkServiceDeps {
     readonly node: NodeAccess;
     readonly peers: PeerAccess;
     readonly settings: () => Promise<Settings>;
-    readonly startCurator: (settings: Settings, caller?: ExtensionCaller) => Promise<string>;
+    readonly startCurator: (settings: Settings, caller?: ExtensionCaller, press?: CuratePress) => Promise<string>;
     // Whether a scheduled read that brought something new starts the curator (curator-switch.ts).
     readonly curatesUnasked: () => Promise<boolean>;
     readonly now: () => number;
@@ -67,15 +67,15 @@ const publishingOf = async (deps: Pick<NetworkServiceDeps, `publisher` | `node`>
 // One curator run at a time from this backend: a second press within ten minutes answers the first run, and so does one
 // made while the first is still starting (two at once both found no run before 2026-12-16, and each started one). A start
 // that fails frees the slot for the next press.
-const curatorRuns = (deps: Pick<NetworkServiceDeps, `settings` | `startCurator` | `now`>): ((caller: ExtensionCaller | undefined) => Promise<string>) => {
+const curatorRuns = (deps: Pick<NetworkServiceDeps, `settings` | `startCurator` | `now`>): ((caller: ExtensionCaller | undefined, press?: CuratePress) => Promise<string>) => {
     // The run started last, held from the moment it is asked for: a second press while the first start is still being
     // answered joins it rather than starting a second run beside it.
     let curating: { readonly run: Promise<string>; readonly at: number } | undefined;
-    return async (caller) => {
+    return async (caller, press) => {
         if (curating !== undefined && deps.now() - curating.at < 10 * 60_000) {
             return await curating.run;
         }
-        const run = (async (): Promise<string> => deps.startCurator(await deps.settings(), caller))();
+        const run = (async (): Promise<string> => deps.startCurator(await deps.settings(), caller, press))();
         const held = { run, at: deps.now() };
         curating = held;
         try {

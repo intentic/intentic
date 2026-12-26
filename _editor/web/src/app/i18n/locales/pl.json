@@ -1798,8 +1798,8 @@
             "slowStart": "To trwa dłużej niż zwykle"
         },
         "capabilities": {
-            "agentReadFirstWhat": "Niech najpierw przeczyta to agent — co robi kod, trasa po trasie",
-            "agentReadWhatChanged": "Niech najpierw agent przeczyta, co się zmieniło: prowadzi delta manifestu",
+            "agentReadFirstWhat": "Niech najpierw przeczyta to agent",
+            "agentReadWhatChanged": "Niech agent najpierw przeczyta zmiany",
             "alreadyExistsOpenRow": "” już istnieje: otwórz jej wiersz na liście, żeby ją zmienić, albo wybierz inną nazwę.",
             "backgroundProcess": "Proces w tle",
             "browsePublishedExtensions": "Przeglądaj opublikowane rozszerzenia",

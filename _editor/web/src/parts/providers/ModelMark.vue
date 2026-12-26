@@ -1,13 +1,12 @@
-<!-- A model with no room for its name: its provider's mark, and beside it the model's tier as three dots, all lit for the
-     frontier (Opus), two for the everyday model (Sonnet), one for the cheap end (Haiku). The dots alone say the tier: both
-     keep the ink of the line they stand on, since a brighter mark outshone the login beside it. Dots and not bars, since
-     bars beside a model are the effort it runs at (RunFacts). No dots where the id says no tier. The name is the hover's
-     and the screen reader's. -->
+<!-- A model with no room for its name: its provider's mark, and beside it the model's tier (TierDots). The dots alone say
+     the tier: both keep the ink of the line they stand on, since a brighter mark outshone the login beside it. No dots
+     where the id says no tier. The name is the hover's and the screen reader's. -->
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { computed } from "vue";
 import { modelTierOf } from "../../models/providers/modelTier";
 import ProviderLogo from "./ProviderLogo.vue";
+import TierDots from "./TierDots.vue";
 
 const { provider, model } = defineProps<{ provider: AgentProvider; model: string | undefined; label: string }>();
 
@@ -17,8 +16,6 @@ const tier = computed(() => modelTierOf(provider, model));
 <template>
     <span class="inline-flex items-center gap-0.75" role="img" :aria-label="label" v-tooltip.top="label" :data-model-tier="tier">
         <ProviderLogo :provider="provider" class="shrink-0" />
-        <span v-if="tier !== undefined" class="flex flex-col gap-px" aria-hidden="true">
-            <span v-for="dot in 3" :key="dot" class="size-0.75 rounded-full" :class="4 - dot <= tier ? 'bg-current' : 'bg-content/20'"></span>
-        </span>
+        <TierDots v-if="tier !== undefined" :tier="tier" />
     </span>
 </template>

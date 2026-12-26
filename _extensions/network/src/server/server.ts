@@ -100,7 +100,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         node: { ...node.service, ...node.access, earlier: () => ({ v3: earlierV3(store.db), v2: earlierV2(store.db) }) },
         peers: following.access,
         settings,
-        startCurator: (current, caller) => startCurator(api.daemon, current, caller),
+        startCurator: (current, caller, press) => startCurator(api.daemon, current, caller, press),
         curatesUnasked: () => curatesUnasked(api, store),
         now: Date.now,
         log: api.log,

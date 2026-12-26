@@ -369,6 +369,7 @@ export const CHECKS = [
     { id: "tailwind", file: "tailwind-bypass.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "no arbitrary colours or pixel sizes in class attributes" },
     { id: "marks", file: "mark-alignment.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a mark beside text is placed by `.mark` (site) or `.ui-icon` (editor), never by a hand-tuned offset" },
     { id: "buttons", file: "button-tiers.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "every action button is <Button>" },
+    { id: "agent-runs", file: "agent-runs.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a press that starts an agent says which model it runs on and lets it be another" },
     { id: "recipes", file: "recipe-tiers.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a kit recipe's variant is chosen by name, never by overriding its classes, and a selection is marked one way" },
     { id: "tones", file: "doors.rules.mjs", needs: "checkout", gate: "tidy", scoped: true, about: "a tone at a strength is named in tone.ts, never written as an opacity" },
     {

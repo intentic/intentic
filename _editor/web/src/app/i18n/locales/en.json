@@ -1798,8 +1798,8 @@
             "slowStart": "This is taking longer than usual"
         },
         "capabilities": {
-            "agentReadFirstWhat": "Have an agent read it first, what the code does, route by route",
-            "agentReadWhatChanged": "Have an agent read what changed first: the manifest delta leads",
+            "agentReadFirstWhat": "Have an agent read it first",
+            "agentReadWhatChanged": "Have an agent read the changes first",
             "alreadyExistsOpenRow": "\" already exists: open its row in the list to change it, or pick another name.",
             "backgroundProcess": "Background process",
             "browsePublishedExtensions": "Browse published extensions",

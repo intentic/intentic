@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { Button, Row, RowGroup } from "@intentic/ui";
+import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
+import { type AgentRunChoice, Row, RowGroup } from "@intentic/ui";
 import { computed } from "vue";
 import type { DiscoverListing } from "../../../../models/sandbox/discoverListing";
 import { useT } from "@intentic/ui/i18n";
+import StartAgentButton from "../../../../parts/fleet/StartAgentButton.vue";
 import TrustCheckExplainer from "./TrustCheckExplainer.vue";
 import { trustChecksOf } from "./trustChecks";
 
@@ -19,7 +21,7 @@ const { listing, readable = false } = defineProps<{
     readable?: boolean;
 }>();
 
-const emit = defineEmits<{ audit: [] }>();
+const emit = defineEmits<{ audit: [run: AgentRunChoice | undefined] }>();
 
 const checks = computed(() => trustChecksOf(listing));
 const held = computed(() => checks.value.filter((check) => check.passed));
@@ -32,9 +34,7 @@ const gaps = computed(() => checks.value.filter((check) => !check.passed));
             <Row v-for="check in held" :key="check.id" :icon="check.icon" tone="success" :title="check.title" :description="check.detail">
                 <template v-if="check.hint" #meta><TrustCheckExplainer :label="check.title" :hint="check.hint" /></template>
                 <template v-if="check.id === `human` && readable" #control>
-                    <Button size="small" tier="quiet" :label="t(`sandbox.discoverDetail.agentRead`)" @click="emit(`audit`)">
-                        <template #icon><Icon name="sparkles" /></template>
-                    </Button>
+                    <StartAgentButton :job="REVIEW_JOB" tier="quiet" :label="t(`sandbox.discoverDetail.agentRead`)" @run="(run) => emit(`audit`, run)" />
                 </template>
             </Row>
         </RowGroup>
@@ -43,9 +43,7 @@ const gaps = computed(() => checks.value.filter((check) => !check.passed));
             <Row v-for="check in gaps" :key="check.id" :icon="check.icon" tone="warning" :title="check.title" :description="check.detail">
                 <template v-if="check.hint" #meta><TrustCheckExplainer :label="check.title" :hint="check.hint" /></template>
                 <template v-if="check.id === `human` && readable" #control>
-                    <Button size="small" tier="quiet" :label="t(`sandbox.discoverDetail.agentRead`)" @click="emit(`audit`)">
-                        <template #icon><Icon name="sparkles" /></template>
-                    </Button>
+                    <StartAgentButton :job="REVIEW_JOB" tier="quiet" :label="t(`sandbox.discoverDetail.agentRead`)" @run="(run) => emit(`audit`, run)" />
                 </template>
             </Row>
         </RowGroup>

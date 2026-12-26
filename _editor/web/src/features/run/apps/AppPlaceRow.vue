@@ -5,6 +5,7 @@
      installer asking a question, an install that failed, an app whose last open failed, a block one press can lift. -->
 <script setup lang="ts">
 import type { AppFit, AppListing } from "@intentic/sandbox-contract/schemas/native-apps";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { Button, ConfirmDialog, Icon, Meter, Picker, type PickerOption, Row, toneDot, toneFill, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ProgressBar from "primevue/progressbar";
@@ -12,10 +13,11 @@ import { computed, inject, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { ASKS_VIEW_ID } from "../../../workbench/views/registry";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import AppQuit from "./AppQuit.vue";
 import { blockWords, FACT_MARKS, jobWords, liftLabel, osName } from "./appWords";
 import { jobLive, jobShare, type PlaceRow } from "./nativeApps";
-import { APP_PRESSES, pressKey } from "./useNativeApps";
+import { APP_PRESSES, APPS_STATE, pressKey } from "./useNativeApps";
 
 const t = useT();
 
@@ -29,6 +31,9 @@ const { row, listing, recommended } = defineProps<{
 const pick = defineModel<string | undefined>("pick");
 
 const presses = inject(APP_PRESSES)!;
+const state = inject(APPS_STATE, undefined);
+// The job an agent on this source's failure runs as: the source's own where it starts the agent itself.
+const fixJobOf = (source: string | undefined): string => state?.value?.sources.find((entry) => entry.source === source)?.fixJob ?? FIX_JOB;
 
 const fitId = (fit: AppFit): string => `${fit.source}:${fit.build}`;
 const fit = computed(() => row.fits.find((candidate) => fitId(candidate) === pick.value) ?? row.fits[0]);
@@ -187,7 +192,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                     <span class="min-w-0">{{ asks }}</span>
                 </span>
                 <span class="ml-auto flex flex-wrap items-baseline gap-1.5">
-                    <Button tier="quiet" size="small" :label="t(`run.apps.letAgentAnswer`)" @click="presses.answerByAgent(job, row.place)" />
+                    <StartAgentButton tier="quiet" :label="t(`run.apps.letAgentAnswer`)" @run="(run) => presses.answerByAgent(job!, row.place, run)" />
                     <Button tier="accent" size="small" :label="t(`run.apps.answerIt`)" @click="presses.answer(job)" />
                 </span>
             </div>
@@ -197,16 +202,15 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                     <Icon name="exclamation-circle" class="shrink-0 text-danger" />
                     <span class="min-w-0 break-words">{{ jobWords(job) }}</span>
                 </span>
-                <Button
+                <StartAgentButton
+                    :key="fixJobOf(job.fixable ? job.source : undefined)"
+                    :job="fixJobOf(job.fixable ? job.source : undefined)"
                     tier="accent"
-                    size="small"
                     class="ml-auto"
                     :label="t(`run.apps.askAgentFix`)"
                     :loading="presses.pending(pressKey.fix(`${job.source}/${job.id}`))"
-                    @click="presses.fixJob(job, row.place)"
-                >
-                    <template #icon><Icon name="sparkles" /></template>
-                </Button>
+                    @run="(run, asked) => presses.fixJob(job!, row.place, run, asked)"
+                />
             </div>
 
             <div v-else-if="installed?.problem !== undefined" :class="[STRIP, toneFill(`danger`, `soft`)]">
@@ -214,16 +218,15 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                     <Icon name="exclamation-circle" class="shrink-0 text-danger" />
                     <span class="min-w-0 break-words">{{ installed.problem }}</span>
                 </span>
-                <Button
+                <StartAgentButton
+                    :key="fixJobOf(installed.source)"
+                    :job="fixJobOf(installed.source)"
                     tier="accent"
-                    size="small"
                     class="ml-auto"
                     :label="t(`run.apps.askAgentFix`)"
                     :loading="presses.pending(pressKey.fix(installed.key))"
-                    @click="presses.fixApp(installed)"
-                >
-                    <template #icon><Icon name="sparkles" /></template>
-                </Button>
+                    @run="(_, asked) => presses.fixApp(installed!, asked)"
+                />
             </div>
 
             <!-- One press lifts what blocks this way here; once pressed, what it waits on, and where that is answered. -->

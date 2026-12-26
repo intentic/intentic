@@ -43,6 +43,7 @@ export {
     toneWash,
 } from "./lib/tone.js";
 export { default as AgentRunButton } from "./components/sandbox/AgentRunButton.vue";
+export { provideAgentRunFace } from "./components/sandbox/agentRunFace.js";
 export {
     type AgentRunAllowance,
     type AgentRunAttempt,
@@ -50,6 +51,7 @@ export {
     type AgentRunChoice,
     type AgentRunPicker,
     type ModelPicking,
+    NEW_CHAT_RUN,
     useAgentRunPick,
 } from "./composables/useAgentRunPick.js";
 export { type FixStanceLook, fixStanceLook, type FixStanceSpoken, fixStanceWords } from "./composables/fixStanceLook.js";

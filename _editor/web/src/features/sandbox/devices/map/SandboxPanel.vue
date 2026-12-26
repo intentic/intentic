@@ -5,7 +5,9 @@
 <script setup lang="ts">
 import { deviceEnvironment } from "@intentic/sandbox-contract/schemas/devices";
 import { DEVICE_FEATURE_SLEEP, deviceSupports, HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import {
+    type AgentRunChoice,
     BrandMark,
     Button,
     type CardPart,
@@ -39,6 +41,7 @@ import { startAgent } from "../../../../models/fleet/agentActions";
 import { backupDoorOf, backupRows, standingWords } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import { osMark } from "../../../../models/sandbox/devices/deviceFacts";
 import { clearable, commandable, type DeviceRow, fixable, folderOwner, type MachineRow, manageable, notOnAccount, removableHere } from "../../../../models/sandbox/devices/deviceRows";
+import StartAgentButton from "../../../../parts/fleet/StartAgentButton.vue";
 import FenceFact from "../../fence/FenceFact.vue";
 import MoveToRow from "../../placement/MoveToRow.vue";
 import type { useMoveTo } from "../../placement/useMoveTo";
@@ -122,9 +125,9 @@ const clearBuild = (): void => {
         void ops.runSync(owner.value, ops.rowKey(group), group.sandboxId, `sync-clean`);
     }
 };
-const fixWithAgent = (): void => {
+const fixWithAgent = (run: AgentRunChoice | undefined): void => {
     if (owner.value !== undefined) {
-        startAgent(conflictTurn(owner.value).prompt);
+        startAgent(conflictTurn(owner.value).prompt, undefined, run);
     }
 };
 
@@ -245,17 +248,14 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                     >
                         <template #icon><Icon name="eraser" /></template>
                     </Button>
-                    <Button
+                    <StartAgentButton
                         v-if="fixing && owner"
-                        size="small"
-                        tier="boring"
+                        :job="FIX_JOB"
                         :label="t(`sandbox.devicePage.fixAgent`)"
                         :disabled="ops.working.value"
-                        v-tooltip.top="conflictTurn(owner).hint"
-                        @click="fixWithAgent"
-                    >
-                        <template #icon><Icon name="sparkles" /></template>
-                    </Button>
+                        :hint="conflictTurn(owner).hint"
+                        @run="fixWithAgent"
+                    />
                 </div>
             </div>
         </div>

@@ -11,6 +11,7 @@ import {
     deviceOfPlace,
     type InstalledApp,
 } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AgentRunChoice } from "@intentic/ui";
 import type { NoticeModel } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
@@ -25,6 +26,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
 import { startAgent, startFix } from "../../../models/fleet/agentActions";
+import type { RunPress } from "../../../models/fleet/presses/runPress";
 import { showById } from "../../../models/fleet/useAgents-actions";
 import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
@@ -80,7 +82,7 @@ const liftSub = (fit: AppFit): string => `${fit.source}@${fit.place}`;
 const uploadPath = (file: File): string => `${STATE_DIR}/records/artifacts/installers/${uuid()}/${file.name}`;
 
 // An agent asked to do what a press could not: started with what the view knows, in the conversation it opens.
-const ask = (prompt: string): void => void startAgent(prompt);
+const ask = (prompt: string, run: AgentRunChoice | undefined): void => void startAgent(prompt, undefined, run);
 
 // One press: the key its button waits under, its words while it goes and if it fails, and the calls it makes.
 type Press = (key: string, what: string, failed: string, task: () => Promise<void>) => void;
@@ -89,25 +91,28 @@ type Press = (key: string, what: string, failed: string, task: () => Promise<voi
 // installer's question, something the catalog does not have.
 const agentPresses = (router: Router, press: Press) => ({
     // An agent on a failed install: the source's own (with its log) where it offers one, else one told the error.
-    fixJob: (job: AppJob, place: AppPlaceInfo): void => {
+    fixJob: (job: AppJob, place: AppPlaceInfo, run: AgentRunChoice | undefined, asked: RunPress): void => {
         if (!job.fixable) {
-            startFix({
-                title: `Installing ${job.name} on ${place.label} failed`,
-                reason: job.error,
-                goal: `Fixed means the install is finished and ${job.name} opens from the Apps view.`,
-                tree: `own`,
-            });
+            startFix(
+                {
+                    title: `Installing ${job.name} on ${place.label} failed`,
+                    reason: job.error,
+                    goal: `Fixed means the install is finished and ${job.name} opens from the Apps view.`,
+                    tree: `own`,
+                },
+                run,
+            );
             return;
         }
         press(pressKey.fix(`${job.source}/${job.id}`), t(`run.apps.askingFix`, { name: job.name }), t(`run.apps.couldntAskFix`, { name: job.name }), async () => {
-            const { conversation } = await sandboxRpc.nativeApps.fix({ job: { id: job.id, source: job.source } });
+            const { conversation } = await sandboxRpc.nativeApps.fix({ job: { id: job.id, source: job.source }, ...asked });
             showById(conversation);
         });
     },
     // An agent on an installed app whose last open failed.
-    fixApp: (app: InstalledApp): void =>
+    fixApp: (app: InstalledApp, asked: RunPress): void =>
         press(pressKey.fix(app.key), t(`run.apps.askingFix`, { name: app.name }), t(`run.apps.couldntAskFix`, { name: app.name }), async () => {
-            const { conversation } = await sandboxRpc.nativeApps.fix({ key: app.key });
+            const { conversation } = await sandboxRpc.nativeApps.fix({ key: app.key, ...asked });
             showById(conversation);
         }),
     // The window an installer asks its question in: on the sandbox's desktop a Browsers tab of that window, on a
@@ -123,17 +128,17 @@ const agentPresses = (router: Router, press: Press) => ({
         }
     },
     // Told where the question is: a computer's own words for it, or the sandbox desktop's window by its id.
-    answerByAgent: (job: AppJob, place: AppPlaceInfo): void => {
+    answerByAgent: (job: AppJob, place: AppPlaceInfo, run: AgentRunChoice | undefined): void => {
         const window =
             job.window === undefined
                 ? t(`run.apps.itsWindow`)
                 : deviceOfPlace(job.place) === undefined
                   ? t(`run.apps.desktopWindow`, { id: job.window })
                   : job.window;
-        ask(t(`run.apps.answerPrompt`, { name: job.name, place: place.label, window, step: job.detail ?? `` }));
+        ask(t(`run.apps.answerPrompt`, { name: job.name, place: place.label, window, step: job.detail ?? `` }), run);
     },
     // Nothing in the catalog by that name: an agent finds and installs it.
-    askInstall: (name: string, place: AppPlaceInfo): void => ask(t(`run.apps.installPrompt`, { name, place: place.label })),
+    askInstall: (name: string, place: AppPlaceInfo, run: AgentRunChoice | undefined): void => ask(t(`run.apps.installPrompt`, { name, place: place.label }), run),
 });
 
 // The two ways an app is ended, and what came of the last one.

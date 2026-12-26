@@ -10,13 +10,13 @@ import { type App, createApp, defineComponent, h, nextTick, ref, watch } from "v
 // places with no Vue setup context (a computed, a click handler, an extension), which is what these tests probe;
 // `pipeline-fix` here stands for any role.
 
-const { useAgentRunPick } = await import("@intentic/ui");
+const { NEW_CHAT_RUN, useAgentRunPick } = await import("@intentic/ui");
 const { queryClient } = await import("../../../lib/queryPersistence");
 const { rpcKey } = await import("../../../lib/queryKeys");
 const { providerAccounts } = await import("../../providers/providerAccounts");
 const { providerModels } = await import("../../providers/providerCatalog");
 const { agentRunChoice, shellModelPicking } = await import("./shellModelPicking");
-const { rememberPick } = await import("../run/turnDefaults");
+const { rememberPick, turnDefaults } = await import("../run/turnDefaults");
 const { useChat } = await import("../run/useChat");
 
 // Keep this test independent of VueQueryPlugin so it proves no injection occurs.
@@ -140,6 +140,22 @@ test(`with nothing pinned, the standing choice is the model a new chat would ope
 
 // A run button on a model whose allowance is spent draws its press as the time the run starts, and its press books for
 // then: both read `spent` and `booking` off the same rule the composer's Send books by (runServing.ts).
+test(`a press of no job says what the reader's next new chat would open on, and that it is Auto where it is`, () => {
+    pinned({ provider: `claude`, model: `claude-sonnet-4-6`, effort: `max`, thinking: true });
+    rememberPick({ provider: `claude`, value: `claude-sonnet-4-6` });
+    turnDefaults.effort.value = `low`;
+
+    expect(agentRunChoice(NEW_CHAT_RUN)).toMatchObject({ provider: `claude`, model: `claude-sonnet-4-6`, effort: `low`, effortLabel: `Low` });
+    expect(agentRunChoice(NEW_CHAT_RUN).auto).toBeUndefined();
+
+    turnDefaults.auto.value = true;
+    const auto = agentRunChoice(NEW_CHAT_RUN);
+    expect({ auto: auto.auto, label: auto.label, effortLabel: auto.effortLabel }).toEqual({ auto: true, label: `Auto`, effortLabel: undefined });
+    // A job keeps its own model whatever the new chats are on.
+    expect(agentRunChoice(ROLE)).toMatchObject({ model: `claude-sonnet-4-6`, effort: `max` });
+    turnDefaults.auto.value = false;
+});
+
 test(`a run button on a model with no allowance left books its press for the reopen, and one with room starts now`, async () => {
     const reopens = Math.round(Date.now() / 1_000) + 7_200;
     const usage = (utilization: number) => ({

@@ -4,11 +4,12 @@
      answer is one quiet line; the rest of the catalog stands. -->
 <script setup lang="ts">
 import type { AppCategory, AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
-import { Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, useDevice } from "@intentic/ui";
+import { type AgentRunChoice, Button, EmptyState, Icon, SearchBar, Section, SegmentedControl, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, ref } from "vue";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import AppTile from "./AppTile.vue";
 import { APPS_ROUTE } from "./appsRoute";
 import { blockWords, OS_GLYPHS } from "./appWords";
@@ -69,9 +70,9 @@ const picker = ref<HTMLInputElement>();
 // A phone has no installer to hand over: what it can install from a file is on the computer the file is on.
 const { mobile } = useDevice();
 const accept = computed(() => acceptedFiles(state).join(`,`));
-const askAgent = (): void => {
+const askAgent = (run: AgentRunChoice | undefined): void => {
     if (place !== undefined) {
-        presses.askInstall(search.value.trim(), place);
+        presses.askInstall(search.value.trim(), place, run);
     }
 };
 const picked = (event: Event): void => {
@@ -124,9 +125,7 @@ const picked = (event: Event): void => {
             :title="t(`run.apps.notInCatalog`, { name: search.trim() })"
         >
             <template #actions>
-                <Button tier="accent" size="small" :label="t(`run.apps.askAgentInstall`)" @click="askAgent">
-                    <template #icon><Icon name="sparkles" /></template>
-                </Button>
+                <StartAgentButton tier="accent" :label="t(`run.apps.askAgentInstall`)" @run="askAgent" />
                 <Button
                     v-if="accept !== `` && !mobile"
                     tier="boring"

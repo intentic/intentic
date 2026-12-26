@@ -41,7 +41,7 @@ const BUNDLE = `export const activateServer = (api) => {
         open: () => ({ opens: "browsers", window: "0x2a" }),
         remove: () => { throw new Error("unused"); },
         cancel: () => {},
-        fix: (input, { caller }) => ({ conversation: "fix for " + caller?.email }),
+        fix: (input, { caller }) => ({ conversation: "fix for " + caller?.email + " on " + (input.pick?.model ?? "its job's model") }),
     });
     return { deactivate: () => {} };
 };
@@ -82,7 +82,7 @@ const setup = () => {
             version: "1.0.0",
             engines: { intentic: "^2.88.0" },
             server: "dist/server.js",
-            contributes: { appSources: { label: "Windows apps", files: [".exe"] } },
+            contributes: { appSources: { label: "Windows apps", files: [".exe"] }, modelRoles: [{ id: "wine-fix", label: "Wine fixes", explanation: "The agent on an app that did not open.", setup: "medium" }] },
         }),
     );
     writeFileSync(join(dir, "dist/server.js"), BUNDLE);
@@ -160,7 +160,7 @@ test("its state merges beside the daemon's sources, kept to what it may speak fo
             { listing: "discord", place: "sandbox", source: EXTENSION, build: "windows", how: "Wine", verdict: "works", facts: [], shots: [], recommended: true },
         ]);
         expect(state.installed).toEqual([]);
-        expect(state.sources.find((source) => source.source === EXTENSION)).toEqual({ source: EXTENSION, label: "Windows apps", files: [".exe"] });
+        expect(state.sources.find((source) => source.source === EXTENSION)).toEqual({ source: EXTENSION, label: "Windows apps", files: [".exe"], fixJob: "wine-fix" });
     } finally {
         await stop();
     }
@@ -178,10 +178,11 @@ test("a press reaches its handler, a file goes to it by type, and a refusal come
         const refused = await refusalOf(source.install({ listing: "nope", place: "sandbox", source: EXTENSION, build: "windows" }));
         expect(refused.kind).toBe("refused");
         expect(refused.message).toBe("Its installer is no longer published.");
-        // It starts its own agent, told who pressed.
+        // It starts its own agent, told who pressed and the model the button was put on.
         const presser = async (extension: string) => mintCallerAssertion({ config: testConfig }, extension, { kind: "person", email: "guest@example.com", tier: "writer" }, undefined);
         const ownStart = () => Promise.reject(new Error("an extension starts its own"));
-        expect(await source.fix?.({ key: `${EXTENSION}:discord` }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com" });
+        expect(await source.fix?.({ key: `${EXTENSION}:discord` }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com on its job's model" });
+        expect(await source.fix?.({ key: `${EXTENSION}:discord`, pick: { agent: "codex", model: "gpt-5" } }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com on gpt-5" });
     } finally {
         await stop();
     }

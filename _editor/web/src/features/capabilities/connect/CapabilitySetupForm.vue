@@ -4,10 +4,12 @@
 import type { CapabilityCatalogEntry, AddCapabilityInput } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
+import { type AgentRunChoice, Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef, watch } from "vue";
 import { startAgent } from "../../../models/fleet/agentActions";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import { entryGuide } from "../../../models/capabilities/catalogCopy";
 import { guideTokenUrl } from "../../../models/capabilities/credentialGuide";
 import { advancedLabel, inlineField, submitAnywayWord, submitWord } from "../../../models/capabilities/form";
@@ -117,7 +119,7 @@ const parts = computed(() => {
 });
 
 // Has an agent read the pinned code, or what an update changes, before the install is approved.
-const startAudit = (): void => void startAgent(auditPrompt(name.value, values, updateFrom.value));
+const startAudit = (on: AgentRunChoice | undefined): void => void startAgent(auditPrompt(name.value, values, updateFrom.value), undefined, on);
 
 // An open connection that works and is as it was stored has nothing to save: the press comes once a value changes, or
 // when the connection is not working, where saving it again is how it is retried.
@@ -288,11 +290,14 @@ const credentialLink = computed(() => {
             @animationend="shaking = false"
         >
             <!-- The read sits beside the approval, since that's when it matters. -->
-            <button v-if="auditable" type="button" :class="ui.textButton({ size: `xs` }, `mr-auto`)" @click="startAudit">
-                {{
-                    updateFrom !== undefined ? t(`capabilities.capabilities.agentReadWhatChanged`) : t(`capabilities.capabilities.agentReadFirstWhat`)
-                }}
-            </button>
+            <StartAgentButton
+                v-if="auditable"
+                class="-ml-3 mr-auto"
+                :job="REVIEW_JOB"
+                tier="quiet"
+                :label="updateFrom !== undefined ? t(`capabilities.capabilities.agentReadWhatChanged`) : t(`capabilities.capabilities.agentReadFirstWhat`)"
+                @run="startAudit"
+            />
             <Button v-if="offersCancel" :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="cancel" />
             <!-- Asks the service whether a stored connection still works; a new one is asked about by the press that adds it. -->
             <Button v-if="offersTest" :label="t(`capabilities.capabilities.test`)" size="small" tier="boring" :loading="probing" @click="runProbe">

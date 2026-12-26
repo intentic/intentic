@@ -8,6 +8,9 @@ import type { CoreModelRole, ModelRoleEntry } from "../../models/model-roles.js"
 /** The sandbox's own job for putting an agent on a failure it cannot settle by itself: Fix with agent, a failed app, a backup. */
 export const FIX_JOB = "workflow-fix" satisfies CoreModelRole;
 
+/** The sandbox's own job for reading an extension's code: an update before it is applied, or, on a press, any commit offered for install. */
+export const REVIEW_JOB = "extension-review" satisfies CoreModelRole;
+
 /** Whether a job is on a rung of the model ladder now, as the daemon serves it (`GET /settings/model-roles`). A job
  *  nobody serves, one whose extension is switched off, and one on no rung all answer false. */
 export const jobOnLadder = (roles: readonly Pick<ModelRoleEntry, "id" | "enabled" | "on">[], job: string): boolean =>

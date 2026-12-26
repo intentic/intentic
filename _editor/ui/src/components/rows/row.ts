@@ -199,6 +199,16 @@ export const provideRowFlushInline = (flush: boolean): void => provide(ROW_FLUSH
 /** Whether this row's text starts at its container's edge rather than inside the tier's padding. */
 export const useRowFlushInline = (): boolean => inject(ROW_FLUSH_INLINE, false);
 
+// WHETHER A CONTROL STANDS ON A LIST ROW, where the same press is drawn once a row: AgentRunButton says there which model
+// it runs on by its mark, and by name anywhere else.
+const ON_ROW: InjectionKey<boolean> = Symbol(`ui.row.on`);
+
+/** Published by every <Row> for the controls it holds. */
+export const provideOnRow = (): void => provide(ON_ROW, true);
+
+/** Whether this control is drawn on a <Row>. */
+export const useOnRow = (): boolean => inject(ON_ROW, false);
+
 // A FLUSH ROW THAT WASHES. Flush, a row's box ends where its text does, so a hover or open wash drawn on that box ran
 // right up against the lead mark and the chevron. The washing box bleeds past the text by this much on both sides and
 // pays it back as padding, so the text stays aligned with the words around it and the wash gets its own margin.

@@ -89,9 +89,13 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
         return answer.job;
     };
     const files = declared.files ?? [];
+    // An app source starts agents on nothing but its own failures, so the one job it declares is theirs; of several, none
+    // can be told apart and the button falls back to the sandbox's own.
+    const [fixJob, ...others] = installed.manifest.contributes?.modelRoles ?? [];
     const source: AppSource = {
         id: extensionIdOf(installed.manifest),
         label,
+        fixJob: others.length === 0 ? fixJob?.id : undefined,
         files,
         state: async (places): Promise<AppSourceAnswer> => {
             const answer = await call({ op: "state", places: [...places] });

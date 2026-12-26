@@ -1,3 +1,4 @@
+import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { z } from "zod";
 import { BridgeItemSchema, RecordTypeSchema } from "./server/records.js";
 
@@ -343,4 +344,9 @@ export const RefreshSchema = z.object({ source: z.string().max(100).optional() }
 // The title a curator run wears on the agents board: the backend names the turn with it (server/curator.ts), and the
 // feed's Curate now stands in under the same words while the start is answered, so the one card hands over to the other.
 export const CURATOR_TITLE = "Curate the Network feed";
+// The model job its runs are booked on, and what a press of its button may name for one run: another model than the job's,
+// and a time to send it.
+export const CURATOR_JOB = "network-curator";
+export const CuratePressSchema = z.object({ pick: AgentRunPickSchema, sendAt: z.number().int().positive().optional(), sendAtReopen: z.boolean().optional() });
+export type CuratePress = Partial<z.infer<typeof CuratePressSchema>>;
 export const routes = { snapshot: "/snapshot", feed: "/feed", items: "/items", refresh: "/refresh", sources: "/sources", curate: "/curate", publish: "/publish", withdraw: "/withdraw", retract: "/retract", peers: "/peers", discover: "/discover", starter: "/starter", shelters: "/shelters", roles: "/roles" } as const;

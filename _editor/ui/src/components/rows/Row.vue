@@ -11,6 +11,7 @@ import { useDevice } from "../../composables/useDevice.js";
 import { vTooltip } from "../../lib/tooltip.js";
 import {
     lastIndents,
+    provideOnRow,
     ROW_DESCRIPTION_TOUCH,
     ROW_TIERS as TIERS,
     ROW_TITLE_TOUCH,
@@ -100,6 +101,8 @@ const {
 }>();
 
 const emit = defineEmits<{ headerClick: [event: MouseEvent] }>();
+
+provideOnRow();
 
 // The tier in force: this row's own `density` if given, else the enclosing <RowGroup>'s.
 const tier = useRowDensity(() => density);

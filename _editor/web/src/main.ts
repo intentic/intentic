@@ -1,7 +1,7 @@
 // In production every lazy view's CSS is extracted into the initial stylesheet; this virtual module gives dev the same
 // stable style set before the app mounts.
 import { installDevStyles } from "virtual:intentic-dev-styles";
-import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, loadChunk, recoverStaleChunk } from "@intentic/ui";
+import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, loadChunk, provideAgentRunFace, recoverStaleChunk } from "@intentic/ui";
 import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -58,6 +58,7 @@ import { provideBuiltinViews } from "./workbench/views/registry";
 import { provideHubSources } from "./workbench/hub/useHubSearch";
 import { provideHostedRebuildStep } from "./models/sandbox/environment/hostedRebuildStep";
 import { useHubSearchSources } from "./shell/hubSearchSources";
+import AgentRunFace from "./parts/providers/AgentRunFace.vue";
 import { openInPage, router } from "./router";
 import { whileAppOpens } from "./models/home/thisComputerAway";
 import { installStartHooks } from "./router/startHooks";
@@ -80,6 +81,8 @@ provideBuiltinViews(coreViews);
 provideHubSources(useHubSearchSources);
 // The hosted rebuild step, drawn also on an environment need's chat card, which may not import the sandbox feature.
 provideHostedRebuildStep(defineAsyncComponent(() => loadChunk(() => import("./features/sandbox/environment/rebuild/HostedRebuild.vue"))));
+// The model on every run button's caret half: the kit draws the button, the app knows the marks and the ladders.
+provideAgentRunFace(AgentRunFace);
 
 // Called first: a startup crash after this wipes stored state and reloads once, not needing 'clear site data'.
 installSelfHeal();

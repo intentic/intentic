@@ -2,10 +2,11 @@
      workspace and the "Bring a project in" dialog, so the choices read the same wherever they are asked. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Button } from "@intentic/ui";
+import { type AgentRunChoice, Button } from "@intentic/ui";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { startAgent } from "../../../models/fleet/agentActions";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import { useAddRepo } from "./useAddRepo";
 import { useT } from "@intentic/ui/i18n";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
@@ -47,8 +48,8 @@ const submitClone = (): void => {
 };
 // Catch-all for code not on a host or this machine: private host setup, tarball, remote checkout.
 // The agent has shell and credentials to fetch it.
-const askAgent = (): void => {
-    startAgent(`Help me get my code into this workspace. Ask me where it currently lives before you do anything.`);
+const askAgent = (run: AgentRunChoice | undefined): void => {
+    startAgent(`Help me get my code into this workspace. Ask me where it currently lives before you do anything.`, undefined, run);
     emit(`done`);
 };
 // A private repository is the one case that needs an account: connect it here, at that point, rather than up front.
@@ -105,15 +106,13 @@ const connectHost = (): void => {
             >
                 <template #icon><Icon name="upload" /></template>
             </Button>
-            <Button
-                tier="boring"
-                size="small"
+            <StartAgentButton
+                class="*:first:grow"
+                icon="robot"
                 :label="t(`workspace.bringProject.askAgent`)"
-                v-tooltip.bottom="{ title: t(`workspace.bringProject.agentTitle`), note: t(`workspace.bringProject.agentNote`) }"
-                @click="askAgent"
-            >
-                <template #icon><Icon name="robot" /></template>
-            </Button>
+                :hint="{ title: t(`workspace.bringProject.agentTitle`), note: t(`workspace.bringProject.agentNote`) }"
+                @run="askAgent"
+            />
         </div>
     </div>
 </template>

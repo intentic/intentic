@@ -6,11 +6,12 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { effortLabelOf, effortRungFill, effortRungOf, effortsFor } from "../../models/providers/effortScale";
+import { effortLabelOf, effortRungOf, effortsFor } from "../../models/providers/effortScale";
 import { describePin } from "../../models/providers/modelPins";
 import { honoredPinKnobs } from "../../models/providers/pickerRunSettings";
 import { modelLabelFor } from "../../models/providers/providerCatalog";
 import { shortModelLabel } from "../../models/providers/shortModelLabel";
+import EffortRungs from "./EffortRungs.vue";
 import ProviderLogo from "./ProviderLogo.vue";
 
 const t = useT();
@@ -36,15 +37,7 @@ const missing = computed(() => {
     <span class="flex min-w-0 items-center gap-1.5" data-model-run>
         <ProviderLogo v-if="mark" :provider="pin.provider" class="shrink-0" />
         <span class="min-w-0 truncate" v-tooltip.top.overflow="model">{{ model }}</span>
-        <span v-if="rungs > 0" class="flex shrink-0 items-end gap-px" aria-hidden="true">
-            <span
-                v-for="index in rungs"
-                :key="index"
-                class="h-2.5 w-0.75 rounded-xs"
-                :class="ladder !== undefined && index - 1 <= ladder.rung ? `` : `bg-content/15`"
-                :style="ladder !== undefined && index - 1 <= ladder.rung ? { backgroundColor: effortRungFill(index - 1, rungs) } : undefined"
-            ></span>
-        </span>
+        <EffortRungs :rungs="rungs" :rung="ladder?.rung" />
         <!-- The ladder says a tier by itself; its word is for a screen reader, and for a model with no ladder to draw. -->
         <span v-if="tier !== undefined" class="shrink-0" :class="rungs > 0 && `sr-only`">{{ tier }}</span>
         <span v-else-if="rungs > 0" class="shrink-0 text-subtle">{{ t(`chat.pickerRunSettings.defaultEffort`) }}</span>

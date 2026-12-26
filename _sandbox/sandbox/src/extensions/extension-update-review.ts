@@ -3,6 +3,7 @@ import { oneLine } from "@intentic/base/one-line";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { updateBrief } from "@intentic/sandbox-contract/briefs/extension-update-brief";
 import type { ExtensionUpdate } from "@intentic/sandbox-contract/schemas/extension-updates";
+import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { startsUnasked } from "../capabilities/extension-inventory/declared-roles.js";
 import type { Services } from "../composition.js";
 
@@ -60,9 +61,6 @@ const recordReviewFailure = async (patchRecord: PatchUpdate, target: ReviewTarge
         return { ...kept, needsReview };
     });
 };
-
-/** The job every review runs as: its models, and, by its place on the ladder, whether one starts with nobody pressing. */
-const REVIEW_JOB = "extension-review";
 
 /** Starts a review of one update, unless its job is off the ladder: then the update waits for a press like any other. */
 export const prepareAgentReview = (services: Services, target: ReviewTarget, update: ExtensionUpdate, patchRecord: PatchUpdate): void => {

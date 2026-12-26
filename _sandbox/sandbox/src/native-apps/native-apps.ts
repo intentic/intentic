@@ -11,6 +11,7 @@ import {
     SANDBOX_PLACE,
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { AppRefusal, type AppSource } from "./source.js";
 import { createDebianSource } from "./sources/debian-source.js";
 import { createDeviceSource } from "./sources/device-source.js";
@@ -139,7 +140,7 @@ export const createNativeApps = (sources: NativeAppsSources): NativeApps => {
             const known = new Set(places.map((place) => place.place));
             const answers = await Promise.all(
                 list.map(async (source): Promise<{ answer: AppSourceAnswer; status: AppSourceStatus }> => {
-                    const status: AppSourceStatus = { source: source.id, label: source.label, files: [...source.files] };
+                    const status: AppSourceStatus = { source: source.id, label: source.label, files: [...source.files], ...opt("fixJob", source.fixJob) };
                     const failed = (problem: string) => ({ answer: ownedBy(source, lastAnswers.get(source.id) ?? NOTHING, known), status: { ...status, problem } });
                     try {
                         const parsed = AppSourceAnswerSchema.safeParse(await within(source.state(places), STATE_DEADLINE_MS, source.label));

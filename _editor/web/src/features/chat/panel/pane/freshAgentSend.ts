@@ -49,6 +49,7 @@ export const useFreshAgentSend = (host: FreshAgentHost) => {
             }
             const text = draft.value.trim();
             const files = host.staging.snapshot();
+            // allow(agent-runs): sent from a composer, which says its model
             startAgent(text, undefined, undefined, files.length > 0 ? { files } : undefined);
             host.history.value?.record(text);
             draft.value = ``;

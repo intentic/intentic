@@ -59,6 +59,7 @@ const waitForTurnStarted = (conversationId: string): Promise<boolean> =>
 
 const runTask = async (handoff: { readonly id: string; readonly text: string }): Promise<void> => {
     const { warn } = useNotifications();
+    // allow(agent-runs): written and sent on the desktop app's first screen, before this window opened
     const conversationId = startAgent(handoff.text);
     const started = await waitForTurnStarted(conversationId);
     if (started) {

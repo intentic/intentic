@@ -1798,8 +1798,8 @@
             "slowStart": "Das dauert länger als üblich"
         },
         "capabilities": {
-            "agentReadFirstWhat": "Lassen Sie es zuerst von einem Agenten lesen — was der Code tut, Route für Route",
-            "agentReadWhatChanged": "Lassen Sie zuerst einen Agenten lesen, was sich geändert hat: das Manifest-Delta führt",
+            "agentReadFirstWhat": "Zuerst von einem Agenten lesen lassen",
+            "agentReadWhatChanged": "Änderungen zuerst von einem Agenten lesen lassen",
             "alreadyExistsOpenRow": "“ gibt es bereits: öffnen Sie seine Zeile in der Liste, um es zu ändern, oder wählen Sie einen anderen Namen.",
             "backgroundProcess": "Hintergrundprozess",
             "browsePublishedExtensions": "Veröffentlichte Erweiterungen durchsuchen",

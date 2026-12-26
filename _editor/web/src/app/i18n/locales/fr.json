@@ -1798,8 +1798,8 @@
             "slowStart": "C'est plus long que d'habitude"
         },
         "capabilities": {
-            "agentReadFirstWhat": "Faites-la lire d'abord par un agent : ce que fait le code, route par route",
-            "agentReadWhatChanged": "Faites lire d'abord à un agent ce qui a changé : le delta du manifeste prime",
+            "agentReadFirstWhat": "Le faire lire d'abord par un agent",
+            "agentReadWhatChanged": "Faire lire d'abord les changements par un agent",
             "alreadyExistsOpenRow": " » existe déjà : ouvrez sa ligne dans la liste pour la modifier, ou choisissez un autre nom.",
             "backgroundProcess": "Processus en arrière-plan",
             "browsePublishedExtensions": "Parcourir les extensions publiées",

@@ -1,6 +1,6 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import { jobOnLadder } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
-import { CURATOR_JOB } from "./curator.js";
+import { CURATOR_JOB } from "../wire.js";
 import type { NetworkStore } from "./store.js";
 
 /* WHETHER A SCHEDULED READ STARTS THE CURATOR (2026-12-24): its job, `network-curator`, being on a rung of the model

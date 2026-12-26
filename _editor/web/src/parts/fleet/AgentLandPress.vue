@@ -1,6 +1,8 @@
 <!-- The review's one primary press, in whichever form this reader gets it: Fix conflicts, Land now, Request land, or the fact that it was asked. -->
 <script setup lang="ts">
 import { Button, type Tip } from "@intentic/ui";
+import { computed } from "vue";
+import { modelLabelFor } from "../../models/providers/providerCatalog";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { useT } from "@intentic/ui/i18n";
 import { landWord } from "../../models/fleet/branches/branchLanding";
@@ -8,11 +10,11 @@ import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 
 // One body for the desktop header and a phone's Changes screen, so the role split (maintainers land, collaborators
 // ask, the daemon enforcing the floor either way) is decided in one template rather than kept in step across two.
-const { block = false, lit = true } = defineProps<{
+const { block = false, lit = true, agent } = defineProps<{
     /** A maintainer, whose press lands. */
     canShip: boolean;
     /** The card: whether a collaborator has already asked (which turns their press into a fact), and where its land goes. */
-    agent: Pick<FleetAgent, "landRequested" | "branches"> | undefined;
+    agent: Pick<FleetAgent, "landRequested" | "branches" | "provider" | "model"> | undefined;
     /** Land is pressed out: something else is in flight, or nothing is pending. */
     landDisabled: boolean;
     /** The ask is on its way. */
@@ -34,6 +36,8 @@ const emit = defineEmits<{ land: []; request: []; fix: [] }>();
 
 const words = useVocabulary();
 const t = useT();
+// The fix is this agent's own next turn, so there is no model to pick here, only the one it is on to say.
+const fixRuns = computed(() => (agent?.model === undefined ? [] : [{ label: t(`shared.model`), value: modelLabelFor(agent.provider, agent.model) }]));
 </script>
 
 <template>
@@ -49,7 +53,7 @@ const t = useT();
             :class="block ? `w-full` : ``"
             :disabled="fix.state !== `ready` || fix.busy"
             @click="emit(`fix`)"
-            v-tooltip.bottom="fix.state === `ready` ? { title: t(`agents.agentLandPress.fixTitle`), note: t(`agents.agentLandPress.fixHint`) } : undefined"
+            v-tooltip.bottom="fix.state === `ready` ? { title: t(`agents.agentLandPress.fixTitle`), rows: fixRuns, note: t(`agents.agentLandPress.fixHint`) } : undefined"
         >
             <template v-if="fix.state === `working`"><Icon name="spinner" spin />{{ t(`agents.agentLandPress.fixing`) }}</template>
             <template v-else-if="fix.state === `queued`"><Icon name="clock" />{{ t(`agents.agentLandPress.fixQueued`) }}</template>

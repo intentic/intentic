@@ -7,6 +7,7 @@ import { startAgent } from "../../../models/fleet/agentActions";
 import { runtimeInstallVisual } from "./environmentVisual";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import RuntimeInstallAdvice from "./RuntimeInstallAdvice.vue";
 
 // One runtime install: its headline with the verbs that answer it, the daemon's advice under it so deciding takes no
@@ -140,9 +141,7 @@ const brief = (): string =>
                 <Button v-if="canAdd" size="small" tier="boring" :label="t(`sandbox.runtimeInstalls.addToImage`)" :disabled="busy" @click="decide(`adopt`)">
                     <template #icon><Icon name="plus" /></template>
                 </Button>
-                <Button v-if="asksAgent" size="small" tier="quiet" :label="t(`sandbox.runtimeInstalls.askAgent`)" @click="startAgent(brief())">
-                    <template #icon><Icon name="sparkles" /></template>
-                </Button>
+                <StartAgentButton v-if="asksAgent" compact tier="quiet" :label="t(`sandbox.runtimeInstalls.askAgent`)" @run="(run) => startAgent(brief(), undefined, run)" />
                 <Button
                     v-if="canOperate"
                     size="small"

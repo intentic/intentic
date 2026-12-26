@@ -1798,8 +1798,8 @@
             "slowStart": "Está tardando más de lo habitual"
         },
         "capabilities": {
-            "agentReadFirstWhat": "Que un agente lo lea primero: qué hace el código, ruta por ruta",
-            "agentReadWhatChanged": "Que un agente lea primero qué ha cambiado: el delta del manifiesto manda",
+            "agentReadFirstWhat": "Que un agente lo lea primero",
+            "agentReadWhatChanged": "Que un agente lea primero los cambios",
             "alreadyExistsOpenRow": "» ya existe: abre su fila en la lista para cambiarlo, o elige otro nombre.",
             "backgroundProcess": "Proceso en segundo plano",
             "browsePublishedExtensions": "Explorar extensiones publicadas",

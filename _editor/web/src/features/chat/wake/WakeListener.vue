@@ -93,6 +93,7 @@ const delivery = new WakeDelivery({
     focused: () => (onScreen.value ? asWake(active.value) : undefined),
     assistant: () => (assistant.value === undefined ? undefined : asWake(assistant.value)),
     // Never landing by itself: anyone in the room can say the name, so what it opens waits for a person to land it.
+    // allow(agent-runs): said aloud, with no button to pick on
     startNew: (text) => startAgent(text === `` ? undefined : text, undefined, undefined, { autoLand: false, caret: false }),
     continueIn: (id, text) => {
         const conversation = open(id);

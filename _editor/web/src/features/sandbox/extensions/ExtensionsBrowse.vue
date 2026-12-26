@@ -2,7 +2,7 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { OFFICIAL_REGISTRY_URL } from "@intentic/registry";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Await, Button, LeaveAsk, ResponsiveOverlay, ui, type NoticeModel, Section } from "@intentic/ui";
+import { type AgentRunChoice, Await, Button, LeaveAsk, ResponsiveOverlay, ui, type NoticeModel, Section } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -228,10 +228,10 @@ const install = async (listing: DiscoverListing): Promise<void> => {
 };
 
 // An ordinary, interruptible chat, since the reader is deciding right now.
-const audit = (listing: DiscoverListing): void => {
+const audit = (listing: DiscoverListing, run: AgentRunChoice | undefined): void => {
     const pointer = listing.entry.install;
     if (pointer?.ref !== undefined) {
-        startAgent(auditBrief({ label: listing.entry.name, url: pointer.url, path: pointer.path ?? ``, ref: pointer.ref }));
+        startAgent(auditBrief({ label: listing.entry.name, url: pointer.url, path: pointer.path ?? ``, ref: pointer.ref }), undefined, run);
     }
 };
 
@@ -286,7 +286,7 @@ const showSource = computed(() => needle.value === `` && (advanced.value || !isO
         :failure="failure"
         :outcome="outcome"
         @install="install(opened)"
-        @audit="audit(opened)"
+        @audit="(run) => audit(opened!, run)"
         @reveal="revealOpened"
         @back="closeListing"
     />

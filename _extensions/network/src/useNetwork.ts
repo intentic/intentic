@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { host } from "./host";
-import { type AddSourceSchema, type DiscoverHitView, type PublishRequestSchema, routes, type Settings, type SheltersRequestSchema, type Snapshot } from "./wire";
+import { type AddSourceSchema, type CuratePress, type DiscoverHitView, type PublishRequestSchema, routes, type Settings, type SheltersRequestSchema, type Snapshot } from "./wire";
 import type { z } from "zod";
 
 /* THE VIEWS' DATA: the backend's snapshot (sources, the curated feed, settings, whether the reader may change things),
@@ -15,7 +15,7 @@ const READING_MS = 3_000;
 const snapshotKey = () => host().sandbox.key(`network`, `snapshot`);
 
 // What a press sends: a source to add, one to read now, or a switch.
-type PressBody = z.input<typeof AddSourceSchema> | z.input<typeof PublishRequestSchema> | z.input<typeof SheltersRequestSchema> | { readonly source?: string } | { readonly enabled: boolean };
+type PressBody = CuratePress | z.input<typeof AddSourceSchema> | z.input<typeof PublishRequestSchema> | z.input<typeof SheltersRequestSchema> | { readonly source?: string } | { readonly enabled: boolean };
 export const send = <T>(path: string, method: `POST` | `DELETE`, body?: PressBody): Promise<T> =>
     host().backend.json<T>(path, { method, headers: { "content-type": `application/json` }, body: JSON.stringify(body ?? {}) });
 

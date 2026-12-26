@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ModelRoleSchema } from "../models/model-roles.js";
+import { AgentRunPickSchema } from "./agent-run-pick.js";
 
 // NATIVE APPS (2026-12-21): programs with a window of their own (Discord, GIMP, LibreOffice, a Windows installer's app),
 // installed into a PLACE: this sandbox, or one of the owner's own computers. The Apps view draws each place's installed
@@ -241,6 +243,9 @@ export const AppSourceStatusSchema = z.object({
     label: z.string().min(1),
     // The file types `POST /apps/install-file` hands it, lowercase with the dot: [".deb"], [".exe", ".msi", ".zip"].
     files: z.array(z.string().regex(/^\.[a-z0-9]{1,8}$/)).default([]),
+    // The model job an agent on one of its failures runs as, so the button that starts one says that job's model; absent
+    // is the sandbox's own (`workflow-fix`).
+    fixJob: ModelRoleSchema.optional(),
     // Why it did not answer this time, its last answer standing (it failed, timed out, or an extension's backend is not running); absent when
     // it answered. The view keeps the rest and says this one line.
     problem: z.string().max(300).optional(),
@@ -341,7 +346,14 @@ export const AppLiftedSchema = z.object({ need: z.string().optional() });
 export type AppLifted = z.infer<typeof AppLiftedSchema>;
 
 // Start an agent on a failed job, or on an installed app whose last open failed.
-export const AppFixInputSchema = z.union([z.object({ job: AppJobInputSchema }), z.object({ key: AppKeySchema })]);
+// What its run button was pressed with, as every press on a problem says it (protocol/raw/extension-problems.ts).
+const AppFixPressSchema = z.object({
+    pick: AgentRunPickSchema,
+    sendAt: z.number().int().positive().optional(),
+    sendAtReopen: z.boolean().optional(),
+});
+export type AppFixPress = z.infer<typeof AppFixPressSchema>;
+export const AppFixInputSchema = z.union([AppFixPressSchema.extend({ job: AppJobInputSchema }), AppFixPressSchema.extend({ key: AppKeySchema })]);
 export type AppFixInput = z.infer<typeof AppFixInputSchema>;
 
 export const AppFixStartedSchema = z.object({ conversation: z.string().min(1) });

@@ -145,6 +145,10 @@ test("a failure the sandbox found itself gets one agent, as whoever pressed and 
     expect(await press(by(DEV), failure, "nightly-fix")).toEqual({ kind: "started", conversationId: "app-fix-notes", attempt: 1 });
     await waitFor(() => expect(specs.get("app-fix-notes")?.prompt).toContain("Notes still does not open"), SETTLES);
     expect(svc.agents.ids().filter((id) => id.startsWith("app-fix"))).toEqual(["app-fix-notes"]);
+    // Another failure, pressed with another model on the button.
+    const other = { ...failure, id: "app-fix-maps" };
+    expect(await press(by(DEV), other, "nightly-fix", { pick: { agent: "claude", model: "claude-opus-4-8", effort: "max", thinking: true } })).toMatchObject({ kind: "started" });
+    await waitFor(() => expect(specs.get("app-fix-maps")).toMatchObject({ model: "claude-opus-4-8", effort: "max" }), SETTLES);
 });
 
 test("an extension that did not declare POST /agent puts no agent on anything, by its desk or at the door", async () => {

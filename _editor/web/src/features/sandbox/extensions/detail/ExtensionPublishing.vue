@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Button, type IconName, Row, RowGroup, RowNote, type RowTone } from "@intentic/ui";
+import { type AgentRunChoice, type IconName, Row, RowGroup, RowNote, type RowTone } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { computed, onMounted, ref } from "vue";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { startAgent } from "../../../../models/fleet/agentActions";
+import StartAgentButton from "../../../../parts/fleet/StartAgentButton.vue";
 import { publishBrief } from "../../../../models/sandbox/extensionBrief";
 import { useT } from "@intentic/ui/i18n";
 import PublishingExplainer from "./PublishingExplainer.vue";
@@ -53,10 +54,10 @@ const lookOf = (status: string): CheckLook => {
 // reader must be able to start.
 const { canDrive } = useTier();
 const publishable = computed(() => canDrive.value && readiness.value !== undefined && !readiness.value.some((check) => check.status === `fail`));
-const publish = (): void => {
+const publish = (run: AgentRunChoice | undefined): void => {
     const manifest = extension.manifest;
     // A workspace extension's name is its directory (one per subdirectory), so no round trip is needed.
-    startAgent(publishBrief({ id: extensionIdOf(manifest), dir: `.intentic/config/workspace-extensions/${manifest.name}`, name: manifest.name }));
+    startAgent(publishBrief({ id: extensionIdOf(manifest), dir: `.intentic/config/workspace-extensions/${manifest.name}`, name: manifest.name }), undefined, run);
 };
 </script>
 
@@ -64,9 +65,7 @@ const publish = (): void => {
     <RowGroup v-if="readiness || readinessError" id="extension-publishing" :label="t(`sandbox.extensionRow.publishing`)">
         <template #info><PublishingExplainer /></template>
         <template v-if="publishable" #actions>
-            <Button size="small" tier="boring" :label="t(`sandbox.extensionRow.publishWithAgent`)" @click="publish">
-                <template #icon><Icon name="sparkles" /></template>
-            </Button>
+            <StartAgentButton :label="t(`sandbox.extensionRow.publishWithAgent`)" @run="publish" />
         </template>
         <RowNote v-if="readinessError" icon="exclamation-triangle" tone="danger">{{ readinessError }}</RowNote>
         <Row

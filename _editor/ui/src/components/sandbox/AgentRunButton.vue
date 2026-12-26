@@ -7,10 +7,15 @@ import type { AgentRunPicker } from "../../composables/useAgentRunPick.js";
 import type { IconName } from "../../icons/iconSets.js";
 import { useT } from "../../i18n/index.js";
 import type { Tip, TooltipValue } from "../../lib/tooltip.js";
+import { useDevice } from "../../composables/useDevice.js";
+import { useOnRow } from "../rows/row.js";
+import { agentRunFace } from "./agentRunFace.js";
 
 const t = useT();
 
-/* THE BUTTON THAT STARTS AN AGENT FOR YOU: Fix with agent on a failed pipeline, Ask the agent to fix on a broken container, Run a chore, Run all 21 stories. */
+/* THE BUTTON THAT STARTS AN AGENT FOR YOU: Fix with agent on a failed pipeline, Ask the agent to fix on a broken container, Run a chore, Run all 21 stories.
+   Its caret half always says which model the press runs on (2026-12-26: a bare chevron there left the reader to find out
+   from the bill), by name where the button stands alone and by the model's mark where the same press repeats down a list. */
 
 const {
     label,
@@ -24,6 +29,7 @@ const {
     loading = false,
     disabled = false,
     hint = undefined,
+    compact = undefined,
 } = defineProps<{
     // The primary half's words, and the verb the picker's own commit bar wears: the panel a caret opens is
     // closed by a button saying the same thing the button beside it says.
@@ -44,6 +50,8 @@ const {
     // The caller's own reason for the button, shown on the primary half; what the run costs is the caret's
     // own tooltip, so the two never share one. A booked press says when it starts instead.
     hint?: TooltipValue;
+    /** The model by its mark alone. Left out: so on a <Row> and on a phone, by name anywhere else. */
+    compact?: boolean | undefined;
 }>();
 // The press. A caller whose picker reads `spent` sends `picker.booking` with it, so the run waits for the time drawn here.
 const emit = defineEmits<{ run: [] }>();
@@ -57,6 +65,12 @@ const overridden = computed(() => picker.overridden.value);
 const quiet = computed(() => (tier === undefined ? text : tier === `quiet`));
 const look = computed(() => (tier === undefined && tone === undefined ? { severity, text } : { tier, tone }));
 const modelLabel = computed(() => picker.model.value.label);
+
+// A pick made for this run alone is spelled out wherever the button stands: the mark says one Claude model like another.
+const face = agentRunFace();
+const onRow = useOnRow();
+const { mobile } = useDevice();
+const marked = computed(() => !overridden.value && (compact ?? (onRow || mobile.value)));
 
 /* Model, tier, and rate stay together because they describe the click's cost. */
 const spend = computed(() => {
@@ -87,7 +101,7 @@ const pressHint = computed((): TooltipValue | undefined => {
 const caretHint = computed((): Tip => {
     const choice = picker.model.value;
     return {
-        title: overridden.value ? t(`ui.agentRunButton.thisRunOnly`) : t(`ui.agentRunButton.sandboxDefault`),
+        title: overridden.value ? t(`ui.agentRunButton.thisRunOnly`) : picker.own ? t(`ui.agentRunButton.newChatDefault`) : t(`ui.agentRunButton.sandboxDefault`),
         rows: [
             { label: t(`ui.agentRunButton.model`), value: choice.label },
             { label: t(`ui.agentRunButton.effort`), value: choice.effortLabel ?? `` },
@@ -144,12 +158,8 @@ const openPicker = (): void => {
             v-tooltip.top="caretHint"
             @click="openPicker"
         >
-            <!-- The deviation spelled out where a bare chevron would be; `gap-1` pins the spacing at every size. -->
-            <template v-if="overridden">
-                <Icon name="sparkles" class="shrink-0 text-2xs" />
-                <span class="max-w-[9rem] truncate text-2xs">{{ modelLabel }}</span>
-                <span v-if="picker.model.value.effortLabel !== undefined" class="shrink-0 text-2xs">· {{ picker.model.value.effortLabel }}</span>
-            </template>
+            <component :is="face" v-if="face" :choice="picker.model.value" :compact="marked" />
+            <span v-else class="max-w-36 truncate text-2xs">{{ modelLabel }}</span>
             <Icon name="chevron-down" class="shrink-0 text-2xs" />
         </Button>
     </span>

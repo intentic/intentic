@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { StatusBadge, timeAgo } from "@intentic/ui";
+import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
+import { type AgentRunChoice, StatusBadge, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import ActionLink from "../../../../components/ActionLink.vue";
@@ -10,6 +11,7 @@ import { here, page } from "../../../../lib/routes/links";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { updateBrief } from "../../../../models/sandbox/extensionBrief";
+import StartAgentButton from "../../../../parts/fleet/StartAgentButton.vue";
 import { navigation } from "../../../../workbench/navigation/navigation";
 import AccessDiff from "../detail/AccessDiff.vue";
 import ExtensionUpdateButton from "./ExtensionUpdateButton.vue";
@@ -66,7 +68,7 @@ const openReview = (conversationId: string): void => {
         void navigation().push(reviewAt(conversationId));
     }
 };
-const readDiff = (): void => {
+const readDiff = (run: AgentRunChoice | undefined): void => {
     const current = offer.value;
     if (current === undefined) {
         return;
@@ -79,6 +81,8 @@ const readDiff = (): void => {
             toRef: current.ref,
             path: current.path ?? ``,
         }),
+        undefined,
+        run,
     );
 };
 </script>
@@ -110,9 +114,7 @@ const readDiff = (): void => {
                     >
                         {{ t(`sandbox.extensionUpdateOffer.agentsReview`) }}
                     </ActionLink>
-                    <button v-else type="button" class="cursor-pointer rounded text-muted underline decoration-dotted underline-offset-2 transition-colors hover:text-content" @click="readDiff">
-                        {{ t(`sandbox.extensionUpdateOffer.askAgent`) }}
-                    </button>
+                    <StartAgentButton v-else :job="REVIEW_JOB" tier="quiet" class="-ml-3" :label="t(`sandbox.extensionUpdateOffer.askAgent`)" @run="readDiff" />
                 </div>
             </div>
             <ExtensionUpdateButton class="ml-auto shrink-0" :extension="extension" />

@@ -27,7 +27,8 @@ it(`reloads the extension host as part of the creation, after the view that pres
     const startAgent = jest.fn();
     const dialog = inSetup(() => useExtensionCreation(create), { provides: [provided(CREATION_SEAMS, { reload, startAgent })] });
 
-    const ended = dialog.result.start(`workspace`, `notes`, `show what shipped`);
+    const picked = { provider: `codex`, model: `gpt-5`, label: `GPT-5` };
+    const ended = dialog.result.start(`workspace`, `notes`, `show what shipped`, picked);
     // The section closes while the directory is still being written.
     dialog.stop();
     expect(operationAt(`${SECTION}/create`)?.state).toBe(`running`);
@@ -37,7 +38,8 @@ it(`reloads the extension host as part of the creation, after the view that pres
     const run = await ended;
     expect(run?.state).toBe(`done`);
     expect(create).toHaveBeenCalledWith(`workspace`, `notes`);
-    expect(startAgent).toHaveBeenCalledTimes(1);
+    // On the model the Create button said.
+    expect(startAgent.mock.calls).toEqual([[expect.stringContaining(`show what shipped`), picked]]);
     expect(reload).toHaveBeenCalledTimes(1);
 });
 

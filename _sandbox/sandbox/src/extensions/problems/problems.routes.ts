@@ -3,6 +3,7 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { sandboxRouteAllowed } from "@intentic/extension-manifest/permissions";
 import {
     type ExtensionAttempt,
+    type ExtensionAttemptAsk,
     ExtensionAttemptAskSchema,
     type ExtensionOwedAnswer,
     ExtensionOwedAnswerSchema,
@@ -64,6 +65,11 @@ const askSource = async ({ extensionBackend }: Pick<Services, "extensionBackend"
 // What rides a press besides the words, as POST /agent's body spells it.
 type Press = Omit<z.input<typeof AgentRunSchema>, keyof AttemptTurn>;
 
+/** What a run button was pressed with: a model picked at its caret, and the booking of a spent allowance's reopen. */
+export type AttemptPress = Pick<ExtensionAttemptAsk, "pick" | "sendAt" | "sendAtReopen">;
+
+const pressOf = ({ pick, sendAt, sendAtReopen }: AttemptPress): Press => ({ ...pick, ...opt("sendAt", sendAt), ...(sendAtReopen === true ? { sendAtReopen } : {}) });
+
 // The turn through POST /agent's own door, held to the shape that route's body is.
 const sayAs = async (services: Services, context: OrpcContext, press: Press, turn: AttemptTurn) => {
     const asked = AgentRunSchema.safeParse({ ...press, ...turn });
@@ -100,10 +106,10 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
  *  press arrives at a route of its own, so the floor POST /agent is held to is asked for here. */
 export const pressedFix = (services: Services) => {
     const problems = createProblems(problemsDeps(services));
-    return async (context: OrpcContext, problem: ExtensionProblem, job: string): Promise<ExtensionAttempt> => {
+    return async (context: OrpcContext, problem: ExtensionProblem, job: string, press: AttemptPress = {}): Promise<ExtensionAttempt> => {
         const refused = context.identity === undefined ? undefined : memberRefusal(context.identity, "POST", "/agent");
         return refused === undefined
-            ? problems.start(problem, job, undefined, (turn) => sayAs(services, context, {}, turn))
+            ? problems.start(problem, job, undefined, (turn) => sayAs(services, context, pressOf(press), turn))
             : { kind: "refused", reason: refused.error };
     };
 };
@@ -123,8 +129,8 @@ export const problemRawRoutes = defineRawRoutes((services: Services) => {
             if (!asked.success) {
                 return c.json({ error: `not a problem to put an agent on: ${asked.error.issues[0]?.message ?? "the body does not parse"}` }, 400);
             }
-            const { job, problem, mode, pick, sendAt, sendAtReopen } = asked.data;
-            const press = { ...pick, ...opt("sendAt", sendAt), ...(sendAtReopen === true ? { sendAtReopen } : {}) };
+            const { job, problem, mode } = asked.data;
+            const press = pressOf(asked.data);
             const context = buildOrpcContext(c);
             try {
                 // Whoever pressed is held to their access before the earlier attempt is touched, and again as the turn starts.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { githubRepoOf } from "@intentic/registry";
-import { Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { type AgentRunChoice, Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed, ref } from "vue";
 import type { DiscoverListing, InstallOutcome } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
@@ -33,7 +33,7 @@ const { listing, canInstall, installing, outcome } = defineProps<{
     outcome?: InstallOutcome | undefined;
 }>();
 
-const emit = defineEmits<{ install: []; audit: []; reveal: []; back: [] }>();
+const emit = defineEmits<{ install: []; audit: [run: AgentRunChoice | undefined]; reveal: []; back: [] }>();
 
 const verified = computed(() => listing.entry.trust === `verified`);
 const ref40 = computed(() => listing.entry.install?.ref);
@@ -222,7 +222,7 @@ const facts = computed<ProfileFact[]>(() => [
             <Notice v-if="failure" :of="failure" />
         </template>
 
-        <DiscoverTrust :listing="listing" :readable="readable" @audit="emit(`audit`)" />
+        <DiscoverTrust :listing="listing" :readable="readable" @audit="(run) => emit(`audit`, run)" />
 
         <template v-if="sourceHref || listing.entry.homepage" #aside>
             <RowGroup id="listing-source" :label="t(`sandbox.words.source`)">

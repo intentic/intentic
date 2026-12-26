@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { BrandMark, Button } from "@intentic/ui";
+import { BrandMark } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { startAgent } from "../../../models/fleet/agentActions";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import type { EnvironmentVisual } from "./environmentVisual";
 import { nixMigrationPrompt } from "./nixMigrationPrompt";
 
@@ -47,8 +48,6 @@ const more = computed(() => tools.length - shown.value.length);
                 <li class="inline-flex items-center gap-1.5"><Icon name="refresh" />{{ t(`sandbox.environmentCard.nixLive`) }}</li>
             </ul>
         </div>
-        <Button tier="boring" size="small" :label="t(`sandbox.environmentCard.nixMove`)" @click="startAgent(nixMigrationPrompt(blocks))">
-            <template #icon><Icon name="robot" /></template>
-        </Button>
+        <StartAgentButton icon="robot" :label="t(`sandbox.environmentCard.nixMove`)" @run="(run) => startAgent(nixMigrationPrompt(blocks), undefined, run)" />
     </div>
 </template>

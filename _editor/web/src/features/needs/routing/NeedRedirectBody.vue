@@ -41,6 +41,7 @@ const send = async (): Promise<void> => {
         failed: t(`needs.card.couldNotAnswer`),
         task: async () => {
             await needs.answer.mutateAsync({ id, answer: { kind: `approve` } });
+            // allow(agent-runs): it runs in the other sandbox, whose models are not known here
             startAgent(words, undefined, undefined, { box });
         },
     });

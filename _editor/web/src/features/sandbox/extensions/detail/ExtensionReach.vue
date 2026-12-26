@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { Button, formatCount, Row, RowGroup, RowNote } from "@intentic/ui";
+import { type AgentRunChoice, formatCount, Row, RowGroup, RowNote } from "@intentic/ui";
 import { computed } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { startAgent } from "../../../../models/fleet/agentActions";
+import StartAgentButton from "../../../../parts/fleet/StartAgentButton.vue";
 import { tightenBrief } from "../../../../models/sandbox/extensionBrief";
 import type { ExtensionEntry } from "../../../extensions/useExtensionList";
 import { changeMethod, routesOf, routeVerb } from "./extensionRoutes";
@@ -29,7 +30,7 @@ const { canDrive } = useTier();
 const tightenable = computed(
     () => canDrive.value && entry.extension.source === `workspace` && observed.value && anyUnused.value && routes.value.some((route) => route.calls > 0),
 );
-const tighten = (): void => {
+const tighten = (run: AgentRunChoice | undefined): void => {
     const manifest = entry.extension.manifest;
     startAgent(
         tightenBrief({
@@ -39,6 +40,8 @@ const tighten = (): void => {
             unused: routes.value.filter((route) => route.unused).map((route) => route.route),
             used: routes.value.filter((route) => route.calls > 0).map(({ route, calls }) => ({ route, calls })),
         }),
+        undefined,
+        run,
     );
 };
 </script>
@@ -48,9 +51,7 @@ const tighten = (): void => {
         <template v-if="anyUnused" #info><NeverCalledExplainer /></template>
         <!-- Maintainer-owned extensions route review to the owner. -->
         <template v-if="tightenable" #actions>
-            <Button size="small" tier="boring" :label="t(`sandbox.extensionRow.agentGoThrough`)" @click="tighten">
-                <template #icon><Icon name="sparkles" /></template>
-            </Button>
+            <StartAgentButton :label="t(`sandbox.extensionRow.agentGoThrough`)" @run="tighten" />
         </template>
         <Row v-for="route in routes" :key="route.route">
             <template #title>

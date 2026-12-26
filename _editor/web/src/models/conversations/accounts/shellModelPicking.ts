@@ -1,13 +1,14 @@
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { sendableEffort } from "@intentic/sandbox-contract/models/agent-catalog";
-import type { AgentRunAllowance, AgentRunChoice, ModelPicking } from "@intentic/ui";
+import { type AgentRunAllowance, type AgentRunChoice, type ModelPicking, NEW_CHAT_RUN } from "@intentic/ui";
+import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, effectScope } from "vue";
 import { effortLabelOf } from "../../providers/effortScale";
 import { type RoleModel, useRoleModel } from "../../providers/roleModel";
 import { requestModelPick } from "./hostModelPicker";
 import { modelLabelFor } from "../../providers/providerCatalog";
-import { rememberedModelFor, rememberedProviderFor } from "../run/turnDefaults";
+import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, turnDefaults } from "../run/turnDefaults";
 import { pickUpShort, pickUpWhen } from "../endings/pickUp";
 import { runSpentUntil } from "./runServing";
 
@@ -82,11 +83,26 @@ const standingChoice = (role: string): AgentRunChoice => {
     });
 };
 
+// What the reader's next new chat opens on, whole (composerSelection.ts `defaults`): a press that belongs to no job starts
+// the very chat New agent would, so it says what that one's composer would. On Auto it names no model, as the composer does.
+const newChatChoice = (): AgentRunChoice => {
+    const provider = rememberedProviderFor();
+    const thinking = turnDefaults.thinking.value;
+    const choice = namedChoice({
+        provider,
+        model: rememberedModelFor(provider),
+        harness: rememberedHarnessFor(provider),
+        effort: sendableEffort(turnDefaults.effort.value, thinking),
+        thinking,
+    });
+    return turnDefaults.auto.value ? { ...choice, label: t(`chat.words.autoLabel`), effortLabel: undefined, auto: true } : choice;
+};
+
 // Worked out once for a job, not by each of the run buttons a list has on its rows.
 // derived from the sandbox's settings and catalogs, made again when they move; one for each job.
 const choices = new Map<string, ComputedRef<AgentRunChoice>>();
 export const agentRunChoice = (role: string): AgentRunChoice => {
-    const held = choices.get(role) ?? computed(() => standingChoice(role));
+    const held = choices.get(role) ?? computed(() => (role === NEW_CHAT_RUN ? newChatChoice() : standingChoice(role)));
     choices.set(role, held);
     return held.value;
 };

@@ -1,5 +1,5 @@
 import { inject, type InjectionKey } from "vue";
-import type { NoticeModel } from "@intentic/ui";
+import type { AgentRunChoice, NoticeModel } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { extensionBrief } from "../../../models/sandbox/extensionBrief";
@@ -21,23 +21,23 @@ export interface CreatedExtension {
 /** What a creation reaches beyond the daemon's write: the host it reloads, and the agent it hands a wish to. */
 export interface CreationSeams {
     readonly reload: () => Promise<void>;
-    readonly startAgent: (brief: string) => void;
+    readonly startAgent: (brief: string, run: AgentRunChoice | undefined) => void;
 }
 
 export const CREATION_SEAMS: InjectionKey<CreationSeams> = Symbol(`extension-creation`);
 
-const REAL: CreationSeams = { reload: runInstalled, startAgent: (brief) => void startAgent(brief) };
+const REAL: CreationSeams = { reload: runInstalled, startAgent: (brief, run) => void startAgent(brief, undefined, run) };
 
 export interface ExtensionCreation {
     readonly creation: OperationView<CreatedExtension, NoticeModel>;
     /** Creates `publisher.name`; the ended run, or undefined when one was already under way. */
-    readonly start: (publisher: string, name: string, wish: string) => ReturnType<OperationView<CreatedExtension, NoticeModel>[`run`]>;
+    readonly start: (publisher: string, name: string, wish: string, run?: AgentRunChoice) => ReturnType<OperationView<CreatedExtension, NoticeModel>[`run`]>;
 }
 
 export const useExtensionCreation = (create: (publisher: string, name: string) => Promise<CreatedExtension>): ExtensionCreation => {
     const seams = inject(CREATION_SEAMS, REAL);
     const creation = useOperation<CreatedExtension>(`${SECTION}/create`);
-    const start: ExtensionCreation[`start`] = (publisher, name, wish) => {
+    const start: ExtensionCreation[`start`] = (publisher, name, wish, run) => {
         const id = `${publisher}.${name}`;
         return creation.run({
             what: t(`sandbox.newExtensionDialog.creating`, { id }),
@@ -46,7 +46,7 @@ export const useExtensionCreation = (create: (publisher: string, name: string) =
             task: async () => {
                 const made = await create(publisher, name);
                 if (wish !== ``) {
-                    seams.startAgent(extensionBrief({ ...made, wish }));
+                    seams.startAgent(extensionBrief({ ...made, wish }), run);
                 }
                 // Written but not yet running until the host reconciles, as after an install (ExtensionsBrowse.vue).
                 await seams.reload();

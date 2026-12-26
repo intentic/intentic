@@ -45,6 +45,9 @@ export interface AppSource {
     readonly id: AppSourceId;
     // How the catalog names what it brings: "Linux apps", "Windows apps", "Your computers".
     readonly label: string;
+    // The model job its own agents on a failure run as, where it starts them itself (an extension); absent, the sandbox's
+    // own Fix job starts them.
+    readonly fixJob?: string | undefined;
     // The file types it installs from (`POST /apps/install-file`), lowercase with the dot.
     readonly files: readonly string[];
     // The places it adds beside the sandbox: the owner's computers, from the device source alone.

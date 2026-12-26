@@ -67,6 +67,7 @@ export const CI_REPORTED = {
     tailwind: "class-attribute style",
     marks: "icon placement style",
     buttons: "button component choice",
+    "agent-runs": "which button a press is drawn with; the agent starts either way",
     recipes: "kit recipe usage",
     tones: "colour token usage",
 };

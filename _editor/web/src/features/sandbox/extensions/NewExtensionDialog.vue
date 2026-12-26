@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Button, ui, Modal, Notice, useKeptForm } from "@intentic/ui";
+import { type AgentRunChoice, Button, ui, Modal, Notice, useKeptForm } from "@intentic/ui";
 import { computed, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
+import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
 import { type CreatedExtension, useExtensionCreation } from "./extensionCreation";
 
 // Creates a running extension, not a project: the dialog only asks for a name, and further decisions are made by
@@ -47,12 +48,12 @@ const nameProblem = computed(() => slugProblem(cleanSlug.value));
 // A wish hands off to an ordinary agent chat, not an isolated run, since a first draft benefits from the author's
 // corrections; `wish` is the author's own words, untouched, which extensionBrief turns into the agent's brief. Only the
 // way to the new extension's page rides the emit, since it only matters to a reader still here.
-const submit = async (): Promise<void> => {
+const submit = async (run?: AgentRunChoice): Promise<void> => {
     // Re-entry drops: the keyboard path reaches this directly, and each call writes a directory.
     if (busy.value || !ready.value) {
         return;
     }
-    const ended = await start(cleanPublisher.value, cleanSlug.value, words.value.wish.trim());
+    const ended = await start(cleanPublisher.value, cleanSlug.value, words.value.wish.trim(), run);
     if (ended?.state === `done` && ended.value !== undefined) {
         creation.dismiss();
         clear();
@@ -125,15 +126,19 @@ const submit = async (): Promise<void> => {
 
         <template #footer>
             <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="cancel" />
-            <Button
-                tier="accent"
-                :label="words.wish.trim() === `` ? t(`ui.action.create`) : t(`sandbox.newExtensionDialog.createStart`)"
-                :loading="busy"
-                :disabled="!ready"
-                @click="submit"
-            >
+            <Button v-if="words.wish.trim() === ``" tier="accent" :label="t(`ui.action.create`)" :loading="busy" :disabled="!ready" @click="submit()">
                 <template #icon><Icon name="plus" /></template>
             </Button>
+            <StartAgentButton
+                v-else
+                size="normal"
+                tier="accent"
+                icon="plus"
+                :label="t(`sandbox.newExtensionDialog.createStart`)"
+                :loading="busy"
+                :disabled="!ready"
+                @run="(run) => submit(run)"
+            />
         </template>
     </Modal>
 </template>

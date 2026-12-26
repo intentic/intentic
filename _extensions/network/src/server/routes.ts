@@ -1,5 +1,5 @@
 import type { ExtensionCaller } from "@intentic/extension-api";
-import { AddSourceSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, SheltersRequestSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
+import { AddSourceSchema, CuratePressSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, SheltersRequestSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
 import type { Filed } from "../node/publishing.js";
 import { doorUrlOf } from "../node/roles/role-settings.js";
 import type { NetworkService } from "./service.js";
@@ -73,7 +73,13 @@ const pressesOf = (service: NetworkService) =>
         service.readDue();
         return json(await service.snapshot(true));
     },
-    "POST curate": async ({ caller }) => json({ conversationId: await service.curateNow(caller) }),
+    "POST curate": async ({ request, caller }) => {
+        const press = CuratePressSchema.safeParse(await bodyOf(request));
+        if (!press.success) {
+            return json({ error: press.error.issues[0]?.message ?? `not a model to run on` }, 400);
+        }
+        return json({ conversationId: await service.curateNow(caller, press.data) });
+    },
         // Checks the item's signature again (server/verify/) and answers the envelope as stored after.
         "POST items/verify": async ({ request, id }) => {
             const item = id === undefined ? undefined : await service.verifyItem(id, request.signal);

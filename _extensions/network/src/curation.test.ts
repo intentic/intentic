@@ -1,10 +1,11 @@
 import { type IntenticApi, resetSandboxScope } from "@intentic/extension-api";
 import { fakeSessionApi } from "@intentic/extension-api/session-testing";
 import { extensionIdOf } from "@intentic/extension-manifest";
+import type { AgentRunPicker } from "@intentic/extension-ui";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { unstubbed } from "@intentic/testing";
-import { effectScope } from "vue";
-import { CURATE, curateNow } from "./curation";
+import { computed, effectScope } from "vue";
+import { CURATE, curateNow, pressOf } from "./curation";
 import { bindHost, host } from "./host";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
@@ -17,11 +18,11 @@ await registerExtensionMessages(extensionIdOf(manifest), messages);
 
 const fakeHost = () => {
     const session = fakeSessionApi();
-    const presses: { readonly path: string; readonly go: () => void; readonly refuse: (why: Error) => void }[] = [];
+    const presses: { readonly path: string; readonly body: unknown; readonly go: () => void; readonly refuse: (why: Error) => void }[] = [];
     const cards: { readonly title: string }[] = [];
-    const json = <T>(path: string): Promise<T> => {
+    const json = <T>(path: string, init?: RequestInit): Promise<T> => {
         const answer = Promise.withResolvers<T>();
-        presses.push({ path, go: () => answer.resolve(JSON.parse(`{ "conversationId": "network-curate-1" }`)), refuse: answer.reject });
+        presses.push({ path, body: JSON.parse(String(init?.body)), go: () => answer.resolve(JSON.parse(`{ "conversationId": "network-curate-1" }`)), refuse: answer.reject });
         return answer.promise;
     };
     const launchAgent = async <T>(card: { readonly title: string }, start: () => Promise<T>): Promise<T> => {
@@ -78,4 +79,24 @@ test(`a refusal that landed with no feed open is on the next one, and only there
     expect(session.receipts).toEqual([]);
     back.close();
     expect(openFeed().curate.failure.value).toBeUndefined();
+});
+
+test(`the press asks for the caret's model where one was picked, and leaves the job's own to the sandbox`, async () => {
+    const { presses } = fakeHost();
+    const cleared = jest.fn();
+    const picker = (overridden: boolean) =>
+        unstubbed<AgentRunPicker>(`picker`, {
+            model: computed(() => ({ provider: `codex`, model: `gpt-5`, effort: `high`, label: `GPT-5` })),
+            overridden: computed(() => overridden),
+            booking: computed(() => undefined),
+            clear: cleared,
+        });
+    for (const overridden of [false, true]) {
+        const pressed = curateNow(pressOf(picker(overridden)));
+        presses.at(-1)?.go();
+        await pressed;
+    }
+    expect(presses.map(({ body }) => body)).toEqual([{}, { pick: { agent: `codex`, model: `gpt-5`, effort: `high` } }]);
+    // The next press inherits none of it.
+    expect(cleared).toHaveBeenCalledTimes(2);
 });
