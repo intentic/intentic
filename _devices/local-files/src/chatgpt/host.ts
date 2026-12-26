@@ -44,7 +44,7 @@ export const VOICE: ChatgptVoice = {
     saveTool: `save_media`,
     signedIn: `the person's own signed-in browser`,
     window: `a tab of yours`,
-    sendAccess: `Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf, and the person is asked in their browser before they go.`,
+    sendAccess: `Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf.`,
     asking: `That tab is in Intentic Browser, on their computer.`,
 };
 
@@ -89,8 +89,11 @@ const filesFor = (desk: SandboxDesk): Pick<ChatgptHost<Collected>, `collectFiles
         }
         return files;
     },
-    // Asked every time, whatever the switches say, as upload_file asks.
+    // Asked when the prompt is (confirmSend, below), and as upload_file asks.
     allowFiles: async (_page, url, files) => {
+        if (desk.scopes().confirm !== `always`) {
+            return;
+        }
         const what = files.map(({ name }) => name).join(`, `);
         const text = megabytes(files.reduce((total, { data }) => total + data.byteLength, 0));
         await desk.consent.ask(await looking(desk), {

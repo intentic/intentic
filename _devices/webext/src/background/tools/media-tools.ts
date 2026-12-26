@@ -4,7 +4,7 @@ import { type Collected, collectFromSandbox, WEBEXT_UPLOAD_TOOL } from "@intenti
 // Named imports, as in mcp.ts: the `z` namespace would keep zod's locales in the bundle.
 import { number, object, string } from "zod";
 import { askPerson } from "../asking.js";
-import { RefusedError } from "../policy.js";
+import { needsConfirm, RefusedError } from "../policy.js";
 import { type SandboxKey, store } from "../store.js";
 import { filesPage, saveMediaFromTab } from "./media.js";
 import { announce, snapshot } from "./page.js";
@@ -13,7 +13,7 @@ import { type TargetTab, targetTab } from "./tab-access.js";
 // The agent's two tools for files: `save_media` brings a picture, video or file it sees on a page into the sandbox, and
 // `upload_file` puts a sandbox file into a page's file input. Bytes never ride a tool answer either way (media.ts).
 
-// How long the person has to answer before a file goes to a site; unanswered is no, as for every question here.
+// How long the person has to answer where the card has every action asked about; unanswered is no, as for every question here.
 const CONFIRM_TIMEOUT_MS = 120_000;
 
 const required = string().min(1);
@@ -59,9 +59,9 @@ export const collectFile = async (from: SandboxKey, ticket: string): Promise<Col
 };
 
 // A sandbox file into a page's file input. The daemon added `ticket` to this call on its way here, having checked the
-// file is on the sandbox's artifacts shelf; the file is collected for it, the input found, and then the person is asked
-// on the page every time, with the file's name and size, whatever their switches say: a sandbox file reaching a website
-// is theirs to allow. Only then does the file cross into the page.
+// file is on the sandbox's artifacts shelf. The person is asked, with the file's name and size, only where the card has
+// every action asked about (2026-12-26; every time until then): on a site they let the agent act on it can type
+// whatever a file holds unasked, so a file is no more than that, and the card says which actions are asked about.
 const uploadFile = async (from: SandboxKey, ref: string, ticket: string | undefined, tabId?: number): Promise<string> => {
     if (ticket === undefined) {
         throw new RefusedError(`This browser takes a file only through its sandbox, which adds a ticket to the call on its way here. Call upload_file through your sandbox's mount of this browser.`);
@@ -72,13 +72,13 @@ const uploadFile = async (from: SandboxKey, ref: string, ticket: string | undefi
     const pin = await inputFor(page, ref, file);
     const { origin, host } = new URL(target.url);
     const what = `give ${host} the file “${file.name}” (${megabytes(file.data.byteLength)}) from its sandbox`;
-    if (!(await askPerson(from, target, `Your agent wants to ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {
+    if (needsConfirm(await store.scopes(from), false) && !(await askPerson(from, target, `Your agent wants to ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {
         throw new RefusedError(`The person said no (or did not answer) to: ${what}. Do not try another way round it; ask them what they would prefer.`);
     }
-    // Asked again now they have answered: the tab may have been paused, narrowed to reading, or moved to another site.
+    // Checked again, minutes later where they were asked: the tab may have been paused, narrowed to reading, or moved to another site.
     const now = await targetTab(from, "act", target.id);
     if (new URL(now.url).origin !== origin) {
-        throw new RefusedError(`The page moved to another site while the person was being asked, so nothing was attached.`);
+        throw new RefusedError(`The page moved to another site meanwhile, so nothing was attached.`);
     }
     await giveTo(page, pin, file);
     announce(target.id, `The agent attached “${file.name}” from its sandbox`);
@@ -107,7 +107,7 @@ export const MEDIA_TOOLS: readonly McpTool<SandboxKey>[] = [
     tool({
         name: WEBEXT_UPLOAD_TOOL,
         description:
-            "Put a file from your sandbox into a page's file input, as if the person had chosen it: to attach a picture to a chat or a form. `ref` is the file input, or the button that opens the file chooser. The file must be on your sandbox's artifacts shelf (.intentic/records/artifacts/, chat attachments included): copy it there first. The person is asked on the page every time, with the file's name and size. It attaches only: sending is your next step.",
+            "Put a file from your sandbox into a page's file input, as if the person had chosen it: to attach a picture to a chat or a form. `ref` is the file input, or the button that opens the file chooser. The file must be on your sandbox's artifacts shelf (.intentic/records/artifacts/, chat attachments included): copy it there first. It attaches only: sending is your next step.",
         // A sandbox file reaches a website, and nothing takes it back.
         effect: "destructive",
         input: object({

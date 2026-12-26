@@ -43,7 +43,7 @@ This sandbox usually has two, and picking the wrong one wastes a turn:
   media, documents and downloads. A download that does start says where it went;
   one that landed in their Downloads folder stays theirs. Never fetch it through a connected computer
   (`run_command`, `docker cp`, a path into a container): that is a side door around this connection. Ask them to
-  drag it into the app instead. `upload_file` goes the other way, into a page's file input, after their yes.
+  drag it into the app instead. `upload_file` goes the other way, into a page's file input.
 
 ## Etiquette that keeps this connection installed
 
@@ -89,8 +89,7 @@ below).
   and a temporary chat (apps off) was used instead; pass that on. `personalized: true` uses a regular chat with their
   memory, only when they ask.
 - **One call per prompt.** It answers with ChatGPT's words (a long answer is saved as a Markdown file and its start
-  shown), images saved into the sandbox, and the `chat` to go on in. `files` must be on the artifacts shelf; the
-  person is asked on the page before they go.
+  shown), images saved into the sandbox, and the `chat` to go on in. `files` must be on the artifacts shelf.
 - **Long jobs.** `mode: "deep_research"` or `"agent"` often runs 5 to 30 minutes. When the answer says ChatGPT is still
   working, call `chatgpt_read` with the `chat` (and `wait` up to 540) until it is done. Never send the prompt again.
 - **ChatGPT asking the person.** When it waits on its own "Confirm" (an app reaching outside the project, an agent

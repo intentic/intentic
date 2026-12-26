@@ -13,8 +13,8 @@ import { releasable, type ShelfFile } from "../browser/cast/media-shelf.js";
 // browser, checks the path is a file on the artifacts shelf (browser/cast/media-shelf.ts), and adds a one-time ticket to the call's
 // arguments; the extension presents that ticket at its own door (POST /system/webext/file, on its enrollment token) and
 // the bytes come back on that answer. So a leaked extension token reads no file at all, and an agent cannot name a file
-// off the shelf. What the person sees before anything reaches the site (its name and size, asked on the page) is the
-// extension's half. Tickets live in this process's memory alone: a restart forgets them and the call fails.
+// off the shelf. Which sites a file may go to, and whether the person is asked about it first, is the extension's half.
+// Tickets live in this process's memory alone: a restart forgets them and the call fails.
 
 interface Ticket {
     readonly card: string;

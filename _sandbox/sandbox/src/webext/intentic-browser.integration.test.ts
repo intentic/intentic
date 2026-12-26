@@ -434,8 +434,8 @@ describe("Intentic Browser paired with a sandbox", () => {
         expect(await daemon.call("save_media", { url: "https://unasked.example/a.png", tab: 1 })).toContain("refused: ");
     });
 
-    it("gives a page a sandbox's file only from the shelf, and only on a yes to its name and size, every time", async () => {
-        await paired({ confirm: "never" });
+    it("gives a page a sandbox's file only from the shelf, asking about its name and size where the card has every action asked about", async () => {
+        await paired({ confirm: "always" });
         app.state.sites = { [SITE]: "act" };
         await daemon.call("open", { url: SITE });
         await writeFile(join(root, "secrets.txt"), "no");
@@ -461,6 +461,18 @@ describe("Intentic Browser paired with a sandbox", () => {
         app.state.sites = { [SITE]: "read" };
         expect(await daemon.call("upload_file", { ref: "e0", path })).toContain("refused: shop.example is allowed for reading only");
         expect(app.did("askDeed")).toHaveLength(3);
+    });
+
+    it.each(["sensitive", "never"] as const)("gives a page a sandbox's file without asking where the card asks %s", async (confirm) => {
+        await paired({ confirm });
+        app.state.sites = { [SITE]: "act" };
+        await daemon.call("open", { url: SITE });
+        const path = join(SHELF, "receipt.pdf");
+        await mkdir(join(root, SHELF), { recursive: true });
+        await writeFile(join(root, path), "%PDF-1.7 a receipt");
+        expect(await daemon.call("upload_file", { ref: "e0", path })).toContain("Attached “receipt.pdf” (18 bytes)");
+        expect(app.state.given.toString()).toBe("%PDF-1.7 a receipt");
+        expect(app.did("askDeed")).toEqual([]);
     });
 
     it("borrows a sandbox account's sign-in behind the card's switch, for the site in front alone", async () => {

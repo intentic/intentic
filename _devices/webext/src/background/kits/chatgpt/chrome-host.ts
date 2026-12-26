@@ -27,7 +27,7 @@ import { assertSiteAllowed, frontKitTab, type KitPlace, kitStorage, leaveKitTab,
 // THE CHATGPT KIT'S CHROME HOST (2026-11-14): the person's own signed-in Chrome, driven from this worker, for the kit's
 // engine in @intentic/ext-chatgpt, which decides every step and every word the agent reads. What is the extension's own
 // is here: the gates, the tabs (beside the agent's own, fronted for a call and given back after), steps injected into
-// the isolated world, files on the daemon's tickets with the person asked, saving through media.ts, and chrome.storage.
+// the isolated world, files on the daemon's tickets, saving through media.ts, and chrome.storage.
 // What each member means is said once, for both hosts, at the top of the kit's host.ts.
 
 // How this browser is named to the agent, in answers and in the tools' descriptions.
@@ -39,12 +39,12 @@ export const CHROME_VOICE: ChatgptVoice = {
     signedIn: "the person's own signed-in browser",
     window: "your own window",
     sendAccess:
-        "Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf, and the person is asked on the page before they go.",
+        "Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf.",
     // The tab is in the person's own browser, in front of them.
     asking: "",
 };
 
-// How long the person has to answer, when the card says every action is asked first, or a file is about to go.
+// How long the person has to answer, when the card says every action is asked first.
 const CONFIRM_TIMEOUT_MS = 120_000;
 // One slice of a file into the page per call, as media-tools.ts sends them.
 const SLICE_BYTES = 4 * 1024 * 1024;
@@ -72,9 +72,11 @@ const confirmSend = async (from: SandboxKey, page: number, url: string): Promise
     }
 };
 
-// Asked every time, whatever their switches say, as upload_file asks: a sandbox file reaching a website is theirs to
-// allow.
+// Asked when the prompt is, and as upload_file asks.
 const allowFiles = async (from: SandboxKey, page: number, url: string, files: readonly Collected[]): Promise<void> => {
+    if (!needsConfirm(await store.scopes(from), false)) {
+        return;
+    }
     const list = files.map((file) => `“${file.name}” (${megabytes(file.data.byteLength)})`).join(", ");
     const what = `give chatgpt.com ${files.length === 1 ? "the file" : `${files.length} files:`} ${list} from its sandbox`;
     if (!(await askPerson(from, { id: page, url }, `Your agent wants to ${what}. Allow it?`, CONFIRM_TIMEOUT_MS))) {

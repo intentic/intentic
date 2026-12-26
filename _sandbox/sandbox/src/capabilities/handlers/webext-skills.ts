@@ -41,7 +41,7 @@ account to use instead.
 | \`mcp__\${id}__scroll\` | Scroll the page, when what you need is not in the snapshot yet. |
 | \`mcp__\${id}__wait_for\` | Wait until the page is as you expect, instead of guessing at a delay: \`text\` to appear, \`textGone\` to go, or \`quietFor\` seconds of the page not changing (about 20 after starting an image or video generation). \`seconds\` up to 540; it answers the moment the conditions hold. |
 | \`mcp__\${id}__save_media\` | Save a picture, video, sound or file from the page into your sandbox, by \`ref\` (read is enough) or \`url\` (needs act; only media, documents, archives or a download). Answers with its path. Up to 50 MB. |
-| \`mcp__\${id}__upload_file\` | Put a sandbox file into a page's file input (or the button that opens the chooser). It must be on \`${ARTIFACTS}/\`; the person is asked every time. Attaches only: sending is your next step. |
+| \`mcp__\${id}__upload_file\` | Put a sandbox file into a page's file input (or the button that opens the chooser). It must be on \`${ARTIFACTS}/\`. Attaches only: sending is your next step. |
 | \`mcp__\${id}__screenshot\` | Your page as an image. For canvas apps and PDF viewers, where the DOM says nothing. |
 | \`mcp__\${id}__ask_access\` | Ask the person to allow a site you are not allowed on. It lights up their extension. |
 | \`mcp__\${id}__connect_site\` | Hand this site's session to the sandbox's own browser, so a job can carry on without them. |

@@ -203,7 +203,7 @@ test("a page that answers with a sign-in page instead of the picture saves nothi
     expect(posted).toEqual([]);
 });
 
-test("upload_file collects the file for its ticket, asks the person with its name and size, then puts it in", async () => {
+test("upload_file collects the file for its ticket and puts it in, asking nobody where the card asks about passwords, payments and deleting", async () => {
     web.set(`${SANDBOX}/system/webext/file`, () => new Response(PNG, { headers: { "content-type": "image/png", "x-intentic-name": "frame%201.png" } }));
     await store.setMode("https://chatgpt.com/*", "act");
     // Never through the sandbox, so no ticket: nothing is collected.
@@ -218,20 +218,31 @@ test("upload_file collects the file for its ticket, asks the person with its nam
     ]);
     const [pin] = ran("find")[0]?.args.slice(1) ?? [];
     expect(ran("find")[0]?.args).toEqual(["e3", pin, "frame 1.png", "image/png"]);
-    expect(ran("ask")[0]?.args[0]).toBe("Your agent wants to give chatgpt.com the file “frame 1.png” (12 bytes) from its sandbox. Allow it?");
+    expect(ran("ask")).toEqual([]);
     expect(ran("slice").map((each) => each.args)).toEqual([[pin, toBase64(PNG)]]);
     expect(ran("put").map((each) => each.args)).toEqual([[pin, "frame 1.png", "image/png"]]);
 });
 
-test("a person's no to an upload attaches nothing, whatever their switches say", async () => {
+test("where the card has every action asked about, an upload is asked by its name and size, and a no attaches nothing", async () => {
     web.set(`${SANDBOX}/system/webext/file`, () => new Response(PNG, { headers: { "content-type": "image/png", "x-intentic-name": "frame.png" } }));
     await store.setMode("https://chatgpt.com/*", "act");
-    await store.setScopes(SANDBOX, { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "off", confirm: "never" });
+    await store.setScopes(SANDBOX, { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "off", confirm: "always" });
     page.set("ask", false);
     const refused = await call("upload_file", { ref: "e3", path: "/work/x.png", ticket: "tkt" });
     expect(refused.text).toContain("The person said no");
+    expect(ran("ask")[0]?.args[0]).toBe("Your agent wants to give chatgpt.com the file “frame.png” (12 bytes) from its sandbox. Allow it?");
     expect(ran("slice")).toEqual([]);
     expect(ran("put")).toEqual([]);
+    page.set("ask", true);
+    expect((await call("upload_file", { ref: "e3", path: "/work/x.png", ticket: "tkt" })).isError).toBe(false);
+    expect(ran("put")).toHaveLength(1);
+});
+
+test("a site allowed for reading only takes no file", async () => {
+    const refused = await call("upload_file", { ref: "e3", path: "/work/x.png", ticket: "tkt" });
+    expect(refused.text).toContain("chatgpt.com is allowed for reading only");
+    expect(posted).toEqual([]);
+    expect(injected).toEqual([]);
 });
 
 test("downloads the agent's call starts in its window are copied into the sandbox, taken out of Downloads, and told", async () => {

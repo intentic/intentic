@@ -1,6 +1,7 @@
 import type { ChatTiming } from "@intentic/ext-chatgpt/kit/chatgpt";
 import { CHAT_ID, type Reply } from "@intentic/ext-chatgpt/kit/chatgpt/testing";
 import { dom } from "@intentic/testing/dom";
+import { store } from "../../store.js";
 import { kitBrowser, resetKitBrowser, SANDBOX } from "./kit-chrome.testing.js";
 
 // chatgpt_send and chatgpt_read end to end in the worker, on kit-chrome.testing.ts's browser: the sandbox's project
@@ -130,20 +131,26 @@ test("an answer waiting on one of ChatGPT's own buttons is reported, and the kit
     expect(kitBrowser.fake?.confirmed).toBe(false);
 });
 
-test("files are collected by their tickets, put to the person by name and size, then attached before the prompt goes", async () => {
+test("files are collected by their tickets and attached before the prompt goes, asking nobody by default", async () => {
     kitBrowser.shelf.set("tkt-1", { name: "brief.txt", type: "text/plain", text: "the brief" });
     kitBrowser.shelf.set("tkt-2", { name: "notes.txt", type: "text/plain", text: "notes!" });
     replying({ kind: "text", text: "Read both." });
     await ask("Summarize these.", { tickets: ["tkt-1", "tkt-2"] });
-    expect(kitBrowser.asked).toEqual(["Your agent wants to give chatgpt.com 2 files: “brief.txt” (9 bytes), “notes.txt” (6 bytes) from its sandbox. Allow it?"]);
+    expect(kitBrowser.asked).toEqual([]);
     expect(kitBrowser.fake?.attached).toEqual(["brief.txt", "notes.txt"]);
     expect(kitBrowser.fake?.sent).toEqual(["Summarize these."]);
 });
 
-test("a person who says no to the files stops the call before anything is sent, and the tab it opened is closed", async () => {
+test("where the card has every action asked about, a no to the files stops the call before anything is sent, and the tab it opened is closed", async () => {
+    await store.setScopes(SANDBOX, { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "off", confirm: "always" });
     kitBrowser.shelf.set("tkt-1", { name: "brief.txt", type: "text/plain", text: "the brief" });
-    kitBrowser.allow = false;
-    await expect(ask("Summarize this.", { tickets: ["tkt-1"] })).rejects.toThrow(/said no.*“brief\.txt”.*Nothing was sent/s);
+    kitBrowser.shelf.set("tkt-2", { name: "notes.txt", type: "text/plain", text: "notes!" });
+    kitBrowser.allow = (question) => !question.includes("file");
+    await expect(ask("Summarize these.", { tickets: ["tkt-1", "tkt-2"] })).rejects.toThrow(/said no.*“brief\.txt”.*Nothing was sent/s);
+    expect(kitBrowser.asked).toEqual([
+        "Your agent wants to send a prompt to ChatGPT and bring back its answer. Allow it?",
+        "Your agent wants to give chatgpt.com 2 files: “brief.txt” (9 bytes), “notes.txt” (6 bytes) from its sandbox. Allow it?",
+    ]);
     expect(kitBrowser.fake?.attached).toEqual([]);
     expect(kitBrowser.fake?.sent).toEqual([]);
     expect(kitBrowser.tabs.map((tab) => tab.id)).toEqual([7]);

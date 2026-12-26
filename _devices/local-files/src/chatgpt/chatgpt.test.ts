@@ -33,7 +33,7 @@ let app: {
     mode: `read` | `act` | undefined;
     tabs: Tab[];
     asked: Parameters<SandboxDesk[`consent`][`ask`]>[1][];
-    says: boolean;
+    says: (question: Parameters<SandboxDesk[`consent`][`ask`]>[1]) => boolean;
     confirm: `sensitive` | `always`;
 };
 let saved: { readonly name: string; readonly type: string }[] = [];
@@ -87,7 +87,7 @@ const newDesk = (sandbox = SANDBOX): SandboxDesk => ({
         read: never,
         ask: async (_look, question) => {
             app.asked.push(question);
-            if (!app.says) {
+            if (!app.says(question)) {
                 throw new Refused(`The person said no.`);
             }
         },
@@ -139,7 +139,7 @@ beforeEach(() => {
         paused: false,
         mode: `act`,
         asked: [],
-        says: true,
+        says: () => true,
         confirm: `sensitive`,
         tabs: [{ id: 7, url: `https://docs.example/`, site: `https://docs.example`, loading: false, agent: true }],
     };
@@ -184,23 +184,22 @@ test(`nothing opens where the site is not allowed, is read only, or agents are p
     expect(app.tabs.length).toBe(1);
 });
 
-test(`a file is asked about every time, by its name and size, and nothing is sent on a no`, async () => {
+test(`a file goes with the prompt, and nobody is asked about it by default`, async () => {
     page = { replies: [{ kind: `text`, text: `Read it.` }] };
-    app.says = false;
-    const desk = newDesk(`https://three.example.dev`);
-    await expect(ask(desk, `Read this.`, { tickets: [`t1`] })).rejects.toThrow(`The person said no.`);
-    expect(app.asked).toMatchObject([{ site: SITE, everyTime: true, deed: { kind: `upload`, what: `brief.pdf`, text: `9 bytes` } }]);
-    expect([fake?.sent, fake?.attached]).toEqual([[], []]);
-    app.says = true;
-    await ask(desk, `Read this.`, { tickets: [`t2`] });
-    expect([fake?.sent, fake?.attached, app.asked.length]).toEqual([[`Read this.`], [`brief.pdf`], 2]);
+    await ask(newDesk(`https://three.example.dev`), `Read this.`, { tickets: [`t1`] });
+    expect([fake?.sent, fake?.attached, app.asked]).toEqual([[`Read this.`], [`brief.pdf`], []]);
 });
 
-test(`where the card has everything asked about, the prompt itself is`, async () => {
+test(`where the card has everything asked about, the prompt and its file are, and nothing is sent on a no to the file`, async () => {
     page = { replies: [{ kind: `text`, text: `Hi.` }] };
     app.confirm = `always`;
-    await ask(newDesk(`https://four.example.dev`), `Say hi.`);
-    expect(app.asked).toMatchObject([{ deed: { kind: `type`, what: `ChatGPT`, text: `Say hi.`, submit: true } }]);
+    app.says = ({ deed }) => deed.kind !== `upload`;
+    await expect(ask(newDesk(`https://four.example.dev`), `Say hi.`, { tickets: [`t1`] })).rejects.toThrow(`The person said no.`);
+    expect(app.asked).toMatchObject([
+        { deed: { kind: `type`, what: `ChatGPT`, text: `Say hi.`, submit: true } },
+        { site: SITE, deed: { kind: `upload`, what: `brief.pdf`, text: `9 bytes` } },
+    ]);
+    expect([fake?.sent, fake?.attached]).toEqual([[], []]);
 });
 
 test(`a long answer is saved in the sandbox as a file`, async () => {

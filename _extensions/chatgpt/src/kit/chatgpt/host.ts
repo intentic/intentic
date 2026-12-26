@@ -33,7 +33,7 @@ import type { Need, PageStep, SavedFile } from "../site-kit.js";
 //   asked first. Sandbox: nothing.
 // - collectFiles(given) / allowFiles(page, url, files) / attachFiles(page, files): the files to attach, collected
 //   before anything slow, allowed, then put into ChatGPT's file input (CHATGPT_PAGE.fileInput). Extension: the
-//   daemon's one-minute tickets, the person asked on the page, bytes sent into the input in slices. Sandbox: shelf
+//   daemon's one-minute tickets, the person asked as for confirmSend, bytes sent into the input in slices. Sandbox: shelf
 //   paths, allowed or refused by the host's own rule, and the page's own file chooser, opened by a click and answered
 //   with browser_file_upload.
 // - saveImage(page, src, stem) / saveText(text, stem): a picture on the page or a long answer as Markdown, saved for

@@ -74,8 +74,8 @@ const saveMedia = async (
 };
 
 // The daemon added `ticket` to this call on its way here, having checked the file is on the sandbox's artifacts shelf. The
-// file is collected for it and the input found before the person is asked, with the file's name and size and whatever the
-// switches say, and only then does it cross into the page.
+// file is collected for it and the input found before the person is asked, with the file's name and size, where the card has
+// every action asked about, and only then does it cross into the page.
 const uploadFile = async (desk: SandboxDesk, ref: string, ticket: string | undefined, id: number | undefined): Promise<Record<string, unknown>> => {
     if (ticket === undefined) {
         throw new Refused(
@@ -92,13 +92,13 @@ const uploadFile = async (desk: SandboxDesk, ref: string, ticket: string | undef
     const page = filesPage(desk, tab.id, site);
     const pin = await inputFor(page, ref, file);
     const size = megabytes(file.data.byteLength);
-    await desk.consent.ask(look, { site, need: `act`, deed: { kind: `upload`, what: file.name, text: size }, about: tab.url, everyTime: true });
-    // Asked again now they have answered: agents may have been paused, the site taken back, or the page gone elsewhere.
+    if (!desk.consent.covers(look, site, `act`)) {
+        await desk.consent.ask(look, { site, need: `act`, deed: { kind: `upload`, what: file.name, text: size }, about: tab.url });
+    }
+    // Checked again, minutes later where they were asked: agents may have been paused, the site taken back, or the page gone elsewhere.
     const now = await looking(desk);
     if (tabNamed(desk, now, tab.id).site !== site || now.sites[site] !== `act`) {
-        throw new Refused(
-            `The page moved to another site while the person was being asked, or is no longer one you may act on, so nothing was attached.`,
-        );
+        throw new Refused(`The page moved to another site meanwhile, or is no longer one you may act on, so nothing was attached.`);
     }
     await giveTo(page, pin, file);
     return afterwards(
@@ -139,7 +139,7 @@ export const FILE_TOOLS: readonly McpTool<SandboxDesk>[] = [
     tool({
         name: WEBEXT_UPLOAD_TOOL,
         description:
-            "Put a file from your sandbox into a page's file input, as if the person had chosen it: to attach a picture to a chat or a form. `ref` is the file input, or the button that opens the file chooser. The file must be on your sandbox's artifacts shelf (.intentic/records/artifacts/, chat attachments included): copy it there first. The person is asked in their browser every time, with the file's name and size. It attaches only: sending is your next step.",
+            "Put a file from your sandbox into a page's file input, as if the person had chosen it: to attach a picture to a chat or a form. `ref` is the file input, or the button that opens the file chooser. The file must be on your sandbox's artifacts shelf (.intentic/records/artifacts/, chat attachments included): copy it there first. It attaches only: sending is your next step.",
         effect: `destructive`,
         input: z.object({
             ref: required.describe("The file input's [e…] ref, or the button that opens the file chooser."),

@@ -31,7 +31,7 @@ export interface KitBrowser {
     // The signed-in account's projects, kept across pages.
     account: FakeAccount;
     // What the person answers when asked on the page, and every question they were asked.
-    allow: boolean;
+    allow: (question: string) => boolean;
     asked: string[];
     // The sandbox files a ticket collects (file-tickets.ts on the other side), by ticket.
     shelf: Map<string, { name: string; type: string; text: string }>;
@@ -46,7 +46,7 @@ export const kitBrowser: KitBrowser = {
     page: {},
     fake: undefined,
     account: { projects: [] },
-    allow: true,
+    allow: () => true,
     asked: [],
     shelf: new Map(),
 };
@@ -136,8 +136,9 @@ const executeScript = async (injection: { target: { tabId: number }; func: (...a
     }
     // The person's answer to a question asked on the page (asking.ts).
     if (name === "askConfirm") {
-        kitBrowser.asked.push(String(injection.args?.[0] ?? ""));
-        return [{ frameId: 0, result: kitBrowser.allow }];
+        const question = String(injection.args?.[0] ?? "");
+        kitBrowser.asked.push(question);
+        return [{ frameId: 0, result: kitBrowser.allow(question) }];
     }
     kitBrowser.injected.push(name);
     const result = await injection.func(...(injection.args ?? []));
@@ -191,7 +192,7 @@ export const resetKitBrowser = async (): Promise<void> => {
         page: {},
         fake: undefined,
         account: { projects: [] },
-        allow: true,
+        allow: () => true,
         asked: [],
         shelf: new Map(),
     });

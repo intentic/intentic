@@ -54,7 +54,7 @@ const SendSchema = z.object({ ...CHATGPT_SEND_FIELDS, ...where });
 const ReadSchema = z.object({ ...CHATGPT_READ_FIELDS, ...where });
 
 const IN_THEIR_BROWSER =
-    "With `browser`, it runs in the person's own browser instead, where chatgpt.com must be allowed in read and act and the person is asked before any file goes.";
+    "With `browser`, it runs in the person's own browser instead, where chatgpt.com must be allowed in read and act.";
 
 const text = (words: string, isError = false): ToolResult => (isError ? { content: [{ type: "text", text: words }], isError: true } : { content: [{ type: "text", text: words }] });
 

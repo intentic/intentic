@@ -268,8 +268,8 @@ const personalize = async (host: ChatgptHost, page: number, request: ChatRequest
     }
 };
 
-// Puts each file into ChatGPT's own file input, once the host has allowed all of them (the extension asks the person
-// every time, as upload_file asks: a sandbox file reaching a website is theirs to allow).
+// Puts each file into ChatGPT's own file input, once the host has allowed all of them (the person's own browser asks
+// them when their card has every action asked first).
 const attach = async <File>(host: ChatgptHost<File>, page: number, url: string, files: readonly File[]): Promise<void> => {
     if (files.length === 0) {
         return;
