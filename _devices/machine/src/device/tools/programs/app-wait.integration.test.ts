@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceTimersByTimeAsync, realYield, SETTLES, waitFor } from "@intentic/testing/bun";
 import { LOG_FALLBACK_MS, waitForEarlyExit, waitForEnd, waitForLogMatch } from "./app-wait.js";
+import { RECHECK_MS } from "./file-changes.js";
 
 /* app_logs / app_status with waitFor or untilExit: the call answers on the event it waits for (a line landing in the
    log, the program's exit) rather than the agent calling again and again, and at its timeout at the latest (2026-10-20).
@@ -18,7 +19,7 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
-// The fallback and timeout clocks are frozen throughout: only a file event can bring a line in.
+// The clocks are frozen but for the watch's own re-check, far short of the fallback: only a file event can bring a line in.
 test("a log that does not exist yet is followed from the moment it appears, and each line is heard as it lands", async () => {
     const log = join(dir, "later.log");
     const reads: string[] = [];
@@ -33,6 +34,8 @@ test("a log that does not exist yet is followed from the moment it appears, and 
     await waitFor(() => expect(reads).toContain("starting\n"), SETTLES);
     expect(outcome).toBeUndefined();
     await appendFile(log, "Listening on :8080\n");
+    // Only now: the runtime can drop this append's event, and the re-check the first line's event left pending reads it then.
+    await advanceTimersByTimeAsync(RECHECK_MS);
     await waitFor(() => expect(outcome).toBe("matched"), SETTLES);
     await waiting;
 });
