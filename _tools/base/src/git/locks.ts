@@ -23,21 +23,23 @@ const readProcFile = (path: string): Promise<string> =>
         throw error;
     });
 
-// One process: is it git, by its comm or by its argv[0]'s basename.
-const processIsGit = async (pidDir: string): Promise<boolean> => {
+// One process: is it git, by its comm or by its argv[0]'s basename, and does it name `about` where one is given.
+const processIsGit = async (pidDir: string, about: string | undefined): Promise<boolean> => {
     const comm = (await readProcFile(join(pidDir, "comm"))).trim();
-    if (isGitName(comm)) {
+    if (isGitName(comm) && about === undefined) {
         return true;
     }
-    const argv0 = (await readProcFile(join(pidDir, "cmdline"))).split("\0")[0] ?? "";
-    return argv0 !== "" && isGitName(basename(argv0));
+    const argv = (await readProcFile(join(pidDir, "cmdline"))).split("\0");
+    const argv0 = argv[0] ?? "";
+    return (isGitName(comm) || (argv0 !== "" && isGitName(basename(argv0)))) && (about === undefined || argv.includes(about));
 };
 
 /**
  * Whether any git process is running in this PID namespace: true, false, or undefined when /proc cannot say (not
- * Linux, or a process that could not be read for any reason but having exited).
+ * Linux, or a process that could not be read for any reason but having exited). `about` asks only for one with that
+ * path among its arguments, as every git the runner starts has the directory it works in.
  */
-export const gitProcessRunning = async (procRoot = "/proc"): Promise<boolean | undefined> => {
+export const gitProcessRunning = async (procRoot = "/proc", about?: string): Promise<boolean | undefined> => {
     try {
         const pids = (await readdir(procRoot)).filter((name) => /^\d+$/.test(name));
         // This process is one, so a listing with none is not a /proc.
@@ -45,7 +47,7 @@ export const gitProcessRunning = async (procRoot = "/proc"): Promise<boolean | u
             return undefined;
         }
         for (const pid of pids) {
-            if (await processIsGit(join(procRoot, pid))) {
+            if (await processIsGit(join(procRoot, pid), about)) {
                 return true;
             }
         }

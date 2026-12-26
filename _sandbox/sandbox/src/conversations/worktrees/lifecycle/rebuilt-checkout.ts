@@ -4,6 +4,7 @@ import { mapPool } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import type { GitRunner } from "@intentic/base/git";
 import { withPrivateIndex } from "../../../git/git.js";
+import { markFinished, markUnfinished } from "../../../workspace/layout/unfinished-checkout.js";
 import { CHECKOUT_WORKERS } from "./shared-checkout.js";
 
 // A FOLDER WHERE A CHECKOUT BELONGS IS NOT YET A CHECKOUT. Where root records a nested repo as a submodule, checking root
@@ -41,15 +42,20 @@ export const refillCheckout = async (target: string, git: GitRunner): Promise<bo
     if (tracked === 0 || missing.length < tracked) {
         return false;
     }
+    // From an empty index git checks every path before it writes one; from the checkout's own it would write none, as that
+    // already holds them. The checkout's own stays as it is, so a failure here is met again as it was.
+    await withPrivateIndex((env) => git(target, ["read-tree", "-n", "-mu", "HEAD"], env));
+    // Only once nothing stands in the way: an unfinished checkout is finished over whatever does.
+    await markUnfinished(target);
     try {
-        // From an empty index git checks every path before it writes one; from the checkout's own it would write none, as
-        // that already holds them. The checkout's own stays as it is, so a failure here is met again as it was.
         await withPrivateIndex((env) => git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"], env));
     } catch (error) {
         // A write that stopped halfway (a full disk) must not pass for a checkout holding some of its files next time.
         // allow(silent-catch): the failure worth telling is the one rethrown.
         await mapPool(missing, REMOVED_AT_ONCE, (path) => rm(join(target, path), { force: true }).catch(() => undefined));
+        await markFinished(target);
         throw error;
     }
+    await markFinished(target);
     return true;
 };

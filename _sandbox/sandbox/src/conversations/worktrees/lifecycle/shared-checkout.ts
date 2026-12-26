@@ -3,6 +3,7 @@ import { chmod, copyFile, mkdir, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import type { GitRunner } from "@intentic/base/git";
+import { markFinished, UNFINISHED_LOCK } from "../../../workspace/layout/unfinished-checkout.js";
 
 // A CHECKOUT THAT SHARES ITS FILES' BLOCKS WITH THE MAIN ONE (2026-12-22). Every conversation gets a full copy of each
 // repository it works in, and nearly all of it is what the main checkout holds already: measured that day on four
@@ -107,13 +108,14 @@ export const addWorktreeShared = async (main: string, target: string, args: read
         await git(main, [...CHECKOUT_WORKERS, "worktree", "add", ...args]);
         return;
     }
-    await git(main, ["worktree", "add", "--no-checkout", ...args]);
+    await git(main, ["worktree", "add", "--no-checkout", ...UNFINISHED_LOCK, ...args]);
     try {
         await fillShared(main, target, git, sharing);
+        await markFinished(target);
     } catch (error) {
         // As `worktree add` leaves nothing behind when it fails halfway.
         // what could not be written is the failure worth telling, not what could not be removed after it.
-        await git(main, ["worktree", "remove", "--force", target]).catch(() => undefined);
+        await git(main, ["worktree", "remove", "--force", "--force", target]).catch(() => undefined);
         throw error;
     }
 };

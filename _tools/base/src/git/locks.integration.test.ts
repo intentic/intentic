@@ -47,6 +47,12 @@ test("a git is found by its comm, by its argv[0], or as one of git's own program
     expect(await gitProcessRunning(await fakeProc([["git-remote-http", ["git-remote-https", "origin"]]]))).toBe(true);
 });
 
+test("asked about a path, only a git that has it among its arguments counts", async () => {
+    const procRoot = await fakeProc([["git", ["git", "-C", "/history/worktrees/c1", "reset"]], ["less", ["less", "/history/worktrees/c2"]]]);
+    expect(await gitProcessRunning(procRoot, "/history/worktrees/c1")).toBe(true);
+    expect(await gitProcessRunning(procRoot, "/history/worktrees/c2")).toBe(false);
+});
+
 test("a /proc that cannot be read says nothing, rather than that no git runs", async () => {
     expect(await gitProcessRunning(join(await temp(), "missing"))).toBeUndefined();
     // An empty listing is not a /proc: this process would be in one.

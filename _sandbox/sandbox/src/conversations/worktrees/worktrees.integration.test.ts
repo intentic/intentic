@@ -600,6 +600,180 @@ describe("a nested repo root records as a submodule", () => {
     });
 });
 
+// 2026-12-26: a daemon killed while it writes a checkout leaves one git knows, on its branch, with some of its files. It
+// passed for a whole one, and the sync before the next turn committed the rest as deleted.
+describe("a checkout a restart cut off", () => {
+    const FILES = Array.from({ length: 12 }, (_, index) => `f${index}.ts`);
+    const filled = async (): Promise<Awaited<ReturnType<typeof setup>> & { readonly intent: string }> => {
+        const workspace = await setup();
+        const intent = join(workspace.work, "intent");
+        await Promise.all(FILES.map((name) => writeFile(join(intent, name), `${name}\n`)));
+        await commitAll(intent, "files");
+        return { ...workspace, intent };
+    };
+    // What `git worktree add` leaves when it is killed: the record locked, no index but its lock, one file halfway and the
+    // rest not there.
+    const cutOff = async (intent: string, checkout: string): Promise<void> => {
+        const admin = await sh(checkout, "rev-parse", "--absolute-git-dir");
+        await rm(join(admin, "index"));
+        await writeFile(join(admin, "index.lock"), "");
+        await writeFile(join(admin, "locked"), "initializing");
+        await writeFile(join(checkout, "f1.ts"), "");
+        await Promise.all(FILES.slice(2).map((name) => rm(join(checkout, name))));
+        expect(await sh(intent, "worktree", "list", "--porcelain")).toContain("locked initializing");
+    };
+    const expectWhole = async (checkout: string): Promise<void> => {
+        expect(await sh(checkout, "status", "--porcelain")).toBe("");
+        expect(await readFile(join(checkout, "f1.ts"), "utf8")).toBe("f1.ts\n");
+        expect(existsSync(join(await sh(checkout, "rev-parse", "--absolute-git-dir"), "locked"))).toBe(false);
+    };
+
+    test("is read as retired and never committed until the next turn finishes it", async () => {
+        const { work, intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        const checkout = join(created.cwd, "intent");
+        const tip = await sh(intent, "rev-parse", "agent/c1");
+        await cutOff(intent, checkout);
+
+        expect(await worktrees.attached("c1", "intent")).toBe(false);
+        expect(await commitWorktreeRemainder("intent", checkout, "Agent: Fix the parser", work)).toBe(false);
+
+        await worktrees.ensure("c1", created.repos);
+
+        await expectWhole(checkout);
+        expect(await worktrees.attached("c1", "intent")).toBe(true);
+        expect(await sh(intent, "rev-parse", "agent/c1")).toBe(tip);
+    });
+
+    test("retires with its branch whole, and comes back", async () => {
+        const { intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        const tip = await sh(intent, "rev-parse", "agent/c1");
+        await cutOff(intent, join(created.cwd, "intent"));
+
+        await worktrees.retire("c1", created.repos, "Fix the parser");
+        expect(await sh(intent, "rev-parse", "agent/c1")).toBe(tip);
+        expect(await sh(intent, "worktree", "list", "--porcelain")).not.toContain("agent/c1");
+
+        await worktrees.ensure("c1", created.repos);
+        await expectWhole(join(created.cwd, "intent"));
+    });
+
+    test("comes back where its folder went and git still holds its record locked", async () => {
+        const { intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        await cutOff(intent, join(created.cwd, "intent"));
+        await rm(created.cwd, { recursive: true, force: true });
+
+        await worktrees.ensure("c1", created.repos);
+        await expectWhole(join(created.cwd, "intent"));
+        expect(await worktrees.attached("c1", "intent")).toBe(true);
+    });
+
+    test("is taken up by the first turn it was being made for, at the commit it was cut from", async () => {
+        const { intent, worktrees } = await filled();
+        const base = await sh(intent, "rev-parse", "main");
+        const { cwd } = await worktrees.ensure("c1", []);
+        await cutOff(intent, join(cwd, "intent"));
+        await writeFile(join(intent, "later.ts"), "later\n");
+        await commitAll(intent, "main moved on");
+
+        // Never recorded, so the retry opens the conversation again.
+        const { repos } = await worktrees.ensure("c1", []);
+
+        await expectWhole(join(cwd, "intent"));
+        expect(repos.find(({ repo }) => repo === "intent")).toEqual({ repo: "intent", base });
+    });
+
+    test("narrowed to some folders, is finished to those alone", async () => {
+        const { work, historyRoot } = await filled();
+        const intent = join(work, "intent");
+        for (const dir of ["kept", "left"]) {
+            await mkdir(join(intent, dir));
+            await writeFile(join(intent, dir, "a.ts"), `${dir}\n`);
+        }
+        await commitAll(intent, "two folders");
+        // The daemon dies where the files were about to be written: that git never answers.
+        let died = (): void => undefined;
+        const death = new Promise<void>((resolve) => {
+            died = resolve;
+        });
+        const make = (git: GitRunner): ReturnType<typeof createAgentWorktrees> =>
+            createAgentWorktrees({ workspace: workspacePaths(work), worktreesRoot: join(historyRoot, "worktrees"), historyRoot, isolation: noIsolation(work, historyRoot), logger, perf }, git);
+        const dying = make((dir, args, env) => {
+            if (args.includes("read-tree") && dir.endsWith("/intent")) {
+                died();
+                return new Promise(() => undefined);
+            }
+            return defaultGit(dir, args, env);
+        });
+        const scope = ["intent/kept"];
+        void dying.ensure("c1", [], undefined, undefined, undefined, undefined, undefined, undefined, scope);
+        await death;
+
+        const restarted = make(defaultGit);
+        expect(await restarted.attached("c1", "intent")).toBe(false);
+        const { cwd } = await restarted.ensure("c1", [], undefined, undefined, undefined, undefined, undefined, undefined, scope);
+
+        const checkout = join(cwd, "intent");
+        await expectWhole(checkout);
+        expect(existsSync(join(checkout, "kept", "a.ts"))).toBe(true);
+        expect(existsSync(join(checkout, "left"))).toBe(false);
+    });
+
+    // Killed alone, the daemon leaves its git writing; that git fails on the pipe nobody reads and takes the checkout away.
+    test("is made again where the git that outlived the restart takes it away", async () => {
+        const { intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        const checkout = join(created.cwd, "intent");
+        const admin = await sh(checkout, "rev-parse", "--absolute-git-dir");
+        await cutOff(intent, checkout);
+        // Reads as a git at work on the checkout: its name, and the path among its arguments.
+        const outliving = exec("bash", ["-c", `exec -a git bash -c 'sleep 0.5; rm -rf "$1" "$2"' _ "$1" "$2"`, "_", checkout, admin]);
+
+        await worktrees.ensure("c1", created.repos);
+
+        await outliving;
+        await expectWhole(checkout);
+        expect(await worktrees.attached("c1", "intent")).toBe(true);
+    });
+
+    test("stops the turn, untouched, where it cannot be finished", async () => {
+        const { intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        const checkout = join(created.cwd, "intent");
+        await cutOff(intent, checkout);
+        const tip = await sh(intent, "rev-parse", "agent/c1");
+        await sh(intent, "update-ref", "-d", "refs/heads/agent/c1");
+
+        await expect(worktrees.ensure("c1", created.repos)).rejects.toThrow();
+        expect((await readdir(checkout)).toSorted()).toEqual([".git", "deploy.config.ts", "f0.ts", "f1.ts"]);
+
+        await sh(intent, "update-ref", "refs/heads/agent/c1", tip);
+        await worktrees.ensure("c1", created.repos);
+        await expectWhole(checkout);
+    });
+
+    test("whose folder is gone gives its branch and path back at the next start; a lock a person set stays", async () => {
+        const { intent, worktrees } = await filled();
+        const created = await worktrees.ensure("c1", []);
+        const other = await worktrees.ensure("c2", []);
+        await cutOff(intent, join(created.cwd, "intent"));
+        await sh(intent, "worktree", "lock", "--reason", "mine", join(other.cwd, "intent"));
+        await rm(created.cwd, { recursive: true, force: true });
+        await rm(other.cwd, { recursive: true, force: true });
+
+        await worktrees.prune(
+            () => ["c1", "c2"],
+            () => [],
+        );
+
+        const listed = await sh(intent, "worktree", "list", "--porcelain");
+        expect(listed).not.toContain("agent/c1");
+        expect(listed).toContain("locked mine");
+    });
+});
+
 // Pass 1 commits without the repo lock and pass 2 may queue behind a land for it; a kept job or background process is
 // still writing meanwhile. What lands in that window is removed by `worktree remove --force`, so it must reach the branch.
 test("retire keeps work written after the first preserve, while the checkout waits for the repo lock", async () => {

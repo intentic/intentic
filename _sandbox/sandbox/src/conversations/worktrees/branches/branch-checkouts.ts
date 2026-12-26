@@ -12,6 +12,7 @@ import { lockedBranchOf } from "../../../git/main-line-lock.js";
 import { checkedOutBranch } from "../../../store/git/git-dir.js";
 import { refShaFromFiles } from "../../../store/git/head-files.js";
 import { isValidRepoId } from "../../../workspace/layout/repo-discovery.js";
+import { finishCheckout } from "../../../workspace/layout/unfinished-checkout.js";
 import type { AgentWorktrees } from "../worktrees.js";
 
 // A branch checkout lives beside the shared workspace, laid out like /work. Branch sessions land uncommitted work
@@ -115,7 +116,7 @@ const ensureHeld = async (held: Held, repo: string, branch: string): Promise<str
     const { git } = held;
     const main = await admissible(held, repo, branch);
     const dir = held.checkoutDir(repo, branch);
-    if ((await checkedOutBranch(dir)) === branch) {
+    if ((await checkedOutBranch(dir)) === branch && (await finishCheckout(dir, git)) !== "gone") {
         return dir;
     }
     await localBranch(main, repo, branch, git);

@@ -16,6 +16,7 @@ import { namedByProgram, readRunningPrograms, type RunningProgram } from "../../
 import { removeQuietly } from "../build-outputs/build-outputs.js";
 import { warmCheckout, type WarmRequest } from "../build-outputs/warm-checkout.js";
 import type { SeedOutcome } from "../build-outputs/warm-seed.js";
+import { finishCheckout, releaseGoneCheckouts } from "../../../workspace/layout/unfinished-checkout.js";
 import { addWorktreeShared } from "../lifecycle/shared-checkout.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 
@@ -188,7 +189,11 @@ const removeBase = async (ctx: Context, base: Located): Promise<void> => {
 
 // Adds the base under the repo's lock, or restores one standing to its commit; true when this call made it.
 const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
-    if ((await headOf(ctx, base.dir)) === base.commit) {
+    const finishing = (await headOf(ctx, base.dir)) === base.commit ? await finishCheckout(base.dir, ctx.git) : "gone";
+    if (finishing === "finished") {
+        return true;
+    }
+    if (finishing === "whole") {
         const { stdout } = await ctx.git(base.dir, ["status", "--porcelain", "--untracked-files=no"]);
         if (stdout.trim() !== "") {
             ctx.deps.logger.warn({ base: base.dir }, "bases: a base's tracked files were edited; restored to its commit");
@@ -210,6 +215,7 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
         // A base's folder can be gone with git still naming it: backups leave the bases out (ic sandbox/backup.rs, they
         // are made again from their commit), so a restored sandbox has the links and none of the folders, and git
         // refuses to add a worktree where a missing one is registered.
+        await releaseGoneCheckouts(ctx.deps.mainDir(base.repo));
         // a link prune cannot drop is dropped by the next; the add below says what is wrong.
         await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
         await addWorktreeShared(ctx.deps.mainDir(base.repo), base.dir, ["--detach", "-q", base.dir, base.commit], ctx.git);

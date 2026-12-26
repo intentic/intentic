@@ -3,7 +3,7 @@ import { pathExists } from "@intentic/base/fs";
 import { politeGit } from "@intentic/base/git";
 import type { Logger } from "pino";
 import type { Services } from "../../../composition.js";
-import { restoreEmptiedTree } from "../../../git/gitlinks/emptied-submodule.js";
+import { type BranchStand, restoreEmptiedTree } from "../../../git/gitlinks/emptied-submodule.js";
 import { submodulePaths } from "../../../git/gitlinks/gitlinks.js";
 import { restoreLostGitlinks } from "../../../git/gitlinks/lost-gitlinks.js";
 import { type IsolatedAgent, isIsolated } from "../../registry/agents-store.js";
@@ -22,7 +22,7 @@ const repaired = <T>(
     services: RepairServices,
     entry: IsolatedAgent,
     repo: string,
-    repair: (main: string, branch: string, since: string) => Promise<T>,
+    repair: (main: string, branch: string, stand: BranchStand) => Promise<T>,
 ): Promise<T | undefined> => {
     const { agentWorktrees, agents, conversations } = services;
     // The land's own order, its lock and then the repo's (child-checkout-retirement.ts), both read again under them: a
@@ -34,7 +34,8 @@ const repaired = <T>(
             if (composed === undefined || (await pathExists(agentWorktrees.worktreeDir(entry.id, repo)))) {
                 return undefined;
             }
-            return repair(agentWorktrees.mainDir(repo), entry.placement.branch, composed.landedTip ?? composed.base);
+            const stand = { since: composed.landedTip ?? composed.base, base: composed.base, startedAt: entry.createdAt };
+            return repair(agentWorktrees.mainDir(repo), entry.placement.branch, stand);
         }),
     );
 };
@@ -65,7 +66,7 @@ export const restoreLostSubmodules = async (services: RepairServices, logger: Lo
                     count += 1;
                     logger.info({ conversationId: id, repo }, "agents: every file its branch had lost with a rebuilt checkout is back on it");
                 }
-                const paths = ((await declares(repo)) ? await repaired(services, entry, repo, restoreLostGitlinks) : undefined) ?? [];
+                const paths = ((await declares(repo)) ? await repaired(services, entry, repo, (main, branch, { since }) => restoreLostGitlinks(main, branch, since)) : undefined) ?? [];
                 if (paths.length > 0) {
                     count += 1;
                     logger.info({ conversationId: id, repo, paths }, "agents: submodules its branch had lost with its checkout are recorded again");

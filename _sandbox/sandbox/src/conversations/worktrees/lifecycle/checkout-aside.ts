@@ -7,6 +7,7 @@ import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import type { Logger } from "pino";
 import { opt } from "../../../opt.js";
 import { repositoryOf } from "../../../store/git/git-dir.js";
+import { markFinished, UNFINISHED_LOCK } from "../../../workspace/layout/unfinished-checkout.js";
 import { addWorktreeShared, CHECKOUT_WORKERS, type Sharing } from "./shared-checkout.js";
 
 // WHAT A CONVERSATION WROTE WHERE A REPOSITORY'S CHECKOUT NOW HAS TO STAND. A nested repo the conversation does not
@@ -138,7 +139,8 @@ export const addWorktree = async (
         await addCheckoutOver(place, main, () => addWorktreeShared(main, target, args, git, sharing));
         return;
     }
-    await addCheckoutOver(place, main, () => git(main, ["worktree", "add", "--no-checkout", ...args]));
+    await addCheckoutOver(place, main, () => git(main, ["worktree", "add", "--no-checkout", ...UNFINISHED_LOCK, ...args]));
     await git(target, ["sparse-checkout", "set", "--cone", ...cone]);
     await git(target, [...CHECKOUT_WORKERS, "read-tree", "-mu", "HEAD"]);
+    await markFinished(target);
 };

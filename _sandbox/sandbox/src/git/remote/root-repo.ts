@@ -7,6 +7,7 @@ import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { defaultGit, gitInit, gitStageAll, type GitRunner } from "@intentic/base/git";
 import { repoGitDir, rootExcludes, syncRootExcludes } from "../../workspace/layout/git-layout.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
+import { isUnfinished } from "../../workspace/layout/unfinished-checkout.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
 import { latchedMainBranch } from "../main-line-lock.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
@@ -241,6 +242,10 @@ export const captureWorktreeRemainder = async (
     git: GitRunner = defaultGit,
     leave: readonly string[] = [],
 ): Promise<RemainderCapture> => {
+    // What a cut-off checkout lacks was never written, not deleted, and the rest of it is what HEAD holds.
+    if (await isUnfinished(dir)) {
+        return "clean";
+    }
     // Never onto a line someone else stands on: a conversation's checkout found on the main line or on a branch another
     // checkout holds is detached in place first (worktree-links.ts). The shared checkout itself is never detached.
     const main = repo === "root" ? workspaceRoot : join(workspaceRoot, repo);
