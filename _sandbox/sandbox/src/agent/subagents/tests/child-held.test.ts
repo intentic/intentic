@@ -63,8 +63,15 @@ describe("settling a held child", () => {
         expect(recorded).toEqual([{ id: "held", outcome: expect.objectContaining({ landed: true, changed: false, conflicts: [] }) }]);
     });
 
-    it("records nothing for a child whose work nothing holds", async () => {
-        const { services, recorded } = fleet([child("landed")], { landed: "landed" });
+    // 2026-12-25: right after a cherry-pick the child reads landed by content, for as long as those files stand still.
+    it("records it as well where the child already reads as landed, its refusal still on the record", async () => {
+        const { services, recorded } = fleet([child("ported")], { ported: "landed" });
+        await expect(settleHeldChild(services, parent, "ported")).resolves.toEqual({ ok: true, note: expect.stringContaining("Recorded as brought in") });
+        expect(recorded).toEqual([{ id: "ported", outcome: expect.objectContaining({ landed: true, changed: false, conflicts: [] }) }]);
+    });
+
+    it("records nothing for a child whose every commit is counted already", async () => {
+        const { services, recorded } = fleet([child("landed", { landing: {} })], { landed: "landed" });
         await expect(settleHeldChild(services, parent, "landed")).resolves.toEqual({ ok: true, note: expect.stringContaining("Nothing of it is held") });
         expect(recorded).toEqual([]);
     });

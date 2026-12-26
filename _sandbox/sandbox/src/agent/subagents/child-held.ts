@@ -78,7 +78,7 @@ export const mergeChild = async (services: Services, parent: ChildParent, childI
     return mergeOutcome(result, target.kind === "parent" ? "your checkout" : "the main tree", childId);
 };
 
-/** Records a held child's work as already brought in by its parent; refused for anyone else's child, a running one, and work nothing holds. */
+/** Records a child's work as already brought in by its parent; refused for anyone else's child and a running one, and recording nothing where every commit of it is counted already. */
 export const settleHeldChild = async (services: HeldWorkDeps, parent: ChildParent, childId: string): Promise<ChildActionResult> => {
     const entry = services.agents.entry(childId);
     if (entry === undefined || !isIsolated(entry) || !ownedBy(entry, parent.conversationId)) {
@@ -87,12 +87,12 @@ export const settleHeldChild = async (services: HeldWorkDeps, parent: ChildParen
     if (services.conversations.running(childId)) {
         return { ok: false, message: "It is still working, so its work is not settled yet." };
     }
-    if (!heldNow(services, childId)) {
-        return { ok: true, note: "Nothing of it is held: its work already went where it was headed, or it made none. Nothing was recorded." };
-    }
+    // Asked of the record, never of how the card reads now: right after the parent brings the work in, the standing finds
+    // it there by content and reads `landed`, and that stops holding as the parent's files move on. On 2026-12-25 a settle
+    // said in that hour recorded nothing, and the child clashed again on its next turn, over work main had held for 13 hours.
     const answer = await settleByHand(services, childId);
     if (!answer.settled) {
-        return { ok: false, message: "Nothing was recorded: its branch holds nothing the record does not already count." };
+        return { ok: true, note: "Nothing of it is held: its work already went where it was headed, or it made none. Nothing was recorded." };
     }
     services.logger.info({ parent: parent.conversationId, child: childId }, "subagents: a parent recorded a held child's work as brought in by hand");
     return {

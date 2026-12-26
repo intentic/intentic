@@ -3,7 +3,7 @@ import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { RepoBase } from "@intentic/sandbox-contract/schemas/agent";
 import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
 import { defaultGit, inGitCallerPart, withGitCallerPart } from "@intentic/base/git";
-import { type RepoSync, type SyncGate, syncConversation, syncMoved } from "../../../conversations/land/sync.js";
+import { rebasedByHand, type RepoSync, type SyncGate, syncConversation, syncMoved } from "../../../conversations/land/sync.js";
 import { mainLineSha } from "../../../git/main-line-tip.js";
 import type { MainCatchUp } from "../main-catch-up.js";
 import { opt } from "../../../opt.js";
@@ -79,20 +79,18 @@ const rebaser =
         const recorded = new Map((worktreeOf(current)?.repos ?? []).map((composed) => [composed.repo, composed]));
         // A repo started from a branch follows that branch's checkout, brought to its tip first (branch-land.ts).
         const lines = await branchLinesOf(deps, worktreeOf(current));
-        const synced = await deps.perf.track("agent.sync", { id: conversationId }, () =>
-            syncConversation(
-                deps.agentWorktrees,
-                conversationId,
-                carriedNow(deps, conversationId, worktree).map(({ repo, base }) => ({ repo, base: recorded.get(repo)?.base ?? base, landedTip: recorded.get(repo)?.landedTip, line: lines.get(repo)?.dir })),
-                current?.social.title?.text,
-                upstream,
-                defaultGit,
-                gate,
-            ),
-        );
+        const carried = carriedNow(deps, conversationId, worktree).map(({ repo, base }) => ({ repo, base: recorded.get(repo)?.base ?? base, landedTip: recorded.get(repo)?.landedTip, line: lines.get(repo)?.dir }));
+        const { standing, synced } = await deps.perf.track("agent.sync", { id: conversationId }, async () => {
+            const stands = await rebasedByHand(deps.agentWorktrees, conversationId, carried, upstream);
+            return { standing: stands, synced: await syncConversation(deps.agentWorktrees, conversationId, stands, current?.social.title?.text, upstream, defaultGit, gate) };
+        });
+        const byHand = standing.filter((repo, at) => repo.base !== carried[at]?.base);
         const moved = synced.filter(syncMoved);
-        if (moved.length === 0) {
+        if (byHand.length === 0 && moved.length === 0) {
             return synced;
+        }
+        for (const { repo, base } of byHand) {
+            onto.set(repo, base);
         }
         for (const repo of moved) {
             onto.set(repo.repo, repo.onto);

@@ -354,6 +354,41 @@ interface SyncedRepo {
 
 const MAIN_LINE: Upstream = { kind: "main" };
 
+/**
+ * The repos as a sync should read them: `base` moved to where the branch now parts from the checkout it follows, for one
+ * that rebased itself onto that checkout by hand, which no sync recorded. Every other repo comes back as it was given.
+ * Whoever syncs records the moved ones, whatever the sync itself comes to. On 2026-12-25 a child told to catch up rebased
+ * onto its parent's commit while its base stayed 790 files behind: each sync replayed the parent's own commits and
+ * clashed, and its land was refused over files it never touched.
+ */
+export const rebasedByHand = <Repo extends SyncedRepo>(
+    worktrees: AgentWorktrees,
+    id: string,
+    repos: readonly Repo[],
+    upstream: Upstream,
+    git: GitRunner = defaultGit,
+): Promise<readonly Repo[]> =>
+    Promise.all(
+        repos.map(async (composed): Promise<Repo> => {
+            const { repo, base } = composed;
+            const followed = composed.line ?? (upstream.kind === "parent" ? worktrees.worktreeDir(upstream.parent, repo) : undefined);
+            const worktree = worktrees.worktreeDir(id, repo);
+            if (base === undefined || followed === undefined || !(await pathExists(join(followed, ".git"))) || !(await pathExists(join(worktree, ".git")))) {
+                return composed;
+            }
+            if (!(await worktrees.attached(id, repo))) {
+                return composed; // Standing on a branch of its own: see `standsElsewhere`.
+            }
+            const [head, tip] = await Promise.all([headSha(followed, git), headSha(worktree, git)]);
+            if (head === undefined || tip === undefined) {
+                return composed;
+            }
+            const merged = head === tip ? head : await mergeBaseOf(worktrees.mainDir(repo), head, tip, git);
+            const floor = merged === undefined ? base : await mainLineUnder(worktree, merged, base, tip, git);
+            return floor === base ? composed : { ...composed, base: floor };
+        }),
+    );
+
 // Syncs every repo of a conversation's composition; returns only repos that were behind, empty when all already sit on
 // their upstream's tip. Runs concurrently across repos: separate git dirs and branches, no shared state.
 export const syncConversation = async (
@@ -385,7 +420,7 @@ export const syncConversation = async (
 };
 
 // Re-runs the sync immediately before land, since main can move again mid-turn. Returns the composition with `base`
-// moved to each rebased repo's new sha, via the injected `recordWorktree`.
+// moved to each rebased repo's new sha (its own rebase by hand included), via the injected `recordWorktree`.
 // Structural shape this module needs off a composition row, so it takes no dependency on the registry's store types.
 type ComposedRepo = { readonly repo: string; readonly base: string; readonly landedTip?: string | undefined };
 
@@ -397,16 +432,11 @@ export const syncBeforeLand = async <Repo extends ComposedRepo>(
     upstream: Upstream = MAIN_LINE,
     git: GitRunner = defaultGit,
 ): Promise<readonly Repo[]> => {
-    const synced = await syncConversation(
-        worktrees,
-        entry.id,
-        entry.repos.map(({ repo, base, landedTip }) => ({ repo, base, landedTip, line: entry.lines?.get(repo)?.dir })),
-        entry.title,
-        upstream,
-        git,
-    );
-    const onto = new Map(synced.filter(syncMoved).map((repo) => [repo.repo, repo.onto]));
-    if (onto.size === 0) {
+    const recorded = entry.repos.map(({ repo, base, landedTip }) => ({ repo, base, landedTip, line: entry.lines?.get(repo)?.dir }));
+    const standing = await rebasedByHand(worktrees, entry.id, recorded, upstream, git);
+    const synced = await syncConversation(worktrees, entry.id, standing, entry.title, upstream, git);
+    const onto = new Map([...standing.map(({ repo, base }) => [repo, base] as const), ...synced.filter(syncMoved).map((repo) => [repo.repo, repo.onto] as const)]);
+    if (entry.repos.every(({ repo, base }) => onto.get(repo) === base)) {
         return entry.repos;
     }
     // a fresh record per repo is the point: these are the registry's own persisted rows

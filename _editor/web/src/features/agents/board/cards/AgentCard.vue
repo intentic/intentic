@@ -107,6 +107,8 @@ const emit = defineEmits<{
     // The click that opened it, if any; a modified click asks for a pane instead of focus.
     open: [event?: MouseEvent];
     review: [];
+    // The press of a child calling the reader through this card, by the child's id.
+    answer: [child: string];
     // The agent's page with its diff (the change count, a double-click), or its chat on a double-click with none (`enter`).
     changes: [];
     enter: [];
@@ -165,9 +167,14 @@ const resendable = computed(
 // each waiting card a line, on the tightest surface there is. A card that asks nothing draws no press: "Open chat" and "View
 // error" only named where a click on the card goes, as links beside the other cards' buttons. Nor does one that takes the
 // answer itself (`answeredHere`), or whose seat Send again holds. Desktop only: a phone's corner says it, and a tap opens it.
-const ask = computed(() =>
+const ownAsk = computed(() =>
     mobile.value || lane.value !== `attention` || resendable.value || answeredHere.value ? undefined : parkVerb(props.agent),
 );
+// Where the corner speaks for a child, so does the press, and it leads to that child: a click on this card opens this
+// card's own chat, on a phone too, and nothing there answers it. On 2026-12-26 a landed card stood in Attention with a
+// child's "Land conflict" in its corner and no press at all.
+const childAsk = computed(() => (chip.value?.family === true && !resendable.value ? props.call?.press : undefined));
+const ask = computed(() => ownAsk.value ?? childAsk.value?.verb);
 
 // Asks laneDrop the same question the drag already answers, so a second reading can't disagree with it on the same
 // card.
@@ -301,7 +308,7 @@ const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
 const factCuts = createFactCuts();
 // THE PRESS CARRIES THE TONE (2026-12-21): where the ask names its park ("Answer", "What it needs", verbNamesReason), the
 // corner says nothing it would only repeat.
-const pressSays = computed(() => ask.value !== undefined && verbNamesReason(props.agent));
+const pressSays = computed(() => ownAsk.value !== undefined && verbNamesReason(props.agent));
 // A watch or prompt readout carries a truncating label (AgentCardClock), so beside the facts it takes the width they leave.
 const watchShares = computed(() => clock.watchingRow.value && !watchAside.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
@@ -347,8 +354,13 @@ const openCard = (event?: MouseEvent): void => {
 };
 
 // Never a side effect of a plain click: the ask fires it, and leads where its label says (useCardFocus.drillIn).
-const reviewCard = (): void => {
-    if (!edit.editing) {
+const pressAsk = (): void => {
+    if (edit.editing) {
+        return;
+    }
+    if (ownAsk.value === undefined && childAsk.value !== undefined) {
+        emit(`answer`, childAsk.value.child);
+    } else {
         emit(`review`);
     }
 };
@@ -724,7 +736,7 @@ const grab = (event: PointerEvent): void => {
                         >
                             <!-- A stranded turn's own press, in the ask's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy || resendRests" @resend="resend" />
-                            <CardAsk v-else-if="ask !== undefined" :verb="ask" @open="reviewCard" />
+                            <CardAsk v-else-if="ask !== undefined" :verb="ask" @open="pressAsk" />
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
                                 v-if="clockInFooter"

@@ -67,6 +67,23 @@ test("work adapted on its way in is still a conflict to the probe; settling it f
     expect(await standingOf(worktrees, settled)).toBe("ready");
 });
 
+// 2026-12-25: a parent settled a child it had just cherry-picked. The probe found the work in by content, so nothing was
+// recorded, and once main had moved on the child's next turn clashed over work that had been in it for thirteen hours.
+test("settled while its work still reads as there, it stays landed once main moves on over it", async () => {
+    const { work, worktrees, cwd, conversation } = await landConversation(version("2.32.0"));
+    const tip = await commitFiles(cwd, version("2.33.0"), "agent work");
+    await commitFiles(work, version("2.33.0"), "brought in by hand");
+    const held = isolatedAgent(conversation.repos, { landing: { conflicts: report } });
+    expect(await standingOf(worktrees, held)).toBe("landed");
+
+    const { deps, recorded } = books(worktrees, held);
+    expect(await settleByHand(deps, held.id)).toEqual({ settled: true, repos: ["root"] });
+    await commitFiles(work, version("2.40.0"), "main moves on");
+    expect(await standingOf(worktrees, held)).toBe("conflict");
+    expect(recorded[0]!.repos[0]?.landedTip).toBe(tip);
+    expect(await standingOf(worktrees, isolatedAgent(recorded[0]!.repos))).toBe("landed");
+});
+
 test("a card that holds nothing records nothing", async () => {
     const { worktrees, conversation } = await landConversation();
     const { deps, recorded } = books(worktrees, isolatedAgent(conversation.repos));

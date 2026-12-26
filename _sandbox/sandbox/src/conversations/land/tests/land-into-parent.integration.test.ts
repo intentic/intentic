@@ -8,7 +8,7 @@ import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import { landAgent } from "../land.js";
 import { createLandStandings } from "../standing.js";
-import { syncConversation } from "../sync.js";
+import { syncBeforeLand, syncConversation } from "../sync.js";
 import { commitAll, commitFiles, headOf, landWorkspace, lines, read, sh, write } from "./land-workspace.testing.js";
 
 // A spawned child cut from its parent's checkout works for the parent as the parent's in-process subagents do: its own
@@ -149,6 +149,42 @@ test("syncs a child onto its parent's newest work, committing the parent's remai
 
     expect((await land(childEntry([{ repo: "root", base: parentTip }]))).landed).toBe(true);
     expect(await sh(parent, "status", "--porcelain")).toBe("?? checkout.ts");
+});
+
+// 2026-12-25: told to catch up, a child rebased itself onto its parent's commit, and its record kept the base it was cut
+// from. Each later sync then replayed the parent's own commits and clashed, and its land was refused over files it never
+// touched: 985 of them, where it had written 193.
+test("a child that rebased itself onto its parent's work owes only its own, whether or not the parent has moved on since", async () => {
+    const { worktrees, parent, child, cut, land } = await family();
+    await commitFiles(child, { "checkout.ts": CHECKOUT }, "Agent: the child's turn");
+    const caughtUp = await commitFiles(parent, { "pricing.ts": lines({ 3: "FIRST" }) }, "Agent: the parent's pricing");
+    await sh(child, "rebase", "-q", caughtUp);
+
+    const recorded: RepoRecord[][] = [];
+    const sync = (base: string) =>
+        syncBeforeLand(worktrees, { id: "c1", repos: [{ repo: "root", base }] }, async (_id, repos) => void recorded.push([...repos]), { kind: "parent", parent: "p1" });
+    expect(await sync(cut)).toEqual([{ repo: "root", base: caughtUp }]);
+
+    // The parent rewrites the very lines the child now carries from it.
+    const moved = await commitFiles(parent, { "pricing.ts": lines({ 3: "SECOND" }) }, "Agent: the parent's pricing again");
+    const repos = await sync(cut);
+    expect(repos).toEqual([{ repo: "root", base: moved }]);
+    expect(recorded).toEqual([[{ repo: "root", base: caughtUp }], [{ repo: "root", base: moved }]]);
+
+    expect((await land(childEntry(repos))).landed).toBe(true);
+    expect([await sh(parent, "status", "--porcelain"), await read(parent, "pricing.ts")]).toEqual(["?? checkout.ts", lines({ 3: "SECOND" })]);
+});
+
+test("a child's own clash after such a rebase names its own file alone", async () => {
+    const { worktrees, parent, child, cut, land } = await family();
+    const caughtUp = await commitFiles(parent, { "pricing.ts": lines({ 3: "FIRST" }) }, "Agent: the parent's pricing");
+    await sh(child, "rebase", "-q", caughtUp);
+    await commitFiles(child, { "app.ts": lines({ 2: "CHILD" }) }, "Agent: the child's turn");
+    await commitFiles(parent, { "app.ts": lines({ 2: "PARENT AGAIN" }), "pricing.ts": lines({ 3: "SECOND" }) }, "Agent: the parent carries on");
+
+    const repos = await syncBeforeLand(worktrees, { id: "c1", repos: [{ repo: "root", base: cut }] }, async () => undefined, { kind: "parent", parent: "p1" });
+    expect(repos).toEqual([{ repo: "root", base: caughtUp }]);
+    expect(pathsOf(await land(childEntry(repos)))).toEqual([{ path: "app.ts", reason: "diverged" }]);
 });
 
 // THE 2026-10-20 INCIDENT, end to end: the parent renamed a file the child then edited, and the child also moved a file
