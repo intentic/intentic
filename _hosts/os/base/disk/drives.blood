@@ -62,7 +62,7 @@ pub fn drives() -> Vec<Drive> needs { Kernel } {
 }
 
 /// What kind of drive that can be pulled out this is, or nothing when it belongs to the machine.
-priv fn kind_of(disk: str) -> str needs { Kernel } {
+pub fn kind_of(disk: str) -> str needs { Kernel } {
     if disk.starts_with("dm-") || disk.starts_with("loop") || disk.starts_with("zram") || disk.starts_with("ram") || disk.starts_with("sr") { return "" }
     let at = read_link("/sys/block/$disk") ?? ""
     if at.contains("/usb") { return "usb" }

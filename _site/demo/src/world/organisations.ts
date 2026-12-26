@@ -1,4 +1,4 @@
-import type { OrgDetail, OrgList, OrgMember, OrgRole, OrgSandbox } from "@intentic/api-contract";
+import type { OrgDetail, OrgInstallKey, OrgList, OrgMember, OrgRole, OrgSandbox } from "@intentic/api-contract";
 import type { OrgPolicyRules } from "@intentic/sandbox-contract/schemas/organisation";
 import { officeOrganisation, officeOrganisations } from "../fixture/offices/organisation";
 import { DEMO_USER } from "./account";
@@ -20,6 +20,7 @@ interface Org {
     policyVersion: number;
     members: OrgMember[];
     sandboxes: OrgSandbox[];
+    installKeys: OrgInstallKey[];
 }
 
 /** Why a write was refused, in the platform's words and status. */
@@ -39,6 +40,7 @@ const orgs: Org[] = [
         policyVersion: officeOrganisation.policyVersion,
         members: [...(officeOrganisation.members ?? []), { email: me, role: `admin`, addedAt: `2026-10-16T08:30:00.000Z` }],
         sandboxes: (officeOrganisation.sandboxes ?? []).map((sandbox) => ({ ...sandbox })),
+        installKeys: [...(officeOrganisation.installKeys ?? [])],
     },
 ];
 
@@ -61,6 +63,7 @@ export const detailOf = (org: Org): OrgDetail => {
     if (role === `admin`) {
         base.members = org.members.map((member) => ({ ...member }));
         base.sandboxes = org.sandboxes.map((sandbox) => ({ ...sandbox }));
+        base.installKeys = org.installKeys.map((key) => ({ ...key }));
     }
     return base;
 };
@@ -95,7 +98,7 @@ const raiseIfMembersOnly = (org: Org): void => {
 
 /** org.create: the caller is its first admin, and every section starts open. */
 export const createOrg = (name: string): Org => {
-    const org: Org = { id: `org-${crypto.randomUUID().slice(0, 8)}`, name, policy: { sections: {} }, policyVersion: 1, members: [{ email: me, role: `admin`, addedAt: now() }], sandboxes: [] };
+    const org: Org = { id: `org-${crypto.randomUUID().slice(0, 8)}`, name, policy: { sections: {} }, policyVersion: 1, members: [{ email: me, role: `admin`, addedAt: now() }], sandboxes: [], installKeys: [] };
     orgs.push(org);
     return org;
 };
@@ -173,6 +176,17 @@ export const unbindSandbox = (org: Org, sandboxId: string): OrgRefusal | undefin
     const before = org.sandboxes.length;
     org.sandboxes = org.sandboxes.filter((sandbox) => sandbox.id !== sandboxId);
     return org.sandboxes.length === before ? { refused: `That sandbox is not in this organisation.`, status: 404 } : undefined;
+};
+
+/** org.makeInstallKey: a stick's key, which here installs nothing. */
+export const makeInstallKey = (org: Org): string => {
+    org.installKeys.unshift({ id: crypto.randomUUID(), madeBy: me, createdAt: now(), computers: 0 });
+    return `iok_demo`;
+};
+
+/** org.revokeInstallKey */
+export const revokeInstallKey = (org: Org, keyId: string): undefined => {
+    org.installKeys = org.installKeys.filter((key) => key.id !== keyId);
 };
 
 /** The caller's memberships, for the account's data export. */

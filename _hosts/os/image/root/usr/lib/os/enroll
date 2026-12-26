@@ -1,33 +1,122 @@
 #!/usr/bin/busybox sh
-# Connects this machine to its owner's sandbox by itself, after an install from a stick that carried
-# `intentic-enroll.json`: {"sandbox": "https://...", "key": "isk_..."}. The sandbox's owner saves that file from the
-# computer's card there, and the installer (base/install.blood) copies it to the data. The key stays good for the next
-# install of this computer, so once it was used here it is not kept here.
-file=/var/lib/os/enroll.json
-# The installer brings the file last, and a machine whose stick had none has nothing to do.
-while [ ! -s $file ] && [ -e /run/os/installing ]; do sleep 1; done
-[ -s $file ] || exit 0
-of() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" $file | head -n 1; }
-sandbox=$(of sandbox) key=$(of key)
-case $sandbox in http://?* | https://?*) ;; *) key= ;; esac
-if [ -z "$key" ]; then
-    echo "$file does not name a sandbox and a key; put aside as $file.bad"
-    mv $file $file.bad
-    exit 0
-fi
-wait=5
-while :; do
-    until grep -q '"online":true' /run/os/network.json 2> /dev/null; do sleep 1; done
-    # As the owner, who the agent works for, and with the key in the environment: a command line is everybody's to read.
-    if SANDBOX_URL=$sandbox PAIR_TOKEN=$key INTENTIC_NO_PROMPT=1 su -s /bin/sh intentic -c \
-        'cd && umask 077 && export XDG_RUNTIME_DIR=/run/user/1000 TMPDIR=/var/tmp && set -o pipefail && curl -fsSL --max-time 60 https://intentic.dev/scripts/device.sh | sh'; then
+# Does what the stick this machine was installed from said, once there is data and a network (base/stick.blood put it here):
+#   enroll.json        {"sandbox": "https://...", "key": "isk_..."}   it becomes a computer of that sandbox
+#   organisation.json  {"platform": "https://...", "key": "iok_..."}  it runs a sandbox of its own, which that organisation has
+#   wifi-name, wifi-password                                          the network it joins first
+# Each is asked for until it worked, and then it is not kept here: the keys are good for the next install.
+at=/var/lib/os/stick
+# The installer brings them last, and a machine whose stick had none has nothing to do.
+while [ ! -d $at ] && [ -e /run/os/installing ]; do sleep 1; done
+[ -d $at ] || exit 0
+
+of() { sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" | head -n 1; }
+# As the owner, who the agent and the sandboxes work for. Keys go by the environment: a command line is everybody's to read.
+owner() { su -s /bin/sh intentic -c "cd && umask 077 && export XDG_RUNTIME_DIR=/run/user/1000 TMPDIR=/var/tmp && set -o pipefail && $1"; }
+give_up() { echo "$1; put aside as $2.bad"; mv "$2" "$2.bad"; }
+# A key and an address to use it at, or the file is of no use.
+usable() { case $1 in http://?* | https://?*) [ -n "$2" ] ;; *) false ;; esac; }
+
+# What stays the same when this computer is installed again, and is no other's: what its maker wrote into it and the network
+# chips on its board. A radio counts only without a cable's chip, since it may still be waking up, and one on USB never does.
+hardware() {
+    cat /sys/class/dmi/id/product_uuid /sys/class/dmi/id/product_serial /sys/class/dmi/id/board_serial 2> /dev/null
+    for kind in cable radio; do
+        found=$(for n in /sys/class/net/*; do
+            # One without a device is made up: a container's end, or this machine's own.
+            [ -e "$n/device" ] || continue
+            case $(readlink -f "$n/device") in */usb*) continue ;; esac
+            if [ -e "$n/phy80211" ]; then is=radio; else is=cable; fi
+            [ $is != $kind ] || cat "$n/address"
+        done | sort)
+        [ -z "$found" ] || { echo "$found"; return; }
+    done
+    cat /etc/machine-id
+}
+
+join_wifi() {
+    wait=2 refused=0
+    while :; do
+        said=$(os wifi join "$(cat $at/wifi-name)" < $at/wifi-password 2>&1)
+        case $said in
+            '"Done"') echo "joined the Wi-Fi"; break ;;
+            # The radio may be slow to wake up, and a password can fail once for a bad moment.
+            *NeedsPassword* | *"has no Wi-Fi"*) refused=$((refused + 1)) ;;
+        esac
+        if [ $refused -ge 8 ]; then echo "no Wi-Fi with what the stick said: $said"; break; fi
+        sleep $wait
+        wait=$((wait * 2)); [ $wait -le 60 ] || wait=60
+    done
+    rm -f $at/wifi-name $at/wifi-password
+}
+
+join_sandbox() {
+    file=$at/enroll.json sandbox=$(of $at/enroll.json sandbox) key=$(of $at/enroll.json key)
+    usable "$sandbox" "$key" || { give_up "it does not name a sandbox and a key" $file; return; }
+    if SANDBOX_URL=$sandbox PAIR_TOKEN=$key INTENTIC_MACHINE_ID=$computer INTENTIC_NO_PROMPT=1 \
+        owner 'curl -fsSL --max-time 60 https://intentic.dev/scripts/device.sh | sh'; then
         rm -f $file
         echo "connected to $sandbox"
-        exit 0
     fi
+}
+
+# The sandbox that runs here and answers, if there is one. One that is only starting is waited for.
+running() {
+    box=$(docker ps --format '{{.Names}}' | grep '^intentic-sandbox-' | head -n 1)
+    [ -n "$box" ] || return 1
+    for _ in $(seq 24); do
+        ! docker exec "$box" curl -fsS -m 5 localhost:8787/health > /dev/null 2>&1 || return 0
+        sleep 5
+    done
+    return 1
+}
+
+join_organisation() {
+    file=$at/organisation.json platform=$(of $at/organisation.json platform) key=$(of $at/organisation.json key)
+    usable "$platform" "$key" || { give_up "it does not name a platform and a key" $file; return; }
+    [ -S /run/docker.sock ] || return
+    # It runs, and its last steps are missing. They are done by putting it anew, which costs nobody anything only while
+    # nobody can get to it: so once, and not before its address answers.
+    if running; then
+        address=$(docker exec "$box" printenv SANDBOX_PUBLIC_URL)
+        if [ -n "$address" ] && ! curl -fsS --max-time 20 -o /dev/null "$address/health"; then
+            echo "the sandbox runs, and $address does not reach it yet"
+            return
+        fi
+        if [ -n "$again" ]; then rm -f $file; echo "in the organisation as $name, without being a device of its own sandbox"; return; fi
+        again=yes
+    fi
+    answer=$(printf 'Authorization: Bearer %s\n' "$key" | curl -sS --max-time 60 -H @- -H 'Content-Type: application/json' \
+        -d "{\"computer\":\"$computer\",\"name\":\"$name\"}" -w '\n%{http_code}' "$platform/org-computer") || return
+    said=$(echo "$answer" | sed '$d')
+    case $(echo "$answer" | tail -n 1) in
+        200) ;;
+        401) give_up "the organisation does not take this key any more" $file; return ;;
+        *) echo "the organisation did not take this computer: $said"; return ;;
+    esac
+    code=$(echo "$said" | of /dev/stdin setupCode)
+    # The code is for once and for this computer. What an earlier try left behind is replaced, files kept.
+    if PLATFORM_URL=$platform SETUP_CODE=$code INTENTIC_MACHINE_ID=$computer owner 'ic sandbox connect --replace -y'; then
+        rm -f $file
+        echo "joined the organisation as $name"
+    fi
+}
+
+[ ! -s $at/wifi-name ] || join_wifi &
+wait=5 again=
+while [ -s $at/enroll.json ] || [ -s $at/organisation.json ]; do
+    until grep -q '"online":true' /run/os/network.json 2> /dev/null; do sleep 1; done
+    computer=$(hardware | sha256sum | cut -d' ' -f1)
+    name=$(tr -cd 'A-Za-z0-9 ._-' < /sys/class/dmi/id/product_name 2> /dev/null | cut -c1-40)
+    case $name in '' | *O.E.M* | *'Product Name'* | Default*) name=PC ;; esac
+    name="$name $(echo "$computer" | cut -c1-4)"
+    [ ! -s $at/enroll.json ] || join_sandbox
+    [ ! -s $at/organisation.json ] || join_organisation
+    [ -s $at/enroll.json ] || [ -s $at/organisation.json ] || break
     # The network can be up before the sandbox is, and a sandbox that still sees the last install refuses this one for a
     # minute. It does no harm to go on asking, less and less often.
-    echo "not connected yet; again in $wait s"
+    echo "not everything is connected yet; again in $wait s"
     sleep $wait
     wait=$((wait * 2)); [ $wait -le 600 ] || wait=600
 done
+wait
+rmdir $at 2> /dev/null || true

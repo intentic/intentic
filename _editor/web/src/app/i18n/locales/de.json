@@ -143,7 +143,14 @@
                 "removed": "Wer hier entfernt wird, verliert den Zugang zu jeder Sandbox.",
                 "soon": "Binnen Minuten, ohne dass jemand in der Sandbox etwas tun muss.",
                 "owners": "Besitzer von Sandboxes sind nicht betroffen."
-            }
+            },
+            "couldntRevoke": "Der Schlüssel konnte nicht widerrufen werden",
+            "installSticks": "Intentic-OS-Installationssticks",
+            "revokeStick": "Widerrufen",
+            "stickSavedOn": "Schlüsseldatei gespeichert am {date}",
+            "stickComputers": "{count} PC | {count} PCs",
+            "stickLastUsed": "zuletzt benutzt am {date}",
+            "stickNote": "Jeder damit installierte PC betreibt eine Sandbox dieser Organisation, die Ihnen gehört."
         },
         "working": {
             "saving": "Richtlinie von {name} wird gespeichert",
@@ -151,7 +158,9 @@
             "removing": "{email} wird aus {name} entfernt",
             "binding": "Sandbox wird zu {name} hinzugefügt",
             "releasing": "Sandbox wird aus {name} freigegeben",
-            "creating": "{name} wird gegründet"
+            "creating": "{name} wird gegründet",
+            "makingInstallKey": "Installationsschlüssel für {name} wird erstellt",
+            "revokingInstallKey": "Installationsschlüssel von {name} wird widerrufen"
         }
     },
     "a11yKit": {
@@ -1973,10 +1982,6 @@
             "pinnedAtUnnamed": "Fixiert auf {sha}, einen Commit, für den dieses Repository keinen Branch und kein Release nennt."
         },
         "hostConnectDialog": {
-            "couldNotSaveKeyFile": "Die Schlüsseldatei konnte nicht gespeichert werden.",
-            "keyFileNote": "Für einen Intentic-OS-Installationsstick: Der Rechner verbindet sich dann nach jeder Installation von selbst.",
-            "keyFileSaved": "Kopiere sie auf den Stick, neben seinen EFI-Ordner. Frühere Schlüsseldateien gelten nicht mehr.",
-            "saveKeyFile": "Schlüsseldatei speichern",
             "callsItself": "Dieser Rechner nennt sich",
             "codeInCommandWorks": "Dieses Fenster aktualisiert sich von selbst, sobald sich das Gerät verbindet.",
             "connectThisComputer": "Diesen Computer verbinden",
@@ -3583,6 +3588,18 @@
             "imported": "importiert {when}",
             "set": "gesetzt {when}",
             "getNew": "Wo man ein neues bekommt"
+        },
+        "installStick": {
+            "title": "Intentic-OS-Installationsstick",
+            "several": "Für mehrere PCs, jeder mit eigener Karte",
+            "unattended": "Ohne Rückfrage installieren und die einzige Festplatte des PCs löschen",
+            "wifiName": "WLAN-Name (optional)",
+            "wifiPassword": "WLAN-Passwort",
+            "save": "Schlüsseldatei speichern",
+            "note": "Der PC verbindet sich nach jeder Installation von selbst mit dieser Sandbox.",
+            "saved": "Auf den Stick kopieren, neben den Ordner EFI.",
+            "savedReplaced": "Auf den Stick kopieren, neben den Ordner EFI. Frühere Schlüsseldateien gelten nicht mehr.",
+            "couldNotSave": "Die Schlüsseldatei konnte nicht gespeichert werden"
         }
     },
     "chat": {

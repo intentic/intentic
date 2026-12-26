@@ -36,6 +36,7 @@ const SANDBOX_FIELDS = {
     removedAt: true,
     removedBy: true,
     orgId: true,
+    installComputer: true,
     createdAt: true,
     updatedAt: true,
     hosted: {
@@ -209,6 +210,7 @@ export const dataExportOf = async (prisma: PrismaClient, user: SessionUser) => {
             where: { userId },
             select: { id: true, label: true, scope: true, createdAt: true, lastUsedAt: true, revokedAt: true },
         }),
+        orgInstallKeys: prisma.orgInstallKey.findMany({ where: { userId }, select: { id: true, orgId: true, createdAt: true, lastUsedAt: true } }),
         wallets: prisma.wallet.findMany({
             where: { userId },
             select: {

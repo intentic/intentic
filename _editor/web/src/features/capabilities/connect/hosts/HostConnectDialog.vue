@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { userDistrosOf } from "@intentic/sandbox-contract/schemas/hosts";
-import { Button, type NoticeModel, Notice, SegmentedControl, noticeFrom } from "@intentic/ui";
+import { Button, DisclosureRow, type NoticeModel, Notice, RowGroup, SegmentedControl, noticeFrom } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { HOST_DOOR, pairWhileOpen, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
@@ -8,12 +8,13 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { bashCommand, oneLiner, oneLinerHost, psCommand } from "../../../../app/environments/scriptCommand";
 import { openDesktopLink } from "../../../../app/environments/desktop";
 import { desktopDevicePairLink, desktopPairsDevices } from "../../../../app/environments/pairing/desktopPairing";
+import InstallStickForm from "../../../../components/InstallStickForm.vue";
+import { saveKeyFile, type StickOptions } from "../../../../components/installStick";
 import RunCommand from "../../../../components/RunCommand.vue";
 import { cleanName } from "../../../../models/capabilities/form";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { useT } from "@intentic/ui/i18n";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
-import { saveBlob } from "../../../../lib/files/saveBlob";
 import PairingFrame from "../PairingFrame.vue";
 
 // Connect-this-device dialog for a host-kind capability: a tab can't install anything on another machine, so this
@@ -159,18 +160,19 @@ const pairHere = (): void => {
 };
 // AN INTENTIC OS COMPUTER CONNECTS BY ITSELF from a file on the stick it is installed from, after every install. Each file
 // saved replaces the key in the last one, so it is asked for and never minted by opening the panel.
+const stickOpen = ref(false);
 const keyFile = ref<`saving` | `saved`>();
 const keyFileError = ref<NoticeModel>();
-const saveKeyFile = async (): Promise<void> => {
+const saveStick = async ({ several, extras }: StickOptions): Promise<void> => {
     keyFile.value = `saving`;
     keyFileError.value = undefined;
     try {
-        const kept = await sandboxRpc.peers.keepHost({ query: { id: props.id } });
-        saveBlob(new Blob([`${JSON.stringify(kept)}\n`], { type: `application/json` }), `intentic-enroll.json`);
+        const kept = await sandboxRpc.peers.keepHost({ query: { id: props.id, ...(several ? { several: `true` } : {}) } });
+        saveKeyFile(`intentic-enroll.json`, kept, extras);
         keyFile.value = `saved`;
     } catch (caught) {
         keyFile.value = undefined;
-        keyFileError.value = noticeFrom(caught, t(`capabilities.hostConnectDialog.couldNotSaveKeyFile`));
+        keyFileError.value = noticeFrom(caught, t(`capabilities.installStick.couldNotSave`));
     }
 };
 const shell = computed(() => (props.platform === `windows` || fromPowerShell.value ? `PowerShell` : t(`capabilities.hostConnectDialog.aTerminal`)));
@@ -185,6 +187,7 @@ pairWhileOpen(props, peers, {
         }
         renamedTo.value = undefined;
         renameError.value = undefined;
+        stickOpen.value = false;
         keyFile.value = undefined;
         keyFileError.value = undefined;
         await mint();
@@ -277,23 +280,19 @@ pairWhileOpen(props, peers, {
                 </p>
             </template>
 
-            <div v-if="platform === `linux`" class="flex flex-col gap-2">
-                <Notice v-if="keyFileError" :of="keyFileError" />
-                <div class="flex flex-wrap items-center gap-2">
-                    <Button
-                        tier="boring"
-                        size="small"
-                        :label="t(`capabilities.hostConnectDialog.saveKeyFile`)"
-                        :loading="keyFile === `saving`"
-                        @click="saveKeyFile"
-                    >
-                        <template #icon><Icon name="download" /></template>
-                    </Button>
-                    <span class="text-2xs text-subtle">{{
-                        keyFile === `saved` ? t(`capabilities.hostConnectDialog.keyFileSaved`) : t(`capabilities.hostConnectDialog.keyFileNote`)
-                    }}</span>
-                </div>
-            </div>
+            <RowGroup v-if="platform === `linux`">
+                <DisclosureRow v-model:open="stickOpen" body="drawer" icon="key" :title="t(`capabilities.installStick.title`)">
+                    <template #below>
+                        <Notice v-if="keyFileError" class="mb-3" :of="keyFileError" />
+                        <InstallStickForm
+                            several-offered
+                            :saving="keyFile === `saving`"
+                            :note="keyFile === `saved` ? t(`capabilities.installStick.savedReplaced`) : t(`capabilities.installStick.note`)"
+                            @save="saveStick"
+                        />
+                    </template>
+                </DisclosureRow>
+            </RowGroup>
 
             <!-- What connecting grants, as the dialog's closing footnote: on its own ground, not boxed as a second card. -->
             <p class="text-2xs text-muted">

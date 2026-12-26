@@ -143,7 +143,14 @@
                 "removed": "Removing someone here takes them out of every sandbox.",
                 "soon": "Within minutes, with nobody in the sandbox acting.",
                 "owners": "Sandbox owners are not affected."
-            }
+            },
+            "couldntRevoke": "Couldn't revoke that key",
+            "installSticks": "Intentic OS install sticks",
+            "revokeStick": "Revoke",
+            "stickSavedOn": "Key file saved {date}",
+            "stickComputers": "{count} PC | {count} PCs",
+            "stickLastUsed": "last used {date}",
+            "stickNote": "Every PC installed with it runs a sandbox of this organisation, owned by you."
         },
         "working": {
             "saving": "Saving the policy of {name}",
@@ -151,7 +158,9 @@
             "removing": "Removing {email} from {name}",
             "binding": "Adding a sandbox to {name}",
             "releasing": "Releasing a sandbox from {name}",
-            "creating": "Starting {name}"
+            "creating": "Starting {name}",
+            "makingInstallKey": "Making an install key for {name}",
+            "revokingInstallKey": "Revoking an install key of {name}"
         }
     },
     "a11yKit": {
@@ -1973,10 +1982,6 @@
             "pinnedAtUnnamed": "Pinned at {sha}, a commit this repository names no branch or release for."
         },
         "hostConnectDialog": {
-            "couldNotSaveKeyFile": "Could not save the key file.",
-            "keyFileNote": "For an Intentic OS install stick: the computer then connects by itself after every install.",
-            "keyFileSaved": "Copy it onto the stick, beside its EFI folder. Earlier key files stop working.",
-            "saveKeyFile": "Save key file",
             "callsItself": "This machine calls itself",
             "codeInCommandWorks": "This window updates by itself when the device connects.",
             "connectThisComputer": "Connect this computer",
@@ -3583,6 +3588,18 @@
             "imported": "imported {when}",
             "set": "set {when}",
             "getNew": "Where to get a new one"
+        },
+        "installStick": {
+            "title": "Intentic OS install stick",
+            "several": "For several PCs, each with a card of its own",
+            "unattended": "Install without asking, erasing the PC's only disk",
+            "wifiName": "Wi-Fi name (optional)",
+            "wifiPassword": "Wi-Fi password",
+            "save": "Save key file",
+            "note": "The PC connects to this sandbox by itself after every install.",
+            "saved": "Copy it onto the stick, beside its EFI folder.",
+            "savedReplaced": "Copy it onto the stick, beside its EFI folder. Earlier key files stop working.",
+            "couldNotSave": "Could not save the key file"
         }
     },
     "chat": {

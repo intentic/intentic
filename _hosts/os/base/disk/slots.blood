@@ -44,15 +44,15 @@ pub fn kernel_file(label: str) -> str { if label == PART_ROOT_A { "\\EFI\\intent
 /// itself.
 const FALLBACK: str = "/EFI/BOOT/BOOTX64.EFI"
 
-const BOOT_AT: str = "/run/os/boot"
+pub const BOOT_AT: str = "/run/os/boot"
 
-priv fn open_boot(node: str) needs { Kernel } fails { std.os.Errno } {
+pub fn open_boot(node: str) needs { Kernel } fails { std.os.Errno } {
     mkdir(BOOT_AT, 0o700)?
     mount("/dev/$node", BOOT_AT, "vfat", MS_NOSUID | MS_NODEV | MS_NOEXEC, "umask=077") catch {
         std.os.Errno { code } => { if code != EBUSY { fail std.os.Errno { code } } }
     }
 }
-priv fn close_boot() needs { Kernel } { let _ = try unmount(BOOT_AT) }
+pub fn close_boot() needs { Kernel } { let _ = try unmount(BOOT_AT) }
 
 /// Puts a kernel on a disk's boot partition, for a slot and, if asked, as the fallback.
 pub fn put_kernel(node: str, kernel: str, label: str, fallback: bool) needs { Kernel } fails { std.os.Errno } {
@@ -71,17 +71,6 @@ pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std
     let own = "$BOOT_AT${boot_path(label)}"
     let bytes = read_file(if exists(own) { own } else { "$BOOT_AT$FALLBACK" })?
     save_file(to, bytes.view_of(), 0o600)?
-}
-
-/// What the stick carries to connect this machine to its owner's sandbox, for /usr/lib/os/enroll. Most carry nothing.
-pub fn fetch_enrollment(node: str) needs { Kernel } fails { std.os.Errno } {
-    open_boot(node)?
-    defer close_boot()
-    let own = "$BOOT_AT/intentic-enroll.json"
-    if !exists(own) { return () }
-    let bytes = read_file(own)?
-    save_file("/var/lib/os/enroll.json", bytes.view_of(), 0o600)?
-    say("install", "the stick says which sandbox this machine belongs to")
 }
 
 priv fn boot_path(label: str) -> str { kernel_file(label).replace("\\", "/") }

@@ -312,13 +312,13 @@ def enrolled(pc, hand_over=False):
         say("the system on the disk is from before one could connect itself: `update` it, and run this again")
         return
     if hand_over:
-        pc.run("umask 077; cat > /var/lib/os/enroll.json; setsid /usr/lib/os/enroll > /var/log/os/enroll.log 2>&1 < /dev/null &", pc.enroll.read_bytes())
+        pc.run("umask 077; mkdir -p /var/lib/os/stick; cat > /var/lib/os/stick/enroll.json; setsid /usr/lib/os/enroll > /var/log/os/enroll.log 2>&1 < /dev/null &", pc.enroll.read_bytes())
     until = time.time() + 300
-    while pc.run("ls /var/lib/os/enroll.json 2> /dev/null || true"):
+    while pc.run("ls /var/lib/os/stick/enroll.json 2> /dev/null || true"):
         if time.time() > until:
             raise Wrong("the PC works, and did not connect to its sandbox yet. It goes on trying: " + pc.run("tail -n 5 /var/log/os/enroll.log", check=False))
         time.sleep(3)
-    if pc.run("ls /var/lib/os/enroll.json.bad 2> /dev/null || true"):
+    if pc.run("ls /var/lib/os/stick/enroll.json.bad 2> /dev/null || true"):
         raise Wrong("the PC could not read its key file")
     say("it connected itself to its sandbox")
 

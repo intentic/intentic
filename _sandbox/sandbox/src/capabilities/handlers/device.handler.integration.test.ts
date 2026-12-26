@@ -209,7 +209,7 @@ test("a card's standing key follows its new name and goes with the card", async 
     const { ctx } = await pairedMachine();
     const key = await ctx.standingKeys.mint("rog");
     await deviceHandler.rename.carry?.(ctx, "rog", "desk", laptop.config);
-    expect(await ctx.standingKeys.cardOf(key)).toBe("desk");
+    expect(await ctx.standingKeys.find(key)).toEqual({ card: "desk", several: false });
     await deviceHandler.remove?.(ctx, "desk", laptop.config);
-    expect(await ctx.standingKeys.cardOf(key)).toBeUndefined();
+    expect(await ctx.standingKeys.find(key)).toBeUndefined();
 });

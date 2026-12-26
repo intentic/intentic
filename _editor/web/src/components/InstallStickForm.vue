@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { Button, Checkbox, Icon, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { ref } from "vue";
+import type { StickOptions } from "./installStick";
+
+// The key file an Intentic OS stick carries, before it is saved: what else the installer is told by it.
+
+defineProps<{
+    /** Offers one key for many PCs; an organisation's always is one. */
+    severalOffered?: boolean;
+    saving: boolean;
+    /** One line: what the file does, and once it is saved, where it goes. */
+    note: string;
+}>();
+const emit = defineEmits<{ save: [options: StickOptions] }>();
+
+const t = useT();
+const several = ref(false);
+const unattended = ref(false);
+const ssid = ref(``);
+const password = ref(``);
+
+const save = (): void =>
+    emit(`save`, {
+        several: several.value,
+        extras: {
+            ...(unattended.value ? { unattended: true } : {}),
+            // A network's name may begin or end with a space, so it is taken as typed.
+            ...(ssid.value.trim() === `` ? {} : { wifi: { ssid: ssid.value, password: password.value } }),
+        },
+    });
+</script>
+
+<template>
+    <form class="flex flex-col items-start gap-3 text-xs" @submit.prevent="save">
+        <label v-if="severalOffered" class="flex items-center gap-2">
+            <Checkbox v-model="several" binary size="small" />
+            {{ t(`capabilities.installStick.several`) }}
+        </label>
+        <label class="flex items-center gap-2">
+            <Checkbox v-model="unattended" binary size="small" />
+            {{ t(`capabilities.installStick.unattended`) }}
+        </label>
+        <div class="flex w-full flex-wrap items-center gap-2">
+            <input
+                v-model="ssid"
+                autocomplete="off"
+                :placeholder="t(`capabilities.installStick.wifiName`)"
+                :aria-label="t(`capabilities.installStick.wifiName`)"
+                :class="ui.input({ size: `sm` }, `min-w-40 flex-1`)"
+            />
+            <input
+                v-if="ssid.trim() !== ``"
+                v-model="password"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="t(`capabilities.installStick.wifiPassword`)"
+                :aria-label="t(`capabilities.installStick.wifiPassword`)"
+                :class="ui.input({ size: `sm` }, `min-w-40 flex-1`)"
+            />
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <Button type="submit" tier="boring" size="small" :label="t(`capabilities.installStick.save`)" :loading="saving">
+                <template #icon><Icon name="download" /></template>
+            </Button>
+            <span class="text-2xs text-subtle">{{ note }}</span>
+        </div>
+    </form>
+</template>

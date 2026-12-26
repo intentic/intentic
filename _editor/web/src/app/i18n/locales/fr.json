@@ -143,7 +143,14 @@
                 "removed": "Retirer quelqu'un ici le retire de chaque sandbox.",
                 "soon": "En quelques minutes, sans action de personne dans le sandbox.",
                 "owners": "Les propriétaires des sandboxes ne sont pas concernés."
-            }
+            },
+            "couldntRevoke": "Impossible de révoquer cette clé",
+            "installSticks": "Clés USB d'installation d'Intentic OS",
+            "revokeStick": "Révoquer",
+            "stickSavedOn": "Fichier de clé enregistré le {date}",
+            "stickComputers": "{count} PC | {count} PC",
+            "stickLastUsed": "dernière utilisation le {date}",
+            "stickNote": "Chaque PC installé avec lui exécute un sandbox de cette organisation, dont vous êtes propriétaire."
         },
         "working": {
             "saving": "Enregistrement de la politique de {name}",
@@ -151,7 +158,9 @@
             "removing": "Retrait de {email} de {name}",
             "binding": "Ajout d'une sandbox à {name}",
             "releasing": "Libération d'une sandbox de {name}",
-            "creating": "Création de {name}"
+            "creating": "Création de {name}",
+            "makingInstallKey": "Création d'une clé d'installation pour {name}",
+            "revokingInstallKey": "Révocation d'une clé d'installation de {name}"
         }
     },
     "a11yKit": {
@@ -1973,10 +1982,6 @@
             "pinnedAtUnnamed": "Épinglé sur {sha}, un commit auquel ce dépôt n'associe aucune branche ni version."
         },
         "hostConnectDialog": {
-            "couldNotSaveKeyFile": "Impossible d'enregistrer le fichier de clé.",
-            "keyFileNote": "Pour une clé USB d'installation d'Intentic OS : l'ordinateur se connecte ensuite seul après chaque installation.",
-            "keyFileSaved": "Copiez-le sur la clé USB, à côté de son dossier EFI. Les fichiers de clé précédents ne fonctionnent plus.",
-            "saveKeyFile": "Enregistrer le fichier de clé",
             "callsItself": "Cette machine se nomme",
             "codeInCommandWorks": "Cette fenêtre se met à jour d'elle-même quand l'appareil se connecte.",
             "connectThisComputer": "Connecter cet ordinateur",
@@ -3583,6 +3588,18 @@
             "imported": "importé {when}",
             "set": "défini {when}",
             "getNew": "Où en obtenir un nouveau"
+        },
+        "installStick": {
+            "title": "Clé USB d'installation d'Intentic OS",
+            "several": "Pour plusieurs PC, chacun avec sa propre carte",
+            "unattended": "Installer sans demander, en effaçant l'unique disque du PC",
+            "wifiName": "Nom du Wi-Fi (facultatif)",
+            "wifiPassword": "Mot de passe Wi-Fi",
+            "save": "Enregistrer le fichier de clé",
+            "note": "Le PC se connecte de lui-même à ce sandbox après chaque installation.",
+            "saved": "Copiez-le sur la clé USB, à côté de son dossier EFI.",
+            "savedReplaced": "Copiez-le sur la clé USB, à côté de son dossier EFI. Les fichiers de clé précédents ne fonctionnent plus.",
+            "couldNotSave": "Impossible d'enregistrer le fichier de clé"
         }
     },
     "chat": {

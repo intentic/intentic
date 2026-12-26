@@ -51,6 +51,7 @@ import { router } from "./router.js";
 import { createTracingHttpMiddleware } from "./tracing/setup.js";
 import { hostedPlanHttpRoutes } from "./sandbox/hosted/plan/hosted-plan.routes.js";
 import { fleetHttpRoutes } from "./fleet/fleet.routes.js";
+import { orgComputerHttpRoutes } from "./org/install-keys.js";
 import { orgPolicyHttpRoutes } from "./org/org-policy-http.js";
 import { walletCardHttpRoutes } from "./wallet/cards/wallet-cards.routes.js";
 import { walletHttpRoutes } from "./wallet/wallet.routes.js";
@@ -339,6 +340,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     );
 
     app.route(`/`, orgPolicyHttpRoutes({ prisma }));
+    app.route(`/`, orgComputerHttpRoutes({ config, prisma }));
 
     /* The sandbox presents itself through the same sessionless credentialed door as announce. The daemon asks when an
      * announce's digest says its copy is stale, when someone asks it to refresh, and when an export packs a bundle. */

@@ -24,6 +24,8 @@ import {
     HostWakesAnswerSchema,
     HostWakesAskSchema,
     IngressOkSchema,
+    OrgComputerBodySchema,
+    OrgComputerSchema,
     ProjectClaimsSchema,
     ProjectResolveBodySchema,
     ProjectResolvedSchema,
@@ -100,7 +102,7 @@ import {
  * ingressPath fills {param} segments; auth names the proof, body the request encoding, and answer the success encoding.
  * Connect, provisioning, report-key, platform-token and build-secret proofs stay distinct; refusals use IngressErrorSchema. */
 
-export type IngressAuth = "connect" | "provisioning" | "report-key" | "platform-token" | "build-secret" | "code" | "none";
+export type IngressAuth = "connect" | "provisioning" | "install-key" | "report-key" | "platform-token" | "build-secret" | "code" | "none";
 
 export interface IngressRouteSpec {
     readonly method: "GET" | "POST";
@@ -506,6 +508,18 @@ export const PLATFORM_INGRESS = {
     },
     // A token giving itself up: it can only end its own use, never another token's, so it needs no session.
     fleetRelease: { method: "POST", path: "/fleet/release", auth: "provisioning", body: "none", answer: "json", output: FleetReleasedSchema },
+
+    /* A computer installed from an organisation's stick, under the key that stick carries (`Authorization: Bearer`). */
+    // 401 for a key that was revoked, or whose maker is no longer an admin: the computer stops asking.
+    orgComputer: {
+        method: "POST",
+        path: "/org-computer",
+        auth: "install-key",
+        body: "json",
+        answer: "json",
+        input: OrgComputerBodySchema,
+        output: OrgComputerSchema,
+    },
 
     /* The edge, a hosted image's builder, and anyone asking which database this is. */
     reachability: { method: "GET", path: "/api/reachability/{sandboxId}", auth: "none", body: "none", answer: "json", output: ReachabilitySchema },

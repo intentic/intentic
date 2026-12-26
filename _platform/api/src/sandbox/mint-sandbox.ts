@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { PrismaClient } from "@intentic/prisma";
+import type { Prisma } from "@intentic/prisma";
 import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Config } from "../config.js";
 import { decryptSecret, encryptSecret } from "../crypto.js";
@@ -48,9 +48,9 @@ export const connectTokenIdentity = (token: string): { readonly tokenDigest: str
 });
 
 export const mintSandbox = async (
-    prisma: PrismaClient,
+    prisma: Prisma.TransactionClient,
     config: Config,
-    data: { readonly name: string; readonly ownerId: string },
+    data: { readonly name: string; readonly ownerId: string; readonly orgId?: string; readonly installComputer?: string; readonly installKeyId?: string },
     requestId?: string,
 ) => {
     const token = mintConnectToken();

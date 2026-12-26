@@ -39,9 +39,22 @@ The `os-jurek` app of the Run targets updates such a PC from the checkout ([meta
 
 Installing erases the PC's disk. `test/rehearse.py` runs all of it against a virtual PC; run it before changing anything in `metal/`.
 
-## Connected to a sandbox from the start
+## A stick that says where the PC belongs
 
-**Save key file** on a Linux computer's card in a sandbox saves `intentic-enroll.json`. Beside `EFI` on the install stick, it makes the machine connect to that sandbox by itself after every install ([enroll](image/root/usr/lib/os/enroll)). `metal.py enroll <file>` keeps it for a test PC.
+A key file beside `EFI` on the install stick connects the PC by itself after every install. A stick may carry both:
+
+| Saved in the editor | File | The PC |
+| --- | --- | --- |
+| A Linux computer's card, **Intentic OS install stick** | `intentic-enroll.json` | becomes a computer of that sandbox |
+| An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
+
+- `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
+- A PC is known by its serial numbers and network chips, so installing it again gives it the same card or sandbox.
+- **Install without asking** erases the PC's disk 15 seconds after the start. It takes exactly one internal disk, without this system on it. Otherwise the installer asks as usual.
+- The recovery key then stays on the PC: `os recovery-key`.
+- Whoever holds the stick can read its key and Wi-Fi password. Revoke the key when a stick is lost.
+
+[base/stick.blood](base/stick.blood) reads the files and [enroll](image/root/usr/lib/os/enroll) does what they say. `metal.py enroll <file>` keeps a sandbox's file for a test PC.
 
 ## Key files
 

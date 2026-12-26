@@ -143,7 +143,14 @@
                 "removed": "Quitar a alguien aquí lo saca de cada sandbox.",
                 "soon": "En pocos minutos, sin que nadie en el sandbox actúe.",
                 "owners": "No afecta a los propietarios de los sandboxes."
-            }
+            },
+            "couldntRevoke": "No se pudo revocar esa clave",
+            "installSticks": "Memorias de instalación de Intentic OS",
+            "revokeStick": "Revocar",
+            "stickSavedOn": "Archivo de clave guardado el {date}",
+            "stickComputers": "{count} PC | {count} PC",
+            "stickLastUsed": "último uso el {date}",
+            "stickNote": "Cada PC instalado con él ejecuta un sandbox de esta organización, del que eres propietario."
         },
         "working": {
             "saving": "Guardando la política de {name}",
@@ -151,7 +158,9 @@
             "removing": "Quitando a {email} de {name}",
             "binding": "Añadiendo un sandbox a {name}",
             "releasing": "Liberando un sandbox de {name}",
-            "creating": "Creando {name}"
+            "creating": "Creando {name}",
+            "makingInstallKey": "Creando una clave de instalación para {name}",
+            "revokingInstallKey": "Revocando una clave de instalación de {name}"
         }
     },
     "a11yKit": {
@@ -1973,10 +1982,6 @@
             "pinnedAtUnnamed": "Fijado en {sha}, un commit para el que este repositorio no tiene rama ni versión."
         },
         "hostConnectDialog": {
-            "couldNotSaveKeyFile": "No se pudo guardar el archivo de clave.",
-            "keyFileNote": "Para una memoria de instalación de Intentic OS: el equipo se conecta solo después de cada instalación.",
-            "keyFileSaved": "Cópialo en la memoria, junto a su carpeta EFI. Los archivos de clave anteriores dejan de funcionar.",
-            "saveKeyFile": "Guardar archivo de clave",
             "callsItself": "Esta máquina se llama a sí misma",
             "codeInCommandWorks": "Esta ventana se actualiza sola cuando el dispositivo se conecta.",
             "connectThisComputer": "Conectar este equipo",
@@ -3583,6 +3588,18 @@
             "imported": "importado {when}",
             "set": "establecido {when}",
             "getNew": "Dónde conseguir uno nuevo"
+        },
+        "installStick": {
+            "title": "Memoria de instalación de Intentic OS",
+            "several": "Para varios PC, cada uno con su propia tarjeta",
+            "unattended": "Instalar sin preguntar y borrar el único disco del PC",
+            "wifiName": "Nombre del wifi (opcional)",
+            "wifiPassword": "Contraseña del wifi",
+            "save": "Guardar archivo de clave",
+            "note": "El PC se conecta solo a este sandbox después de cada instalación.",
+            "saved": "Cópialo en la memoria, junto a su carpeta EFI.",
+            "savedReplaced": "Cópialo en la memoria, junto a su carpeta EFI. Los archivos de clave anteriores dejan de funcionar.",
+            "couldNotSave": "No se pudo guardar el archivo de clave"
         }
     },
     "chat": {

@@ -14,7 +14,7 @@ import { namedSandboxRpc } from "../../../../testing/sandboxRpcFake";
 // answering); everything else in the command is built here.
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ daemonUrl: ref(`https://sandbox-abc.intentic.dev`), reachable: ref(true) }) }));
 const KEPT = { sandbox: `https://sandbox-abc.intentic.dev`, key: `isk_standing` };
-const rpc = jest.fn(async (procedure: string) =>
+const rpc = jest.fn(async (procedure: string, _input?: unknown) =>
     procedure === `peers.pairHost` ? { token: `pair-token`, expiresIn: 600 } : procedure === `peers.keepHost` ? KEPT : { hosts: [] },
 );
 const saved: { blob: Blob; name: string }[] = [];
@@ -127,20 +127,55 @@ describe(`in the desktop app`, () => {
 });
 
 // A computer installed anew forgets its connection, so the stick it is installed from carries one that lasts.
-it(`saves the key file an Intentic OS stick carries, and only when asked`, async () => {
-    open(`jurek`);
-    await waitFor(() => expect(pill(`Save key file`)).toBeInstanceOf(HTMLButtonElement));
-    expect(rpc.mock.calls.some(([procedure]) => procedure === `peers.keepHost`)).toBe(false);
-    pill(`Save key file`).click();
-    await waitFor(() => expect(document.body.textContent).toContain(`Copy it onto the stick`));
-    expect(saved.map(({ name }) => name)).toEqual([`intentic-enroll.json`]);
-    expect(JSON.parse(await saved[0]!.blob.text())).toEqual(KEPT);
+describe(`the stick an Intentic OS computer is installed from`, () => {
+    beforeEach(() => {
+        saved.length = 0;
+        rpc.mockClear();
+    });
+    const kept = () => rpc.mock.calls.filter(([procedure]) => procedure === `peers.keepHost`).map(([, input]) => input);
+    const openStick = async (): Promise<void> => {
+        open(`jurek`);
+        const row = () => [...document.querySelectorAll<HTMLButtonElement>(`button[aria-expanded]`)].find((button) => button.textContent.includes(`install stick`));
+        await waitFor(() => expect(row()).toBeInstanceOf(HTMLButtonElement));
+        row()!.click();
+        await waitFor(() => expect(pill(`Save key file`)).toBeInstanceOf(HTMLButtonElement));
+    };
+    const tick = (label: string): void =>
+        [...document.querySelectorAll(`label`)].find((candidate) => candidate.textContent.includes(label))!.querySelector(`input`)!.click();
+    const type = async (placeholder: string, text: string): Promise<void> => {
+        await waitFor(() => expect(document.querySelector(`input[placeholder^="${placeholder}"]`)).not.toBeNull());
+        const field = document.querySelector<HTMLInputElement>(`input[placeholder^="${placeholder}"]`)!;
+        field.value = text;
+        field.dispatchEvent(new Event(`input`));
+    };
+
+    it(`is given a key file, and only when asked`, async () => {
+        await openStick();
+        expect(kept()).toEqual([]);
+        pill(`Save key file`).click();
+        await waitFor(() => expect(document.body.textContent).toContain(`Copy it onto the stick`));
+        expect(kept()).toEqual([{ query: { id: `jurek` } }]);
+        expect(saved.map(({ name }) => name)).toEqual([`intentic-enroll.json`]);
+        expect(JSON.parse(await saved[0]!.blob.text())).toEqual(KEPT);
+    });
+
+    it(`serves several PCs, asks nobody and joins the Wi-Fi when told to, whose password goes into the file alone`, async () => {
+        await openStick();
+        tick(`For several PCs`);
+        tick(`Install without asking`);
+        await type(`Wi-Fi name`, `Office`);
+        await type(`Wi-Fi password`, `correct horse`);
+        pill(`Save key file`).click();
+        await waitFor(() => expect(saved).toHaveLength(1));
+        expect(kept()).toEqual([{ query: { id: `jurek`, several: `true` } }]);
+        expect(JSON.parse(await saved[0]!.blob.text())).toEqual({ ...KEPT, unattended: true, wifi: { ssid: `Office`, password: `correct horse` } });
+    });
 });
 
 it(`offers a Windows computer no key file`, async () => {
     mountHere(HostConnectDialog, { ...PANEL, platform: `windows`, visible: true, inline: true, id: `rog` }, host);
     await waitFor(() => expect(document.body.textContent).toContain(`pair-token`));
-    expect(document.body.textContent).not.toContain(`Save key file`);
+    expect(document.body.textContent).not.toContain(`Intentic OS install stick`);
 });
 
 // Under its machine's row, the panel exists only while the pairing does: it mints as it appears and forgets as it goes,

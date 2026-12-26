@@ -805,7 +805,7 @@
   ],
   "history:host-standing-keys.json": [
     {
-      "type": "{ keys: { card: string; createdAt: string; hash: string }[] }",
+      "type": "{ keys: { card: string; createdAt: string; hash: string; several?: boolean }[] }",
       "since": "unreleased"
     }
   ],

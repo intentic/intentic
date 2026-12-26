@@ -1,0 +1,67 @@
+/// What an install stick may say about the computer it installs, in files beside `EFI`: which sandbox it belongs to, which
+/// organisation, the Wi-Fi to use, and that nobody has to be asked. /usr/lib/os/enroll does what they say once there is data.
+namespace base
+
+/// The names the files have on the stick, and the ones they are kept by.
+const STICK_FILES: [(str, str); 2] = [("intentic-enroll.json", "enroll.json"), ("intentic-organisation.json", "organisation.json")]
+/// Where the machine keeps them until each is done, whole or not at all.
+pub const FROM_STICK: str = "/var/lib/os/stick"
+
+/// What this program reads of such a file. The rest is for whoever it is handed to.
+@derive(std.Json) pub struct StickFile {
+    pub unattended: bool = false
+    pub wifi: Option<StickWifi> = .None
+}
+@derive(std.Json) pub struct StickWifi { pub ssid: str, pub password: str = "" }
+
+pub fn stick_file(text: str) -> StickFile { std.json.decode<StickFile>(text) catch { std.json.Bad { .. } => StickFile {} } }
+
+/// The files there are on the boot partition `node`, each with the name it is kept by.
+priv fn stick_files(node: str) -> Vec<(str, std.bytes.Bytes)> needs { Kernel } fails { std.os.Errno } {
+    open_boot(node)?
+    defer close_boot()
+    let out: Vec<(str, std.bytes.Bytes)> = []
+    for f in STICK_FILES { if exists("$BOOT_AT/${f.0}") { out.push((f.1.clone(), read_file("$BOOT_AT/${f.0}")?)) } }
+    out
+}
+
+/// Copies them to the data.
+pub fn keep_stick_files(node: str) needs { Kernel } fails { std.os.Errno } {
+    let files = stick_files(node)?
+    if files.len() == 0 { return () }
+    let next = "$FROM_STICK.new"
+    mkdir(next, 0o700)?
+    for f in files {
+        save_file("$next/${f.0}", f.1.view_of(), 0o600)?
+        // A name may hold anything a shell would trip over, so it is spelled out here.
+        if stick_file(f.1.to_str() ?? "").wifi is .Some(w) {
+            save_file("$next/wifi-name", w.ssid, 0o600)?
+            save_file("$next/wifi-password", w.password, 0o600)?
+        }
+    }
+    rename(next, FROM_STICK)?
+    say("install", "the stick says where this machine belongs")
+}
+
+/// Whether the stick this system runs from says that nobody has to be asked.
+pub fn stick_is_unattended() -> bool needs { Kernel } {
+    let .Some(root) = root_slice() else { return false }
+    let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return false }
+    let files = stick_files(boot.node) catch { std.os.Errno { .. } => return false }
+    for f in files { if stick_file(f.1.to_str() ?? "").unattended { return true } }
+    false
+}
+
+/// The disk an install goes to when nobody is asked: the only one that belongs to the machine.
+pub fn disk_nobody_is_asked_for() -> Option<str> needs { Kernel } {
+    let own: Vec<Disk> = []
+    for d in move disks() { if !d.system && !d.removable && kind_of(d.path[5..d.path.len()].clone()) == "" { own.push(d) } }
+    only_disk(own)
+}
+
+/// With two of them it is a person's to say which, and one that this system is on already is never erased this way: the
+/// stick may still be in.
+pub fn only_disk(own: Vec<Disk>) -> Option<str> {
+    if own.len() != 1 || own[0].holds.contains(PART_DATA) { return .None }
+    .Some(own[0].path.clone())
+}

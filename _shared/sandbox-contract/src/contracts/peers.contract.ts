@@ -44,9 +44,16 @@ export const peersContract = {
             inputStructure: "detailed",
             summary: "Mint a standing key for a computer",
             description:
-                "What an Intentic OS computer connects with by itself after its system was installed anew, saved as `intentic-enroll.json` on the install stick. It does not lapse and works each time that computer is not connected. Minting another ends the last one, and so does cutting the computer off.",
+                "What an Intentic OS computer connects with by itself after its system was installed anew, saved as `intentic-enroll.json` on the install stick. It does not lapse and works each time that computer is not connected. Minting another ends the last one, and so does cutting the computer off. With `several`, any number of computers connect with it, each on a card of its own that starts out like this one.",
         })
-        .input(PairingFor("The computer's card, which has to exist already."))
+        .input(
+            z.object({
+                query: z.object({
+                    id: z.string().describe("The computer's card, which has to exist already."),
+                    several: z.stringbool().optional().describe("Whether several computers are installed with it: each other one gets a card like this one."),
+                }),
+            }),
+        )
         .output(StandingKeySchema),
     removeHost: peerPress
         .route({

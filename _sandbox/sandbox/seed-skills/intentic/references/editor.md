@@ -117,6 +117,10 @@ server, model endpoint or local model of your own) and a card's background proce
 advanced fields. Extensions and Claude plugins installed from git are on Sandbox ▸ Extensions (**Add**). Recently
 deleted sandboxes are an account page (`/deleted-sandboxes`).
 
+An Intentic OS install stick can carry a key file, and every PC installed from it connects by itself. A Linux computer's
+connect window saves the one for this sandbox. **Settings ▸ Organisation** saves the one that gives each PC a sandbox of its
+own in that organisation.
+
 ## Sandbox
 
 Each page has one **Simple | Advanced** switch beside its title, remembered per page. A link to something on the

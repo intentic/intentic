@@ -5,10 +5,12 @@ import {
     createOrg,
     detailOf,
     isMe,
+    makeInstallKey,
     type OrgRefusal,
     orgFor,
     orgList,
     removeMember,
+    revokeInstallKey,
     unbindSandbox,
     writePolicy,
 } from "../world/organisations";
@@ -45,4 +47,10 @@ export const orgAnswers = {
     },
     bindSandbox: ({ orgId, sandboxId }) => asAdmin(orgId, (org) => bindSandbox(org, sandboxId)),
     unbindSandbox: ({ orgId, sandboxId }) => asAdmin(orgId, (org) => unbindSandbox(org, sandboxId)),
+    makeInstallKey: ({ orgId }) => {
+        const org = found(orgId, true);
+        const key = makeInstallKey(org);
+        return { file: { platform: `https://api.example.test`, key }, org: detailOf(org) };
+    },
+    revokeInstallKey: ({ orgId, keyId }) => asAdmin(orgId, (org) => revokeInstallKey(org, keyId)),
 } satisfies NonNullable<PlatformRouter[`org`]>;

@@ -6,6 +6,8 @@ Intentic OS turns a spare PC into a machine that only runs your sandboxes. It is
 
 **On a PC you can erase.** Follow [the test kit](../../_hosts/os/README.md). It installs over the network, and a USB stick with a rescue system brings the PC back when an image does not start.
 
+**On several PCs.** An install stick can carry a key file you save in the editor. Each PC then connects to your sandbox by itself, or joins your organisation with a sandbox of its own. It can also join the Wi-Fi and install with nobody at the screen. [The details](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs).
+
 ## What to expect
 
 - **Installing erases the disk you pick.** Unplug any other disk you want to keep.

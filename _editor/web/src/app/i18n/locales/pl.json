@@ -143,7 +143,14 @@
                 "removed": "Usunięcie kogoś tutaj odbiera mu każdy sandbox.",
                 "soon": "W ciągu kilku minut, bez udziału nikogo w sandboxie.",
                 "owners": "Nie dotyczy właścicieli sandboxów."
-            }
+            },
+            "couldntRevoke": "Nie udało się unieważnić tego klucza",
+            "installSticks": "Pendrive’y instalacyjne Intentic OS",
+            "revokeStick": "Unieważnij",
+            "stickSavedOn": "Plik klucza zapisany {date}",
+            "stickComputers": "{count} komputer | {count} komputery | {count} komputerów",
+            "stickLastUsed": "ostatnio użyty {date}",
+            "stickNote": "Każdy komputer zainstalowany z tym plikiem uruchamia sandbox tej organizacji, którego jesteś właścicielem."
         },
         "working": {
             "saving": "Zapisywanie zasad {name}",
@@ -151,7 +158,9 @@
             "removing": "Usuwanie {email} z {name}",
             "binding": "Dodawanie sandboxa do {name}",
             "releasing": "Zwalnianie sandboxa z {name}",
-            "creating": "Zakładanie {name}"
+            "creating": "Zakładanie {name}",
+            "makingInstallKey": "Tworzenie klucza instalacyjnego dla {name}",
+            "revokingInstallKey": "Unieważnianie klucza instalacyjnego {name}"
         }
     },
     "a11yKit": {
@@ -1969,10 +1978,6 @@
             "pinnedAtUnnamed": "Przypięte do {sha}, commita, dla którego to repozytorium nie wskazuje żadnej gałęzi ani wydania."
         },
         "hostConnectDialog": {
-            "couldNotSaveKeyFile": "Nie udało się zapisać pliku klucza.",
-            "keyFileNote": "Na pendrive instalacyjny Intentic OS: komputer sam się połączy po każdej instalacji.",
-            "keyFileSaved": "Skopiuj go na pendrive, obok folderu EFI. Wcześniejsze pliki klucza przestają działać.",
-            "saveKeyFile": "Zapisz plik klucza",
             "callsItself": "Ta maszyna nazywa siebie",
             "codeInCommandWorks": "To okno odświeży się samo, gdy urządzenie się połączy.",
             "connectThisComputer": "Połącz ten komputer",
@@ -3583,6 +3588,18 @@
             "imported": "zaimportowany {when}",
             "set": "ustawiony {when}",
             "getNew": "Gdzie zdobyć nowy"
+        },
+        "installStick": {
+            "title": "Pendrive instalacyjny Intentic OS",
+            "several": "Dla kilku komputerów, każdy z własną kartą",
+            "unattended": "Instaluj bez pytania, kasując jedyny dysk komputera",
+            "wifiName": "Nazwa Wi-Fi (opcjonalnie)",
+            "wifiPassword": "Hasło Wi-Fi",
+            "save": "Zapisz plik klucza",
+            "note": "Komputer sam łączy się z tym sandboxem po każdej instalacji.",
+            "saved": "Skopiuj go na pendrive, obok folderu EFI.",
+            "savedReplaced": "Skopiuj go na pendrive, obok folderu EFI. Wcześniejsze pliki klucza przestają działać.",
+            "couldNotSave": "Nie udało się zapisać pliku klucza"
         }
     },
     "chat": {

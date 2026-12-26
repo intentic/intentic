@@ -10,6 +10,8 @@ import { useSandbox } from "../../client/sandbox/useSandbox";
 import { apiClient } from "../../lib/useApi";
 import { useOperations } from "../../workbench/operations/operations";
 import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
+import InstallStickForm from "../../components/InstallStickForm.vue";
+import { saveKeyFile, type StickOptions } from "../../components/installStick";
 import OrgAccessPolicy from "./OrgAccessPolicy.vue";
 import { changeOrg, type OrgChange, orgScope } from "./orgConsole";
 import { useOrgPolicyDraft } from "./useOrgPolicyDraft";
@@ -140,6 +142,35 @@ const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): stri
         applied(sandbox.policyApplied),
         ...(sandbox.policyResetAt === undefined ? [] : [t(`organisations.detail.policyReset`, { date: formatDateTime(Date.parse(sandbox.policyResetAt)) })]),
     ].join(` · `);
+
+// THE STICKS. A key file puts every PC installed with it in this organisation, each with a sandbox of its own that belongs
+// to the admin who saved the file. It is saved where the platform answers, so leaving the page meanwhile loses no key.
+const stickSaved = ref(false);
+const makeInstallKey = async ({ extras }: StickOptions): Promise<void> => {
+    const made = await act(`install-key/make`, {
+        what: t(`organisations.working.makingInstallKey`, { name: org.name }),
+        failed: t(`capabilities.installStick.couldNotSave`),
+        call: async () => {
+            const { file, org: now } = await apiClient.org.makeInstallKey({ orgId: org.id });
+            saveKeyFile(`intentic-organisation.json`, file, extras);
+            return now;
+        },
+    });
+    stickSaved.value = made !== undefined;
+};
+const revokeInstallKey = async (keyId: string): Promise<void> => {
+    await act(`install-key/revoke/${keyId}`, {
+        what: t(`organisations.working.revokingInstallKey`, { name: org.name }),
+        failed: t(`organisations.detail.couldntRevoke`),
+        call: () => apiClient.org.revokeInstallKey({ orgId: org.id, keyId }),
+    });
+};
+const installKeyLine = (key: NonNullable<OrgDetail[`installKeys`]>[number]): string =>
+    [
+        key.madeBy,
+        t(`organisations.detail.stickComputers`, key.computers),
+        ...(key.lastUsedAt === undefined ? [] : [t(`organisations.detail.stickLastUsed`, { date: formatDateTime(Date.parse(key.lastUsedAt)) })]),
+    ].join(` · `);
 </script>
 
 <template>
@@ -249,6 +280,27 @@ const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): stri
                     <Button tier="accent" type="submit" :label="t(`organisations.detail.bind`)" size="small" :disabled="busy || toBind === ``" />
                 </form>
                 <p class="mt-2 text-2xs text-subtle">{{ t(`organisations.detail.bindNote`) }}</p>
+            </RowNote>
+        </RowGroup>
+
+        <RowGroup v-if="admin && org.installKeys" :label="t(`organisations.detail.installSticks`)">
+            <Row
+                v-for="key in org.installKeys"
+                :key="key.id"
+                icon="key"
+                :title="t(`organisations.detail.stickSavedOn`, { date: formatDateTime(Date.parse(key.createdAt)) })"
+                :description="installKeyLine(key)"
+            >
+                <template #control>
+                    <Button :label="t(`organisations.detail.revokeStick`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="revokeInstallKey(key.id)" />
+                </template>
+            </Row>
+            <RowNote variant="block">
+                <InstallStickForm
+                    :saving="busy"
+                    :note="stickSaved ? t(`capabilities.installStick.saved`) : t(`organisations.detail.stickNote`)"
+                    @save="makeInstallKey"
+                />
             </RowNote>
         </RowGroup>
     </div>

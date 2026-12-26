@@ -52,6 +52,7 @@ model User {
     walletCardAccount WalletCardAccount?
     pushDevices      PushDevice[]
     apiTokens        ApiToken[]
+    orgInstallKeys   OrgInstallKey[]
     projectClaims    ProjectClaim[]
     poolSignals      ProviderPoolSignal[]
     poolKey          ProviderPoolKey?
@@ -377,9 +378,16 @@ model Sandbox {
     // held policy was deleted, broken or restored from an older copy, and the platform sent it again. Kept as evidence
     // for the organisation's console; null for a sandbox that never did. Binding resets the edition record, not this.
     orgPolicyResetAt   DateTime?
+    // (2026-12-26) The computer this sandbox came up on by itself with an organisation's install key (OrgInstallKey below):
+    // a digest its system makes from the computer's own serial numbers, the same after every install, so a computer
+    // installed anew gets this sandbox back instead of another one. Null on every other sandbox, and once it is unbound.
+    installComputer    String?
+    installKeyId       String?
+    installKey         OrgInstallKey?  @relation(fields: [installKeyId], references: [id], onDelete: SetNull)
     createdAt          DateTime        @default(now())
     updatedAt          DateTime        @updatedAt
 
+    @@unique([orgId, installComputer])
     // sandbox.list's owned-sandboxes findMany is the hottest platform query.
     @@index([ownerId])
     @@index([orgId])
@@ -1264,10 +1272,31 @@ model Organisation {
     policyVersion Int         @default(1)
     members       OrgMember[]
     sandboxes     Sandbox[]
+    installKeys   OrgInstallKey[]
     createdAt     DateTime    @default(now())
     updatedAt     DateTime    @updatedAt
 
     @@map("organisation")
+}
+
+// (2026-12-26) What an Intentic OS install stick carries so that every computer installed from it runs a sandbox of an
+// organisation from its first start (api org/install-keys.ts). Whoever saved it owns those sandboxes, and it works only
+// while they are an admin there. Revoking one deletes the row; the sandboxes it brought stay.
+model OrgInstallKey {
+    id         String       @id @default(cuid())
+    orgId      String
+    org        Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    userId     String
+    user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+    // SHA-256 hex of the raw key, which is answered once and never kept.
+    digest     String       @unique
+    createdAt  DateTime     @default(now())
+    lastUsedAt DateTime?
+    sandboxes  Sandbox[]
+
+    @@index([orgId])
+    @@index([userId])
+    @@map("org_install_key")
 }
 
 // A person in an organisation, by address like SandboxMember: they need not have signed in yet, and the row is what

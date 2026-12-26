@@ -2,9 +2,14 @@ import type { Organisation, OrgMember } from "@intentic/prisma";
 import { orgPersonPreimage } from "@intentic/sandbox-contract/schemas/organisation";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { call } from "@orpc/server";
+import { z } from "zod";
+import { Hono } from "hono";
+import type { Logger } from "pino";
 import type { OrpcContext } from "../context.js";
+import { decryptSecret } from "../crypto.js";
 import { memoryDb, memoryTable } from "../memory-db.testing.js";
-import { testConfig } from "../testing.js";
+import { testConfig, testIngressConfig } from "../testing.js";
+import { orgComputerHttpRoutes } from "./install-keys.js";
 import { orgPolicyForToken, refuseWhenOrgHolds, rulesOf } from "./org-policy.js";
 import { orgRoutes } from "./org.routes.js";
 
@@ -24,9 +29,17 @@ const sandboxRow = (id: string, owner: string) => ({
     orgPolicyApplied: null as number | null,
     orgPolicyResetAt: null as Date | null,
     lastSeenAt: null as Date | null,
+    token: `sealed-${id}`,
+    installComputer: null as string | null,
+    installKeyId: null as string | null,
+    setupCode: null as string | null,
+    setupCodeExpiresAt: null as Date | null,
+    setupPayload: null as string | null,
+    createdAt: new Date(),
 });
 
 const world = () => {
+    const installKeys: { id: string; orgId: string; userId: string; digest: string; createdAt: Date; lastUsedAt: Date | null }[] = [];
     const orgs: Pick<Organisation, `id` | `name` | `policy` | `policyVersion`>[] = [];
     const members: Pick<OrgMember, `orgId` | `email` | `role` | `createdAt`>[] = [];
     const boxes = [sandboxRow(`sbx-1`, IT), sandboxRow(`sbx-2`, `other@x.test`)];
@@ -48,7 +61,11 @@ const world = () => {
             },
         },
         orgMember: memoryTable(members, { uniques: [[`orgId`, `email`]], defaults: () => ({ createdAt: new Date() }), relations: { org: (row) => orgView(row.orgId) } }),
-        sandbox: memoryTable(boxes, { relations: { org: (row) => orgView(row.orgId), owner: (row) => ({ email: row.ownerId.slice(2) }) } }),
+        orgInstallKey: memoryTable(installKeys, {
+            defaults: () => ({ id: `key-${installKeys.length + 1}`, createdAt: new Date(), lastUsedAt: null }),
+            relations: { user: (row) => ({ email: row.userId.slice(2) }), _count: (row) => ({ sandboxes: boxes.filter((box) => box.installKeyId === row.id).length }) },
+        }),
+        sandbox: memoryTable(boxes, { uniques: [[`orgId`, `installComputer`]], defaults: () => sandboxRow(`sbx-${boxes.length + 1}`, IT), relations: { org: (row) => orgView(row.orgId), owner: (row) => ({ email: row.ownerId.slice(2) }) } }),
         sandboxMember: memoryTable(grants, { relations: { sandbox: (row) => boxes.find((box) => box.id === row.sandboxId) } }),
     });
     const as = (email: string, creation: `operators` | `anyone` = `anyone`) => ({
@@ -60,7 +77,7 @@ const world = () => {
             logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
         } as unknown as OrpcContext,
     });
-    return { orgs, members, boxes, grants, locked, prisma, as };
+    return { orgs, members, boxes, grants, locked, installKeys, prisma, as };
 };
 
 // An organisation its IT administrator started, with what that administrator does to it.
@@ -167,6 +184,83 @@ describe(`organisations`, () => {
         await bind();
         await call(orgRoutes.unbindSandbox, { orgId, sandboxId: `sbx-1` }, admin);
         expect(locked).toEqual([orgId, orgId, orgId, orgId, `sbx-1`, orgId]);
+    });
+});
+
+describe(`computers installed from an organisation's stick`, () => {
+    const config = testConfig({ secrets: { key: `0`.repeat(64) }, ingress: testIngressConfig });
+    const [DESK, LAPTOP] = [`d`.repeat(64), `1`.repeat(64)];
+    const answered = (body: unknown) => z.object({ sandboxId: z.string(), name: z.string(), setupCode: z.string() }).parse(body);
+
+    const withKey = async () => {
+        const state = await started();
+        const host = new Hono<{ Variables: { logger: Logger } }>();
+        host.use(`*`, async (c, next) => {
+            // SAFETY: the route logs one line and nothing else.
+            c.set(`logger`, { info: jest.fn() } as unknown as Logger);
+            await next();
+        });
+        host.route(`/`, orgComputerHttpRoutes({ config, prisma: state.prisma }));
+        const { file, org } = await call(orgRoutes.makeInstallKey, { orgId: state.orgId }, state.admin);
+        const install = async (computer: string, name = `OptiPlex`, key = file.key) => {
+            const headers = { authorization: `Bearer ${key}`, "content-type": `application/json` };
+            const response = await host.request(`/org-computer`, { method: `POST`, headers, body: JSON.stringify({ computer, name }) });
+            return { status: response.status, body: await response.json() };
+        };
+        return { ...state, file, org, install };
+    };
+
+    it(`each run a sandbox of the organisation, owned by whoever made the key, and get the same one back when installed anew`, async () => {
+        const { install, boxes, orgId, see, org, installKeys, file } = await withKey();
+        expect(file.platform).toBe(testConfig().api.url);
+        expect(org.installKeys).toMatchObject([{ madeBy: IT, computers: 0 }]);
+        expect(JSON.stringify([org, installKeys])).not.toContain(file.key);
+
+        const desk = await install(DESK);
+        const laptop = await install(LAPTOP, `ThinkPad`);
+        const [first, second] = [answered(desk.body), answered(laptop.body)];
+        expect(first.sandboxId).not.toBe(second.sandboxId);
+        const made = boxes.find((box) => box.id === first.sandboxId);
+        expect(made).toMatchObject({ name: `OptiPlex`, orgId, ownerId: `u-${IT}`, setupCode: first.setupCode });
+        expect(JSON.parse(decryptSecret(config, made?.setupPayload ?? ``))).toMatchObject({ OWNER_EMAIL: IT });
+
+        expect(answered((await install(DESK, `Renamed since`)).body)).toMatchObject({ sandboxId: first.sandboxId, name: `OptiPlex` });
+        expect((await see()).installKeys).toMatchObject([{ computers: 2, lastUsedAt: expect.any(String) }]);
+    });
+
+    it(`are refused once the key is revoked, and once whoever made it is no longer an admin`, async () => {
+        const { install, add, admin, orgId, org, boxes, as } = await withKey();
+        expect((await install(DESK, `OptiPlex`, `iok_unknown`)).status).toBe(401);
+        await add(DEPUTY, `admin`);
+        await call(orgRoutes.addMember, { orgId, email: IT, role: `member` }, as(DEPUTY));
+        expect((await install(DESK)).status).toBe(401);
+        await call(orgRoutes.addMember, { orgId, email: IT, role: `admin` }, as(DEPUTY));
+        expect((await install(DESK)).status).toBe(200);
+        await call(orgRoutes.revokeInstallKey, { orgId, keyId: org.installKeys?.[0]?.id ?? `` }, admin);
+        expect((await install(LAPTOP)).status).toBe(401);
+        expect(boxes.filter((box) => box.orgId === orgId)).toHaveLength(1);
+    });
+
+    it(`do not get a sandbox back that was released from the organisation`, async () => {
+        const { install, admin, orgId } = await withKey();
+        const { sandboxId } = answered((await install(DESK)).body);
+        await call(orgRoutes.unbindSandbox, { orgId, sandboxId }, admin);
+        expect(answered((await install(DESK)).body).sandboxId).not.toBe(sandboxId);
+    });
+
+    it(`have a key only an admin can make or revoke, and nobody else is shown`, async () => {
+        const { add, as, orgId, org, see } = await withKey();
+        await add(CLERK);
+        await expect(call(orgRoutes.makeInstallKey, { orgId }, as(CLERK))).rejects.toMatchObject({ code: `FORBIDDEN` });
+        await expect(call(orgRoutes.revokeInstallKey, { orgId, keyId: org.installKeys?.[0]?.id ?? `` }, as(CLERK))).rejects.toMatchObject({ code: `FORBIDDEN` });
+        expect(await see(as(CLERK))).not.toHaveProperty(`installKeys`);
+    });
+
+    it(`are held to a pace one stick can keep, and name themselves in full`, async () => {
+        const { install, boxes, orgId } = await withKey();
+        expect((await install(`not-a-digest`)).status).toBe(400);
+        boxes.push(...Array.from({ length: 200 }, (_, at) => ({ ...sandboxRow(`busy-${at}`, IT), orgId, installKeyId: `key-1` })));
+        expect((await install(DESK)).status).toBe(429);
     });
 });
 

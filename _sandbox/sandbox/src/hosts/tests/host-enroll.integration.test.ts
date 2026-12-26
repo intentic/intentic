@@ -14,6 +14,7 @@ import { rejectForbidden } from "../../harness/route-client.testing.js";
 import { burnsAt, type SyncMode, syncPairConsumedDocument } from "../../peers/enrollment.js";
 import { createPeerHub } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
+import { deviceHandler } from "../../capabilities/handlers/device.handler.js";
 import { deviceRows } from "../device-reports.js";
 import { fileInstalls, grantFiles, noteInstall, syncPairings, verifySyncToken } from "../enrollment/file-access.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
@@ -48,6 +49,7 @@ const world = () => {
         capabilities: unstubbed<Services["capabilities"]>("capabilities", {
             // SAFETY: a device card is read only for its kind, id and platform here (hostSummaries).
             list: async () => cards as Awaited<ReturnType<Services["capabilities"]["list"]>>,
+            upsert: async (card) => void cards.push(card as (typeof cards)[number]),
         }),
     });
     const app = new Hono<AppEnv>()
@@ -84,7 +86,7 @@ const world = () => {
         return "setup-token";
     };
     const filesOf = async (token: string) => await verifySyncToken(services, token, false);
-    return { hosts, redeem, machineIdOf, rows, services, at, setup, filesOf };
+    return { cards, hosts, redeem, machineIdOf, rows, services, at, setup, filesOf };
 };
 
 test("a redeem that says which computer it is records that machine, and takes over the record it synced under at once", async () => {
@@ -256,6 +258,39 @@ describe("a standing key", () => {
         expect(HostEnrollmentAnswerSchema.parse(await (await at("/enroll", key, ON_ROG)).json()).id).toBe("gaming");
         await services.standingKeys.drop("gaming");
         expect((await at("/enroll", key, ON_ROG)).status).toBe(401);
+    });
+});
+
+// ONE STICK, MANY COMPUTERS (card-per-computer.ts): Intentic OS names the computer alike after every install.
+describe("a standing key for several computers", () => {
+    beforeEach(() => {
+        // The skill it writes is the device handler's own suite's.
+        jest.spyOn(deviceHandler, "apply").mockImplementation(async function* () {});
+    });
+
+    it("gives each its own card with the first one's switches, and the same card back after another install", async () => {
+        const { cards, services, at } = world();
+        const key = await services.standingKeys.mint("rog", true);
+        const install = async (machineId: string) => HostEnrollmentAnswerSchema.parse(await (await at("/enroll", key, { machineId, environment: HOST_NATIVE_ENVIRONMENT })).json()).id;
+        // Two at once, as from two sticks with the one file: either may be the first.
+        const [one, two] = await Promise.all([install("m-desk-one"), install("m-desk-two")]);
+        expect([one, two].toSorted()).toEqual(["rog", "rog-2"]);
+        expect([await install("m-desk-three"), await install("m-desk-two"), await install("m-desk-one"), await install("m-desk-three")]).toEqual(["rog-3", two, one, "rog-3"]);
+        expect(cards.map(({ id, config }) => [id, config.platform])).toEqual([
+            ["rog", "windows"],
+            ["rog-2", "windows"],
+            ["rog-3", "windows"],
+        ]);
+    });
+
+    it("leaves a computer that is connected alone, and one that does not say which it is to the key's own card", async () => {
+        const { cards, services, at } = world();
+        const key = await services.standingKeys.mint("rog", true);
+        await at("/enroll", key, ON_ROG);
+        jest.spyOn(services.hostHub, "online").mockImplementation((asked) => asked === "rog");
+        expect([(await at("/enroll", key, ON_ROG)).status, (await at("/enroll", key, {})).status]).toEqual([409, 409]);
+        expect(cards).toHaveLength(1);
+        expect((await at("/enroll", key, { machineId: "m-desk-two" })).status).toBe(200);
     });
 });
 

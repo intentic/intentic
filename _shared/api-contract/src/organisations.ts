@@ -42,7 +42,23 @@ export const OrgSandboxSchema = z.object({
 });
 export type OrgSandbox = z.infer<typeof OrgSandboxSchema>;
 
-// One organisation as its console reads it. `members` and `sandboxes` are an admin's to see; a member is shown the
+// (2026-12-26) A key an install stick carries, so that each computer installed from it runs a sandbox of this
+// organisation. Never the key itself: that is answered once, when it is made.
+export const OrgInstallKeySchema = z.object({
+    id: z.string(),
+    madeBy: z.string(),
+    createdAt: z.string(),
+    lastUsedAt: z.string().optional(),
+    // How many of the organisation's sandboxes it brought up.
+    computers: z.number().int(),
+});
+export type OrgInstallKey = z.infer<typeof OrgInstallKeySchema>;
+
+// `intentic-organisation.json` on the stick, which Intentic OS reads: _hosts/os/image/root/usr/lib/os/enroll.
+export const OrgInstallFileSchema = z.object({ platform: z.url(), key: z.string() });
+export type OrgInstallFile = z.infer<typeof OrgInstallFileSchema>;
+
+// One organisation as its console reads it. `members`, `sandboxes` and `installKeys` are an admin's to see; a member is shown the
 // policy their sandboxes are held to and nothing about anyone else.
 export const OrgDetailSchema = z.object({
     id: z.string(),
@@ -52,6 +68,7 @@ export const OrgDetailSchema = z.object({
     policyVersion: z.number().int().min(1),
     members: z.array(OrgMemberSchema).optional(),
     sandboxes: z.array(OrgSandboxSchema).optional(),
+    installKeys: z.array(OrgInstallKeySchema).optional(),
 });
 export type OrgDetail = z.infer<typeof OrgDetailSchema>;
 
@@ -108,5 +125,15 @@ export const orgContract = {
     unbindSandbox: oc
         .route({ method: "POST", path: "/org/sandbox/unbind" })
         .input(orgIdInput.extend({ sandboxId: z.string().min(1) }))
+        .output(OrgDetailSchema),
+    // The one time the key is seen: the file to put on the stick. The caller owns every sandbox it brings up.
+    makeInstallKey: oc
+        .route({ method: "POST", path: "/org/install-key/make" })
+        .input(orgIdInput)
+        .output(z.object({ file: OrgInstallFileSchema, org: OrgDetailSchema })),
+    // Sticks carrying it stop working; the sandboxes it brought up stay the organisation's.
+    revokeInstallKey: oc
+        .route({ method: "POST", path: "/org/install-key/revoke" })
+        .input(orgIdInput.extend({ keyId: z.string().min(1) }))
         .output(OrgDetailSchema),
 };

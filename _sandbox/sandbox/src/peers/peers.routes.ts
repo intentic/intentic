@@ -71,7 +71,7 @@ export const createPeersRoutes = (services: Services) => {
         keepHost: os.keepHost.handler(async ({ input, context }) => {
             const card = services.hosts.cardFor(input.query.id);
             await hosts.mint(context.headers, card);
-            return { sandbox: services.config.sandbox.publicUrl, key: await services.standingKeys.mint(card) };
+            return { sandbox: services.config.sandbox.publicUrl, key: await services.standingKeys.mint(card, input.query.several) };
         }),
         removeHost: os.removeHost.handler(async ({ input, context }) => {
             await ensureMaintainer(services, context.headers);

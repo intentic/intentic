@@ -1,3 +1,4 @@
+import { queueOnFile } from "@intentic/base/fs";
 import { type SyncEnrollmentAnswer, SyncEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { type PeerEnrollmentRequest, PeerEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Context } from "hono";
@@ -9,6 +10,7 @@ import { opt } from "../../opt.js";
 import type { FileGrant } from "../../peers/enrollment.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { sshdHostKey } from "../desktop-sync-ssh.js";
+import { cardPerComputer } from "./card-per-computer.js";
 import { grantFiles, identityLearned, isValidAuthorizedKey } from "./file-access.js";
 import { revokeSuperseded } from "../host-dedupe.js";
 import { nameOf, otherSyncHolder } from "./install-records.js";
@@ -18,7 +20,7 @@ import { syncFileProblem } from "./older-sync-file.js";
    pairing the handler checks itself. */
 
 type Files = Pick<FileGrant, "key" | "mode">;
-type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "standingKeys" | "syncPairings">;
+type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "syncPairings">;
 
 // Facts about a computer and one public key.
 const SAID_BYTES = 256 * 1024;
@@ -63,19 +65,36 @@ const filesGranted = async (services: Doors, pair: string, files: Files): Promis
 
 // POST /system/hosts/enroll: one pairing, and whatever it is good for. Setup's carries both of an install's grants, a card's
 // Connect the device door alone, and Enable sync the files alone, which an agent asks for by sending its key.
-export const enrollInstall = async (c: Context<AppEnv>, services: Doors, expired: string): Promise<Response> => {
-    const { hosts, syncPairings, logger } = services;
+export const enrollInstall = async (c: Context<AppEnv>, services: Services, expired: string): Promise<Response> => {
     const presented = c.req.header("x-intentic-pair") ?? "";
-    const { key, ...said } = await saidBy(c);
-    // A standing key is not spent: it becomes a pairing for its card, here and now, and that is what is redeemed.
-    const card = await services.standingKeys.cardOf(presented);
-    if (card !== undefined && services.hostHub.online(card)) {
-        return c.json({ error: `"${card}" is connected already: its standing key is for when it is not` }, 409);
+    const said = await saidBy(c);
+    const standing = await services.standingKeys.find(presented);
+    if (standing === undefined) {
+        return await redeemed(c, services, presented, said, expired);
     }
-    const pair = card === undefined ? presented : hosts.mintPairing(card).token;
-    if (card !== undefined) {
-        logger.info({ card }, "hosts: a computer connects with its standing key");
-    }
+    // A standing key is not spent: it becomes a pairing for its card, here and now, and that is what is redeemed. One at a
+    // time, since a card is a computer's only once its enrollment is written.
+    return await queueOnFile("standing-key enrollments", async () => {
+        const card = standing.several ? await cardPerComputer(services, standing.card, said.machineId) : standing.card;
+        if (card === undefined) {
+            return c.json({ error: `as many computers as one key file brings in have used the one of "${standing.card}": save a new one` }, 429);
+        }
+        if (services.hostHub.online(card)) {
+            return c.json({ error: `"${card}" is connected already: its standing key is for when it is not` }, 409);
+        }
+        services.logger.info({ card }, "hosts: a computer connects with its standing key");
+        return await redeemed(c, services, services.hosts.mintPairing(card).token, said, expired);
+    });
+};
+
+const redeemed = async (
+    c: Context<AppEnv>,
+    services: Doors,
+    pair: string,
+    { key, ...said }: PeerEnrollmentRequest,
+    expired: string,
+): Promise<Response> => {
+    const { hosts, syncPairings, logger } = services;
     const mode = key === undefined ? undefined : syncPairings.modeFor(pair, key.trim());
     const files = key === undefined || mode === undefined ? undefined : { key: key.trim(), mode };
     const refused = files === undefined ? undefined : await refusal(c, services, files, said);

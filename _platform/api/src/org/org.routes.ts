@@ -4,6 +4,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { requireAdmin, requireUser } from "../guards.js";
 import { lockHostedSandbox } from "../sandbox/hosted/hosted-cleanup.js";
+import { mintInstallKey } from "./install-keys.js";
 import { lockOrganisation, rulesOf } from "./org-policy.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
@@ -73,12 +74,17 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
     if (role !== `admin`) {
         return base;
     }
-    const [members, sandboxes] = await Promise.all([
+    const [members, sandboxes, installKeys] = await Promise.all([
         context.prisma.orgMember.findMany({ where: { orgId: org.id }, orderBy: { createdAt: `asc` }, select: { email: true, role: true, createdAt: true } }),
         context.prisma.sandbox.findMany({
             where: { orgId: org.id },
             orderBy: { createdAt: `asc` },
             select: { id: true, name: true, lastSeenAt: true, orgPolicyApplied: true, orgPolicyResetAt: true, owner: { select: { email: true } } },
+        }),
+        context.prisma.orgInstallKey.findMany({
+            where: { orgId: org.id },
+            orderBy: { createdAt: `asc` },
+            select: { id: true, createdAt: true, lastUsedAt: true, user: { select: { email: true } }, _count: { select: { sandboxes: true } } },
         }),
     ]);
     return {
@@ -101,6 +107,13 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
             }
             return row;
         }),
+        installKeys: installKeys.map((key) => ({
+            id: key.id,
+            madeBy: key.user.email,
+            createdAt: key.createdAt.toISOString(),
+            ...(key.lastUsedAt === null ? {} : { lastUsedAt: key.lastUsedAt.toISOString() }),
+            computers: key._count.sandboxes,
+        })),
     };
 };
 
@@ -239,10 +252,25 @@ export const orgRoutes = {
         await asAdmin(context, input.orgId, async (tx) => {
             const unbound = await tx.sandbox.updateMany({
                 where: { id: input.sandboxId, orgId: input.orgId },
-                data: { orgId: null, orgPolicyApplied: null },
+                // Its computer, installed anew from the organisation's stick, gets one of its own rather than this one back.
+                data: { orgId: null, orgPolicyApplied: null, installComputer: null, installKeyId: null },
             });
             if (unbound.count === 0) {
                 throw new ORPCError(`NOT_FOUND`, { message: `that sandbox is not in this organisation` });
+            }
+        });
+        return freshDetail(context, input.orgId);
+    }),
+    makeInstallKey: os.org.makeInstallKey.handler(async ({ context, input }) => {
+        const user = requireUser(context);
+        const key = await asAdmin(context, input.orgId, (tx) => mintInstallKey(tx, input.orgId, user.id));
+        return { file: { platform: context.config.api.url, key }, org: await freshDetail(context, input.orgId) };
+    }),
+    revokeInstallKey: os.org.revokeInstallKey.handler(async ({ context, input }) => {
+        await asAdmin(context, input.orgId, async (tx) => {
+            const { count } = await tx.orgInstallKey.deleteMany({ where: { id: input.keyId, orgId: input.orgId } });
+            if (count === 0) {
+                throw new ORPCError(`NOT_FOUND`, { message: `that key is not this organisation's` });
             }
         });
         return freshDetail(context, input.orgId);

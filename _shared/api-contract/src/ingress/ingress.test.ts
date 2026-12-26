@@ -172,7 +172,7 @@ describe("the route table", () => {
     });
 });
 
-// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, and the Rust `ic` that
+// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, Intentic OS in a shell script, and the Rust `ic` that
 // Intel Macs still get. Each path is looked for as the end of a string in the caller's own file, however it builds the rest.
 test.each<[string, readonly string[]]>([
     ["_hosts/ic/src/platform.blood", [CONNECT_TOKEN_HEADER, PLATFORM_INGRESS.setupClaim.path, PLATFORM_INGRESS.farewell.path]],
@@ -186,6 +186,7 @@ test.each<[string, readonly string[]]>([
     ["_platform/ingress/src/rules/revocation.blood", [PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")]],
     ["_platform/ingress/src/rules/own_domains.blood", [PLATFORM_INGRESS.edgeDomains.path]],
     ["_platform/ingress/src/rules/wakes.blood", [PLATFORM_INGRESS.requestWake.path]],
+    ["_hosts/os/image/root/usr/lib/os/enroll", [PLATFORM_INGRESS.orgComputer.path]],
 ])("%s spells the contract's values", (path, values) => {
     const source = readFileSync(join(repoRoot(import.meta.url), path), "utf8");
     expect(values.filter((value) => !source.includes(`${value}"`))).toEqual([]);

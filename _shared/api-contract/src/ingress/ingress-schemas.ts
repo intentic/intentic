@@ -459,6 +459,15 @@ export const FleetProvisionedSchema = z.object({
     expiresAt: z.string(),
 });
 
+// (2026-12-26) A computer an organisation's install stick was just run on, asking for the sandbox it is to run
+// (_hosts/os/image/root/usr/lib/os/enroll). `computer` is a digest its system makes from the computer's own serial
+// numbers, so the same computer installed anew is given the sandbox it had. `name` is what a new one is called.
+export const OrgComputerBodySchema = z.object({
+    computer: z.string().regex(/^[0-9a-f]{64}$/),
+    name: z.string().trim().min(1).max(SANDBOX_NAME_MAX),
+});
+export const OrgComputerSchema = z.object({ sandboxId: z.string(), name: z.string(), setupCode: z.string(), expiresAt: z.string() });
+
 // What every ingress route says when it refuses, whatever the status (routes.ts has the exceptions a third party's
 // format decides). A platform from before it answered most refusals as plain `error: …` text; `ingressRefusalOf`
 // reads both.

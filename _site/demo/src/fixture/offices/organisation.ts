@@ -20,6 +20,7 @@ export const officeOrganisation: OrgDetail = {
         id: `office-team`, name: `Transport office team`, ownerEmail: `admin@example.test`,
         policyApplied: 2, policyResetAt: `2026-10-15T09:00:00.000Z`,
     }],
+    installKeys: [{ id: `front-desks`, madeBy: `admin@example.test`, createdAt: `2026-10-15T10:20:00.000Z`, lastUsedAt: `2026-10-16T07:45:00.000Z`, computers: 12 }],
 };
 
 export const officeOrganisations: OrgList = {

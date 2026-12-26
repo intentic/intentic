@@ -1,0 +1,26 @@
+namespace base
+
+priv fn disk(path: str, holds: Vec<str>) -> Disk {
+    Disk { path: path.clone(), name: "A disk", bytes: 256 << 30, block: 512, removable: false, system: false, holds: holds.clone() }
+}
+
+test "a key file says what this program has to know, whoever else it is for" {
+    let f = stick_file("{\"platform\":\"https://api\",\"key\":\"iok_x\",\"unattended\":true,\"wifi\":{\"ssid\":\"Kawiarnia \\\"Ł\\\"\",\"password\":\"a b\"}}")
+    assert f.unattended
+    let .Some(w) = f.wifi else { assert false; return () }
+    assert w.ssid == "Kawiarnia \"Ł\"" && w.password == "a b"
+}
+
+test "one that says nothing of it, or cannot be read, has somebody asked" {
+    for text in ["{\"sandbox\":\"https://x\",\"key\":\"isk_x\"}", "{\"unattended\":\"yes\"}", "nonsense", ""] {
+        let f = stick_file(text)
+        assert !f.unattended && f.wifi.is_none()
+    }
+}
+
+test "without anybody there only the machine's one disk is erased, and never one with this system on it" {
+    assert only_disk([disk("/dev/nvme0n1", ["Basic data partition"])]) == .Some("/dev/nvme0n1")
+    assert only_disk([disk("/dev/nvme0n1", []), disk("/dev/nvme1n1", [])]) is .None
+    assert only_disk([disk("/dev/nvme0n1", [PART_BOOT, PART_DATA])]) is .None
+    assert only_disk([]) is .None
+}

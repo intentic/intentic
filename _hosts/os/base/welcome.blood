@@ -21,6 +21,13 @@ pub fn welcome_service() needs { Kernel, std.sys.Env } {
         if !shown { show(tty, "  Starting.\n"); shown = true }
         sleep_ms(50)
     }
+    // Its sandbox comes from there, so nobody is asked for a code.
+    let joining = "$FROM_STICK/organisation.json"
+    if exists(joining) {
+        show(tty, "  Joining its organisation. The first time, this downloads a few gigabytes.\n")
+        while exists(joining) { sleep_ms(500) }
+        show(tty, if exists("$joining.bad") { "  The key on the stick is not good any more.\n" } else { "  Joined.\n" })
+    }
     if exists("/usr/bin/ic") {
         // From here the machine's own tool talks to the owner, as the owner.
         for fd in 0..3 { let _ = try dup_to(tty, fd.to_i32()) }
@@ -46,6 +53,7 @@ pub fn hear_line(tty: i32) -> str needs { Kernel } {
 /// Asks which disk, has the owner spell out what happens to it, and watches the copy. Ends once the data is there, and on a
 /// desktop once the owner has the key.
 priv fn install_talk(tty: i32) needs { Kernel } {
+    if stick_is_unattended() && install_alone(tty) { return () }
     while !exists("/var/lib/os") {
         let list: Vec<Disk> = []
         for d in move disks() { if !d.system { list.push(d) } }
@@ -63,27 +71,68 @@ priv fn install_talk(tty: i32) needs { Kernel } {
         show(tty, "\n  Number: ")
         let pick = std.num.parse_u64(hear_line(tty)) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
         if pick == 0 || pick > list.len() { show(tty, "\n"); continue }
-        let disk = list[pick - 1].path.clone()
         show(tty, "\n  Everything on ${list[pick - 1].name} will be erased. Type ERASE to go on: ")
         if hear_line(tty) != "ERASE" { show(tty, "  Nothing was changed.\n\n"); continue }
-        // A desktop's session would take the screen, and the key with it.
-        if has_desktop() { let _ = try save_file(KEY_ON_SCREEN, "", 0o644) }
-        let said = ask(OWNER_SOCKET, Request.Install { disk, erase: true, passphrase: "" }) catch { std.os.Errno { code } => errno_text(code) }
-        let made = std.json.decode<Said>(said) catch { std.json.Bad { .. } => { let_go(); show(tty, "  That did not work: $said\n\n"); continue } }
-        if made.Installed.recovery != "" {
-            show(tty, "\n  The disk is encrypted, and this machine opens it by itself. If it ever cannot, only this key will.\n  Write it down now:\n\n    ${made.Installed.recovery}\n")
-        }
-        show(tty, if has_desktop() { "\n  Leave the stick in while the system is copied.\n" } else { "\n  The machine can be used now. Leave the stick in while the system is copied.\n" })
-        while exists("/run/os/installing") { sleep_ms(50) }
-        show(tty, if exists("/run/os/install-failed") { "  Copying failed: ${read_text("/run/os/install-failed") ?? ""}. Leave the stick in.\n\n" } else { "  Done. Take the stick out.\n\n" })
-        let until = now_ms() + 5000
-        while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
-        if has_desktop() {
-            show(tty, if made.Installed.recovery != "" { "  Press Enter once the key is written down." } else { "  Press Enter to go on." })
-            let _ = hear_line(tty)
-        }
-        let_go()
+        let _ = install_on(tty, list[pick - 1].path, true)
     }
+}
+
+/// How long somebody who is there after all has to stop it.
+const STOP_WITHIN: u64 = 15
+
+/// Installs without anybody there, because the stick says to. False when it is not clear on what, or somebody stopped it.
+priv fn install_alone(tty: i32) -> bool needs { Kernel } {
+    // Disks show up one after the other at a start.
+    let until = now_ms() + 10_000
+    while disk_nobody_is_asked_for() is .None && now_ms() < until { sleep_ms(200) }
+    let .Some(disk) = disk_nobody_is_asked_for() else {
+        show(tty, "  The stick says to install without asking. That takes exactly one disk,\n  without this system on it yet.\n\n")
+        return false
+    }
+    let name = ""
+    for d in disks() { if d.path == disk { name = "${d.name}, ${size_text(d.bytes)}" } }
+    show(tty, "  This installs on $name ($disk).\n  Everything on it will be erased in $STOP_WITHIN seconds. Press Enter to stop.\n\n")
+    if typed_within(tty, STOP_WITHIN * 1000) {
+        let _ = hear_line(tty)
+        show(tty, "  Nothing was changed.\n\n")
+        return false
+    }
+    // One that showed up meanwhile leaves it open which was meant.
+    if disk_nobody_is_asked_for() != .Some(disk.clone()) { return false }
+    install_on(tty, disk, false)
+}
+
+/// Whether something was typed within so many milliseconds.
+priv fn typed_within(tty: i32, ms: u64) -> bool needs { Kernel } {
+    let ep = epoll() catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
+    defer close(ep)
+    epoll_add(ep, tty, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return false } }
+    epoll_wait(ep, ms.to_i64()).len() > 0
+}
+
+/// Installs on `disk` and says how it goes. With nobody `there` nothing waits for the key to be written down.
+priv fn install_on(tty: i32, disk: str, there: bool) -> bool needs { Kernel } {
+    // A desktop's session would take the screen, and the key with it.
+    let waits = there && has_desktop()
+    if waits { let _ = try save_file(KEY_ON_SCREEN, "", 0o644) }
+    let said = ask(OWNER_SOCKET, Request.Install { disk: disk.clone(), erase: true, passphrase: "" }) catch { std.os.Errno { code } => errno_text(code) }
+    let made = std.json.decode<Said>(said) catch { std.json.Bad { .. } => { let_go(); show(tty, "  That did not work: $said\n\n"); return false } }
+    if made.Installed.recovery != "" {
+        show(tty, if there {
+            "\n  The disk is encrypted, and this machine opens it by itself. If it ever cannot, only this key will.\n  Write it down now:\n\n    ${made.Installed.recovery}\n"
+        } else { "  The disk is encrypted, and this machine opens it by itself.\n  `os recovery-key` shows the key for when it cannot.\n" })
+    }
+    show(tty, if has_desktop() { "\n  Leave the stick in while the system is copied.\n" } else { "\n  The machine can be used now. Leave the stick in while the system is copied.\n" })
+    while exists("/run/os/installing") { sleep_ms(50) }
+    show(tty, if exists("/run/os/install-failed") { "  Copying failed: ${read_text("/run/os/install-failed") ?? ""}. Leave the stick in.\n\n" } else { "  Done. Take the stick out.\n\n" })
+    let until = now_ms() + 5000
+    while !exists("/var/lib/os") && now_ms() < until { sleep_ms(20) }
+    if waits {
+        show(tty, if made.Installed.recovery != "" { "  Press Enter once the key is written down." } else { "  Press Enter to go on." })
+        let _ = hear_line(tty)
+    }
+    let_go()
+    exists("/var/lib/os")
 }
 
 /// The screen may be the session's.

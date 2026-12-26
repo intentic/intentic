@@ -9,7 +9,7 @@ import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, t
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import person
-from door import KEY, Door
+from door import CODE, KEY, ORGANISATION_KEY, Door
 from vm import VM, WRAP, blank, inside
 
 CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
@@ -211,15 +211,20 @@ def test_settings():
         vm.ended()
 
 
-def test_wifi():
-    """A radio finds a network, joins it with its password and nothing else, and joins it again after a restart."""
-    folder = work / "stick"
-    # The kernel's pretend radios: one is the machine's, the other plays the access point.
+def radios():
+    """The kernel's pretend radios, and what makes the second an access point: the first is the machine's."""
     air = (f"rm -rf /var/tmp/t; modprobe -q -- mac80211_hwsim; mkdir -p /var/tmp/t; cd /var/tmp/t; wget -q {served()}/tools/wpa_cli; chmod +x wpa_cli")
     point = ("cli() { /var/tmp/t/wpa_cli -s /tmp -p /run/os/wpa -i wlan1 \"$@\"; }; n=$(cli add_network); cli set_network $n ssid '\"Kawiarnia Ł\"'; "
              "cli set_network $n mode 2; cli set_network $n frequency 2412; cli set_network $n key_mgmt WPA-PSK; cli set_network $n psk '\"correct horse\"'; cli select_network $n; "
              "nft insert rule inet os input iifname wlan1 accept; ip addr add 192.168.77.1/24 dev wlan1; printf 'start 192.168.77.20\\nend 192.168.77.30\\ninterface wlan1\\noption subnet 255.255.255.0\\noption router 192.168.77.1\\n' > /var/tmp/t/d.conf; touch /var/tmp/t/l; "
              "printf 'lease_file /var/tmp/t/l\\n' >> /var/tmp/t/d.conf; udhcpd /var/tmp/t/d.conf")
+    return air, point
+
+
+def test_wifi():
+    """A radio finds a network, joins it with its password and nothing else, and joins it again after a restart."""
+    folder = work / "stick"
+    air, point = radios()
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
@@ -359,28 +364,50 @@ def test_programs():
         vm.ended()
 
 
+def stick_with(folder, *files):
+    """A stick with key files on it, the way anybody puts them there."""
+    stick = folder / "stick.img"
+    shutil.copyfile(images / "one" / "disk.img", stick)
+    subprocess.run([str(pathlib.Path(__file__).parent.parent / "image" / "stick.sh"), str(stick), *map(str, files)], check=True)
+    return stick
+
+
+def done_what_it_said(vm, limit):
+    """Until the machine did all the stick said, and nothing of it is left."""
+    try:
+        vm.until("os services | grep -q '\"name\":\"enroll\",\"state\":\"done\"'", limit, 1)
+    except RuntimeError:
+        raise RuntimeError(vm.run("cat /var/log/os/enroll.log /run/os/enroll.log 2> /dev/null; ls -la /var/lib/os /var/lib/os/stick; os services", check=False)) from None
+    assert not vm.run("ls -d /var/lib/os/stick* 2> /dev/null || true") and not re.search("isk_|iok_|correct horse", vm.run("cat /var/log/os/*.log; dmesg"))
+
+
 def test_enroll():
-    """A stick that says which sandbox the machine belongs to: installed from it, the machine connects by itself, for good."""
+    """A stick that says which sandbox the machine belongs to, and which Wi-Fi: installed from it, it connects by itself, for good."""
     folder = work / "enroll"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
-    door, stick = Door(), folder / "stick.img"
-    shutil.copyfile(images / "one" / "disk.img", stick)
-    subprocess.run(["mcopy", "-i", f"{stick}@@1M", str(door.file(folder / "enroll.json")), "::/intentic-enroll.json"], check=True, env=os.environ | {"MTOOLS_SKIP_CHECK": "1"})
+    door = Door()
+    stick = stick_with(folder, door.file(folder / "key.json", wifi={"ssid": "Kawiarnia Ł", "password": "correct horse"}))
     disk = blank(folder / "disk.img", 24)
+    air, point = radios()
     with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")]) as vm:
         vm.ready()
         vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        # Without a word about it on the stick, an install is asked for.
+        shows(vm, "Number:")
         began = time.time()
         install(vm, "/dev/nvme0n1")
-        try:
-            vm.until("os services | grep -q '\"name\":\"enroll\",\"state\":\"done\"'", 240, 1)
-        except RuntimeError:
-            raise RuntimeError(vm.run("cat /var/log/os/enroll.log /run/os/enroll.log 2> /dev/null; ls -la /var/lib/os; os services", check=False)) from None
+        vm.until("test -d /var/lib/os/stick", 90)
+        vm.run(air, check=False)
+        vm.until("test -S /run/os/wpa/wlan0 && test -S /run/os/wpa/wlan1", 20)
+        assert vm.run(point).split() == ["OK"] * 6
+        done_what_it_said(vm, 240)
         note("install to a connected machine", time.time() - began)
+        assert "Kawiarnia Ł".encode().hex() in vm.run("cat /var/lib/os/wifi.conf").lower(), vm.run("cat /var/lib/os/wifi.conf")
         [refused, taken] = door.asked
         assert refused[:2] == taken[:2] == ("/system/hosts/enroll", KEY) and taken[2]["machineId"], door.asked
-        assert not vm.run("ls /var/lib/os/enroll.json* 2> /dev/null || true") and "isk_" not in vm.run("cat /var/log/os/*.log; dmesg")
+        # Who it is comes from the computer, so the next install is the same one.
+        assert taken[2]["machineId"] == vm.run("cat /var/home/intentic/.intentic/machine/machine-id") and len(taken[2]["machineId"]) == 64, taken
         # The agent belongs to the owner's programs from here on, not to the service that brought it.
         vm.until("ps -o user,args | grep -q '^intentic .*[i]ntentic-machine run'", 40)
         vm.os("restart")
@@ -390,6 +417,59 @@ def test_enroll():
         vm.os("off")
         vm.ended()
     stick.unlink()
+
+
+def test_organisation():
+    """A stick of an organisation's, with nobody there: the machine erases its disk, and runs the sandbox it is given."""
+    folder = work / "organisation"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    door = Door()
+    stick = stick_with(folder, door.organisation_file(folder / "key.json", unattended=True))
+    disk = blank(folder / "disk.img", 48)
+    disks = [("~stick", stick, "usb"), ("main", disk, "nvme")]
+    with VM(folder, disks, memory=5120) as vm:
+        vm.ready()
+        shows(vm, r"\(/dev/nvme0n1\)\.\s+Everything on it will be erased in 15 seconds")
+        assert not vm.run("ls -d /var/lib/os 2> /dev/null || true"), "it did not wait"
+        began = time.time()
+        shows(vm, "Take the stick out", 120)
+        note("nobody there: from the warning to a stick that can come out", time.time() - began)
+        shows(vm, "Joining its organisation", 60)
+        # The image it fetches is gigabytes. Nothing answers under the name this sandbox has, so its setup does not end well.
+        # It is looked at again, and let be.
+        waits = "grep -c 'does not reach it yet' /var/log/os/enroll.log || true"
+        vm.until(f"[ $({waits}) -ge 1 ]", 1200, 2)
+        note("and to a sandbox of its organisation", time.time() - began)
+        vm.run(HEALTHY)
+        made = vm.run("docker inspect -f '{{.Id}}' intentic-sandbox-box")
+        vm.until(f"[ $({waits}) -ge 2 ]", 120, 1)
+        assert vm.run("docker inspect -f '{{.Id}}' intentic-sandbox-box") == made, "a sandbox that ran was put anew"
+        # Taken away, it is made again, and with nothing left to wait for the machine is done.
+        door.hostname = ""
+        vm.run("docker rm -f intentic-sandbox-box", 120)
+        done_what_it_said(vm, 600)
+        asked = [(path, key, said) for path, key, said in door.asked if path == "/org-computer"]
+        assert [key for _, key, _ in asked] == [ORGANISATION_KEY] * 3 and asked[0] == asked[1] == asked[2], door.asked
+        assert re.fullmatch("[0-9a-f]{64}", asked[0][2]["computer"]) and asked[0][2]["name"].endswith(asked[0][2]["computer"][:4]), asked
+        assert [said["code"] for path, _, said in door.asked if path == "/setup/claim"] == [CODE] * 2, door.asked
+        shows(vm, "Joined")
+        shows(vm, "already has a sandbox", 60)
+        assert "Number:" not in screen(vm), screen(vm)
+        sandbox = vm.run("docker ps --format '{{.Names}}' | grep '^intentic-sandbox-'")
+        vm.os("off")
+        vm.ended(60)
+    # The stick was left in, and the firmware prefers it: nothing is erased again, and the sandbox comes back.
+    with VM(folder, disks, memory=5120) as vm:
+        started(vm)
+        vm.until(HEALTHY.replace("intentic-sandbox-box", sandbox), 240, 0.5)
+        shows(vm, "already has a sandbox", 60)
+        assert "will be erased" not in screen(vm), screen(vm)
+        assert len([1 for path, _, _ in door.asked if path == "/org-computer"]) == 3, door.asked
+        vm.os("off")
+        vm.ended(60)
+    stick.unlink()
+    disk.unlink()
 
 
 def test_cut():

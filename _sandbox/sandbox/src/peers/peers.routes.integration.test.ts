@@ -67,10 +67,12 @@ test("a computer's standing key answers the file its install medium carries, and
     const { services, client } = peers();
     const kept = await client.keepHost({ query: { id: "laptop" } });
     expect(kept).toEqual({ sandbox: "https://one.intentic.dev", key: expect.stringMatching(/^isk_.{40,}$/) });
-    expect(await services.standingKeys.cardOf(kept.key)).toBe("laptop");
+    expect(await services.standingKeys.find(kept.key)).toEqual({ card: "laptop", several: false });
+    const office = await client.keepHost({ query: { id: "laptop", several: "true" } });
+    expect([await services.standingKeys.find(kept.key), await services.standingKeys.find(office.key)]).toEqual([undefined, { card: "laptop", several: true }]);
     expect(await errorCode(client.keepHost({ query: { id: "nobody" } }))).toBe("NOT_FOUND");
     await client.removeHost({ id: "laptop" });
-    expect(await services.standingKeys.cardOf(kept.key)).toBeUndefined();
+    expect(await services.standingKeys.find(office.key)).toBeUndefined();
 });
 
 test("dropping a peer hangs up on it, and one never enrolled is a 404", async () => {
