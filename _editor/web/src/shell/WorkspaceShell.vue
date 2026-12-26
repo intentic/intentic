@@ -11,11 +11,13 @@ import { openInWorkspace, openWorkspaceRef } from "../models/workspace/files/ope
 import { openBrowsersBeside } from "../workbench/browsers/browsersSurface";
 import { parseTabKey } from "../workbench/browsers/browsersPaths";
 import { revealSideView } from "../workbench/side/sideViews";
+import { railLoaders } from "./prefetch/doorWarmth";
 import { prefetchViewsAtIdle } from "./prefetch/prefetch";
 import { warmOfflineCopy } from "../workbench/offline/appWorker";
 import { useChat } from "../models/conversations/run/useChat";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
 import { here, isPage, page } from "../lib/routes/links";
+import { registeredViews } from "../workbench/views/registry";
 import { useGuestFence } from "./guestFence";
 import SkipToContent from "./SkipToContent.vue";
 import { markBoot } from "../app/perf/boot";
@@ -86,12 +88,15 @@ setAddSandboxWarmer(loadAddSandbox);
 // Pulls every view's chunk, then the add's, in the background once the shell is up (idempotent); see shell/prefetch/prefetch.ts.
 // Also asks the service worker at idle to cache this build's hub sections and remaining views on disk without
 // evaluating them on the main thread, so a platform outage doesn't leave unvisited settings views unable to load.
+const router = useRouter();
+const walkViews = (): void => prefetchViewsAtIdle({ rail: () => railLoaders(router), extra: [{ load: loadAddSandbox }] });
 onMounted(() => {
-    prefetchViewsAtIdle([{ load: loadAddSandbox }]);
+    walkViews();
     warmOfflineCopy();
 });
+// An extension's views register once the sandbox has listed it, which is after the walk of the app's own.
+watch(registeredViews, walkViews);
 onMounted(() => markBoot(`shell`));
-const router = useRouter();
 const route = useRoute();
 const { user } = useAuth();
 

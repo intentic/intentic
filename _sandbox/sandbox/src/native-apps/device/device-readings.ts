@@ -1,13 +1,16 @@
+import { isDeepStrictEqual } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
 import type { DeviceAppJob, DeviceApps } from "@intentic/sandbox-contract/schemas/device-apps";
 import { AppRefusal } from "../source.js";
 import type { DeviceMachine } from "./device-machine.js";
 
 /* WHAT THE SOURCE LAST HEARD FROM EACH COMPUTER (2026-12-21): its newest reading (installed_apps), the one under way,
-   why the last one failed, and its jobs as last heard of, from a reading, a press's answer or app_job. A reading is
-   never waited on for long by a state read (sources/device-source.ts); one a state read stopped waiting for is published
-   when it ends, so the view reads again. While a job is under way on a computer it is followed, and every move is
-   published. */
+   why the last one failed, and its jobs as last heard of, from a reading, a press's answer or app_job. A state read
+   answers with what is known and lets the reading go on behind it (device-state.ts); one that ends saying something the
+   answer did not is published, so the view reads again. ONLY THEN (2026-12-26): published whatever it said, on a computer
+   slower to answer than a state read waits, each end had the view read again, which began the next reading: 174 state
+   reads back to back while the Apps view was open, 2.5 s each. While a job is under way on a computer it is followed, and
+   every move is published. */
 
 const ENDED: ReadonlySet<DeviceAppJob["phase"]> = new Set(["done", "failed", "cancelled"]);
 
@@ -26,8 +29,10 @@ export interface Readings {
     readonly apps: Map<string, DeviceApps>;
     readonly reading: Map<string, Promise<DeviceApps>>;
     readonly failures: Map<string, string>;
-    // Computers whose reading a state read stopped waiting for: its end is news.
+    // Computers a state read answered for without their reading: its end is news if it says something else.
     readonly awaited: Set<string>;
+    // Computers a press changed something on since they last answered: what is known of them is from before it.
+    readonly outdated: Set<string>;
     readonly heard: Map<string, Heard>;
     readonly following: Set<string>;
     hearings: number;
@@ -41,6 +46,7 @@ export const newReadings = (machine: DeviceMachine, publish: () => void, followM
     reading: new Map(),
     failures: new Map(),
     awaited: new Set(),
+    outdated: new Set(),
     heard: new Map(),
     following: new Set(),
     hearings: 0,
@@ -62,21 +68,28 @@ export const jobsOn = (readings: Readings, device: string): DeviceAppJob[] =>
     [...readings.heard.values()].filter((entry) => entry.device === device).map((entry) => entry.job);
 
 // A reading's jobs heard, and those its agent no longer lists forgotten (they ended over an hour ago, or the agent
-// restarted), unless heard of after the reading started.
-const heardFrom = (readings: Readings, device: string, apps: DeviceApps, since: number): void => {
+// restarted), unless heard of after the reading started. True when any of it moved.
+const heardFrom = (readings: Readings, device: string, apps: DeviceApps, since: number): boolean => {
+    let moved = false;
     for (const job of apps.jobs) {
-        hear(readings, device, job);
+        moved = hear(readings, device, job) || moved;
     }
     const listed = new Set(apps.jobs.map((job) => job.id));
     for (const [id, entry] of readings.heard) {
         if (entry.device === device && !listed.has(entry.job.id) && entry.seq <= since) {
             readings.heard.delete(id);
+            moved = true;
         }
     }
     if (apps.jobs.some((job) => !ENDED.has(job.phase))) {
         follow(readings, device);
     }
+    return moved;
 };
+
+// Whether two readings list the same, their jobs aside, which are heard of one by one.
+const sameApps = (before: DeviceApps | undefined, now: DeviceApps): boolean =>
+    before !== undefined && isDeepStrictEqual({ ...before, jobs: [] }, { ...now, jobs: [] });
 
 // The computer's reading under way, or a new one.
 export const readFresh = (readings: Readings, device: string): Promise<DeviceApps> => {
@@ -85,27 +98,48 @@ export const readFresh = (readings: Readings, device: string): Promise<DeviceApp
         return running;
     }
     const since = readings.hearings;
+    const before = readings.apps.get(device);
+    const failedBefore = readings.failures.get(device);
+    // Not once a press has put a newer reading in this one's place: what it says is from before the press.
+    const current = (): boolean => readings.reading.get(device) === read;
+    const ended = (news: boolean): void => {
+        readings.reading.delete(device);
+        readings.outdated.delete(device);
+        if (readings.awaited.delete(device) && news) {
+            readings.publish();
+        }
+    };
     const read = (async () => {
         try {
             const apps = await readings.machine.installed(device);
-            readings.apps.set(device, apps);
-            readings.failures.delete(device);
-            heardFrom(readings, device, apps, since);
+            if (current()) {
+                readings.apps.set(device, apps);
+                readings.failures.delete(device);
+                const moved = heardFrom(readings, device, apps, since);
+                ended(moved || !sameApps(before, apps));
+            }
             return apps;
         } catch (error) {
-            readings.failures.set(device, errorMessage(error));
-            throw error;
-        } finally {
-            readings.reading.delete(device);
-            if (readings.awaited.delete(device)) {
-                readings.publish();
+            const failure = errorMessage(error);
+            if (current()) {
+                readings.failures.set(device, failure);
+                // Said only of a computer nothing is known of (device-state.ts).
+                ended(before === undefined && failure !== failedBefore);
             }
+            throw error;
         }
     })();
-    // whoever waits on the reading hears its failure; a state read that stopped waiting has it in `failures`
+    // whoever waits on the reading hears its failure; a state read that did not wait has it in `failures`
     read.catch(() => undefined);
     readings.reading.set(device, read);
     return read;
+};
+
+/** Reads a computer again after a press on it: what is known, and a reading already under way, are from before it. */
+export const readAfterPress = (readings: Readings, device: string): void => {
+    readings.outdated.add(device);
+    readings.reading.delete(device);
+    void readFresh(readings, device);
 };
 
 // One job under way, asked again: whether it moved, ended, is no longer known there (its agent restarted, and a reading

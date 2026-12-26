@@ -60,7 +60,7 @@ const navigationType = (): string => {
 
 // After the frame the caller rendered in has been presented: the next animation frame, then a task after it. A hidden
 // page presents no frames, so there it is now. (lib/afterPaint.ts says the same, but lib sits on this module's other side.)
-const afterFrame = (then: () => void): void => {
+export const afterFrame = (then: () => void): void => {
     if (`requestAnimationFrame` in globalThis && `document` in globalThis && document.visibilityState !== `hidden`) {
         requestAnimationFrame(() => setTimeout(then, 0));
     } else {

@@ -6,8 +6,10 @@ import { devicesSeen, placeOf } from "./device-places.js";
 import { jobsOn, readFresh } from "./device-readings.js";
 
 /* THE DEVICE SOURCE'S STATE READ AND FITS (2026-12-21). A state read starts a reading on every computer whose agent
-   answers one, waits a moment, and answers with the newest reading of each; a computer that has never answered is left
-   out, and the read fails only when none answered. Fits are made from the catalog the other sources described, by the
+   answers one and answers with the newest it has of each. It waits a moment only for a computer it has nothing of, or
+   nothing since a press there: one that answers in three seconds otherwise held up the whole view, the sandbox's own apps
+   included, for the 2.5 s it waits, on every read (p50 2.4 s, 2026-12-26). A computer that has never answered is left out,
+   and the read fails only when none answered. Fits are made from the catalog the other sources described, by the
    package ids each computer's managers take. */
 
 // Settles true when the work settles within `ms`, false when it does not; the work itself goes on.
@@ -35,8 +37,9 @@ export const stateOf = async (context: DeviceAppsContext, places: readonly AppPl
     const readable = (await devicesSeen(context.services)).filter((one) => one.readable && wanted.has(placeOf(one).place));
     await Promise.all(
         readable.map(async (one) => {
+            const known = readings.apps.has(one.id) && !readings.outdated.has(one.id);
             const read = readFresh(readings, one.id);
-            if (!(await settlesWithin(read, context.readWaitMs)) && readings.reading.get(one.id) === read) {
+            if ((known || !(await settlesWithin(read, context.readWaitMs))) && readings.reading.get(one.id) === read) {
                 readings.awaited.add(one.id);
             }
         }),

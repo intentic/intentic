@@ -18,7 +18,6 @@ import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { Router } from "vue-router";
 import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
-import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -33,6 +32,7 @@ import { openAppOnStrip } from "../../../workbench/browsers/appTab";
 import { openBrowsersBeside } from "../../../workbench/browsers/browsersSurface";
 import { useOperations } from "../../../workbench/operations/operations";
 import { opensFor } from "./nativeApps";
+import { nativeAppsQuery } from "./nativeAppsQuery";
 
 /* THE APPS VIEW'S PROGRAMS WITH A WINDOW: the one read (GET /apps, kept fresh by the daemon's `apps` push, which
    PUSHED_READS files under `native-apps`) and every press the docks and Get apps make. The presses live in the
@@ -43,7 +43,7 @@ export function useNativeApps(active: Ref<boolean>) {
     // compat(daemon<1.467.0): GET /apps (nativeApps.state). A daemon from before native apps has none: the view then
     // simply has no docks and no Get apps.
     const available = computed(() => supportsRoute(`nativeApps.state`));
-    const { query, error, loaded } = useSandboxQuery({ ...rpcQuery(`nativeApps.state`), enabled: computed(() => active.value && available.value) });
+    const { query, error, loaded } = useSandboxQuery({ ...nativeAppsQuery(), enabled: computed(() => active.value && available.value) });
     return {
         state: computed(() => query.data.value),
         error,

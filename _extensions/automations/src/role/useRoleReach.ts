@@ -1,5 +1,6 @@
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed, type Ref } from "vue";
+import { rolesQuery } from "../firstReads";
 import { host } from "../host";
 import { t } from "../i18n.js";
 import { sharedRead } from "../sharedRead";
@@ -14,10 +15,7 @@ export const builtInLabel = (id: string): string | undefined =>
 const roles = sharedRead(
     `roles`,
     () =>
-        host().sandbox.query({
-            queryKey: host().sandbox.readKey(`roles.list`),
-            queryFn: () => host().sandbox.rpc.roles.list(),
-        }).query,
+        host().sandbox.query(rolesQuery()).query,
 );
 export const shareRoleList = roles.share;
 

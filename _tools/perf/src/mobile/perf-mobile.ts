@@ -9,12 +9,13 @@ import { attribute } from "./attribution.js";
 import { buildDemo } from "./build.js";
 import { median } from "./measures.js";
 import { type Measured, type Scenario, SCENARIOS as EDITOR_SCENARIOS } from "./mobile-scenarios.js";
+import { RAIL_SCENARIOS } from "./rail-views.js";
 import { serveBuild } from "./serve.js";
 import { wireClaim } from "./wire.js";
 
-const SCENARIOS: readonly Scenario[] = [...EDITOR_SCENARIOS, ...APP_SCENARIOS];
+const SCENARIOS: readonly Scenario[] = [...EDITOR_SCENARIOS, ...APP_SCENARIOS, ...RAIL_SCENARIOS];
 
-const USAGE = `perf:mobile [--app] [--only a,b] [--runs N] [--cpu N] [--rows N] [--latency MS] [--settle MS] [--crowded] [--replay] [--profile] [--dist DIR] [--out DIR] [--json]
+const USAGE = `perf:mobile [--app|--rail] [--only a,b] [--runs N] [--cpu N] [--rows N] [--latency MS] [--settle MS] [--crowded] [--replay] [--profile] [--dist DIR] [--out DIR] [--json]
 
   Times what the editor costs a phone: the demo (_site/demo) built for production, served locally, and driven in
   Chromium as a Galaxy S10-class Android (412×869 touch viewport) with its CPU slowed --cpu times (default 4). Reports
@@ -23,8 +24,9 @@ const USAGE = `perf:mobile [--app] [--only a,b] [--runs N] [--cpu N] [--rows N] 
   runs taken on the same one (--dist measures a build you made, e.g. at another revision).
 
   --app        time the views the Android app opens (app-*, half an hour for all of them) instead of the editor's own
+  --rail       time the first press of each section on the desktop's icon rail (rail-*); the CPU is a desktop's with --cpu 1
   --rows N     the long conversation's size, in rows (default 140; the fixture's 7 rows copied)
-  --latency MS how far the sandbox is in the app-* scenarios, to each answer (default 60)
+  --latency MS how far the sandbox is in the app-* and rail-* scenarios, to each answer (default 60)
   --settle MS  how long the app's page stands loaded before the first press on it (default 8000)
   --crowded    give the app-* scenarios lists as long as a workspace in daily use has
   --replay     run the app's real PostHog SDK and session recorder against a local stand-in
@@ -58,7 +60,7 @@ if (unknown.length > 0) {
     process.stderr.write(`unknown scenario ${unknown.join(", ")}; have ${SCENARIOS.map((scenario) => scenario.name).join(", ")}\n`);
     process.exit(2);
 }
-const unasked = args.includes("--app") ? APP_SCENARIOS : EDITOR_SCENARIOS;
+const unasked = args.includes("--app") ? APP_SCENARIOS : args.includes("--rail") ? RAIL_SCENARIOS : EDITOR_SCENARIOS;
 const selected: readonly Scenario[] = only === undefined ? unasked : SCENARIOS.filter((scenario) => only.includes(scenario.name));
 const runs = whole("--runs", 1);
 const cpu = whole("--cpu", 4);
@@ -87,7 +89,7 @@ const browser = await chromium.launch({ channel: "chromium" });
 
 const results: Record<string, { numbers: Record<string, number>; notes: readonly string[] }> = {};
 try {
-    say(`phone: 412×869 touch, CPU ×${cpu}${replay ? ", session replay on" : ""}; long chat ${rows} rows; ${runs} run(s) each\n`);
+    say(`${args.includes("--rail") ? "desktop: 1440×900" : "phone: 412×869 touch"}, CPU ×${cpu}${replay ? ", session replay on" : ""}; long chat ${rows} rows; ${runs} run(s) each\n`);
     for (const scenario of selected) {
         const measured: Measured[] = [];
         for (let run = 0; run < runs; run += 1) {

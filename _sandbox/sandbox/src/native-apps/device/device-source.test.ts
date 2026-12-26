@@ -50,6 +50,7 @@ interface Fixture {
     readonly cards?: readonly Capability[];
     readonly computers?: Readonly<Record<string, Computer>>;
     readonly machine?: Partial<DeviceMachine>;
+    readonly readWaitMs?: number;
 }
 
 const ROG_APPS: DeviceApps = {
@@ -102,7 +103,7 @@ const fixture = (over: Fixture = {}) => {
         },
         ...over.machine,
     };
-    const source = createDeviceSource(services, { machine, publish: () => published.push("apps"), readWaitMs: 20, followMs: 2 });
+    const source = createDeviceSource(services, { machine, publish: () => published.push("apps"), readWaitMs: over.readWaitMs ?? 20, followMs: 2 });
     return { source, published, started, start, calls };
 };
 
@@ -194,6 +195,55 @@ test("a computer whose agent has not answered yet is drawn without its apps, and
     expect((await readAll(source)).state.installed).toHaveLength(2);
 });
 
+// Every end published, whatever it said, had the view read again and so begin the next reading, for as long as it was open.
+test("a computer once heard from holds up no later read, and only a reading that says something new is published", async () => {
+    let answer = (_apps: DeviceApps): void => undefined;
+    const { source, published, calls } = fixture({
+        // Longer than this test may run: a read that waited for the computer would never come back.
+        readWaitMs: 600_000,
+        machine: {
+            installed: async (device) => {
+                calls.push(`installed ${device}`);
+                return calls.length === 1 ? ROG_APPS : await new Promise<DeviceApps>((resolve) => (answer = resolve));
+            },
+        },
+    });
+    await readAll(source);
+    expect((await readAll(source)).state.installed).toHaveLength(2);
+    expect(calls).toHaveLength(2);
+
+    // The same again: a copy, as it comes off the wire.
+    answer(structuredClone(ROG_APPS));
+    await until(() => calls.length === 2);
+    await readAll(source);
+    await until(() => calls.length === 3);
+    expect(published).toEqual([]);
+
+    answer({ ...ROG_APPS, apps: ROG_APPS.apps.slice(0, 1) });
+    await until(() => published.length === 1);
+    expect((await readAll(source)).state.installed).toHaveLength(1);
+});
+
+test("a read after an open waits for what runs since, not for a reading begun before it", async () => {
+    const answers: ((apps: DeviceApps) => void)[] = [];
+    const running = (now: boolean): DeviceApps => ({ ...ROG_APPS, apps: [app({ id: "win-0123456789abcdef", name: "GIMP", running: now })] });
+    const { source } = fixture({ machine: { installed: async () => await new Promise<DeviceApps>((resolve) => answers.push(resolve)) } });
+    const first = readAll(source);
+    await until(() => answers.length === 1);
+    answers[0]?.(running(false));
+    await first;
+    await readAll(source);
+    expect(answers).toHaveLength(2);
+
+    await source.open({ key: "device:rog:win-0123456789abcdef" });
+    expect(answers).toHaveLength(3);
+    const after = readAll(source);
+    answers[2]?.(running(true));
+    answers[1]?.(running(false));
+    expect((await after).state.installed[0]?.running).toBe(true);
+    expect((await readAll(source)).state.installed[0]?.running).toBe(true);
+});
+
 test("a state read fails only when no computer answered at all", async () => {
     const broken = fixture({
         machine: {
@@ -240,7 +290,8 @@ test("an install asks the computer's agent for the listing's package in its mana
         machine: {
             installed: async (device) => {
                 calls.push(`installed ${device}`);
-                return { ...ROG_APPS, jobs: held === undefined ? [] : [held] };
+                // GIMP is there once its install is done.
+                return { ...ROG_APPS, apps: held?.phase === "done" ? ROG_APPS.apps : ROG_APPS.apps.slice(1), jobs: held === undefined ? [] : [held] };
             },
             job: async (): Promise<DeviceAppJobRead> => ({ ...(held ?? job()), log: [] }),
             install: async (device, args) => {

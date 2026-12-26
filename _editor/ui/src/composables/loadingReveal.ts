@@ -7,12 +7,21 @@ import { onScopeDispose, ref, watch, type Ref } from "vue";
 
 // Under this, an answer reads as immediate; nothing should be drawn below it.
 export const REVEAL_DELAY_MS = 200;
+// The same for a page somebody has just pressed for: its answer reads as immediate only if it is there by the next frame or
+// two, since what stands in its place meanwhile is an empty pane. Long enough for what the cache already holds to be drawn
+// without a placeholder flashing before it.
+export const PAGE_REVEAL_DELAY_MS = 40;
 // Long enough that a revealed outline registers as a state, not a blink.
 export const MINIMUM_HOLD_MS = 400;
 
 // `hold` is how long a placeholder stays up once shown: 0 where it is the answer's own outline, which the answer can take
-// the place of at any moment without anything blinking.
-export const useLoadingReveal = (loading: Ref<boolean>, subject: Ref<string>, hold: () => number = () => MINIMUM_HOLD_MS): Ref<boolean> => {
+// the place of at any moment without anything blinking. `delay` is how long a wait runs before it is shown at all.
+export const useLoadingReveal = (
+    loading: Ref<boolean>,
+    subject: Ref<string>,
+    hold: () => number = () => MINIMUM_HOLD_MS,
+    delay: () => number = () => REVEAL_DELAY_MS,
+): Ref<boolean> => {
     const revealed = ref(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let revealedAt = 0;
@@ -37,7 +46,7 @@ export const useLoadingReveal = (loading: Ref<boolean>, subject: Ref<string>, ho
                 timer = setTimeout(() => {
                     revealed.value = true;
                     revealedAt = Date.now();
-                }, REVEAL_DELAY_MS);
+                }, delay());
                 return;
             }
             if (!revealed.value) {

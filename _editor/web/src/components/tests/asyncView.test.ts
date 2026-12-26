@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS, setChunkReloadGuard } from "@intentic/ui";
+import { PAGE_REVEAL_DELAY_MS, setChunkReloadGuard } from "@intentic/ui";
 import { type Component, defineComponent, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { startAppI18n } from "../../app/i18n";
@@ -69,7 +69,7 @@ const mountAt = async (view: Component) => {
     };
 };
 
-it(`completes the navigation before the chunk arrives, reveals the outline only past the delay, and swaps on landing`, async () => {
+it(`completes the navigation before the chunk arrives, reveals the outline a moment later, and swaps on landing`, async () => {
     const chunk = Promise.withResolvers<typeof VIEW>();
     const page = await mountAt(asyncView(() => chunk.promise, defineComponent({ render: () => h(`div`, { "data-outline": `` }) })));
     const outlined = (): boolean => page.el.querySelector(`[data-outline]`) !== null;
@@ -77,13 +77,12 @@ it(`completes the navigation before the chunk arrives, reveals the outline only 
     expect(page.router.currentRoute.value.path).toBe(`/target`);
     // A warm chunk must not flash grey.
     expect(outlined()).toBe(false);
-    await advanceTimersByTimeAsync(250);
+    // But the pane is empty until something is drawn: the outline is up long before a region's usual wait is.
+    await advanceTimersByTimeAsync(PAGE_REVEAL_DELAY_MS);
     expect(outlined()).toBe(true);
     chunk.resolve(VIEW);
     await settle();
-    // An outline once shown stays long enough to register, the view mounted under it, then gives way.
-    expect(outlined()).toBe(true);
-    await advanceTimersByTimeAsync(MINIMUM_HOLD_MS);
+    // And it gives way the moment the view is here.
     expect([page.shown(), outlined()]).toEqual([``, false]);
 });
 

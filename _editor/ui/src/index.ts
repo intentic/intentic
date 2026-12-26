@@ -458,7 +458,7 @@ export { useLatest } from "./composables/useLatest.js";
 export { useSettled } from "./composables/useSettled.js";
 // Gates when a loading placeholder may appear; a fast response resolves within the reveal delay so nothing
 // flashes for a normal round trip.
-export { MINIMUM_HOLD_MS, REVEAL_DELAY_MS, useLoadingReveal } from "./composables/loadingReveal.js";
+export { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, useLoadingReveal } from "./composables/loadingReveal.js";
 export { useHoverIntent } from "./composables/useHoverIntent.js";
 // A menu the pointer opens and a press pins, with the corridor that keeps it up on the way to it.
 export { useHoverMenu } from "./composables/useHoverMenu.js";

@@ -3,7 +3,7 @@
 import { AWAIT_SCOPE, joinAwait, type Loaded } from "@intentic/extension-api";
 import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, type VNode, watch } from "vue";
 import { useNow } from "../../composables/useNow.js";
-import { MINIMUM_HOLD_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
+import { MINIMUM_HOLD_MS, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS, useLoadingReveal } from "../../composables/loadingReveal.js";
 import { useT } from "../../i18n/index.js";
 import { formatElapsed } from "../../lib/format.js";
 import { vSkeletonSource } from "../../lib/skeleton/skeletonSource.js";
@@ -16,7 +16,9 @@ import SkeletonSnapshot from "./SkeletonSnapshot.vue";
 // A REGION'S WAIT, OWNED HERE AND NOWHERE ELSE. Given what a region reads (`of`) and the name its look is remembered
 // under (`imprint`), this decides every frame of the wait, so no view chooses them again:
 // - nothing for a moment (a fast answer paints no placeholder), then the region as it last looked here, or the
-//   `#fallback` until it has been seen once; held long enough to register once shown (useLoadingReveal);
+//   `#fallback` until it has been seen once; held long enough to register once shown (useLoadingReveal). A page somebody
+//   just opened (`page`) has no such moment to give: it stood empty for a fifth of a second on nearly every first visit,
+//   then kept a placeholder up for longer than the answer needed;
 // - the answer, and only the answer, is what the look is taken from, so a placeholder can never be taken for the region;
 // - an answer that renders nothing is remembered as nothing, so a section that turned out empty is not promised again;
 // - reads made inside the region as it first draws join its wait (`joinAwait`, which every daemon read does by itself),
@@ -35,7 +37,7 @@ const HOLD_BUDGET_MS = 2_500;
 // A wait that ends in a moment says nothing about itself; past this, how long it has run is worth a look.
 const SAY_ELAPSED_AFTER_MS = 5_000;
 
-const { of, imprint, label, room, swift } = defineProps<{
+const { of, imprint, label, room, swift, page } = defineProps<{
     of: Loaded<T>;
     /**
      * The name the region's look is remembered under, in the sandbox's store. Carry what the region is about when it
@@ -55,6 +57,16 @@ const { of, imprint, label, room, swift } = defineProps<{
      * for, whose placeholder is its own outline: a held one is then only a wait added to theirs.
      */
     swift?: boolean;
+    /**
+     * The region is a whole page somebody just opened, and until it draws there is nothing but an empty pane: its
+     * placeholder is up at once rather than after the usual moment, and gives way the moment the answer is here.
+     */
+    page?: boolean;
+}>();
+
+const emit = defineEmits<{
+    /** Whether the region, or a read made inside it, is still out: said as it is mounted and at every change. */
+    waits: [waiting: boolean];
 }>();
 
 defineSlots<{
@@ -118,6 +130,9 @@ watch(
 watch(() => [of.state, inside.value.length] as const, settle, { flush: `post` });
 onMounted(settle);
 onBeforeUnmount(() => clearTimeout(budget));
+// After the render that mounted the insides, as above, so what they read is counted from the first word.
+const out = computed(() => of.state === `waiting` || inside.value.length > 0);
+onMounted(() => watch(out, (waiting) => emit(`waits`, waiting), { flush: `post`, immediate: true }));
 
 const holding = computed(() => of.state === `ready` && !released.value);
 // Held out of sight only under a look remembered for it. With none, the insides draw at once and each region inside
@@ -127,7 +142,12 @@ const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !=
 const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
-const revealed = useLoadingReveal(waiting, subject, () => (swift ? 0 : MINIMUM_HOLD_MS));
+const revealed = useLoadingReveal(
+    waiting,
+    subject,
+    () => (swift || page ? 0 : MINIMUM_HOLD_MS),
+    () => (page ? PAGE_REVEAL_DELAY_MS : REVEAL_DELAY_MS),
+);
 watch(
     () => holding.value && !covering.value && !revealed.value,
     (bare) => {

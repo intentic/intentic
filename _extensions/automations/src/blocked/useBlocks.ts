@@ -2,6 +2,7 @@ import type { BlockView, InputSeen } from "@intentic/sandbox-contract/schemas/bl
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, type Ref } from "vue";
+import { blocksQuery } from "../firstReads";
 import { host } from "../host";
 
 // What no agent is started on by itself, as the daemon holds it (GET /blocks), and what each block stopped, read when its
@@ -15,8 +16,9 @@ const STOPPED_SHOWN = 8;
 export function useBlocks() {
     const api = host();
     const queryClient = useQueryClient();
-    const queryKey = api.sandbox.readKey(`blocks.list`);
-    const { query } = api.sandbox.query({ queryKey, queryFn: () => api.sandbox.rpc.blocks.list(), select: (answer): readonly BlockView[] => answer.blocks });
+    const read = blocksQuery();
+    const { queryKey } = read;
+    const { query } = api.sandbox.query({ ...read, select: (answer): readonly BlockView[] => answer.blocks });
     const onSuccess = () => queryClient.invalidateQueries({ queryKey });
     return {
         blocks: computed<readonly BlockView[]>(() => query.data.value ?? NO_BLOCKS),

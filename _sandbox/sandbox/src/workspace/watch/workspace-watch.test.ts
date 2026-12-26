@@ -7,6 +7,7 @@ import {
     MAX_PATHS,
     subscribeUnwatchedWrites,
     subscribeWorkspaceChanges,
+    watchIgnorePattern,
 } from "./workspace-watch.js";
 
 afterEach(() => jest.useRealTimers());
@@ -70,6 +71,14 @@ test.each([
 ])("a change to %s is skipped: %p", (path, skipped) => {
     // A root whose own name looks like a junk folder changes nothing: the rules read paths from it.
     expect([WORKSPACE_ROOT, "/srv/dist/work"].map((root) => isWatchIgnored(root, `${root}/${path}`))).toEqual([skipped, skipped]);
+    // The pattern the native watcher prunes by says the same.
+    expect(watchIgnorePattern().test(path)).toBe(skipped);
+});
+
+test("the native watcher prunes at a skipped folder itself, and never at a name that only contains one", () => {
+    const pruned = watchIgnorePattern();
+    expect(["dist", "app/node_modules", "refs", "app/.claude/worktrees", `${STATE_DIR}/local/cache`].filter((path) => !pruned.test(path))).toEqual([]);
+    expect(["app/dist-tools", "app/redist", "app/refs", "refs.md", "app/.gitignore", ".claude", `${STATE_DIR}/local`].filter((path) => pruned.test(path))).toEqual([]);
 });
 
 test("a build's write under a pruned dir reaches browsers only by being announced, and no watcher subscriber", () => {

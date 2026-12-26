@@ -5,7 +5,7 @@
 // time, so the next section opened draws at once.
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS, REVEAL_DELAY_MS, setChunkReloadGuard } from "@intentic/ui";
+import { PAGE_REVEAL_DELAY_MS, setChunkReloadGuard } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -87,14 +87,14 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`draws nothing for a short wait, the outline past the reveal delay, then the section with its props and slots`, async () => {
+it(`draws nothing for a moment, then the outline, then the section with its props and slots as soon as it is here`, async () => {
     jest.useFakeTimers();
     const chunk = gate(Shown);
     const Section = lazySection(`chunk`, chunk.load);
     const el = await mount(() => h(Section, { label: `usage` }, { turns: () => h(`p`, { "data-turns": `` }) }));
 
     expect(el.textContent).toBe(``);
-    jest.advanceTimersByTime(REVEAL_DELAY_MS - 1);
+    jest.advanceTimersByTime(PAGE_REVEAL_DELAY_MS - 1);
     await nextTick();
     expect(outline(el)).toBeNull();
     jest.advanceTimersByTime(1);
@@ -105,10 +105,6 @@ it(`draws nothing for a short wait, the outline past the reveal delay, then the 
     for (let beat = 0; beat < 8; beat += 1) {
         await nextTick();
     }
-    // Once shown, the outline holds long enough to register, the section mounted under it.
-    expect(outline(el)).not.toBeNull();
-    jest.advanceTimersByTime(MINIMUM_HOLD_MS);
-    await nextTick();
     expect(outline(el)).toBeNull();
     expect(el.querySelector(`[data-section="usage"] [data-turns]`)).not.toBeNull();
 });

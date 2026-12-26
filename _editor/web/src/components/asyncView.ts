@@ -1,8 +1,10 @@
+import { AWAIT_SCOPE } from "@intentic/extension-api";
 import { Await, Notice } from "@intentic/ui";
-import { type Component, computed, defineComponent, h, nextTick, onMounted, watch } from "vue";
+import { type Component, computed, defineComponent, h, inject, nextTick, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import { t } from "@intentic/ui/i18n";
 import { finishBoot } from "../app/perf/boot";
+import { pageWaits } from "../app/perf/pageOpen";
 import { pageImprint } from "../lib/routes/pageImprint";
 import { heldFromDrawn } from "../lib/windows/nativeDrawn";
 import ChunkLoadNotice from "./chunk/ChunkLoadNotice.vue";
@@ -33,11 +35,18 @@ export const viewLoaders: readonly ViewLoader[] = registered;
 // Each wrapper's own loader, by the component it returned, so a navigation can ask for the chunk of the view it is about
 // to show while its guards still run (router/index.ts). The same shared fetch, so the mount that follows finds it done.
 const loaderOf = new WeakMap<Component, () => Promise<void>>();
+const landedOf = new WeakMap<Component, () => boolean>();
+
+/** An asyncView's own chunk, fetched once for every caller; undefined for any other component. */
+export const viewLoader = (component: Component): (() => Promise<void>) | undefined => loaderOf.get(component);
+
+/** Whether a component would draw now, without a wait for its code; one that is no asyncView always has it. */
+export const viewLanded = (component: Component): boolean => landedOf.get(component)?.() ?? true;
 
 /** Starts fetching an asyncView's chunk ahead of its mount; anything else is ignored. A failure is left to the mount. */
 export const warmView = (component: Component): void => {
     // a warm that fails is retried by the mount, which owns the failure path (loadChunk, notice).
-    loaderOf.get(component)?.().catch(() => undefined);
+    viewLoader(component)?.().catch(() => undefined);
 };
 
 export const asyncView = (load: Loader, outline?: Component, options: { readonly mobile?: MobilePrefetch } = {}): Component => {
@@ -54,6 +63,8 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
         setup(_, { attrs }) {
             const router = useRouter();
             const { loaded: view, offline } = useChunkLoaded(() => chunk);
+            // A view inside another (WorkspaceDesktop in Workspace) is part of that page's wait, which the outer one says.
+            const onWaits = inject(AWAIT_SCOPE, undefined) === undefined ? pageWaits : undefined;
             // The page load ends where its first view has drawn (app/perf/boot.ts; a no-op after the first).
             const drawn = (): void => finishBoot(String(router.currentRoute.value.name ?? router.currentRoute.value.path));
             onMounted(() => {
@@ -77,7 +88,7 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
             return () =>
                 h(
                     Await,
-                    { of: view.value, imprint: imprint.value },
+                    { of: view.value, imprint: imprint.value, page: true, onWaits },
                     {
                         default: ({ data }: { readonly data: Component }) => h(data, attrs),
                         // Without an outline the wait is only marked busy: a page drawn before its code would be a guess.
@@ -100,5 +111,6 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
         },
     });
     loaderOf.set(wrapper, chunk.fetch);
+    landedOf.set(wrapper, () => chunk.landed() !== undefined);
     return wrapper;
 };

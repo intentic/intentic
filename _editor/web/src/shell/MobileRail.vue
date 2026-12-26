@@ -11,6 +11,7 @@ import { askForAttention } from "../models/fleet/board/attentionOutside";
 import PresenceAvatars from "../workbench/presence/PresenceAvatars.vue";
 import { presenceOthers } from "../workbench/presence/usePresence";
 import { doorTo } from "../workbench/navigation/doors";
+import { useDoorWarmth } from "./prefetch/doorWarmth";
 import { railBands } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 import { RUNNING_MARK_CLASS } from "../workbench/views/viewBadge";
@@ -55,6 +56,10 @@ const { tiles } = useSectionTiles();
 const { onRailTiles } = useRailSplit(tiles, isNavActive);
 const sectionBands = computed(() => railBands(onRailTiles.value, (tile) => tile.id));
 
+// A finger landing on an icon has the section behind it opening before it lifts (prefetch/doorWarmth.ts). Not `pointerenter`,
+// which is every touch of the rail: a phone fetches the rest of the rail's code at its own pace (prefetch/prefetch.ts).
+const { pointerdown } = useDoorWarmth();
+
 // The rail's measures at a finger's size, whatever the desktop rail is set to (railFrame.ts).
 const frame = phoneRailFrame();
 </script>
@@ -65,6 +70,7 @@ const frame = phoneRailFrame();
         :style="[frame, { width: `var(--icon-rail-width)` }]"
         data-area="rail"
         :aria-label="t(`shared.menu`)"
+        v-on="{ pointerdown }"
     >
         <!-- The sandbox: its logo, the way to every sandbox and to what this one needs. -->
         <PhoneSandboxTile :bar-open="barOpen" @toggle-bar="emit(`toggleBar`)" />

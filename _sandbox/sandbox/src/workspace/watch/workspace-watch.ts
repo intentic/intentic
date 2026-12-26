@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { insideRel } from "@intentic/base/contained";
 import { Coalescer } from "@intentic/base/async";
+import { escapeRegExp } from "@intentic/base/escape";
 import { STATE_DIR } from "@intentic/constants";
 import type { WorkspaceTree, WorkspaceTreeDelta } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { type AsyncSubscription, subscribe } from "@parcel/watcher";
@@ -35,27 +36,26 @@ const isDaemonStatePath = (relPath: string): boolean => {
     return index !== -1 && DAEMON_STATE_PATHS.some((root) => path === root || path.startsWith(`${root}/`));
 };
 
-// One rule declares both a glob (prunes descent) and a predicate (the real authority; a wrong glob only costs descent,
-// never a wrong answer), so they can't drift. Depth is part of each rule: the reference shelf is root-only, everything
-// else matches any depth.
+// One rule declares both the folders it prunes from the native watcher's descent and a predicate (the real authority; a
+// wrong folder only costs descent, never a wrong answer), so they can't drift. Depth is part of each rule: the
+// reference shelf is root-only, everything else matches any depth.
 interface WatchIgnoreRule {
-    readonly globs: readonly string[];
+    // Folders, forward-slash, each covering itself and everything beneath it.
+    readonly dirs: readonly string[];
+    readonly rootOnly?: true;
     readonly matches: (relPath: string) => boolean;
 }
 
 const WATCH_IGNORE_RULES: readonly WatchIgnoreRule[] = [
     // Same dirs the tree grays and lazy-loads, read off the shared list rather than restated.
-    {
-        globs: [...IGNORED_DIRS].map((dir) => `**/${dir}`),
-        matches: (relPath) => relPath.split(/[\\/]/).some((segment) => IGNORED_DIRS.has(segment)),
-    },
+    { dirs: [...IGNORED_DIRS], matches: (relPath) => relPath.split(/[\\/]/).some((segment) => IGNORED_DIRS.has(segment)) },
     // A connected browser's profile churns constantly (Chromium rewrites Cookies etc.).
-    { globs: [`**/${stateRelPath(".intentic/local/browser/")}`], matches: isBrowserProfilePath },
+    { dirs: [stateRelPath(".intentic/local/browser/")], matches: isBrowserProfilePath },
     // Agent worktrees are whole checkouts edited at full speed; sibling .claude config still pushes.
-    { globs: ["**/.claude/worktrees"], matches: isAgentWorktreePath },
+    { dirs: [".claude/worktrees"], matches: isAgentWorktreePath },
     // A reference clone into the shelf writes thousands of files in one burst.
-    { globs: [REFERENCE_DIR], matches: isReferencePath },
-    { globs: DAEMON_STATE_PATHS.map((path) => `**/${path}`), matches: isDaemonStatePath },
+    { dirs: [REFERENCE_DIR], rootOnly: true, matches: isReferencePath },
+    { dirs: DAEMON_STATE_PATHS, matches: isDaemonStatePath },
 ];
 
 // Root-relative form, for the watcher callback that already paid for the conversion.
@@ -63,8 +63,17 @@ const isWatchIgnoredRel = (relPath: string): boolean => WATCH_IGNORE_RULES.some(
 
 export const isWatchIgnored = (root: string, abs: string): boolean => isWatchIgnoredRel(toRelPath(root, abs));
 
-// Every rule's globs, each covering both the directory itself and everything beneath it.
-const watchIgnoreGlobs = (): string[] => WATCH_IGNORE_RULES.flatMap((rule) => rule.globs.flatMap((glob) => [glob, `${glob}/**`]));
+// Every rule's folders as the ONE pattern the native watcher tests each path against. It tries every pattern it was given
+// on every entry it lists while arming (a std::regex_match each), and until it is armed no tree is answered
+// (workspace-watch-worker.ts): as two globs a folder, 54 of them, arming on this workspace took 74 s of CPU, and the first
+// GET /workspace/tree after a boot waited 22 to 75 s for it; as one alternation, the same 15,572 folders watched, 1 s
+// (2026-12-26).
+export const watchIgnorePattern = (): RegExp => {
+    const under = (dirs: readonly string[]): string => `(?:${dirs.map(escapeRegExp).join("|")})(?:/|$)`;
+    const anywhere = WATCH_IGNORE_RULES.filter((rule) => rule.rootOnly !== true).flatMap((rule) => rule.dirs);
+    const atRoot = WATCH_IGNORE_RULES.filter((rule) => rule.rootOnly === true).flatMap((rule) => rule.dirs);
+    return new RegExp(`(?:^|/)${under(anywhere)}|^${under(atRoot)}`);
+};
 
 // Fires 250ms after the window's first change, not reset per event, bounding latency under continuous edits.
 export const DEBOUNCE_MS = 250;
@@ -182,7 +191,7 @@ export const createWorkspaceWatch = (root: string, logger?: Logger): ArmedWorksp
                 }
             }
         },
-        { ignore: watchIgnoreGlobs() },
+        { ignore: [watchIgnorePattern()] },
     )
         .then(async (sub) => {
             // If close() wins the race while still arming, it tears the subscription down; unsubscribe runs exactly

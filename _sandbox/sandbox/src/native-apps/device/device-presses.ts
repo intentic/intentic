@@ -13,7 +13,7 @@ import { defaultManagers, HOW, jobOf, jobParts, keyParts, packageFor } from "./d
 import { type DeviceAppsContext, pressable, seenOf } from "./device-context.js";
 import { jobFixPrompt, jobFixTitle, openFixPrompt, openFixTitle } from "./device-fix-prompts.js";
 import { blockWords } from "./device-places.js";
-import { follow, hear } from "./device-readings.js";
+import { follow, hear, readAfterPress } from "./device-readings.js";
 
 /* THE PRESSES ON A COMPUTER'S APPS (2026-12-21): install, open, remove, cancel and Fix, each refused first when the
    computer cannot take it (asleep, its agent too old, "Run programs" off), then relayed to its agent. A job a press
@@ -86,6 +86,8 @@ export const openOn = async (context: DeviceAppsContext, key: string): Promise<A
     if (context.problems.delete(key)) {
         context.readings.publish();
     }
+    // It runs now, which the last reading does not know.
+    readAfterPress(context.readings, parts.device);
     return { opens: "device" };
 };
 

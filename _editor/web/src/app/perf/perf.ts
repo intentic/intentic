@@ -33,6 +33,9 @@ const SLOW_MS: Readonly<Record<string, number>> = {
     // A page load, from the browser's navigation start to the first view drawn (boot.ts). A reload past this is one a
     // reader waits through, and its phases say which part of the start they waited on.
     boot: 2_500,
+    // A section opened from the rail, from the press to its first answers on screen (pageOpen.ts). Past half a second the
+    // press reads as having gone somewhere to fetch the page.
+    "page.open": 500,
 };
 
 // Ring buffer size: enough to cover the seconds around a stall, small enough to stay free.

@@ -1,5 +1,6 @@
 import type { ExtensionContext, IntenticApi } from "@intentic/extension-api";
 import { attentionBadge, automationsAttention, automationsQuery } from "./attention";
+import { blocksQuery, catalogQuery, profilesQuery, rolesQuery, servicesQuery } from "./firstReads";
 import { bindHost } from "./host";
 import { t } from "./i18n.js";
 
@@ -17,8 +18,9 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
             surface: `rail`,
             detect: () => [{ key: `automations`, title: t(`extension.automations`), icon: `clock` }],
             badge: attentionBadge,
-            // The read the badge already made, so the page opens on its list rather than on a spinner.
-            warm: () => [automationsQuery()],
+            // The read the badge already made, so the page opens on its list rather than on a spinner, then what stands
+            // around that list: its shelves, the blocked senders above it, the services and sources its rows name.
+            warm: () => [automationsQuery(), rolesQuery(), blocksQuery(), catalogQuery(), servicesQuery(), profilesQuery()],
             view: async () => (await import(`./AutomationsView.vue`)).default,
         }),
     );

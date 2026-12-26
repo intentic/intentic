@@ -22,6 +22,7 @@ import { useNavigationCommands } from "./commands/useNavigationCommands";
 import { useProjectCommands } from "./commands/useProjectCommands";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { doorTo } from "../workbench/navigation/doors";
+import { useDoorWarmth } from "./prefetch/doorWarmth";
 import { commandsWhileMounted } from "../workbench/commands/useCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
@@ -148,6 +149,8 @@ const railTileLabel = (tile: SectionTile): string => [tileLabel(tile), visitingN
 const railTileTip = (tile: SectionTile): TooltipValue => tileTip(tile, visitingNote(tile));
 
 const railNav = ref<HTMLElement | null>(null);
+// A pointer on its way to an icon has the section behind it opening already (prefetch/doorWarmth.ts).
+const warmth = useDoorWarmth();
 // ONE RAIL, FOLDED ONTO A SANDBOX OR UNROLLED ONTO ALL OF THEM (models/home/masterRail.ts). The `nav` stays and what it
 // holds changes; the change is played, each sandbox to its tile and each section into the bookmark, or back
 // (rail/railMorph.ts), so it reads as one rail rearranging rather than a second screen. Not when the desktop app makes the
@@ -343,6 +346,7 @@ useGettingStarted();
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
+            v-on="warmth"
         >
             <MasterRail v-if="masterRail && !listedAbove" />
             <template v-else>

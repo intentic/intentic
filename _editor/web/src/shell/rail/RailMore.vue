@@ -7,6 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { doorTo } from "../../workbench/navigation/doors";
+import { useDoorWarmth } from "../prefetch/doorWarmth";
 import { tileShows } from "./tileShows";
 import RailIcon from "./RailIcon.vue";
 import { useRailPins } from "./railPins";
@@ -18,6 +19,8 @@ const { tiles } = defineProps<{ tiles: readonly SectionTile[] }>();
 const t = useT();
 const route = useRoute();
 const pins = useRailPins();
+// Its rows are doors as the rail's icons are, drawn outside the rail.
+const warmth = useDoorWarmth();
 const isNavActive = (to: string): boolean => tileShows(route, to);
 
 // Every offRail section, as real links (so click behaviors work), sorted alphabetically rather than by
@@ -68,7 +71,7 @@ const keepOnRail = (tile: SectionTile): void => {
 
     <!-- Same overlay as the switcher and account avatar: AnchoredOverlay rows, not PrimeVue's ContextMenu. -->
     <AnchoredOverlay v-model="moreOpen" :anchor="moreTrigger ?? undefined" side="right" cross="start" menu>
-        <div class="flex w-48 flex-col gap-0.5 p-1">
+        <div class="flex w-48 flex-col gap-0.5 p-1" v-on="warmth">
             <!-- With every section pinned the menu is empty, and saying only that sent its reader back four times: it
                  says where the way back is too (the tile's own menu, onTileContextMenu). -->
             <template v-if="tiles.length === 0">

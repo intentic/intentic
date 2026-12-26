@@ -1,18 +1,32 @@
 import { useDevice } from "@intentic/ui";
+import { pageSettled } from "../../app/perf/pageOpen";
 import { type ViewLoader, viewLoaders } from "../../components/asyncView";
 
 // Fetches every registered view chunk in the background once the shell is idle, so a redeploy's
 // stale-chunk reload (staleChunk.ts) stays rare. Sequential, not parallel: background work must not
 // compete with the current view's own requests. Failures are swallowed; the click path recovers its own.
 
-let started = false;
+/** What the walk fetches besides the views registered with it (asyncView.ts), asked for again at every step. */
+export interface WalkedChunks {
+    /** Ahead of the rest on a desktop, and after it on a phone, whose next tap is a card: what the rail's icons open. */
+    readonly rail?: () => readonly ViewLoader[];
+    /** Last: chunks that are no view (a dialog's run, say). */
+    readonly extra?: readonly ViewLoader[];
+}
 
-// The walk's order: route order on a desktop. A phone takes the views its next tap opens first (an agent's page, the
-// menu) and never the ones it cannot draw (asyncView's `mobile`): each is a chunk fetched over a phone's connection and
-// then evaluated on its CPU, and the walk ran the whole table, preview and full-screen chat included, before the page
-// a card opens.
-const prefetchOrder = (loaders: readonly ViewLoader[], mobile: boolean): readonly ViewLoader[] =>
-    mobile ? [...loaders.filter((loader) => loader.mobile === `first`), ...loaders.filter((loader) => loader.mobile === undefined)] : loaders;
+// allow(module-state): the window's one walk, and what it has asked for
+let walking = false;
+// Every loader the walk has asked for, whether or not it landed: a dead one is the click path's.
+const seen = new Set<ViewLoader[`load`]>();
+
+// The walk's order: what the rail opens and then route order on a desktop. A phone takes the views its next tap opens
+// first (an agent's page, the menu) and never the ones it cannot draw (asyncView's `mobile`): each is a chunk fetched over
+// a phone's connection and then evaluated on its CPU, and the walk ran the whole table, preview and full-screen chat
+// included, before the page a card opens.
+const prefetchOrder = (loaders: readonly ViewLoader[], rail: readonly ViewLoader[], mobile: boolean): readonly ViewLoader[] =>
+    mobile
+        ? [...loaders.filter((loader) => loader.mobile === `first`), ...loaders.filter((loader) => loader.mobile === undefined), ...rail]
+        : [...rail, ...loaders];
 
 // Safari lacks requestIdleCallback; a timeout keeps the fallback off the critical path: the first one long enough for the
 // mounting view's own requests, the ones between views a yield.
@@ -45,15 +59,16 @@ const warmCodeFace = async (): Promise<void> => {
 // in the seconds the reader was starting to work, and production evaluated chunk after chunk on the same thread their
 // first presses ran on. Every view is still warmed, so a later navigation is as quick as before.
 // Chunks that are not views (a dialog's run, say) follow the views, one idle moment each like them.
-const walk = async (extra: readonly ViewLoader[]): Promise<void> => {
+const walk = async ({ rail = () => [], extra = [] }: WalkedChunks): Promise<void> => {
     let fallbackMs = FIRST_FALLBACK_MS;
     // Re-read on each step so nested asyncViews registered when a view evaluates (WorkspaceDesktop) join the walk too.
-    const seen = new Set<ViewLoader[`load`]>();
     const nextLoader = (): ViewLoader | undefined =>
-        [...prefetchOrder(viewLoaders, useDevice().mobile.value), ...extra].find((loader) => !seen.has(loader.load));
+        [...prefetchOrder(viewLoaders, rail(), useDevice().mobile.value), ...extra].find((loader) => !seen.has(loader.load));
     for (let loader = nextLoader(); loader !== undefined; loader = nextLoader()) {
         seen.add(loader.load);
         await whenIdle(fallbackMs);
+        // A page just pressed for is idle too, while it waits for its data (app/perf/pageOpen.ts).
+        await pageSettled();
         fallbackMs = NEXT_FALLBACK_MS;
         try {
             await loader.load();
@@ -63,16 +78,24 @@ const walk = async (extra: readonly ViewLoader[]): Promise<void> => {
     }
 };
 
-export const prefetchViewsAtIdle = (extra: readonly ViewLoader[] = []): void => {
+/**
+ * Starts the walk, or goes on with it where something it has not asked for has turned up since: an extension's views
+ * register when the sandbox has listed it, long after the walk of the app's own is over. Nothing is asked for twice.
+ */
+export const prefetchViewsAtIdle = (chunks: WalkedChunks = {}): void => {
     // The shell remounts on breakpoint crossings; the walk must not restart with it.
-    if (started) {
+    if (walking) {
         return;
     }
-    started = true;
-    void whenIdle(FIRST_FALLBACK_MS)
-        .then(warmCodeFace)
-        .catch(() => {
-            // not to be had now: whatever draws in it asks again, and the system's own stands in until then.
-        });
-    void walk(extra);
+    if (seen.size === 0) {
+        void whenIdle(FIRST_FALLBACK_MS)
+            .then(warmCodeFace)
+            .catch(() => {
+                // not to be had now: whatever draws in it asks again, and the system's own stands in until then.
+            });
+    }
+    walking = true;
+    void walk(chunks).finally(() => {
+        walking = false;
+    });
 };

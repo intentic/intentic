@@ -1,22 +1,7 @@
-import { fetchBrowsers, browsersKey } from "../../../features/browsers/browsersQuery";
-import { capabilitiesKey, fetchCapabilities } from "../../../models/capabilities/useCapabilities";
-import { rpcQuery } from "../../../client/sandbox/rpcQuery";
-import { fetchModules, modulesKey } from "../../../features/workspace/health/useModules";
-import { fetchWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
-import { workspaceTreeKey } from "../../../models/workspace/tree/workspaceTreeKey";
 import type { WarmTask } from "../warmPlan";
-import { warmQuery } from "../warmQuery";
+import { railPageReads } from "./sectionReads";
 
-// Wish list behind each rail icon, at the lowest band since these are places the user might go, not is.
-// Several are already warm via the shell's own badges; declared anyway to cover a phone's nav, a first
-// paint, or a reconnect. Extension data belongs to the view itself (ViewRegistration.warm, see extensionsWarm).
+// Wish list behind each rail icon that leads to a page of the shell's own; extension data belongs to the view itself
+// (ViewRegistration.warm, see extensionsWarm). The lists, and how long each answer is kept, are sectionReads.ts's.
 
-export const railWarmSource = (): readonly WarmTask[] => [
-    // The tree comes first: the rail's other permanent surface, and what the whole view is built from.
-    warmQuery(`rail:workspace-tree`, `rail`, { queryKey: workspaceTreeKey(), queryFn: fetchWorkspaceTree }),
-    // Layout the Changes panel groups rows by; the agent review needs no entry, its layout rides its own diff.
-    warmQuery(`rail:workspace-modules`, `rail`, { queryKey: modulesKey(), queryFn: fetchModules }),
-    warmQuery(`rail:panels`, `rail`, rpcQuery(`panels.list`)),
-    warmQuery(`rail:capabilities`, `rail`, { queryKey: capabilitiesKey, queryFn: fetchCapabilities }),
-    warmQuery(`rail:browsers`, `rail`, { queryKey: browsersKey, queryFn: fetchBrowsers }),
-];
+export const railWarmSource = (): readonly WarmTask[] => railPageReads();

@@ -21,12 +21,21 @@ const GAP_RATIO = 1;
 
 // Wait between beats while yielding to a moment's work (`busy`), at most MAX_YIELDS of them in a row.
 const YIELD_BEAT_MS = 1_000;
+// The same for the rail's reads, which stand aside only for a screen waiting for its first answers: a second at a time, ten
+// times over, was most of the while after a load in which a section is likeliest to be opened.
+const RAIL_YIELD_BEAT_MS = 250;
 
 // Caps consecutive yields to `busy`; a hung read is never timed out, so this bounds how long it blocks.
 const MAX_YIELDS = 10;
 
-// How long a wish that read cleanly but stayed unsatisfied is set aside before another try.
+// How long a wish that failed, or read cleanly but stayed unsatisfied, is set aside before another try. A failed one was
+// picked again on the very next beat: at the head of the plan, one read whose backend is down kept everything behind it
+// from ever being read.
 const STALL_RETRY_MS = 60_000;
+
+// How many of the rail's reads go out together. Each is a short answer to a page of its own, and one after another with a
+// rest between them the two dozen took some twenty seconds after a load, which is when most sections are first opened.
+const RAIL_AT_ONCE = 3;
 
 // Consecutive failures treated as the daemon being unreachable, not one bad file.
 const FAILURE_STREAK = 3;
@@ -34,10 +43,10 @@ const FAILURE_STREAK = 3;
 const COOL_OFF_MS = 30_000;
 
 // `paused` describes the session (nobody looking, daemon down, cooling off); `busy` describes this
-// moment (a click or stream in flight). Different timescales, kept separate.
+// moment (a click or stream in flight), for the wish that would be read next. Different timescales, kept separate.
 export interface LoaderGates {
     readonly paused: () => boolean;
-    readonly busy: () => boolean;
+    readonly busy: (task: WarmTask) => boolean;
 }
 
 // How a wait for a change ended: something moved, or the time it was given ran out first.
@@ -83,21 +92,32 @@ const inCache = (task: WarmTask): boolean => askCache(() => task.cached?.() ?? t
 // cache's clock; an invalidated one is still there, marked by whatever said it changed, and is read again.
 const wanted = (task: WarmTask, satisfied: ReadonlySet<string>): boolean => !inHand(task) && !(satisfied.has(task.key) && !inCache(task));
 
+// What to read next, nothing when every wish is in hand: one wish, or a few of the rail's together.
 // Linear scan each beat over a plan bounded at PLAN_LIMIT; cheap even past hundreds of satisfied wishes,
-// and lets a wish gone cold again be picked up without notice. `resting` maps a stalled wish's key to
+// and lets a wish gone cold again be picked up without notice. `resting` maps the key of a wish that stalled or failed to
 // when it was set aside.
-const nextTask = (
+// A section's read had once waits behind everything never had: its answer is still there to draw from, only marked as
+// moved, and one that moves every few seconds (the review, while agents write) would otherwise be read over and over at
+// the head of the plan with the board's cards behind it.
+const nextTasks = (
     plan: readonly WarmTask[],
     resting: ReadonlyMap<string, number>,
     satisfied: ReadonlySet<string>,
     now: number,
-): WarmTask | undefined =>
-    plan.find((task) => {
+): readonly WarmTask[] => {
+    const due = (task: WarmTask): boolean => {
         const restedAt = resting.get(task.key);
         return (restedAt === undefined || now - restedAt >= STALL_RETRY_MS) && wanted(task, satisfied);
-    });
+    };
+    const unread = (task: WarmTask): boolean => task.band === `rail` && !satisfied.has(task.key) && due(task);
+    const first = plan.find((task) => (task.band === `rail` ? unread(task) : due(task))) ?? plan.find(due);
+    if (first === undefined) {
+        return [];
+    }
+    return unread(first) ? plan.filter(unread).slice(0, RAIL_AT_ONCE) : [first];
+};
 
-// How long until the soonest stalled wish still wanted may be tried again; undefined while none rests.
+// How long until the soonest wish set aside and still wanted may be tried again; undefined while none rests.
 const nextRetryIn = (
     plan: readonly WarmTask[],
     resting: ReadonlyMap<string, number>,
@@ -153,7 +173,7 @@ export const runBackgroundLoader = async (
 ): Promise<void> => {
     let failures = 0;
     let yields = 0;
-    // Stalled wishes and when each was set aside; never pruned, plan size already bounds it.
+    // Wishes that stalled or failed and when each was set aside; never pruned, plan size already bounds it.
     const resting = new Map<string, number>();
     // Every wish this run has had in hand, so one the cache collected afterwards is not read again for that alone.
     const satisfied = new Set<string>();
@@ -164,49 +184,57 @@ export const runBackgroundLoader = async (
         if (stopped()) {
             return;
         }
-        const due = (): WarmTask | undefined => nextTask(plan(), resting, satisfied, pace.now());
+        const due = (): readonly WarmTask[] => nextTasks(plan(), resting, satisfied, pace.now());
         const retryIn = (): number | undefined => nextRetryIn(plan(), resting, satisfied, pace.now());
         if (gates.paused()) {
             onBeat({ outcome: `paused` });
             await untilWork(pace, gates.paused, stopped, () => true, retryIn);
             continue;
         }
-        const task = due();
+        const tasks = due();
+        const [task] = tasks;
         if (task === undefined) {
             yields = 0;
             onBeat({ outcome: `idle` });
-            await untilWork(pace, gates.paused, stopped, () => due() !== undefined, retryIn);
+            await untilWork(pace, gates.paused, stopped, () => due().length > 0, retryIn);
             continue;
         }
-        if (gates.busy() && yields < MAX_YIELDS) {
+        if (gates.busy(task) && yields < MAX_YIELDS) {
             yields += 1;
             onBeat({ outcome: `yielded` });
-            await pace.wait(YIELD_BEAT_MS);
+            await pace.wait(task.band === `rail` ? RAIL_YIELD_BEAT_MS : YIELD_BEAT_MS);
             continue;
         }
         yields = 0;
         const started = pace.now();
-        const ok = await task.read().then(
-            () => true,
-            () => false,
+        const answered = await Promise.all(
+            tasks.map((one) =>
+                one.read().then(
+                    () => true,
+                    () => false,
+                ),
+            ),
         );
         if (stopped()) {
             return;
         }
-        if (ok) {
-            failures = 0;
-            onBeat(filed(task, resting, satisfied, pace.now()));
-            await pace.wait(gapAfter(pace.now() - started));
-            continue;
+        const now = pace.now();
+        for (const [index, one] of tasks.entries()) {
+            if (answered[index] === true) {
+                failures = 0;
+                onBeat(filed(one, resting, satisfied, now));
+            } else {
+                failures += 1;
+                resting.set(one.key, now);
+                onBeat({ outcome: `failed`, key: one.key });
+            }
         }
-        onBeat({ outcome: `failed`, key: task.key });
-        failures += 1;
         if (failures >= FAILURE_STREAK) {
             failures = 0;
             await pace.wait(COOL_OFF_MS);
             continue;
         }
-        // A lone failure paces off normally; only a streak means the daemon is down.
+        // A read that answered and a lone failure pace off alike; only a streak means the daemon is down.
         await pace.wait(gapAfter(pace.now() - started));
     }
 };

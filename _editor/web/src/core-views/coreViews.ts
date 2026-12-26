@@ -2,7 +2,9 @@ import type { ViewRegistration } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import { embedded } from "../app/environments/nativeApp";
 import { askSources } from "../features/asks/askSources";
+import { nativeAppsQuery } from "../features/run/apps/nativeAppsQuery";
 import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
+import { supportsRoute } from "../client/sandbox/useDaemonRoutes";
 import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
 
 // Stay in-app rather than move to `_extensions/*`: each touches privileged internals a clean extension can't reach.
@@ -13,6 +15,12 @@ import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbe
 // - asks: every ask together, the host's own (needs, parked turns, held wakes, access requests, extensions waiting) and
 //   each extension's (api.asks), answered with the chat's own cards.
 // Everything else separable has moved to a package, via extension-host/builtins.ts.
+
+// The Apps view's own read, its key as it stands now, which is how a view hands one over.
+const appsQuery = () => {
+    const { queryKey, queryFn } = nativeAppsQuery();
+    return { queryKey: queryKey.value, queryFn };
+};
 
 export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistration[] => [
     {
@@ -25,6 +33,9 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
         // The Android app draws its own dock, whose Apps tab always stands (Dock.kt), so there the view always answers:
         // without it the tab put a new sandbox's reader back on the board, saying nothing.
         detect: (repos) => (repos.length === 0 && !inApp() ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `apps` }]),
+        // The programs installed on every computer, asked of each of them, which the page's docks wait on; its lanes are
+        // read by the tile's own badge.
+        warm: () => (supportsRoute(`nativeApps.state`) ? [appsQuery()] : []),
         view: async () => (await import(`../features/run/RunView.vue`)).default,
     },
     {

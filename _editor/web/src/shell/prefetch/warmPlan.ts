@@ -4,11 +4,17 @@ import { leanNow } from "../../workbench/window/lean";
 // the loader itself knows none of it. A wish isn't a request: `have` answers from cache, so a satisfied
 // wish costs nothing. Bands are the only priority mechanism — four named positions, not an arbitrary number.
 
-// Where a wish sits relative to the user's screen; drained `now` first, then `near`, `work`, `rail`.
+// Where a wish sits relative to the user's screen. `rail` is what the sections behind the rail's icons read as they open.
 // Within a band, order follows registration, then each source's own return order (its render order).
 export type WarmBand = "now" | "near" | "work" | "rail";
 
-const BAND_ORDER: readonly WarmBand[] = [`now`, `near`, `work`, `rail`];
+// THE RAIL COMES RIGHT AFTER WHAT IS ON SCREEN (2026-12-26). It was last, behind a transcript and a diff for up to forty
+// cards and every row of the review: with a chat streaming, the first section's read came after 14 minutes and the last
+// after 18, so every section was opened cold. It is two dozen short answers, each opening a whole section; the cards it
+// now goes before are hundreds, each opening one.
+const BAND_ORDER: readonly WarmBand[] = [`now`, `rail`, `near`, `work`];
+// Where the read-ahead is lean only the first few wishes are kept, and a phone's next tap is a card, not a section.
+const LEAN_BAND_ORDER: readonly WarmBand[] = [`now`, `near`, `work`, `rail`];
 
 export interface WarmTask {
     // Dedupe key across sources; a stringified query key is already the app's cache identity.
@@ -61,7 +67,9 @@ export const warmPlan = (lean: () => boolean = leanNow): readonly WarmTask[] => 
             }
         }
     }
-    const plan = [...byKey.values()].sort((left, right) => BAND_ORDER.indexOf(left.band) - BAND_ORDER.indexOf(right.band));
-    const limit = lean() ? LEAN_PLAN_LIMIT : PLAN_LIMIT;
+    const sparing = lean();
+    const order = sparing ? LEAN_BAND_ORDER : BAND_ORDER;
+    const plan = [...byKey.values()].sort((left, right) => order.indexOf(left.band) - order.indexOf(right.band));
+    const limit = sparing ? LEAN_PLAN_LIMIT : PLAN_LIMIT;
     return plan.length > limit ? plan.slice(0, limit) : plan;
 };

@@ -2,6 +2,7 @@ import { type AutomationTemplate, type Trigger, type TriggerSource, type WatchKi
 import type { CapabilityFacts } from "@intentic/extension-api";
 import type { IconName } from "@intentic/extension-ui";
 import { computed } from "vue";
+import { catalogQuery } from "./firstReads";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { sharedRead } from "./sharedRead";
@@ -105,11 +106,7 @@ const NO_TEMPLATES: readonly AutomationTemplate[] = [];
 // Read once, not polled: installing, switching or updating a pack restarts the extension host and re-runs this anyway.
 // Shared by the page with its rows (sharedRead.ts).
 const catalog = sharedRead(`catalog`, () => {
-    const api = host();
-    const { query, error } = api.sandbox.query({
-        queryKey: api.sandbox.readKey(`automations.catalog`),
-        queryFn: () => api.sandbox.rpc.automations.catalog(),
-    });
+    const { query, error } = host().sandbox.query(catalogQuery());
     return {
         sources: computed<readonly TriggerSource[]>(() => (query.data.value?.sources ?? NO_SOURCES).map(sourceWords)),
         templates: computed<readonly AutomationTemplate[]>(() => query.data.value?.templates ?? NO_TEMPLATES),

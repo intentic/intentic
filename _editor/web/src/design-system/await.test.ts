@@ -7,10 +7,11 @@
 //   that turned out empty is remembered as nothing (a section's header flashing in and out on /sandbox/public);
 // - reads made inside the region as it first draws hold its remembered look until they answer, a region inside another
 //   holds the outer one too, and no read holds it past the budget;
+// - a page somebody just opened shows its placeholder almost at once and lets go of it the moment the answer is here;
 // - a long wait says how long it has run and offers to ask again; a failure says so, with a retry.
 import "@intentic/testing/dom";
 import { type Loaded, loadedFrom, type ReadFacts, useLoaded } from "@intentic/extension-api";
-import { Await, MINIMUM_HOLD_MS, Notice, REVEAL_DELAY_MS } from "@intentic/ui";
+import { Await, MINIMUM_HOLD_MS, Notice, PAGE_REVEAL_DELAY_MS, REVEAL_DELAY_MS } from "@intentic/ui";
 import { IMPRINT_VERSION, type SkeletonImprint } from "@intentic/ui/skeleton-imprint";
 import { clearImprints, configureSkeletonSnapshots, imprintOf, rememberImprint } from "@intentic/ui/skeleton-store";
 import { IconStub } from "@intentic/ui/testing";
@@ -158,6 +159,47 @@ describe(`<Await>`, () => {
     // The look every later wait is drawn from: taken through <Await>'s two boxless wrappers, from the answer's own box.
     // Under the environment's chips stands what was installed at runtime: drawn in their place for a moment, it was pushed
     // half a screen down as their outline came.
+    // A page somebody pressed for stood empty for the usual fifth of a second, then kept its placeholder up for longer than
+    // its answer took: both read as a slow page (2026-12-26).
+    it(`shows a page's placeholder almost at once, and its answer the moment it is here`, async () => {
+        jest.useFakeTimers();
+        const read = shallowRef<Loaded<string>>({ state: `waiting`, since: Date.now(), retry: undefined });
+        const el = mount(() => h(Await, { of: read.value, page: true }, { default: ({ data }: { data: unknown }) => h(`p`, String(data)), fallback: () => h(`i`, `outline`) }));
+        jest.advanceTimersByTime(PAGE_REVEAL_DELAY_MS - 1);
+        await nextTick();
+        expect(el.textContent).toBe(``);
+        jest.advanceTimersByTime(1);
+        await nextTick();
+        expect(el.textContent).toBe(`outline`);
+        read.value = { state: `ready`, data: `rows`, refreshing: false, refreshError: undefined };
+        await nextTick();
+        await nextTick();
+        expect(el.textContent).toBe(`rows`);
+    });
+
+    it(`says whether it, or a read made inside it, is still out`, async () => {
+        const read = shallowRef<Loaded<string>>({ state: `waiting`, since: Date.now(), retry: undefined });
+        const within = ref<ReadFacts<string>>(facts({ fetching: true }));
+        const Inside = defineComponent({
+            setup() {
+                const loaded = useLoaded(() => within.value);
+                return () => h(`p`, loaded.value.state);
+            },
+        });
+        const said: boolean[] = [];
+        mount(() => h(Await, { of: read.value, onWaits: (waits: boolean) => said.push(waits) }, { default: () => h(Inside) }));
+        await nextTick();
+        expect(said).toEqual([true]);
+        read.value = { state: `ready`, data: `rows`, refreshing: false, refreshError: undefined };
+        await nextTick();
+        await nextTick();
+        expect(said).toEqual([true]);
+        within.value = facts({ data: `inner` });
+        await nextTick();
+        await nextTick();
+        expect(said).toEqual([true, false]);
+    });
+
     it(`keeps its placeholder's room from the first frame where asked to, with nothing to see in it yet`, async () => {
         const read = shallowRef(waiting());
         const host = mount(() => h(Await, { of: read.value, room: true }, { default: answer, ...FALLBACK }));

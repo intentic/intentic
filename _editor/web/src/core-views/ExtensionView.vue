@@ -1,32 +1,12 @@
-<script lang="ts">
-import type { ViewRegistration } from "@intentic/extension-api";
-import type { Component } from "vue";
-import { type ViewChunk, viewChunk } from "../components/chunk/viewChunk";
-
-/* Renders one extension activation's view with its `repo` (+ props) bound: the single source consumed by every host. */
-
-// One chunk per registration, made on first render and kept by registration identity: a view never refetches when a
-// host recomputes, and runtime-registered extensions join the same cache (entries die with their registration when it
-// is disposed).
-const chunks = new WeakMap<ViewRegistration, ViewChunk<Component>>();
-const chunkOf = (registration: ViewRegistration): ViewChunk<Component> => {
-    const known = chunks.get(registration);
-    if (known !== undefined) {
-        return known;
-    }
-    const chunk = viewChunk(registration.view);
-    chunks.set(registration, chunk);
-    return chunk;
-};
-</script>
-
+<!-- Renders one extension activation's view with its `repo` (+ props) bound: the single source consumed by every host. -->
 <script setup lang="ts">
-import type { Activation } from "@intentic/extension-api";
+import type { Activation, ViewRegistration } from "@intentic/extension-api";
 import { Await, EmptyState } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ChunkLoadNotice from "../components/chunk/ChunkLoadNotice.vue";
 import { useChunkLoaded } from "../components/chunk/viewChunk";
+import { extensionChunk } from "./extensionChunks";
 import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
 import ExtensionViewOutline from "./ExtensionViewOutline.vue";
 
@@ -59,13 +39,13 @@ const imprint = computed(() => imprintName ?? `ext:${extension?.id ?? ``}/${acti
 // whatever the view reads as it first draws (every read joins <Await>'s wait), all under the view's remembered look.
 // A view the host has stopped looking for, with nothing to draw, asks for nothing (the host says why); never a wait.
 const { loaded: view, offline } = useChunkLoaded(
-    () => (extension === undefined || activation === undefined ? undefined : chunkOf(extension)),
+    () => (extension === undefined || activation === undefined ? undefined : extensionChunk(extension)),
     () => waiting,
 );
 </script>
 
 <template>
-    <Await :of="view" :imprint="imprint" :label="t(`views.extensionView.loading`)">
+    <Await :of="view" page :imprint="imprint" :label="t(`views.extensionView.loading`)">
         <template #default="{ data }">
             <ExtensionErrorBoundary v-if="extension !== undefined && activation !== undefined" :key="`${extension.id}-${activation.key}`" :extension-id="extension.id">
                 <component :is="data" v-bind="{ ...(activation.repo !== undefined ? { repo: activation.repo } : {}), ...activation.props }" />

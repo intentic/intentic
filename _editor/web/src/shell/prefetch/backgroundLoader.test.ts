@@ -124,6 +124,47 @@ it(`stands aside while the app is busy, though not forever for a request that ne
     expect(read).toEqual([`a`, `b`]);
 });
 
+// On a board in use a push marks one section's read as moved every few seconds. Read again at the head of the plan each
+// time, it kept the cards behind it from ever being read; its old answer is there to draw from meanwhile.
+it(`reads a section's answer again only once nothing behind it is still unread`, async () => {
+    const read: string[] = [];
+    const moving: WarmTask = { ...task(read, `review`, `rail`), have: () => read.at(-1) === `review` };
+    const plan = [moving, task(read, `card 1`, `near`), task(read, `card 2`, `near`)];
+    const loader = running(() => plan);
+    await loader.step(4);
+    expect(read).toEqual([`review`, `card 1`, `card 2`, `review`]);
+});
+
+it(`reads a few sections at once, and everything else one at a time`, async () => {
+    const read: string[] = [];
+    const plan = [...[`a`, `b`, `c`, `d`].map((key) => task(read, key, `rail`)), task(read, `card 1`, `near`), task(read, `card 2`, `near`)];
+    const loader = running(() => plan);
+    await loader.step();
+    expect(read).toEqual([`a`, `b`, `c`]);
+    await loader.step();
+    expect(read).toEqual([`a`, `b`, `c`, `d`]);
+    await loader.step();
+    expect(read).toEqual([`a`, `b`, `c`, `d`, `card 1`]);
+});
+
+// An extension's backend that is down fails its section's read every time it is asked.
+it(`goes on past a read that fails, and tries it again after a minute`, async () => {
+    const read: string[] = [];
+    const down = never(`down`, () => {
+        read.push(`down`);
+        return Promise.reject(new Error(`the backend host exited`));
+    });
+    const plan = [down, task(read, `card 1`, `near`), task(read, `card 2`, `near`)];
+    const loader = running(() => plan);
+    await loader.step(3);
+    expect(read).toEqual([`down`, `card 1`, `card 2`]);
+    loader.advance(60_000);
+    await loader.step();
+    await loader.settle(`elapsed`);
+    await loader.step();
+    expect(read).toEqual([`down`, `card 1`, `card 2`, `down`]);
+});
+
 it(`takes no beat while nobody is looking, nor while every wish is in hand, until a change gives it something to read`, async () => {
     const read: string[] = [];
     let looking = false;

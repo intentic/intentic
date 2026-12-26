@@ -9,7 +9,10 @@ describe(`the wish list`, () => {
     it(`orders by band, whatever order the sources were asked in`, () => {
         registerWarmSource(() => [wish(`r`, `rail`), wish(`w`, `work`)]);
         registerWarmSource(() => [wish(`n`, `now`), wish(`e`, `near`)]);
-        expect(warmPlan().map((task) => task.key)).toEqual([`n`, `e`, `w`, `r`]);
+        // The sections behind the rail right after what is on screen: behind the board's cards they were never read.
+        expect(warmPlan(() => false).map((task) => task.key)).toEqual([`n`, `r`, `e`, `w`]);
+        // A phone keeps only the first few, and its next tap is a card.
+        expect(warmPlan(() => true).map((task) => task.key)).toEqual([`n`, `e`, `w`, `r`]);
     });
 
     it(`warms a thing two surfaces both want exactly once, on the nearer one's terms`, () => {

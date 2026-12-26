@@ -22,11 +22,23 @@ const { conversations } = useChat();
 // Registration order is warmPlan's tie-break within a band: nearest need first.
 const SOURCES = [terminalsWarmSource, changesWarmSource, agentsWarmSource, railWarmSource, extensionsWarmSource];
 
+// Whether something on screen is still waiting for its first answer, as against one being refreshed under it.
+const firstAnswerOut = (): boolean =>
+    queryClient
+        .getQueryCache()
+        .getAll()
+        .some((query) => query.state.fetchStatus === `fetching` && query.state.data === undefined && query.getObserversCount() > 0);
+
 const gates: LoaderGates = {
     // Paused when this window isn't visible, or the daemon is unreachable (reachable).
     paused: () => !onScreen.value || !toValue(reachable),
-    // Busy when any query is fetching (something on screen is waiting) or a conversation is streaming.
-    busy: () => queryClient.isFetching() > 0 || conversations.value.some((conversation) => conversation.turn.streaming.value),
+    // Busy when any query is fetching (something on screen is waiting) or a conversation is streaming. A section's read
+    // stands aside only for an answer somebody is waiting on: a board in use polls three times a second and always has a
+    // chat streaming, so by the wider rule it was never the rail's turn, and what it reads is a short answer.
+    busy: (task) =>
+        task.band === `rail`
+            ? firstAnswerOut()
+            : queryClient.isFetching() > 0 || conversations.value.some((conversation) => conversation.turn.streaming.value),
 };
 
 // A cache event that can change what the plan wants: an entry arriving, landing, failing, going stale or collected.
@@ -43,7 +55,15 @@ const session = ref(0);
 // or the plan naming a wish it did not (a card a push added, which no cache entry announces).
 const changes: ChangeFeed = (wake) => {
     const stopWatching = watch(
-        [() => session.value, () => onScreen.value, () => toValue(reachable), () => warmPlan().map((task) => task.key).join(`\n`)],
+        [
+            () => session.value,
+            () => onScreen.value,
+            () => toValue(reachable),
+            () =>
+                warmPlan()
+                    .map((task) => task.key)
+                    .join(`\n`),
+        ],
         wake,
     );
     const stopListening = queryClient.getQueryCache().subscribe((event) => {

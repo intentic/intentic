@@ -22,13 +22,19 @@ it(`pulls every registered view once, at idle, and survives a loader that fails`
     // A chunk that is not a view (the add's dialog run) follows the views.
     const extra = jest.fn(() => Promise.resolve());
 
-    prefetchViewsAtIdle([{ load: extra }]);
+    // What the rail's icons open goes ahead of the route table's order.
+    const railed = jest.fn(() => Promise.resolve());
+    const rail = [{ load: railed }];
+    prefetchViewsAtIdle({ rail: () => rail, extra: [{ load: extra }] });
     // Nothing before idle: the walk must not compete with whatever the mounting view is fetching.
     expect(first).not.toHaveBeenCalled();
 
     // jsdom has no requestIdleCallback, so the setTimeout fallback is the scheduled path. One view per idle moment: the
     // first idle moment pulls the first view only, and the rest follow one yield apart.
     await advanceTimersByTimeAsync(1_500);
+    expect(railed).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    await advanceTimersByTimeAsync(100);
     expect(first).toHaveBeenCalledTimes(1);
     expect(failing).not.toHaveBeenCalled();
     await advanceTimersByTimeAsync(600);
@@ -38,9 +44,14 @@ it(`pulls every registered view once, at idle, and survives a loader that fails`
     expect(nested).toHaveBeenCalledTimes(1);
     expect(extra).toHaveBeenCalledTimes(1);
 
-    // A shell remount calls again; the walk is once per window and the loaders stay fetched-once.
-    prefetchViewsAtIdle();
+    // A shell remount calls again; the walk is once per window and the loaders stay fetched-once, while an extension's
+    // view that registered since is taken up.
+    const late = jest.fn(() => Promise.resolve());
+    rail.push({ load: late });
+    prefetchViewsAtIdle({ rail: () => rail });
     await advanceTimersByTimeAsync(2_000);
+    expect(late).toHaveBeenCalledTimes(1);
+    expect(railed).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledTimes(1);
     expect(last).toHaveBeenCalledTimes(1);
     expect(extra).toHaveBeenCalledTimes(1);

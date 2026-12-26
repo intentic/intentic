@@ -58,7 +58,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>, 
             return () =>
                 h(
                     Await,
-                    { of: section.value, imprint: imprint.value },
+                    { of: section.value, imprint: imprint.value, page: true },
                     {
                         default: ({ data }: { readonly data: Component }) => h(data, { ...attrs }, slots),
                         fallback: () => h(outline),

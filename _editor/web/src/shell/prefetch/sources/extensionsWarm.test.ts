@@ -1,5 +1,5 @@
 import type { Disposable, ViewRegistration } from "@intentic/extension-api";
-import { ref } from "vue";
+import { effectScope, ref, watchEffect } from "vue";
 
 // The registry's rail table asks who is reading (a guest gets two tiles); this is about warming, so everyone is the owner.
 jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest: ref(false) }) }));
@@ -48,6 +48,23 @@ describe(`the extensions' wish list`, () => {
         expect<unknown>(queryClient.getQueryData(key)).toEqual([`a run`]);
     });
 
+    // Every key in the app ends with the open sandbox's id as a ref that half the app watches (activeSandbox.ts
+    // `sandboxKey`). With plain keys here alone, no wish of any extension was ever read ahead and nothing said so.
+    it(`takes a key as the app makes it, ending in a watched ref, and is another wish in another sandbox`, () => {
+        const sandbox = ref(`one`);
+        const scope = effectScope();
+        scope.run(() => watchEffect(() => void sandbox.value));
+        register(
+            `ext-automations`,
+            view(`automations`, () => [{ queryKey: [`automations.list`, sandbox], queryFn: () => Promise.resolve([]) }]),
+        );
+        const here = extensionsWarmSource().map((task) => task.key);
+        expect(here).toHaveLength(1);
+        sandbox.value = `two`;
+        expect(extensionsWarmSource().map((task) => task.key)).not.toEqual(here);
+        scope.stop();
+    });
+
     it(`contains one extension's broken wish list rather than losing everybody else's`, () => {
         const noise = jest.spyOn(console, `error`).mockImplementation(() => undefined);
         register(
@@ -61,7 +78,7 @@ describe(`the extensions' wish list`, () => {
             view(`fine`, () => [{ queryKey: [`fine`], queryFn: () => Promise.resolve(1) }]),
         );
 
-        expect(extensionsWarmSource().map((task) => task.key)).toEqual([`ext:["fine"]`]);
+        expect(extensionsWarmSource().map((task) => task.key)).toEqual([`section:["fine"]`]);
         noise.mockRestore();
     });
 

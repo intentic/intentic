@@ -4,7 +4,7 @@
 // restart that delay and blink to nothing in between. A chunk that fails is the error boundary's to say.
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS, setChunkReloadGuard } from "@intentic/ui";
+import { PAGE_REVEAL_DELAY_MS, setChunkReloadGuard } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import type { Activation, ViewRegistration } from "@intentic/extension-api";
 import { type App, type Component, createApp, defineComponent, h, nextTick, reactive } from "vue";
@@ -69,14 +69,14 @@ const settle = async (): Promise<void> => {
 
 const waitShown = (el: HTMLElement): Element | null => el.querySelector(`[aria-busy="true"]`);
 
-it(`draws one wait past the reveal delay, through the activation turning up, until the view lands in its place`, async () => {
+it(`draws one wait, through the activation turning up, until the view lands in its place`, async () => {
     let land!: (view: Component) => void;
     const { el, props } = mountView({ waiting: true });
 
-    // A wait under the reveal delay paints nothing: a view a moment away must not flash grey.
-    await advanceTimersByTimeAsync(100);
+    // A view a moment away must not flash grey, nor leave the pane empty for longer than that.
+    await advanceTimersByTimeAsync(PAGE_REVEAL_DELAY_MS - 1);
     expect(waitShown(el)).toBeNull();
-    await advanceTimersByTimeAsync(150);
+    await advanceTimersByTimeAsync(1);
     const wait = waitShown(el);
     expect(wait).not.toBeNull();
 
@@ -87,7 +87,6 @@ it(`draws one wait past the reveal delay, through the activation turning up, unt
 
     land(landed);
     await settle();
-    await advanceTimersByTimeAsync(MINIMUM_HOLD_MS);
     expect(waitShown(el)).toBeNull();
     // Inside a `contents` element: one thing to imprint, laid out as if nothing wrapped it.
     expect(el.querySelector(`.contents > [data-view]`)).not.toBeNull();
