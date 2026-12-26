@@ -13,24 +13,11 @@ const mark = computed(() => roleMark(role));
         viewBox="0 0 32 32"
         :width="size"
         :height="size"
-        :style="{ '--role-pigment': mark.pigment }"
         role="img"
         :aria-label="role.label ?? role.id"
         focusable="false"
         fill-rule="evenodd"
     >
-        <g v-for="(cut, i) in mark.cuts" :key="i">
-            <path :d="cut.body" fill="var(--role-ink)" />
-            <path :d="cut.light" fill="var(--role-lit)" />
-            <path :d="cut.shade" fill="var(--role-shade)" />
-        </g>
+        <path :d="mark.path" :fill="mark.ink" />
     </svg>
 </template>
-
-<style scoped>
-.role-mark {
-    --role-ink: color-mix(in oklab, var(--role-pigment) 64%, var(--color-content));
-    --role-lit: color-mix(in oklab, var(--role-ink) 70%, white);
-    --role-shade: color-mix(in oklab, var(--role-ink) 70%, black);
-}
-</style>

@@ -15,7 +15,10 @@ const samples = [
     { id: "developer", label: "Developer" },
     { id: "researcher", label: "Researcher" },
     { id: "writer", label: "Writer" },
-    { id: "tutor", label: "Tutor" },
+    { id: "nanny", label: "Nanny" },
+    { id: "teacher", label: "Teacher" },
+    { id: "x-studio", label: "X studio" },
+    { id: "x-publish", label: "X publish" },
     { id: "planner", label: "Planner" },
     { id: "qa-engineer", label: "QA Engineer" },
 ] as const;

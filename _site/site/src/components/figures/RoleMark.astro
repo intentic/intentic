@@ -17,27 +17,15 @@ const mark = roleMark({ id, label });
     viewBox="0 0 32 32"
     width={size}
     height={size}
-    style={`--role-pigment: ${mark.pigment}`}
     aria-hidden="true"
     focusable="false"
     fill-rule="evenodd"
 >
-    {
-        mark.cuts.map((cut) => (
-            <g>
-                <path d={cut.body} fill="var(--role-ink)" />
-                <path d={cut.light} fill="var(--role-lit)" />
-                <path d={cut.shade} fill="var(--role-shade)" />
-            </g>
-        ))
-    }
+    <path d={mark.path} fill={mark.ink} />
 </svg>
 
 <style>
     .role-mark {
-        --role-ink: color-mix(in oklab, var(--role-pigment) 64%, var(--color-content));
-        --role-lit: color-mix(in oklab, var(--role-ink) 70%, var(--color-white));
-        --role-shade: color-mix(in oklab, var(--role-ink) 70%, var(--color-black));
         display: block;
         flex: none;
     }
