@@ -353,10 +353,11 @@ const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
     });
 
 // Settled checkouts' build output, the disk-pressure watch's first relief: landed first, then the longest idle.
-const buildOutputRelief = (phase: BootPhase): PressureRelief => ({
-    name: "settled checkouts' build output",
-    free: async (enough) => (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length,
-});
+const buildOutputRelief = (phase: BootPhase) =>
+    ({
+        name: "settled checkouts' build output",
+        free: async (enough) => (await reaperOf(phase).reapUnderPressure(Date.now(), enough)).length,
+    }) satisfies PressureRelief;
 
 // One per daemon, as the reaper is: it remembers when it last found nothing to take.
 let staleOutput: PressureRelief | undefined;

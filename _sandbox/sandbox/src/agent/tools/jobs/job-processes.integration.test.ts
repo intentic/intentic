@@ -40,3 +40,25 @@ test("a fork of the runner about to exec its command is not taken for the runner
     });
     expect(await jobRunnerPids(["/tmp/job-a"], proc)).toEqual(new Map([["/tmp/job-a", 500]]));
 });
+
+test("a runner found before is asked of its own process, and searched for again once that is gone or is another's", async () => {
+    const proc = procWith({
+        // A search answers the outer of the two, so an answer of 40 came from the process already known.
+        39: { argv: ["bash", "/tmp/job-a/runner"], parent: 1, session: 39 },
+        40: { argv: ["bash", "/tmp/job-a/runner"], parent: 39, session: 39 },
+        60: { argv: ["vim", "notes.md"], parent: 1, session: 60 },
+        61: { argv: ["bash", "/tmp/job-c/runner"], parent: 1, session: 61 },
+    });
+    const known = new Map([
+        ["/tmp/job-a", 40],
+        ["/tmp/job-b", 50],
+        ["/tmp/job-c", 60],
+    ]);
+    expect(await jobRunnerPids(["/tmp/job-a"], proc)).toEqual(new Map([["/tmp/job-a", 39]]));
+    expect(await jobRunnerPids(["/tmp/job-a", "/tmp/job-b", "/tmp/job-c"], proc, known)).toEqual(
+        new Map([
+            ["/tmp/job-a", 40],
+            ["/tmp/job-c", 61],
+        ]),
+    );
+});

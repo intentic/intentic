@@ -124,6 +124,19 @@ describe("sweepBuildOutputs", () => {
         expect(existsSync(join(first, "target-other"))).toBe(true);
         expect(existsSync(join(second, "target", "debug", "app"))).toBe(true);
     });
+
+    it("reads the disk only for a checkout an earlier pressure pass left something in", async () => {
+        checkout("landed");
+        const cards = [card({ id: "landed" })];
+        let reads = 0;
+        const prunedAt: PrunedAt = new Map();
+        const pressed = { now: 10, quiet: NO_QUIET, prunedAt, enough: async () => (reads += 1) < 0 };
+        expect(await sweepBuildOutputs(sweepDeps(cards), pass(pressed))).toEqual([{ id: "landed", removed: ["target"] }]);
+        expect(await sweepBuildOutputs(sweepDeps(cards), pass(pressed))).toEqual([]);
+        expect(reads).toBe(1);
+        expect(await sweepBuildOutputs(sweepDeps([card({ id: "landed", updatedAt: 5 })]), pass(pressed))).toEqual([]);
+        expect(reads).toBe(2);
+    });
 });
 
 describe("incremental first", () => {

@@ -188,6 +188,34 @@ describe("cleanCategory", () => {
         expect((await readdir(motion)).toSorted()).toEqual(["capture-today", "notes.md"]);
     });
 
+    // Measuring one reads every file in it, 900,000 across a shelf whose every clone was thinned weeks before (2026-12-26).
+    test("a clone with nothing left for git to drop is kept, and only the others are handed over", async () => {
+        const { roots } = await storageTree();
+        const refs = join(roots.workspace, "refs");
+        await plant(join(refs, "full", "README.md"), 100, NOW, OLD);
+        await plant(join(refs, "thin", "README.md"), 100, NOW, OLD);
+        const ran: string[] = [];
+        const compact = {
+            due: async (dir: string) => !dir.endsWith("/thin"),
+            run: async (dir: string) => {
+                ran.push(dir);
+                await rm(join(dir, "README.md"));
+                return "compacted" as const;
+            },
+        };
+
+        expect(await cleanCategory("references", depsOver(roots, { compact }))).toEqual({
+            category: "references",
+            freedBytes: 100,
+            removed: 1,
+            kept: 1,
+            failed: 0,
+        });
+        expect(ran).toEqual([join(refs, "full")]);
+        // No git to hand them to: every clone stays.
+        expect(await cleanCategory("references", depsOver(roots))).toEqual({ category: "references", freedBytes: 0, removed: 0, kept: 2, failed: 0 });
+    });
+
     test("a category that may not be cleaned loses nothing, even asked directly", async () => {
         const { roots } = await storageTree();
         const checkout = await plant(join(roots.history, "worktrees", "fair-sage-ey2r", "intentic", "README.md"), 100, NOW, OLD);

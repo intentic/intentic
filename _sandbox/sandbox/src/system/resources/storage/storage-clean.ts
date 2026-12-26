@@ -1,5 +1,6 @@
 import { lstat, readdir, realpath, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 import type { StorageCategoryId, StorageCleanResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { BROWSER_LOCK, type CleanCandidate, inFlight, planClean, shelved } from "./clean-plan.js";
@@ -24,14 +25,25 @@ export interface CleanDeps {
     readonly reapBuildOutputs?: () => Promise<{ readonly removed: number; readonly failed: number }>;
     // The history volume's free bytes, read before and after a reap: its folders are not listed, so the disk says what went.
     readonly freeBytes?: () => Promise<number>;
-    // Hands one clone to git to drop what its remote holds (reference-shelf/reference-clones.ts compactClone); absent, every clone stays.
-    readonly compact?: (dir: string) => Promise<"compacted" | "whole" | "failed">;
+    // How a clone is made to drop what its remote holds (reference-shelf/reference-clones.ts); absent, every clone stays.
+    readonly compact?: CloneCompaction;
     // The sandbox's Docker handed whole to its engine's prunes (capabilities/handlers/docker-storage.ts); absent where
     // this daemon runs no engine.
     readonly docker?: () => Promise<Omit<StorageCleanResult, "category">>;
 }
 
+export interface CloneCompaction {
+    // Whether the clone still holds anything git could drop: a listing of its packs, asked before the clone is measured,
+    // which reads every file in it.
+    readonly due: (dir: string) => Promise<boolean>;
+    readonly run: (dir: string) => Promise<"compacted" | "whole" | "failed">;
+}
+
 type Measured = Omit<CleanCandidate, "path">;
+
+// Items measured at once, each a walk with folders of its own in flight (storage-walk.ts): a category of hundreds would
+// otherwise queue thousands of reads ahead of everything else the daemon asks of the disk.
+const MEASURED_AT_ONCE = 4;
 
 // A category folder's absolute path, without the trailing slash its rule keeps.
 const folderPath = (roots: StorageRoots, root: keyof StorageRoots, prefix: string): string | undefined => {
@@ -125,22 +137,27 @@ const runPaths = async (category: StorageCategoryId, roots: StorageRoots, shelf:
 // of which answers for its own age and for what runs in it.
 const itemCandidates = async (
     category: StorageCategoryId,
+    paths: readonly string[],
     deps: CleanDeps,
     running: readonly RunningProgram[],
     olderThanMs = removalOf(category)?.keepRecentMs ?? 0,
 ): Promise<CleanCandidate[]> => {
     const storeBusy = removalOf(category)?.unit === "prune" && pnpmRunning(running);
-    const measureAll = async (paths: readonly string[]): Promise<CleanCandidate[]> => {
-        const measured = await Promise.all(
-            paths.map(async (path): Promise<CleanCandidate[]> => {
-                const facts = await measure(path);
-                return facts === undefined ? [] : [{ ...facts, path, busy: facts.busy || storeBusy || namedByProgram(running, path) }];
-            }),
-        );
-        return measured.flat();
+    const measureAll = async (listed: readonly string[]): Promise<CleanCandidate[]> => {
+        const measured = new Map<string, Measured>();
+        await mapPool(listed, MEASURED_AT_ONCE, async (path) => {
+            const facts = await measure(path);
+            if (facts !== undefined) {
+                measured.set(path, facts);
+            }
+        });
+        return listed.flatMap((path) => {
+            const facts = measured.get(path);
+            return facts === undefined ? [] : [{ ...facts, path, busy: facts.busy || storeBusy || namedByProgram(running, path) }];
+        });
     };
     const found: CleanCandidate[] = [];
-    for (const item of await measureAll(await itemPaths(category, deps.roots))) {
+    for (const item of await measureAll(paths)) {
         const runs = shelved(item, olderThanMs, deps.now()) ? await runPaths(category, deps.roots, item.path) : [];
         found.push(...(runs.length === 0 ? [item] : await measureAll(runs)));
     }
@@ -234,11 +251,27 @@ const removeTargets = async (
     return { result: { ...result, freedBytes, removed, kept, failed }, gone };
 };
 
-// Each clone the plan gives to git, measured again after: what compaction dropped is what the clone no longer holds.
-const compactClones = async (targets: readonly CleanCandidate[], deps: CleanDeps, result: StorageCleanResult): Promise<StorageCleanResult> => {
-    let { freedBytes, removed, kept, failed } = result;
-    for (const target of targets) {
-        const outcome = deps.compact !== undefined && (await stillRemovable(result.category, target, deps)) ? await deps.compact(target.path) : "whole";
+// Each clone the plan gives to git, measured again after: what compaction dropped is what the clone no longer holds. One
+// with nothing left to drop is kept unmeasured; most of a shelf is that, whichever day it is looked at.
+const compactClones = async (category: StorageCategoryId, deps: CleanDeps): Promise<StorageCleanResult> => {
+    const { compact } = deps;
+    const clones = await itemPaths(category, deps.roots);
+    if (compact === undefined) {
+        return { category, freedBytes: 0, removed: 0, kept: clones.length, failed: 0 };
+    }
+    const due: string[] = [];
+    for (const clone of clones) {
+        if (await compact.due(clone)) {
+            due.push(clone);
+        }
+    }
+    const plan = planClean(category, await itemCandidates(category, due, deps, await deps.programs()), deps.roots, deps.now());
+    let freedBytes = 0;
+    let removed = 0;
+    let kept = clones.length - due.length + plan.kept.length;
+    let failed = 0;
+    for (const target of plan.targets) {
+        const outcome = (await stillRemovable(category, target, deps)) ? await compact.run(target.path) : "whole";
         if (outcome === "compacted") {
             freedBytes += Math.max(0, target.freeable - ((await measure(target.path))?.freeable ?? 0));
         }
@@ -246,7 +279,7 @@ const compactClones = async (targets: readonly CleanCandidate[], deps: CleanDeps
         kept += outcome === "whole" ? 1 : 0;
         failed += outcome === "failed" ? 1 : 0;
     }
-    return { ...result, freedBytes, removed, kept, failed };
+    return { category, freedBytes, removed, kept, failed };
 };
 
 const reapOutputs = async (category: StorageCategoryId, deps: CleanDeps): Promise<StorageCleanResult> => {
@@ -308,7 +341,7 @@ export const expireCategory = async (
     if (removalOf(category)?.unit !== "entry") {
         return empty;
     }
-    const plan = planClean(category, await itemCandidates(category, deps, await deps.programs(), olderThanMs), deps.roots, deps.now());
+    const plan = planClean(category, await itemCandidates(category, await itemPaths(category, deps.roots), deps, await deps.programs(), olderThanMs), deps.roots, deps.now());
     const cutoff = deps.now() - olderThanMs;
     const due = plan.targets.filter((target) => target.newestMs <= cutoff).toSorted((left, right) => left.newestMs - right.newestMs);
     let result: StorageCleanResult = { ...empty, kept: plan.kept.length + plan.targets.length - due.length };
@@ -337,15 +370,16 @@ export const cleanCategory = async (category: StorageCategoryId, deps: CleanDeps
     if (removal === "engine") {
         return { category, ...((await deps.docker?.()) ?? { freedBytes: 0, removed: 0, kept: 0, failed: 0 }) };
     }
+    if (removal === "compact") {
+        return compactClones(category, deps);
+    }
     const running = await deps.programs();
-    const candidates = removal === "file" ? await fileCandidates(category, deps.roots) : await itemCandidates(category, deps, running);
+    const candidates =
+        removal === "file" ? await fileCandidates(category, deps.roots) : await itemCandidates(category, await itemPaths(category, deps.roots), deps, running);
     const plan = planClean(category, candidates, deps.roots, deps.now());
     const planned: StorageCleanResult = { category, freedBytes: 0, removed: 0, kept: plan.kept.length, failed: 0 };
     if (removal === "prune") {
         return pruneStores(plan.targets, deps, planned);
-    }
-    if (removal === "compact") {
-        return compactClones(plan.targets, deps, planned);
     }
     const { result, gone } = await removeTargets(plan.targets, deps, planned);
     if (removal === "file") {

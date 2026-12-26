@@ -26,10 +26,22 @@ const outermost = async (procRoot: string, pids: readonly number[]): Promise<num
     return pids[0];
 };
 
-/** The pid leading each job dir's pane, for the dirs that have one running; the rest are absent. */
-export const jobRunnerPids = async (dirs: readonly string[], procRoot = "/proc"): Promise<Map<string, number>> => {
-    const wanted = new Map(dirs.map((dir) => [runnerArgv(dir), dir]));
+/**
+ * The pid leading each job dir's pane, for the dirs that have one running; the rest are absent. A dir in `known`, what an
+ * earlier look found, is asked of that one process first: a runner keeps its pid and its argv for life, and no other
+ * process has that argv, so only a dir whose runner is not there costs a read of every process.
+ */
+export const jobRunnerPids = async (dirs: readonly string[], procRoot = "/proc", known: ReadonlyMap<string, number> = new Map()): Promise<Map<string, number>> => {
+    const wanted = new Map<string, string>();
     const found = new Map<string, number>();
+    for (const dir of dirs) {
+        const pid = known.get(dir);
+        if (pid !== undefined && (await procFile(join(procRoot, String(pid), "cmdline"))) === runnerArgv(dir)) {
+            found.set(dir, pid);
+        } else {
+            wanted.set(runnerArgv(dir), dir);
+        }
+    }
     if (wanted.size === 0) {
         return found;
     }

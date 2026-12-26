@@ -14,7 +14,7 @@ import { cacheFile } from "../../../store/open-document.js";
 import { type CleanDeps, cleanCategory } from "./storage-clean.js";
 import { readHistorySpace } from "./checkout-admission.js";
 import type { StorageRoots } from "./storage-catalog.js";
-import { compactClone } from "./reference-shelf/reference-clones.js";
+import { cloneCompaction } from "./reference-shelf/reference-clones.js";
 import { type BuildOutputLookup, type EngineUsage, type ScanOptions, scanStorage } from "./storage-scan.js";
 import { isAbortError } from "./storage-walk.js";
 import type { RunningProgram } from "./running-programs.js";
@@ -82,7 +82,7 @@ const cleanDepsOf = async (options: DiskStorageOptions, now: () => number): Prom
         now,
         programs: options.programs,
         prune: options.prune,
-        compact: (dir) => compactClone(dir, { logger: options.logger }),
+        compact: cloneCompaction({ logger: options.logger }),
     };
     const deps = options.docker === undefined ? plain : { ...plain, docker: options.docker.clean };
     return options.buildOutputs === undefined

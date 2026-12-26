@@ -51,8 +51,30 @@ const usingOf = (scan: StorageScan | undefined): DiskPressure["using"] =>
 // reach freed either. Each relief here is regenerable or the turn's leftovers, taken only while the disk stays short.
 export interface PressureRelief {
     readonly name: string;
-    readonly free: (enough: () => Promise<boolean>) => Promise<number>;
+    // How many things it removed, stopping by itself once `enough`; undefined where it could not look now (a build it must
+    // not disturb runs), which says nothing about what there is to take.
+    readonly free: (enough: () => Promise<boolean>) => Promise<number | undefined>;
 }
+
+// AN EMPTY LOOK IS BELIEVED UNTIL THE DISK CHANGES (2026-12-26). A disk can stay short for days with nothing left to take,
+// and every relief then searched its whole tree again each minute: on the intentic sandbox 900,000 files a pass, with every
+// reference clone compacted already, which kept the daemon's one thread busy a third of the time with no agent at work
+// (3% in the hours the disk had room).
+// So a relief that found nothing, or failed, rests. It is asked again at the very next look where the level got worse or
+// free space fell by FELL_BY of the most there has been since, and after ASK_AGAIN_MS whatever the disk did, since what may
+// go also comes with age. One that removed something, could not look or stopped because there was room never rests.
+const FELL_BY = 0.05;
+export const ASK_AGAIN_MS = 15 * 60_000;
+
+interface EmptyLook {
+    readonly at: number;
+    readonly level: DiskPressureLevel;
+    // The most free space read since: what a fall is measured from.
+    readonly mostFree: number;
+}
+
+const resting = (look: EmptyLook | undefined, space: HistorySpace, level: DiskPressureLevel, now: number): boolean =>
+    look !== undefined && now - look.at < ASK_AGAIN_MS && RANK[level] <= RANK[look.level] && space.freeBytes > look.mostFree * (1 - FELL_BY);
 
 export interface DiskPressureDeps {
     readonly read: () => Promise<HistorySpace>;
@@ -61,8 +83,7 @@ export interface DiskPressureDeps {
     readonly reapBelow?: () => Promise<number>;
     // Removes settled checkouts' build output until `enough`; resolves how many checkouts it took some from.
     readonly reap: (enough: () => Promise<boolean>) => Promise<number>;
-    // What else may go, in order, while the disk is still short once checkouts' build output is gone; each resolves how
-    // many things it removed and stops by itself once `enough` says there is room.
+    // What else may go, in order, while the disk is still short once checkouts' build output is gone.
     readonly reliefs?: readonly PressureRelief[];
     readonly lastScan: () => Promise<StorageScan | undefined>;
     // The owner told, once per level crossed.
@@ -78,12 +99,13 @@ interface DiskPressureWatch {
     readonly state: () => DiskPressure;
 }
 
-// Each relief in order until the disk has room; the reading after the last one that removed anything.
+// Each relief not at rest, in order, until the disk has room; the reading after the last one that removed anything.
 const relieve = async (
     deps: DiskPressureDeps,
     from: HistorySpace,
     reapBelow: number,
     enough: () => Promise<boolean>,
+    empty: Map<PressureRelief, EmptyLook>,
 ): Promise<{ space: HistorySpace; level: DiskPressureLevel }> => {
     let space = from;
     let level = pressureLevel(space, reapBelow);
@@ -91,12 +113,23 @@ const relieve = async (
         if (level === "ok") {
             break;
         }
+        if (resting(empty.get(relief), space, level, deps.now())) {
+            continue;
+        }
         const ahead = space.freeBytes;
-        const removed = await relief.free(enough).catch((error: Error) => {
-            deps.logger.warn({ err: error, relief: relief.name }, "storage: a disk-pressure relief failed");
-            return 0;
-        });
-        if (removed > 0) {
+        let roomy = false;
+        const removed = await relief
+            .free(async () => (roomy = await enough()))
+            .catch((error: Error) => {
+                deps.logger.warn({ err: error, relief: relief.name }, "storage: a disk-pressure relief failed");
+                return 0;
+            });
+        if (removed === 0 && !roomy) {
+            empty.set(relief, { at: deps.now(), level, mostFree: ahead });
+        } else {
+            empty.delete(relief);
+        }
+        if (removed !== undefined && removed > 0) {
             space = await deps.read();
             level = pressureLevel(space, reapBelow);
             deps.logger.info({ relief: relief.name, removed, bytes: Math.max(0, space.freeBytes - ahead), level }, "storage: the disk was still short; removed more");
@@ -111,8 +144,12 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
     let state: DiskPressure = UNMEASURED;
     // The worst level the owner was told of since the disk last had room.
     let told: DiskPressureLevel = "ok";
+    const empty = new Map<PressureRelief, EmptyLook>();
     const tick = async (): Promise<void> => {
         const before = await deps.read();
+        for (const [relief, look] of empty) {
+            empty.set(relief, { ...look, mostFree: Math.max(look.mostFree, before.freeBytes) });
+        }
         const startBelow = (await deps.reapBelow?.()) ?? REAP_BELOW;
         // A sandbox that waits for LOW_BELOW does not stop a hair above it, or it would be back, and the owner told
         // again, a minute later.
@@ -123,7 +160,10 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
         let reaped = state.reaped;
         if (level !== "ok") {
             const enough = async (): Promise<boolean> => pressureLevel(await deps.read(), reapBelow) === "ok";
-            const checkouts = await deps.reap(enough);
+            const checkouts = await deps.reap(enough).catch((error: Error) => {
+                deps.logger.warn({ err: error }, "storage: could not remove build output from settled checkouts");
+                return 0;
+            });
             if (checkouts > 0) {
                 space = await deps.read();
                 level = pressureLevel(space, reapBelow);
@@ -131,7 +171,7 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
                 deps.logger.info({ ...reaped, level }, "storage: the disk was short; removed build output from settled checkouts");
             }
             if (level !== "ok") {
-                ({ space, level } = await relieve(deps, space, reapBelow, enough));
+                ({ space, level } = await relieve(deps, space, reapBelow, enough, empty));
             }
         }
         const moved = level !== state.level || reaped !== state.reaped || state.limitedBy?.drive !== space.limitedBy?.drive;

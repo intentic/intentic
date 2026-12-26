@@ -69,7 +69,7 @@ test("a built program someone ran this week, or runs now, keeps its profile", as
 });
 
 test("nothing goes while a build runs, once the disk has room, or from a folder git tracks", async () => {
-    expect(await relief({ programs: async () => [{ argv: ["cargo", "build"] }] }).free(short)).toBe(0);
+    expect(await relief({ programs: async () => [{ argv: ["cargo", "build"] }] }).free(short)).toBeUndefined();
     expect(await relief().free(async () => true)).toBe(0);
     writeFileSync(join(work, "integra/.gitignore"), "");
     expect(await relief().free(short)).toBe(0);

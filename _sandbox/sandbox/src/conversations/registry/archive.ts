@@ -492,7 +492,7 @@ export interface SweptCheckout {
 
 // The one checkout's pass: undefined when it is not this pass's to sweep.
 const sweepOne = async (deps: AgentArchiveDeps, agent: AgentSummary, pass: BuildOutputSweep, scope: PruneScope): Promise<SweptCheckout | undefined> => {
-    if (alreadyPruned(pass.prunedAt, agent, scope) || deps.conversations.running(agent.id)) {
+    if (deps.conversations.running(agent.id)) {
         return undefined;
     }
     const entry = deps.agents.entry(agent.id);
@@ -545,6 +545,10 @@ export const sweepBuildOutputs = async (deps: AgentArchiveDeps, pass: BuildOutpu
         })
         .toSorted((left, right) => reapOrder(left.agent, right.agent));
     for (const { agent, scope } of due) {
+        // Before the disk is read: most of a board was emptied by an earlier pass, and the watch asks every minute.
+        if (alreadyPruned(pass.prunedAt, agent, scope)) {
+            continue;
+        }
         if (pass.enough !== undefined && (await pass.enough())) {
             break;
         }

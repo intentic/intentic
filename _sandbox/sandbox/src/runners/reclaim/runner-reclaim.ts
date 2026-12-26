@@ -266,7 +266,7 @@ const NOTHING = { trees: [], checkouts: [], cacheBytes: 0, leftovers: 0, relieve
 const relieveAll = async (deps: RunnerReclaimDeps): Promise<number> => {
     let removed = 0;
     for (const relief of deps.reliefs ?? []) {
-        removed += await step(deps, relief.name, () => relief.free(async () => false), 0);
+        removed += (await step(deps, relief.name, () => relief.free(async () => false), 0)) ?? 0;
     }
     return removed;
 };

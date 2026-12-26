@@ -48,7 +48,8 @@ describe("the main checkout's Cargo incremental caches", () => {
     test("stay while Cargo or rustc runs anywhere, and stop once the disk has room", async () => {
         crate();
         const building = mainIncrementalRelief({ workspaceRoot: work, historyRoot: history, programs: async () => [{ argv: ["/usr/local/cargo/bin/cargo", "build"] }] });
-        expect(await building.free(async () => false)).toBe(0);
+        // Not "nothing to take": the watch asks again the next minute, between builds.
+        expect(await building.free(async () => false)).toBeUndefined();
         expect(existsSync(join(work, "integra/target/debug/incremental"))).toBe(true);
         const quiet = mainIncrementalRelief({ workspaceRoot: work, historyRoot: history, programs: async () => [] });
         expect(await quiet.free(async () => true)).toBe(1);

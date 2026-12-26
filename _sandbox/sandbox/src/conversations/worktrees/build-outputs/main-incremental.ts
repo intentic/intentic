@@ -35,8 +35,11 @@ export interface MainIncrementalDeps {
 export const mainIncrementalRelief = (deps: MainIncrementalDeps): PressureRelief => ({
     name: "main checkout's Cargo incremental caches",
     free: async (enough) => {
-        if (!(await sameFilesystem(deps.workspaceRoot, deps.historyRoot)) || rustBuildRunning(await (deps.programs ?? readRunningPrograms)())) {
+        if (!(await sameFilesystem(deps.workspaceRoot, deps.historyRoot))) {
             return 0;
+        }
+        if (rustBuildRunning(await (deps.programs ?? readRunningPrograms)())) {
+            return undefined;
         }
         let roomy = false;
         const remove = deps.remove ?? removeQuietly;

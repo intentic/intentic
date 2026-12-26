@@ -8,7 +8,7 @@ import { type Chore, DAY_MS } from "../../../chore-clock.js";
 import type { PressureRelief } from "../disk-pressure.js";
 import { readRunningPrograms, type RunningProgram } from "../running-programs.js";
 import type { StorageRoots } from "../storage-catalog.js";
-import { cleanCategory } from "../storage-clean.js";
+import { cleanCategory, type CloneCompaction } from "../storage-clean.js";
 
 /* THE REFERENCE SHELF, KEPT TO WHAT IS READ (2026-12-13). Agents clone outside codebases into `/work/refs` to study
    them, and the skill asks for `git clone --filter=blob:none`; on the intentic sandbox every one of its 50 clones was a
@@ -96,11 +96,16 @@ const roomFor = async (dir: string, git: GitRunner): Promise<boolean> => {
     return disk.bavail * disk.bsize > storeBytes + ROOM_MARGIN_BYTES;
 };
 
+// Whether a clone holds a pack git could thin. A store of loose objects alone is small; one whose every pack came from a
+// promisor is compact already.
+const compactable = async (dir: string): Promise<boolean> => {
+    const { packs, marked } = await packsOf(join(dir, ".git"));
+    return packs.some((pack) => !marked.has(pack));
+};
+
 const compactNow = async (dir: string, git: GitRunner, logger: Pick<Logger, "info">): Promise<CompactOutcome> => {
     const gitDir = join(dir, ".git");
-    const { packs, marked } = await packsOf(gitDir);
-    // A store of loose objects alone is small; one whose every pack came from a promisor is compact already.
-    if (packs.every((pack) => marked.has(pack))) {
+    if (!(await compactable(dir))) {
         return "whole";
     }
     const reason = (await keptBecause(dir, git)) ?? ((await roomFor(dir, git)) ? undefined : "no room to rewrite it");
@@ -133,8 +138,13 @@ const compactNow = async (dir: string, git: GitRunner, logger: Pick<Logger, "inf
     return "compacted";
 };
 
+interface CompactionDeps {
+    readonly logger: Pick<Logger, "info" | "warn">;
+    readonly git?: GitRunner;
+}
+
 // Turns one full clone into a blobless one in place, or says why it stayed whole; a git failure is `failed`, logged.
-export const compactClone = async (dir: string, deps: { readonly logger: Pick<Logger, "info" | "warn">; readonly git?: GitRunner }): Promise<CompactOutcome> => {
+const compactClone = async (dir: string, deps: CompactionDeps): Promise<CompactOutcome> => {
     if (compacting.has(dir)) {
         return "whole";
     }
@@ -149,13 +159,18 @@ export const compactClone = async (dir: string, deps: { readonly logger: Pick<Lo
     }
 };
 
-interface ReferenceClonesDeps {
+// What a clean of the shelf does with each clone on it (storage-clean.ts CleanDeps). A pack folder that cannot be listed
+// is due, so the clone is measured and `run` says what is wrong with it.
+export const cloneCompaction = (deps: CompactionDeps): CloneCompaction => ({
+    due: (dir) => compactable(dir).catch(() => true),
+    run: (dir) => compactClone(dir, deps),
+});
+
+interface ReferenceClonesDeps extends CompactionDeps {
     // The volumes as the Storage scan resolves them (disk-storage.ts resolveStorageRoots), read at each run.
     readonly roots: () => Promise<StorageRoots>;
-    readonly logger: Pick<Logger, "info" | "warn">;
     readonly programs?: () => Promise<readonly RunningProgram[]>;
     readonly now?: () => number;
-    readonly git?: GitRunner;
 }
 
 // One pass over the shelf, as the Storage card's clean of the category runs it.
@@ -165,7 +180,7 @@ export const compactReferenceClones = async (deps: ReferenceClonesDeps): Promise
         now: deps.now ?? Date.now,
         programs: deps.programs ?? readRunningPrograms,
         prune: async () => false,
-        compact: (dir) => compactClone(dir, deps.git === undefined ? { logger: deps.logger } : { logger: deps.logger, git: deps.git }),
+        compact: cloneCompaction(deps),
     });
     if (result.removed > 0 || result.failed > 0) {
         deps.logger.info({ storage: result }, `storage: compacted reference clones, ${String(Math.round(result.freedBytes / 1e6))} MB freed`);

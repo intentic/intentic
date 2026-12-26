@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { jobRunnerPids } from "./job-processes.js";
 import { appendRunFile, renameRunFile, writeRunFile } from "./run-files.js";
 
@@ -45,7 +46,7 @@ export const settleLostRuns = async (root: string = tmpdir(), procRoot = "/proc"
     if (unfinished.length === 0) {
         return [];
     }
-    return endRunnerless(unfinished, procRoot, "\n--- intentic: the sandbox restarted while this ran, and the command did not survive the restart\n");
+    return endRunnerless(unfinished, await jobRunnerPids(unfinished, procRoot), "\n--- intentic: the sandbox restarted while this ran, and the command did not survive the restart\n");
 };
 
 /* RUNS THE DAEMON CARRIES ITSELF (2026-11-17, the shinobi-society audit). A job the daemon runs in its own process (a
@@ -60,9 +61,8 @@ export const holdDaemonRun = (dir: string): (() => void) => {
     return () => void DAEMON_HELD.delete(dir);
 };
 
-// Writes the end of every run in `dirs` whose runner is gone, which no runner is left to publish; answers those dirs.
-const endRunnerless = async (dirs: readonly string[], procRoot: string, why: string): Promise<readonly string[]> => {
-    const alive = await jobRunnerPids(dirs, procRoot);
+// Writes the end of every run in `dirs` with no runner in `alive`, which none is left to publish; answers those dirs.
+const endRunnerless = (dirs: readonly string[], alive: ReadonlyMap<string, number>, why: string): readonly string[] => {
     const lost = dirs.filter((dir) => !alive.has(dir) && !DAEMON_HELD.has(dir) && !existsSync(join(dir, STATUS_FILE)));
     for (const dir of lost) {
         const started = existsSync(join(dir, COMMAND_FILE)) || existsSync(join(dir, OUTPUT_FILE));
@@ -80,20 +80,23 @@ const endRunnerless = async (dirs: readonly string[], procRoot: string, why: str
 // How long a job is given for its pane's runner to appear before a look that finds none reads it as gone.
 const RUNNER_GRACE_MS = 60_000;
 
+// The runner each unfinished job was last seen under, so a look costs a read per job rather than one per process: the
+// terminals move every second or two while agents work, and each move looked through all of /proc (2026-12-26).
+let runners: ReadonlyMap<string, number> = new Map();
+
 /* A RUNNER GONE WHILE THE DAEMON RAN (2026-11-05). A job's end is its status file, which its runner publishes; a runner
    killed with its pane (a hangup, a kill of its whole process group, a tmux server gone) publishes none, and only boot
    looked for runs left that way. marcin.milczarek's four servers, kept for him, read "running" for four hours with
    nothing listening on any port; a job killed that way here read "running" with no process left. The end poll asks this
    too: every unfinished job past its grace whose runner is gone has its end written, as boot writes it. Never throws. */
 export const settleRunnerlessJobs = async (jobs: readonly { readonly dir: string; readonly startedAt: number }[], now = Date.now(), procRoot = "/proc"): Promise<readonly string[]> => {
-    const due = jobs.filter((job) => now - job.startedAt >= RUNNER_GRACE_MS && !existsSync(join(job.dir, STATUS_FILE))).map((job) => job.dir);
-    if (due.length === 0) {
-        return [];
-    }
     try {
-        return await endRunnerless(due, procRoot, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
+        const finished = await Promise.all(jobs.map((job) => pathExists(join(job.dir, STATUS_FILE))));
+        const due = jobs.filter((job, index) => now - job.startedAt >= RUNNER_GRACE_MS && finished[index] === false).map((job) => job.dir);
+        runners = await jobRunnerPids(due, procRoot, runners);
+        return endRunnerless(due, runners, "\n--- intentic: this command's terminal went away without it publishing an exit, so it is no longer running\n");
     } catch {
-        // /proc unreadable for one look leaves every job as it was; the next poll looks again.
+        // /proc or a run's dir unreadable for one look leaves every job as it was; the next poll looks again.
         return [];
     }
 };

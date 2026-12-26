@@ -19,7 +19,10 @@ export const openSqlite = (path: string, options: { readonly readOnly?: boolean 
     // Foreign keys are per connection and off unless asked; the timeout is set before anything below needs a lock.
     db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
     if (!memory && options.readOnly !== true) {
-        db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+        // The log is cut to nothing each time SQLite starts it over, rather than overwritten from the start (2026-12-26): its
+        // frames cross disk blocks, so once the kernel dropped the old log from memory every commit first read a block of it
+        // back, and on a busy disk held the sandbox daemon's one thread for up to 0.9 s.
+        db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 0;");
     }
     return db;
 };

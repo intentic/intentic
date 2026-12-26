@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -30,6 +30,24 @@ test("openSqlite opens a file database in WAL with foreign keys and a busy timeo
     const db = openSqlite(path);
     const settings = ["journal_mode", "synchronous", "foreign_keys", "busy_timeout"].map((name) => pragma(db, name));
     expect(settings).toEqual(["wal", 1, 1, 5000]);
+    db.close();
+});
+
+// Left at its full length, each commit over its old frames read them back from the disk first (2026-12-26).
+test("a log SQLite starts over is cut to what it holds", () => {
+    const path = join(tempDir(), "state.db");
+    const db = openSqlite(path);
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)");
+    const put = db.prepare("INSERT OR REPLACE INTO t VALUES (?, ?)");
+    const log = (): number => statSync(`${path}-wal`).size;
+    let longest = 0;
+    // SQLite checkpoints a log past 1,000 pages and starts it over at the next commit.
+    for (let n = 0; n < 2000 && log() >= longest; n += 1) {
+        longest = log();
+        put.run(n % 300, "x".repeat(3000));
+    }
+    expect(longest).toBeGreaterThan(1000 * 4096);
+    expect(log()).toBeLessThan(longest / 10);
     db.close();
 });
 

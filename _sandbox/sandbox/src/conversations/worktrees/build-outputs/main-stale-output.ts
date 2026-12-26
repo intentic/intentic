@@ -123,7 +123,7 @@ export const mainStaleOutputRelief = (deps: MainStaleOutputDeps): PressureRelief
             }
             const programs = await (deps.programs ?? readRunningPrograms)();
             if (rustBuildRunning(programs)) {
-                return 0;
+                return undefined;
             }
             const stale = await staleProfiles(deps, programs);
             if (stale.length === 0) {
