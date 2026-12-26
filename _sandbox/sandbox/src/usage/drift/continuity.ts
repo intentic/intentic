@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AccountUsage, AllowanceGroup, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import {
     gatesModel,
+    isModelEntitlement,
     mapWindows,
     placedWindows,
     provenFull,
@@ -89,6 +90,7 @@ export const missingPools = (previous: AccountUsage | undefined, next: AccountUs
         const retired = gates !== "all" && gates !== "none" && gates.models.every((id) => gatesModel(unavailableModels, { id }));
         const disproved = contradicted !== undefined && provenFull(window) && gatesModel(gates, { id: contradicted.model });
         return (
+            !isModelEntitlement(window) &&
             !retired &&
             !disproved &&
             !measuredNow(next, group, window, live) &&

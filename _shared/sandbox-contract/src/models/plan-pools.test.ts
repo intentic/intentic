@@ -91,6 +91,25 @@ describe("which pool gates a model", () => {
         expect([gatesModel("all", { id: "x" }), gatesModel("none", { id: "x" })]).toEqual([true, false]);
     });
 
+    test("a current GPT 6 Astra restriction covers its minor releases until reset", () => {
+        const name = "gpt-6-astra";
+        const group = { id: `entitlement:${name}`, label: name, gates: { models: [name] } };
+        const restriction = { group, utilization: 100, resetsAt: 1_000 };
+        const reading = usage(week(24, 9_000), restriction);
+        const astra = { id: "gpt-6.3-astra", label: "GPT-6.3-Astra" };
+        expect(scopedWindow(reading, astra)?.id).toBe(group.id);
+        expect(stateOf(reading, [], astra.id)).toEqual(spent(1_000, name));
+        for (const id of ["gpt-6.2-sol", "gpt-6-luna", "gpt-7.1-astra", "gpt-6.3-astral"]) {
+            expect(stateOf(reading, [], id)).toEqual(ready(76, 9_000));
+        }
+        expect(gatesModel({ models: ["gpt-6.2-astra"] }, astra)).toBe(false);
+        expect(stateOf(reading, [], astra.id, 1_000_000)).toEqual(ready(76, 9_000));
+        // Older snapshots carried the restriction even after the plan reopened early.
+        const carried = usage(week(24, 9_000), { ...restriction, missingSince: 5 });
+        expect(windowsOf(usageAt(carried, SOON)).map((window) => window.id)).toEqual(["plan:7d"]);
+        expect(stateOf(carried, [], astra.id)).toEqual(ready(76, 9_000));
+    });
+
     test.each([
         ["Claude on Google", GOOGLE, "claude-opus-4-6-thinking", "3p:7d"],
         ["Gemini on Google", GOOGLE, "gemini-3-pro", "gemini:7d"],

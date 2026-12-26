@@ -8,10 +8,18 @@ import { windowPeriod } from "./window-period.js";
 // facts it was sent judged a Codex five-hour pool at 100% spent, "back at 12:00", at 12:05, while the daemon judged the
 // same account ready with 60% left, until something made the editor read the accounts again.
 
+// Codex reports a model as unavailable (model_usage.available=false) only while the denial stands.
+// Its synthetic 100% is not measured spend. The next whole reading can lift it before the stated reset.
+export const isModelEntitlement = (window: UsageWindow): boolean => window.id.startsWith("entitlement:");
+
 // Whether a reading of this window can still be true. A published reset instant is the authority; with none, the
 // window's stated length is, since a window read as empty says nothing about the window that opened after it. A window
 // whose length nothing states keeps the old rule: only its reset instant can retire it.
 export const windowLive = (window: UsageWindow, measuredAt: number, now: number): boolean => {
+    // Older snapshots carried denials forward as missing meters.
+    if (window.missingSince !== undefined && isModelEntitlement(window)) {
+        return false;
+    }
     if (window.resetsAt !== undefined) {
         return window.resetsAt * 1000 > now;
     }
@@ -49,7 +57,7 @@ export const usageAt = (usage: AccountUsage | undefined, now: number): AccountUs
         if (window.lapsedAt !== undefined || live(window)) {
             return window;
         }
-        return window.missingSince === undefined ? lapsedWindow(window, usage.measuredAt) : undefined;
+        return window.missingSince === undefined && !isModelEntitlement(window) ? lapsedWindow(window, usage.measuredAt) : undefined;
     });
 };
 

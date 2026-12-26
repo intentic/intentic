@@ -40,6 +40,16 @@ test("a whole reading keeps a window the last one named, marked with when it wen
     expect(held(continueReading(previous, next, false, NOW)).map(({ id }) => id)).toEqual(["3p:7d"]);
 });
 
+test("a whole reading drops a Codex denial it no longer reports, even before the old reset", () => {
+    const id = "entitlement:gpt-6-astra";
+    const denial = meter({ id, gates: { models: ["gpt-6-astra"] } }, { utilization: 100 });
+    const plan = meter({ id: "plan", gates: "all" }, { utilization: 24, periodSeconds: WEEK });
+    const previous = reading([plan, denial], { measuredAt: NOW - 60_000 });
+    expect(missingPools(previous, reading([plan]), NOW)).toEqual([]);
+    expect(continueReading(previous, reading([plan]), true, NOW)).toEqual(reading([plan]));
+    expect(continueReading(previous, reading([plan, denial]), true, NOW)).toEqual(reading([plan, denial]));
+});
+
 // 2026-12-17: an upgraded plan's provider stopped naming the old plan's spent pool, which then held the account at 0%
 // until its window closed, and a re-measure could not move it.
 test("a whole reading somebody pressed for lets a window it no longer names go, and keeps what it does not restate", () => {

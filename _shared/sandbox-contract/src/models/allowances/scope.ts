@@ -24,6 +24,11 @@ export const runOfWords = (words: readonly string[], needle: readonly string[]):
     needle.length > 0 && words.some((_, at) => needle.every((word, index) => words[at + index] === word));
 
 export const nameMatches = (name: string, model: ModelRef): boolean => {
+    // Codex names the GPT 6 Astra allowance by its major release even when the catalog lists gpt-6.3-astra.
+    // Keep a gate naming a specific minor release specific to it.
+    if (name === "gpt-6-astra" && /^gpt-6\.\d+-astra$/iu.test(model.id)) {
+        return true;
+    }
     const needle = wordsOf(name);
     return runOfWords(wordsOf(model.id), needle) || (model.label !== undefined && runOfWords(wordsOf(model.label), needle));
 };
