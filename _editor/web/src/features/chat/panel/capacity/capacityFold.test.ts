@@ -93,7 +93,6 @@ describe(`Usage left by its rows`, () => {
 
         expect(moves()).toEqual([
             { el: `max`, from: { translate: `0 -${ROW}px` } },
-            { el: `max`, from: { "--pinned-picture": `none` } },
             { el: `pro`, from: { opacity: 0 } },
             { el: `panel`, from: { height: `${2 * ROW}px` } },
         ]);

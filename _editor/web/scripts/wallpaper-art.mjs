@@ -13,39 +13,23 @@ const OUT_DIR = join(here, `../public/assets/wallpaper`);
 // which its panes are tinted over. Small on purpose, since the blur leaves nothing a larger rung would add.
 const GROUNDS = new Map([[`valley-dark`, `valley-ground`]]);
 
-// A FROST is a dark master as glass shows it: blurred as a wide backdrop blur, its colour up, with whatever is
-// brighter than the knee held down. The sun straight behind a card left its small type at 3:1.
-// The Sunset skin's cards are painted with it (skins/sunset.css), since a backdrop blur stops working inside a masked box.
-const FROSTED = /-dark$/;
-const FROST_KNEE = 66;
-const FROST_SLOPE = 0.4;
-const frosted = async (source) => {
-    const { data, info } = await sharp(source)
-        .resize(480, 270, { fit: `cover`, position: `centre` })
-        .blur(12)
-        .modulate({ saturation: 1.5 })
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-    for (let at = 0; at < data.length; at += info.channels) {
-        const light = 0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2];
-        if (light > FROST_KNEE) {
-            const held = (FROST_KNEE + (light - FROST_KNEE) * FROST_SLOPE) / light;
-            const [red, green, blue] = data.subarray(at, at + 3);
-            // Yellow light on slate makes brown, so a warm glow is turned toward rose, by as much as it is warm.
-            const warm = Math.max(0, red - blue) / 255;
-            data[at] = Math.round(red * held);
-            data[at + 1] = Math.round(green * held * (1 - 0.4 * warm));
-            data[at + 2] = Math.round((blue + (red - blue) * 0.45 * warm) * held);
-        }
-    }
-    return sharp(data, { raw: info });
-};
-
 // A SKIN'S CUT of a master: the same picture, retouched for the one look that wears it. Silver's frame is mid-grey glass,
 // and the valley's sunlit sky sits in its left third, which the board's crop puts right against the icon rail: next to
 // that glow the rail read as near-black. Its cut keeps the mist and pulls the glow down to the mist's own level.
-const CUTS = new Map([[`valley-dark`, [{ name: `valley-silver`, retouch: dimSkyGlow }]]]);
+// Dusk is Sunset's landscape with its sun gone, worn by the Sunset skin as two cuts of one picture that line up to the
+// pixel: at rest, and lit (skins/sunset.css lays the lit one over the other where the board has room for its light).
+const CUTS = new Map([
+    [`valley-dark`, [{ name: `valley-silver`, retouch: dimSkyGlow }]],
+    [
+        `dusk-dark`,
+        [
+            { name: `dusk-lit`, retouch: lowerHorizon },
+            { name: `dusk-rest`, retouch: restDusk },
+        ],
+    ],
+]);
+// Masters nobody wears whole.
+const ONLY_CUT = new Set([`dusk-dark`]);
 
 const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
@@ -70,6 +54,43 @@ function dimSkyGlow(samples, width, height, channels) {
                 samples[i + c] = Math.round(s * (1 - DIM * weight) * 65535);
             }
         }
+    }
+}
+
+/** Moves the landscape down by a tenth of the picture, so its horizon stands where a board's lanes run out of cards. The
+ *  plain top of the sky is stretched to fill what opens above it. In place. */
+function lowerHorizon(samples, width, height, channels) {
+    const from = samples.slice();
+    const line = width * channels;
+    const drop = Math.round(height * 0.1);
+    const plain = Math.round(height * 0.3);
+    for (let y = 0; y < height; y++) {
+        const at = y < plain + drop ? (y * plain) / (plain + drop) : y - drop;
+        const above = Math.floor(at);
+        const below = Math.min(height - 1, above + 1);
+        const share = at - above;
+        for (let i = 0; i < line; i++) {
+            samples[y * line + i] = Math.round(from[above * line + i] * (1 - share) + from[below * line + i] * share);
+        }
+    }
+}
+
+/** Dusk with its light gone down: whatever is bright is held near the level of the sky above it, and what was orange is a
+ *  faint plum. Dark tones stay, so the ridges keep their depth. In place. */
+function restDusk(samples, width, height, channels) {
+    lowerHorizon(samples, width, height, channels);
+    const KNEE = 0.11;
+    const SLOPE = 0.3;
+    for (let i = 0; i < samples.length; i += channels) {
+        const [red, green, blue] = [samples[i] / 65535, samples[i + 1] / 65535, samples[i + 2] / 65535];
+        const light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        const held = light > KNEE ? (KNEE + (light - KNEE) * SLOPE) / light : 1;
+        const warm = Math.max(0, red - blue);
+        const keep = 0.86 - 0.3 * Math.min(1, warm * 3);
+        const tone = (value) => Math.round(Math.min(1, Math.max(0, (light + (value - light) * keep) * held)) * 65535);
+        samples[i] = tone(red);
+        samples[i + 1] = tone(green);
+        samples[i + 2] = tone(blue + warm * 0.55);
     }
 }
 
@@ -102,19 +123,16 @@ const RUNGS = [
 
 await mkdir(OUT_DIR, { recursive: true });
 
-for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.png`))) {
+// `wallpaper:art dusk` encodes the masters of that name alone, so the others' files are not written again byte for byte new.
+const only = process.argv[2] ?? ``;
+
+for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.png`) && file.startsWith(only))) {
     const name = master.slice(0, -`.png`.length);
-    await encodeRungs(name, () => sharp(join(MASTERS, master)));
+    if (!ONLY_CUT.has(name)) {
+        await encodeRungs(name, () => sharp(join(MASTERS, master)));
+    }
     for (const cut of CUTS.get(name) ?? []) {
         await encodeRungs(cut.name, await retouched(join(MASTERS, master), cut.retouch));
-    }
-    if (FROSTED.test(name)) {
-        const buffer = await (await frosted(join(MASTERS, master)))
-            .avif({ quality: 60, effort: 9, chromaSubsampling: `4:4:4`, bitdepth: 10 })
-            .toBuffer();
-        const file = join(OUT_DIR, `${name}-frost.avif`);
-        await writeFile(file, buffer);
-        console.log(`${file}  480×270  ${(buffer.length / 1024).toFixed(1)} KB`);
     }
     const ground = GROUNDS.get(name);
     if (ground !== undefined) {

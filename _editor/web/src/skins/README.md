@@ -8,7 +8,8 @@ The editor's whole look, worn as one `data-skin` attribute on `<html>`, plus the
 - Sunset is the `sanctum-sunset` skin: Sanctum cut in slate. `sanctum.css` is scoped to `[data-skin|="sanctum"]`, which matches both, and `sunset.css` answers its materials. Change a shape in `sanctum.css` and Sunset follows.
 - `index.html` repeats the rule before the app loads, to avoid a flash.
 - A new skin needs: its name in `Skin` and `SKINS`, a stylesheet scoped to its attribute, the pre-paint scripts (`index.html`, `_site/demo/index.html`, the Desktop app's `local.html` and `sandbox.html`), a place in the theme row, and a spelling in the Desktop app's `Look` and the Android app's `Looks`.
-- A new wallpaper needs dark and light masters in `src/assets/wallpaper/`, its name in `WALLPAPERS`, its rules in `wallpapers.css`, its `--sunset-frost` in `sunset.css` and a label in every locale. Then run the command below and commit the output.
+- Sunset lights its own picture: `dusk-dark.png` is cut to one at rest and one lit, and `BoardLight.vue` lets the lit one through where the board's cards leave room.
+- A new wallpaper needs dark and light masters in `src/assets/wallpaper/`, its name in `WALLPAPERS`, its rules in `wallpapers.css` and a label in every locale. Then run the command below and commit the output.
 
 ```sh
 pnpm --filter @intentic/web wallpaper:art

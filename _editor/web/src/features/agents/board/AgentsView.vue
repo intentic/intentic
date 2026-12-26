@@ -55,6 +55,7 @@ import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
+import BoardLight from "./BoardLight.vue";
 import BoardOwnerScope from "./BoardOwnerScope.vue";
 import { useArchiveDoor } from "./view/archiveDoor";
 import { useBoardCommands } from "./view/boardCommands";
@@ -81,6 +82,7 @@ import { useBoardSearch } from "./view/boardSearch";
 import { useRowReveal } from "@intentic/ui/motion";
 import { laneOrder, useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
+import { useSkin } from "../../../skins/useSkin";
 import { useWallpaper } from "../../../skins/useWallpaper";
 // Kanban across Attention/Active/Finished, pure projections of laneOf; a drop runs the action that causes a lane change
 // (laneDrop), never assigns status directly. Template and wiring: what the lanes draw and cover, how the board is being
@@ -259,6 +261,9 @@ const LANES = computed(laneHeads);
 // scrolling under it, so they scroll away with the lane.
 const { wallpaper } = useWallpaper();
 const papered = computed(() => wallpaper.value !== `none`);
+// The Sunset skin lights its own picture (sunset.css). Not on a phone, whose cards cover all of it.
+const { skin } = useSkin();
+const lit = computed(() => skin.value === `sanctum-sunset` && wallpaper.value === `sunset` && !mobile.value);
 useAttentionAsk({
     board: boardEl,
     filtering,
@@ -321,6 +326,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
     <!-- A phone's board is one page, its header the top of it: the bar scrolls away with the cards rather than keeping two rows
          of a small screen. Wider, the lanes scroll and nothing passes under the bar, which is the window's own. -->
     <div ref="boardEl" class="agents-board relative flex h-full min-h-0 flex-col" :class="mobile ? 'overflow-y-auto overflow-x-hidden' : 'overflow-x-clip'">
+        <BoardLight v-if="lit" />
         <!-- The board's segment of the window's top bar (`.view-header`), blended: the wallpaper runs up under it (wallpapers.css
              paints `.agents-board`) with no line, and it is one row, never two, so its height meets the chat's.
              Wide, three columns, the outer two of equal share, so the search sits in the middle of the board whatever stands
@@ -330,7 +336,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
              groups keep their controls' width and the search takes what is left. A phone has no such bar: there the search
              takes a row of its own, at a finger's height. -->
         <div
-            class="view-header view-header-blend items-center gap-2"
+            class="view-header view-header-blend relative items-center gap-2"
             :class="[
                 HEADER_PAD[fit],
                 mobile ? 'view-header-wrap flex flex-wrap gap-y-1 py-1' : 'scrollbar-stable overflow-hidden',
@@ -754,7 +760,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             <p class="text-xs text-muted">{{ t(`agents.agentsView.workTheyAlreadyLanded`) }}</p>
         </ConfirmDialog>
         <!-- A real card, so the drag reads as the card itself; `pointer-events-none` keeps the hit test on what's underneath it. -->
-        <div v-if="dragging && dragged !== undefined" class="card-aloft pointer-events-none fixed left-0 top-0 z-50 rotate-2" :style="ghostStyle">
+        <div v-if="dragging && dragged !== undefined" class="pointer-events-none fixed left-0 top-0 z-50 rotate-2" :style="ghostStyle">
             <div class="opacity-90 shadow-lg">
                 <AgentCard :agent="dragged" :dense="narrow" :fit="fit" />
             </div>

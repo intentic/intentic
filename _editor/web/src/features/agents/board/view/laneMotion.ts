@@ -53,7 +53,6 @@ const flyingCopy = (card: HTMLElement, board: HTMLElement): HTMLElement => {
     const from = board.getBoundingClientRect();
     const at = card.getBoundingClientRect();
     copy.inert = true;
-    copy.classList.add(`card-aloft`);
     copy.setAttribute(`aria-hidden`, `true`);
     Object.assign(copy.style, {
         position: `absolute`,
