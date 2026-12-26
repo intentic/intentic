@@ -3,7 +3,10 @@ import { defaultGit } from "@intentic/base/git";
 import { unstubbed } from "@intentic/testing";
 import { childActor } from "../../../auth/principal.js";
 import { branchSha } from "../../../git/agent-refs.js";
+import { AGENT_GIT_AUTHOR } from "../../../git-identity.js";
+import { identity } from "../../../git/git.js";
 import { commitWorktreeRemainder } from "../../../git/remote/root-repo.js";
+import { EMPTY_TREE } from "../../../workspace/layout/git-layout.js";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
@@ -205,4 +208,36 @@ describe("a branch that already recorded the nested repo as deleted", () => {
         await restoreLostSubmodules(services, logger);
         expect({ tip: await branchSha(work, "agent/c1", defaultGit), refreshed }).toEqual({ tip: healed, refreshed: 1 });
     });
+});
+
+// Until 2026-12-26 a rebuilt checkout of the nested repo came back without its files, and the sync before the turn
+// committed that onto the branch, over the work retiring had just kept.
+test("a put-away branch that says every file of the nested repo was deleted gets them back as the sandbox starts", async () => {
+    const { work, worktrees, child, childRepos } = await family(true);
+    const inner = join(work, "integra");
+    await write(join(child, "integra"), { "new.ts": "CHILD\n" });
+    await worktrees.retire("c1", childRepos, "the child");
+    const kept = await branchSha(inner, "agent/c1", defaultGit);
+    const emptied = (await defaultGit(inner, [...identity(AGENT_GIT_AUTHOR), "commit-tree", EMPTY_TREE, "-p", kept!, "-m", "Agent: the child"])).stdout.trim();
+    await sh(inner, "update-ref", "refs/agent/c1", emptied);
+    let refreshed = 0;
+    const services = {
+        agentWorktrees: worktrees,
+        agents: unstubbed<Services["agents"]>("agents", {
+            // SAFETY: the pass reads a card's id alone.
+            list: () => [{ id: "c1" }] as ReturnType<Services["agents"]["list"]>,
+            entry: () => childEntry(childRepos),
+            refreshStandings: async () => void (refreshed += 1),
+        }),
+        conversations: unstubbed<Services["conversations"]>("conversations", { withLandLock: async (_id, task) => task() }),
+    };
+
+    await restoreLostSubmodules(services, logger);
+
+    const healed = await branchSha(inner, "agent/c1", defaultGit);
+    expect(await sh(inner, "diff", "--name-status", "main", healed!)).toBe("A\tnew.ts");
+    expect({ over: await sh(inner, "rev-parse", `${healed}^`), refreshed }).toEqual({ over: emptied, refreshed: 1 });
+    // Nothing left to repair: the next start moves no branch.
+    await restoreLostSubmodules(services, logger);
+    expect({ tip: await branchSha(inner, "agent/c1", defaultGit), refreshed }).toEqual({ tip: healed, refreshed: 1 });
 });

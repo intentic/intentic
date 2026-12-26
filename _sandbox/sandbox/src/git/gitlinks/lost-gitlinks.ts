@@ -28,18 +28,37 @@ const withGitlinks = (main: string, tip: string, lost: readonly RawRow[], git: G
         return (await git(main, [...identity(AGENT_GIT_AUTHOR), "commit-tree", tree, "-p", tip, "-m", message])).stdout.trim();
     });
 
+/** A put-away branch as its refs hold it: live and parked (agent-refs.ts), since a crash while parking can leave both. */
+export interface PutAwayBranch {
+    readonly tip: string;
+    readonly refs: readonly string[];
+}
+
+/** Undefined for a branch that is gone, or whose two refs disagree on where it stands. */
+export const putAwayBranch = async (main: string, branch: string, git: GitRunner): Promise<PutAwayBranch | undefined> => {
+    const listed = (await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", `refs/heads/${branch}`, `refs/${branch}`])).stdout.split("\n").filter((line) => line !== "");
+    const [tip, ...others] = new Set(listed.map((line) => line.slice(0, line.indexOf(" "))));
+    return tip === undefined || others.length > 0 ? undefined : { tip, refs: listed.map((line) => line.slice(line.indexOf(" ") + 1)) };
+};
+
+/** Moves every ref of the branch on to `healed`, against the tip read before: one that moved meanwhile stays as it now stands. */
+export const moveOnto = async (main: string, { tip, refs }: PutAwayBranch, healed: string, why: string, git: GitRunner): Promise<void> => {
+    for (const ref of refs) {
+        await git(main, ["update-ref", "-m", why, ref, healed, tip]);
+    }
+};
+
 /**
  * Records again, on top of a conversation's branch, each submodule it lost since `since` while still declaring it;
  * answers their paths. The caller holds the repo's lock and knows no checkout stands on the branch, whose index and files
  * would otherwise be left behind its tip.
  */
 export const restoreLostGitlinks = async (main: string, branch: string, since: string, git: GitRunner = politeGit): Promise<readonly string[]> => {
-    // Live and parked (agent-refs.ts): a crash while parking can leave both, and both are moved.
-    const listed = (await git(main, ["for-each-ref", "--format=%(objectname) %(refname)", `refs/heads/${branch}`, `refs/${branch}`])).stdout.split("\n").filter((line) => line !== "");
-    const [tip, ...others] = new Set(listed.map((line) => line.slice(0, line.indexOf(" "))));
-    if (tip === undefined || tip === since || others.length > 0) {
+    const put = await putAwayBranch(main, branch, git);
+    if (put === undefined || put.tip === since) {
         return [];
     }
+    const { tip } = put;
     const { stdout } = await git(main, ["diff-tree", "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D", since, tip]);
     const dropped = parseRawRows(stdout).filter(({ srcMode }) => srcMode === GITLINK_MODE);
     // A branch that took the `.gitmodules` away with them meant it.
@@ -57,10 +76,6 @@ export const restoreLostGitlinks = async (main: string, branch: string, since: s
     if (lost.length === 0) {
         return [];
     }
-    const healed = await withGitlinks(main, tip, lost, git);
-    for (const line of listed) {
-        // Against the tip read above: a branch that moved meanwhile is left as it now stands.
-        await git(main, ["update-ref", "-m", "submodules recorded again", line.slice(line.indexOf(" ") + 1), healed, tip]);
-    }
+    await moveOnto(main, put, await withGitlinks(main, tip, lost, git), "submodules recorded again", git);
     return lost.map(({ path }) => path);
 };

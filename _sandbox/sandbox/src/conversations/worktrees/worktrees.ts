@@ -27,6 +27,7 @@ import { addWorktreeShared } from "./lifecycle/shared-checkout.js";
 import { mirrorLinks } from "./mirror-links.js";
 import { createRepoLock, type RepoLockMode } from "../../store/git/repo-lock.js";
 import { keepLocalFiles } from "./lifecycle/local-files.js";
+import { isVacant, refillCheckout } from "./lifecycle/rebuilt-checkout.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
 import { uncoverRepos, viewIsLive } from "./siblings/live-views.js";
@@ -364,8 +365,9 @@ export const createAgentWorktrees = (
     // Re-links a checkout whose `.git` is missing or no longer reaches main: the agent's files stay exactly where they
     // are, whatever stands at `.git` moves to the trash (never deleted: a standalone repo may hold commits someone
     // wants), and a pointer onto `agent/<id>` takes its place. The index is rebuilt from the branch, so what the turn
-    // changed reads as uncommitted edits the next commit takes. Nothing is moved unless the new pointer is already in
-    // hand, so a refusal leaves the checkout as it found it. Answers whether the checkout is linked afterwards.
+    // changed reads as uncommitted edits the next commit takes; where none of the branch's files stands there is nothing
+    // the turn changed, and they are written out instead (rebuilt-checkout.ts). Nothing is moved unless the new pointer
+    // is already in hand, so a refusal leaves the checkout as it found it. Answers whether the checkout is linked afterwards.
     const relinkOne = async (id: string, repo: string): Promise<boolean> => {
         const main = mainDir(repo);
         const target = worktreeDir(id, repo);
@@ -393,6 +395,14 @@ export const createAgentWorktrees = (
                 // Mixed reset: the index follows the branch, the working tree (the agent's files) is not touched.
                 await git(target, ["reset", "-q"]);
             }
+            const refilled = await refillCheckout(target, git).catch(async (error: unknown) => {
+                // Unlinked again: linked without its files, the next commit would record every one as deleted.
+                await rm(stray, { force: true });
+                throw error;
+            });
+            if (refilled) {
+                logger.warn({ id, repo }, "agents: a re-linked checkout held none of its files, written out from its branch");
+            }
         } catch (error) {
             logger.warn({ err: error, id, repo }, "agents: could not re-link a checkout to its repository");
         }
@@ -410,8 +420,9 @@ export const createAgentWorktrees = (
         if (!(await unparked(id, repo))) {
             return;
         }
-        // Analogous to history's healGitPointer; a deleted worktree dir instead re-attaches from its surviving branch.
-        if (await pathExists(target)) {
+        // Analogous to history's healGitPointer; a deleted worktree dir instead re-attaches from its surviving branch, as
+        // does the empty one that checking root out has just made for a submodule.
+        if (!(await isVacant(target))) {
             await relinkOne(id, repo);
         } else {
             // One --force: without it git refuses a path whose registration outlived its directory. It still refuses a path
@@ -811,7 +822,7 @@ export const createAgentWorktrees = (
             await eachRepo(repos, "root-first", async (repo) => {
                 // A checkout not on disk is retired, not broken: its branch is what sync and land read then. A main
                 // repository git cannot read is its own fault, which sync and land already step around.
-                if (!(await pathExists(worktreeDir(id, repo))) || (await commonOf(mainDir(repo))) === undefined || (await linked(id, repo))) {
+                if ((await isVacant(worktreeDir(id, repo))) || (await commonOf(mainDir(repo))) === undefined || (await linked(id, repo))) {
                     return;
                 }
                 if (!(await withRepoLock(repo, async () => (await unparked(id, repo)) && (await relinkOne(id, repo))))) {

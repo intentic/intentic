@@ -1,19 +1,29 @@
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
+import { politeGit } from "@intentic/base/git";
 import type { Logger } from "pino";
 import type { Services } from "../../../composition.js";
+import { restoreEmptiedTree } from "../../../git/gitlinks/emptied-submodule.js";
+import { submodulePaths } from "../../../git/gitlinks/gitlinks.js";
 import { restoreLostGitlinks } from "../../../git/gitlinks/lost-gitlinks.js";
 import { type IsolatedAgent, isIsolated } from "../../registry/agents-store.js";
 
-// Conversations whose put-away branch says it deleted a submodule it never touched (git/gitlinks/lost-gitlinks.ts), each
-// repaired once as the sandbox starts: afterwards the branch holds nothing past its last land, so its card reads landed
-// again, with no press. Only a branch no checkout stands on: one still checked out commits its remainder the way that no
-// longer loses them, and moving a branch under its checkout would leave the files behind it. A runner's conversation has
-// a mirror here that the runner itself writes.
+// Conversations whose put-away branch says it deleted a submodule it never touched (git/gitlinks/lost-gitlinks.ts), or
+// every file inside one (git/gitlinks/emptied-submodule.ts), each repaired once as the sandbox starts: afterwards the
+// branch holds only what the conversation wrote, so a card with nothing past its last land reads landed again, with no
+// press. Only a branch no checkout stands on: one still checked out commits its remainder the way that no longer loses
+// them, and moving a branch under its checkout would leave the files behind it. A runner's conversation has a mirror here
+// that the runner itself writes.
 
 type RepairServices = Pick<Services, "agents" | "agentWorktrees" | "conversations">;
 
-const repairOne = (services: RepairServices, entry: IsolatedAgent, repo: string): Promise<readonly string[]> => {
+// What `repair` answers for one repo's branch, undefined where a checkout stands on it or the conversation let it go.
+const repaired = <T>(
+    services: RepairServices,
+    entry: IsolatedAgent,
+    repo: string,
+    repair: (main: string, branch: string, since: string) => Promise<T>,
+): Promise<T | undefined> => {
     const { agentWorktrees, agents, conversations } = services;
     // The land's own order, its lock and then the repo's (child-checkout-retirement.ts), both read again under them: a
     // message may have brought the checkout back, and a land may have moved what counts as landed.
@@ -22,9 +32,9 @@ const repairOne = (services: RepairServices, entry: IsolatedAgent, repo: string)
             const now = agents.entry(entry.id);
             const composed = now !== undefined && isIsolated(now) ? now.placement.repos.find((carried) => carried.repo === repo) : undefined;
             if (composed === undefined || (await pathExists(agentWorktrees.worktreeDir(entry.id, repo)))) {
-                return [];
+                return undefined;
             }
-            return restoreLostGitlinks(agentWorktrees.mainDir(repo), entry.placement.branch, composed.landedTip ?? composed.base);
+            return repair(agentWorktrees.mainDir(repo), entry.placement.branch, composed.landedTip ?? composed.base);
         }),
     );
 };
@@ -38,7 +48,12 @@ export const restoreLostSubmodules = async (services: RepairServices, logger: Lo
         declaring.set(repo, known);
         return known;
     };
-    let repaired = 0;
+    // The nested repos root records as submodules: the only ones a rebuild emptied.
+    const submodules = await submodulePaths(services.agentWorktrees.mainDir("root"), politeGit).catch((error: unknown) => {
+        logger.warn({ err: error }, "agents: the workspace's submodules could not be read, none is looked at for lost files");
+        return new Set<string>();
+    });
+    let count = 0;
     for (const { id } of services.agents.list()) {
         const entry = services.agents.entry(id);
         if (entry === undefined || !isIsolated(entry) || entry.placement.runner !== undefined) {
@@ -46,17 +61,21 @@ export const restoreLostSubmodules = async (services: RepairServices, logger: Lo
         }
         for (const { repo } of entry.placement.repos) {
             try {
-                const paths = (await declares(repo)) ? await repairOne(services, entry, repo) : [];
+                if (submodules.has(repo) && (await repaired(services, entry, repo, restoreEmptiedTree)) === true) {
+                    count += 1;
+                    logger.info({ conversationId: id, repo }, "agents: every file its branch had lost with a rebuilt checkout is back on it");
+                }
+                const paths = ((await declares(repo)) ? await repaired(services, entry, repo, restoreLostGitlinks) : undefined) ?? [];
                 if (paths.length > 0) {
-                    repaired += 1;
+                    count += 1;
                     logger.info({ conversationId: id, repo, paths }, "agents: submodules its branch had lost with its checkout are recorded again");
                 }
             } catch (error) {
-                logger.warn({ err: error, conversationId: id, repo }, "agents: submodules its branch lost could not be recorded again");
+                logger.warn({ err: error, conversationId: id, repo }, "agents: what its branch lost with its checkout could not be put back");
             }
         }
     }
-    if (repaired > 0) {
+    if (count > 0) {
         await services.agents.refreshStandings().catch((error: unknown) => logger.warn({ err: error }, "agents: standings not read again after the repair, the next change reads them"));
     }
 };

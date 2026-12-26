@@ -7,6 +7,7 @@ import type { Logger } from "pino";
 import { branchSha } from "../../git/agent-refs.js";
 import { checkoutCost } from "../../system/resources/storage/checkout-cost.js";
 import { buildOutputEstimate } from "./build-outputs/build-output-estimate.js";
+import { isVacant } from "./lifecycle/rebuilt-checkout.js";
 import { reserveCheckoutSpace } from "../../system/resources/storage/checkout-admission.js";
 import { lentDiskSlug } from "../../system/resources/storage/disk-room/disk-room.js";
 import { growthBookAt } from "../../system/resources/storage/disk-room/job-growth.js";
@@ -60,7 +61,8 @@ export const estimateCompositionCosts = async (
     const buildsHere = options.buildsHere ?? true;
     const candidates = [...new Set([...recorded.map(({ repo }) => repo), ...live.map(({ repo }) => repo)])];
     const missing = forceMissing ? candidates : await Promise.all(candidates.map(async (repo) => {
-        const present = await pathExists(recorded.some((entry) => entry.repo === repo) ? worktreeDir(id, repo) : join(worktreeDir(id, repo), ".git"));
+        const dir = worktreeDir(id, repo);
+        const present = recorded.some((entry) => entry.repo === repo) ? !(await isVacant(dir)) : await pathExists(join(dir, ".git"));
         return present ? undefined : repo;
     }));
     const costs = await Promise.all(missing.filter((repo): repo is string => repo !== undefined).map(async (repo) => {

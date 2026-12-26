@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { STATE_DIR } from "@intentic/constants";
 import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
 import { noIsolation } from "./isolation.testing.js";
-import { ensureRootRepo } from "../../git/remote/root-repo.js";
+import { commitWorktreeRemainder, ensureRootRepo } from "../../git/remote/root-repo.js";
 import { repoGitDir } from "../../workspace/layout/git-layout.js";
 import { createLogger } from "../../logger.js";
 import { createPerfTracker } from "../../system/resources/perf.js";
@@ -480,6 +480,124 @@ test("retire commits what was uncommitted onto the branch and parks it, and ensu
     expect(await sh(restored.cwd, "branch", "--show-current")).toBe("agent/c1");
     expect(await sh(work, "for-each-ref", "--format=%(refname)", "refs/agent/")).toBe("");
     expect(await readFile(join(restored.cwd, "new-file.md"), "utf8")).toBe("agent file\n");
+});
+
+// 2026-12-23: where root records the nested repo as a submodule, checking root out makes git put an empty folder at its
+// path. The rebuild took that folder for a checkout that had lost its link and rebuilt its index alone, so every file
+// read as deleted, and the sync before the turn committed that onto the branch.
+describe("a nested repo root records as a submodule", () => {
+    const declared = async (git?: GitRunner): Promise<Awaited<ReturnType<typeof setup>> & { readonly intent: string }> => {
+        const workspace = await setup(undefined, git);
+        await writeFile(join(workspace.work, ".gitmodules"), '[submodule "intent"]\n\tpath = intent\n\turl = https://example.invalid/intent.git\n');
+        // Root's excludes hide every repo inside it; a declared submodule is recorded all the same.
+        await sh(workspace.work, "add", "-f", "intent");
+        await commitAll(workspace.work, "intent is a submodule");
+        return { ...workspace, intent: join(workspace.work, "intent") };
+    };
+    const remainderOf = (work: string, checkout: string): Promise<boolean> => commitWorktreeRemainder("intent", checkout, "Agent: Fix the parser", work);
+
+    test("comes back with its files when a retired checkout is rebuilt, and leaves nothing to commit", async () => {
+        const { work, intent, worktrees } = await declared();
+        const created = await worktrees.ensure("c1", []);
+        await writeFile(join(created.cwd, "intent", "new.ts"), "agent file\n");
+        await worktrees.retire("c1", created.repos, "Fix the parser");
+        const tip = await sh(intent, "rev-parse", "agent/c1");
+
+        const restored = await worktrees.ensure("c1", created.repos);
+
+        const checkout = join(restored.cwd, "intent");
+        expect(await sh(checkout, "branch", "--show-current")).toBe("agent/c1");
+        expect((await readdir(checkout)).toSorted()).toEqual([".git", "deploy.config.ts", "new.ts"]);
+        expect(await remainderOf(work, checkout)).toBe(false);
+        expect(await sh(intent, "rev-parse", "agent/c1")).toBe(tip);
+    });
+
+    test("comes back with its files when the checkout was deleted while git still registers it", async () => {
+        const { work, worktrees } = await declared();
+        const created = await worktrees.ensure("c1", []);
+        await rm(created.cwd, { recursive: true, force: true });
+
+        const restored = await worktrees.ensure("c1", created.repos);
+
+        expect(await readFile(join(restored.cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v1\n");
+        expect(await remainderOf(work, join(restored.cwd, "intent"))).toBe(false);
+    });
+
+    // A rebuild that failed once: the turn ran beside the empty folder and wrote into it before the next one.
+    test("comes back around what was written into the folder before it could be rebuilt", async () => {
+        let refused = true;
+        const { work, intent, worktrees } = await declared((dir, args, env) => {
+            if (refused && args.includes("worktree") && args.includes("add") && args.some((arg) => arg.endsWith("/c1/intent"))) {
+                return Promise.reject(new Error("disk full"));
+            }
+            return defaultGit(dir, args, env);
+        });
+        refused = false;
+        const created = await worktrees.ensure("c1", []);
+        await worktrees.retire("c1", created.repos, "Fix the parser");
+        refused = true;
+        await worktrees.ensure("c1", created.repos);
+        const checkout = join(created.cwd, "intent");
+        expect(await readdir(checkout)).toEqual([]);
+
+        // Nothing stands there to sync or land from, so its branch is read, as a retired checkout's is.
+        expect(await worktrees.relink("c1", created.repos)).toEqual([]);
+        expect(await worktrees.attached("c1", "intent")).toBe(false);
+
+        await writeFile(join(checkout, "notes.md"), "written meanwhile\n");
+        refused = false;
+        await worktrees.ensure("c1", created.repos);
+
+        expect((await readdir(checkout)).toSorted()).toEqual([".git", "deploy.config.ts", "notes.md"]);
+        expect(await remainderOf(work, checkout)).toBe(true);
+        expect(await sh(intent, "ls-tree", "-r", "--name-only", "agent/c1")).toBe("deploy.config.ts\nnotes.md");
+    });
+
+    // The same one level up: root refused once, and the nested checkout made without it is all its folder holds.
+    test("root comes back around the nested checkout that was rebuilt without it", async () => {
+        let refused = false;
+        const { work, worktrees } = await declared((dir, args, env) =>
+            refused && args.includes("worktree") && args.includes("add") && args.some((arg) => arg.endsWith("/worktrees/c1"))
+                ? Promise.reject(new Error("disk full"))
+                : defaultGit(dir, args, env),
+        );
+        const created = await worktrees.ensure("c1", []);
+        await worktrees.retire("c1", created.repos, "Fix the parser");
+        refused = true;
+        await worktrees.ensure("c1", created.repos);
+        expect(await readdir(created.cwd)).toEqual(["intent"]);
+        await writeFile(join(created.cwd, "intent", "new.ts"), "agent file\n");
+
+        refused = false;
+        await worktrees.ensure("c1", created.repos);
+
+        expect(await readFile(join(created.cwd, "CLAUDE.md"), "utf8")).toBe("workspace notes\n");
+        expect(await readFile(join(created.cwd, "intent", "new.ts"), "utf8")).toBe("agent file\n");
+        expect(await commitWorktreeRemainder("root", created.cwd, "Agent: Fix the parser", work)).toBe(false);
+    });
+
+    test("stays unlinked, with nothing to commit, while a file stands where one of its folders goes", async () => {
+        const { intent, worktrees } = await declared();
+        await mkdir(join(intent, "src"));
+        await writeFile(join(intent, "src", "a.ts"), "a\n");
+        await rm(join(intent, "deploy.config.ts"));
+        await commitAll(intent, "only a folder");
+        const created = await worktrees.ensure("c1", []);
+        const checkout = join(created.cwd, "intent");
+        await rm(checkout, { recursive: true, force: true });
+        await mkdir(checkout);
+        await writeFile(join(checkout, "src"), "in the way\n");
+
+        await worktrees.ensure("c1", created.repos);
+        expect(await readdir(checkout)).toEqual(["src"]);
+        expect(await worktrees.relink("c1", created.repos)).toEqual(["intent"]);
+
+        // Out of the way, the next turn has its files.
+        await rm(join(checkout, "src"));
+        await writeFile(join(checkout, "notes.md"), "kept\n");
+        await worktrees.ensure("c1", created.repos);
+        expect(await sh(checkout, "status", "--porcelain")).toBe("?? notes.md");
+    });
 });
 
 // Pass 1 commits without the repo lock and pass 2 may queue behind a land for it; a kept job or background process is
