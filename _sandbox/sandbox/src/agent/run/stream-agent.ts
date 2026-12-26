@@ -37,6 +37,7 @@ import { type ScriptRunDoor, scriptRunDoor } from "../subagents/workflows/script
 import { runtimeFrames } from "./frames/runtime-frames.js";
 import { turnShellEdits } from "../tools/agent-shell-edits.js";
 import { withDocuments } from "../tools/produced-documents.js";
+import { withShownPicturesKept } from "../tools/shown-pictures.js";
 import type { AgentRequest, TurnBase, TurnHooks, TurnSpec } from "../providers/agent-request.js";
 import { composeWirePrompt } from "../prompt/turn-preamble.js";
 import { applyTrim, trimFrame, type TurnTrimState } from "../prompt/window/context-trim.js";
@@ -910,7 +911,7 @@ async function* runPreparedTurn(
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",
             ),
         );
-        const runtime = withOwedSpend(stoppable);
+        const runtime = withShownPicturesKept(services, input.conversationId, withOwedSpend(stoppable));
         for await (const raw of withSilentEnding(withDocuments(services, { worktree, effectiveCwd }, runtime), silent)) {
             pulseFrame(services.logger, input.conversationId, raw);
             // An abort is not a failure, said once here: every adapter reports it like a real death.

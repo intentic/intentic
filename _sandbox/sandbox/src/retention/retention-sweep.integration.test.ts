@@ -161,9 +161,16 @@ test("browser captures past the cut go, save those a message names, the recordin
         await aged(path, 40 * DAY);
     }
     await aged(join(captures, "fresh.png"), DAY);
+    // The conversations' own copies of what they showed age the same way.
+    const shown = statePath(dir, ".intentic/records/artifacts/", "shown");
+    await aged(join(shown, "conv-a/0a/old.png"), 40 * DAY);
+    await aged(join(shown, "conv-b/0b/named.png"), 40 * DAY);
+    await aged(join(shown, "conv-b/0c/fresh.png"), DAY);
 
-    expect(await removeAgedCaptures(dir, NOW - 30 * DAY, async () => new Set([".intentic/records/artifacts/browser/named.png"]))).toBe(1);
+    const named = ["browser/named.png", "shown/conv-b/0b/named.png"].map((path) => `.intentic/records/artifacts/${path}`);
+    expect(await removeAgedCaptures(dir, NOW - 30 * DAY, async () => new Set(named))).toBe(2);
 
     expect((await readdir(captures)).toSorted()).toEqual(["conv-a", "fresh.png", "named.png"]);
     expect([existsSync(recording), existsSync(attachment)]).toEqual([true, true]);
+    expect([await readdir(shown), (await readdir(join(shown, "conv-b"))).toSorted()]).toEqual([["conv-b"], ["0b", "0c"]]);
 });

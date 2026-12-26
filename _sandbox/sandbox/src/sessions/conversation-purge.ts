@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { FROZEN } from "./session-freeze.js";
 import { sharedClaudeStore } from "./session-store.js";
@@ -15,7 +16,7 @@ import { backupFile } from "./record/record-convert.js";
 // Claude Code store every unfenced conversation shares, and uploads only its transcript names. Runs before the unit goes,
 // since the transcripts are what say which uploads are whose.
 
-// The folder a conversation's pages are filed in; a turn with no conversation files its pages together.
+// The folder a conversation's pages, and the pictures it showed, are filed in; a turn with no conversation files its pages together.
 export const folderOf = (conversationId: string | undefined): string => (conversationId === undefined ? "loose" : conversationId.replace(/[^A-Za-z0-9_-]/g, "_"));
 
 // Removes a conversation's pages with it.
@@ -123,5 +124,7 @@ export const purgeConversationState = async (
         ...claudeSessions.map((sessionId) => purgeClaudeSession(sharedClaudeStore(workspaceRoot), sessionId)),
         // The pages a conversation showed are its own record, and go with it.
         ...removed.map((entry) => purgePages(workspaceRoot, entry.id)),
+        // So are the copies of the pictures its tools showed (agent/tools/shown-pictures.ts).
+        ...removed.map((entry) => rm(join(workspaceRoot, SHOWN_DIR, folderOf(entry.id)), { recursive: true, force: true })),
     ]);
 };

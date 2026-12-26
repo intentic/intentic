@@ -3,6 +3,8 @@ import { createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { isUnder, resolveRealWithin, resolveWithin } from "../workspace-files-paths.js";
 import { withRegularFile } from "../../../store/plain-files/regular-file.js";
@@ -250,4 +252,22 @@ export const keepArtifactCopy = async (workspaceRoot: string, path: string, byte
         return undefined;
     }
     return underFreeName(workspaceRoot, path, sha256Of(bytes), (target) => writeFile(target, bytes, { flag: "wx" }));
+};
+
+/** A frame whose card names each picture it shows by the path `place` answers for it; the frame itself when none moved. */
+export const withPicturesPlaced = async (event: AgentEvent, place: (path: string) => Promise<string>): Promise<AgentEvent> => {
+    if (event.kind !== "tool_call" && event.kind !== "tool_call_update") {
+        return event;
+    }
+    const placed = new Map<string, string>();
+    for (const entry of event.content ?? []) {
+        if (entry.type === "image" && !placed.has(entry.path)) {
+            placed.set(entry.path, await place(entry.path));
+        }
+    }
+    if ([...placed].every(([from, to]) => from === to)) {
+        return event;
+    }
+    const content = (event.content ?? []).map((entry): ToolCallContent => (entry.type === "image" ? { ...entry, path: placed.get(entry.path) ?? entry.path } : entry));
+    return { ...event, content };
 };

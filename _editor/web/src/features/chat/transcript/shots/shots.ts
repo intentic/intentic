@@ -21,6 +21,8 @@ export interface ChatShot {
 interface RowShot {
     readonly path: string;
     readonly toolId: string;
+    // The file the call showed, where the picture is the sandbox's copy of it (its agent/tools/shown-pictures.ts).
+    readonly file: string;
 }
 
 // A shot's identity, shared by the strip and a tool card's own picture so both open the viewer at the same place.
@@ -31,7 +33,7 @@ const shotsOfTools = (tools: readonly TranscriptTool[], into: RowShot[]): RowSho
     for (const tool of tools) {
         for (const entry of tool.content ?? []) {
             if (entry.type === `image`) {
-                into.push({ path: entry.path, toolId: tool.id });
+                into.push({ path: entry.path, toolId: tool.id, file: tool.locations?.[0]?.path ?? entry.path });
             }
         }
         shotsOfTools(tool.children ?? [], into);
@@ -71,15 +73,17 @@ export const attachedPathsOf = (turns: readonly ChatTurn[], previous?: ReadonlyS
     return previous !== undefined && previous.size === paths.size && [...paths].every((path) => previous.has(path)) ? previous : paths;
 };
 
-// A turn's shots in the order it showed them; a file shown twice (taken, then Read back) stands once, where it was last
-// shown, since the path draws whatever is on disk now either way.
+// A turn's shots in the order it showed them; a picture shown twice (taken, then Read back) stands once, where it was last
+// shown.
 export const shotsOfTurn = (turn: ChatTurn, attached: ReadonlySet<string>): readonly ChatShot[] => {
     const last = new Map<string, RowShot>();
+    const files = new Set<string>();
     for (const message of turn.messages) {
         for (const shot of rowShots(message)) {
             if (attached.has(shot.path)) {
                 continue;
             }
+            files.add(shot.file);
             last.delete(shot.path);
             last.set(shot.path, shot);
         }
@@ -87,7 +91,7 @@ export const shotsOfTurn = (turn: ChatTurn, attached: ReadonlySet<string>): read
     const shown = [...last.values()].map((shot): ChatShot => ({ key: shotKey(shot.toolId, shot.path), path: shot.path, toolId: shot.toolId, turnId: turn.id }));
     // Named for the turn, since the next one may take the same file again.
     const toolId = `left:${turn.id}`;
-    const left = new Set(turn.messages.flatMap((message) => message.made ?? []).filter((path) => leftKindOf(path) === `picture` && !last.has(path) && !attached.has(path)));
+    const left = new Set(turn.messages.flatMap((message) => message.made ?? []).filter((path) => leftKindOf(path) === `picture` && !files.has(path) && !attached.has(path)));
     return [...shown, ...[...left].map((path): ChatShot => ({ key: shotKey(toolId, path), path, toolId, turnId: turn.id, left: true }))];
 };
 
@@ -121,19 +125,22 @@ export const shotsByTurn = (
 export type AsideReason = "plain" | "repeat";
 
 export interface SortedShots {
+    // Every shot there is still something to draw of, in the turn's order: what is drawn once the reader asks for all.
+    readonly there: readonly ChatShot[];
     // What the strip and the viewer draw, in the turn's order.
     readonly shown: readonly ChatShot[];
     // Kept from the reader unless asked for, by key.
     readonly aside: ReadonlyMap<string, AsideReason>;
 }
 
-// A turn's shots split into what is worth a look and what is not. A shot not yet judged is shown: nothing is held back on
-// a guess. A repeat is set aside after its first showing, which stays; a plain first showing is set aside as plain.
+// A turn's shots split into what is worth a look and what is not, those whose file is gone left out of both. A shot not
+// yet judged is shown: nothing is held back on a guess. A repeat is set aside after its first showing, which stays; a plain first showing is set aside as plain.
 export const sortShots = (shots: readonly ChatShot[], look: (shot: ChatShot) => ShotLook | undefined): SortedShots => {
+    const there = shots.filter((shot) => look(shot)?.gone !== true);
     const shown: ChatShot[] = [];
     const aside = new Map<string, AsideReason>();
     const seen = new Set<string>();
-    for (const shot of shots) {
+    for (const shot of there) {
         const judged = look(shot);
         const print = judged?.print;
         if (print !== undefined && seen.has(print)) {
@@ -149,7 +156,7 @@ export const sortShots = (shots: readonly ChatShot[], look: (shot: ChatShot) => 
         }
         shown.push(shot);
     }
-    return { shown, aside };
+    return { there, shown, aside };
 };
 
 // What a shot is called in a caption: the file's own name, which is the agent's caption when it named the shot.

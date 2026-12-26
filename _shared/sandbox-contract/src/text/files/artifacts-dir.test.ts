@@ -10,7 +10,7 @@ test("a path from the artifacts folder, however much of the way there it says", 
 });
 
 test("what an agent left there is told from what the sandbox files there", () => {
-    const paths = [`${ARTIFACTS_DIR}audit/report.md`, `${ARTIFACTS_DIR}browser-notes.md`, `${ARTIFACTS_DIR}browser/page-1.yml`, `${ARTIFACTS_DIR}attachments/x/a.png`, ARTIFACTS_DIR, "docs/report.md"];
-    expect(paths.map(isLeftArtifact)).toEqual([true, true, false, false, false, false]);
-    expect(paths.map(isFiledArtifact)).toEqual([false, false, true, true, false, false]);
+    const paths = [`${ARTIFACTS_DIR}audit/report.md`, `${ARTIFACTS_DIR}browser-notes.md`, `${ARTIFACTS_DIR}browser/page-1.yml`, `${ARTIFACTS_DIR}attachments/x/a.png`, `${ARTIFACTS_DIR}shown/c1/0a/a.png`, ARTIFACTS_DIR, "docs/report.md"];
+    expect(paths.map(isLeftArtifact)).toEqual([true, true, false, false, false, false, false]);
+    expect(paths.map(isFiledArtifact)).toEqual([false, false, true, true, true, false, false]);
 });

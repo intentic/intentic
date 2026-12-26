@@ -6,10 +6,16 @@ import { STATE_DIR } from "@intentic/constants";
 /** Workspace-relative, with its trailing slash. */
 export const ARTIFACTS_DIR = `${STATE_DIR}/records/artifacts/`;
 
+/** The sandbox's own copies of the pictures each conversation's tools showed, a folder per conversation, with its slash. */
+export const SHOWN_DIR = `${ARTIFACTS_DIR}shown/`;
+
 // The folders in it the sandbox files things in by itself: what browsers it drives wrote down, people's uploads, the pages
-// a chat already draws, subagents' reports to the agent that sent them, the runs of loops and acceptance checks, which
-// have views of their own. Everything else there an agent made and named.
-const FILED_BY_SANDBOX = ["browser/", "attachments/", "pages/", "subagents/", "runner/", "loops/", "acceptance/"].map((folder) => `${ARTIFACTS_DIR}${folder}`);
+// a chat already draws, its copies of pictures shown, subagents' reports to the agent that sent them, the runs of loops
+// and acceptance checks, which have views of their own. Everything else there an agent made and named.
+const FILED_BY_SANDBOX = [
+    SHOWN_DIR,
+    ...["browser/", "attachments/", "pages/", "subagents/", "runner/", "loops/", "acceptance/"].map((folder) => `${ARTIFACTS_DIR}${folder}`),
+];
 
 /** Whether a workspace path in the artifacts folder is one the sandbox filed there itself, rather than an agent. */
 export const isFiledArtifact = (path: string): boolean => FILED_BY_SANDBOX.some((folder) => path.startsWith(folder));

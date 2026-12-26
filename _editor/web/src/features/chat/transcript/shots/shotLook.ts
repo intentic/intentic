@@ -12,10 +12,14 @@ export interface ShotLook {
     readonly plain: boolean;
     // Equal for pixel-identical pictures; undefined when the pixels could not be read, which matches nothing.
     readonly print: string | undefined;
+    // Nothing to draw: the file is not there any more, or not this reader's to see.
+    readonly gone?: true;
 }
 
 // What a picture that could not be judged counts as: shown, and the same as nothing else.
 export const UNJUDGED: ShotLook = { plain: false, print: undefined };
+
+export const GONE: ShotLook = { plain: false, print: undefined, gone: true };
 
 // The share of the frame the box around everything off the background may cover for the picture to read as plain.
 const PLAIN_SHARE = 0.018;

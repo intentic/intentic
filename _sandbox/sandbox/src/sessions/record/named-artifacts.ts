@@ -4,7 +4,7 @@ import { setImmediate as yieldTurn } from "node:timers/promises";
 import { errnoCode, isMissing } from "@intentic/base/errors";
 import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
+import { ARTIFACTS_DIR, artifactPathOf, SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { fileMentions } from "@intentic/sandbox-contract/text/files/file-mentions";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -72,7 +72,9 @@ const readRow = (row: TranscriptRow): RowPaths => {
             places.add(place);
         }
     }
-    return { byName: Map.groupBy(new Set(words), (word) => basename(word)), places: [...places] };
+    // The sandbox's copy of a picture shown answers for its name only once the file itself is gone.
+    const [copies, spelled] = [words.filter((word) => word.startsWith(SHOWN_DIR)), words.filter((word) => !word.startsWith(SHOWN_DIR))];
+    return { byName: Map.groupBy(new Set([...spelled, ...copies]), (word) => basename(word)), places: [...places] };
 };
 
 // The rows a message is read against, newest first, those of earlier turns only fetched once one of its names needs them.

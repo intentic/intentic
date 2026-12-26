@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { opt } from "../../opt.js";
+import { withPicturesPlaced } from "../../workspace/files/stored/stored-artifacts.js";
 import { type ArtifactsHomeContext, askOptions, fetchHome } from "./runner-artifacts.js";
 
 /* THE PICTURES A RUNNER'S TURN SHOWED, BROUGHT HOME. A screenshot or a generated picture is written into the artifacts
@@ -17,12 +17,6 @@ export interface PicturesHomeContext extends ArtifactsHomeContext {
     // The conversation whose turn showed them: a picture its turn Read from its own checkout is asked for there.
     readonly conversationId?: string;
 }
-
-// The workspace paths of the pictures a frame's card carries.
-const picturesOf = (event: AgentEvent): readonly string[] =>
-    event.kind === "tool_call" || event.kind === "tool_call_update"
-        ? [...new Set((event.content ?? []).flatMap((entry) => (entry.type === "image" ? [entry.path] : [])))]
-        : [];
 
 // Where a picture is asked for and filed: one in the artifacts folder under its own path; one the turn Read from its own
 // checkout, which the runner resolves in that checkout, under the artifacts folder's runner/<conversation>/, since the
@@ -64,21 +58,4 @@ const fileHome = async (context: PicturesHomeContext, path: string): Promise<str
  * or with a picture renamed where it was filed under another name. A picture that cannot be fetched is logged and the
  * frame still goes.
  */
-export const bringPicturesHome = async (context: PicturesHomeContext, event: AgentEvent): Promise<AgentEvent> => {
-    const paths = picturesOf(event);
-    if (paths.length === 0 || (event.kind !== "tool_call" && event.kind !== "tool_call_update")) {
-        return event;
-    }
-    const renamed = new Map<string, string>();
-    for (const path of paths) {
-        const filed = await fileHome(context, path);
-        if (filed !== path) {
-            renamed.set(path, filed);
-        }
-    }
-    if (renamed.size === 0) {
-        return event;
-    }
-    const content = (event.content ?? []).map((entry): ToolCallContent => (entry.type === "image" ? { ...entry, path: renamed.get(entry.path) ?? entry.path } : entry));
-    return { ...event, content };
-};
+export const bringPicturesHome = (context: PicturesHomeContext, event: AgentEvent): Promise<AgentEvent> => withPicturesPlaced(event, (path) => fileHome(context, path));

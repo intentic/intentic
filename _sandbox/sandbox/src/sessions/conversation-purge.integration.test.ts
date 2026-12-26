@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { conversationEntry } from "../conversations/registry/agents-store.testing.js";
 import { purgeConversationState, type PurgeConversation } from "./conversation-purge.js";
 import { removeCodexRollout } from "../runtimes/codex/codex-sessions.js";
@@ -20,11 +21,14 @@ const conversation = (id: string, sessionId: string, areas?: string[]): PurgeCon
 
 const writeTranscript = (history: string, id: string, rows: readonly TranscriptRow[]): Promise<void> => fileTranscriptRecord(history).append(id, rows);
 
-test("purge removes unshared attachments and the shared store's Claude session sidecars, reading each unit's transcript", async () => {
+test("purge removes unshared attachments, the copies of pictures it showed and the shared store's Claude session sidecars, reading each unit's transcript", async () => {
     const { workspace, history } = await places();
     const projects = join(workspace, STATE_DIR, "records", "sessions", "claude", "projects", "-work");
     const attachments = join(workspace, STATE_DIR, "records", "artifacts", "attachments");
+    const shown = join(workspace, SHOWN_DIR);
     await Promise.all([
+        mkdir(join(shown, "removed", "0a"), { recursive: true }),
+        mkdir(join(shown, "kept", "0a"), { recursive: true }),
         mkdir(join(projects, "removed-session"), { recursive: true }),
         mkdir(join(projects, "kept-session"), { recursive: true }),
         mkdir(join(attachments, "only-removed"), { recursive: true }),
@@ -45,6 +49,7 @@ test("purge removes unshared attachments and the shared store's Claude session s
 
     await purgeConversationState(workspace, history, fileTranscriptRecord(history).stored, [conversation("removed", "removed-session")], [conversation("kept", "kept-session")]);
 
+    expect(await readdir(shown)).toEqual(["kept"]);
     await expect(readFile(join(attachments, "only-removed", "a.png"), "utf8")).rejects.toThrow();
     expect(await readFile(join(attachments, "shared", "b.png"), "utf8")).toBe("kept");
     await expect(readFile(join(projects, "removed-session.jsonl"), "utf8")).rejects.toThrow();

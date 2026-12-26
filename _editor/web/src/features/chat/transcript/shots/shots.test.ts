@@ -69,6 +69,14 @@ describe(`shotsOfTurn`, () => {
         ]);
     });
 
+    it(`knows a picture kept as the sandbox's copy by the file the call showed, which the turn also left`, () => {
+        const left = `${STATE_DIR}/records/artifacts/design/option-a.png`;
+        const copy = `${STATE_DIR}/records/artifacts/shown/c1/0a1b/option-a.png`;
+        const read = shot(`r1`, copy, { name: `Read`, locations: [{ path: left }] });
+        const turn = turnOf(row({ role: `user`, text: `draw it` }), row({ role: `assistant`, tools: [read], made: [left] }));
+        expect(shotsOfTurn(turn, NONE).map((entry) => entry.path)).toEqual([copy]);
+    });
+
     it(`keeps a file shown twice once, where it was last shown`, () => {
         const turn = turnOf(
             row({ role: `user`, text: `check it` }),
@@ -139,6 +147,14 @@ describe(`sortShots`, () => {
             [blank.key, `plain`],
             [again.key, `repeat`],
         ]);
+    });
+
+    it(`leaves a picture whose file is gone out of what is shown and of what there is to show`, () => {
+        const [lost, blank, page] = [shotAt(`lost`), shotAt(`blank`), shotAt(`page`)];
+        looks.set(lost.path, { plain: false, print: undefined, gone: true });
+        looks.set(blank.path, { plain: true, print: `p0` });
+        const sorted = sortShots([lost, blank, page], lookOf);
+        expect([sorted.there, sorted.shown, [...sorted.aside.keys()]]).toEqual([[blank, page], [page], [blank.key]]);
     });
 
     it(`shows what is not judged yet, or could not be, holding nothing back on a guess`, () => {

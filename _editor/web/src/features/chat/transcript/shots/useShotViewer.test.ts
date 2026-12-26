@@ -6,9 +6,10 @@ import { type ChatShot, shotKey } from "./shots";
 import type { ChatTurn } from "../../../../models/conversations/transcript/transcript";
 
 const plain = new Set<string>();
+const gone = new Set<string>();
 const forgotten: string[] = [];
 jest.doMock("./shotLooks", () => ({
-    shotLook: (_agent: string | undefined, path: string) => ({ plain: plain.has(path), print: path }),
+    shotLook: (_agent: string | undefined, path: string) => ({ plain: plain.has(path), print: path, ...(gone.has(path) ? { gone: true } : {}) }),
     forgetShot: (_agent: string | undefined, path: string) => forgotten.push(path),
 }));
 
@@ -37,6 +38,7 @@ const viewerOf = () =>
 beforeEach(() => {
     forgotten.length = 0;
     plain.clear();
+    gone.clear();
     plain.add(blank.path);
 });
 
@@ -60,6 +62,15 @@ describe(`useShotViewer`, () => {
 
     it(`leaves a picture no strip holds to the card`, () => {
         expect(viewerOf().viewCall(`elsewhere`, `${SHOTS}/attached.png`)).toBe(false);
+    });
+
+    it(`walks past a picture whose file is gone, and leaves it to the card`, () => {
+        gone.add(page.path);
+        const viewer = viewerOf();
+        viewer.reveal(1, true);
+        expect(viewer.shots.value).toEqual([blank, later]);
+        expect(viewer.viewCall(page.toolId, page.path)).toBe(false);
+        expect(viewer.open.value).toBe(false);
     });
 
     it(`forgets what it drew of a path a later call shows again, and nothing on first read`, async () => {

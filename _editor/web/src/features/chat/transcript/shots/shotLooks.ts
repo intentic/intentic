@@ -3,14 +3,15 @@ import { lazyByPath } from "../../../../client/sandbox/lazyByPath";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import { forgetPicture, renditionBlob } from "../../../../models/workspace/home/thumbnails";
 import { agentScope } from "../../../../app/workspaceScope";
-import { lookOf, type ShotLook, UNJUDGED } from "./shotLook";
+import { GONE, lookOf, type ShotLook, UNJUDGED } from "./shotLook";
 
 // Each shot's look (shotLook.ts), read off the daemon's `tile` rendition: the whole picture inside 256 px, a few KB,
 // where the strip's rendition is cut from the top and would call a tall page plain for its empty header.
 
-// Final answers about the file (bad path, no access, gone, cleaned up, too big, not a picture the daemon re-encodes):
-// such a shot is judged nothing, so it shows as it would have. Anything else is lazyByPath's to retry.
-const FINAL = new Set([400, 403, 404, 412, 413, 415]);
+// Final answers that there is nothing to draw: bad path, no access, no such file, its checkout cleaned up.
+const NOT_THERE = new Set([400, 403, 404, 412]);
+// Final answers that the daemon draws no rendition of it (too big, an SVG): judged nothing, so it shows as it would have.
+const NOT_RENDERED = new Set([413, 415]);
 
 // The rendition's pixels. An engine with no way to decode onto a surface (jsdom has neither global) throws, which
 // judge() takes as a picture it cannot judge.
@@ -45,9 +46,13 @@ const looks = lazyByPath(async (key: string): Promise<ShotLook> => {
     try {
         blob = await renditionBlob(agentScope(scope ?? undefined), path, `tile`);
     } catch (error) {
-        if (error instanceof SandboxHttpError && FINAL.has(error.status)) {
+        if (error instanceof SandboxHttpError && NOT_THERE.has(error.status)) {
+            return GONE;
+        }
+        if (error instanceof SandboxHttpError && NOT_RENDERED.has(error.status)) {
             return UNJUDGED;
         }
+        // Anything else is lazyByPath's to retry.
         throw error;
     }
     return judge(blob);

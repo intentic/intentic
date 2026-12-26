@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
+import { SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { Logger } from "pino";
 import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
 import type { TranscriptRetentionResult } from "../conversations/registry/transcript-retention.js";
@@ -28,7 +29,8 @@ import { removeAgedFiles } from "./aged-files.js";
 //   by write time (browser/media/recordings.ts)
 // - camera frames: a stopped watching session's folder (its frames, events and record) and the snapshots agents took, by
 //   when they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts)
-// - screenshots: the browser's captures (browser/cast/browser-artifacts.ts), by write time, those a message names aside
+// - screenshots: the browser's captures (browser/cast/browser-artifacts.ts) and the copies of those a conversation showed
+//   (agent/tools/shown-pictures.ts), by write time, those a message names aside
 // - activity: the activity record's entries, by when each was written (activity/activity-store.ts `expire`)
 // Each run answers what it deleted per kind (a RetentionPass), which is logged and handed to `record`, the seam an
 // audit trail connects to.
@@ -159,13 +161,17 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
     return passes;
 };
 
-// The browser's captures written before `before`, save those a conversation's message shows. The folder's own files only:
-// below it are the conversations' recordings. `named` reads every conversation's record, so it is asked only once there is
-// something to delete.
-export const removeAgedCaptures = (workspaceRoot: string, before: number, named: () => Promise<ReadonlySet<string>>): Promise<number> => {
+// The browser's captures and the copies of the pictures conversations showed (agent/tools/shown-pictures.ts) written
+// before `before`, save those a conversation's message names. Of the browser's folder its own files only: below it are the
+// conversations' recordings. `named` reads every conversation's record, so it is asked only once there is something to delete.
+export const removeAgedCaptures = async (workspaceRoot: string, before: number, named: () => Promise<ReadonlySet<string>>): Promise<number> => {
     const captures = browserOutputDir(workspaceRoot);
-    let shown: Promise<ReadonlySet<string>> | undefined;
-    return removeAgedFiles(captures, before, async (path) => dirname(path) !== captures || (await (shown ??= named())).has(relative(workspaceRoot, path)));
+    let asked: Promise<ReadonlySet<string>> | undefined;
+    const isNamed = async (path: string): Promise<boolean> => (await (asked ??= named())).has(relative(workspaceRoot, path));
+    return (
+        (await removeAgedFiles(captures, before, async (path) => dirname(path) !== captures || (await isNamed(path)))) +
+        (await removeAgedFiles(join(workspaceRoot, SHOWN_DIR), before, isNamed))
+    );
 };
 
 // The caches `cacheKeepDays` ages: what fileq made of documents (text read out of PDFs and office files, OCR of scans,

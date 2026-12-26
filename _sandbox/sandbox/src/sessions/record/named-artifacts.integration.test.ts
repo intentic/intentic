@@ -60,6 +60,14 @@ describe("which artifact a message names", () => {
         expect((await named(rows, files))[2]).toEqual({ "report.md": `${FOLDER}/two/report.md` });
     });
 
+    test("a picture shown is itself while it stands, and the sandbox's copy of it once it is gone", async () => {
+        const [shot, copy] = [`${FOLDER}/browser/after.png`, `${FOLDER}/shown/c1/0a1b/after.png`];
+        const looked: TranscriptTool = { id: "r1", name: "Read", category: "read", status: "completed", target: `/work/${shot}`, content: [{ type: "image", path: copy }] };
+        const rows = [said("", looked), said("It reads well now: `after.png`.")];
+        expect((await named(rows, [shot, copy]))[1]).toEqual({ "after.png": shot });
+        expect((await named(rows, [copy]))[1]).toEqual({ "after.png": copy });
+    });
+
     test("not a file of the code that shares its name", async () => {
         const files = [...FILES, `${FOLDER}/blood-port/README.md`];
         const rows = [said("", ran(`ls /work/${FOLDER}/blood-port`)), said("", ran("sed -i s/a/b/ /work/intentic/README.md")), said("Updated `README.md`.")];

@@ -18,7 +18,7 @@ jest.doMock("../../../../models/workspace/home/thumbnails", () => ({
 }));
 
 // What each picture was judged (shotLook.ts) by path: undefined while that is coming, an ordinary picture where unset.
-const judged = new Map<string, { plain: boolean; print: string } | undefined>();
+const judged = new Map<string, { plain: boolean; print: string | undefined; gone?: true } | undefined>();
 jest.doMock("./shotLooks", () => ({
     shotLook: (_agent: string | undefined, path: string) => (judged.has(path) ? judged.get(path) : { plain: false, print: path }),
 }));
@@ -117,4 +117,18 @@ it(`sets blank and repeated pictures aside behind a line that shows and hides th
     folded.querySelector<HTMLButtonElement>(`p button`)!.click();
     shown.querySelector<HTMLButtonElement>(`p button`)!.click();
     expect(reveal.mock.calls).toEqual([[true], [false]]);
+});
+
+// rabbit-4zw7 (2026-12-26): a finished turn ended on "+9" over four tiles of "No longer available".
+it(`gives a picture whose file is gone no tile, revealed or not, and draws no strip of nothing else`, async () => {
+    const shots = shotsOf(`a`, `b`, `c`, `d`, `e`, `f`);
+    const gone = { plain: false, print: undefined, gone: true } as const;
+    for (const shot of shots.slice(0, 5)) {
+        judged.set(shot.path, gone);
+    }
+    const [some, all, none] = [strip(shots), strip(shots, true), strip(shots.slice(0, 5))];
+    await comeNear();
+    const drawnIn = (element: HTMLElement): boolean => element.querySelector<HTMLElement>(`section`)!.style.display !== `none`;
+    expect([namesOf(some), namesOf(all), namesOf(none)]).toEqual([[`Open f`], [`Open f`], []]);
+    expect([some, all, none].map(drawnIn)).toEqual([true, true, false]);
 });

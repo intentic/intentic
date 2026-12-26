@@ -5,6 +5,7 @@ import { HISTORY_STATE_FILES } from "../../../store/evolution/history-state.js";
 import { LOOP_DIR } from "@intentic/sandbox-contract/schemas/loops";
 import { STORAGE_CLEANABILITY, type StorageCategoryId } from "@intentic/sandbox-contract/schemas/metrics";
 import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
+import { SHOWN_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { FLY_VOLUME_LAYOUT, FLY_VOLUME_PATH } from "@intentic/sandbox-run/fly";
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { stateRelPath } from "../../../state-paths.js";
@@ -182,6 +183,8 @@ const PATH_RULES: readonly StoragePathRule[] = [
     // A loop's memory between rounds, which a running loop reads back.
     { root: "workspace", prefix: folder(LOOP_DIR), category: "conversations", depth: 0, protected: true },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/records/artifacts/", "browser")), category: "browserCaptures", depth: 1 },
+    // The copies of the pictures a conversation's tools showed (agent/tools/shown-pictures.ts), one item per conversation.
+    { root: "workspace", prefix: SHOWN_DIR, category: "browserCaptures", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/browser/")), category: "browserProfiles", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/")), category: "toolCaches", depth: 1 },
     ...DAEMON_CACHE_RULES,

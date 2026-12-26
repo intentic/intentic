@@ -16,6 +16,8 @@ import { type QuickLookBox, aspectOf, quickLookBox } from "../attachments/pictur
 // Pictures with nothing on them, and repeats of one shown before (sortShots), are set aside behind a quiet line rather
 // than dropped: a blank page can be the very bug, so one press shows them, dimmed among the rest, and the viewer walks
 // what the strip draws. Unfolded tool calls draw every picture regardless, as the record of what ran.
+//
+// A picture whose file is gone takes no tile, and a strip of nothing else is not drawn.
 
 const t = useT();
 
@@ -51,9 +53,9 @@ onBeforeUnmount(() => {
 
 // Judged only once near, since judging reads each picture's tile; until then nothing is set aside, and nothing drawn.
 const sorted = computed(() =>
-    near.value ? sortShots(props.shots, (shot) => shotLook(props.agent, shot.path)) : { shown: props.shots, aside: new Map<string, AsideReason>() },
+    near.value ? sortShots(props.shots, (shot) => shotLook(props.agent, shot.path)) : { there: props.shots, shown: props.shots, aside: new Map<string, AsideReason>() },
 );
-const drawn = computed(() => (props.revealed ? props.shots : sorted.value.shown));
+const drawn = computed(() => (props.revealed ? sorted.value.there : sorted.value.shown));
 
 // The line saying what was set aside, named for what it holds.
 const asideLine = computed(() => {
@@ -108,7 +110,7 @@ const tiles = computed(() =>
 
 <template>
     <!-- Inset like the answer's own prose, so the pictures read as part of it rather than as the column's next block. -->
-    <section ref="root" class="flex flex-col gap-1.5 px-3.5" :aria-label="t(`chat.chatTurnShots.region`)">
+    <section v-show="tiles.length > 0 || asideLine" ref="root" class="flex flex-col gap-1.5 px-3.5" :aria-label="t(`chat.chatTurnShots.region`)">
         <div v-if="tiles.length > 0" class="grid grid-cols-4 gap-2">
             <button
                 v-for="tile in tiles"

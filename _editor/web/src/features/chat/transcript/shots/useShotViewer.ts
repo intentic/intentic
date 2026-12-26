@@ -23,7 +23,7 @@ export const useShotViewer = (
 
     // A turn's pictures as its strip draws them. Reading it asks for the looks of every one, so only a strip near the
     // viewport or the open viewer reads it.
-    const displayed = (turnId: number, shots: readonly ChatShot[]): readonly ChatShot[] => (revealed.value.has(turnId) ? shots : sorted(shots).shown);
+    const displayed = (turnId: number, shots: readonly ChatShot[]): readonly ChatShot[] => sorted(shots)[revealed.value.has(turnId) ? `there` : `shown`];
 
     const shots = computed<readonly ChatShot[]>(() => [...turnShots.value.entries()].flatMap(([turnId, of]) => displayed(turnId, of)));
 
@@ -78,12 +78,12 @@ export const useShotViewer = (
         open.value = true;
     };
 
-    // A tool card's own picture; false when no strip holds it (the user's attachment read back), for the card to open
-    // the file instead. A picture its strip set aside is shown along with the rest of that turn's: it was asked for.
+    // A tool card's own picture; false when no strip holds it (the user's attachment read back, a file gone since), for
+    // the card to open the file instead. A picture its strip set aside is shown along with the rest of that turn's: it was asked for.
     const viewCall = (toolId: string, path: string): boolean => {
         const key = shotKey(toolId, path);
         const shot = [...turnShots.value.values()].flat().find((each) => each.key === key);
-        if (shot === undefined) {
+        if (shot === undefined || shotLook(agent.value, path)?.gone === true) {
             return false;
         }
         if (!displayed(shot.turnId, turnShots.value.get(shot.turnId) ?? []).some((each) => each.key === key)) {
