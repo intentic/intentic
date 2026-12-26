@@ -21,7 +21,7 @@ const { reactions, tools = [], filing = [], menu = false, row = false } = define
     filing?: readonly ActionItem[];
     // Whether the board offers its menu, which this bar's ⋯ opens.
     menu?: boolean;
-    // Over a routine's row (AgentCard `row`) rather than a card: a row has no edge to float over without covering the row
+    // Over a row on its group's panel (AgentCard `row`) rather than a card: a row has no edge to float over without covering the row
     // above it, so the bar lies over the row's own corner, at its right end, as a list's hover presses do.
     row?: boolean;
 }>();

@@ -50,6 +50,31 @@ const offers = (el: HTMLElement, ...names: string[]): string[] =>
     });
 const face = (el: HTMLElement): HTMLElement => el.querySelector<HTMLElement>(`.session-card`)!;
 
+// A row is a card's title row: what the card says under it that a row must not lose is when it goes.
+describe(`a row on its group's panel`, () => {
+    const at = Date.now() + 47 * 60_000;
+    const says = (over: Partial<FleetAgent>) => {
+        const el = mount(card(over), { row: true });
+        return { el, text: face(el).textContent ?? ``, marks: [...el.querySelectorAll(`[role=img]`)].map((mark) => mark.getAttribute(`aria-label`)) };
+    };
+
+    it(`gives the time a waiting card goes in place of the tag that it waits`, () => {
+        const limited = says({ status: `error`, failureCode: `rate_limit`, next: { kind: `rerun`, at } });
+        expect([limited.text.includes(`in 47m`), limited.text.includes(`Limit`), limited.marks]).toEqual([true, false, []]);
+        const booked = says({ status: `idle`, next: { kind: `send`, at, count: 1 } });
+        expect([booked.text.includes(`sends`), booked.text.includes(`Scheduled`), booked.marks]).toEqual([true, false, []]);
+    });
+
+    // The card swaps its countdown for Stop under the pointer, where a row's hover bar lies over both; Stop is in its menu.
+    it(`keeps its news beside a watch's countdown, as a mark without its word, and the countdown under the pointer`, () => {
+        const watch = { id: `w1`, note: `CI run 4821`, intervalSeconds: 60, deadlineAt: at + 30_000 };
+        const waiting: Partial<FleetAgent> = { status: `idle`, awaitingWake: true, unread: true, watches: [watch] };
+        const row = says(waiting);
+        expect([row.text.includes(`47m`), row.text.includes(`New`), row.marks]).toEqual([true, false, [`New`]]);
+        expect([offers(row.el, `Stop watching`), offers(mount(card(waiting)), `Stop watching`)]).toEqual([[], [`Stop watching`]]);
+    });
+});
+
 describe(`what a waiting card asks`, () => {
     const leftOpen: FleetAgent["leftOpen"] = {
         at: 1,

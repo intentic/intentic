@@ -3,7 +3,7 @@ import { type FleetLane, NO_ATTENTION } from "../../../../../models/agent-status
 import { ANY_MOMENT } from "../../../../../models/fleet/board/activePhase";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { fleetAgent, idsOf } from "../../../../../testing/fleetAgent";
-import { type FoldKey, HEADS_FROM, isRoutine, useLaneGroups } from "../laneGroups";
+import { type FoldKey, isRoutine, useLaneGroups } from "../laneGroups";
 
 const card = (id: string): FleetAgent => fleetAgent(id, { status: `running`, startedAt: 1 });
 const booked = (id: string, at: number): FleetAgent => fleetAgent(id, { status: `idle`, next: { kind: `send`, at, count: 1 } });
@@ -21,21 +21,16 @@ const boardOf = (lanes: Partial<Record<FleetLane, FleetAgent[]>>, folded: FoldKe
 };
 
 describe(`the Active lane's groups`, () => {
-    it(`takes heads once a long lane holds more than one kind, Working never`, () => {
-        const running = Array.from({ length: HEADS_FROM - 2 }, (_, at) => card(`r${at}`));
-        expect(boardOf({ active: [draft(`d`), ...running, booked(`b`, 9)] }).drawn(`active`)).toEqual([
-            [`working`, false, false, idsOf(running)],
+    it(`stand under heads however few they hold, Working never`, () => {
+        expect(boardOf({ active: [draft(`d`), card(`r`), booked(`b`, 9)] }).drawn(`active`)).toEqual([
+            [`working`, false, false, [`r`]],
             [`next`, true, false, [`b`]],
             [`draft`, true, false, [`d`]],
         ]);
-        expect(boardOf({ active: [draft(`d`), card(`r`)] }).drawn(`active`)).toEqual([
-            [`working`, false, false, [`r`]],
-            [`draft`, false, false, [`d`]],
-        ]);
+        expect(boardOf({ active: [draft(`d`)] }).drawn(`active`)).toEqual([[`draft`, true, false, [`d`]]]);
     });
 
-    // A lane shrinking under a fold sprang what the reader had put away back open.
-    it(`keeps a short lane's fold and its head, and never folds Working, which has no head to unfold it from`, () => {
+    it(`never folds Working, which has no head to unfold it from`, () => {
         expect(boardOf({ active: [card(`r`), draft(`d`)] }, [`working`, `draft`]).drawn(`active`)).toEqual([
             [`working`, false, false, [`r`]],
             [`draft`, true, true, []],

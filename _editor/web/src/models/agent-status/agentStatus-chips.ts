@@ -44,6 +44,9 @@ const SCHEDULED_TAG = { variant: `neutral`, loud: false, icon: `clock` } as cons
 const REASON_TAG = { variant: `warning`, loud: true } as const;
 const UNREAD_TAG = { variant: `primary`, loud: false } as const;
 
+// Whether a tag says no more than that the card waits to go by itself, which a clock beside it says with the time.
+export const tagsWait = (chip: StandingChip): boolean => chip.icon === LIMIT_TAG.icon || chip.icon === SCHEDULED_TAG.icon;
+
 export const standingChip = (
     agent: AgentStanding & { readonly unread: boolean; readonly seenAt?: number },
     titleOf?: (conversationId: string) => string | undefined,

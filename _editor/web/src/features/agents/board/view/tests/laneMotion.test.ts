@@ -145,15 +145,15 @@ it(`slides the cards below a tray that opened, each carrying the rows riding und
     expect(moved()).toEqual([{ id: `unit a2`, from: `0 -50px`, duration: FOLD_MS }]);
 });
 
-// Finished's routines, drawn as LaneGroupBlock draws them: a head and the rows' plate in one block, 40 above its rows.
-describe(`the routines' block`, () => {
+// A group as LaneGroupBlock draws it: a head and its rows on one panel, 40 above them.
+describe(`a group's panel`, () => {
     const routines = (order: string[]) => {
         const board = mountBoard(lanesOf([], order), (motion, agents, by) =>
-            agents.length === 0 ? [] : [h(`div`, { "data-routines": ``, "aria-label": `routines`, "data-top": by }, agents.map((agent) => unitOf(motion, agent.id)))],
+            agents.length === 0 ? [] : [h(`div`, { "data-lane-panel": ``, "aria-label": `routines`, "data-top": by }, agents.map((agent) => unitOf(motion, agent.id)))],
         );
         place = (el) => {
             const unit = el.closest(`[data-fold-unit]`);
-            const top = Number(el.closest(`[data-routines]`)?.getAttribute(`data-top`));
+            const top = Number(el.closest(`[data-lane-panel]`)?.getAttribute(`data-top`));
             return { left: 600, top: unit === null ? top : top + 40 + [...unit.parentElement!.children].indexOf(unit) * 100 };
         };
         return board;
@@ -174,5 +174,20 @@ describe(`the routines' block`, () => {
             { id: `unit r1`, from: `0 -100px`, duration: FOLD_MS },
             { id: `unit r2`, from: `0 100px`, duration: FOLD_MS },
         ]);
+    });
+
+    // Folded, it has no row to be found by, and jumped to its place under cards still sliding to theirs.
+    it(`slides under the cards closing ranks over it while it is folded`, async () => {
+        const { host } = mountBoard(lanesOf([`a1`, `a2`], []), (motion, agents) => [
+            ...agents.map((agent) => unitOf(motion, agent.id)),
+            h(`div`, { "data-lane-panel": ``, "aria-label": `folded` }),
+        ]);
+        place = (el) => {
+            const row = el.closest(`[data-fold-unit], [data-lane-panel]`)!;
+            return { left: 300, top: [...row.parentElement!.children].indexOf(row) * 100 };
+        };
+        host.lanes.value = lanesOf([`a2`], []);
+        await nextTick();
+        expect(moved().filter(({ id }) => id === `folded`)).toEqual([{ id: `folded`, from: `0 100px`, duration: FOLD_MS }]);
     });
 });

@@ -7,17 +7,15 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
-// The head of one of the Active lane's waiting groups (activePhase.ts), and of Finished's routines (laneGroups.isRoutine):
-// its name on a hairline drawn inside the gap that
-// already parts one group from the next, so it takes no row of its own, and a press that folds the group. Working has
-// none (laneGroups.ts): it is always first, right under the lane's own header. No count while open, since its cards are
-// the tally; folded, it says how many it holds and, for Up next, when the first of them goes, which is the one fact the
-// folded cards' corners would have answered.
+// The head of a lane's group (LaneGroupBlock): one of Active's waiting ones (activePhase.ts) or Finished's routines
+// (laneGroups.isRoutine). Its name, how many it holds, and a press that folds it; folded, Up next also says when the first
+// of them goes, which is the one fact the folded rows' ends would have answered. Working has none (laneGroups.ts): it is
+// always first, right under the lane's own header.
 
 const props = defineProps<{
     group: LaneGroup;
-    // The lane's first group, which sits under the lane's header rather than under another group's cards.
-    first: boolean;
+    // It stands inside its group's panel, as the first of its rows, rather than on the board over its cards.
+    panel: boolean;
 }>();
 
 const t = useT();
@@ -51,32 +49,24 @@ const when = computed(() => {
 </script>
 
 <template>
-    <!-- Sunk into the lane's gaps (`-mt-3` / `-mb-3`) so the groups stand only a little further apart than two cards
-         do; the first keeps its top margin, since above it is the lane's header, not a gap. Folded with no cards
-         shown, it leaves its bottom margin alone so adjacent headers or the lane's end do not collide. -->
-    <component
-        :is="group.foldable ? `button` : `div`"
-        :type="group.foldable ? `button` : undefined"
-        :aria-expanded="group.foldable ? !group.folded : undefined"
-        class="lane-words flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-2xs text-muted"
-        :class="[
-            first ? `` : `-mt-3`,
-            group.shown.length > 0 ? `-mb-3` : ``,
-            group.foldable ? `transition-colors hover:text-content` : ``,
-        ]"
-        @click="group.foldable && toggleFold(group.key)"
+    <!-- In a panel its name starts over the rows' rings and its chevron ends over their last words: a row's own inset. -->
+    <button
+        type="button"
+        :aria-expanded="!group.folded"
+        class="flex w-full min-w-0 items-center gap-1.5 rounded-lg text-left text-2xs text-muted transition-colors hover:text-content"
+        :class="panel ? `px-2 py-2 hover:bg-overlay` : `lane-words px-1`"
+        @click="toggleFold(group.key)"
     >
-        <span class="shrink-0 font-semibold">{{ label }}</span>
-        <span v-if="group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length }}</span>
+        <span class="font-semibold" :class="panel ? `shrink-0` : `min-w-0 truncate`">{{ label }}</span>
+        <!-- Over a column of rings, only what the cards in sight do not say themselves. -->
+        <span v-if="panel || group.folded" class="shrink-0 tabular-nums text-subtle">{{ group.cards.length }}</span>
         <span v-if="when !== undefined" class="min-w-0 truncate text-subtle">· {{ when }}</span>
-        <span class="h-px min-w-4 flex-1 bg-line" aria-hidden="true" />
         <!-- Rotation, not an icon swap, as every disclosure in the app turns (DisclosureRow). -->
         <Icon
-            v-if="group.foldable"
             name="chevron-right"
-            class="shrink-0 text-2xs text-subtle transition-transform"
+            class="ml-auto shrink-0 text-2xs text-subtle transition-transform"
             :class="group.folded ? `` : `rotate-90`"
             aria-hidden="true"
         />
-    </component>
+    </button>
 </template>

@@ -39,7 +39,7 @@ import { changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap }
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import type { FamilyChip } from "../../../../models/agent-status/agentStatus-chips";
+import { type FamilyChip, tagsWait } from "../../../../models/agent-status/agentStatus-chips";
 import { type FleetLane, laneOf, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
 import { cornerInk, cornerStandingShown, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
 import { goesBySelf, limited, unregistered } from "../../../../models/agent-status/agentStatus-standing";
@@ -99,8 +99,9 @@ const props = defineProps<{
     // How much of the card the board's width leaves room for (boardGrid.ts `CardFit`): the full card, or a slimmer one
     // that keeps its title, standing and "when" (compact, mini) or its ring alone (tile).
     fit?: CardFit;
-    // One of Finished's routines (laneGroups.isRoutine), drawn as a row on the plate the lane stands them on: the full
-    // card's title row alone, which is the whole of a stack's card at rest anyway, without a card's padding or frame.
+    // One of a group's rows on its panel (LaneGroupBlock: up next, drafts, Finished's routines): the full card's title row
+    // alone, without a card's padding or frame, with the closing row's clock (when it goes, a watch's countdown) at its end.
+    // The presses the rest of the card draws are in its menu.
     row?: boolean;
 }>();
 const emit = defineEmits<{
@@ -302,6 +303,16 @@ const factCuts = createFactCuts();
 // THE PRESS CARRIES THE TONE (2026-12-21): where the ask names its park ("Answer", "What it needs", verbNamesReason), the
 // corner says nothing it would only repeat.
 const pressSays = computed(() => ask.value !== undefined && verbNamesReason(props.agent));
+// A row draws no press to say it, but it draws when the card goes by itself, beside which a tag that only says it waits is
+// the same word twice.
+const goesSaid = computed(() => clock.shown.value !== undefined && chip.value !== undefined && chip.value.family !== true && tagsWait(chip.value));
+// WHERE A ROW'S CLOCK STANDS, by the row's own width: at its end where the title keeps some half of the row beside it,
+// else on a line under the title, which it left one letter of on a phone. The touch screen's ⋯ stands in the row too, so
+// there it takes more. Both seats are drawn and one shown, so a lane being resized changes no card's render.
+const rowClock = computed(() =>
+    touchPresses.value ? { beside: `@max-md:hidden`, under: `@md:hidden` } : { beside: `@max-[17rem]:hidden`, under: `@min-[17rem]:hidden` },
+);
+const standingShown = computed(() => (props.row === true ? !goesSaid.value : !pressSays.value));
 // A watch or prompt readout carries a truncating label (AgentCardClock), so beside the facts it takes the width they leave.
 const watchShares = computed(() => clock.watchingRow.value && !watchAside.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
@@ -431,10 +442,10 @@ const barReactions = computed(() =>
 // A SLIM CARD (boardGrid.ts `CardFit`) keeps what a squeezed board is scanned for and lets the rest go to its menu and
 // its chat. Each fit is its own markup below, on this same root and these same readings, so a slim card and a full one
 // can never say different things about one agent.
-// A routine's row is the full card's title row, whatever the board's width (AgentsView draws rows only where they fit).
+// A row is the full card's title row, whatever the board's width (AgentsView draws rows only where they fit).
 const fit = computed<CardFit>(() => (props.row === true ? `full` : (props.fit ?? `full`)));
 // Room for words: a mini or tile card has none for a rename field or for the marks strip, so neither is offered from it,
-// nor from a routine's row, which draws no strip.
+// nor from a row, which draws no strip.
 const worded = computed(() => (fit.value === `full` || fit.value === `compact`) && props.row !== true);
 // What floats over the top edge. A compact card's bar keeps the tools and the filing but drops the quick marks, which
 // made it wider than the card, as does the search face's, which draws no marks; a mini or tile card keeps the ⋯ alone, whose menu holds every press the card had.
@@ -449,7 +460,7 @@ const bar = computed(() => {
 const SLIM_PAD = { compact: `gap-2 p-3`, mini: `gap-1.5 p-2.5`, tile: `@container items-center gap-1 px-1 py-2` } as const;
 const pad = computed(() => {
     if (props.row === true) {
-        return `px-2 py-1`;
+        return `@container px-2 py-1`;
     }
     if (fit.value === `full`) {
         return live.value && !searchFace.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
@@ -598,15 +609,22 @@ const grab = (event: PointerEvent): void => {
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                     <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
-                    <CardStanding v-if="!pressSays" :chip="chip" :status="statusShown ? statusMeta : undefined" />
+                    <span v-if="row && clockRow" class="flex min-w-0 max-w-32 items-center text-2xs text-subtle @md:max-w-60" :class="rowClock.beside">
+                        <AgentCardClock row :clock="clock" :busy="busy" @warm="openWarm" />
+                    </span>
+                    <CardStanding v-if="standingShown" :chip="chip" :status="statusShown ? statusMeta : undefined" :wordless="row" />
                 </span>
             </div>
+            <!-- Under the title, on its left edge (the ring and the gap beside it). -->
+            <span v-if="row && clockRow" class="flex min-w-0 items-center pb-0.5 pl-8 text-2xs text-subtle" :class="rowClock.under">
+                <AgentCardClock row line :clock="clock" :busy="busy" @warm="openWarm" />
+            </span>
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
 
             <!-- Card body, column or row depending on `dense`: column stacks one block per row; row wraps the same blocks along one line. -->
             <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left.
-                 Never on a routine's row (`row`), which is that title row whatever its run left to say. -->
+                 Never on a row (`row`), which is that title row whatever its turn left to say. -->
             <div v-if="!row" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />

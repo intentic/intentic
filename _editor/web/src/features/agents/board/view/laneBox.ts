@@ -17,8 +17,8 @@ import type { FleetLane } from "../../../../models/agent-status/agentStatus-lane
 // gutter is kept whether or not a bar is drawn, or a tray that just fits widened the lane by the bar as it opened; the bar
 // itself is drawn only while the lane is pointed at (`scrollbar-hover`), or three of them ruled the board into columns:
 // what follows is said by the cards dissolving at the box's ends (ENDS_FADE). A lane
-// ending in the routines' plate, which drops no shadow, takes no room at its foot: a bar flashed for it as a tray opened.
-const BLEED = `scrollbar-hover -ml-2 -mt-4 pl-2 pt-4 not-[:has(.ground-rows)]:pb-6`;
+// ending in the routines' panel takes no room at its foot: a bar flashed for it as a tray opened.
+const BLEED = `scrollbar-hover -ml-2 -mt-4 pl-2 pt-4 not-[:has([data-routines])]:pb-6`;
 const BLEED_PX = 8;
 // That room above reaches 16px up over the lane's header, which paints no ground under a wallpaper: scrolled, a card
 // sliding through it drew over the header's name and chips. Once the box is scrolled at all, that band is clipped away,

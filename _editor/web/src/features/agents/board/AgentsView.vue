@@ -287,7 +287,7 @@ const launching = useBoardLaunches(computed(() => view.value.archive || filterin
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
-// Finished's routines are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
+// A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
 // drawn again (LaneCards), and the roster ticks about once a second per running turn.
@@ -295,8 +295,8 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     agent,
     lane,
     fit: fit.value,
-    dense: narrow.value || group.rows,
-    row: group.key === `routines` && rowFit.value,
+    dense: narrow.value || group.headed,
+    row: group.headed && rowFit.value,
     dragging: draggedId.value === agent.id && dragging.value,
     pending: pendingFor(agent),
     ringed: ringed(agent.id),
@@ -313,7 +313,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     // A mini or tile card has no width for its children's rows: its corner names a child's ask (`call`), its chat the rest.
     tray: fit.value === `full` || fit.value === `compact`,
     trayLive: !narrow.value && lane !== `finished`,
-    trayCompact: fit.value === `compact` || group.key === `routines`,
+    trayCompact: fit.value === `compact` || group.headed,
 });
 // A slim board's header (boardGrid.ts `CardFit`): the owner filter a picker, the field a glyph that takes the row once open,
 // and only what still fits beside them; a sliver of a board keeps the field alone.
@@ -588,7 +588,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
-                        <LaneGroupBlock v-for="(group, at) in opening.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
+                        <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :fill="lane.key === 'finished' ? fill : undefined">
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(lane.key === 'finished' && group.key === 'lane' ? fill.drawn(group.shown) : group.shown).map(cardIn(lane.key, group))"

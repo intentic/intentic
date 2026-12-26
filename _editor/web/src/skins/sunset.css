@@ -140,7 +140,7 @@
     transition: opacity 1.8s ease-in-out;
 }
 
-/* Session cards and routines keep their state colours on solid slate. Usage left, child trays and the off-board search list (`[data-beyond]`) share the glass below. */
+/* Session cards and panels of rows keep their state colours on solid slate. Usage left, child trays and the off-board search list (`[data-beyond]`) share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);

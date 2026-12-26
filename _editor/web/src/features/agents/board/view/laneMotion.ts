@@ -111,10 +111,11 @@ const flyCard = (card: HTMLElement, dx: number, dy: number): void => {
 const unitOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(`[data-fold-unit]`) ?? undefined;
 const heads = (el: HTMLElement, unit: HTMLElement | undefined): unit is HTMLElement => unit?.firstElementChild?.contains(el) === true;
 
-// Finished's routines stand on one plate under one head (LaneGroupBlock), which move with them: the block slides whole,
-// and a row in it only by what its own move exceeds the block's. Until 2026-12-24 the plate was already in place while its
-// rows were still sliding in from outside it.
-const blockOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(`[data-routines]`) ?? undefined;
+// A group's rows stand on one panel under one head (LaneGroupBlock), which move with them: the block slides whole, and a
+// row in it only by what its own move exceeds the block's. Until 2026-12-24 the panel was already in place while its rows
+// were still sliding in from outside it.
+const BLOCK = `[data-lane-panel]`;
+const blockOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(BLOCK) ?? undefined;
 // How far each block moved from where it stood, less a move nobody can see.
 const blockMoves = (before: ReadonlyMap<HTMLElement, number>): Map<HTMLElement, number> =>
     new Map(
@@ -139,7 +140,7 @@ const moveInSight = (el: HTMLElement, was: CardPlace, filtering: boolean): CardM
     return slidesInSight(was.rect.top, rect.top, height, globalThis.innerHeight) ? move : undefined;
 };
 
-// A slide still running would be read as where a card, its unit or the routines' block now stands.
+// A slide still running would be read as where a card, its unit or its group's block now stands.
 const stopSlides = (cards: readonly HTMLElement[], blocks: Iterable<HTMLElement>): void => {
     for (const el of cards) {
         stopSlide(el);
@@ -162,7 +163,7 @@ const slideOwn = (el: HTMLElement, dy: number): void => {
     }
 };
 
-// Each card's move, less what carries it there already: the routines' block it stands in, and a row the unit it rides in.
+// Each card's move, less what carries it there already: the block it stands in, and a row the unit it rides in.
 const playMove = ([el, move]: CardMoved, units: Slides, blocks: Slides): void => {
     const ridden = slideOf(blockOf(el), blocks) ?? 0;
     if (move.kind === `flight`) {
@@ -248,6 +249,7 @@ export const useLaneMotion = (host: MotionHost) => {
             return;
         }
         const leaving: HTMLElement[] = [];
+        const sections = new Set<Element>();
         for (const [id, el] of cardEls) {
             if (!el.isConnected) {
                 heard.delete(id);
@@ -263,14 +265,15 @@ export const useLaneMotion = (host: MotionHost) => {
                 continue;
             }
             before.set(id, { rect, lane: currentLane });
-            const block = blockOf(el);
-            if (block !== undefined && !blocksBefore.has(block)) {
-                blocksBefore.set(block, block.getBoundingClientRect().top);
-            }
+            sections.add(el.closest(`[data-lane]`)!);
             const nextLane = laneHolding(host.lanes.value, id);
             if (nextLane !== undefined && nextLane !== currentLane) {
                 leaving.push(el);
             }
+        }
+        // Every panel of a lane that holds a card, a folded one with no row of its own to be found by included.
+        for (const block of [...sections].flatMap((section) => [...section.querySelectorAll<HTMLElement>(BLOCK)])) {
+            blocksBefore.set(block, block.getBoundingClientRect().top);
         }
         for (const el of leaving) {
             el.style.opacity = `0`;

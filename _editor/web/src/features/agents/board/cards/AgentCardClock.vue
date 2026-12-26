@@ -11,13 +11,16 @@ import type { FactCuts } from "./face/factCuts";
 // or booked for later) or a cache countdown. The running elapsed and the settled age are the header corner's
 // (AgentCardWhen); which of them speaks is decided once, in cardClock.ts. Live clock ticks redraw only this seat.
 
-const { clock, busy, line, cuts } = defineProps<{
+const { clock, busy, line, row, cuts } = defineProps<{
     clock: CardClock;
     // An action of the card's own is in flight, so the watch's stop press is pressed out.
     busy: boolean;
     // On a line of its own (AgentCard's `watchAside`): the label starts at the card's left edge, as its other lines do,
     // rather than closing up to the clock at the right.
     line?: boolean;
+    // At the end of a card drawn as a row (AgentCard `row`), over which the hover bar lies: the time alone, a watch's Stop
+    // being the row menu's. Swapped in there on hover, it took the countdown away and lay unseen under the bar.
+    row?: boolean;
     // What the row it closes has given up for the login on it (factCuts.ts): `clock` leaves it its glyph and its time.
     cuts?: FactCuts | undefined;
 }>();
@@ -88,6 +91,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
         >
         <span class="shrink-0 tabular-nums">{{ prompt.elapsed }}</span>
         <Button
+            v-if="!row"
             size="small"
             tier="quiet"
             class="-my-1.5 shrink-0"
@@ -112,6 +116,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
         <span class="shrink-0 items-center" :class="mobile ? 'flex gap-1.5' : 'grid justify-items-end'">
             <!-- The one visible way to disarm a watch; its negative margin keeps the 26px button from making the summary row taller than a card without a watch. Previously the only way was a right-click menu or a drag, neither discoverable from the readout that announces it. -->
             <Button
+                v-if="!row"
                 size="small"
                 tier="quiet"
                 class="peer -my-1.5 shrink-0"
@@ -126,7 +131,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
             <!-- After the press in the DOM so it paints above it (and takes the clicks) while the press is hidden. -->
             <span
                 class="tabular-nums"
-                :class="mobile ? '' : '[grid-area:1/1] group-hover:invisible peer-focus-visible:invisible'"
+                :class="mobile || row ? '' : '[grid-area:1/1] group-hover:invisible peer-focus-visible:invisible'"
             >{{ watch.countdown }}</span>
         </span>
     </span>

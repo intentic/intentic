@@ -26,8 +26,6 @@ const mountBoard = (counts: Counts, awaited = false) => {
                 cards,
                 shown: cards,
                 headed: at > 0,
-                rows: false,
-                foldable: false,
                 folded: false,
                 goesAt: 0,
             };

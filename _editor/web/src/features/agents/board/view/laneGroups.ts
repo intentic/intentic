@@ -8,18 +8,15 @@ import { parentOf } from "@intentic/sandbox-contract/models/agent-starter";
 import { cardKey, type Tray, trayRows } from "../../../../models/fleet/board/childFold";
 import { type FleetAgent, finishedNeedsAction } from "../../../../models/fleet/useAgents-fleet";
 
-// THE RUNS OF CARDS A LANE DRAWS, EACH UNDER ITS OWN HEAD. A lane is one run, save Finished holding routines (isRoutine,
-// below) and Active once it holds more than one
-// phase (activePhase.ts) and is long enough to need folding: working, up next and drafts each draw under a head the
-// reader can fold. A lane of twenty is mostly one group they are not reading right now (eight messages booked for
-// tonight, drafts from last week), and folding it gives the screen back to the turns under way. Working itself takes no
-// head: it always leads, right under the lane's header. A lane of three fits on
-// the screen already: heads there are three lines of chrome over three cards, and the order (working first) and the
-// row-sized cards for what waits already say which is which.
-
-// How many cards Active holds before its groups take heads: below it the lane fits on a screen, so nothing needs
-// folding.
-export const HEADS_FROM = 7;
+// THE RUNS OF CARDS A LANE DRAWS. A lane is one run in its own order, and what is not the work it is read for stands under
+// that as panels of rows, each under a head the reader can fold (LaneGroupBlock): Active's waiting groups, up next and
+// drafts (activePhase.ts), and Finished's routines (isRoutine, below). A lane of twenty is mostly one group they are not
+// reading right now (eight messages booked for tonight, drafts from last week): as rows it is a third of its height, and
+// folded it gives the rest of the screen back to the turns under way. Working itself is never a panel: it always leads,
+// right under the lane's header.
+// HOWEVER FEW IT HOLDS. Until 2026-12-26 a lane under seven cards drew them all as cards, since a head was then a line of
+// its own over them. A panel of one row is no taller than the card it stands for, and a waiting card that turned into a
+// row as the lane reached its seventh was a card changing shape for something that happened elsewhere.
 
 // FINISHED KEEPS ITS ROUTINES AT ITS FOOT (2026-12-21). An automation's or an extension's runs ride one card
 // (extensionRuns.stackTitleOf), and every run that ended put that card back at the top of Finished, so a recurring job
@@ -53,14 +50,9 @@ export interface LaneGroup {
     readonly cards: readonly FleetAgent[];
     // What it draws: every card, or folded, only the one wearing the ring (as Finished's window keeps it).
     readonly shown: readonly FleetAgent[];
-    // Drawn under a head: Active holds more than one phase, and this is one of its waiting groups (never Working), or
-    // Finished's routines, which always have one.
+    // A panel of rows under a head that folds it: one of Active's waiting groups (never Working), or Finished's routines.
+    // Under a query a lane is one headless run, so nothing folds: its matches must all be on screen.
     readonly headed: boolean;
-    // Its cards are drawn as rows (AgentCard `dense`) wherever the board is wide enough for the bigger card: only work in
-    // flight wears that, so what waits to go by itself and a draft read a step down from the turns under way.
-    readonly rows: boolean;
-    // The head folds it. Under a query a lane is one headless run, so nothing folds: its matches must all be on screen.
-    readonly foldable: boolean;
     readonly folded: boolean;
     // Up next's soonest instant (goesAt), which its folded head names: ANY_MOMENT reads as due now, Infinity as no time.
     readonly goesAt: number;
@@ -118,35 +110,24 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         cards,
         shown: cards,
         headed: false,
-        rows: false,
-        foldable: false,
         folded: false,
         goesAt: Number.POSITIVE_INFINITY,
     });
-    // Headed only when it holds more than one phase (a lane of one kind needs no heads to say so) and either is long
-    // enough to want folding or has a group the reader folded: a fold they made keeps its head as the lane shrinks, so
-    // the cards they put away don't spring back open when a turn under way finishes.
     const active = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`active`);
         if (host.filtering.value) {
             // Under the key of the run Active always leads with, so the turns under way stay mounted as a query comes and goes.
             return all.length === 0 ? [] : [{ ...whole(all), key: `working` }];
         }
-        const groups = activeGroups(all, (card) => readingOf(card).phase);
-        const keptFold = groups.some(({ phase }) => phase !== `working` && folded.value.has(phase));
-        const split = groups.length > 1 && (all.length >= HEADS_FROM || keptFold);
-        return groups.map(({ phase, cards }) => {
-            // Working takes no head, so it has no fold either: it is always first, right under the lane's header, and the
-            // turns under way are what the folds give the screen back to.
-            const headed = split && phase !== `working`;
+        return activeGroups(all, (card) => readingOf(card).phase).map(({ phase, cards }) => {
+            // Working takes no head, so it has no fold either: the turns under way are what the folds give the screen back to.
+            const headed = phase !== `working`;
             const shut = headed && folded.value.has(phase);
             return {
                 key: phase,
                 cards,
                 shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards,
                 headed,
-                rows: phase !== `working`,
-                foldable: headed,
                 folded: shut,
                 goesAt: phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : Number.POSITIVE_INFINITY,
             };
@@ -172,8 +153,6 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
                 cards: routines,
                 shown: shut ? routines.filter((card) => card.id === host.selected.value) : routines,
                 headed: true,
-                rows: true,
-                foldable: true,
                 folded: shut,
                 goesAt: Number.POSITIVE_INFINITY,
             },
