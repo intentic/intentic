@@ -62,12 +62,14 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     const ownerHold = useOwnerHold(agentOf, () => yoursToClear.value, () => workspaceRefusal.value);
     // The corner's word and tint, from the projection the rails read too (agentStatus.standingChip): why it needs you,
     // else why the agents it started do (their mark rides along, so their ask never reads as this card's own), else that it
-    // worked since you last looked, else nothing and the resting glyph keeps the corner.
+    // worked since you last looked, else that a review you opened on it did, else nothing and the resting glyph keeps the corner.
     const chip = computed<CardChip | undefined>(() => {
         const agent = agentOf();
         const call = callOf();
         const moved = failure.value?.moved === true;
-        const own = call !== undefined && (attentionReason(agent) === undefined || moved) ? { ...call, family: true as const } : moved ? undefined : standingChip(agent, titleOfAgent);
+        const family = call === undefined ? undefined : { ...call, family: true as const };
+        const asked = family !== undefined && family.news !== true && (attentionReason(agent) === undefined || moved);
+        const own = asked ? family : ((moved ? undefined : standingChip(agent, titleOfAgent)) ?? (family?.news === true ? family : undefined));
         // Files a Sandbox page wrote are not "Your edits": named as the review names them (settingsPages), as the rail's row
         // names them too (settingsChip).
         return settingsChip(own, agent, settingsPages.value, ownerHold.value?.kind === `deleted`);

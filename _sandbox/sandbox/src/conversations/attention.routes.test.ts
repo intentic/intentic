@@ -38,10 +38,13 @@ const routesOver = (agents: readonly AgentSummary[], held: readonly AutomationAp
                 refreshed += 1;
             },
             list: () => [...agents],
-            entry: (id) => (agents.some((one) => one.id === id) ? conversationEntry({ id }) : undefined),
+            entry: (id) => {
+                const found = agents.find((one) => one.id === id);
+                return found === undefined ? undefined : conversationEntry({ id, ...(found.seal === undefined ? {} : { seal: { since: 1, readers: found.seal.readers ?? [] } }) });
+            },
             get: (id) => agents.find((one) => one.id === id),
         }),
-        heldWakes: unstubbed<Services["heldWakes"]>("heldWakes", { list: async () => [...held] }),
+        heldWakes: unstubbed<Services["heldWakes"]>("heldWakes", { read: async () => ({ wakes: [...held], unreadable: [] }) }),
         // Members sign in here: loopback mode (no auth) would make every caller the owner.
         auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}),
     };
@@ -110,6 +113,26 @@ test("a member's own count is only the conversations they answer for, their suba
         needsYou: 2,
         working: 1,
     });
+});
+
+// Nobody answers for an automation's run, so counted by whose conversation it is a failed one was on the Agents tile
+// inside a sandbox and on none of the icons that lead there.
+test("the owner's own count is the Agents tile's: a failed automation run and a held wake wait on them, and on no member", async () => {
+    const held = AutomationApprovalSchema.parse({ id: "wake-1", automationId: "nightly", createdAt: 1 });
+    const origin = { automationId: "nightly", provider: "schedule" };
+    const { routes } = routesOver([agent("a-nightly-1", "error", { origin }), agent("a-nightly-2", "running", { origin: { ...origin, automationId: "hourly" } })], [held]);
+    expect(await call(routes.attentionMine, undefined, { context: asOwner })).toEqual({ needsYou: 2, working: 0 });
+    expect(await call(routes.attentionMine, undefined, { context: asMember("ann@example.com", "collaborator") })).toEqual({ needsYou: 0, working: 0 });
+});
+
+// The board lists a held wake only to those who may read the conversation it continues; a count that took every one said
+// "1" on the icon of a sandbox whose board then showed nothing.
+test("a held wake that continues a private conversation is counted for its readers alone", async () => {
+    const held = AutomationApprovalSchema.parse({ id: "wake-1", automationId: "nightly", createdAt: 1, conversationId: "private" });
+    const { routes } = routesOver([agent("private", "idle", { seal: { readers: [{ email: "ann@example.com" }] } })], [held]);
+    expect(await call(routes.attentionMine, undefined, { context: asMember("ann@example.com", "maintainer") })).toEqual({ needsYou: 1, working: 0 });
+    expect(await call(routes.attentionMine, undefined, { context: asOwner })).toEqual({ needsYou: 0, working: 0 });
+    expect(await call(routes.attention, undefined, { context: asOwner })).toEqual({ needsYou: 0, working: 0 });
 });
 
 test("every member and guest has a home conversation of their own, derived from who they are", async () => {

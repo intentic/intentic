@@ -49,15 +49,16 @@ export const agentsContract = {
         })
         .meta({ floor: "owner", control: "never", panel: false })
         .output(AgentsAttentionSchema),
-    // Every member's own, guests' too: the count a rail chip of the master view wears for this sandbox, over the caller's
-    // own conversations rather than the fleet, so a member's chip never counts somebody else's waiting work.
+    // Every member's own, guests' too: the count a rail chip of the master view wears for this sandbox, by the rule the
+    // Agents tile inside it counts by (models/board/places.ts needsReader), so a member's chip never counts somebody else's
+    // waiting work and never misses theirs.
     attentionMine: procedure
         .route({
             method: "GET",
             path: "/agents/attention/mine",
-            summary: "What needs you, and what is working, of your own conversations",
+            summary: "What needs you yourself, and what of yours is working",
             description:
-                "The same two counts as `attention`, over only the conversations you answer for (and their subagents, through their family's one card). What a sandbox's icon shows in the master view without reading the whole fleet.",
+                "The same two counts as `attention`, for you: the cards waiting on you in the conversations you took part in (a subagent counted through its family's one card), plus, if you run the sandbox, those nobody took part in and the automations waiting for a yes; and which of the conversations you answer for are producing something. What a sandbox's icon shows in the master view without reading the whole fleet.",
         })
         .meta({ guest: true })
         .output(AgentsAttentionSchema),

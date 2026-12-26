@@ -280,7 +280,7 @@ it("reads the sandbox's clock off live frames, never off a reconnect's snapshot 
 
 it("counts the Attention lane on the rail, not unread finishes", () => {
     setAgents([card(`a1`, { seenAt: 1 }), card(`a2`, { seenAt: 1 })], 1);
-    expect([useAgents().unread.value, useAgents().attention.value]).toEqual([2, 0]);
+    expect([useAgents().fleet.value.filter((agent) => agent.unread).length, useAgents().attention.value]).toEqual([2, 0]);
     // A bare awaiting status belongs in Attention even without a raised flag.
     setAgents([card(`a1`), card(`a3`, { status: `awaiting` })], 2);
     expect([idsOf(lanes.value.attention), useAgents().attention.value]).toEqual([[`a3`], 1]);

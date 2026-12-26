@@ -2,6 +2,7 @@ import { sandboxRef } from "@intentic/extension-api";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { computed, type Ref, ref, watch } from "vue";
 import { projectScope, setProjectScope } from "../../../app/projectScope";
+import { boardReader } from "../boardReader";
 import { useAgents } from "../useAgents";
 import { ownerFilter } from "./ownerFilter";
 import { attentionHidden } from "./scopeFleet";
@@ -30,6 +31,7 @@ const hiddenNow = (project: string | undefined, owner: string | undefined): numb
         project,
         owner,
         me: meNow.value,
+        reader: boardReader.value,
     });
 };
 

@@ -253,6 +253,19 @@ describe(`children riding under their parent`, () => {
         expect(lanes.cardOf(helper(`h2`)).id).toBe(`p`);
     });
 
+    // The tab rings and the phone buzzes when a review the reader opened ends (contract board/endings.ts), and its only
+    // place on the board is a row in this card's tray.
+    it(`says a review the reader opened has ended until they read it, and nothing of a subagent's ending`, () => {
+        const review = helper(`r1`, { title: `Review of the release`, unread: true, fresh: { of: `p`, kind: `review`, at: 1 } });
+        const wordOver = (...children: FleetAgent[]) => boardOf([parent, ...children]).lanes.callOf(parent);
+        expect(wordOver(helper(`h1`, { unread: true }), review)).toMatchObject({ label: `New`, loud: false, news: true, hint: { rows: [{ label: `New`, value: `Review of the release` }] } });
+        expect(wordOver(helper(`h1`, { unread: true }))).toBeUndefined();
+        expect(wordOver({ ...review, unread: false })).toBeUndefined();
+        expect(wordOver({ ...review, status: `running` })).toBeUndefined();
+        // What asks something of the reader is said first.
+        expect(wordOver(review, helper(`h2`, { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } }))?.news).toBeUndefined();
+    });
+
     it(`keeps a parent under a query one of its children answered, with that child alone in its tray`, () => {
         const { lanes, filterBy } = boardOf([parent, helper(`h1`, { title: `port the parser` }), helper(`h2`), card(`else`)]);
         filterBy(`parser`);

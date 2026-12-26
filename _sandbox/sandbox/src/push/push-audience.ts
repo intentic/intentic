@@ -1,5 +1,6 @@
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { automationOf } from "@intentic/sandbox-contract/models/agent-stack";
+import { answersTo } from "@intentic/sandbox-contract/models/board/endings";
 import { audienceOf, recordFacts } from "@intentic/sandbox-contract/schemas/agent-people";
 import { NOTHING_TO_SAY } from "@intentic/sandbox-contract/schemas/automation-target";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
@@ -51,19 +52,26 @@ const reportsTo = (entryOf: (id: string) => PersistedAgent | undefined, entry: P
 };
 
 /**
- * Who hears that a turn finished: the people who took part, asking for everything of it. Nobody for a subagent or a
- * fresh review, whose ending wakes the conversation it reports to, which judges it and says what it ends with; nobody for
- * an automation's run, or an outside message's, which answers whoever wrote in; nobody for an extension's run that went
- * well, which the board files as a routine and the editor's chime does not ring for either
- * (shell/browser-tab/browserTab.ts). One of those that failed waits on a person, as its card says. Undefined when nobody
- * hears it.
+ * Who hears that a turn finished: the people who took part, asking for everything of it, where the ending answers to a
+ * reader (sandbox-contract board/endings.ts, which the editor's chime asks too). Not a subagent's or a fresh review's,
+ * which wakes the conversation it reports to; not an automation's run, or an outside message's, which answers whoever
+ * wrote in; not an extension's run that went well. One of those that failed waits on a person, as its card says.
+ * Undefined when nobody hears it.
  */
 const finishedAudience = (entryOf: (id: string) => PersistedAgent | undefined, conversationId: string, ok: boolean): Audience | undefined => {
     const entry = entryOf(conversationId);
-    if (entry === undefined || supervisorOf(entry.identity) !== undefined || automationOf({ id: conversationId, origin: entry.identity.origin }) !== undefined) {
+    if (entry === undefined) {
         return undefined;
     }
-    if (ok && entry.identity.extension !== undefined) {
+    // A conversation filed away is woken by nothing (child-lands.ts wakeParent), so it hears no ending either.
+    const hears = (id: string): boolean => {
+        const above = entryOf(id);
+        return above !== undefined && above.archivedAt === undefined;
+    };
+    const card = { ...entry.identity, id: conversationId };
+    const to = answersTo(card, hears);
+    const failedRun = to === "run" && !ok && automationOf(card) === undefined;
+    if (to !== "reader" && !failedRun) {
         return undefined;
     }
     const emails = audienceOf(recordFacts(entry), "finished");

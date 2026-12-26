@@ -1,16 +1,14 @@
 import { useTheme } from "@intentic/ui/theme";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import { laneOf } from "../../models/agent-status/agentStatus-lanes";
-import { runStackOf } from "@intentic/sandbox-contract/models/agent-stack";
+import { endingHeard } from "@intentic/sandbox-contract/models/board/endings";
 import { callsFor } from "@intentic/sandbox-contract/models/board/places";
-import { heardBy, type Reader } from "@intentic/sandbox-contract/schemas/agent-people";
-import { useAuth } from "../../client/auth/useAuth";
-import { useTier } from "../../client/sandbox/useTier";
+import type { Reader } from "@intentic/sandbox-contract/schemas/agent-people";
 import { type AgentStanding, turnWorking } from "../../models/agent-status/agentStatus-standing";
 import { agentsAttention } from "../../models/fleet/board/agentsTile";
 import { isOpenAlert } from "@intentic/sandbox-contract/schemas/alerts";
 import { useAlertDesk } from "../../models/alerts/useAlertDesk";
-import { parentOf } from "../../models/agent-status/ownership";
+import { boardReader } from "../../models/fleet/boardReader";
 import { type FleetAgent, fleet } from "../../models/fleet/useAgents-fleet";
 import { heldHeard, heldWakes, rosterHeard } from "../../models/fleet/useAgents-registry";
 import { localFace } from "../../app/environments/local";
@@ -53,22 +51,11 @@ const askKeys = (agents: readonly FleetAgent[], reader: Reader): ReadonlySet<str
     );
 };
 
-// A turn the reader is waiting on: one a person started, not a workflow step's, nor a subagent's whose parent is on the
-// board to hear how it went, and one they took part in or follow (agent-people.ts heardBy). Nor an automation's or an
-// extension's run, which the board files at the foot of Finished as a routine (laneGroups.isRoutine), or folded away:
-// an extension's carries no `origin` and names the person it runs for, so main's CI repair rang as a turn they had sent
-// (2026-12-26). The daemon's pushes ask the same (push/push-audience.ts).
-const awaited = (agent: FleetAgent, ids: ReadonlySet<string>, reader: Reader): boolean => {
-    const parent = parentOf(agent.startedBy);
-    return (
-        runStackOf(agent) === undefined && agent.workflow === undefined && (parent === undefined || !ids.has(parent)) && heardBy(agent, reader, `finished`)
-    );
-};
-
-// The turns awaited in this sandbox, split into those running and those settled in Finished.
+// The turns whose ending is the reader's news (board/endings.ts endingHeard, which the daemon's pushes ask too), split into
+// those running and those settled in Finished.
 const turnsOf = (sandbox: string, agents: readonly FleetAgent[], reader: Reader): Omit<TabFrame, `asks`> => {
     const ids = new Set(agents.map((agent) => agent.id));
-    const awaitedHere = agents.filter((agent) => awaited(agent, ids, reader));
+    const awaitedHere = agents.filter((agent) => endingHeard(agent, reader, (id) => ids.has(id)));
     const settled = awaitedHere.filter((agent) => !turnWorking(agent) && laneOf(agent) === `finished`);
     const keys = (of: readonly FleetAgent[]): ReadonlySet<string> => new Set(of.map((agent) => `${sandbox}/${agent.id}`));
     return { working: keys(awaitedHere.filter(turnWorking)), settled: keys(settled), landing: keys(settled.filter((agent) => agent.status === `landing`)) };
@@ -123,9 +110,7 @@ export const startBrowserTab = (): void => {
         { immediate: true },
     );
 
-    const { user } = useAuth();
-    const { canShip } = useTier();
-    const frame = computed(() => frameOf({ email: user.value?.email, operates: canShip.value }));
+    const frame = computed(() => frameOf(boardReader.value));
     // Told to a reader who is away: news that has stood (newsHold.ts).
     const ring = (news: NewsItems): void => {
         if (news.asked.length === 0 && news.finished.length === 0) {

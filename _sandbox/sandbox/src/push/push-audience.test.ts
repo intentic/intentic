@@ -14,6 +14,11 @@ const entries = new Map<string, PersistedAgent>([
     ["sub-a", conversationEntry({ id: "sub-a", identity: { startedBy: childActor("home-1") }, social: { owner: ADA, reactions: [] } })],
     // A review the home opened on sub-a's work hangs under sub-a and reports to the home.
     ["sub-r", conversationEntry({ id: "sub-r", identity: { startedBy: childActor("sub-a"), fresh: { of: "sub-a", kind: "review", at: 1, by: "home-1" } } })],
+    // One Ada opened on it herself.
+    ["ada-r", conversationEntry({ id: "ada-r", identity: { startedBy: childActor("sub-a"), fresh: { of: "sub-a", kind: "review", at: 1 } }, social: { owner: ADA, reactions: [] } })],
+    // A subagent still at work under a conversation that was filed away since: nothing wakes that one.
+    ["filed", { ...conversationEntry({ id: "filed", identity: { startedBy: "ada@example.com" }, social: { owner: ADA, reactions: [] } }), archivedAt: 5 }],
+    ["left", conversationEntry({ id: "left", identity: { startedBy: childActor("filed") }, social: { owner: ADA, reactions: [] } })],
     [
         "chat",
         conversationEntry({
@@ -57,6 +62,9 @@ test("a finished turn is news to who took part and wants all of it; never to a s
     // Bob turned it off, Eve asked only for what waits on her, Fay follows it without having taken part, a reaction is no
     // part. It names the conversation it is about, so the sender can drop whoever that is hidden from.
     expect(await told("chat")).toMatchObject({ emails: ["cy@example.com", "fay@example.com"], about: { startedBy: "bob@example.com", owner: { email: "bob@example.com" } } });
+    for (const hers of ["ada-r", "left"]) {
+        expect(emailsOf(await told(hers))).toEqual(["ada@example.com"]);
+    }
     for (const quiet of ["sub-a", "sub-r", "channel", "ci", "program", "gone"]) {
         expect(await told(quiet)).toBeUndefined();
     }

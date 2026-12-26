@@ -1,4 +1,7 @@
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
+import { endingHeard } from "@intentic/sandbox-contract/models/board/endings";
+import { callsFor } from "@intentic/sandbox-contract/models/board/places";
+import type { Reader } from "@intentic/sandbox-contract/schemas/agent-people";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { computed, type ComputedRef } from "vue";
@@ -96,14 +99,18 @@ export const tabsInLane = (lane: FleetLane): ReadonlySet<string> => {
     );
 };
 
-// The chats waiting on the reader, in the order Next Chat That Needs You walks them, this sandbox's own: Attention first,
-// in its lane's order, then finished news not read yet, oldest first, so a run of presses reads it in the order it came.
-// A workflow step is read through its run's row, never on its own.
-export const needsYouQueue = (fleet: readonly FleetAgent[]): FleetAgent[] => {
+// The chats waiting on the reader, in the order Next Chat That Needs You walks them, this sandbox's own: what the Agents
+// badge counts first (callsFor), in Attention's order, then finished turns the chime would tell them of (endingHeard) and
+// they have not read, oldest first, so a run of presses reads them in the order they came. Never a subagent that reported
+// to its parent, or an automation's or an extension's run: read off each card's own lane and mark, the walk was 44 chats
+// long on a board where none of them was the reader's (2026-12-26).
+export const needsYouQueue = (fleet: readonly FleetAgent[], reader: Reader): FleetAgent[] => {
     const own = fleet.filter((agent) => agent.sandboxId === undefined);
-    const waiting = own.filter((agent) => laneOf(agent) === `attention`).toSorted(attentionLaneOrder);
+    const ids = new Set(own.map((agent) => agent.id));
+    const calling = new Set(callsFor(own, reader).map((call) => call.id));
+    const waiting = own.filter((agent) => calling.has(agent.id)).toSorted(attentionLaneOrder);
     const unread = own
-        .filter((agent) => agent.unread && agent.workflow === undefined && laneOf(agent) === `finished`)
+        .filter((agent) => agent.unread && laneOf(agent) === `finished` && !calling.has(agent.id) && endingHeard(agent, reader, (id) => ids.has(id)))
         .toSorted((a, b) => a.updatedAt - b.updatedAt);
     return [...waiting, ...unread];
 };

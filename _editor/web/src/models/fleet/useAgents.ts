@@ -1,7 +1,7 @@
 import { followHeardPicks } from "./presses/heardPicks";
 import { open, rename, resumeHeldTurn, setAsideLeftOpen, setAutoApprove, setAutoLand, setAvoidAccount, setBreakPolicy, setKeepWarm, setProceed, show, stopJob, stopWatching } from "./useAgents-actions";
 import { archive, archivedFlash, busyIds, dismissNotice, notice, purgeArchived, restore, undoable, undoArchive } from "./useAgents-archive";
-import { agentById, attention, blocking, fleet, forgetFleet, lanes, unread } from "./useAgents-fleet";
+import { agentById, attention, fleet, forgetFleet, lanes } from "./useAgents-fleet";
 import { archived, archiveFailure, archiveLoading, desyncRegistry, heldWakes, loadArchived, markAllSeen, markSeen, refresh, releaseHeld, rosterKnown } from "./useAgents-registry";
 
 // Fleet store: the daemon's agent registry mirrored into the browser, merged with open Conversation tabs by
@@ -34,8 +34,6 @@ export function useAgents() {
         lanes,
         rosterKnown,
         attention,
-        blocking,
-        unread,
         heldWakes,
         releaseHeld,
         refresh,

@@ -1,4 +1,4 @@
-import { attentionCards } from "@intentic/sandbox-contract/models/board/places";
+import { EVERYONES, needsReader } from "@intentic/sandbox-contract/models/board/places";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { pino } from "pino";
@@ -119,7 +119,7 @@ describe("a child's report on its way to an idle parent", () => {
             const sent = frames.slice(1);
             expect(sent.map((frame) => [statusOf(frame, "parent-1"), statusOf(frame, "sub-1")])).toContainEqual(["resuming", "error"]);
             expect(statusOf(sent.at(-1) ?? [], "parent-1")).toBe("running");
-            expect(sent.map((frame) => attentionCards(frame))).toEqual(sent.map(() => 0));
+            expect(sent.map((frame) => needsReader(frame, [], EVERYONES))).toEqual(sent.map(() => 0));
             expect(sent.map((frame) => laneOf(frame.find((agent) => agent.id === "parent-1")!))).not.toContain("finished");
             finish();
         } finally {
@@ -141,7 +141,7 @@ describe("a child's report on its way to an idle parent", () => {
 
         expect(statusOf(frames.at(-1) ?? [], "parent-1")).toBe("idle");
         // Nothing woke it, so the failure is the reader's again, through the parent's card.
-        expect(attentionCards(frames.at(-1) ?? [])).toBe(1);
+        expect(needsReader(frames.at(-1) ?? [], [], EVERYONES)).toBe(1);
     });
 });
 
@@ -176,7 +176,7 @@ describe("a parent that left work open while its subagent works", () => {
 
             expect(frames.length).toBeGreaterThan(0);
             expect(frames.map((frame) => laneOf(parentCard(frame)))).toEqual(frames.map(() => "active"));
-            expect(frames.map((frame) => attentionCards(frame))).toEqual(frames.map(() => 0));
+            expect(frames.map((frame) => needsReader(frame, [], EVERYONES))).toEqual(frames.map(() => 0));
             expect(frames.map((frame) => parentCard(frame).status)).not.toContain("landing");
         } finally {
             preflight.resolve();

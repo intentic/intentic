@@ -93,7 +93,8 @@ const CALLS_NAMED = 3;
 // one row each: what stopped it, and which child it is.
 // The card's own reason outranks it, since that is the ask the card's own presses answer (AgentCard), and it outranks
 // the card's unread mark, as any reason does.
-export type FamilyChip = StandingChip & { readonly hint: Tip };
+// `news`: nothing under the card asks anything; it only has word of an ending (familyNews), which the card's own word outranks.
+export type FamilyChip = StandingChip & { readonly hint: Tip; readonly news?: true };
 export const familyChip = (calls: readonly (AgentStanding & { readonly title?: string })[]): FamilyChip | undefined => {
     const first = calls[0];
     if (first === undefined) {
@@ -110,6 +111,22 @@ export const familyChip = (calls: readonly (AgentStanding & { readonly title?: s
             note: rest > 0 ? t(`agents.childRows.callsMore`, { count: rest }) : undefined,
         },
     };
+};
+
+/**
+ * The corner of a card holding reviews or tests the reader opened on its work (`unread`) that ended since they looked. The
+ * tab's chime and the phone tell the reader of such an ending (sandbox-contract board/endings.ts), and it has no card of
+ * its own to say so, only a row in this one's tray: without the word here a sound led to a board where nothing was new.
+ */
+export const familyNews = (unread: readonly (AgentStanding & { readonly title?: string; readonly unread: boolean; readonly seenAt?: number })[]): FamilyChip | undefined => {
+    const rows = unread.flatMap((session) => {
+        const badge = unreadBadge(session);
+        return badge === undefined ? [] : [{ label: badge.label, value: agentDisplayTitle(session) }];
+    });
+    const first = rows[0];
+    return first === undefined
+        ? undefined
+        : { label: first.label, ...UNREAD_TAG, news: true, hint: { title: t(`agents.words.childAgents`), rows: rows.slice(0, CALLS_NAMED) } };
 };
 
 // WHAT A CARD SAYS OF THE FAILURE IT ENDED ON. The corner already names the kind (attentionReason), so the body spends

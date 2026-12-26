@@ -97,6 +97,14 @@ it(`rings for what stands, and never for a card on its way to somewhere else`, a
     jest.advanceTimersByTime(60_000);
     expect(rung.mock.calls).toEqual([]);
 
+    // A review the reader opened on a card, which hangs under it as a subagent would.
+    const review = { startedBy: `agent:a0`, owner: { email: `ada@example.com`, since: 1 }, fresh: { of: `a0`, kind: `review` as const, at: 1 } };
+    await says(review);
+    await says({ ...review, status: `idle` });
+    jest.advanceTimersByTime(STANDS_MS.finished);
+    expect(rung.mock.calls).toEqual([[`finished`]]);
+    rung.mockReset();
+
     // Main's CI repair, an extension's run named for the reader: a routine at the foot of Finished, until it fails.
     const run = { extension: { id: `intentic.pipelines`, job: `pipeline-repair` } };
     await says(run);

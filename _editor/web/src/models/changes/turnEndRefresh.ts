@@ -22,7 +22,9 @@ export const rereadAsTurnsEnd = (): void => {
     }
     started = true;
     const { conversations } = useChat();
-    const turnsRunning = computed(() => conversations.value.filter((conversation) => conversation.turn.streaming.value).length);
+    // Each turn by its run, not how many there are: one ending as another starts, a queued message's own included, leaves
+    // the count where it was, and the review went on showing what stood before it.
+    const turnsRunning = computed(() => conversations.value.flatMap((conversation) => conversation.turn.liveRun.value ?? []));
     const refreshReviewable = throttleTrailing(() => {
         // The timeline is cheap and a land's own commits belong on it; the review is neither, so it waits (useChanges.ts
         // gates its read on the same flag).
@@ -34,7 +36,7 @@ export const rereadAsTurnsEnd = (): void => {
         void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
     }, TURN_END_REFRESH_MS);
     watch(turnsRunning, (now, was) => {
-        if (now < was) {
+        if (was.some((run) => !now.includes(run))) {
             refreshReviewable();
         }
     });

@@ -4,8 +4,7 @@ import { connectedSandboxes } from "../sandbox/live/roster";
 import { landOnAfterSwitch } from "../sandbox/sandboxScreen";
 import { page, toInside } from "../../lib/routes/links";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { turnInFlight } from "../agent-status/agentStatus-standing";
-import { answeredAt } from "../agent-status/answeredAt";
+import { unreadSince } from "../agent-status/answeredAt";
 import { readInFront } from "./readInFront";
 import type { FleetAgent } from "./useAgents-fleet";
 import { endedHere, overlaid } from "./useAgents-provisional";
@@ -22,7 +21,7 @@ const { sandboxes, activeSandboxId } = useSandbox();
 export const sandboxesElsewhere = computed(() => connectedSandboxes(sandboxes.value).length > 1);
 
 // Every other box's agents in card shape, for a conversation placed there (its detail page, a drag, a parent's mark): the parts only a conversation can answer (`open`, `unsent`) are read from
-// this browser's tabs or are false, never guessed. `unread` is derived the same way the local fleet derives it.
+// this browser's tabs or are false, never guessed.
 // (id, sandbox) as one string, since that pair is an agent's identity across boxes and a Map wants one key.
 const cardKey = (sandboxId: string, agentId: string): string => `${sandboxId}/${agentId}`;
 
@@ -42,7 +41,7 @@ export const otherFleet = computed<readonly FleetAgent[]>(() => {
                 // Unsent words exist in exactly one place, the composer in front of the user, so this is read from the
                 // tab or is false.
                 unsent: tab?.unsent ?? false,
-                unread: !turnInFlight(agent) && answeredAt(agent) > (agent.seenAt ?? 0),
+                unread: unreadSince(agent),
             };
             // A press on this card from here draws at once; this box is polled, so its roster is the slow half.
             const shown = overlaid(card, agent, box.sandbox.id);

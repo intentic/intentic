@@ -1,13 +1,10 @@
 import { sandboxValue } from "@intentic/extension-api";
 import type { QueuedServing } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReaction, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { cardsFor, finishedNeedsReland, underParent } from "@intentic/sandbox-contract/models/board/places";
+import { finishedNeedsReland, needsReader, underParent } from "@intentic/sandbox-contract/models/board/places";
 import { useNow } from "@intentic/ui/async";
 import { computed, effectScope, watch } from "vue";
 import { type FleetLane, laneOf, NO_ATTENTION } from "../agent-status/agentStatus-lanes";
-import { useAuth } from "../../client/auth/useAuth";
-import { useAccess } from "../../client/sandbox/access/useAccess";
-import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import {
     awaitingUser,
     blocked,
@@ -18,7 +15,7 @@ import {
     turnInFlight,
     unregistered,
 } from "../agent-status/agentStatus-standing";
-import { answeredAt } from "../agent-status/answeredAt";
+import { unreadSince } from "../agent-status/answeredAt";
 import { draftFacts, type DraftFacts, draftReactions, sandboxKeepsDrafts } from "../conversations/drafts/composerDrafts";
 import { type TabFacts, unasked } from "../conversations/tabs/tabFacts";
 import { rememberedProviderFor } from "../conversations/run/turnDefaults";
@@ -27,6 +24,7 @@ import { chatStrip } from "../conversations/panel/useChat-strip";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { asStarted, endedHere, overlaid } from "./useAgents-provisional";
 import { parentOf } from "../agent-status/ownership";
+import { boardReader } from "./boardReader";
 import { readInFront } from "./readInFront";
 import { archived, fingerprintOf, heldWakes, markSeen, registry, sameEntries } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
@@ -281,7 +279,7 @@ export const fleet = computed<FleetAgent[]>(() => {
             const card: FleetAgent = {
                 ...agent,
                 open: open !== undefined,
-                unread: !turnInFlight(agent) && answeredAt(agent) > (agent.seenAt ?? 0),
+                unread: unreadSince(agent),
                 unsent: tab !== undefined,
                 draftAt: tab?.at,
             };
@@ -325,18 +323,9 @@ export const withKeptWords = (agent: FleetAgent): FleetAgent => {
     return draft === undefined ? agent : { ...agent, unsent: true, draftAt: draft.since };
 };
 
-// Two headline counts, kept apart since the header renders both: blocked-on-user vs. merely unread.
-export const blocking = computed(() => fleet.value.filter(blocked).length);
-export const unread = computed(() => fleet.value.filter((agent) => agent.unread).length);
-// The rail badge names the Attention lane, as the board draws it (board/places.ts attentionCards): unread updates in Active
-// or Finished keep their card chip but do not claim the reader is needed, a child agent counts only through its
-// family's one card, and a held wake has no agent card yet and leads that lane on its own. Narrowed to what waits on the
-// reader (board/places.ts cardsFor): a card in a conversation they took no part in is somebody else's to answer, and a held wake
-// is for whoever runs the sandbox.
-export const attention = computed(() => {
-    const reader = { email: useAuth().user.value?.email, operates: tierAtLeast(useAccess().tier.value ?? `owner`, `maintainer`) };
-    return cardsFor(fleet.value, reader) + (reader.email === undefined || reader.operates ? heldWakes.value.length : 0);
-});
+// The rail badge names the Attention lane as it waits on this reader (board/places.ts needsReader): unread updates in
+// Active or Finished keep their card chip but do not claim the reader is needed.
+export const attention = computed(() => needsReader(fleet.value, heldWakes.value, boardReader.value));
 
 // Marks the focused conversation seen the moment it updates, but only while the reader is at this window (readInFront.ts);
 // otherwise it stays unread for the badge.

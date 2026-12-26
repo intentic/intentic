@@ -193,20 +193,13 @@ export const placeShown = (shown: AgentStanding, { rides }: BoardPlace): BoardPl
     return rides === undefined ? own : { ...own, rides: { under: rides.under, asks: moreUrgent(own.lane, rides.asks) === own.lane ? rides.asks : own.lane } };
 };
 
-// Every agent calling the reader, each with the card it is drawn on: its own, or its family's where it rides one. The
-// count below is the cards; the browser tab's chime wants the callers, so a second child calling under a family already
-// in Attention is news although the lane's count does not move.
-export const attentionCalls = (agents: readonly PlacedAgent[]): readonly { readonly id: string; readonly card: string }[] => {
-    const places = placesOf(agents);
-    return [...places].flatMap(([id, place]) => ((place.rides?.asks ?? place.lane) === "attention" ? [{ id, card: cardIn(places, id) }] : []));
-};
-
-// How many cards the board's Attention lane draws for one fleet: an agent in Attention is a card of its own, except one
-// riding under another card, which lifts that card to Attention only when it calls the reader. A family counts once however
-// many of its children call. The rail badge's count, for this sandbox's fleet and another's alike, so the badge cannot
-// disagree with the lane it names.
-export const attentionCards = (agents: readonly PlacedAgent[]): number => cardCount(attentionCalls(agents));
-const cardCount = (calls: readonly { readonly card: string }[]): number => new Set(calls.map((call) => call.card)).size;
+// Every agent calling somebody, each with the card it is drawn on: its own, or its family's where it rides one. A count
+// is the cards, so a family counts once however many of its children call; the browser tab's chime wants the callers, since
+// a second child calling under a family already in Attention is news although the lane's count does not move.
+type Call = { readonly id: string; readonly card: string };
+const callsIn = (places: ReadonlyMap<string, BoardPlace>): readonly Call[] =>
+    [...places].flatMap(([id, place]) => ((place.rides?.asks ?? place.lane) === "attention" ? [{ id, card: cardIn(places, id) }] : []));
+export const attentionCalls = (agents: readonly PlacedAgent[]): readonly Call[] => callsIn(placesOf(agents));
 
 // WHICH OF THOSE CALLS ARE THIS READER'S: the daemon's word on a card is one for every reader, and who it waits on is this
 // function of the two (agent-people.ts heardBy), by the rule the daemon's pushes follow, so the tab's chime, its mark and
@@ -214,30 +207,45 @@ const cardCount = (calls: readonly { readonly card: string }[]): number => new S
 // shows everything.
 export type HeardAgent = PlacedAgent & AudienceFacts;
 
-/**
- * The calls among the fleet's that wait on the reader: each judged by the card it rides (its family's top, or its
- * automation's latest run), as the daemon judges a card down a family by the people of the conversation at its top.
- */
-export const callsFor = (agents: readonly HeardAgent[], reader: Reader): readonly { readonly id: string; readonly card: string }[] => {
+// Whether what a conversation asks waits on the reader, judged by the card it rides (its family's top, or its automation's
+// latest run), as the daemon judges a card down a family by the people of the conversation at its top.
+const askedIn = (places: ReadonlyMap<string, BoardPlace>, agents: readonly HeardAgent[], reader: Reader): ((id: string) => boolean) => {
     const byId = new Map(agents.map((agent) => [agent.id, agent] as const));
-    return attentionCalls(agents).filter((call) => {
-        const card = byId.get(call.card);
+    return (id) => {
+        const card = byId.get(cardIn(places, id));
         return card === undefined || heardBy(card, reader, "asks");
-    });
+    };
 };
 
-/** How many cards wait on the reader: the Attention lane's count, narrowed to what is theirs. */
-export const cardsFor = (agents: readonly HeardAgent[], reader: Reader): number => cardCount(callsFor(agents, reader));
+/** Whether what the conversation `id` asks is this reader's to answer. One the fleet does not hold is anybody's. */
+export const asksReader = (agents: readonly HeardAgent[], reader: Reader): ((id: string) => boolean) => askedIn(placesOf(agents), agents, reader);
 
-// What one fleet owes the person and how much of it is under way, as the desktop app's status bar and the sandbox
-// switcher count it: the Attention lane's cards as the board draws them (attentionCards) plus held automation wakes,
-// which lead that lane with no card of their own; and the turns producing something right now (turnWorking).
+/** The calls among the fleet's that wait on the reader. */
+export const callsFor = (agents: readonly HeardAgent[], reader: Reader): readonly Call[] => {
+    const places = placesOf(agents);
+    const theirs = askedIn(places, agents, reader);
+    return callsIn(places).filter((call) => theirs(call.id));
+};
+
+/**
+ * HOW MANY THINGS WAIT ON THE READER, the one count every badge draws: the Agents tile, the tab, the desktop app's bar, and
+ * a sandbox's icon on Home and on a phone. The Attention lane's cards that are theirs, a family once, and for whoever runs
+ * the sandbox the held automation wakes, which lead that lane with no card of their own.
+ */
+export const needsReader = (agents: readonly HeardAgent[], held: readonly Pick<AutomationApproval, "id">[], reader: Reader): number =>
+    new Set(callsFor(agents, reader).map((call) => call.card)).size + (reader.email === undefined || reader.operates ? held.length : 0);
+
+/** The owner's own tools, signed in as nobody: everything on the board is theirs to hear. */
+export const EVERYONES: Reader = { email: undefined, operates: true };
+
+// What one fleet owes a reader and how much of it is under way, as the desktop app's status bar and the sandbox switcher
+// count it: what waits on them (needsReader), and the turns producing something right now (turnWorking).
 export interface FleetAttention {
     readonly needsYou: number;
     readonly working: number;
 }
 
-export const fleetAttention = (agents: readonly PlacedAgent[], held: readonly Pick<AutomationApproval, "id">[]): FleetAttention => ({
-    needsYou: attentionCards(agents) + held.length,
+export const fleetAttention = (agents: readonly HeardAgent[], held: readonly Pick<AutomationApproval, "id">[], reader: Reader = EVERYONES): FleetAttention => ({
+    needsYou: needsReader(agents, held, reader),
     working: agents.filter(turnWorking).length,
 });

@@ -11,6 +11,7 @@ import { insideRun, runIdsInLedger } from "../useWorkflowRuns";
 import { boardOwners, type OwnerLook } from "../../agent-status/ownership";
 import { holdOwnerFilter, ownerFilter } from "./ownerFilter";
 import { heldWakeInProject, runInProject } from "./projectMembership";
+import { boardReader } from "../boardReader";
 import { attentionHidden, scopeFleet } from "./scopeFleet";
 import { type ChildFold, foldChildren, steadyFold } from "./childFold";
 
@@ -123,7 +124,7 @@ export const useBoardScope = (host: ScopeHost) => {
     );
     // Items needing the reader that the open project keeps off the board, for the Attention lane to offer.
     const attentionElsewhere = computed(() =>
-        attentionHidden({ fleet: agents.fleet.value, held: agents.heldWakes.value, roles: roles.value, project: projectScope.value, owner: undefined, me: host.me.value }),
+        attentionHidden({ fleet: agents.fleet.value, held: agents.heldWakes.value, roles: roles.value, project: projectScope.value, owner: undefined, me: host.me.value, reader: boardReader.value }),
     );
     // The store's own grouping while nothing narrows the board.
     const scopedLanes = computed<Record<FleetLane, FleetAgent[]>>(() =>

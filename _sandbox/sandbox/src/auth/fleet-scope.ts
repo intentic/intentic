@@ -45,7 +45,7 @@ export const provenanceOf = ({ identity, social, seal }: Pick<PersistedAgent, "i
     seal,
 });
 
-// Whether the caller answers for or started it: a guest's whole reach, and what a member's own counts read (attention.routes.ts).
+// Whether the caller answers for or started it: a guest's whole reach, and whose work a member's own count of what is working reads (attention.routes.ts).
 export const theirs = (caller: Caller, agent: Provenance): boolean =>
     (agent.owner !== undefined && sameEmail(agent.owner.email, caller.email)) ||
     (agent.startedBy !== undefined && sameEmail(agent.startedBy, caller.email));

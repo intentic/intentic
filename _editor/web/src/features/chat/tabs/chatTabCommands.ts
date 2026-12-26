@@ -1,6 +1,7 @@
 import type { Disposable } from "@intentic/extension-api";
 import { onScopeDispose } from "vue";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { boardReader } from "../../../models/fleet/boardReader";
 import { canArchive } from "../../../models/fleet/useAgents-fleet";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { registerBuiltin } from "../../../workbench/commands/builtinCommands";
@@ -52,7 +53,7 @@ const splitBeside = (): void => {
 const nextNeedsYou = (): void => {
     const { fleet, open } = useAgents();
     const activeId = useChat().activeId.value;
-    const queue = needsYouQueue(fleet.value);
+    const queue = needsYouQueue(fleet.value, boardReader.value);
     const at = queue.findIndex((agent) => agent.id === activeId);
     const next = queue[(at + 1) % Math.max(queue.length, 1)];
     if (next !== undefined && next.id !== activeId) {

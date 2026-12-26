@@ -2,7 +2,9 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import { computed, type Ref, shallowRef } from "vue";
 import { holdsTerm } from "./holdsTerm";
 import type { SubagentRoster } from "../subagentRoster";
-import { type FamilyChip, familyChip } from "../../agent-status/agentStatus-chips";
+import { personsSession } from "@intentic/sandbox-contract/models/agent-standing";
+import { type FamilyChip, familyChip, familyNews } from "../../agent-status/agentStatus-chips";
+import { laneOf } from "../../agent-status/agentStatus-lanes";
 import { clearable, type FleetAgent, withKeptWords } from "../useAgents-fleet";
 import { insideRun } from "../useWorkflowRuns";
 import {
@@ -79,7 +81,20 @@ export const useBoardTrays = (host: TraysHost) => {
         }
         return chips;
     });
-    const callOf = (card: FleetAgent): FamilyChip | undefined => (card.archivedAt === undefined ? callChips.value.get(cardKey(card)) : undefined);
+    // The reader's own reviews and tests under a card that ended since they looked. Apart from the calls, so that a chip
+    // there stays the same object while only a tray moves.
+    const newsChips = computed(() => {
+        const chips = new Map<string, FamilyChip>();
+        for (const [key, children] of scope.boardChildren.value) {
+            const chip = familyNews(children.filter((child) => child.unread && personsSession(child) && laneOf(child) === `finished`));
+            if (chip !== undefined) {
+                chips.set(key, chip);
+            }
+        }
+        return chips;
+    });
+    const callOf = (card: FleetAgent): FamilyChip | undefined =>
+        card.archivedAt === undefined ? (callChips.value.get(cardKey(card)) ?? newsChips.value.get(cardKey(card))) : undefined;
     // What a card's runtime ran in-process, and what it spawned that has no conversation yet, which the roster holds for
     // this sandbox's cards alone: another box's card has its own daemon's roster, which this board does not read.
     const subagentsOf = (card: FleetAgent): readonly SubagentSession[] =>

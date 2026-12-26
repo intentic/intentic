@@ -1,4 +1,3 @@
-import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import { type Automation, AutomationSchema, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import type { AutomationConflict } from "@intentic/sandbox-contract/schemas/automation-revisions";
 import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
@@ -22,6 +21,7 @@ import { opt } from "../opt.js";
 import { nextRunOf, sandboxZone } from "./schedule-zone.js";
 import { declineHeldWake, withdrawApprovalPush } from "./held-wake-answers.js";
 import { HeldWakeNotApproved } from "./held-wakes-store.js";
+import { heldWakesShown } from "./held-wakes-shown.js";
 import { fireAutomation, recordHeldWake, runHeldWake } from "./fire/automation-fire.js";
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
@@ -184,12 +184,9 @@ export const createAutomationsRoutes = (services: Services) => {
             );
             return { ok: true } as const;
         }),
-        // The readable holds, and the names of any file in the queue this build cannot read: reported, never dropped.
-        // A held wake carries the message that woke it: listed only to those who may read the conversation it continues.
         pendingList: i.pendingList.handler(async ({ context }) => {
-            const { wakes, unreadable } = await services.heldWakes.read();
-            const reads = conversationReader(context.identity, registryProvenance(services.agents));
-            return { approvals: wakes.filter((wake) => reads(wake.conversationId)), unreadable };
+            const { wakes, unreadable } = await heldWakesShown(services, context.identity);
+            return { approvals: wakes, unreadable };
         }),
         // Approve a held wake: run it now with its snapshotted payload (the guard already ran when it was held); then
         // drop the queue entry. The owner's yes is recorded against the hold before it leaves and checked as it does

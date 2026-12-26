@@ -1,5 +1,5 @@
 import { heardBy, type Reader } from "../../schemas/agent-people.js";
-import { attentionCalls, callsFor, cardIn, cardsFor, type PlacedAgent, placeShown, placesOf } from "./places.js";
+import { asksReader, attentionCalls, callsFor, cardIn, EVERYONES, needsReader, type PlacedAgent, placeShown, placesOf } from "./places.js";
 import { NO_ATTENTION } from "../agent-lanes.js";
 
 describe("placesOf", () => {
@@ -174,7 +174,18 @@ const fleet = [
 
 test("a reader hears the cards of what they took part in and did not turn off, and nothing of anyone else's", () => {
     expect(callsFor(fleet, ADA).map((call) => call.id)).toEqual([`mine`, `joined`]);
-    expect(cardsFor(fleet, ADA)).toBe(2);
+    expect(needsReader(fleet, [], ADA)).toBe(2);
+});
+
+test("a held wake waits on whoever runs the sandbox, and on nobody else", () => {
+    const held = [{ id: `wake-1` }];
+    expect([needsReader(fleet, held, OWNER), needsReader(fleet, held, ADA)]).toEqual([3, 2]);
+});
+
+// A subagent carries the owner its parent had, not the people who joined the parent since.
+test("what a subagent asks is asked of the people on the card it rides under", () => {
+    const family = [{ ...fleet[2]!, status: `running` as const, attention: none }, { id: `sub`, ...asking, startedBy: `agent:joined`, owner: { email: `bob@example.com`, since: 1 } }];
+    expect([asksReader(family, ADA)(`sub`), asksReader(family, { ...ADA, email: `cy@example.com` })(`sub`)]).toEqual([true, false]);
 });
 
 // As on the daemon: a card nobody hears is an agent stopped for good, so one whose only person turned it off goes up too.
@@ -184,7 +195,7 @@ test("a card nobody took part in, or whose people all turned it off, waits on wh
 });
 
 test("the owner's own tools, signed in as nobody, hear everything", () => {
-    expect(cardsFor(fleet, { email: undefined, operates: true })).toBe(5);
+    expect(needsReader(fleet, [], EVERYONES)).toBe(5);
 });
 
 test("asking only for what waits on you keeps the cards and drops the finished turns", () => {
