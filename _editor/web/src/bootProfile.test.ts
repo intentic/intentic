@@ -72,6 +72,7 @@ const boot = (path: string, browser: Browser = {}, os: Os = `light`) => {
 
 const DAYLIGHT = [undefined, undefined];
 const SANCTUM = [`dark`, `sanctum`];
+const SUNSET = [`dark`, `sanctum-sunset`];
 
 /** What a Theme row look resolves to on a screen: useTheme's and useSkin's own rule. */
 const wornOf = (row: ThemeRow, os: Os) => {
@@ -105,16 +106,18 @@ describe(`arriving with a profile`, () => {
         [`a profile it does not ship`, link(`/login`, `constructor`), {}],
         [`only the site's cookie`, `/login`, { cookie: `_ga=GA1.1.1; ${PROFILE_COOKIE}=desk; other=1` }],
     ])(`stores nothing and leaves the address alone for %s`, (_what, path, browser) => {
-        expect(boot(path, browser, `dark`)).toMatchObject({ stored: {}, url: undefined, look: SANCTUM });
+        expect(boot(path, browser, `dark`)).toMatchObject({ stored: {}, url: undefined, look: SUNSET });
     });
 });
 
 describe(`the light the first frame is painted in`, () => {
-    // Dark is Sanctum, which has no daylight dress of its own; daylight is what a browser that cannot be asked gets.
     it.each<[string, Record<string, string>, Os, (string | undefined)[]]>([
-        [`a dark system`, {}, `dark`, SANCTUM],
-        [`a light system`, {}, `light`, DAYLIGHT],
-        [`a browser that cannot be asked`, {}, `silent`, DAYLIGHT],
+        [`the Sunset default on a dark system`, {}, `dark`, SUNSET],
+        [`the Sunset default on a light system`, {}, `light`, SUNSET],
+        [`the Sunset default without a system query`, {}, `silent`, SUNSET],
+        [`a dark system`, { [SCHEME]: `system` }, `dark`, SANCTUM],
+        [`a light system`, { [SCHEME]: `system` }, `light`, DAYLIGHT],
+        [`daylight when System cannot be queried`, { [SCHEME]: `system` }, `silent`, DAYLIGHT],
         [`light pinned over a dark system`, { [SCHEME]: `light` }, `dark`, DAYLIGHT],
         [`dark pinned over a light system`, { [SCHEME]: `dark` }, `light`, SANCTUM],
         [`no skin pinned under a dark system`, { [SKIN]: `none` }, `dark`, SANCTUM],

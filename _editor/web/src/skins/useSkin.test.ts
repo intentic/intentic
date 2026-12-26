@@ -44,12 +44,23 @@ beforeEach(() => {
 });
 
 describe(`useSkin`, () => {
-    it(`wears sanctum when nobody has chosen and the system is dark`, async () => {
+    it(`wears Sunset when nobody has chosen and the system is dark`, async () => {
         systemIs(`dark`);
         const { useSkin } = await load();
 
-        expect(useSkin().skin.value).toBe(`sanctum`);
-        expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
+        expect(useSkin().skin.value).toBe(`sanctum-sunset`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
+    });
+
+    it(`keeps an explicit dark scheme when switching from the default to Silver`, async () => {
+        useTheme().set(`dark`);
+        localStorage.clear();
+        const { useSkin } = await load();
+
+        useSkin().setSkin(`silver`);
+
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
+        expect(localStorage.getItem(`ui-skin`)).toBe(`silver`);
     });
 
     it(`restores a pinned skin over what the system would have asked for`, async () => {
@@ -71,7 +82,7 @@ describe(`useSkin`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
     });
 
-    it(`treats a stored value that is not a skin as nobody having chosen`, async () => {
+    it(`follows the system for an unknown stored skin`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `neon`);
         const { useSkin } = await load();

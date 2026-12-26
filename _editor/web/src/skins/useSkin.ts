@@ -1,5 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { definePreference, storedPreference } from "@intentic/ui/preference";
+import { choosePreference, definePreference, storedPreference } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
 
 // A skin (`sanctum`, `sanctum-sunset`, `silver`) is the workspace's whole look, applied as one `data-skin` attribute on
@@ -66,7 +66,13 @@ const skin: ComputedRef<Skin> = computed(() => {
 watch(skin, apply, { immediate: true, flush: `sync` });
 
 const setSkin = (value: SkinChoice): void => {
-    choice.value = value;
+    // Picking the implicit default leaves the ref unchanged. Persist it so the other half of the look
+    // cannot turn this missing skin into System on reload.
+    if (value === `sanctum-sunset` && choice.value === value && storedPreference(STORAGE_KEY) === null) {
+        choosePreference(STORAGE_KEY, value);
+    } else {
+        choice.value = value;
+    }
     // Only an explicit pick of the skin drags the scheme with it: `system` is already agreeing with the scheme, and
     // forcing dark there would pin the very setting the reader just handed back to the OS.
     if (isDarkSkin(value)) {

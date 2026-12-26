@@ -1,5 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { definePreference, storedPreference } from "./preference.js";
+import { choosePreference, definePreference, storedPreference } from "./preference.js";
 
 export type ColorScheme = "light" | "dark";
 /** What the setting holds. `system` follows the OS when chosen; an untouched app starts in the Sunset look. */
@@ -77,7 +77,13 @@ const handed: ComputedRef<SchemeChoice | undefined> = computed(() => given.value
 watch(scheme, apply, { immediate: true, flush: `sync` });
 
 const set = (value: SchemeChoice): void => {
-    choice.value = value;
+    // Picking the implicit default leaves the ref unchanged. Persist it so the other half of the look
+    // cannot turn this missing scheme into System on reload.
+    if (value === `dark` && choice.value === value && storedPreference(STORAGE_KEY) === null) {
+        choosePreference(STORAGE_KEY, value);
+    } else {
+        choice.value = value;
+    }
 };
 
 /** Wears `value` over the setting without storing it; undefined hands the scheme back to the setting. */
