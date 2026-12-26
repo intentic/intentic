@@ -572,10 +572,11 @@ const act = (asked: LocalBrowserAct): void => {
         case `closeNative`:
             natives = natives.filter((native) => native.window !== asked.window);
             break;
-        case `navigate`:
+        case `navigate`: {
+            const to = URL.parse(asked.url);
             // An address of the sandboxes' is one, and a website is opened beside one, never in its place.
-            if (asked.url.startsWith(EDITOR)) {
-                goInto(asked.url.slice(EDITOR.length) || `/`);
+            if (to?.origin === EDITOR) {
+                goInto(`${to.pathname}${to.search}${to.hash}`);
             } else if (state.tabs.find((tab) => tab.id === asked.id)?.drawn !== undefined) {
                 open(asked.url);
             } else {
@@ -583,6 +584,7 @@ const act = (asked: LocalBrowserAct): void => {
                 arrive(asked.id, asked.url);
             }
             break;
+        }
         case `read`:
             turnToRead(asked.id, asked.on);
             break;
