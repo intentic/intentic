@@ -7,7 +7,7 @@
 # OS_WORK        where the kernel is unpacked and built, kept between runs (default: ~/.cache/intentic-os)
 # IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
 #                that runs containers and knows nothing of sandboxes
-# OS_APP         the desktop app's .deb for the desktop edition (default: the release nix/desktop.nix names)
+# OS_APP         the desktop app's .deb for the desktop edition (default: the newest release, fetched at every build)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
 # and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
 # OS_RELEASE_CERT, OS_HARNESS, OS_EXTRA_CMDLINE
@@ -23,6 +23,25 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 linux=7.3.10
 linux_sha256=42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
+
+# ---- the desktop app, which is what the desktop edition shows: OS_APP, or the newest release. It is not named in this
+# folder like the other downloads: that is the app of the day somebody last edited it, and a PC built from this folder on
+# 2026-12-26 came up with the screen of four days before, which was gone everywhere else.
+if [ "${OS_EDITION:-}" = desktop ] && [ -z "${OS_APP:-}" ]; then
+  releases=https://github.com/intentic/intentic/releases version=
+  while read -r sha256 name; do
+    name=${name#./}
+    if [[ $name =~ ^Intentic-([0-9.]+)-amd64\.deb$ ]]; then version=${BASH_REMATCH[1]}; break; fi
+  done <<< "$(curl -fsSL --retry 3 "$releases/latest/download/SHA256SUMS")"
+  [ -n "$version" ] || { echo "the newest release at $releases has no app for this system" >&2; exit 1; }
+  OS_APP=$work/app/$name
+  if ! echo "$sha256  $OS_APP" | sha256sum --check --status 2> /dev/null; then
+    rm -rf "$work/app" && mkdir -p "$work/app"
+    curl -fsSL --retry 3 -o "$OS_APP" "$releases/download/v$version/$name"
+    echo "$sha256  $OS_APP" | sha256sum --check --quiet
+  fi
+  echo "the app: $version, the newest release"
+fi
 
 # Both before either is read: the first brings a PATH of its own, without Nix on it.
 nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null

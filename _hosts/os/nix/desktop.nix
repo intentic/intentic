@@ -1,27 +1,62 @@
-# The desktop edition's programs, laid over the server's root: a compositor, sound, notifications, a browser and the
-# Intentic app. They are ordinary packages with their libraries beside them, so they sit in /nix/store inside the
-# verified root, and nothing of them is on the path the machine starts by.
-{ pkgs, deb ? "" }:
+# The desktop edition's programs, laid over the server's root: a compositor, sound, notifications and the Intentic app,
+# whose Intentic Browser is the screen. They are ordinary packages with their libraries beside them, so they sit in
+# /nix/store inside the verified root, and nothing of them is on the path the machine starts by.
+#
+# `deb` is the app's package. It is not named here: ../build.sh takes the newest release.
+{ pkgs, deb }:
 let
   inherit (pkgs) lib;
 
-  # The app as it was released, or `deb`. Its libraries are WebKit's and GTK's.
-  app = pkgs.stdenv.mkDerivation rec {
+  unpacked = pkgs.runCommand "intentic-desktop-unpacked" { nativeBuildInputs = [ pkgs.dpkg ]; } ''
+    dpkg-deb -x ${/. + deb} $out
+    dpkg-deb -f ${/. + deb} Version | tr -d '\n' > $out/version
+  '';
+
+  # The app. The libraries it links are WebKit's and GTK's; the Chromium its browser is drawn by is `engine`.
+  app = pkgs.stdenv.mkDerivation {
     pname = "intentic-desktop";
-    version = "1.468.0";
-    src = if deb != "" then /. + deb else pkgs.fetchurl {
-      url = "https://github.com/intentic/intentic/releases/download/v${version}/Intentic-${version}-amd64.deb";
-      sha256 = "7435d71e01f03743dd517883c905a4d92f8c25db89c69674af5f77f769ebeedf";
-    };
-    nativeBuildInputs = with pkgs; [ dpkg autoPatchelfHook wrapGAppsHook3 ];
+    version = builtins.readFile "${unpacked}/version";
+    src = unpacked;
+    nativeBuildInputs = with pkgs; [ autoPatchelfHook wrapGAppsHook3 ];
     buildInputs = with pkgs; [ webkitgtk_4_1 gtk3 libsoup_3 glib-networking libayatana-appindicator stdenv.cc.cc.lib ]
       ++ (with gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad pkgs.pipewire ]);
-    unpackPhase = "dpkg-deb -x $src .";
+    # The app says where it is when it starts the program that needs it.
+    autoPatchelfIgnoreMissingDeps = [ "libcef.so" ];
     dontStrip = true;
     # The machine's own `ic` is the one that counts here, and it is not in this package.
     installPhase = "mkdir -p $out; cp -r usr/* $out/; rm $out/bin/intentic-ic; ln -s /usr/bin/ic $out/bin/intentic-ic";
-    preFixup = ''gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]})'';
+    preFixup = ''
+      gappsWrapperArgs+=(--prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pkgs.libayatana-appindicator ]})
+      ${lib.optionalString (engine != null) "gappsWrapperArgs+=(--set INTENTIC_BROWSER_ENGINE ${engine})"}
+    '';
   };
+
+  # Our own Chromium (_editor/browser-engine), the one this version of the app was checked with. Elsewhere the app fetches
+  # it once the browser is opened; here the browser is the screen, so it is in the image. An app that names none, as one
+  # built from a checkout does, is drawn by WebKit.
+  named = "${unpacked}/usr/lib/Intentic/browser-engine/engine.json";
+  engine = if !builtins.pathExists named then null else let said = builtins.fromJSON (builtins.readFile named); in
+    pkgs.stdenv.mkDerivation {
+      pname = "intentic-browser-engine";
+      version = said.chromium;
+      src = pkgs.fetchurl { inherit (said) url sha256; };
+      nativeBuildInputs = with pkgs; [ zstd autoPatchelfHook ];
+      buildInputs = engineLibraries;
+      # What Chromium opens by name once it runs: the graphics driver's front, sound, GTK's look, cameras and recording. Its
+      # libraries do that, not its program, so each of them is told where to look (`runtimeDependencies` tells programs only).
+      appendRunpaths = [ (lib.makeLibraryPath (with pkgs; [ libglvnd libpulseaudio pipewire gtk3 systemdLibs ])) ];
+      sourceRoot = "engine";
+      unpackPhase = "mkdir engine; tar -I 'zstd --long=26' --strip-components=1 -C engine -xf $src";
+      # What a program is built against, and nothing runs.
+      installPhase = "rm -rf include cmake libcef_dll CMakeLists.txt; mkdir $out; cp -r . $out/";
+      # Nor may it lead to what it was made with, which would come along into the image.
+      disallowedReferences = [ pkgs.stdenv.cc.cc pkgs.zstd ];
+      dontStrip = true;
+    };
+  engineLibraries = with pkgs; [
+    alsa-lib at-spi2-core cairo cups dbus expat glib libgbm libxkbcommon nspr nss pango stdenv.cc.cc.lib systemdLibs
+    libx11 libxcb libxcomposite libxdamage libxext libxfixes libxrandr
+  ];
 
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
@@ -38,7 +73,7 @@ let
     ignoreCollisions = true;
   };
 in
-pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app fonts programs; }; } ''
+pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts programs; }; } ''
   mkdir -p $out/bin
   for p in ${lib.concatStringsSep " " (map (p: "${lib.getBin p}") programs)}; do
     for f in $p/bin/* $p/libexec/*; do
@@ -68,6 +103,7 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app fonts programs;
     loads ${pkgs.mesa}/lib/libgallium*.so ${pkgs.mesa}/lib/libEGL_mesa.so.0 ${pkgs.mesa}/lib/gbm/*.so
     loads $out/bin/{pipewire,wireplumber,pipewire-pulse,xdg-desktop-portal,xdg-desktop-portal-wlr,mako,intentic-desktop}
     loads ${pkgs.webkitgtk_4_1}/libexec/webkit2gtk-4.1/{WebKitNetworkProcess,WebKitWebProcess}
+    ${lib.optionalString (engine != null) "loads ${engine}/libcef.so; ls ${engine}/{icudtl.dat,*.pak,v8_context_snapshot.bin}"}
     # What they find by looking in a folder, and is linked to nothing.
     find -L ${pkgs.pipewire}/lib/{spa-0.2,pipewire-0.3} ${pkgs.wireplumber}/{lib/wireplumber-0.5,share/wireplumber} \
       ${pkgs.fontconfig.out}/etc ${pkgs.libinput.out}/share/libinput ${pkgs.xkeyboard_config}/share/X11/xkb/{rules,symbols,compat,keycodes,types} \

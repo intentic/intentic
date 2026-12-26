@@ -229,6 +229,30 @@ def send(pc, file, command):
         raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"sending {file} broke off")
 
 
+def carry(pc, file, to):
+    """A large file onto the PC. A Wi-Fi breaks off now and then, so what has arrived counts, also the next time this is run."""
+    size, whole, tries = file.stat().st_size, 1 << 20, 10
+    while True:
+        there = int(pc.run(f"stat -c %s {to} 2> /dev/null || echo 0"))
+        have = there if there == size else 0 if there > size else there // whole * whole
+        if have:
+            with open(file, "rb") as f:
+                mine = hashlib.sha256(f.read(have)).hexdigest()
+            if pc.run(f"head -c {have} {to} | sha256sum", timeout=300).split()[0] != mine:
+                have = 0
+        if there and not have:
+            pc.run(f"rm {to}")
+        if have == size:
+            return
+        if not tries:
+            raise Wrong(f"sending {file.name} broke off again and again; {have >> 20} MB of it are there")
+        tries -= 1
+        with open(file, "rb") as f:
+            f.seek(have)
+            # Written to its own place, so that what an earlier try still had under way does no harm.
+            subprocess.run([*pc.ssh(), f"dd of={to} ibs=64k obs={whole} seek={have // whole} conv=notrunc"], stdin=f, capture_output=True, timeout=7200)
+
+
 def report(pc):
     """Fetches the records and says what they hold. Answers the last run's folder."""
     folder = pc.fetch()
@@ -414,13 +438,11 @@ def cmd_update(pc, a):
     before = status["release"]["version"]
     say(f"sending {version} beside {before}")
     to = "/var/tmp/metal-update"
-    pc.run(f"rm -rf {to}; mkdir -p {to}")
+    pc.run(f"mkdir -p {to}")
     for f in ("release.json", "release.sig", "kernel.efi", "root.img"):
         if not (folder / f).exists():
             raise Wrong(f"{folder} has no {f}: a release is signed (test/make-images.sh)")
-        r = subprocess.run([*pc.ssh(), f"cat > {to}/{f}"], stdin=open(folder / f, "rb"), capture_output=True, timeout=3600)
-        if r.returncode:
-            raise Wrong(f"sending {f} broke off")
+        carry(pc, folder / f, f"{to}/{f}")
     said = pc.run(f"os stage {to}; rm -rf {to}", timeout=900)
     if said != '"Done"':
         raise Wrong(f"it was refused: {said}")

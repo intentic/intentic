@@ -8,7 +8,7 @@
 #   env         a file to source: the toolchain for the kernel, the base and the image, and for the tests
 #   viewEnv     another: a screen for a virtual machine's window (../view)
 #
-# `app` is the desktop app's .deb for the desktop edition; left out, it is the release ./desktop.nix names.
+# `app` is the desktop app's .deb, which only the desktop edition has.
 { system ? "x86_64-linux", app ? "" }:
 let
   pkgs = import (fetchTarball {

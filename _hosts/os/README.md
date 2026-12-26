@@ -17,7 +17,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 
 ## Build and test
 
-`build.sh <out>` needs only Nix. `OS_EDITION=desktop` adds the desktop. The system tests are whole machines in QEMU:
+`build.sh <out>` needs only Nix. `OS_EDITION=desktop` adds the desktop, whose screen is Intentic Browser in the newest released app, or in the one `OS_APP` names, with the Chromium that app was checked with. The system tests are whole machines in QEMU:
 
 ```sh
 OS_WORK=~/os-work OS_ONLY=inputs ./build.sh out

@@ -565,9 +565,11 @@ def picture(vm, name):
 
 
 def drawn(vm, timeout=90):
-    """Until the app's own background is on the screen, by its many colours. Asked for seldom and as plain bytes: while QEMU
-    makes a picture, the machine's chip and its screen wait."""
+    """Until the app's own background is on the screen, by its many colours. No picture is taken before the app has a window,
+    and then one a second, as plain bytes: while QEMU makes one, the machine's chip and its screen wait. With ten a second
+    from the start on, a session that takes 4 s took 16."""
     until = time.time() + timeout
+    vm.until(f"{SWAY} -t get_tree 2> /dev/null | grep -q '\"name\": \"Intentic Browser\"'", timeout, 0.1)
     while True:
         vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
         seen = (vm.folder / "drawn.ppm").read_bytes()
@@ -575,7 +577,7 @@ def drawn(vm, timeout=90):
             return
         if time.time() > until:
             raise TimeoutError("the app is not on the screen")
-        time.sleep(0.1)
+        time.sleep(1)
 
 
 SETTINGS = [
@@ -634,7 +636,7 @@ def test_desktop():
         note("desktop, the key put away to the app drawn", time.time() - began)
         # What this session opened is noted for the next start.
         vm.until("test -e /var/lib/os/ahead", 60)
-        print("    " + vm.run("wc -l < /var/lib/os/ahead; grep -c 'webkit\\|WebKit' /var/lib/os/ahead").replace("\n", " files, WebKit's "))
+        print("    " + vm.run("wc -l < /var/lib/os/ahead; grep -c browser-engine /var/lib/os/ahead || true").replace("\n", " files, the browser engine's "))
         print(say(vm))
         vm.os("off")
         vm.ended()
@@ -660,6 +662,10 @@ def test_desktop():
             print("    " + who.replace("\n", "\n    "))
             for program in ("sway", "pipewire", "wireplumber", "mako", "intentic-desktop"):
                 assert re.search(rf"^intentic +.*{program}", who, re.M), f"{program} does not run as the owner"
+            # The screen is Intentic Browser, and one that names its Chromium found it in the image, with nothing to fetch.
+            assert '"name": "Intentic Browser"' in vm.run(f"{sway} -t get_tree"), "the screen is not Intentic Browser"
+            if vm.run("cat /proc/[0-9]*/environ 2> /dev/null | tr '\\0' '\\n' | grep -m 1 ^INTENTIC_BROWSER_ENGINE= || true").strip():
+                assert "intentic-browser-engine" in vm.run("cat /proc/[0-9]*/maps 2> /dev/null | grep -m 1 libcef.so || true"), "its Chromium does not draw it"
             print("    " + vm.run(owner("XDG_RUNTIME_DIR=/run/user/1000 /usr/lib/os/programs/bin/wpctl status"), check=False)[:1500].replace("\n", "\n    "))
             # What the settings of the app stand on: each `ic` command answers in JSON, and a change is there afterwards.
             session = "export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock"
