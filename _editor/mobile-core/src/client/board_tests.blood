@@ -122,14 +122,10 @@ test "the ring counts the list and seals when finished" {
     assert one(working).ring == mobile.bridge.Ring { segments: 5, filled: 5, active: 0, asking: false, seal: .Active }
 }
 
-test "the clock names the tool beside the step" {
+test "a running turn names its step, or else its tool" {
     let working = agent("a", "running")
     working.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), target: .Some("src/row.rs"), todo: .Some("Wire the rows") })
-    let card = one(working)
-    assert card.activity == .Some("Wire the rows")
-    assert card.tool == .Some("Edit")
-    working.activity = .Some(mobile.wire.AgentActivity { todo: .Some("Wire the rows") })
-    assert one(working).tool is .None
+    assert one(working).activity == .Some("Wire the rows")
     working.activity = .Some(mobile.wire.AgentActivity { tool: .Some("Edit"), target: .Some("src/row.rs") })
     assert one(working).activity == .Some("Edit src/row.rs")
 }

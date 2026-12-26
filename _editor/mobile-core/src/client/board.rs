@@ -129,10 +129,6 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         family_going: agent.family_going(),
         watching: agent.awaiting_wake == Some(true),
         reactions: reactions(agent, me),
-        tool: agent
-            .activity
-            .as_ref()
-            .and_then(|activity| activity.tool.clone()),
         // Filled in by the client from what it keeps beside the roster (asks.rs, the board's optimistic cards).
         ask: None,
         diff_files: agent.diff.as_ref().map(|diff| diff.files as u32),
@@ -620,18 +616,18 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_names_the_tool_beside_the_step() {
+    fn a_running_turn_names_its_step_or_else_its_tool() {
         let mut working = agent("a", "running");
         working.activity = serde_json::from_value(serde_json::json!({
             "tool": "Edit", "target": "src/row.rs", "todo": "Wire the rows"
         }))
         .unwrap();
-        let card = one(&working);
-        assert_eq!(card.activity.as_deref(), Some("Wire the rows"));
-        assert_eq!(card.tool.as_deref(), Some("Edit"));
-        working.activity =
-            serde_json::from_value(serde_json::json!({ "todo": "Wire the rows" })).unwrap();
-        assert_eq!(one(&working).tool, None);
+        assert_eq!(one(&working).activity.as_deref(), Some("Wire the rows"));
+        working.activity = serde_json::from_value(serde_json::json!({
+            "tool": "Edit", "target": "src/row.rs"
+        }))
+        .unwrap();
+        assert_eq!(one(&working).activity.as_deref(), Some("Edit src/row.rs"));
     }
 
     #[test]

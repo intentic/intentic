@@ -288,6 +288,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
+    // Draws a sandbox logo uploaded as an SVG (shell/DrawnLogo.kt): Android decodes none.
+    implementation("com.caverock:androidsvg-aar:1.4")
     // Custom Tabs: the browser sign-in, and the web's agent page until the native conversation lands.
     implementation("androidx.browser:browser:1.10.0")
     // The shared WebView's message channel (addWebMessageListener), which only the web editor's own origin can reach.

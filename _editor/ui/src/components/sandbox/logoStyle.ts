@@ -63,7 +63,7 @@ const glaze = (icon: LogoIcon, color: string): string => {
 };
 
 // A normal sandbox image, so the existing API and every logo surface can use it unchanged. The marker lets the picker
-// recover its choices when reopened, Android draw the glyph itself (it has no SVG decoder: mobile-core logo.rs), and
+// recover its choices when reopened, Android draw the glyph itself (its SVG reader has no filters: mobile-core logo.rs), and
 // SandboxLogo redraw an older preset in the current look; an uploaded image remains an uploaded image.
 export const logoStyleImage = ({ icon, color }: LogoStyle): string => `${PREFIX}${encodeURIComponent(glaze(icon, color))}`;
 

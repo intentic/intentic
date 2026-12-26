@@ -107,6 +107,14 @@ class ShellTest {
     }
 
     @Test
+    fun aPlaceNoTabHoldsIsMarkedAsMores() {
+        // The account opened from the board's avatar: Agents under it is not where it is.
+        assertEquals(Tab.MORE, tileFor(Tab.AGENTS, over = true))
+        assertEquals(Tab.MORE, tileFor(Tab.MORE, over = true))
+        for (tab in Tab.entries) assertEquals(tab, tileFor(tab, over = false))
+    }
+
+    @Test
     fun theDockStepsAsidePastTheContactListAndNotOnIt() {
         assertTrue(pastList("/messages/c1?sandbox=a"))
         assertTrue(pastList("/messages/c1?info=1&sandbox=a"))

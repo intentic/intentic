@@ -44,6 +44,7 @@ import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.ForkOf
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.SandboxLogo
+import dev.intentic.app.core.SandboxLogoDrawingInner
 import dev.intentic.app.core.SandboxLogoGlyphInner
 import dev.intentic.app.core.SandboxLogoPictureInner
 import dev.intentic.app.core.LinkStatePasskeyRequiredInner
@@ -177,7 +178,7 @@ class PreviewBoard : Activity() {
             card("a3", "Retry with backoff in the upload client", BoardLane.Attention, 30 * minute, "error")
                 .copy(standing = Standing.Held, failure = "The workspace copy can't be set up", failureKind = FailureKind.Held),
             card("w1", "Bridge the conversation rows", BoardLane.Active, 0.5 * minute, "working")
-                .copy(working = true, startedAt = now - 245_000, tool = "Edit", activity = "Edit src/conversation/row.rs", checklistDone = 2u, checklistTotal = 5u,
+                .copy(working = true, startedAt = now - 245_000, activity = "Edit src/conversation/row.rs", checklistDone = 2u, checklistTotal = 5u,
                     ring = ring(5, 2, 1), autoApprove = AutoApproveMark.Own, familyGoing = true,
                     reactions = listOf(CardReaction(emoji = "👍", count = 2u, mine = true), CardReaction(emoji = "🚀", count = 1u, mine = false))),
             card("s1", "Write the row tests", BoardLane.Active, minute, "working")
@@ -186,16 +187,17 @@ class PreviewBoard : Activity() {
                 .copy(standing = Standing.Permission, host = "w1", parent = "w1", calls = true),
             card("s3", "Read the old adapter", BoardLane.Finished, 9 * minute).copy(host = "w1", parent = "w1"),
             card("w2", null, BoardLane.Active, 14 * minute, "working")
-                .copy(working = true, startedAt = now - 14 * minute, tool = "Bash", activity = "cargo test --manifest-path _editor/mobile-core/Cargo.toml"),
+                .copy(working = true, startedAt = now - 14 * minute, activity = "cargo test --manifest-path _editor/mobile-core/Cargo.toml"),
             card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
         ).map { if (running) it else it.copy(working = false, startedAt = null) }
-        // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, the others none.
+        // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, side-project's an
+        // uploaded SVG, docs-site none. `--es logo svg` opens the board on that SVG.
         val sandboxes = listOf(
-            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
+            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = if (intent.getStringExtra("logo") == "svg") LOGO_DRAWING else SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
             SandboxRow(id = "sb2", name = "website", role = "maintainer", asleep = true, placement = Placement.Cloud, placementDetail = "fra", shared = true, hostedState = "asleep", unfinished = false, logo = SandboxLogo.Glyph(SandboxLogoGlyphInner(icon = "globe", color = "#2b8fd9"))),
-            SandboxRow(id = "sb3", name = "side-project", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = true),
+            SandboxRow(id = "sb3", name = "side-project", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = true, logo = LOGO_DRAWING),
             SandboxRow(id = "sb4", name = "docs-site", role = "writer", asleep = false, placement = Placement.Cloud, shared = true, unfinished = false),
         )
         // The bottom bar's counts and More's Needs you, and what waits in the other sandboxes (redesign area 3). The open
@@ -219,7 +221,7 @@ class PreviewBoard : Activity() {
             "odd" -> PreviewOdd.TITLES.flatMapIndexed { at, words ->
                 listOf(
                     card("odd$at", words, BoardLane.Attention, at * minute, "error").copy(standing = Standing.Error, failure = words, continues = true),
-                    card("oddrun$at", words, BoardLane.Active, at * minute, "working").copy(working = true, startedAt = now - 65_000, tool = "Bash", activity = words),
+                    card("oddrun$at", words, BoardLane.Active, at * minute, "working").copy(working = true, startedAt = now - 65_000, activity = words),
                 )
             }
             else -> cards
@@ -393,6 +395,13 @@ class PreviewBoard : Activity() {
         const val WAITING_AGAIN = 2_000L
         const val PICTURE_W = 540
         const val LOGO_SIDE = 256
+        // A throwing star, a lit half and a shaded one to each blade, its colours in a style that has others for a light page.
+        val LOGO_DRAWING = SandboxLogo.Drawing(SandboxLogoDrawingInner("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+            <style>.lit { fill: #ffab63; } .shade { fill: #ea6a1c; }
+                @media (prefers-color-scheme: light) { .lit { fill: #f2802f; } .shade { fill: #b8460f; } }</style>
+            <path class="lit" d="M13.7 13.7L9.3 9.3L16 1V12.8A3.2 3.2 0 0 0 13.7 13.7ZM18.3 13.7L22.7 9.3L31 16H19.2A3.2 3.2 0 0 0 18.3 13.7ZM18.3 18.3L22.7 22.7L16 31V19.2A3.2 3.2 0 0 0 18.3 18.3ZM13.7 18.3L9.3 22.7L1 16H12.8A3.2 3.2 0 0 0 13.7 18.3Z"/>
+            <path class="shade" d="M16 12.8V1Q18.9 11.9 22.7 9.3L18.3 13.7A3.2 3.2 0 0 0 16 12.8ZM19.2 16H31Q20.1 18.9 22.7 22.7L18.3 18.3A3.2 3.2 0 0 0 19.2 16ZM16 19.2V31Q13.1 20.1 9.3 22.7L13.7 18.3A3.2 3.2 0 0 0 16 19.2ZM12.8 16H1Q11.9 13.1 9.3 9.3L13.7 13.7A3.2 3.2 0 0 0 12.8 16Z"/>
+        </svg>"""))
         const val AVATAR_SIDE = 128
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
@@ -578,7 +587,7 @@ object FixtureAsks : AskSource {
             } else {
                 card.copy(
                     ask = null, standing = null, failure = null, continues = null, lane = BoardLane.Active, status = "working", working = true,
-                    startedAt = System.currentTimeMillis().toDouble(), tool = "Edit", activity = "Edit src/billing/plans.ts",
+                    startedAt = System.currentTimeMillis().toDouble(), activity = "Edit src/billing/plans.ts",
                 )
             }
         },

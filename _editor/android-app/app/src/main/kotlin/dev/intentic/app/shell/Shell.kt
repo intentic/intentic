@@ -38,9 +38,9 @@ import dev.intentic.app.web.sandboxOfSegment
  * Workspace, Messages and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
  * route change inside the page (no activity, no reload, the board's list alive under it); More is native. A web place
  * opened from More or a sheet (Terminal, Account, Add sandbox) shows in the same WebView under a bar with its name, the
- * one name and way back on the screen (the page's head leaves both to it), the dock still under it with the tab it was
- * opened over picked; its Back steps back through the page, then returns to the tab it came from, and a tile's press goes
- * to that tab. A path that is a tab's own (More's unread messages) opens in that tab. The screens run to the window's foot under the dock: a
+ * one name and way back on the screen (the page's head leaves both to it), the dock still under it with More picked,
+ * where the app keeps every page that is no tab's own; its Back steps back through the page, then returns to the tab it
+ * was opened over, and a tile's press goes to that tab. A path that is a tab's own (More's unread messages) opens in that tab. The screens run to the window's foot under the dock: a
  * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. In a contact's
  * conversation the dock steps aside, as an agent's has none. Back on a tab steps
  * back through its page, to the tab's own first page, then returns to Agents (or to where the tab was opened from); on
@@ -419,7 +419,7 @@ class Shell(
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
         tellMore()
         if (place == null && tab.web) showSpot(spots[tab] ?: rootOf(tab))
-        dock.picked(tab)
+        dock.picked(tileFor(tab, over = place != null))
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
         dock.frosted(!web)
         dock.reveal()
@@ -637,6 +637,9 @@ internal fun tabFor(path: String, shown: Set<Tab>): Tab? {
     val route = path.substringBefore('?').substringBefore('#')
     return shown.firstOrNull { tab -> tab.path != null && (route == tab.path || route.startsWith("${tab.path}/")) }
 }
+
+/** The tile the dock marks on [tab]: More, which lists the places no tab holds, while one of them stands [over] it. */
+internal fun tileFor(tab: Tab, over: Boolean): Tab = if (over) Tab.MORE else tab
 
 /**
  * Whether the page draws a list and what is open in it by turns on a window [width] dp wide whose short side is [short],

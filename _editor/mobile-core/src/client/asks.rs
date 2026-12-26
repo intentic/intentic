@@ -323,7 +323,6 @@ fn started_card(started: &Started) -> BoardCard {
         family_going: false,
         watching: false,
         reactions: Vec::new(),
-        tool: None,
         ask: None,
         diff_files: None,
         diff_insertions: None,

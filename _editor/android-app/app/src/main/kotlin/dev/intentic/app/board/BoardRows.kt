@@ -41,7 +41,8 @@ data class Evidence(val text: String, val marks: List<IntRange>)
 
 /**
  * The agents a card started, riding under it (the web's ChildRows): the ones asking the reader always shown, the rest
- * once the tray is [open], their finished ones folded behind one more press. [working] of [total] are at work.
+ * once the tray is [open] by a press on the count in the card's ring, the finished ones folded behind one more press
+ * while others stand over them. [working] of [total] are at work.
  */
 data class Tray(
     val asks: List<BoardCard>,
@@ -52,6 +53,9 @@ data class Tray(
     val working: Int,
 ) {
     val total: Int get() = asks.size + rest.size + finished.size
+
+    /** Whether opening it shows anything more than the asks already on show. */
+    val opens: Boolean get() = rest.isNotEmpty() || finished.isNotEmpty()
 }
 
 /**

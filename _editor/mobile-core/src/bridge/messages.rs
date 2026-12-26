@@ -940,8 +940,8 @@ pub struct SandboxRow {
     pub hosted_state: Option<String>,
     /// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
     pub unfinished: bool,
-    /// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
-    /// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
+    /// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for what is no picture,
+    /// which keeps the letter.
     pub logo: Option<SandboxLogo>,
     /// What this person may do there as the sandbox itself last said it, which picks the app's shell. Absent until it
     /// has: only a guest's is worth waiting for, since nobody above one has their assistant and nothing else.
@@ -983,6 +983,8 @@ pub enum SandboxLogo {
     /// A logo made with the editor's Stylize logo: one of its glyphs (`LOGO_ICONS` in ui `logoGlyphs.ts`, or one it offered
     /// before), by its name there, drawn in `color` (`#rrggbb`).
     Glyph { icon: String, color: String },
+    /// An SVG file its owner uploaded, its source: the web keeps one as it is rather than cropping it into a picture.
+    Drawing { svg: String },
 }
 
 /// One agent on the board, as its card draws it.
@@ -1058,9 +1060,6 @@ pub struct BoardCard {
     pub watching: bool,
     /// Marks people left on it, in the order they were first used.
     pub reactions: Vec<CardReaction>,
-    /// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
-    /// absent while it is on a checklist line with no tool.
-    pub tool: Option<String>,
     // Redesign area 2 (core). Every field here is optional, so a card the app builds itself (a preview, a test) need
     // not name them.
     /// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a

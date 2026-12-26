@@ -21,15 +21,20 @@ import kotlin.math.roundToInt
 /**
  * A card's identity tile in its progress ring, drawn as the web's SegmentRing (`_editor/ui/.../SegmentRing.vue`): a tick
  * per checklist item, the items in hand part-lit (the info ink while the agent asks the reader), and the session's own
- * ending as a bead at 12 o'clock, whole once the card is finished. The disc inside counts the agents it started.
+ * ending as a bead at 12 o'clock, whole once the card is finished. The disc inside counts the agents it started, in the
+ * link's ink while their rows are open under the card.
  *
  * The disc, ticks and bead are baked into a bitmap per state and look, shared by every ring in that state, and drawn
  * with the faces' one bitmap paint ([Baked]): drawn live, their circles and arcs cost the board's first frame three
  * GPU programs of their own. The count is drawn live over it.
+ *
+ * [insetDp] stands between the ring and the view's edges, room for a finger where the ring is a press; a view given less
+ * height than that keeps the ring where it was.
  */
-class RingView(context: Context, private val sizeDp: Float = 22f) : View(context) {
+class RingView(context: Context, private val sizeDp: Float = 22f, insetDp: Float = 0f) : View(context) {
     private val density = context.resources.displayMetrics.density
     private val side = (sizeDp * density).roundToInt()
+    private val inset = (insetDp * density).roundToInt()
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = 10f * density
@@ -37,6 +42,7 @@ class RingView(context: Context, private val sizeDp: Float = 22f) : View(context
     private var ring = Ring(segments = 1u, filled = 0u, active = 0u, asking = false, seal = RingSeal.Open)
     private var quiet = false
     private var children = 0
+    private var open = false
     private var face: Bitmap? = null
 
     init {
@@ -44,29 +50,31 @@ class RingView(context: Context, private val sizeDp: Float = 22f) : View(context
         digits.typeface = dev.intentic.app.ui.Ui(context).face(R.font.public_sans, 600)
     }
 
-    /** [quiet]: a receipt's rim (an archived card), which states its count without arguing for it. */
-    fun show(ring: Ring, quiet: Boolean, children: Int) {
-        if (face != null && ring == this.ring && quiet == this.quiet && children == this.children) return
+    /** [quiet]: a receipt's rim (an archived card), which states its count without arguing for it. [open]: its [children] are listed. */
+    fun show(ring: Ring, quiet: Boolean, children: Int, open: Boolean = false) {
+        if (face != null && ring == this.ring && quiet == this.quiet && children == this.children && open == this.open) return
         this.ring = ring
         this.quiet = quiet
         this.children = children
+        this.open = open
         val key = Key(ring, quiet, side, context.getColor(R.color.content), context.getColor(R.color.accent), context.getColor(R.color.subtle), context.getColor(R.color.info), context.getColor(R.color.overlay))
         face = baked.get(key) ?: bake(key).also { baked.put(key, it) }
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(side, side)
+        setMeasuredDimension(resolveSize(side + 2 * inset, widthMeasureSpec), resolveSize(side + 2 * inset, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (face == null) show(ring, quiet, children)
-        face?.let { canvas.drawBitmap(it, 0f, 0f, Baked.paint) }
+        if (face == null) show(ring, quiet, children, open)
+        face?.let { canvas.drawBitmap(it, inset.toFloat(), inset.toFloat(), Baked.paint) }
         if (children > 0) {
             // The count, on the disc.
-            digits.color = context.getColor(R.color.muted)
+            digits.color = context.getColor(if (open) R.color.link else R.color.muted)
             val label = if (children > 99) "99+" else children.toString()
-            canvas.drawText(label, width / 2f, height / 2f - (digits.descent() + digits.ascent()) / 2f, digits)
+            val middle = inset + side / 2f
+            canvas.drawText(label, middle, middle - (digits.descent() + digits.ascent()) / 2f, digits)
         }
     }
 

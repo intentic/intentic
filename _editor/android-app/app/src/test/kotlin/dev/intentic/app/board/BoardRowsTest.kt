@@ -73,6 +73,9 @@ class BoardRowsTest {
         assertEquals(4, tray.total)
         assertEquals(1, tray.working)
         assertFalse(tray.open)
+        assertTrue(tray.opens)
+        // Its asks alone are on show already: nothing for a press to open.
+        assertFalse((boardRows(listOf(host, asking))[1] as BoardRow.Card).tray!!.opens)
         val opened = boardRows(listOf(host, asking, resting, running, done), trays = TrayState(open = setOf("p"), finished = setOf("p")))
         assertTrue((opened[1] as BoardRow.Card).tray!!.open)
         assertTrue((opened[1] as BoardRow.Card).tray!!.finishedOpen)

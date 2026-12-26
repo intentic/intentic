@@ -38,12 +38,20 @@ test "a styled logo is its icon and colour" {
     assert logo(.Some(styled("sliders-h:#123abc", false))) == .Some(.Glyph { icon: "sliders-h", color: "#123abc" })
 }
 
+test "an svg of the owner's own is its source" {
+    let svg = "<svg viewBox=\"0 0 8 8\"><style>.lit { fill: #ffab63 }</style><path class=\"lit\" d=\"M0 0h8v8z\"/></svg>\n"
+    let own: Option<mobile.bridge.SandboxLogo> = .Some(.Drawing { svg: svg.clone() })
+    assert logo(.Some("data:image/svg+xml,${encode_uri_component(svg)}")) == own
+    assert logo(.Some("data:image/svg+xml;base64,${std.enc.base64_str(svg, .Standard)}")) == own
+    // Styled ones whose marker is damaged are drawn as they were saved, as the web shows them.
+    for marker in ["box:red", "Box:#123456", ":#123456"] { assert logo(.Some(styled(marker, false))) is .Some(.Drawing { svg: _ }) }
+}
+
 test "nothing the app cannot draw is a logo" {
     assert logo(.None) is .None
-    // An SVG of the owner's own, and styled ones whose marker is damaged. Then what is not base64, or not a picture.
+    // What is no SVG, not base64, or not a picture.
     for image in [
-        "", "https://example.com/logo.png", "data:image/svg+xml,${encode_uri_component("<svg><circle r=\"4\"/></svg>")}", styled("box:red", false),
-        styled("Box:#123456", false), styled(":#123456", false), "data:image/svg+xml,%", "data:image/png;base64,***", "data:image/png,rawbytes",
+        "", "https://example.com/logo.png", "data:image/svg+xml,%", "data:image/png;base64,***", "data:image/png,rawbytes",
         "data:text/plain;base64,aGk=", "data:", "data:,",
     ] { assert logo(.Some(image.clone())) is .None }
 }

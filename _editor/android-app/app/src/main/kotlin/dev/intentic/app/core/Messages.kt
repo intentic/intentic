@@ -509,9 +509,6 @@ data class BoardCard (
 	val watching: Boolean,
 	/// Marks people left on it, in the order they were first used.
 	val reactions: List<CardReaction>,
-	/// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
-	/// absent while it is on a checklist line with no tool.
-	val tool: String? = null,
 	/// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a
 	/// question, a permission). Absent while nothing of those waits, and from the moment it is answered here.
 	val ask: BoardAsk? = null,
@@ -698,6 +695,12 @@ data class SandboxLogoGlyphInner (
 	val color: String
 )
 
+/// Generated type representing the anonymous struct variant `Drawing` of the `SandboxLogo` Rust enum
+@Serializable
+data class SandboxLogoDrawingInner (
+	val svg: String
+)
+
 /// A sandbox's logo as the web's `SandboxLogo.vue` draws it, read from the data URL the platform keeps (`client/logo.rs`).
 @Serializable
 sealed class SandboxLogo {
@@ -711,6 +714,10 @@ sealed class SandboxLogo {
 	@Serializable
 	@SerialName("Glyph")
 	data class Glyph(val content: SandboxLogoGlyphInner): SandboxLogo()
+	/// An SVG file its owner uploaded, its source: the web keeps one as it is rather than cropping it into a picture.
+	@Serializable
+	@SerialName("Drawing")
+	data class Drawing(val content: SandboxLogoDrawingInner): SandboxLogo()
 }
 
 /// Generated type representing the anonymous struct variant `Assistant` of the `SandboxAccess` Rust enum
@@ -756,8 +763,8 @@ data class SandboxRow (
 	val hostedState: String? = null,
 	/// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
 	val unfinished: Boolean,
-	/// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
-	/// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
+	/// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for what is no picture,
+	/// which keeps the letter.
 	val logo: SandboxLogo? = null,
 	/// What this person may do there as the sandbox itself last said it, which picks the app's shell. Absent until it
 	/// has: only a guest's is worth waiting for, since nobody above one has their assistant and nothing else.

@@ -84,7 +84,6 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         family_going: agent.family_going()
         watching: agent.awaiting_wake == .Some(true)
         reactions: reactions(agent, me)
-        tool: match agent.activity { .Some(doing) => doing.tool.clone(), .None => .None }
         // Filled in from what the core keeps beside the roster (asks, conversations just started).
         ask: .None
         diff_files: match agent.diff { .Some(diff) => .Some(diff.files.to_u32()), .None => .None }

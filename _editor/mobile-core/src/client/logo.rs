@@ -1,8 +1,9 @@
 //! A sandbox's logo, read from the data URL the platform keeps for it ([`SandboxSummary::image`]), as what the app can
-//! draw: an uploaded picture's bytes, or the icon and colour of a logo made with the editor's Stylize logo. The web
-//! saves a styled logo as an SVG of the icon's paths, marked `data-intentic-logo="<icon>:<#rrggbb>"` (ui `logoStyle.ts`
-//! `logoStyleImage`). Android has no SVG decoder, so the app draws that icon from its own copy of the web's glyphs
-//! (`scripts/glyphs.mjs`), in the colour. Any other SVG gives no logo, and the name's letter stands.
+//! draw: an uploaded picture's bytes, an uploaded SVG's source, or the icon and colour of a logo made with the editor's
+//! Stylize logo. The web saves a styled logo as an SVG of the icon's paths, marked
+//! `data-intentic-logo="<icon>:<#rrggbb>"` (ui `logoStyle.ts` `logoStyleImage`), whose light and shadow are SVG filters
+//! the app's SVG reader has none of, so the app draws that icon from its own copy of the web's glyphs
+//! (`scripts/glyphs.mjs`), in the colour. Any other SVG is the owner's own, drawn from its source.
 //!
 //! [`SandboxSummary::image`]: crate::wire::platform::SandboxSummary::image
 
@@ -25,7 +26,8 @@ pub(super) fn logo(image: Option<&str>) -> Option<SandboxLogo> {
         } else {
             percent_decoded(data)
         };
-        return glyph(&String::from_utf8_lossy(&svg));
+        let svg = String::from_utf8_lossy(&svg).into_owned();
+        return glyph(&svg).or_else(|| drawing(svg));
     }
     raster(&mime, base64, data).map(|data| SandboxLogo::Picture { data })
 }
@@ -68,6 +70,11 @@ fn glyph(svg: &str) -> Option<SandboxLogo> {
         icon: icon.to_owned(),
         color: color.to_ascii_lowercase(),
     })
+}
+
+/// An SVG of the owner's own, or a styled one whose marker is damaged, which the web shows as it was saved too.
+fn drawing(svg: String) -> Option<SandboxLogo> {
+    svg.contains("<svg").then_some(SandboxLogo::Drawing { svg })
 }
 
 /// Base64 without the whitespace a data URL may be wrapped with.
@@ -175,19 +182,34 @@ mod tests {
     }
 
     #[test]
+    fn an_svg_of_the_owners_own_is_its_source() {
+        let svg = "<svg viewBox=\"0 0 8 8\"><style>.lit { fill: #ffab63 }</style><path class=\"lit\" d=\"M0 0h8v8z\"/></svg>\n";
+        let own = Some(SandboxLogo::Drawing {
+            svg: svg.to_owned(),
+        });
+        let encoded = format!("data:image/svg+xml,{}", encode_uri_component(svg));
+        assert_eq!(logo(Some(&encoded)), own);
+        assert_eq!(
+            logo(Some(&format!(
+                "data:image/svg+xml;base64,{}",
+                STANDARD.encode(svg)
+            ))),
+            own
+        );
+        // Styled ones whose marker is damaged are drawn as they were saved, as the web shows them.
+        for marker in ["box:red", "Box:#123456", ":#123456"] {
+            assert!(matches!(
+                logo(Some(&styled(marker, false))),
+                Some(SandboxLogo::Drawing { .. })
+            ));
+        }
+    }
+
+    #[test]
     fn nothing_the_app_cannot_draw_is_a_logo() {
         assert_eq!(logo(None), None);
         assert_eq!(logo(Some("")), None);
         assert_eq!(logo(Some("https://example.com/logo.png")), None);
-        // An SVG of the owner's own, and styled ones whose marker is damaged.
-        let own = format!(
-            "data:image/svg+xml,{}",
-            encode_uri_component("<svg><circle r=\"4\"/></svg>")
-        );
-        assert_eq!(logo(Some(&own)), None);
-        assert_eq!(logo(Some(&styled("box:red", false))), None);
-        assert_eq!(logo(Some(&styled("Box:#123456", false))), None);
-        assert_eq!(logo(Some(&styled(":#123456", false))), None);
         assert_eq!(logo(Some("data:image/svg+xml,%")), None);
         // Not base64, or not a picture.
         assert_eq!(logo(Some("data:image/png;base64,***")), None);

@@ -2,7 +2,6 @@ package dev.intentic.app.board
 
 import android.content.Context
 import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardCard
@@ -177,18 +176,6 @@ object CardWords {
                 else -> R.string.agents_agent_status_idle
             },
         )
-
-    /** What a running turn's step is marked by: the tool it is in (`activityIcon`). */
-    @DrawableRes
-    fun activityIcon(tool: String?): Int =
-        when {
-            tool == null -> R.drawable.ic_board_checklist
-            tool == "Edit" || tool == "Write" || tool.startsWith("mcp__") -> R.drawable.ic_board_pencil
-            tool == "Bash" || tool == "BashOutput" -> R.drawable.ic_board_code
-            tool == "Read" -> R.drawable.ic_board_file
-            tool == "Grep" || tool == "Glob" || "search" in tool -> R.drawable.ic_board_search
-            else -> R.drawable.ic_board_sparkles
-        }
 
     /** The bare session name a branch carries (`agent/<name>`), what Copy session name copies. */
     fun sessionName(branch: String): String = branch.removePrefix("agent/")

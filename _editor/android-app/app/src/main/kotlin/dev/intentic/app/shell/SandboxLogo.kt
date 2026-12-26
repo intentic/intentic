@@ -27,8 +27,9 @@ import kotlin.math.min
  * A sandbox's logo (the web's `SandboxLogo.vue`) on the small raised tile the board's top bar, the sandbox sheet and the
  * new-agent sheet draw it on, 30 dp square and 9 round (the mock's `.sbx-logo`). Redesign area 3. On the tile stands the
  * owner's logo as the core read it ([SandboxLogo]): an uploaded picture filling the tile, clipped to its corners, as the
- * web's phone rail fills its tile; or a styled logo's icon in its colour, 40 of the tile's 64 units as the web's SVG
- * draws it. A sandbox with no logo, or one this build cannot draw, shows its name's first letter.
+ * web's phone rail fills its tile; an uploaded SVG drawn the same way ([drawnLogo]); or a styled logo's icon in its
+ * colour, 40 of the tile's 64 units as the web's SVG draws it. A sandbox with no logo, or one this build cannot draw,
+ * shows its name's first letter.
  */
 fun sandboxLogo(ui: Ui, name: String, logo: SandboxLogo? = null, size: Int = 30): LogoTile =
     LogoTile(ui, size).apply { show(name, logo) }
@@ -63,7 +64,11 @@ class LogoTile internal constructor(private val ui: Ui, private val size: Int) :
         if (name == this.name && logo == this.logo) return
         this.name = name
         this.logo = logo
-        picture = (logo as? SandboxLogo.Picture)?.let { Pictures.of(it.content.data, ui.dp(size)) }
+        picture = when (logo) {
+            is SandboxLogo.Picture -> Pictures.of(logo.content.data, ui.dp(size))
+            is SandboxLogo.Drawing -> Pictures.drawn(logo.content.svg, ui.dp(size), ui.night)
+            else -> null
+        }
         glyph = (logo as? SandboxLogo.Glyph)?.let { glyphOf(it.content.icon, it.content.color) }
         picturePaint.shader = picture?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
         text = if (picture == null && glyph == null) letterOf(name) else ""
@@ -127,7 +132,8 @@ fun letterOf(name: String): String = name.trim().firstOrNull { it.isLetterOrDigi
  * one.
  */
 internal object Pictures {
-    private data class Key(val data: String, val px: Int)
+    // [night] is a drawing's alone: a picture looks the same in either look.
+    private data class Key(val data: String, val px: Int, val night: Boolean = false)
 
     private val decoded = object : LruCache<Key, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: Key, value: Bitmap): Int = value.byteCount
@@ -150,6 +156,12 @@ internal object Pictures {
             ?: return null
         decoded.put(key, bitmap)
         return bitmap
+    }
+
+    /** An uploaded SVG's picture ([drawnLogo]), kept as a decoded one is. */
+    fun drawn(svg: String, px: Int, night: Boolean): Bitmap? {
+        val key = Key(svg, px, night)
+        return decoded.get(key) ?: drawnLogo(svg, px, night)?.also { decoded.put(key, it) }
     }
 }
 

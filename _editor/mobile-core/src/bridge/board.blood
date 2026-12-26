@@ -73,9 +73,6 @@ pub struct BoardCard {
     pub watching: bool
     /// Marks people left on it, in the order they were first used.
     pub reactions: Vec<CardReaction>
-    /// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
-    /// absent while it is on a checklist line with no tool.
-    pub tool: Option<str> = .None
     // Every field from here on is optional, so a card the app builds itself (a preview, a test) need not name them.
     /// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a
     /// question, a permission). Absent while nothing of those waits, and from the moment it is answered here.
