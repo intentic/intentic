@@ -1,4 +1,4 @@
-import { leftOpenId, leftOpenLines, leftOpenPart, metBy, namedBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
+import { asksYesNo, leftOpenId, leftOpenLines, leftOpenPart, metBy, namedBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
 
 // Closings as agents in this workspace wrote them (2026-12-17 audit, conversation plate-8zb4), trimmed.
 const SECTION = [
@@ -179,6 +179,36 @@ describe("metBy", () => {
         ["Sign in to the registry", "push"],
     ] as const)("%s is not met by a %s", (text, happened) => {
         expect(metBy(text, happened)).toBe(false);
+    });
+});
+
+// As this sandbox's small model worded them, 2026-12-23 to 26: every one of these it filed as an open question.
+describe("asksYesNo", () => {
+    test.each([
+        "Is 45 minutes the right minimum for starting subagents",
+        "can I delete the test leftovers (about 4 GB in /tmp and some small files in /history)",
+        "do you want these three background costs reduced (polling in visible window, 8 MiB read-ahead)",
+        "should the 10-second limit for outside edits be raised to 2 minutes to reduce noise",
+        "Remove ic_board_chevron, ic_board_external and ic_board_grid icons too?",
+        "Cancel the blocking run 51899093084 instead of waiting for GitHub to drop it?",
+        "Should I tell you when it lands?",
+        "Czy mam usunąć starą kolumnę?",
+    ])("yes or no answers: %s", (question) => {
+        expect(asksYesNo(question)).toBe(true);
+    });
+
+    test.each([
+        "what should the 90-day limit on activity be, since the update deletes older entries",
+        "How do you want to announce it?",
+        "Will you correct or delete your 23 December chart?",
+        "Which variant to use (A, B, C, or a mix)",
+        "When to restart everything on rog to add 80 GB",
+        "Can you say which account the export should use?",
+        "Decide on the tab lock suggestion",
+        "Czy usunąć kolumnę, czy ją zostawić?",
+        "Które konto ma być użyte?",
+    ])("more than yes or no is wanted: %s", (question) => {
+        expect(asksYesNo(question)).toBe(false);
     });
 });
 

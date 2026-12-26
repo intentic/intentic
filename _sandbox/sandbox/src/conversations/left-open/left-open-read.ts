@@ -168,6 +168,25 @@ const CHOICE = /^(?:(?:please|you|to|your|a|the) )*(?:decide|decision|choose|cho
 /** Whether an item filed as something for a person to do asks them to decide or say something. */
 export const asksChoice = (text: string): boolean => CHOICE.test(text.trim());
 
+// A question yes or no answers, by its words: one that opens on its verb ("Should I…", "Can I…"; Polish asks with "czy"),
+// or an English order put as a question ("Remove the other three too?"). One that names alternatives, or asks what, which
+// or when, wants more than that. Another language's is left as the model filed it.
+const YES_NO = /^(?:(?:should|shall|can|could|may|might|must|will|would|do|does|did|is|are|was|were|has|have|had)(?:n['’]t)?|want|ok(?:ay)?|czy)\b/iu;
+const ALTERNATIVES = /\bor\b(?! not\b)|\b(?:lub|albo)\b|(?!^)\bczy\b/iu;
+const WH = /\b(?:what|which|who|whom|whose|when|where|why|how|whether)\b/iu;
+// "Can you say which account…" opens on its verb and asks which.
+const TELL = /^(?:can|could|will|would) you\b/iu;
+const ENGLISH = /\b(?:the|and|of|for|with|this|that|it|too|instead|after|before)\b/iu;
+
+/** Whether yes or no answers a question. */
+export const asksYesNo = (text: string): boolean => {
+    const question = text.trim();
+    if (ALTERNATIVES.test(question)) {
+        return false;
+    }
+    return YES_NO.test(question) ? !(TELL.test(question) && WH.test(question)) : /\?\W*$/u.test(question) && ENGLISH.test(question) && !WH.test(question);
+};
+
 // What a person is asked for that the sandbox sees happen by itself, and the words of an item that asks for that alone:
 // one that goes on ("Land it, then restart the app") still has the rest of it to do.
 const HAPPENS = { land: String.raw`(?:land|merge|commit|accept)`, push: String.raw`(?:push|back up)` } as const;

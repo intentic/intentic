@@ -312,8 +312,8 @@ export const PersistedAgentSchema = z.object({
     // optional: a row from before it has never had its closing read.
     leftOpen: LeftOpenSchema.optional(),
     // How a person answered what earlier closings left open, newest last and few (left-open.ts ANSWERS_KEPT): a closing goes
-    // on mentioning what was turned down, and read without this it was asked again. Added 2026-12-26, optional: before it,
-    // an item answered was only taken off.
+    // on mentioning what was turned down, and read without this it was asked again. One answered in a message has that
+    // message's opening as its words. Added 2026-12-26, optional: before it, an item answered was only taken off.
     leftOpenAnswered: z.array(LeftOpenAnswerSchema.extend({ text: z.string() })).optional(),
     // What the last turn that touched code showed of its work, read off its tool calls; a turn that touched none leaves
     // it standing, since the work on the branch has not moved.

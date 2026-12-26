@@ -6,7 +6,7 @@ import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { opt } from "../../opt.js";
 import { type LeftOpenAnswered, type LeftOpenHeld, type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
+import { asksChoice, asksYesNo, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, namedBy, onlyShips, questionsIn, sameMatter, saysNothingLeft } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -46,6 +46,8 @@ import { asksChoice, type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX
    came back on the next card as a question. It is now given the reader's own words and their answers to earlier items
    (`answered`, kept on the record since a Skip is in no transcript), and told to list one of those again only where the
    reply puts it to them again. A No, a Skip or a You decide is held to that here too (closed): the job is a small model's.
+   An answer typed in a message of one's own is remembered beside the question too, but only told to the job, never held to
+   here: such a message may be about something else.
 
    Until 2026-12-24 every kept item raised the card: of 93 closings read over two days 82 did, about half of them for work
    nobody had to answer for, and the owner answered nearly all the rest in one breath ("1. Yes. 2. Do it yourself.").
@@ -73,6 +75,8 @@ export interface SortAsk {
     // What the reader wrote to the turn this closing ends, and what they answered of what earlier ones left open.
     readonly said?: string | undefined;
     readonly answers?: readonly LeftOpenAnswered[] | undefined;
+    // The questions that stood when they wrote it, which it may answer by number or in passing.
+    readonly asked?: readonly string[] | undefined;
 }
 
 // What the job sorts into, and what each is written down as; one with nothing there is dropped (stillOpen).
@@ -139,11 +143,11 @@ const PICKED = {
 const answerWords = ({ text, pick, words }: LeftOpenAnswered): string =>
     `- ${text} → ${[pick === undefined ? `` : PICKED[pick], words ?? ``].filter((part) => part !== ``).join(`. `) || `answered or turned down`}`;
 
-export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [] }: SortAsk): string =>
+export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [], asked = [] }: SortAsk): string =>
     [
         `A coding agent ended a turn with the reply below. List what is left for its reader to answer, do or ask for, one item per line, each as one of:`,
-        `yesno: <question> a question the reply itself asks the reader that yes or no answers, written as that question`,
-        `ask: <question>   any other question, choice or decision it leaves to the reader, written as a question that names the choices`,
+        `yesno: <question> a question the reply itself asks the reader that yes or no answers ("Should I…?", "Can I…?"), written as that question`,
+        `ask: <question>   a question, choice or decision it leaves to the reader that yes or no does not answer, written as a question that names the choices`,
         `owner: <item>     something it asks the reader to do that only their own hands can: sign in, pay, press or try something on their own device. Never a decision, nor a look it only says nobody has had`,
         `work: <item>      something more it will not do unless told and has no question about: an offer in passing, also one worded as a question ("I can also…", "Want me to also…?"), work it left out, or a bug or wrong text it found and left as it is, whoever caused it`,
         `plan: <item>      something it is doing, has queued or says comes next or later: its own steps, and what its subagents are at or will be`,
@@ -158,12 +162,13 @@ export const sortPrompt = ({ closing, earlier, goesOn, said, answers = [] }: Sor
         ...(said === undefined && answers.length === 0
             ? []
             : [
-                  `Leave out what the reader has answered, asked for or turned down already, also where the reply still mentions it or says how to come back to it ("tell me when it suits you"). List one again only where the reply itself puts it to them again as a question.`,
+                  `Leave out what the reader has answered, asked for or turned down already, also where the reply still mentions it or says how to come back to it ("tell me when it suits you"). List one again only where the reply itself puts it to them again as a question, or where what they wrote does not speak to it and the reply still waits for it.`,
               ]),
         `Write no line for a kind with nothing in it. If nothing is left, reply NONE.`,
         ...(goesOn ? [``, `The agent is not finished: what it started is still at work, and it goes on by itself after this reply.`] : []),
         ...(earlier.length === 0 ? [] : [``, `OPEN BEFORE THIS TURN:`, ...earlier.map((item, index) => `${String(index + 1)}. ${kindWords(item)}`)]),
         ...(answers.length === 0 ? [] : [``, `ANSWERED BY THE READER ALREADY:`, ...answers.map(answerWords)]),
+        ...(asked.length === 0 ? [] : [``, `ASKED OF THE READER BEFORE THEY WROTE WHAT FOLLOWS:`, ...asked.map((question, index) => `${String(index + 1)}. ${question}`)]),
         ...(said === undefined ? [] : [``, `WHAT THE READER WROTE, WHICH THE REPLY ANSWERS:`, `---`, oneLine(said, SAID_CHARS), `---`]),
         ``,
         `THE REPLY THAT ENDED THE TURN:`,
@@ -190,6 +195,8 @@ export interface LeftOpenDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
 }
 
+// A question yes or no answers gets those presses, however the model filed it: of the 14 the sandbox's own small model called
+// open in a replay of real closings, 10 were "can I delete…", "do you want…", and stood there with a text field alone.
 // What waits on a person first, so a long list is never cut at a question. What one of those lines already names is not
 // offered under it as well: a small model lists the act beside the question about it, whatever the ask says.
 const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] => {
@@ -197,7 +204,7 @@ const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] =>
     for (const item of listed) {
         const id = leftOpenId(item.text);
         if (!items.has(id)) {
-            items.set(id, { id, ...item });
+            items.set(id, { id, ...item, ...(item.asks === `open` && asksYesNo(item.text) ? { asks: `yes-no` } : {}) });
         }
     }
     const forYou = [...items.values()].filter(({ kind }) => kind === `owner`);
@@ -278,6 +285,10 @@ const setAside = (held: LeftOpen | undefined, items?: readonly string[]): LeftOp
     return rest.length + 1 === held.items.length ? held : { ...held, items: [first, ...rest] };
 };
 
+// The answers held with newer ones after them: each question once, the last few.
+const remembered = (held: readonly LeftOpenAnswered[] | undefined, given: readonly LeftOpenAnswered[]): LeftOpenAnswered[] =>
+    [...(held ?? []).filter(({ text }) => !given.some((answer) => answer.text === text)), ...given].slice(-ANSWERS_KEPT);
+
 /** A person's answer to what was left open, "not needed" among them: the items taken off, and how each was answered remembered. */
 export const answered = (held: LeftOpenHeld, { items, answers }: Omit<AgentSetAsideLeftOpen, "id">): LeftOpenHeld => {
     const leftOpen = setAside(held.leftOpen, items);
@@ -289,8 +300,7 @@ export const answered = (held: LeftOpenHeld, { items, answers }: Omit<AgentSetAs
         const { pick, words = `` } = answers?.[id] ?? {};
         return { text, ...opt("pick", pick), ...opt("words", words.trim() === `` ? undefined : oneLine(words, ANSWER_CHARS)) };
     });
-    const before = (held.leftOpenAnswered ?? []).filter(({ text }) => !given.some((answer) => answer.text === text));
-    return { leftOpen, leftOpenAnswered: [...before, ...given].slice(-ANSWERS_KEPT) };
+    return { leftOpen, leftOpenAnswered: remembered(held.leftOpenAnswered, given) };
 };
 
 /**
@@ -302,16 +312,22 @@ export const whatHappened = (held: LeftOpen | undefined, happened: Happened): Le
     return met.length === 0 ? held : setAside(held, met);
 };
 
-// The record once a closing is read. An item taken off while the model read it stays off, and one asked anew stands without
-// its old answer, which would close it at the next closing.
+// The questions a message of the reader's own words was written over. One it quotes is the card's own message, which says of
+// each whether it was answered (leftAnswers.ts), and its answer was given to the record as it was sent.
+const writtenOver = ({ leftOpen }: PersistedAgent, said: string | undefined): string[] =>
+    said === undefined ? [] : (leftOpen?.items.filter(({ asks, text }) => asks !== undefined && !said.includes(text)).map(({ text }) => text) ?? []);
+
+// The record once a closing is read, `typed` being what the reader's own message answered. An item taken off while the model
+// read it stays off, and one asked anew stands without its old answer, which would close it at the next closing.
 const readOnto =
-    (before: LeftOpen | undefined, read: LeftOpen | undefined) =>
+    (before: LeftOpen | undefined, read: LeftOpen | undefined, typed: readonly LeftOpenAnswered[]) =>
     (held: LeftOpenHeld): LeftOpenHeld => {
         const left = new Set(held.leftOpen?.items.map(({ id }) => id));
         const off = before?.items.filter(({ id }) => !left.has(id)).map(({ id }) => id) ?? [];
         const leftOpen = setAside(read, off);
-        const answers = held.leftOpenAnswered?.filter(({ text }) => !leftOpen?.items.some((item) => namedBy(text, item.text)));
-        return { leftOpen, leftOpenAnswered: answers?.length === held.leftOpenAnswered?.length ? held.leftOpenAnswered : answers };
+        const answers = typed.length === 0 ? held.leftOpenAnswered : remembered(held.leftOpenAnswered, typed);
+        const standing = answers?.filter(({ text }) => !leftOpen?.items.some((item) => namedBy(text, item.text)));
+        return { leftOpen, leftOpenAnswered: standing?.length === answers?.length ? answers : standing };
     };
 
 /** A turn began: what a person's own words open leaves the list before it answered, or about to be. */
@@ -352,7 +368,10 @@ const readClosing = async (deps: LeftOpenDeps, settled: DomainEventMap["run.sett
     const settledAll = part === undefined && (earlier.length === 0 || saysNothingLeft(settled.closing));
     const { said } = settled;
     const answers = entry.leftOpenAnswered ?? [];
-    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn: deps.goesOn(settled.conversationId), said, answers });
+    const asked = writtenOver(entry, said);
+    const goesOn = deps.goesOn(settled.conversationId);
+    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier, goesOn, said, answers, asked });
+    const typed = asked.map((text): LeftOpenAnswered => ({ text, words: oneLine(said ?? ``, ANSWER_CHARS) }));
     const isClosed = closed(answers, settled.closing);
     const items = stillOpen(part, earlier, sorted).filter((item) => !isClosed(item));
     const named = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
@@ -361,6 +380,6 @@ const readClosing = async (deps: LeftOpenDeps, settled: DomainEventMap["run.sett
         { conversationId: settled.conversationId, run: settled.run, items: items.length, forYou: leftOpenForYou(leftOpen).length, sorted: sorted !== undefined },
         "left open: the turn's closing was read",
     );
-    await deps.record(settled.conversationId, readOnto(entry.leftOpen, leftOpen));
+    await deps.record(settled.conversationId, readOnto(entry.leftOpen, leftOpen, typed));
     return leftOpen;
 };

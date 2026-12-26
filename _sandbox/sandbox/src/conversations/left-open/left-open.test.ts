@@ -200,7 +200,7 @@ describe("as a turn settles", () => {
     test("with no model for the job, a question is still one", async () => {
         const { deps, recorded } = harness(conversationEntry(), undefined);
         await onRunSettled(deps, settledOf("Built it. Should the old column be dropped?"));
-        expect(recorded[0]?.items).toEqual([item("Should the old column be dropped?", "owner", "open")]);
+        expect(recorded[0]?.items).toEqual([item("Should the old column be dropped?", "owner", "yes-no")]);
     });
 
     test.each([
@@ -263,6 +263,28 @@ describe("what the reader has answered", () => {
         }
     });
 
+    test("in a message of their own is told to the sort beside the question, then and at later closings, and holds nothing back", async () => {
+        const entry = conversationEntry({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } });
+        const typed = harness(entry, "none");
+        await onRunSettled(typed.deps, settledOf(MENTIONED, { said: "1. not today" }));
+        expect(sortPrompt(typed.asked[0]!)).toContain(`BEFORE THEY WROTE WHAT FOLLOWS:\n1. ${RESTART.text}`);
+        expect(typed.held()).toEqual(expect.objectContaining({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text, words: "1. not today" }] }));
+        const later = harness({ ...entry, ...typed.held() } as PersistedAgent, AGAIN);
+        await onRunSettled(later.deps, settledOf(MENTIONED));
+        expect(sortPrompt(later.asked[0]!)).toContain(`- ${RESTART.text} → 1. not today`);
+        expect(later.recorded[0]?.items).toHaveLength(2);
+    });
+
+    test("is not made up for a question the card's own message quotes as unanswered, nor kept for one asked again", async () => {
+        const entry = conversationEntry({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } });
+        const quoted = harness(entry, "none");
+        await onRunSettled(quoted.deps, settledOf(MENTIONED, { said: `Drop it?\n→ Yes.\n\n${RESTART.text}\n→ No answer yet.` }));
+        expect(quoted.held().leftOpenAnswered).toBeUndefined();
+        const again = harness(entry, AGAIN);
+        await onRunSettled(again.deps, settledOf(MENTIONED, { said: "what else is on that disk?" }));
+        expect([again.recorded[0]?.items.length, again.held().leftOpenAnswered]).toEqual([2, []]);
+    });
+
     test("by an older editor, which says no answer, is remembered as dealt with", () => {
         expect(answered({ leftOpen: { at: 1, run: "run-1", items: [RESTART] } }, {})).toEqual({ leftOpen: undefined, leftOpenAnswered: [{ text: RESTART.text }] });
     });
@@ -320,6 +342,12 @@ describe("stillOpen", () => {
     test("the same words twice are one item", () => {
         expect(stillOpen(undefined, [], [{ kind: "work", text: "Wire the emitter" }, { kind: "owner", text: "wire the emitter." }])).toEqual([item("Wire the emitter", "work")]);
     });
+});
+
+// 2026-12-26: "Should I also clear the discarded checkouts…?" came with a text field and no Yes or No.
+test("a question yes or no answers gets those presses, however it was filed", () => {
+    const asked = (kind: "ask" | "owner", text: string) => stillOpen(undefined, [], [{ kind, text }])[0]?.asks;
+    expect([asked("ask", "Should I also clear the compiler cache?"), asked("owner", "Remove the other three icons too?"), asked("ask", "Which account should it use?")]).toEqual(["yes-no", "yes-no", "open"]);
 });
 
 test("a decision filed as an errand is asked as a question", () => {
