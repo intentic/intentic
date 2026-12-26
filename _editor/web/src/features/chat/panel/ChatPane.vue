@@ -942,8 +942,9 @@ defineExpose({ listen: toggleVoice });
              from the strip; its hints and refusals say nothing where the subagent bar or the read-only line stands in the composer's place. -->
         <ChatPaneStatus v-if="connected && !withheldTurns" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
-        <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
-        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? settingsAnchor)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
+        <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height.
+             A called-back note grows the footer; it does not move the model picker's anchor away from the pill that opened it. -->
+        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="modelPill?.el ?? settingsAnchor" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
         </ResponsiveOverlay>
         <ResponsiveOverlay v-model="modeOpen" :anchor="modePill ?? settingsAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
