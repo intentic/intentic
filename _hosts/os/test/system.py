@@ -358,6 +358,11 @@ def test_programs():
         first = vm.run("pgrep -f '[s]leep 4711'")
         vm.run("pkill -9 -f '[s]leep 4711'")
         vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {first} ]", 20)
+        # One that ended badly waits a while, and not when its file is written again: that is how an updated agent is started.
+        text, last = vm.run(f"cat {entry} | base64 -w0"), vm.run("pgrep -f '[s]leep 4711'")
+        vm.run("pkill -9 -f '[s]leep 4711'; sleep 1; ! pgrep -f '[s]leep 4711'")
+        vm.run(owner(f"echo {text} | base64 -d > {entry}"))
+        vm.until(f"p=$(pgrep -f '[s]leep 4711') && [ $p != {last} ]", 2)
         vm.run(f"rm {entry}")
         vm.until("! pgrep -f '[s]leep 4711'", 10)
         vm.os("off")

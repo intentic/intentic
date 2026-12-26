@@ -1,5 +1,6 @@
 import { HOST_STATE_ROOT } from "@intentic/constants";
 import {
+    autostartFolderIsRead,
     decodeToolOutput,
     elevatedSchtasksScript,
     entryCurrent,
@@ -200,5 +201,13 @@ describe("windowsRunAddArgs", () => {
     it("deletes exactly the value it adds, or uninstall leaves the agent resurrecting at every login", () => {
         const added = windowsRunAddArgs(SPEC, BINARY, STUB);
         expect(windowsRunDeleteArgs(SPEC)).toEqual(["delete", added[1]!, "/v", added[3]!, "/f"]);
+    });
+});
+
+describe("autostartFolderIsRead", () => {
+    it("is so in a desktop session and on Intentic OS, and not on a machine with neither", () => {
+        expect(autostartFolderIsRead("ubuntu:GNOME", false)).toBe(true);
+        expect(autostartFolderIsRead(undefined, true)).toBe(true);
+        expect(autostartFolderIsRead(undefined, false)).toBe(false);
     });
 });

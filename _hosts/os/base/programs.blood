@@ -77,8 +77,9 @@ priv fn look_over(folder: str, mut list: Vec<Program>) needs { Kernel } {
         for i in 0..list.len() {
             if list[i].file != n { continue }
             known = true
-            if list[i].stamp == stamp && !list[i].over { continue }
-            // Another command, or the same one asked for again: a running one is asked to end and comes back as the new.
+            if list[i].stamp == stamp && !list[i].over && list[i].pid != 0 { continue }
+            // Another command, or the same one asked for again: a running one is asked to end and comes back as the new, and
+            // one waiting after a crash waits no longer. An agent that was updated is stopped and asked for like this.
             list[i].stamp = stamp
             list[i].argv = argv.clone()
             list[i].over = false

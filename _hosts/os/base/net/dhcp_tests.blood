@@ -38,3 +38,20 @@ test "a message comes out of its packet as it went in, and its checksum holds" {
     put_be16(mut p, 22, 68)
     assert dhcp_payload(p) == m
 }
+
+test "a router may confirm an address after something else was asked" {
+    assert new_exchange(.None, .Reclaim)
+    assert !new_exchange(.Some(.Reclaim), .Discover)
+    assert !new_exchange(.Some(.Discover), .RequestOffer)
+    assert !new_exchange(.Some(.RequestOffer), .Discover)
+    assert new_exchange(.None, .Renew)
+    assert !new_exchange(.Some(.Renew), .Renew)
+    assert new_exchange(.Some(.Renew), .Discover)
+}
+
+test "nobody waits long for a router that starts to answer late" {
+    assert patience(.Some(.Discover), 1) == 250
+    assert patience(.Some(.Discover), 3) == 1000
+    assert patience(.Some(.Discover), 40) == 8000
+    assert patience(.Some(.Renew), 1) == 60_000
+}

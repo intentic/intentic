@@ -20,6 +20,22 @@ pub const DHCP_OFFER: u8 = 2
 pub const DHCP_ACK: u8 = 5
 pub const DHCP_NAK: u8 = 6
 
+/// Whether asking `next` begins a new exchange, with a number of its own that its answers carry. Until there is an address it
+/// is all one: a router may take over a second to confirm one (the first test PC's does), by when something else was asked,
+/// and what it says then is as good.
+pub fn new_exchange(asking: Option<Say>, next: Say) -> bool {
+    match asking { .None => true, .Some(now) => now != next && (now == .Renew || next == .Renew) }
+}
+
+/// How long to wait for an answer: short at first, because a boot is waiting, then doubling to 8 s. A router that starts to
+/// answer late, as one does after a Wi-Fi was joined again, is not kept waiting much longer.
+pub fn patience(asking: Option<Say>, tries: u64) -> u64 {
+    if asking == .Some(Say.Renew) { return 60_000 }
+    let ms: u64 = 250
+    for _ in 1..tries { if ms < 8000 { ms = ms * 2 } }
+    ms
+}
+
 /// One message to a server. `address` is what is asked for and `server` who offered it.
 pub fn dhcp_message(say: Say, id: u64, mac: [u8], address: [u8], server: [u8]) -> Vec<u8> {
     let b = zeros(240)

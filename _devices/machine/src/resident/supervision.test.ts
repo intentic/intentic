@@ -1,4 +1,4 @@
-import { type BeforeSignInStart, startBeforeSignInAgent } from "./supervision.js";
+import { type BeforeSignInStart, startBeforeSignInAgent, startDirectly } from "./supervision.js";
 
 /* An update restarts the agent it replaced. With nobody signed in that agent is the boot task's, and the login entry
    cannot start one: omen's agent stayed on 1.444.0 from 2026-12-09 on, so nothing released after it ever ran there. */
@@ -47,5 +47,19 @@ describe("startBeforeSignInAgent", () => {
         const silent = starting({ came: async () => undefined });
         await startBeforeSignInAgent(() => undefined, silent.start);
         expect(silent.calls).toEqual(["task", "spawn run --foreground --before-sign-in"]);
+    });
+});
+
+describe("startDirectly", () => {
+    const leaves = async (): Promise<number> => await Promise.reject(new Error("started and stopped immediately"));
+
+    it("takes the agent that got there first for the one it wanted", async () => {
+        const said: string[] = [];
+        await startDirectly((line) => void said.push(line), { spawn: leaves, running: async () => ({ pid: 6766 }) });
+        expect(said.join("\n")).toContain("pid 6766");
+    });
+
+    it("says what went wrong where none runs", async () => {
+        await expect(startDirectly(() => undefined, { spawn: leaves, running: async () => undefined })).rejects.toThrow("stopped immediately");
     });
 });

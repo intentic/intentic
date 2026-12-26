@@ -141,7 +141,8 @@ priv fn dhcp_ask(ep: i32, mut l: Link4, say: Say) needs { Kernel } {
         l.socket = dhcp_socket(l.index) catch { std.os.Errno { code } => { warn("network", "${l.name}: ${errno_text(code)}"); -1i32 } }
         let _ = try epoll_add(ep, l.socket, TAG_LINK + l.index)
     }
-    if l.asking != .Some(say) { l.id = clock_ns(1) & 0xffffffff; l.tries = 0 }
+    if new_exchange(l.asking, say) { l.id = clock_ns(1) & 0xffffffff }
+    if l.asking != .Some(say) { l.tries = 0 }
     l.asking = .Some(say)
     l.asked_ms = now_ms()
     l.tries += 1
@@ -171,6 +172,7 @@ priv fn hear(mut n: Net, i: u64) needs { Kernel } {
                 if kind == DHCP_NAK {
                     // Another network than last time: start over with it.
                     n.links[i].lease = .None
+                    n.links[i].asking = .None
                     dhcp_ask(n.ep, mut n.links[i], .Discover)
                 }
             }
@@ -202,18 +204,10 @@ priv fn next_deadline(n: Net) -> i64 needs { Kernel } {
     let now = now_ms()
     let soonest: Option<u64> = .None
     for l in n.links {
-        let at = if l.asking.is_some() { l.asked_ms + patience(l) } else { if l.ends_ms > 0 { l.renew_ms } else { continue } }
+        let at = if l.asking.is_some() { l.asked_ms + patience(l.asking, l.tries) } else { if l.ends_ms > 0 { l.renew_ms } else { continue } }
         soonest = .Some(match soonest { .Some(s) => if at < s { at } else { s }, .None => at })
     }
     match soonest { .Some(s) => if s > now { (s - now).to_i64() } else { 0 }, .None => -1 }
-}
-
-/// How long to wait for an answer: short at first, because a boot is waiting, then doubling to a minute.
-priv fn patience(l: Link4) -> u64 {
-    if l.asking == .Some(Say.Renew) { return 60_000 }
-    let ms: u64 = 250
-    for _ in 1..l.tries { if ms < 60_000 { ms = ms * 2 } }
-    ms
 }
 
 priv fn on_time(mut n: Net) needs { Kernel } {
@@ -227,7 +221,7 @@ priv fn on_time(mut n: Net) needs { Kernel } {
             continue
         }
         if n.links[i].asking is .Some(say) {
-            if now < n.links[i].asked_ms + patience(n.links[i]) { continue }
+            if now < n.links[i].asked_ms + patience(n.links[i].asking, n.links[i].tries) { continue }
             // Nobody knows the old address: after two tries ask for any.
             let next: Say = if (say == .Reclaim || say == .RequestOffer) && n.links[i].tries >= 2 { .Discover } else { say }
             dhcp_ask(n.ep, mut n.links[i], next)

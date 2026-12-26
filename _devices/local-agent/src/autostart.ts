@@ -726,6 +726,25 @@ const plistArguments = (entry: string): string | undefined => {
     return from < 0 ? undefined : entry.slice(from, entry.indexOf("</array>", from));
 };
 
+// Whether anything reads `~/.config/autostart` when this machine boots: a desktop session does, and so does Intentic OS
+// itself, with no login and no systemd (`programs_service` in _hosts/os/base/programs.blood). Pure.
+export const autostartFolderIsRead = (desktop: string | undefined, intenticOs: boolean): boolean => desktop !== undefined || intenticOs;
+
+// Where Intentic OS says it is one; INTENTIC_OS_RELEASE_PATH in sandbox-contract, which this package does not depend on.
+const INTENTIC_OS_RELEASE = "/usr/lib/intentic-os/release.json";
+
+// Intentic OS runs what the folder names from the moment an entry is written, and an entry written again starts what has
+// ended; one that runs is left alone. So writing it is how its agent is started, and a caller that also started one itself
+// would race it (jurek, 2026-12-26: the loser left at once, and connecting the computer was reported as failed).
+export const startByWriting = async (file: string, release: string = INTENTIC_OS_RELEASE): Promise<boolean> => {
+    const entry = existsSync(release) ? await currentEntry(file) : undefined;
+    if (entry === undefined) {
+        return false;
+    }
+    await writeFile(file, entry, { mode: 0o644 });
+    return true;
+};
+
 // Exactly one of a systemd user unit or an XDG entry is written, never both, or a desktop machine starts it twice.
 const linuxAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log): Autostart => ({
     inspect: async () => {
@@ -759,7 +778,7 @@ const linuxAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log): A
             await mkdir(dirname(file), { recursive: true });
             await writeFile(file, entry, { mode: 0o644 });
         }
-        if (process.env["XDG_CURRENT_DESKTOP"] === undefined) {
+        if (!autostartFolderIsRead(process.env["XDG_CURRENT_DESKTOP"], existsSync(INTENTIC_OS_RELEASE))) {
             log(
                 `note: this machine has neither a systemd user manager nor a desktop session, so nothing will start ${spec.id} at boot. It runs until this machine restarts.`,
             );
@@ -767,7 +786,9 @@ const linuxAutostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log): A
         return "xdg";
     },
     start: async () =>
-        systemdUserAvailable() && (await currentEntry(systemdUnitPath(spec))) !== undefined && quietly("systemctl", ["--user", "start", systemdUnitName(spec)]),
+        systemdUserAvailable()
+            ? (await currentEntry(systemdUnitPath(spec))) !== undefined && quietly("systemctl", ["--user", "start", systemdUnitName(spec)])
+            : await startByWriting(linuxDesktopPath(spec)),
     // Both mechanisms, unconditionally: the one left behind would resurrect the agent at the next boot. `--now` stops it.
     unregister: async () => {
         runTool("systemctl", ["--user", "disable", "--now", systemdUnitName(spec)], "ignore");

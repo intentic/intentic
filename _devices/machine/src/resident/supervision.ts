@@ -106,6 +106,24 @@ const startThroughWindows = async (log: Log): Promise<boolean> => {
     return true;
 };
 
+// The agent started here, or the one something else started in the meantime: this one then finds it running and leaves at
+// once, which is no failure as long as one runs.
+export const startDirectly = async (
+    log: Log,
+    { spawn, running }: { readonly spawn: () => Promise<number>; readonly running: () => Promise<PidRecord | undefined> },
+): Promise<void> => {
+    try {
+        const pid = await spawn();
+        log(`machine agent running in the background (pid ${pid}). Details: ${runLogPath}`);
+    } catch (error) {
+        const held = await running();
+        if (held === undefined) {
+            throw error;
+        }
+        started(log, held, "started by something else at the same moment");
+    }
+};
+
 // Idempotent: a live agent already serves everything this environment holds, since it re-reads its config every tick.
 export const startResident = async (log: Log): Promise<void> => {
     const running = await readResident();
@@ -125,8 +143,10 @@ export const startResident = async (log: Log): Promise<void> => {
         }
         log(`The ${kind} login entry did not start the agent within ${START_TIMEOUT_MS / 1000}s; starting it directly.`);
     }
-    const pid = await spawnDetached(runLogPath, machineLauncher(), MACHINE_AUTOSTART.foregroundArgs);
-    log(`machine agent running in the background (pid ${pid}). Details: ${runLogPath}`);
+    await startDirectly(log, {
+        spawn: async () => await spawnDetached(runLogPath, machineLauncher(), MACHINE_AUTOSTART.foregroundArgs),
+        running: readResident,
+    });
 };
 
 // What starting the boot task's agent again asks of this PC, for the tests.

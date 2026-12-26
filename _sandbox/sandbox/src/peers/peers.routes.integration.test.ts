@@ -11,7 +11,7 @@ import { createPeersRoutes } from "./peers.routes.js";
 import { redeemCodes } from "./redeem-codes.js";
 
 // What a person does with the peers of a door: mint a pairing for one, and drop one.
-const peers = () => {
+const peers = (publicUrl = "https://one.intentic.dev") => {
     const hungUp: string[] = [];
     // One paired computer, one browser and one runner, each door's store answering for its own.
     const store = (paired: string) => ({
@@ -29,7 +29,7 @@ const peers = () => {
             ] as unknown as Awaited<ReturnType<Services["capabilities"]["list"]>>,
         }),
         redeemCodes: redeemCodes(),
-        config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl: "https://one.intentic.dev" } },
+        config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl } },
         standingKeys: fileStandingKeys(mkdtempSync(join(tmpdir(), "peers-routes-"))),
         hosts: unstubbed<Services["hosts"]>("hosts", store("laptop")),
         hostHub: unstubbed<Services["hostHub"]>("hostHub", hub),
@@ -73,6 +73,13 @@ test("a computer's standing key answers the file its install medium carries, and
     expect(await errorCode(client.keepHost({ query: { id: "nobody" } }))).toBe("NOT_FOUND");
     await client.removeHost({ id: "laptop" });
     expect(await services.standingKeys.find(office.key)).toBeUndefined();
+});
+
+test("a sandbox nobody can reach saves no key file, and leaves the key a computer has", async () => {
+    const { services, client } = peers("");
+    const held = await services.standingKeys.mint("laptop");
+    expect(await errorCode(client.keepHost({ query: { id: "laptop" } }))).toBe("CONFLICT");
+    expect(await services.standingKeys.find(held)).toEqual({ card: "laptop", several: false });
 });
 
 test("dropping a peer hangs up on it, and one never enrolled is a 404", async () => {
