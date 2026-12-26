@@ -76,8 +76,10 @@
        rim, as the session cards do: a ring round every plate read as shiny rims (2026-12-03, the owner). */
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
     --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
-    --ui-rail-cast: -6px 0 10px -6px rgb(6 4 2 / 0.3);
-    --ui-bar-cast: 0 -6px 10px -6px rgb(6 4 2 / 0.3);
+    --ui-seam-line: rgb(6 4 2 / 0.3);
+    --ui-rail-cast: -8px 0 14px -8px rgb(6 4 2 / 0.26);
+    --ui-bar-cast: 0 -8px 14px -8px rgb(6 4 2 / 0.26);
+    --ui-side-cast: linear-gradient(to left, rgb(6 4 2 / 0.2), rgb(6 4 2 / 0.09) 35%, rgb(6 4 2 / 0.025) 70%, transparent);
 
     /* THE PLATE A PICK STANDS ON is the stone itself, a breath lighter and lit along its top: never gold, which turned an
        orange logo to mud, and no gold hatch or hairline, which out-shouted the words on it (2026-12-03, 2026-12-17). */
@@ -601,8 +603,8 @@
     box-shadow: none;
 }
 
-/* THE PAGE LIES ON THE RAIL in every look (shell/rail/iconRail.css): its lit edge and the shade it casts are the kit's
-   tokens, answered above in the room's warm black. */
+/* EACH COLUMN LIES ON THE ONE TO ITS LEFT in every look (shell/rail/iconRail.css): the line of shade along its edge and the
+   shade it casts are the kit's tokens, answered above in the room's warm black. */
 
 /* A COLUMN DOCKED BESIDE THE RAIL (a hub's index, the workspace's files) IS A PANE THE ROOM'S LIGHT FALLS ACROSS: a broad
    glow from the window's top left, fixed to the window like the cards' light, so it stays put while the page scrolls past

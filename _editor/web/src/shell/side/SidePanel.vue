@@ -160,7 +160,13 @@ const chatStyle = computed(() => {
 // element it wins, Tailwind writing it later, and kept the folded chat's whole width in the row as an empty bar beside
 // its strip (2026-11-30).
 const chatClass = computed(() =>
-    chatFolded.value ? `absolute inset-y-0 left-full invisible` : beside.value ? `relative border-l border-line` : `relative flex-1`,
+    chatFolded.value
+        ? `absolute inset-y-0 left-full invisible`
+        : beside.value
+          ? `side-over relative`
+          : covers.value
+            ? `side-over relative flex-1`
+            : `relative flex-1`,
 );
 // Filling, or the chat covering the page, the panel spans the main area's cell as well as its own; the section stays
 // mounted under it (ShellDesktop). In the main area's row by name, which is the second on Intentic OS's screen, under its bar.
@@ -367,8 +373,8 @@ commandsWhileMounted(() => [
         :id="spans ? `main-content` : undefined"
         :role="spans ? `main` : `complementary`"
         :tabindex="spans ? -1 : undefined"
-        class="side-panel relative flex min-h-0 min-w-0 border-line bg-card"
-        :class="{ 'side-fills icon-rail-page': spans, 'border-l': !columnless }"
+        class="side-panel relative flex min-h-0 min-w-0 bg-card"
+        :class="{ 'side-fills icon-rail-page': spans, 'side-over': !spans && !columnless }"
         data-area="side-panel"
         :style="panelStyle"
     >

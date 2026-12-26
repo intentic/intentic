@@ -84,11 +84,9 @@
     --ui-well-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
     /* The room's light is already in the glass (every pane paints the ground, fixed to the window), so a plate takes no
        light of its own on top of it; it lifts by the glint on its top edge and a soft drop, with no ring, and the page
-       casts the room's shade onto the rail (shell/rail/iconRail.css). */
+       casts the dark's own shade onto the rail (shell/rail/iconRail.css). */
     --ui-room-light: none;
     --ui-card-shadow: var(--silver-glint), 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 24px -14px rgb(0 0 0 / 0.5);
-    --ui-rail-cast: -6px 0 10px -6px rgb(0 0 0 / 0.32);
-    --ui-bar-cast: 0 -6px 10px -6px rgb(0 0 0 / 0.32);
 
     /* The nameplate's driftwood: the dark look's fibres weathered to grey, dark grain with a few raised light ones. */
     --silver-driftwood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='240'%3E%3Cfilter id='w' x='-5%25' y='-25%25' width='110%25' height='150%25'%3E %3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.02' numOctaves='2' seed='14' result='bend'/%3E %3CfeTurbulence type='fractalNoise' baseFrequency='0.0022 0.12' numOctaves='3' seed='29' result='fib'/%3E %3CfeDisplacementMap in='fib' in2='bend' scale='40' xChannelSelector='R' yChannelSelector='G' result='grain'/%3E %3CfeColorMatrix in='grain' values='0 0 0 0 0.02 0 0 0 0 0.02 0 0 0 0 0.02 -0.95 0 0 0 0.46' result='dark'/%3E %3CfeColorMatrix in='grain' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.45 0 0 0 -0.27' result='lit'/%3E %3CfeMerge%3E%3CfeMergeNode in='dark'/%3E%3CfeMergeNode in='lit'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
@@ -212,11 +210,10 @@
         background-attachment: fixed;
     }
 
-    /* NO DRAWN EDGES ON THE FRAME. The rail, the file tree and the side panel are set apart by their tone against the
-       room; a rule along each one was a second, brighter edge saying the same thing. The page's edge on the rail is the
-       one exception, as in every look: a hairline of light over the shade it casts (shell/rail/iconRail.css). */
+    /* NO DRAWN EDGES ON THE FRAME. The rail and the file tree are set apart by their tone against the room; a rule along
+       each one was a second, brighter edge saying the same thing. Where the page lies on the rail, and the side panel on the
+       page, there is the seam of every look: shade, never light (shell/rail/iconRail.css). */
     html[data-skin="silver"] .icon-rail,
-    html[data-skin="silver"] .side-panel,
     [data-skin="silver"] aside.bg-card {
         border-color: transparent;
     }

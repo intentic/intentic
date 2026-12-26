@@ -27,7 +27,7 @@ const label = computed(() =>
          and the spine keeps to them. -->
     <button
         type="button"
-        class="page-spine touch-target flex w-8 shrink-0 flex-col items-center gap-2.5 rounded-[inherit] border-r border-line bg-canvas pt-3 pb-3 text-muted transition-colors hover:bg-overlay hover:text-content motion-reduce:transition-none"
+        class="page-spine touch-target flex w-8 shrink-0 flex-col items-center gap-2.5 rounded-[inherit] bg-canvas pt-3 pb-3 text-muted transition-colors hover:bg-overlay hover:text-content motion-reduce:transition-none"
         :aria-label="label"
         v-tooltip.right="{ title: label, note: t(`shell.sidePanel.showPageNote`), keys: commandShortcut(`chat.toggleFills`) }"
         @click="emit('show')"

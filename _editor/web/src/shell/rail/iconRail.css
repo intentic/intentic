@@ -35,7 +35,7 @@
 /* The side panel's hairline is a border like the page's, never an inset shadow: the chat's own paper covered the shadow,
    and with no border to sit under it the chat stood a pixel above the page. */
 .local-shell-barred :is(.icon-rail-page, .side-panel) {
-    border-top: 1px solid var(--ui-edge-line);
+    border-top: 1px solid var(--ui-seam-line);
 }
 .local-shell-barred .icon-rail-page {
     box-shadow: var(--ui-rail-cast), var(--ui-bar-cast);
@@ -63,15 +63,34 @@
     padding-inline-end: var(--icon-rail-round);
 }
 
-/* THE PAGE LIES ON THE RAIL, a sheet in front of it whatever it shows, in every look. Its edge is a hairline of light
-   (`--ui-edge-line`) rather than the drawn rule, and it casts a soft shade onto the rail and onto nothing else
-   (`--ui-rail-cast`, @intentic/ui semantic-colors.css): drawn left by as much as it is shrunk, so its other three sides
-   stay under the page. A step of tone alone read flat (2026-12-04, the owner): it says two areas, not two layers. */
+/* EACH COLUMN LIES ON THE ONE TO ITS LEFT, in every look: the page on the rail, the side panel on the page, the chat on what
+   is open beside it (2026-12-26, the owner). Every such edge is one quiet seam: a line of shade (`--ui-seam-line`), never of
+   light, since a lit one down a whole column read as a bright border, and a soft shade cast onto the column behind and onto
+   nothing else (`--ui-rail-cast`, `--ui-side-cast`, @intentic/ui semantic-colors.css). A step of tone alone read flat
+   (2026-12-04, the owner): it says two areas, not two layers. The rail's cast is drawn left by as much as it is shrunk, so
+   the page's other three sides stay under it. */
 .icon-rail-page {
-    border-inline-start: 1px solid var(--ui-edge-line);
+    border-inline-start: 1px solid var(--ui-seam-line);
     border-start-start-radius: var(--icon-rail-round);
     border-end-start-radius: var(--icon-rail-round);
     box-shadow: var(--ui-rail-cast);
+}
+/* The shade of the side panel, and of the chat inside it, is a strip laid over the column behind rather than a box-shadow:
+   the page comes after the panel and would paint over one, and lifting the whole panel would put it over what the page
+   floats across it (a card being dragged). Above the page's pinned headers, which are z-20. Its edge stays straight, its
+   corners square. */
+.side-over {
+    border-inline-start: 1px solid var(--ui-seam-line);
+}
+.side-over::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: calc(100% + 1px);
+    z-index: 21;
+    width: 1.25rem;
+    background: var(--ui-side-cast);
+    pointer-events: none;
 }
 
 /* flex-shrink: 0 everywhere: with `height` (not min-height) tiles would otherwise compress instead of scrolling. */

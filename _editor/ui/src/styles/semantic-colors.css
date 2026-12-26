@@ -207,13 +207,16 @@
    room, one source at the window's top left, fixed to the window (primeng.css), rather than a face of its own: a face
    sized to the card lit the first row or two of a tall card above the rows under it, so rows of one rank read as
    unequal (2026-12-04, the owner). In daylight the plates nearest the light are the whitest paper. `card-shadow` is the
-   plate's lip, rim and drop; `rail-cast` the page's shade on the rail it lies on (shell/rail/iconRail.css), and `bar-cast`
-   the same shade cast up onto Intentic OS's bar, the occlusion that says the page is in front, where a step of tone alone
-   says only two areas. */
+   plate's lip, rim and drop; `rail-cast` the page's shade on the rail it lies on (shell/rail/iconRail.css), `side-cast` the
+   side panel's on the page, `bar-cast` the page's again, cast up onto Intentic OS's bar, and `seam-line` the line of shade
+   along each of those edges: the occlusion that says one column is in front, where a step of tone alone says only two
+   areas. All of them barely there, the side panel's above all (2026-12-26, the owner: a strong one is extreme). */
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.25) 55%, transparent 85%);
     --ui-card-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
-    --ui-rail-cast: -6px 0 10px -6px rgb(var(--ui-shadow-tint) / 0.16);
-    --ui-bar-cast: 0 -6px 10px -6px rgb(var(--ui-shadow-tint) / 0.16);
+    --ui-seam-line: rgb(var(--ui-shadow-tint) / 0.07);
+    --ui-rail-cast: -8px 0 14px -8px rgb(var(--ui-shadow-tint) / 0.13);
+    --ui-bar-cast: 0 -8px 14px -8px rgb(var(--ui-shadow-tint) / 0.13);
+    --ui-side-cast: linear-gradient(to left, rgb(var(--ui-shadow-tint) / 0.07), rgb(var(--ui-shadow-tint) / 0.03) 35%, rgb(var(--ui-shadow-tint) / 0.008) 70%, transparent);
 /* A field is a soft well: a gentle shadow under its top edge. */
     --ui-well-shadow: inset 0 1px 2px rgb(var(--ui-shadow-tint) / 0.08);
 /* THE PLATE EVERY PICK STANDS ON (utilities.css, `.ui-row-select-on`): one neutral sheet a step off its tray, in no
@@ -332,8 +335,10 @@
     --ui-face: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%);
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015) 55%, transparent 85%);
     --ui-card-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
-    --ui-rail-cast: -6px 0 10px -6px rgb(var(--ui-shadow-tint) / 0.3);
-    --ui-bar-cast: 0 -6px 10px -6px rgb(var(--ui-shadow-tint) / 0.3);
+    --ui-seam-line: rgb(var(--ui-shadow-tint) / 0.3);
+    --ui-rail-cast: -8px 0 14px -8px rgb(var(--ui-shadow-tint) / 0.26);
+    --ui-bar-cast: 0 -8px 14px -8px rgb(var(--ui-shadow-tint) / 0.26);
+    --ui-side-cast: linear-gradient(to left, rgb(var(--ui-shadow-tint) / 0.2), rgb(var(--ui-shadow-tint) / 0.09) 35%, rgb(var(--ui-shadow-tint) / 0.025) 70%, transparent);
     --ui-well-shadow: inset 0 1px 2px rgb(var(--ui-shadow-tint) / 0.35);
     /* In the dark a shade cannot lift a sheet on its own: the plate is a breath lighter, lit along its top, with no rim. */
     --ui-plate: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.04));
