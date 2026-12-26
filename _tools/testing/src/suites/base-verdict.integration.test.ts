@@ -58,7 +58,9 @@ afterEach(() => {
 
 const suites = (...args: string[]) => {
     const env: NodeJS.ProcessEnv = { ...process.env, TEST_WORKERS: "1", INTENTIC_TERMINAL_LOGS_DIR: logs, INTENTIC_TURN_OWNER: "conv-1" };
+    // Off CI, which is where the lines are said: under GitHub Actions bun names a file as `::group::`, not as a heading.
     delete env["CI"];
+    delete env["GITHUB_ACTIONS"];
     delete env["SUITES_BASE"];
     const ran = spawnSync("node", [SUITES, ...args], { cwd: pkg, encoding: "utf8", env });
     const lines = ran.stderr.split("\n");
