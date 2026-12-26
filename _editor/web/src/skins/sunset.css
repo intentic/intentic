@@ -129,6 +129,16 @@
     -webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
     backdrop-filter: blur(24px) saturate(1.4) brightness(0.8);
 }
+/* Over the dusk, which is dark already, a dark tint made it one more solid card: here the glass is a breath of light, thin
+   enough for the ridges and the mist to be made out through it, on a drop that lets it float (2026-12-26, the owner). */
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate:not(.ground-rows) {
+    --color-muted: #c9baa2;
+    --color-subtle: #bbab91;
+    background: linear-gradient(180deg, rgb(190 200 235 / 0.07), rgb(190 200 235 / 0.045)) border-box;
+    -webkit-backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
+    backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
+    box-shadow: inset 0 1px 0 rgb(214 224 255 / 0.08), 0 12px 32px -16px rgb(0 0 0 / 0.5);
+}
 
 /* A LANE'S WORDS STAND ON THE PICTURE ITSELF, whose orange band crosses the middle of the board: each a step up in ink. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .lane-words {
