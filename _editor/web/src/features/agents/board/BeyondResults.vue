@@ -25,7 +25,8 @@ import { byDay, filedAt, newestFirst, togetherFirst } from "./beyondDays";
 // parent are what the agent's page is for; on every row of a hundred hits they buried the one fact the reader came for.
 // Conversations that hold the query's words only apart from each other follow the ones that say them together, under a
 // line that says so. Archived agents and earlier chats share the timeline, told apart by their glyph: the reader is after a conversation
-// they remember, not after which store kept it. Opaque, so it reads over any wallpaper.
+// they remember, not after which store kept it. Frosted glass like Usage left (`board-plate`, sunset.css), lifted over
+// the board's light layer (`relative`) so the picture stays calmed behind the rows.
 
 const props = defineProps<{
     agents: readonly FleetAgent[];
@@ -136,7 +137,7 @@ const pressable = (id: string): boolean => coarse.value || live.value === id;
 // A day: its name in a gutter where the board is wide (pinned while its rows scroll past), over its rows where narrow.
 const DAY = `grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-x-2 border-t border-line py-1.5 first:border-t-0`;
 const GUTTER = `sticky top-0 flex flex-col self-start px-2.5 py-1 leading-4`;
-const HEADING = `sticky top-0 z-10 flex items-baseline gap-1.5 bg-card px-2.5 pb-1 pt-3`;
+const HEADING = `beyond-day-head sticky top-0 z-10 -mx-2 flex items-baseline gap-1.5 bg-card/70 px-4.5 pb-1 pt-3 backdrop-blur-xl backdrop-saturate-150`;
 // Two pixels between rows, so two hovered rows' washes never touch. The open row is the kit's pick: its title inked, no
 // fill, so it never reads as one more hover.
 const ROW = `ui-row-select group relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-1`;
@@ -171,7 +172,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
             flow
                 ? 'contents'
                 : [
-                      'flex flex-col border-t border-line bg-card',
+                      'board-plate relative flex flex-col border-t border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150',
                       fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]',
                   ]
         "

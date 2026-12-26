@@ -108,7 +108,7 @@
     transition: opacity 1.8s ease-in-out;
 }
 
-/* Session cards and routines keep their state colours on solid slate. Usage left and child trays share the glass below. */
+/* Session cards and routines keep their state colours on solid slate. Usage left, child trays and the off-board search list (`[data-beyond]`) share the glass below. */
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card {
     --session-card-fill-hi: var(--sunset-pane-hi);
     --session-card-fill-lo: var(--sunset-pane-lo);
@@ -136,6 +136,20 @@
     -webkit-backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
     backdrop-filter: blur(14px) saturate(1.2) brightness(0.88);
     box-shadow: inset 0 1px 0 rgb(214 224 255 / 0.08), 0 12px 32px -16px rgb(0 0 0 / 0.5);
+}
+/* Docked edge to edge under the lanes, the search list keeps its top hairline rather than a floating card's drop. */
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate[data-beyond] {
+    border-top-color: var(--sanctum-rule);
+    box-shadow: none;
+}
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate[data-beyond] {
+    border-top-color: rgb(214 224 255 / 0.08);
+    box-shadow: inset 0 1px 0 rgb(214 224 255 / 0.06);
+}
+[data-skin="sanctum-sunset"][data-wallpaper="sunset"] .agents-board .board-plate[data-beyond] .beyond-day-head {
+    background: rgb(25 32 50 / 0.18);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
 }
 
 /* A LANE'S WORDS STAND ON THE PICTURE ITSELF, whose orange band crosses the middle of the board: each a step up in ink. */
