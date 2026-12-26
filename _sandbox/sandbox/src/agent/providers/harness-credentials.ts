@@ -19,7 +19,10 @@ import { claudeCodeSetup } from "./routes/glm-models.js";
 
 export interface HarnessEndpoint {
     readonly baseUrl: string;
+    // Empty where the owner's endpoint has no key (`NO_KEY`).
     readonly authToken: string;
+    // What the owner's endpoint is sent besides, by their card.
+    readonly headers?: Readonly<Record<string, string>>;
     // Required: a routed provider has no account default to fall back to, unlike native Claude.
     readonly model: string;
     // What the model takes in one request on the plan it is served from, where that is known. Not set for an endpoint the
@@ -65,6 +68,16 @@ const routedEnv = (credential: Extract<HarnessCredential, { readonly kind: "rout
 export const cliModelOf = (credential: HarnessCredential, model: string | undefined): string | undefined =>
     credential.kind === "routed" && model !== undefined ? claudeCodeSetup(credential.baseUrl, model).model : model;
 
+// The CLI's own form for them: a `Name: value` on each line.
+const headersEnv = (headers: Readonly<Record<string, string>> | undefined): Record<string, string> =>
+    headers === undefined
+        ? {}
+        : {
+              ANTHROPIC_CUSTOM_HEADERS: Object.entries(headers)
+                  .map(([name, value]) => `${name}: ${value}`)
+                  .join("\n"),
+          };
+
 // Where a native Claude turn sends: the shield's gateway, else the gateway standing the account's current token in for
 // this one (`relay`), else Anthropic itself. Sent to the relay in Anthropic's place, the CLI is told it still talks to
 // Anthropic's API, since it holds back what it offers only there for any other base URL: measured on CLI 0.3.337, four
@@ -80,6 +93,11 @@ const claudeBaseEnv = (credential: Extract<HarnessCredential, { readonly kind: "
     return {};
 };
 
+// Sent where an endpoint has no key. The CLI asks nothing of a server until it holds a token, and ends the turn "Not logged
+// in" instead (CLI 0.3.358), while a server that wants none, as Ollama and LM Studio do not, ignores this one. One that
+// does want a key refuses it in its own words.
+const NO_KEY = "none";
+
 // What each credential puts in the harness's env. A custom endpoint gets its own bearer and never the subscription OAuth,
 // so it can't leave for a foreign endpoint; `model` only takes effect alongside a custom endpoint.
 const credentialEnv = (credential: HarnessCredential, model: string | undefined): Record<string, string> => {
@@ -87,7 +105,8 @@ const credentialEnv = (credential: HarnessCredential, model: string | undefined)
         case "routed":
             return {
                 ANTHROPIC_BASE_URL: credential.gateway ?? credential.baseUrl,
-                ANTHROPIC_AUTH_TOKEN: credential.authToken,
+                ANTHROPIC_AUTH_TOKEN: credential.authToken.trim() === "" ? NO_KEY : credential.authToken,
+                ...headersEnv(credential.headers),
                 ...(model !== undefined ? routedEnv(credential, model) : {}),
             };
         case "claude-oauth":
@@ -157,6 +176,7 @@ export const harnessCredentialOf = (credentials: HarnessCredentials): HarnessCre
             kind: "routed",
             baseUrl: endpoint.baseUrl,
             authToken: endpoint.authToken,
+            ...opt("headers", endpoint.headers),
             ...opt("contextWindow", endpoint.contextWindow),
             ...opt("allowance", allowance),
         };
@@ -219,6 +239,7 @@ const harnessOfRoute = (result: RouteResult): HarnessCredentialsResult => {
             endpoint: {
                 baseUrl: `${route.endpoint.base}${route.endpoint.path}`,
                 authToken: route.endpoint.token,
+                ...opt("headers", route.endpoint.headers),
                 model: route.model,
                 ...opt("contextWindow", route.via === "endpoint" ? undefined : route.modelRow?.contextWindow),
             },

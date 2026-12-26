@@ -1,4 +1,4 @@
-import { claudeAnthropicTraits, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { anthropicSignIn, claudeAnthropicTraits, unversionedBase, versionedBase } from "./endpoint-config.js";
 
 /* Where a pasted base URL's version segment is, read the same way by every consumer. */
 
@@ -21,4 +21,15 @@ test.each([
     [["kimi-k3", "qwen3.5:9b"], undefined],
 ] as const)("%p take %p on the Messages API", (ids, traits) => {
     expect(ids.map(claudeAnthropicTraits)).toEqual(ids.map(() => traits as ReturnType<typeof claudeAnthropicTraits>));
+});
+
+test.each([
+    ["a key", { apiKey: "k" }, { token: "k", headers: {} }],
+    ["nothing", {}, { token: "", headers: {} }],
+    ["a header and no key", { headers: "x-api-key: k" }, { token: "", headers: { "x-api-key": "k" } }],
+    // The CLI sends its own token in place of a header by that name, so the owner's has to be that token.
+    ["a bearer among the headers, over the key", { apiKey: "k", headers: "authorization: Bearer mine\nX-Team: core" }, { token: "mine", headers: { "X-Team": "core" } }],
+    ["another scheme, left as it is", { headers: "Authorization: Basic abc" }, { token: "", headers: { Authorization: "Basic abc" } }],
+])("an Anthropic endpoint is signed in to with %s", (_with, config, signIn) => {
+    expect(anthropicSignIn(config)).toEqual(signIn);
 });

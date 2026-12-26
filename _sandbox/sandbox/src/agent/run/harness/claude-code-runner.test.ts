@@ -1056,6 +1056,8 @@ describe("a turn that failed", () => {
     // CLI's "Not logged in" read as a Claude sign-in to reconnect, on a chat that has none (2026-11-07).
     test.each([
         ["", "Not logged in · Please run /login", { code: "key-refused", message: expect.stringContaining("No API key is set") }],
+        // An endpoint that never had one is asked all the same, and this is a server that wants one.
+        ["", "Failed to authenticate. API Error: 401 x-api-key header is required", { code: "key-refused", message: expect.stringContaining("No API key is set") }],
         ["sk-ant-1", "Not logged in · Please run /login", { code: "claude-token-refused" }],
         // A key the vendor refused is the key: no re-mint brings it back.
         [

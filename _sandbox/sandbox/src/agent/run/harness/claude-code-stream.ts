@@ -819,7 +819,7 @@ class TurnFold {
         const routed = this.args.routed;
         if (routed !== undefined && !this.routedProbed && !(rateLimited && this.args.allowance?.capacity !== undefined)) {
             this.routedProbed = true;
-            const refusal = await retriedRefusal(routed, rateLimited);
+            const refusal = await retriedRefusal(routed, { status, rateLimited });
             if (refusal !== undefined) {
                 return refusal;
             }

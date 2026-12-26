@@ -116,6 +116,17 @@ test("the probe asks the endpoint the smallest question there is, and reports wh
     expect(asked?.body).toMatchObject({ model: "kimi-k2.7-code-highspeed", max_tokens: 1 });
 });
 
+// A probe without them is refused by a gateway that is signed in to by a header, and ended turns it was serving.
+test("the probe carries the endpoint's own headers, and no empty key where it has none", async () => {
+    let sent: Record<string, string> = {};
+    const fetchFn = (async (_url: string, init: { headers: Record<string, string> }) => {
+        sent = init.headers;
+        return { ok: true, text: () => Promise.resolve("") };
+    }) as unknown as typeof fetch;
+    await probeRoutedEndpoint({ baseUrl: "http://relay.test", authToken: "", headers: { "X-Team": "core" }, model: "m" }, { fetchFn });
+    expect(sent).toEqual({ "content-type": "application/json", "anthropic-version": "2023-06-01", "X-Team": "core" });
+});
+
 test("an endpoint that answers, or cannot be reached, is no refusal", async () => {
     const endpoint = { baseUrl: "http://127.0.0.1:8789", authToken: "t", model: "kimi-k3" };
     for (const answer of [Promise.resolve({ ok: true, text: () => Promise.resolve("") }), Promise.reject(new Error("ECONNREFUSED"))]) {

@@ -106,7 +106,7 @@ wait=5 again=
 while [ -s $at/enroll.json ] || [ -s $at/organisation.json ]; do
     until grep -q '"online":true' /run/os/network.json 2> /dev/null; do sleep 1; done
     computer=$(hardware | sha256sum | cut -d' ' -f1)
-    name=$(tr -cd 'A-Za-z0-9 ._-' < /sys/class/dmi/id/product_name 2> /dev/null | cut -c1-40)
+    name=$(tr -cd 'A-Za-z0-9 ._-' < /sys/class/dmi/id/product_name 2> /dev/null | tr -s ' ' | cut -c1-40)
     case $name in '' | *O.E.M* | *'Product Name'* | Default*) name=PC ;; esac
     name="$name $(echo "$computer" | cut -c1-4)"
     [ ! -s $at/enroll.json ] || join_sandbox

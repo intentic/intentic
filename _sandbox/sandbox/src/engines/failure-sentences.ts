@@ -39,8 +39,9 @@ const OUT_OF_CREDIT = /credit balance is too low|insufficient (?:account )?balan
 
 export const isOutOfCreditText = (text: string): boolean => OUT_OF_CREDIT.test(text);
 
-// The sandbox's own words for a turn sent to an endpoint whose key is no longer set (error-frames.ts keyMissingFrame).
-export const KEY_MISSING_SENTENCE = "No API key is set for the model endpoint this chat runs on: it was removed.";
+// The sandbox's own words for a turn an endpoint refused that has no key set (error-frames.ts keyMissingFrame): removed since,
+// or never needed until its server asked.
+export const KEY_MISSING_SENTENCE = "No API key is set for the model endpoint this chat runs on, and its server asks for one.";
 
 /** Whether a refusal is about the key a turn ran on, which every model behind it shares, rather than the model it named. */
 export const isKeyRefusalText = (text: string): boolean => isDeadKeyText(text) || isOutOfCreditText(text) || text.includes(KEY_MISSING_SENTENCE);

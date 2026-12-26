@@ -14,7 +14,7 @@ import { type MintedProvider, type MintedVariant, mintedVariant, providerSpec, t
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
-import { parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
+import { anthropicSignIn, parseHeaders, unversionedBase, versionedBase } from "../../../endpoints/endpoint-config.js";
 import { endpointModelId } from "../../../endpoints/endpoint-translator.js";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import type { TurnAllowance } from "../harness-credentials.js";
@@ -337,7 +337,14 @@ const endpointReach = (
         };
     }
     if (config.protocol === "anthropic") {
-        return { wire: "anthropic-messages", via: "endpoint", endpoint: { base: unversionedBase(config.baseUrl), path: "", token }, model: resolved };
+        const signIn = anthropicSignIn(config);
+        const declared = Object.keys(signIn.headers).length === 0 ? undefined : signIn.headers;
+        return {
+            wire: "anthropic-messages",
+            via: "endpoint",
+            endpoint: { base: unversionedBase(config.baseUrl), path: "", token: signIn.token, ...opt("headers", declared) },
+            model: resolved,
+        };
     }
     if (services.config.translator.url === "") {
         const message =

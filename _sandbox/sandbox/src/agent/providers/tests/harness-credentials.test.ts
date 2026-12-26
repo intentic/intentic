@@ -26,6 +26,15 @@ test("a routed endpoint collapses every model tier onto the endpoint's own model
     expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
 });
 
+// The card says an API key is optional, and on Claude Code a server without one was refused before it was asked anything:
+// the CLI makes no request until it holds a token (2026-12-26). Its extra headers never left the sandbox at all.
+test("an endpoint without a key is asked all the same, and its headers go with every request", () => {
+    const keyless = { kind: "routed", baseUrl: "http://127.0.0.1:11434", authToken: "" } as const;
+    expect(harnessEnv(keyless, { model: "qwen3" })["ANTHROPIC_AUTH_TOKEN"]).toBe("none");
+    expect(harnessEnv(keyless, { model: "qwen3" })["ANTHROPIC_CUSTOM_HEADERS"]).toBeUndefined();
+    expect(harnessEnv({ ...keyless, headers: { "x-api-key": "k", "X-Team": "core" } }, { model: "qwen3" })["ANTHROPIC_CUSTOM_HEADERS"]).toBe("x-api-key: k\nX-Team: core");
+});
+
 // Z.ai's own guide for Claude Code (docs.z.ai/devpack/tool/claude), on both its hosts.
 describe.each((mintedVariants("zai") ?? []).map((variant) => ({ variant })))("Claude Code on $variant.id", ({ variant }) => {
     const credential = { kind: "routed", baseUrl: variant.anthropicBase ?? "", authToken: "zai-key" } as const;

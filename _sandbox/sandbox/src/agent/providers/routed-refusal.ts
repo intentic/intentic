@@ -1,3 +1,4 @@
+import { opt } from "../../opt.js";
 import type { HarnessCredential } from "./agent-request.js";
 import { parseJsonOr } from "@intentic/base/json";
 import { apiModel } from "../run/spend/usd-rates.js";
@@ -106,7 +107,9 @@ const upstreamSentence = (body: string): string | undefined => {
 
 export interface RoutedEndpoint {
     readonly baseUrl: string;
+    // Empty where the endpoint has no key.
     readonly authToken: string;
+    readonly headers?: Readonly<Record<string, string>>;
     readonly model: string;
 }
 
@@ -120,7 +123,7 @@ type ProbedWire = keyof typeof PROBES;
 // A turn's routed endpoint, or undefined for a native Claude turn, which has nothing to ask.
 export const routedEndpointOf = (credential: HarnessCredential, model: string | undefined): RoutedEndpoint | undefined =>
     credential.kind === "routed" && model !== undefined
-        ? { baseUrl: credential.baseUrl, authToken: credential.authToken, model }
+        ? { baseUrl: credential.baseUrl, authToken: credential.authToken, ...opt("headers", credential.headers), model }
         : undefined;
 
 // The model as the turn's records name it. A routed turn's catalog has no `[1m]` id: that suffix is said to the CLI alone
@@ -154,8 +157,9 @@ const refusedBody = async (endpoint: RoutedEndpoint, options: ProbeOptions): Pro
             headers: {
                 "content-type": "application/json",
                 "anthropic-version": "2023-06-01",
-                authorization: `Bearer ${endpoint.authToken}`,
-                "x-api-key": endpoint.authToken,
+                ...(endpoint.authToken.trim() === "" ? {} : { authorization: `Bearer ${endpoint.authToken}`, "x-api-key": endpoint.authToken }),
+                // Last, as an endpoint's own headers go everywhere: they are how some gateways are signed in to.
+                ...endpoint.headers,
             },
             body: JSON.stringify({ model: endpoint.model, ...probe.body }),
             signal,

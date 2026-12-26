@@ -306,6 +306,7 @@ export type TurnCredential =
           readonly kind: "routed";
           readonly baseUrl: string;
           readonly authToken: string;
+          readonly headers?: Readonly<Record<string, string>>;
           readonly contextWindow?: number;
           readonly allowance?: TurnAllowance;
       } & ShieldedRoute)

@@ -77,6 +77,11 @@ describe("the Claude Code loop, as the harness dialled it before routes", () => 
         expect(route.via).toBe("endpoint");
     });
 
+    test("one with no key and headers of its own is dialled with those", async () => {
+        const sandbox = await withEndpoint(services({ config: withTranslator, ...endpointCatalog(["m"]) }), "relay", { baseUrl: "http://relay.test", protocol: "anthropic", headers: "X-Team: core" });
+        expect((await routed(sandbox, "endpoint/relay", "claude-code")).endpoint).toEqual({ base: "http://relay.test", path: "", token: "", headers: { "X-Team": "core" } });
+    });
+
     // Retired on 2026-12-21: whatever still names it (a job's ladder, a runner's turn) is told so before any model is
     // called, on every loop, in the words that offer another model.
     test("the free trial is refused as ended", async () => {

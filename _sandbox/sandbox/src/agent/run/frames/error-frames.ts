@@ -212,12 +212,12 @@ export const deadKeyFrame = (refusal: string): ErrorEvent => ({
     own: true,
 });
 
-// A routed turn that went out with no key at all (removed from its endpoint while the chat waited): the CLI says "Not
-// logged in", which read as a Claude sign-in to reconnect, though there was no account to reconnect (2026-11-07).
+// A routed turn refused with no key set (removed from its endpoint while the chat waited, or never set): the CLI words it as
+// a sign-in to renew, which read as a Claude sign-in to reconnect, though there was no account to reconnect (2026-11-07).
 export const keyMissingFrame = (said: string): ErrorEvent => ({
     kind: "error",
     code: "key-refused",
-    message: `${KEY_MISSING_SENTENCE} Add the key again, or pick another model for this chat. (${said.trim()})`,
+    message: `${KEY_MISSING_SENTENCE} Add the key on its card, or pick another model for this chat. (${said.trim()})`,
     own: true,
 });
 

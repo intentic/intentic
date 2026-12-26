@@ -59,6 +59,22 @@ export const endpointHeaders = (config: EndpointConfig): Record<string, string> 
 });
 
 /**
+ * What signs a Claude Code turn in to an Anthropic endpoint: one bearer, and the owner's other headers. An `Authorization:
+ * Bearer` among those is the bearer, over the key, since the CLI sends its own token in place of a header by that name.
+ * Empty is an endpoint that asks for none, as a model server on one's own computer does.
+ */
+export const anthropicSignIn = (config: Pick<EndpointConfig, "apiKey" | "headers">): { readonly token: string; readonly headers: Readonly<Record<string, string>> } => {
+    const headers = parseHeaders(config.headers);
+    const name = Object.keys(headers).find((key) => key.toLowerCase() === "authorization");
+    const bearer = name === undefined ? undefined : /^bearer\s+(\S.*)$/i.exec(headers[name] ?? "")?.[1];
+    if (name === undefined || bearer === undefined) {
+        return { token: config.apiKey ?? "", headers };
+    }
+    const { [name]: _bearer, ...others } = headers;
+    return { token: bearer, headers: others };
+};
+
+/**
  * Wire traits an Anthropic Messages client cannot guess for a custom-configured Claude model, read from its id:
  * - Claude 4.6+ / 5.x take adaptive thinking (`thinking: { type: "adaptive" }` + `output_config.effort`), and 4.7+ / 5.x
  *   reject legacy `thinking: { type: "enabled" }` and `temperature` outright.
