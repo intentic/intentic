@@ -22,7 +22,7 @@ fn again(last: Option<Instant>, now: Instant) -> bool {
 pub fn plugin() -> tauri::plugin::TauriPlugin<Wry> {
     tauri::plugin::Builder::new("page-process")
         .on_webview_ready(|webview| {
-            native::follow(&webview, !crate::browser::is_page(webview.label()))
+            native::follow(&webview, !crate::labels::is_site(webview.label()))
         })
         .build()
 }

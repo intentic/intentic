@@ -41,6 +41,7 @@ export const CI_REPORTED = {
     "state-floor": "a conversion left below the state floor is code no supported sandbox reaches; raising the floor is the change that should delete it, and it says so on that change",
     "daemon-boundaries": "layering and import shape (ratcheted); a cycle that really breaks shows in the build and tests",
     "editor-boundaries": "layering and import shape (ratcheted); a cycle that really breaks shows in the build and tests",
+    "desktop-boundaries": "layering and import shape; the app is built the same whichever layer a module names",
     "runtime-deps": "reports until it is proved on main; a production install that lacks a package fails the image smoke",
     "contract-paths": "how a route is spelled, not whether it works",
     "route-literal": "how an address is spelled, not whether it works",

@@ -1,0 +1,97 @@
+{
+    "root": "src",
+    "layers": [
+        {
+            "name": "base",
+            "about": "what every layer may ask or use and none of it knows the app: this computer, sway's IPC, what a page's label says, TLS, the desktop entry, rendering",
+            "units": [
+                "activation",
+                "changes",
+                "cli_path",
+                "desktop_entry",
+                "failure_facts",
+                "labels",
+                "machine",
+                "microphone",
+                "page_sandbox",
+                "rendering",
+                "sway",
+                "tls"
+            ]
+        },
+        {
+            "name": "desktop",
+            "about": "the desktop app, a sandbox's UI with this computer beside it: its windows, the account, folders in sync, sandboxes on this computer. It asks the layers over it through seams.rs alone",
+            "units": [
+                "account",
+                "agent_install",
+                "agent_status",
+                "agents",
+                "auth",
+                "autostart",
+                "badge",
+                "bindings",
+                "commands",
+                "device_pair",
+                "drop_copy",
+                "engine",
+                "engine_keeper",
+                "first_task",
+                "fix",
+                "folder_setup",
+                "found",
+                "frame",
+                "handed_setup",
+                "host_agents",
+                "install_funnel",
+                "keyring",
+                "launch",
+                "link_handler",
+                "local",
+                "machine_face",
+                "new_sandbox",
+                "notice",
+                "offline",
+                "onboarding",
+                "page_process",
+                "picker",
+                "prefetch",
+                "presence",
+                "processes",
+                "project",
+                "repair",
+                "resume",
+                "sandbox_wakes",
+                "scripts",
+                "seams",
+                "setup_bar",
+                "setup_link",
+                "setup_move",
+                "setup_progress",
+                "shown",
+                "sidecar",
+                "state",
+                "terminals",
+                "update",
+                "wake",
+                "webview_sync",
+                "windows"
+            ]
+        },
+        {
+            "name": "browser",
+            "about": "Intentic Browser: tabs, the pages in them and the engine that draws them. It answers the desktop app in browser/answers.rs",
+            "units": ["browser"]
+        },
+        {
+            "name": "os",
+            "about": "Intentic OS: the screen this app draws there, its places, signs and settings, and what the system is told to do. It answers the layers under it in shell.rs",
+            "units": ["os", "os_settings", "shell", "windows/link_card", "windows/system_settings"]
+        },
+        {
+            "name": "app",
+            "about": "what puts the layers together, with lib.rs: every intentic:// link handed to whoever it is for",
+            "units": ["windows/links"]
+        }
+    ]
+}

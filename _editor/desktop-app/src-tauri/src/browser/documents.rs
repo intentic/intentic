@@ -21,16 +21,7 @@ use std::sync::{MutexGuard, PoisonError};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, LogicalPosition, Manager, Url};
 
-/// The label prefix of such a tab's page.
-pub const LABEL: &str = "document-";
-
-pub fn label(id: u32) -> String {
-    format!("{LABEL}{id}")
-}
-
-pub fn is(label: &str) -> bool {
-    label.starts_with(LABEL)
-}
+pub use crate::labels::{document as label, is_document as is};
 
 /// Why what a tab is on is not shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

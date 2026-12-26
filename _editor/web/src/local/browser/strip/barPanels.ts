@@ -2,18 +2,16 @@ import { holdTooltips } from "@intentic/ui";
 import { computed, type ComputedRef, inject, type InjectionKey, onScopeDispose, provide, shallowReactive, watch } from "vue";
 
 /* THE BAR'S PANELS, AS ONE (2026-12-07, the owner: with the sound's panel up, the pointer on the network sign drew the
-   sign's hint under the panel, and one panel could rise beside another). The bar's right end opens the
-   account's menu, the clock's inbox and a panel for each sign, all of this page's (AnchoredOverlay), but for an app from
-   before, which draws a sign's in a window of its own over the page (osShell.ts `openOsPanel`). Together they answer the reader as a desktop's top bar does (GNOME Shell's,
-   a Mac's menu bar):
+   sign's hint under the panel, and one panel could rise beside another). The strip's right end opens the account's menu
+   (BrowserYou.vue) and, on Intentic OS, the clock's inbox and a panel for each sign (shell/os/). Together they answer the
+   reader as a desktop's top bar does (GNOME Shell's, a Mac's menu bar):
    - ONE AT A TIME. A panel that comes up puts away whichever was up, however either came (a press, the keyboard).
    - THE POINTER MOVES A PRESSED ONE. While a panel the reader pressed open is up, the pointer arriving on another panel's
      mark opens that one in its place, at once: the mark last pointed at is the panel shown, and nothing stacks. A press
-     on the mark whose panel is up puts it away, as before. A panel the pointer raised by resting (the account's) moves
-     nothing: a hand passing on from it raises nothing either.
+     on the mark whose panel is up puts it away, as before. A panel the pointer raised by resting moves nothing: a hand
+     passing on from it raises nothing either.
    - HINTS ARE QUIET WHILE ONE IS UP, on the whole page but the panel itself (lib/tooltip.ts `holdTooltips`): the panel is
-     what the reader asked for, a hint would cover it, and one hung over the page in a window of the app's has any hint
-     the page draws there under it. */
+     what the reader asked for, and a hint would cover it. */
 
 /** One panel the bar opens, as the bar asks after it. */
 export interface BarPanel {
@@ -26,8 +24,8 @@ export interface BarPanel {
     /** Opens it as a press on `trigger`, its mark, would, and keeps it up until it is put away. */
     readonly show: (trigger: HTMLElement) => void;
     readonly hide: () => void;
-    /** Its own surface, where hints still show; none for one the app draws. */
-    readonly surface?: () => HTMLElement | null | undefined;
+    /** Its own surface, where hints still show. */
+    readonly surface: () => HTMLElement | null | undefined;
 }
 
 /** What the bar knows of a panel at one moment. */
@@ -65,7 +63,7 @@ export const supersededOf = (before: readonly string[], now: readonly string[]):
 // and not a drag carried across.
 const isHover = (event: PointerEvent): boolean => event.pointerType === `mouse` && event.buttons === 0;
 
-export interface OsBarPanels {
+export interface BarPanels {
     /** The panel up now, if any. */
     readonly up: ComputedRef<string | undefined>;
     /** Joins `panel` to the bar as `id`, until the returned leave is called. */
@@ -74,10 +72,10 @@ export interface OsBarPanels {
     readonly arrive: (id: string, event: PointerEvent) => void;
 }
 
-const OS_BAR_PANELS: InjectionKey<OsBarPanels> = Symbol(`os-bar-panels`);
+const BAR_PANELS: InjectionKey<BarPanels> = Symbol(`bar-panels`);
 
-/** The bar's panels, for the bar (OsBar.vue) and what it holds, for as long as the calling scope lives. */
-export function provideOsBarPanels(): OsBarPanels {
+/** The bar's panels, for the bar (BrowserStrip.vue) and what it holds, for as long as the calling scope lives. */
+export function provideBarPanels(): BarPanels {
     const panels = shallowReactive(new Map<string, BarPanel>());
     const states = (): PanelState[] =>
         [...panels].map(([id, panel]) => ({ id, up: panel.up(), pressed: panel.pressed(), swaps: panel.swaps === true }));
@@ -95,13 +93,13 @@ export function provideOsBarPanels(): OsBarPanels {
         up,
         (id) => {
             release?.();
-            release = id === undefined ? undefined : holdTooltips(() => panels.get(id)?.surface?.());
+            release = id === undefined ? undefined : holdTooltips(() => panels.get(id)?.surface());
         },
         { immediate: true },
     );
     onScopeDispose(() => release?.());
 
-    const bar: OsBarPanels = {
+    const bar: BarPanels = {
         up,
         add: (id, panel) => {
             panels.set(id, panel);
@@ -125,14 +123,14 @@ export function provideOsBarPanels(): OsBarPanels {
             panels.get(move.show)?.show(event.currentTarget);
         },
     };
-    provide(OS_BAR_PANELS, bar);
+    provide(BAR_PANELS, bar);
     return bar;
 }
 
 /** Joins `panel` to the bar it stands in as `id`, for as long as the calling scope lives, and answers what its mark binds
- *  on `pointerenter`; outside the bar (the account's control on the rail), nothing. */
-export function joinOsBar(id: string, panel: BarPanel): (event: PointerEvent) => void {
-    const bar = inject(OS_BAR_PANELS, undefined);
+ *  on `pointerenter`; outside a bar, nothing. */
+export function joinBar(id: string, panel: BarPanel): (event: PointerEvent) => void {
+    const bar = inject(BAR_PANELS, undefined);
     if (bar === undefined) {
         return () => {};
     }

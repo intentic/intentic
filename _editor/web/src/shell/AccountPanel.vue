@@ -30,11 +30,9 @@ import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { here, isPage, page } from "../lib/routes/links";
 import { useDeletedCount } from "../models/home/sandboxTrash";
 import { usePhoneDoors } from "../models/phone-rules/usePhoneRules";
-import { joinOsBar } from "./os/osBarPanels";
-import { hasSystemSettings, openSystemSettings } from "./os/osShell";
 
 // The rail's bottom account control: an avatar opening a popover with account identity (email, name,
-// plan) and actions (Settings, System settings on Intentic OS's bar, Recently deleted while a sandbox can come back, Sign out). This computer is not one: it is a place, the first row of the sandbox switcher at the rail's top (2026-11-10). It opens as the sandbox logo at the rail's top does (useHoverMenu): resting
+// plan) and actions (Settings, Recently deleted while a sandbox can come back, Sign out). This computer is not one: it is a place, the first row of the sandbox switcher at the rail's top (2026-11-10). It opens as the sandbox logo at the rail's top does (useHoverMenu): resting
 // on it raises the panel, a passing pointer raises nothing, and a press pins it. The rail's two end controls are the
 // same kind of thing, an identity with a short menu under it, so they answer the pointer the same way. The sandbox switcher lives above; theme lives in the account's settings. The same control at
 // the foot of a desktop window on a folder of this computer (local/LocalShell.vue), drawn and pressed the same: there the
@@ -43,10 +41,6 @@ import { hasSystemSettings, openSystemSettings } from "./os/osShell";
 // height (`pointer-coarse:`).
 
 const t = useT();
-
-// Where it stands: the foot of a rail, or the right end of Intentic OS's bar (os/OsBar.vue), where the menu opens
-// downward, its right edge on the avatar's.
-const { place = `rail` } = defineProps<{ place?: `rail` | `bar` }>();
 
 const account = useAccount();
 const { user } = account;
@@ -78,19 +72,6 @@ const menu = useHoverMenu(panel);
 const open = menu.open;
 const pressed = menu.pressed;
 const avatarFailed = ref(false);
-
-// On Intentic OS's bar, one of the bar's panels (os/osBarPanels.ts): it puts away the one up as it rises, and the pointer
-// arriving from a pressed one opens it at once and pinned; raised by resting, it moves the pointer on to none.
-const arriveFromBar =
-    place === `bar`
-        ? joinOsBar(`account`, {
-              up: () => open.value,
-              pressed: () => open.value && pressed.value,
-              show: () => (open.value = true),
-              hide: () => (open.value = false),
-              surface: () => panel.value,
-          })
-        : undefined;
 
 // The account's deleted sandboxes that can still come back: a row of this menu while there is one, never a row of a
 // list of sandboxes (the switcher, Home's rail), where it sat until 2026-10-27 as the loudest row in the place a reader
@@ -248,14 +229,6 @@ const logout = async (): Promise<void> => {
     leaveAfterSignOut();
 };
 
-// On Intentic OS's bar, this computer's own settings beside the account's: the app draws them (its
-// windows/system_settings.rs), over whatever is on screen.
-const systemSettings = place === `bar` && hasSystemSettings();
-const showSystemSettings = (): void => {
-    open.value = false;
-    openSystemSettings();
-};
-
 const tour = useGettingStarted();
 const reopenTour = (): void => {
     open.value = false;
@@ -282,7 +255,7 @@ const communityPressed = (): void => {
 <template>
     <!-- The dot sits outside the avatar's clip circle; the wrapper positions it, the button keeps overflow-hidden. -->
     <!-- The active plate is a sibling so the avatar image remains undecorated. -->
-    <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }" @pointerenter="arriveFromBar?.($event)">
+    <div class="account-control relative mt-auto shrink-0">
         <!-- The plate is a tile's, whatever the avatar's own size: a face is a picture, so its pick keeps a plate. -->
         <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg" aria-hidden="true"></span>
         <button
@@ -317,14 +290,7 @@ const communityPressed = (): void => {
     <!-- No tooltip on the avatar: resting there opens this panel, on the side a tooltip would take, and its first row
          says whose account it is. Same inset as the sandbox switcher above; focus goes back to the avatar only when a
          press opened it, since a panel the pointer raised never took the keyboard's place. -->
-    <AnchoredOverlay
-        v-model="open"
-        :anchor="trigger ?? undefined"
-        :side="place === `bar` ? `bottom` : `right`"
-        cross="end"
-        :restore-focus="pressed"
-        menu
-    >
+    <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="right" cross="end" :restore-focus="pressed" menu>
         <div ref="panel" class="flex w-60 flex-col p-1" v-on="menu.panel">
             <!-- Chip sits beside the name (or email when there is no name), not on its own row below the identity block. -->
             <div class="flex items-center gap-2 px-2 py-1.5">
@@ -420,17 +386,6 @@ const communityPressed = (): void => {
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="cog" class="text-base text-muted" /></span>
                 {{ t(`shared.settings`) }}
             </RouterLink>
-            <button
-                v-if="systemSettings"
-                type="button"
-                data-menu-row
-                data-test="system-settings"
-                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
-                @click="showSystemSettings"
-            >
-                <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="sliders-h" class="text-base text-muted" /></span>
-                {{ t(`shell.os.systemSettings`) }}
-            </button>
             <RouterLink
                 v-if="carried.length > 0"
                 :to="here(page.phones(carried.length === 1 ? carried[0]?.phone : undefined))"

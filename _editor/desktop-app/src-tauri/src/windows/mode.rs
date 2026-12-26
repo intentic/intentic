@@ -75,8 +75,8 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
     if !state.remember_ui_mode(mode) {
         return;
     }
-    crate::browser::looks::mode_changed(app);
-    for label in [CONFIRM_CLOSE, super::system_settings::SYSTEM_SETTINGS] {
+    crate::seams::browser().mode_changed(app);
+    for label in [CONFIRM_CLOSE, crate::labels::SYSTEM_SETTINGS] {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.set_background_color(Some(super::close::card_background(Some(mode))));
             let _ = window.eval(mode_script(mode));

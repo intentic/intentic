@@ -16,7 +16,8 @@ import { inNativeShell } from "../../workbench/window/capacitor";
 import EmailCodeSignIn from "../auth/EmailCodeSignIn.vue";
 import PhoneSignIn from "../auth/phone/PhoneSignIn.vue";
 import { GOOGLE_ONLY, readSignInOptions } from "../auth/signInOptions";
-import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
+import { onOsScreen } from "../../app/environments/osScreen";
+import { waysInHere } from "../../client/auth/waysIn";
 import { useT } from "@intentic/ui/i18n";
 
 // Public accept-invite landing for /invite/:token: previews the token without a session, resolves the current session,

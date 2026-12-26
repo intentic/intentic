@@ -311,7 +311,7 @@ pub fn ensure(app: &AppHandle) -> Result<u16, Trouble> {
     }
     for line in crate::local::live_grant_lines(app)
         .into_iter()
-        .chain(crate::browser::sandboxes::first_line(app))
+        .chain(crate::seams::browser().sidecar_line(app))
     {
         let _ = stdin.write_all(line.as_bytes());
     }
@@ -457,7 +457,7 @@ fn read_events(app: &AppHandle, stdout: ChildStdout, generation: u64) {
     };
     reap(&mut gone.child);
     // The browser's sandboxes are reached through it with no window open at all (browser/sandboxes.rs).
-    if !crate::local::serving(app) && !crate::browser::sandboxes::any(app) {
+    if !crate::local::serving(app) && !crate::seams::browser().needs_sidecar(app) {
         return;
     }
     eprintln!("intentic-files stopped while it was needed: starting it again");
@@ -507,7 +507,7 @@ fn answer(app: &AppHandle, id: String, verb: String, path: String, body: serde_j
     let app = app.clone();
     std::thread::spawn(move || {
         let outcome = match verb.as_str() {
-            "browser" => crate::browser::agent_access::answer(&app, body),
+            "browser" => crate::seams::browser().agent_asks(&app, body),
             "trash" => trash(&crate::local::folder_roots(&app), Path::new(&path))
                 .map(|()| serde_json::Value::Null)
                 .inspect_err(|error| {

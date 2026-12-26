@@ -59,7 +59,7 @@
 }
 
 /* Unlayered, as Sanctum's own rules for these are. The rail is the chat's slate a step darker, so it recedes into the frame. */
-[data-skin="sanctum-sunset"] :is(.icon-rail, .os-bar) {
+[data-skin="sanctum-sunset"] .icon-rail {
     --ui-tile-ground: #0f131d;
     background-image: none;
 }
@@ -88,7 +88,7 @@
         --dusk-lit: url("/assets/wallpaper/dusk-lit-900.avif");
     }
 }
-/* Intentic OS's screen has nothing on it to read. */
+/* The picture alone has nothing on it to read (wallpapers.css). */
 [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .os-desktop {
     --wallpaper-art: var(--dusk-lit);
 }

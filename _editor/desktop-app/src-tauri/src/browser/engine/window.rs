@@ -359,7 +359,7 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
         WindowVerb::Bar(items) => return editor::has_on_bar(app, label, items),
         // sway does neither, and Intentic OS's screen stays (browser/screen.rs).
-        WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() => return,
+        WindowVerb::Minimize | WindowVerb::Maximize if crate::machine::kiosk() => return,
         WindowVerb::Minimize => Order::Minimize { window },
         WindowVerb::Maximize => Order::Maximize { window, on: None },
         // A tab's page closes itself, never the window every other tab is in.

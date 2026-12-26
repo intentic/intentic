@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use super::ipc;
 use crate::browser::native::Native;
 use crate::browser::screen;
 use crate::setup_link::ShellTarget;
 use crate::state::AppState;
+use crate::sway as ipc;
 use crate::windows::present::{Asked, Press};
 use crate::windows::{HOME, WORKSPACE};
 
@@ -180,7 +180,7 @@ pub(super) fn open(app: &AppHandle, target: ShellTarget) {
         ShellTarget::Sandbox { id, at } => {
             let sandboxes = app.state::<AppState>().roster().sandboxes;
             if sandboxes.iter().any(|entry| entry.id == id) {
-                screen::show_sandbox(app, &super::sandbox_path(&id, &at));
+                screen::show_sandbox(app, &at.path(&id));
             }
         }
     }

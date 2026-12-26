@@ -42,8 +42,6 @@ import { takeFolderSwitches } from "./folderSwitch";
 import LocalAccountTile from "./LocalAccountTile.vue";
 import LocalMasterRail from "./LocalMasterRail.vue";
 import LocalSectionPicker from "./LocalSectionPicker.vue";
-import ComputerStrip from "./browser/strip/ComputerStrip.vue";
-import { osShell } from "../shell/os/osShell";
 import { repairBadgeOf, repairHoldsRail } from "./repair/repairSession";
 import { SANDBOX_SETUP_PATH } from "./setup/setupPath";
 import { useUnsavedGuard } from "./unsaved/useUnsavedGuard";
@@ -72,9 +70,10 @@ const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
 const { activeSandboxId, sandboxes } = useSandbox();
 const gridStyle = computed(() => railFrame());
-// INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under Intentic Browser's strip, the bar of that screen, its rail
-// holding its own sections alone, since the strip lists the sandboxes and lifts This computer out.
-const os = osShell();
+// UNDER A BAR OF THE WHOLE SCREEN (shell/os/ComputerScreen.vue), which has the sandboxes and the account: the rail then holds
+// this window's own sections alone.
+const slots = defineSlots<{ bar?: () => unknown }>();
+const barred = slots.bar !== undefined;
 
 interface Tile {
     readonly section: string;
@@ -145,8 +144,8 @@ const agentsTile = computed<Tile | undefined>(() => {
 // says why that step went)._
 const loadLocalChat = () => import(`./agents/LocalChat.vue`);
 const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
-// INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER WITH NOTHING OPENED YET (LocalDesktop.vue): the rail over the wallpaper,
-// and no chat beside it until something is opened from the rail, as a sandbox's Space stands (shell/ShellDesktop.vue).
+// INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER WITH NOTHING OPENED YET (shell/os/ComputerDesktop.vue): the rail over the wallpaper,
+// and no chat beside it until something is opened from the rail.
 const nothingOpen = computed(() => route.name === `local-desktop`);
 const chatBeside = computed(() => computerAgents.value && !nothingOpen.value);
 
@@ -189,7 +188,7 @@ watchPostEffect(() => {
 const tiles = computed<readonly Tile[]>(() => [
     ...(agentsTile.value === undefined ? [] : [agentsTile.value]),
     { section: `workspace`, to: localPath(`files`), label: t(`shared.files`) },
-    ...(host.browser === undefined || os ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
+    ...(host.browser === undefined || barred ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
     ...(host.terminals === undefined ? [] : [{ section: `terminal`, to: TERMINAL_PATH, label: t(`shared.terminal`) }]),
     ...(setupTile.value === undefined ? [] : [setupTile.value]),
     ...(repairTile.value === undefined ? [] : [repairTile.value]),
@@ -313,7 +312,7 @@ onMounted(() => {
     sectionCommands = [
         registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
         registerBuiltin(`view.nextSection`, () => cycleSection(1)),
-        ...(os ? [] : [registerBuiltin(`view.home`, toggleRail)]),
+        ...(barred ? [] : [registerBuiltin(`view.home`, toggleRail)]),
         ...(host.terminals === undefined ? [] : [registerBuiltin(`terminal.toggle`, toggleTerminal)]),
     ];
 });
@@ -371,22 +370,22 @@ onUnmounted(() => stopTaking?.());
 </script>
 
 <template>
-    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'local-shell-os': os }" :style="gridStyle">
+    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'local-shell-barred': barred }" :style="gridStyle">
         <SkipToContent />
         <nav
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
-            :data-rail="localRailUnrolled && !os ? `unrolled` : `folded`"
+            :data-rail="localRailUnrolled && !barred ? `unrolled` : `folded`"
             data-area="rail"
             style="grid-area: rail"
         >
             <!-- Unrolled: This computer, then every sandbox, as the workspace's unrolled rail wears them. -->
-            <LocalMasterRail v-if="localRailUnrolled && !os" />
+            <LocalMasterRail v-if="localRailUnrolled && !barred" />
             <template v-else>
                 <!-- Top of the rail, as the sandbox shell's: the place this window shows (a door to its own page), and the
-                     account's other sandboxes folded under it (other folders are Files' folder menu). On Intentic OS both
-                     are the strip's, and the rail starts at the sections. -->
-                <template v-if="!os">
+                     account's other sandboxes folded under it (other folders are Files' folder menu). Under a bar both
+                     are the bar's, and the rail starts at the sections. -->
+                <template v-if="!barred">
                     <SandboxSwitcher />
                     <OtherSandboxes />
                     <span class="my-1 icon-rail-divider h-px bg-line"></span>
@@ -414,16 +413,15 @@ onUnmounted(() => stopTaking?.());
             <!-- At the foot, where the sandbox shell keeps the account: the same control, or the sign-in that brings one;
                  above it while unrolled, the bookmark the sections went into. -->
             <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
-                <LocalSectionPicker v-if="localRailUnrolled && !os" :sections="tiles" :active="isActive" />
-                <!-- On Intentic OS the account stands at the strip's right end instead. -->
-                <template v-if="!os">
+                <LocalSectionPicker v-if="localRailUnrolled && !barred" :sections="tiles" :active="isActive" />
+                <template v-if="!barred">
                     <AccountPanel v-if="user !== null" />
                     <LocalAccountTile v-else />
                 </template>
             </div>
         </nav>
 
-        <ComputerStrip v-if="os && host.browser" :host="host.browser" style="grid-area: bar" />
+        <div v-if="barred" style="grid-area: bar"><slot name="bar" /></div>
 
         <main
             :id="pageCovered ? undefined : `main-content`"
@@ -464,8 +462,7 @@ onUnmounted(() => stopTaking?.());
     grid-template-areas: "rail workspace side";
 }
 
-/* Intentic OS's screen, as the sandbox shell lays it (shell/ShellDesktop.vue `.shell-os`). */
-.local-shell-os {
+.local-shell-barred {
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
         "bar bar bar"

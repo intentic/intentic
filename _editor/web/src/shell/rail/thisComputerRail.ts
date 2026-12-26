@@ -13,7 +13,6 @@ import type { SandboxPlacement } from "../../features/sandbox/overview/placement
 import { rowPlacement, useSandboxPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
 import { queryClient } from "../../lib/queryPersistence";
 import { windowRole } from "../../lib/windows/windowRole";
-import { dockedSandbox } from "../../models/home/dockedSandbox";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { mirrored } from "../../workbench/window/onScreen";
@@ -22,8 +21,7 @@ import { mirrored } from "../../workbench/window/onScreen";
 // (2026-12-21): the app's windows on a folder of this computer list the same sandboxes on their own rail and show this
 // account at their rail's foot, can learn neither who is signed in nor how a sandbox stands by themselves, and draw what
 // this page last said. A runner of the main window (shell/editorRunners.ts), whatever its own rail shows: until then the
-// roster was told by the rail's logo or Intentic OS's bar, and the rail unrolled onto every sandbox draws neither, so an
-// order dragged there reached This computer only once the rail had been folded. Nothing on any page but the app's
+// roster was told by the rail's logo, which the rail unrolled onto every sandbox does not draw, so an order dragged there reached This computer only once the rail had been folded. Nothing on any page but the app's
 // workspace.
 
 /** Whose rail it is and how the app is told: this page's session and the app's own links, unless a suite hands its own. */
@@ -64,16 +62,15 @@ const tellRoster = ({ user, roster }: RailTelling): void => {
         }),
     );
     watch(
-        // The docked one is the sandbox Intentic OS's dock holds, whose windows the app keeps where the reader is.
-        () => [rows.value, user.value, dockedSandbox.value] as const,
-        ([listed, account, docked]) => {
+        () => [rows.value, user.value] as const,
+        ([listed, account]) => {
             // Nobody known yet is no sign-out, which is told as one where it happens (client/auth/accountTeardown.ts). And a
             // list the platform never gave is not told as an empty one: a cold load whose list failed has no rows yet, which
             // the app would otherwise take for an account with none left (setup_link.rs keeps its rows for one too).
             if (account === null || (listed.length === 0 && queryClient.getQueryState(SANDBOX_LIST_KEY)?.status !== `success`)) {
                 return;
             }
-            roster(listed, { email: account.email, name: account.name, image: account.image }, docked);
+            roster(listed, { email: account.email, name: account.name, image: account.image });
         },
         { immediate: true },
     );

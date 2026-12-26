@@ -373,7 +373,9 @@ pub fn open_url(app: AppHandle, url: String) -> CommandResult<()> {
             "{url} is not a web, mail or phone link, so it is not opened"
         ));
     }
-    crate::shell::open_link(&app, &url).map_err(|error| format!("could not open {url}: {error}"))
+    crate::seams::screen()
+        .open_link(&app, &url)
+        .map_err(|error| format!("could not open {url}: {error}"))
 }
 
 /// The run id a handed-over setup streams under, on This device and in a Quit's question (windows.rs `quit_now`).

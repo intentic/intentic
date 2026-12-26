@@ -22,7 +22,7 @@ static NODES: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
 
 #[cfg(target_os = "linux")]
 pub(super) fn say(command: &str) -> bool {
-    match crate::shell::sway_command(command) {
+    match crate::sway::command(command) {
         Ok(()) => true,
         Err(error) => {
             eprintln!("intentic: sway did not take `{command}`: {error}");
@@ -39,7 +39,7 @@ pub(super) fn say(_command: &str) -> bool {
 /// What `pick` finds among the windows on every screen, and in the tree sway keeps them in.
 #[cfg(target_os = "linux")]
 pub(super) fn among<T>(pick: impl Fn(&[&Value], &Value) -> Option<T>) -> Option<T> {
-    let tree = crate::shell::sway_tree().ok()?;
+    let tree = crate::sway::tree().ok()?;
     pick(&intentic_sway_ipc::windows(&tree), &tree)
 }
 
@@ -53,7 +53,7 @@ fn nodes() -> MutexGuard<'static, BTreeMap<String, i64>> {
 }
 
 pub(super) fn here() -> bool {
-    crate::os::kiosk() && std::env::var_os("SWAYSOCK").is_some()
+    crate::machine::kiosk() && std::env::var_os("SWAYSOCK").is_some()
 }
 
 /// Whether window `label` is still to be found by its label.
@@ -132,7 +132,7 @@ pub(super) fn put_away(label: &str) {
 /// The keyboard to window `label`, which comes to the front with it.
 pub(super) fn focus(app: &AppHandle, label: &str) {
     if super::screen::is(label) {
-        crate::shell::to_browser(app);
+        crate::seams::screen().to_browser(app);
     } else {
         on(label, "focus");
     }

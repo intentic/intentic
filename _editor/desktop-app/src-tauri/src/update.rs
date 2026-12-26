@@ -290,7 +290,7 @@ pub fn start(app: &AppHandle) {
     // does not need. Being unable to update yourself only matters when there is something to update to.
     // Nor is a copy the OS image carries (Intentic OS, os.rs): the image updates it with everything else, and a copy
     // under /usr could not replace itself anyway.
-    if updatable() == Updatable::NotARelease || crate::os::image_carries_app() {
+    if updatable() == Updatable::NotARelease || crate::machine::image_carries_app() {
         return;
     }
     let app = app.clone();
@@ -311,7 +311,7 @@ pub fn start(app: &AppHandle) {
 /// see, not a second schedule.
 pub fn nudge(app: &AppHandle) {
     // A copy the OS image carries checks nothing, here as at `start`.
-    if crate::os::image_carries_app() {
+    if crate::machine::image_carries_app() {
         return;
     }
     // Two file reads, so asked every time rather than on the check's schedule.
@@ -683,10 +683,10 @@ pub fn install(app: &AppHandle, restart: bool) -> Result<(), String> {
     let update = staged.update.restart_after_install(restart);
     // The Windows updater exits the process itself; it does not emit RunEvent::Exit.
     let before_update = crate::launch::updater_exit();
-    crate::browser::before_update(app, restart);
+    crate::seams::browser().before_update(app, restart);
     if let Err(error) = update.install(bytes) {
         crate::launch::updater_refused(before_update);
-        crate::browser::before_update(app, false);
+        crate::seams::browser().before_update(app, false);
         if resume_prefetch {
             let _ = crate::onboarding::onboarding_pause(app.clone(), false);
         }
@@ -716,7 +716,7 @@ fn restart_onto_update(app: &AppHandle) -> Result<(), String> {
     }
     crate::onboarding::pause_for_update(app)?;
     crate::launch::exiting(crate::launch::ExitCause::Update);
-    crate::browser::before_update(app, true);
+    crate::seams::browser().before_update(app, true);
     app.restart();
 }
 

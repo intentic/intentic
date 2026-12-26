@@ -241,7 +241,7 @@ export type IntenticOsPowerStatus = z.infer<typeof IntenticOsPowerStatusSchema>;
 
 // What the desktop app hands the pages on Intentic OS's screen as the DOM event `intentic-os-status` (its
 // shell/status.rs): the network, the sound and the battery as the system bar reads them, each null where its read failed,
-// and whether an OS update waits for the next restart. The bar (the web's shell/os/osShell.ts) and the panels under
+// and whether an OS update waits for the next restart. The bar (the web's shell/os/osStatus.ts) and the panels under
 // its signs (the desktop app's src/systemPanel) read exactly this.
 export const IntenticOsBarStatusSchema = z.object({
     network: IntenticOsNetworkStatusSchema.nullable(),
@@ -251,20 +251,9 @@ export const IntenticOsBarStatusSchema = z.object({
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
-// The small panel a press on one of the bar's signs opens under it (2026-12-06). The page of the bar draws it itself since
-// 2026-12-25 (the web's shell/os/OsSigns.vue). An app from before is asked for it by link (`intentic://shell?panel=sound`)
-// and draws it in a window of its own bundle, which it asks to draw one as `desktop://os-panel` with the bar's last reading,
-// null to put it away; and it tells the pages which one is up as the DOM event `intentic-os-panel`, so the bar lights its
-// sign.
+// The small panel a press on one of the bar's signs opens under it (the web's shell/os/OsSigns.vue).
 export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update"]);
 export type IntenticOsPanel = z.infer<typeof IntenticOsPanelSchema>;
-export const IntenticOsPanelAskSchema = z.object({
-    panel: IntenticOsPanelSchema.nullable(),
-    status: IntenticOsBarStatusSchema.nullable(),
-});
-export type IntenticOsPanelAsk = z.infer<typeof IntenticOsPanelAskSchema>;
-export const IntenticOsPanelShownSchema = z.object({ panel: IntenticOsPanelSchema.nullable() });
-export type IntenticOsPanelShown = z.infer<typeof IntenticOsPanelShownSchema>;
 
 // A screen's mode: pixels across and down, and how many times a second it redraws (Hz, to three decimals).
 export const IntenticOsDisplayModeSchema = z.object({
@@ -413,23 +402,6 @@ export const IntenticOsDevicesStatusSchema = z.object({
     sandboxes: z.array(IntenticOsDevicesSandboxSchema),
 });
 export type IntenticOsDevicesStatus = z.infer<typeof IntenticOsDevicesStatusSchema>;
-
-// The sandbox whose window has the keyboard on Intentic OS's screen, as sway attests it from the window's security
-// context (never from what the window calls itself), which the desktop app hands the pages that draw the bar as the DOM
-// event `intentic-os-focus` (its shell/spaces.rs): its slug on this machine, its platform id where the app knows one
-// (null for a sandbox the account does not list), and whether its owner trusts it with their own apps. `sandbox` is null
-// while the system's own window, or none, has the keyboard. The bar names it (the web's shell/os/OsBar.vue), since a
-// trusted sandbox's windows wear no title saying whose they are.
-export const IntenticOsFocusSchema = z.object({
-    sandbox: z
-        .object({
-            slug: IntenticOsSandboxSlugSchema,
-            id: z.string().min(1).nullable(),
-            trusted: z.boolean(),
-        })
-        .nullable(),
-});
-export type IntenticOsFocus = z.infer<typeof IntenticOsFocusSchema>;
 
 /** A mode the way `ic os display set --mode` takes it: `1920x1080@60`, the rate to three decimals at most. */
 export const displayModeArg = (mode: IntenticOsDisplayMode): string => `${mode.width}x${mode.height}@${Number(mode.refresh.toFixed(3))}`;

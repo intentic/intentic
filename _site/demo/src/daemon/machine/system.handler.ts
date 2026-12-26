@@ -53,9 +53,9 @@ const writeScreenBrowserAccess = (paused: boolean, typed: readonly string[]): Sc
     return screenBrowserAccess;
 };
 
-// THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN, for Intentic OS's launcher (the editor's shell/os/OsLauncher.vue):
+// THE APPS THIS SANDBOX CAN SHOW ON ITS OWNER'S SCREEN (contract screen-apps.ts):
 // a browser its agent can drive, a few desktop apps with icons of their own, one with none, and one that ends as it starts
-// (an X11-only app finds no display there), so the launcher's refusal is seen too. A web link opens in the browser.
+// (an X11-only app finds no display there), so a refusal is seen too. A web link opens in the browser.
 const appIcon = (ground: string, glyph: string): string =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="${ground}"/>${glyph}</svg>`)}`;
 const screenApps: ScreenApps = {

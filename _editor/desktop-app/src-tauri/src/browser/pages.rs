@@ -15,8 +15,7 @@ use std::path::PathBuf;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Url, Webview, WebviewUrl, Wry};
 
-/// The label prefix of a tab's webview.
-pub const LABEL: &str = "page-";
+pub use crate::labels::SITE as LABEL;
 
 /// The label of tab `id`'s webview.
 pub fn label(id: u32) -> String {

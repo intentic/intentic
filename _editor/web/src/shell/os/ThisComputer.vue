@@ -7,7 +7,7 @@
 import { ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { openThisComputerSpace } from "../../../shell/os/osShell";
+import { openDesktopLink } from "../../app/environments/desktop";
 
 const { front } = defineProps<{ front: boolean }>();
 const emit = defineEmits<{ leave: [] }>();
@@ -17,7 +17,7 @@ const press = (): void => {
     if (front) {
         emit(`leave`);
     } else {
-        openThisComputerSpace();
+        openDesktopLink(`intentic://shell?open=device`);
     }
 };
 </script>

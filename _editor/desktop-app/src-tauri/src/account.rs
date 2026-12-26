@@ -370,8 +370,7 @@ fn account_switched(app: &AppHandle) {
             eprintln!("intentic: the workspace could not be told the account changed: {error}");
         }
     }
-    crate::browser::editor::account_changed(app, None);
-    crate::browser::editor::retell(app);
+    crate::seams::browser().account_changed(app);
 }
 
 /// One call with the session the store holds, its answer's cookies written back, as the page's own fetch would have; none

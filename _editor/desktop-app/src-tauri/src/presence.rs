@@ -92,7 +92,7 @@ pub(crate) fn heard(app: &AppHandle, told: Vec<Presence>) {
         held.clone()
     };
     let _ = app.emit(EVENT, now);
-    crate::browser::editor::retell(app);
+    crate::seams::browser().sandboxes_changed(app);
 }
 
 /// The page `label` started loading `url`. In the workspace's place, a page that is not the workspace's (the offline page,

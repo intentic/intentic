@@ -10,7 +10,7 @@ import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { desktopVersion, signInThroughBrowser } from "../../../app/environments/desktop";
-import { onOsScreen } from "../../../client/auth/waysIn";
+import { onOsScreen } from "../../../app/environments/osScreen";
 import { useT } from "@intentic/ui/i18n";
 
 // Shown when the daemon is up but rejects the signed-in account with 403: neither owner nor a granted member, or a

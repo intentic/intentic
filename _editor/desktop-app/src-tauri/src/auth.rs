@@ -173,7 +173,8 @@ pub fn act(app: &AppHandle, act: &str) {
 /// The sign-in page in the machine's browser, or on Intentic OS's screen on the app's link card: its finish comes back to the
 /// app as an `intentic://auth` link from the page, and closes the card (`finish`).
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
-    crate::shell::peek_link(app, url)
+    crate::seams::screen()
+        .peek_link(app, url)
         .map_err(|error| format!("could not open your browser to sign in: {error}"))
 }
 
@@ -355,7 +356,7 @@ fn finish(
 ) {
     crate::processes::clear(app, SIGN_IN);
     // On Intentic OS's screen the sign-in was finished on the app's link card: done with, it goes.
-    crate::windows::link_card::close(app);
+    crate::seams::screen().peeked(app);
     // An account now exists for this install to go back to: Home says so, and the tray offers the workspace.
     app.state::<crate::state::AppState>()
         .remember_account_seen();
@@ -367,7 +368,7 @@ fn finish(
     let in_browser = attempt
         .asked_in
         .as_deref()
-        .filter(|label| crate::browser::editor::is(label));
+        .filter(|label| crate::labels::is_editor_tab(label));
     let path = complete_path(
         handoff,
         &attempt.verifier,
@@ -385,7 +386,7 @@ fn finish(
     // Redeemed by the workspace's page where it stands, the frame left as the reader has it: on screen, its own sign-in
     // dialog takes it in place (the web's signInDialog.ts); out of sight, it routes there out of sight. _(2026-10-26)
     // This put the workspace in the frame whatever the reader was doing, and remembered it as the face in use._
-    if in_browser.is_some_and(|label| crate::browser::editor::signed_in(app, label, &path)) {
+    if in_browser.is_some_and(|label| crate::seams::browser().signed_in(app, label, &path)) {
         return;
     }
     crate::windows::tell_workspace(app, &path);

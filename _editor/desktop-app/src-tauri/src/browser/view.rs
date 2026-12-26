@@ -31,6 +31,37 @@ impl From<Webview> for View {
     }
 }
 
+/// What the layers under the browser know such a page as.
+impl crate::seams::Page for View {
+    fn label(&self) -> &str {
+        View::label(self)
+    }
+
+    fn app_handle(&self) -> &AppHandle {
+        View::app_handle(self)
+    }
+
+    fn eval(&self, script: &str) {
+        View::eval(self, script);
+    }
+
+    fn is_on_screen(&self) -> bool {
+        match self {
+            View::Webview(page) => page.is_on_screen(),
+            #[cfg(target_os = "linux")]
+            View::Engine(sheet) => sheet.is_seen(),
+        }
+    }
+
+    fn webview(&self) -> Option<&Webview> {
+        match self {
+            View::Webview(page) => Some(page),
+            #[cfg(target_os = "linux")]
+            View::Engine(_) => None,
+        }
+    }
+}
+
 /// The page labelled `label`, while there is one.
 pub fn of(app: &AppHandle, label: &str) -> Option<View> {
     #[cfg(target_os = "linux")]

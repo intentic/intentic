@@ -482,6 +482,7 @@
             ],
             "areas": [
                 "_editor/web/src/features/browsers",
+                "_editor/web/src/local/browser",
                 "_editor/web/src/models/browsers",
                 "_editor/web/src/workbench/browsers",
                 "_editor/web/src/workbench/browser-tab"
@@ -1002,6 +1003,9 @@
                 "_hosts/os",
                 "_hosts/os/base",
                 "_hosts/ic/sway-ipc"
+            ],
+            "areas": [
+                "_editor/web/src/shell/os"
             ]
         },
         {

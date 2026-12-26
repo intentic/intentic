@@ -116,7 +116,7 @@ export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boole
 
 /**
  * The tiles a sandbox's rail last kept in this browser (its permanent ones and the reader's pins), whether or not it is
- * the one open: the system bar's pinned sandbox draws them (shell/os/OsDock.vue). Empty for one never opened here.
+ * the one open: what lists a sandbox's places without opening it draws them (the OS's dock). Empty for one never opened here.
  * Reactive to the rail's own writes in this page.
  */
 export const rememberedTiles = (sandboxId: string): readonly RailTile[] => {

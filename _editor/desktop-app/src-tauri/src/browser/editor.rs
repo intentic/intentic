@@ -27,26 +27,17 @@ use std::collections::HashMap;
 use std::time::Duration;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url};
 
-/// The label prefix of a tab's page that the editor draws.
-const LABEL: &str = "editor-";
-
 const EVENT: &str = "browser://roster";
 
 /// How long the page before it may be gone before the editor's is shown as it is, drawn or not.
 const DRAWS_WITHIN: Duration = Duration::from_secs(8);
 
 pub(super) fn label(id: u32) -> String {
-    format!("{LABEL}{id}")
+    format!("{}{id}", crate::labels::EDITOR)
 }
 
-/// Whether `label` is an editor's page.
-pub fn is(label: &str) -> bool {
-    id_of(label).is_some()
-}
-
-pub(super) fn id_of(label: &str) -> Option<u32> {
-    label.strip_prefix(LABEL)?.parse().ok()
-}
+pub(super) use crate::labels::editor_tab as id_of;
+pub use crate::labels::is_editor_tab as is;
 
 /// The path of a sandbox on the editor, which opens it on the view the last one was left on (the web's shellGates.ts).
 pub(super) fn path_of(sandbox: &str) -> String {
@@ -261,7 +252,7 @@ pub fn drawn(app: &AppHandle, label: &str) -> bool {
     };
     app.state::<Browser>()
         .with_host_of(id, |window, host| {
-            host.tab() == Some(id) && crate::shell::shows(window)
+            host.tab() == Some(id) && crate::seams::screen().shows(window)
         })
         .unwrap_or_default()
 }
@@ -485,7 +476,7 @@ struct Listed {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    apps: Vec<pinned_apps::Installed>,
+    apps: Vec<crate::setup_link::apps::Installed>,
 }
 
 /// Who is signed in, whose face the strip has at its right end.
@@ -782,7 +773,7 @@ mod tests {
             needs_you: Some(2),
             working: Some(1),
         }];
-        let apps = pinned_apps::list_of(
+        let apps = crate::setup_link::apps::list_of(
             r##"[{"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543"},"running":true}]"##,
         );
         let apps = pinned_apps::Apps::from([("a".to_string(), apps.unwrap())]);

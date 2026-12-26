@@ -34,7 +34,7 @@ pub fn is(label: &str) -> bool {
 
 /// The window whose strip the page labelled `label` draws: its own, but for This computer's on Intentic OS.
 pub(super) fn strip_of(label: &str) -> String {
-    stands_for(label, crate::os::kiosk())
+    stands_for(label, crate::machine::kiosk())
         .then(self::label)
         .flatten()
         .unwrap_or_else(|| label.to_string())
@@ -87,7 +87,7 @@ fn open(app: &AppHandle, host: Host) {
 
 /// Its window just built comes up, where it fills the screen.
 pub(super) fn comes_up(app: &AppHandle, label: &str) {
-    crate::shell::to_browser(app);
+    crate::seams::screen().to_browser(app);
     view::reveal(app, label);
 }
 

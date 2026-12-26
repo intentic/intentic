@@ -6,6 +6,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 
 ## Rules
 
+- Three layers: the app itself, then Intentic Browser, then Intentic OS ([layers.json](src-tauri/layers.json), the `desktop-boundaries` check). A lower one never names a higher one. It asks through a trait in `src-tauri/src/seams.rs`, whose default answer is an app without that layer.
 - The hosted workspace and web pages in Intentic Browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
@@ -23,7 +24,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 
 ## Key files
 
-- [src-tauri/src/lib.rs](src-tauri/src/lib.rs): startup, the command list and the tray.
+- [src-tauri/src/lib.rs](src-tauri/src/lib.rs): startup, the command list, the tray, and who answers the seams.
 - [src-tauri/src/setup_link.rs](src-tauri/src/setup_link.rs): every `intentic://` link and who it is believed from.
 - [src-tauri/src/windows.rs](src-tauri/src/windows.rs): the two views, floating panels and navigation.
 - [src-tauri/capabilities/local.json](src-tauri/capabilities/local.json): what a local window may call.

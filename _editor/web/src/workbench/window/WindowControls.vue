@@ -4,12 +4,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
     announceDesktopMode,
-    desktopApp,
     DESKTOP_WINDOW_EVENT,
     type DesktopWindowEvent,
     desktopFrameless,
     workDesktopWindow,
 } from "../../app/environments/desktop";
+import { onOsScreen } from "../../app/environments/osScreen";
 import { announceBarReady } from "../../lib/windows/firstScreenDrawn";
 import { BAR, type BarEdges, cameOrWent, type Corner, CORNER_MARK, cornerHolders, OCCUPANT, SURFACE } from "./controlsReserve";
 import { handBackOwnPanel } from "./floating";
@@ -25,7 +25,7 @@ const t = useT();
 
 const frameless = desktopFrameless();
 // On Intentic OS's screen a window is only ever closed.
-const closesOnly = desktopApp()?.osScreen === true;
+const closesOnly = onOsScreen();
 const maximized = ref(false);
 const controls = ref<HTMLElement>();
 /* The app's own screens follow this page's light; it cannot see this window's storage, so the scheme is announced, and

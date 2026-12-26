@@ -51,6 +51,26 @@ pub fn load(app: &AppHandle) -> tauri::Result<HandedSetups> {
     Ok(setups)
 }
 
+/// Hand a setup over to run on this computer (handed_setup.rs), out of sight: the run is a process both faces draw, on
+/// their rails and pages (processes.rs), so the reader stays on whatever they were looking at, Home's new sandbox
+/// included. A link does not say when its code was minted, so its arrival stands in for that (`SetupArgs::minted_at`).
+///
+/// _(2026-10-26) A setup brought This device in over the workspace that asked for it, unless Home said it drew the run
+/// itself (`stay`); and a run that stopped, or asked something, brought it in later anyway._
+pub(crate) fn hand_over(app: &AppHandle, mut args: SetupArgs) {
+    args.minted_at = args.minted_at.or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|since| since.as_secs())
+    });
+    app.state::<HandedSetups>().arrive(args);
+    // Its card is the main window's page to draw, up already when the reader comes to look.
+    if crate::frame::face(app, crate::windows::HOME).is_none() {
+        crate::local::open_home_hidden_later(app);
+    }
+}
+
 fn send(app: &AppHandle, told: Told) {
     match told {
         Told::View(view) => {

@@ -1,5 +1,4 @@
 import type { SignInOptions } from "@intentic/api-contract";
-import { desktopApp } from "../../app/environments/desktop";
 
 // THE WAYS IN ON INTENTIC OS'S SCREEN (2026-12-05). There the desktop app is the whole screen and the machine carries no
 // browser, so Google's sign-in, which refuses embedded webviews and so has always been handed to the browser from the
@@ -19,13 +18,7 @@ export interface WaysIn {
     readonly phone: boolean;
 }
 
-/** Whether this page is on Intentic OS's screen, as the app says before the page loads. */
-export const onOsScreen = (): boolean => {
-    const app = desktopApp();
-    return app?.osScreen === true || app?.osShell === true;
-};
-
-/** The ways in `options` leaves this screen (`osScreen`, [onOsScreen]). Elsewhere, the platform's as they are; on Intentic
+/** The ways in `options` leaves this screen (`osScreen`, app/environments/osScreen.ts `onOsScreen`). Elsewhere, the platform's as they are; on Intentic
  *  OS's screen Google through the phone where the platform offers it, and the emailed code always, even from a platform
  *  that says it offers Google only (GOOGLE_ONLY, also what an unanswered ask reads as), since a phone may not be at hand.
  *  Pure. */

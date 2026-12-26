@@ -26,9 +26,11 @@ mod handed_setup;
 mod host_agents;
 mod install_funnel;
 mod keyring;
+mod labels;
 mod launch;
 mod link_handler;
 mod local;
+mod machine;
 mod machine_face;
 mod microphone;
 mod new_sandbox;
@@ -51,6 +53,7 @@ mod repair;
 mod resume;
 mod sandbox_wakes;
 mod scripts;
+mod seams;
 mod setup_bar;
 mod setup_link;
 mod setup_move;
@@ -59,6 +62,8 @@ mod shell;
 mod shown;
 mod sidecar;
 mod state;
+#[cfg(target_os = "linux")]
+mod sway;
 mod terminals;
 mod tls;
 mod update;
@@ -124,6 +129,8 @@ pub fn run() {
     // Before GTK takes it for the first window: this launch's activation token, for the running copy if this is a
     // second launch (activation.rs).
     activation::keep_launch_token();
+    // Who the desktop app asks of the layers over it (seams.rs).
+    seams::answered_by(&browser::answers::Answers, &shell::Answers);
     // Before any plugin: the updater installs ring as the process's TLS provider if it finds none (tls.rs).
     tls::install_provider();
     let mut builder = tauri::Builder::default()

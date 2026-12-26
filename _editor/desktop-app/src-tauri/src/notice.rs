@@ -232,7 +232,7 @@ pub fn open(app: &AppHandle, token: &str) {
     }
     match posted.and_then(|posted| posted.path) {
         Some(path) if path == THIS_DEVICE => crate::windows::show_device(app, press),
-        Some(path) if path == BROWSER => crate::browser::asking::bring(app),
+        Some(path) if path == BROWSER => crate::seams::browser().asks(app),
         Some(path) if path.starts_with(FOLDER) => {
             crate::local::open_later(app, std::path::PathBuf::from(&path[FOLDER.len()..]));
         }
@@ -240,7 +240,7 @@ pub fn open(app: &AppHandle, token: &str) {
             crate::processes::open_page(app, press, &path[PROCESS.len()..]);
         }
         // Said by a sandbox open in Intentic Browser, with no workspace up.
-        Some(path) if crate::browser::editor::takes(app, &path) => {}
+        Some(path) if crate::seams::browser().takes(app, &path) => {}
         Some(path) => crate::windows::show_workspace_at(app, press, Some(&path)),
         None => crate::windows::show_workspace(app, press),
     }

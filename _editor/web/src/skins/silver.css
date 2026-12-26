@@ -216,7 +216,6 @@
        room; a rule along each one was a second, brighter edge saying the same thing. The page's edge on the rail is the
        one exception, as in every look: a hairline of light over the shade it casts (shell/rail/iconRail.css). */
     html[data-skin="silver"] .icon-rail,
-    html[data-skin="silver"] .os-bar,
     html[data-skin="silver"] .side-panel,
     [data-skin="silver"] aside.bg-card {
         border-color: transparent;
@@ -538,7 +537,7 @@
 
 /* THE RAIL is the frame's own glass: the same room through a veil between the canvas's and a pane's, so it stands apart
    from the file tree by tone alone without sinking to the canvas's near-black, and its tiles light by washes. */
-[data-skin="silver"] :is(.icon-rail, .os-bar) {
+[data-skin="silver"] .icon-rail {
     --ui-tile-ground: var(--silver-rail);
     background-image:
         linear-gradient(var(--silver-veil-rail), var(--silver-veil-rail)),

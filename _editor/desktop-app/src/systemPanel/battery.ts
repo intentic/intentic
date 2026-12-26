@@ -2,7 +2,7 @@ import type { IntenticOsPowerStatus } from "@intentic/sandbox-contract/schemas/i
 
 // THE BATTERY, as its panel says it (PowerPanel.vue).
 
-/** A battery this low is worth the reader's eye: the bar's sign turns amber at the same level (osShell.ts). */
+/** A battery this low is worth the reader's eye: the bar's sign turns amber at the same level (the web's shell/os/osStatus.ts). */
 const BATTERY_LOW = 15;
 
 export type BatteryState = `charging` | `full` | `onBattery` | `low` | `unknown`;

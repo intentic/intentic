@@ -19,9 +19,7 @@ import { useSwitchCommands } from "./useSwitchCommands";
 
 // WHAT THE RAIL'S TOP DOES BESIDES DRAWING ITSELF (../SandboxSwitcher.vue): Alt+1…9 to the sandboxes and Alt+0 to this
 // computer, and the account's sandboxes asked for. Kept by whichever part stands for the sandboxes in a window: the
-// rail's logo, or, on Intentic OS's screen, where the rail draws no logo, the system bar that lists them
-// (shell/os/OsBar.vue), or in Intentic Browser, where a new tab does, the shell itself. One of them is mounted, never
-// two. What the desktop app is told of them is no part's duty but the window's (shell/rail/thisComputerRail.ts), since a
+// rail's logo, or in Intentic Browser, where a new tab lists them, the shell itself. One of them is mounted, never two. What the desktop app is told of them is no part's duty but the window's (shell/rail/thisComputerRail.ts), since a
 // rail unrolled onto every sandbox mounts none.
 
 interface SwitcherDuties {

@@ -222,7 +222,7 @@ fn fallback(id: &str, url: &Url, sign_in: bool) -> String {
 }
 
 fn page_of(id: &str, page: &str) -> String {
-    crate::shell::sandbox_path(id, &crate::setup_link::SandboxAt::Page(page.to_string()))
+    crate::setup_link::SandboxAt::Page(page.to_string()).path(id)
 }
 
 /// Opens tab `id`'s page in `sandbox`'s own browser, with the person's sign-in for its site where they said so in the

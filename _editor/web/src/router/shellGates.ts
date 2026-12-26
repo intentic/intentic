@@ -15,7 +15,6 @@ import { currentRoute, routeSegment, segmentOf, toHome, toTop } from "../lib/rou
 import { homeEntryPath, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { useNotifications } from "../workbench/notifications/notifications";
 import { type ArrivalRail, arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
-import { onOsScreen, osSpacePath } from "../features/home/osDesktop";
 import { memoryChoice, unavailable } from "./sessionGuard";
 import { readSetupRedirect } from "./setupGate";
 
@@ -89,30 +88,21 @@ const reportMissing = (): void =>
     useNotifications().report({ tone: `info`, title: t(`sandbox.sandboxSwitcher.notOnAccount`), detail: t(`sandbox.sandboxSwitcher.notOnAccountDetail`) });
 
 // A link naming a sandbox (`/?sandbox=<id>`) opens the shell on it, inside it rather than on Home (`landing`);
-// sandboxArrival.ts owns the rule. After the gate, so the list it reads is the one the gate just fetched. On Intentic
-// OS's screen the link naming the sandbox alone is the app's press on it (the bar, Super+1–9: its shell.rs
-// `sandbox_path`). From a view of a sandbox it lands on the same view of the one pressed, the board on its board
-// (models/sandbox/sandboxScreen.ts `sameViewIn`; 2026-12-07, the owner: switching sandboxes "should keep me on that
-// view" rather than reset it). From nowhere in a sandbox (the desktop, a Space with nothing opened yet) it opens nothing
-// in it yet: its Space, its rail over the wallpaper (features/home/osDesktop.ts). The route still on screen while this
-// guard runs is the one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it
-// names, as anywhere else. One asking for the rail unrolled (a press on This computer's unrolled rail) lands in Home's
-// frame, where a press on that sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the
-// shape the reader pressed on. In a tab of Intentic Browser (its browser/editor.rs) one named keeps the view the same way, and
-// from nowhere in a sandbox, as a tab just opened on it is, opens it where it was left.
+// sandboxArrival.ts owns the rule. After the gate, so the list it reads is the one the gate just fetched. In a tab of
+// Intentic Browser the link naming the sandbox alone is the app's press on it (its browser/editor.rs). From a view of a
+// sandbox it lands on the same view of the one pressed, the board on its board (models/sandbox/sandboxScreen.ts
+// `sameViewIn`; 2026-12-07, the owner: switching sandboxes "should keep me on that view" rather than reset it), and from
+// nowhere in one, as a tab just opened on it is, where it was left. The route still on screen while this guard runs is the
+// one pressed from. One carrying more (a folder's `project`, a first task) is for the screen it names, as anywhere else.
+// One asking for the rail unrolled (a press on This computer's unrolled rail) lands in Home's frame, where a press on that
+// sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the shape the reader pressed on.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { sandboxes, list, refresh, select } = useSandbox();
-    const os = onOsScreen();
-    const pressed = (os || inIntenticBrowser()) && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
+    const pressed = inIntenticBrowser() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
     const from = currentRoute();
-    const kept = (id: string): string | undefined => (from === undefined ? undefined : sameViewIn(id, from));
-    const pressedLanding = (id: string) => {
-        const path = kept(id);
-        return path === undefined && os ? osSpacePath(id) : { path: path ?? sandboxEntryPath(id) };
-    };
-    const linkLanding = (id: string, rail: ArrivalRail) => ({
-        path: rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from),
-    });
+    const pressedLanding = (id: string): string => (from === undefined ? undefined : sameViewIn(id, from)) ?? sandboxEntryPath(id);
+    const linkLanding = (id: string, rail: ArrivalRail): string =>
+        rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from);
     const landing = pressed ? pressedLanding : linkLanding;
     return arriveOnSandbox(to, { held: () => sandboxes.value, list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
 };

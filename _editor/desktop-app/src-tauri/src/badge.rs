@@ -109,7 +109,8 @@ fn tooltip_of(said: Option<&str>) -> String {
 ///
 /// A sandbox open in Intentic Browser says the same of the same account, so it is heard only while no workspace is up.
 pub fn show(app: &AppHandle, args: BadgeArgs, from: Option<&str>) {
-    if from.is_some_and(crate::browser::editor::is) && crate::frame::face(app, WORKSPACE).is_some()
+    if from.is_some_and(crate::labels::is_editor_tab)
+        && crate::frame::face(app, WORKSPACE).is_some()
     {
         return;
     }

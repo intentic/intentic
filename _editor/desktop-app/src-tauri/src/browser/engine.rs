@@ -14,7 +14,7 @@
 //! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
 //! - calls.rs: the app's commands, as that page calls them.
 
-mod calls;
+pub(crate) mod calls;
 mod moved;
 mod page;
 mod process;
@@ -27,7 +27,7 @@ pub use supply::renew;
 
 use super::drops::{self, Onto};
 use super::pages::Step;
-use super::{documents, editor, pages, scripts, Browser};
+use super::{editor, pages, scripts, Browser};
 use intentic_browser_wire::{About, Order, Profile, Reply, Word};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -93,7 +93,7 @@ pub fn sheet(app: &AppHandle, label: &str) -> Option<Sheet> {
     let id = if engine.windows().contains_key(label) {
         None
     } else {
-        let id = [pages::LABEL, documents::LABEL]
+        let id = [pages::LABEL, crate::labels::DOCUMENT]
             .iter()
             .find_map(|of| label.strip_prefix(of)?.parse().ok())
             .or_else(|| editor::id_of(label))?;
@@ -253,7 +253,7 @@ impl Sheet {
                 .flatten(),
         };
         window.is_some_and(|window| {
-            crate::shell::shows(&window) && window::sight(&self.app, &window).seen
+            crate::seams::screen().shows(&window) && window::sight(&self.app, &window).seen
         })
     }
 

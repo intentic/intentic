@@ -115,6 +115,14 @@ export const CHECKS = [
         about: "no static value import closing a cycle between web editor modules, and no new value import reaching a higher layer (_editor/web/layers.json) or closing a cycle within one (both ratcheted)",
     },
     {
+        id: "desktop-boundaries",
+        reads: /^_editor\/desktop-app\/src-tauri\/(?:src\/|layers\.json$)/u,
+        file: "desktop-boundaries.mjs",
+        needs: "checkout",
+        gate: "code",
+        about: "the desktop app's native crate names no module of a higher layer (_editor/desktop-app/src-tauri/layers.json): the app itself, then Intentic Browser, then Intentic OS",
+    },
+    {
         id: "runtime-deps",
         file: "runtime-deps.mjs",
         needs: "checkout",

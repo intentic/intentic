@@ -15,7 +15,7 @@ pub const CONFIRM_CLOSE: &str = "confirm-close";
 pub(crate) fn request_close(app: &AppHandle) {
     // In kiosk mode this app is the screen (os.rs `kiosk`): hiding the frame to a tray leaves it empty, and a Quit only has
     // the session start the app again. This computer stays (2026-10-13), and any other face gives way to it.
-    if crate::os::kiosk() {
+    if crate::machine::kiosk() {
         if crate::frame::shown() == Some(super::WORKSPACE) {
             super::show_home(app, super::Press::by(super::present::Asked::Page));
         }
@@ -47,7 +47,7 @@ fn face_close(folder_window_on_screen: bool, chosen: Option<CloseAction>) -> Opt
 /// what the reader chose the × to do: "Quit" ends it, as a face's × would; the tray, or nothing chosen yet, leaves it
 /// running there as before. Never in kiosk mode, where the session would only start the app again. Whether the app ends.
 pub(crate) fn quit_with_last_window(app: &AppHandle, own: &str) -> bool {
-    if crate::os::kiosk() {
+    if crate::machine::kiosk() {
         return false;
     }
     let another_on_screen = crate::frame::on_screen(app) || folder_window_on_screen(app, Some(own));

@@ -670,7 +670,7 @@ pub(super) fn heard(app: &AppHandle, label: &str, event: &WindowEvent) {
         return;
     }
     if screen::is(label) && matches!(event, WindowEvent::Resized(_)) {
-        crate::windows::system_settings::refit(app);
+        crate::seams::screen().resized(app);
     }
     let mut turned = false;
     {

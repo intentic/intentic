@@ -19,12 +19,12 @@ pub fn all(app: &AppHandle) {
         std::thread::sleep(SETTLES);
         let left = app.windows();
         faces(&app);
-        crate::browser::rebuild(&app);
+        crate::seams::browser().rebuild(&app);
         crate::local::rebuild(&app);
         // A question or a panel whose page is gone: asked again by whoever asked it.
         for (label, window) in left {
             let stays = label == crate::frame::FRAME
-                || crate::browser::is_window(&label)
+                || crate::labels::is_browser_window(&label)
                 || crate::local::is_window(&label);
             if !stays {
                 let _ = window.destroy();

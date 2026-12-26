@@ -32,18 +32,6 @@ it(`the desktop app goes back to its last page with no age limit`, () => {
     }
 });
 
-// On Intentic OS the app is the whole screen and "/" its desktop, which a cold start keeps.
-it(`the desktop app on Intentic OS's screen keeps its start`, () => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `install`, update: null, osShell: true };
-    try {
-        expect(resumesLastPage()).toBe(false);
-        rememberRoute(`/s/shop-1a2b/board`, 5000);
-        expect(lastRoute(5000 + 31 * 60_000)).toBeUndefined();
-    } finally {
-        delete window.__INTENTIC_DESKTOP__;
-    }
-});
-
 // "/" redirects to a home page before the guard runs, so the guard reads the start URL off `redirectedFrom`.
 it(`knows a cold start at "/" by where it was redirected from`, () => {
     expect(coldStartAtRoot({ fullPath: `/agents`, redirectedFrom: { fullPath: `/` } }, true)).toBe(true);

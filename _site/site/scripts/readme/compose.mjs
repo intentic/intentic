@@ -64,7 +64,7 @@ body { font-family: "Public Sans", sans-serif; color: var(--ink); -webkit-font-s
 .finial { position: absolute; top: 0; left: 50%; width: 30px; height: 30px; transform: translate(-50%, -58%); z-index: 4;
   filter: drop-shadow(0 0 10px rgba(224, 123, 39, 0.45)); }
 .win { position: relative; background: var(--window); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
-/* Intentic OS's bar (_editor/web/src/shell/os/OsBar.vue): 30px of the app's, the icon rail's material, the page's shade on it. */
+/* The window's top bar: 30px of the app's, the icon rail's material, the page's shade on it. */
 .win .rail { background: var(--rail); box-shadow: inset 0 -6px 10px -6px rgb(0 0 0 / 0.3); }
 .win .view { position: relative; overflow: hidden; }
 .win .view img { display: block; }

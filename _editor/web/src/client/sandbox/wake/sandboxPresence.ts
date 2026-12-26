@@ -1,13 +1,12 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { answerOf } from "./sandboxAnswer";
 
-/* WHETHER A SANDBOX IS AWAKE, AS ITS LOGO WEARS IT, for every strip of sandbox logos: Intentic OS's bar (shell/os/OsBar.vue),
- * the app's unrolled rail and Home's list on a phone (features/home/HomeSandboxes.vue), the phone's sandbox bar. One model
- * and one dot (components/rail/SandboxPresenceDot.vue) so the same sandbox reads the same wherever it is listed.
+/* WHETHER A SANDBOX IS AWAKE, AS ITS LOGO WEARS IT, for every strip of sandbox logos: the unrolled rail
+ * and Home's list on a phone (features/home/HomeSandboxes.vue), the phone's sandbox bar, a new tab's tiles. One model and
+ * one dot (components/rail/SandboxPresenceDot.vue) so the same sandbox reads the same wherever it is listed.
  *
  * It is a dot in the tile's lower right corner, where Slack and Discord put a person's presence, and NOT the logo's
- * strength (2026-12-07). On the OS bar the strength already says where the screen is, so it had nothing left to say
- * about sleep; on the rail a dimmed tile meant "its last read failed", so a sandbox asleep, which opens at a press, wore
+ * strength (2026-12-07): on the rail a dimmed tile meant "its last read failed", so a sandbox asleep, which opens at a press, wore
  * the same faded look as one that is broken, and both looked disabled. Asleep is the ordinary state of a quiet sandbox,
  * so it wears nothing: what is marked is the exception, a sandbox awake, and more strongly one whose agents work.
  * Fading is kept for what cannot be reached now (a fault, or asleep on a computer that is off). Pure, so the table is

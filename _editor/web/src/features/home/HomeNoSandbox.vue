@@ -21,10 +21,7 @@
        account's, any after a sign-out) opens on This computer's Agents instead (the app's state.rs `opening`): the
        owner saw this page lose new readers who wanted to connect a subscription and talk to an agent at once. It stays
        the page for an account with no sandbox in a browser, where there is no This computer, and for a desktop reader
-       who goes to the workspace with nothing in it.
-     - ON INTENTIC OS'S SCREEN NONE OF THIS IS DRAWN (2026-12-03, the owner: "it's not an app, it's an OS"). Home there is
-       the desktop (OsDesktop.vue, which MasterHomeView.vue draws in this page's place), since the system bar over it
-       already holds every way on. -->
+       who goes to the workspace with nothing in it. -->
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";

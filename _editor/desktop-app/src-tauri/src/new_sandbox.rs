@@ -150,7 +150,7 @@ async fn run_here(
         crate::project::Minted::SignedOut => return Err(SIGNED_OUT.to_string()),
         crate::project::Minted::Refused(why) => return Err(why),
     };
-    crate::windows::links::hand_over(
+    crate::handed_setup::app::hand_over(
         app,
         SetupArgs {
             code,

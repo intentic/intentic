@@ -39,9 +39,24 @@
             "units": ["features"]
         },
         {
+            "name": "sandbox-ui",
+            "about": "a sandbox, or a folder of this computer, on screen: its rail, pages and chat, built-in views and extensions; draws no browser around itself and knows no operating system",
+            "units": ["core-views", "extension-host", "shell", "local"]
+        },
+        {
+            "name": "browser",
+            "about": "Intentic Browser: tabs, new tab, address bar and everything a tab can hold; whoever starts it hands in what an operating system adds (local/browser/strip/systemEnd.ts)",
+            "units": ["local/browser"]
+        },
+        {
+            "name": "os",
+            "about": "what Intentic OS's screen adds around the browser: the machine's signs, its clock, This computer as a place",
+            "units": ["shell/os"]
+        },
+        {
             "name": "composition",
-            "about": "what puts the features on screen: the shell, the router, built-in views, the extension host, local windows",
-            "units": ["core-views", "extension-host", "shell", "local", "router", "testing"]
+            "about": "what starts each window and joins the layers above in it: the route table, the browser's own window",
+            "units": ["router", "local/browser/browserWindow", "testing"]
         }
     ]
 }

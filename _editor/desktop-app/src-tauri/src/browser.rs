@@ -12,6 +12,7 @@ mod activity;
 mod address;
 mod afloat;
 pub mod agent_access;
+pub mod answers;
 pub mod asking;
 pub mod bar;
 mod blocker;
@@ -69,10 +70,7 @@ use tabs::{Drawn, Going, Tab, Tabs};
 use tauri::{AppHandle, Manager, Webview, WindowEvent};
 use view::View;
 
-/// The label prefix of a window that is the browser and nothing else.
-pub const WINDOW: &str = "browser-";
-
-pub const NAME: &str = "Intentic Browser";
+pub use crate::labels::{BROWSER as NAME, BROWSER_WINDOW as WINDOW};
 
 /// The launch argument the browser's own entry in the system passes: open the browser, on the address after it if any.
 pub const ARG: &str = "--browser";
@@ -1857,11 +1855,6 @@ fn host_of(browser: &Browser, key: Option<String>) -> Host {
     }
 }
 
-/// Whether `label` is a tab's page: a site's, never one of the app's own.
-pub fn is_page(label: &str) -> bool {
-    label.starts_with(pages::LABEL)
-}
-
 /// Whether a page may be a host: the app's own bundle in a window of the app's. A tab's page never is, and no capability
 /// grants it these commands either.
 fn may_host(label: &str) -> bool {
@@ -2233,7 +2226,7 @@ pub async fn browser_clear_site(webview: View) -> Result<(), String> {
     let app = webview.app_handle();
     let gone = || "There is no page in front.".to_string();
     let page = page_in_front(&webview)
-        .filter(|page| is_page(page.label()))
+        .filter(|page| crate::labels::is_site(page.label()))
         .ok_or_else(gone)?;
     let site = address_in_front(app, webview.label())
         .and_then(|page| address::origin(&page))
@@ -2404,7 +2397,7 @@ pub async fn browser_clear_agent_activity(webview: View) -> Result<(), String> {
 pub async fn browser_default(webview: View) -> Result<bool, String> {
     refused(&webview)?;
     // On Intentic OS there is no other to choose.
-    Ok(crate::os::kiosk() || default_app::is_default())
+    Ok(crate::machine::kiosk() || default_app::is_default())
 }
 
 /// The person's press on Make default: said to the system, which on Windows asks them in its own Settings.
@@ -2478,11 +2471,6 @@ fn open_host(app: &AppHandle, host: Host) {
     open_host_and(app, host, |_| ());
 }
 
-/// Whether `label` is a window of the browser's own.
-pub fn is_window(label: &str) -> bool {
-    label.starts_with(WINDOW)
-}
-
 /// Each of the browser's windows built again with its tabs, where it stood, and every page left behind closed: a page is
 /// loaded when it is looked at (windows/rebuild.rs).
 #[cfg(windows)]
@@ -2492,7 +2480,7 @@ pub fn rebuild(app: &AppHandle) {
         let mut hosts = browser.hosts();
         let labels: Vec<String> = hosts
             .keys()
-            .filter(|label| is_window(label))
+            .filter(|label| crate::labels::is_browser_window(label))
             .cloned()
             .collect();
         labels
@@ -2582,8 +2570,14 @@ fn build_host(
             engine::window::open(&app, &label, frame);
             return host_is_up(&app, &label, frame, then);
         }
-        match crate::windows::local_pages::build_browser_window(&app, &label, frame) {
+        match crate::windows::local_pages::build_browser_window(
+            &app,
+            &label,
+            frame,
+            own_window::LEAST,
+        ) {
             Ok(window) => {
+                identity::put(&window.as_ref().window());
                 follow(&app, window.as_ref());
                 host_is_up(&app, &label, frame, then);
             }
@@ -2629,7 +2623,7 @@ fn asked<I: IntoIterator<Item = String>>(args: I) -> Option<Option<tauri::Url>> 
 /// A launch by the browser's own entry in the system, or a link the system opens with it: whether it was one.
 pub fn open_args<I: IntoIterator<Item = String>>(app: &AppHandle, args: I) -> bool {
     let asked = asked(args);
-    if crate::os::kiosk() {
+    if crate::machine::kiosk() {
         match &asked {
             None => return false,
             Some(None) => screen::show(app),

@@ -8,7 +8,7 @@ import { useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useBrowserHandoff } from "../../auth/browserHandoff";
 import PhoneSignIn from "../../auth/phone/PhoneSignIn.vue";
-import { onOsScreen } from "../../../client/auth/waysIn";
+import { onOsScreen } from "../../../app/environments/osScreen";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { browserSupportsPasskeys, recoverWithCode, registerPasskey, signInWithPasskey } from "../../../client/session/passkeySignIn";
 import { emailRefusalText } from "../../../client/session/emailRefusal";

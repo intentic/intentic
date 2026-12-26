@@ -9,9 +9,9 @@ import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
-import { joinOsBar } from "../../../shell/os/osBarPanels";
-import { hasSystemSettings, openSystemSettings, osShell } from "../../../shell/os/osShell";
+import { drawsOsBar, hasSystemSettings, openSystemSettings } from "../../../app/environments/osScreen";
 import { SIGN_IN_PATH } from "../sandboxPaths";
+import { joinBar } from "./barPanels";
 
 const { roster } = defineProps<{ roster: LocalBrowserRoster }>();
 const emit = defineEmits<{
@@ -23,12 +23,12 @@ const emit = defineEmits<{
 const t = useT();
 const account = computed(() => roster.account);
 const name = computed(() => account.value?.name ?? account.value?.email ?? ``);
-const where = computed(() => (osShell() ? t(`local.browser.you.onComputer`) : t(`local.browser.you.onBrowser`)));
+const where = computed(() => (drawsOsBar() ? t(`local.browser.you.onComputer`) : t(`local.browser.you.onBrowser`)));
 
 const open = ref(false);
 const trigger = ref<HTMLButtonElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
-const arrive = joinOsBar(`account`, {
+const arrive = joinBar(`account`, {
     up: () => open.value,
     pressed: () => open.value,
     show: () => (open.value = true),

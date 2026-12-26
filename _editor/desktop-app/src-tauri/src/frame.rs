@@ -149,7 +149,7 @@ fn build(app: &AppHandle) -> Option<Window> {
     let mode = app.state::<AppState>().ui_mode();
     let screen = crate::windows::bounds::work_area(app);
     let (size, min) = crate::windows::bounds::opening_bounds(screen.map(|screen| screen.size));
-    let title = if crate::os::kiosk() {
+    let title = if crate::machine::kiosk() {
         PLACE
     } else {
         "Intentic"
@@ -206,7 +206,7 @@ fn watch(app: &AppHandle, frame: &Window) {
             for face in faces(&handle) {
                 crate::windows::chrome::announce_frame(&face, false);
             }
-            crate::windows::system_settings::refit(&handle);
+            crate::seams::screen().resized(&handle);
         }
         _ => {}
     });
@@ -273,12 +273,12 @@ pub fn show(
         .into_iter()
         .filter(|other| other.label() != label)
         .collect();
-    let os = crate::os::kiosk();
+    let os = crate::machine::kiosk();
     let title = TITLES.lock().unwrap().get(label).cloned();
     let title = title.filter(|_| !os);
     let (shown_face, held) = (face.clone(), frame.clone());
     SHOWS.fetch_add(1, Ordering::SeqCst);
-    crate::shell::to_this_computer(app);
+    crate::seams::screen().to_this_computer(app);
     on_main(app, move |_| {
         *SHOWN.lock().unwrap() = Some(label);
         // The one coming up first and the other after, in one turn of the main thread: nothing is drawn in between.
@@ -306,7 +306,7 @@ pub fn show(
     for each in faces(app) {
         crate::shown::tell(&each, false);
     }
-    crate::browser::faces_changed(app);
+    crate::seams::browser().faces_changed(app);
     // The taskbar button is the drawn face's, as the title is: This computer's is never the sandbox last open.
     crate::badge::face_shown(app, &frame);
     Some(face)
@@ -327,7 +327,7 @@ pub fn hide(app: &AppHandle) {
 /// local.rs), a setup running in it (src/device/title.ts), the workspace's "Intentic". What it was called before.
 pub fn set_title(app: &AppHandle, label: &'static str, title: &str) -> Option<String> {
     let before = TITLES.lock().unwrap().insert(label, title.to_string());
-    if shown() == Some(label) && !crate::os::kiosk() {
+    if shown() == Some(label) && !crate::machine::kiosk() {
         if let Some(frame) = frame(app) {
             let _ = frame.set_title(title);
         }

@@ -1,5 +1,6 @@
 use super::close::CONFIRM_CLOSE;
 use super::shown_face;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, LogicalSize, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, Window,
 };
@@ -42,11 +43,20 @@ pub(crate) fn least(app: &AppHandle) -> (f64, f64) {
     opening_bounds(work_area(app).map(|screen| screen.size)).1
 }
 
+/// Where a window stands, in the screens' own pixels: its corner, and the size of what is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// How much of a window's top edge has to be on a screen for a hand to take it by, in that screen's pixels.
 const IN_REACH: i64 = 80;
 
 /// `window` at `frame`, as it stood when it was last there; not where a screen has gone meanwhile and left it out of reach.
-pub(super) fn put(app: &AppHandle, window: &Window, frame: crate::browser::own_window::Frame) {
+pub(super) fn put(app: &AppHandle, window: &Window, frame: Frame) {
     let _ = window.set_size(PhysicalSize::new(frame.width, frame.height));
     if in_reach(app, frame) {
         let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
@@ -56,7 +66,7 @@ pub(super) fn put(app: &AppHandle, window: &Window, frame: crate::browser::own_w
 }
 
 /// Whether a window at `frame` can be taken by its bar on a screen there is.
-pub(crate) fn in_reach(app: &AppHandle, frame: crate::browser::own_window::Frame) -> bool {
+pub(crate) fn in_reach(app: &AppHandle, frame: Frame) -> bool {
     let screens = app.available_monitors().unwrap_or_default();
     screens.iter().any(|screen| {
         let area = screen.work_area();
@@ -284,7 +294,7 @@ fn page_scale(page_ratio: Option<f64>, window_scale: Option<f64>) -> f64 {
 /// In kiosk mode sway tiles the frame edge to edge (below swaybar's text bar until a page drawing the system bar says
 /// hello, shell/places.rs), and nothing is taken.
 pub(super) fn take_frame(window: &Window, from: Option<&Window>) {
-    if crate::os::kiosk() {
+    if crate::machine::kiosk() {
         return;
     }
     let Some(from) = from else {

@@ -136,8 +136,7 @@
     --window-band: 0px;
 }
 
-/* THE BAR OF INTENTIC OS'S SCREEN (local/browser/strip/BrowserStrip.vue, and shell/os/OsBar.vue in an app from before) is the
-   top of a window that fills it. While it is up the window's own buttons are put away: the app refuses all three there. */
+/* THE BAR OF INTENTIC OS'S SCREEN (local/browser/strip/BrowserStrip.vue) is the top of a window that fills it. While it is up the window's own buttons are put away: the app refuses all three there. */
 html[data-os-bar] .window-controls {
     display: none;
 }

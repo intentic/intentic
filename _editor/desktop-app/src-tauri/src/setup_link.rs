@@ -1,3 +1,8 @@
+pub mod apps;
+pub mod bar;
+pub mod pairing;
+
+use crate::labels;
 use serde::{Deserialize, Serialize};
 
 /* The workspace window shows remote content, so it gets no IPC at all — its capability list is empty. */
@@ -33,7 +38,7 @@ impl<'a> Source<'a> {
 
     /// A window of Intentic Browser's, by the app's own page in it, which draws the strip.
     fn is_browser(self) -> bool {
-        matches!(self, Source::Files { window } if window.starts_with(crate::browser::WINDOW))
+        matches!(self, Source::Files { window } if labels::is_browser_window(window))
     }
 
     /// The window a title-bar press came from, for the two kinds of window that draw their own bar.
@@ -669,7 +674,7 @@ pub enum WindowVerb {
     At(Option<String>),
     /// That page saying what it has on the browser's bar (`window?do=bar&items=<JSON>`): what is to be pressed there for it,
     /// drawn by the browser (browser/bar.rs).
-    Bar(Vec<crate::browser::bar::Item>),
+    Bar(Vec<bar::Item>),
     /// A page saying the preferences that follow the account (`window?do=prefs&values=<JSON>`): the workspace's whole
     /// set, or a choice made on a local page, which the app carries to its other pages (windows/prefs.rs).
     Prefs(crate::windows::prefs::Values),
@@ -772,17 +777,6 @@ impl SettingsSection {
         .transpose()
     }
 
-    /// The section that holds what This device's card of that name did (`open=device&card=…`). Pure.
-    fn of_card(card: &str) -> Option<SettingsSection> {
-        match card {
-            "system" => Some(SettingsSection::System),
-            "network" => Some(SettingsSection::Network),
-            "sound" => Some(SettingsSection::Sound),
-            "screen" => Some(SettingsSection::Windows),
-            _ => None,
-        }
-    }
-
     pub fn word(self) -> &'static str {
         match self {
             SettingsSection::Network => "network",
@@ -797,33 +791,32 @@ impl SettingsSection {
     }
 }
 
-/// Where in a sandbox a shell link goes (shell.rs `sandbox_path` makes the editor's path of it).
+/// Where in a sandbox a shell link goes ([`SandboxAt::path`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SandboxAt {
     /// The sandbox's home.
     Home,
     /// Its agents (`at=agents`).
     Agents,
-    /// One of its apps, an extension by its id, at one of the app's views when `view` names it (`app=…[&view=…]`):
-    /// the editor's `/ext/:ext/:key?`.
-    App { app: String, view: Option<String> },
     /// One of its pages by its path below the sandbox (`page=board`, `page=ext/komodo/main`), opened in the sandbox's own
-    /// frame (`/s/<id>/<page>`): a tile of its rail kept at hand in the system bar's pinned sandbox (the web's
-    /// shell/os/OsDock.vue).
+    /// frame (`/s/<id>/<page>`).
     Page(String),
 }
 
-/// An app's extension id, as the editor routes it: lowercase letters, digits and dashes, never a path. Pure.
-fn is_app_id(app: &str) -> bool {
-    (1..=64).contains(&app.len())
-        && !app.starts_with('-')
-        && app
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+impl SandboxAt {
+    /// The editor's path to it in the sandbox `id`. Pure.
+    pub(crate) fn path(&self, id: &str) -> String {
+        let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        match self {
+            SandboxAt::Home => format!("/?sandbox={id}"),
+            SandboxAt::Agents => format!("/agents?sandbox={id}"),
+            SandboxAt::Page(page) => format!("/s/{id}/{page}"),
+        }
+    }
 }
 
-/// One of an app's views: letters, digits, dots, dashes and underscores, beginning with a letter or a digit, so never
-/// `..` or a second path segment. Pure.
+/// A segment of a page's path: letters, digits, dots, dashes and underscores, beginning with a letter or a digit, so never
+/// `..` or a second segment. Pure.
 fn is_view_key(view: &str) -> bool {
     (1..=100).contains(&view.len())
         && view.as_bytes()[0].is_ascii_alphanumeric()
@@ -857,10 +850,8 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     }
     let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     if pairs.iter().enumerate().any(|(i, (key, _))| {
-        !matches!(
-            key.as_str(),
-            "open" | "id" | "at" | "app" | "view" | "page" | "status" | "card"
-        ) || pairs[..i].iter().any(|(seen, _)| seen == key)
+        !matches!(key.as_str(), "open" | "id" | "at" | "page" | "status")
+            || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
     }
@@ -884,13 +875,7 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             .map(|(_, value)| value.as_str())
     };
     match get("open") {
-        Some("device") => match (pairs.len(), get("card")) {
-            (1, None) => Some(ShellTarget::Device),
-            (2, Some(card)) => Some(ShellTarget::Settings {
-                section: Some(SettingsSection::of_card(card)?),
-            }),
-            _ => None,
-        },
+        Some("device") if pairs.len() == 1 => Some(ShellTarget::Device),
         Some("settings") => match (pairs.len(), get("at")) {
             (1, None) => Some(ShellTarget::Settings { section: None }),
             (2, Some(at)) => Some(ShellTarget::Settings {
@@ -899,23 +884,15 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             _ => None,
         },
         Some("sandbox")
-            if pairs.iter().all(|(key, _)| {
-                matches!(key.as_str(), "open" | "id" | "at" | "app" | "view" | "page")
-            }) =>
+            if pairs
+                .iter()
+                .all(|(key, _)| matches!(key.as_str(), "open" | "id" | "at" | "page")) =>
         {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
-            let at = match (get("at"), get("app"), get("view"), get("page")) {
-                (None, None, None, None) => SandboxAt::Home,
-                (Some("agents"), None, None, None) => SandboxAt::Agents,
-                (None, None, None, Some(page)) if is_page_path(page) => {
-                    SandboxAt::Page(page.to_string())
-                }
-                (None, Some(app), view, None) if is_app_id(app) && view.is_none_or(is_view_key) => {
-                    SandboxAt::App {
-                        app: app.to_string(),
-                        view: view.map(str::to_string),
-                    }
-                }
+            let at = match (get("at"), get("page")) {
+                (None, None) => SandboxAt::Home,
+                (Some("agents"), None) => SandboxAt::Agents,
+                (None, Some(page)) if is_page_path(page) => SandboxAt::Page(page.to_string()),
                 _ => return None,
             };
             Some(ShellTarget::Sandbox { id, at })
@@ -933,7 +910,7 @@ pub enum Link {
     ShellStatus,
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
-    /// (windows/links.rs `hand_over`). Only the app's own window may ask it: a stranger's link that ran
+    /// (handed_setup/app.rs `hand_over`). Only the app's own window may ask it: a stranger's link that ran
     /// out of sight is exactly what [`Source::External`]'s confirmation is for.
     Setup {
         args: Box<SetupArgs>,
@@ -952,7 +929,7 @@ pub enum Link {
     /// `intentic://browser-pair?code=ixb1_…[&sandbox=<id>]`: a sandbox whose agents would work in Intentic Browser
     /// (browser/sandboxes.rs). Heard from anywhere, as a pairing code pasted into the browser extension is, and worth
     /// nothing until the person says yes in the browser itself.
-    BrowserPair(crate::browser::sandboxes::Paired),
+    BrowserPair(pairing::Paired),
     Sync(SyncArgs),
     /// `intentic://signin[?switch=1]` — the SPA's login screen asking to be signed in the way this app can be:
     /// in the user's real browser. `switch` is the one thing it carries, because it is the one thing the page
@@ -991,7 +968,7 @@ pub enum Link {
     /// whenever that changes, for a new tab of Intentic Browser's (browser/pinned_apps.rs). The same pages' to say.
     Apps {
         sandbox: String,
-        list: Vec<crate::browser::pinned_apps::Installed>,
+        list: Vec<apps::Installed>,
     },
     /// See [`BadgeArgs`]: what the workspace's tab says, for the app's icon.
     Badge(BadgeArgs),
@@ -1097,7 +1074,7 @@ fn from_workspace(source: Source) -> bool {
 /// the only one there is on Intentic OS (shown.rs `reads` picks which of them does).
 fn reads_sandboxes(source: Source) -> bool {
     from_workspace(source)
-        || matches!(source, Source::App { window } if crate::browser::editor::is(window))
+        || matches!(source, Source::App { window } if labels::is_editor_tab(window))
 }
 
 impl ProcessLink {
@@ -1230,7 +1207,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         "presence" => None,
         "apps" if reads_sandboxes(source) => Some(Link::Apps {
             sandbox: get("sandbox").filter(|id| is_sandbox_id(id))?,
-            list: crate::browser::pinned_apps::list_of(&get("list")?)?,
+            list: apps::list_of(&get("list")?)?,
         }),
         "apps" => None,
         "badge" if source.is_app() || source.is_home() => badge_of(get).map(Link::Badge),
@@ -1350,7 +1327,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         // the workspace alone: a stranger's word for it would name the page the app opens on it later.
         "browser-pair" => {
             let id = get("sandbox").filter(|id| source.is_app() && is_sandbox_id(id));
-            crate::browser::sandboxes::offered(&get("code")?, id).map(Link::BrowserPair)
+            pairing::offered(&get("code")?, id).map(Link::BrowserPair)
         }
         "sandbox-wakes" => source.is_app().then_some(Link::SandboxWakes),
         "machine-face"
@@ -1412,7 +1389,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             ),
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
             "at" => WindowVerb::At(get("sandbox").filter(|id| is_sandbox_id(id))),
-            "bar" => WindowVerb::Bar(crate::browser::bar::items_of(&get("items")?)?),
+            "bar" => WindowVerb::Bar(bar::items_of(&get("items")?)?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
             "stay" => WindowVerb::Stay,
             _ => return None,
@@ -1506,6 +1483,17 @@ mod tests {
     }
 
     #[test]
+    fn where_in_a_sandbox_is_the_editors_own_path() {
+        let agents = SandboxAt::Agents;
+        assert_eq!(SandboxAt::Home.path("box_2"), "/?sandbox=box_2");
+        assert_eq!(agents.path("box_2"), "/agents?sandbox=box_2");
+        let page = SandboxAt::Page("ext/komodo/main".into());
+        assert_eq!(page.path("box_2"), "/s/box_2/ext/komodo/main");
+        // An id from the roster rather than a link is escaped, so it stays one query value.
+        assert_eq!(SandboxAt::Home.path("a&b=c"), "/?sandbox=a%26b%3Dc");
+    }
+
+    #[test]
     fn external_shell_links_only_navigate() {
         assert_eq!(
             parse_link("intentic://shell?open=device", Source::External),
@@ -1522,18 +1510,6 @@ mod tests {
                     "intentic://shell?open=settings&at={}",
                     section.word()
                 )),
-                Some(Some(section))
-            );
-        }
-        // This device's cards, as a page from before the system settings names them.
-        for (card, section) in [
-            ("system", SettingsSection::System),
-            ("network", SettingsSection::Network),
-            ("sound", SettingsSection::Sound),
-            ("screen", SettingsSection::Windows),
-        ] {
-            assert_eq!(
-                settings(&format!("intentic://shell?open=device&card={card}")),
                 Some(Some(section))
             );
         }
@@ -1557,29 +1533,9 @@ mod tests {
                 at,
             })
         };
-        let app = |app: &str, view: Option<&str>| SandboxAt::App {
-            app: app.into(),
-            view: view.map(str::to_string),
-        };
         assert_eq!(
             opens("intentic://shell?open=sandbox&id=box"),
             sandbox(SandboxAt::Home)
-        );
-        assert_eq!(
-            opens("intentic://shell?open=sandbox&id=box&app=pipelines"),
-            sandbox(app("pipelines", None))
-        );
-        assert_eq!(
-            opens("intentic://shell?open=sandbox&app=x-2&view=runs.v2_all-of-them&id=box"),
-            sandbox(app("x-2", Some("runs.v2_all-of-them")))
-        );
-        assert_eq!(
-            opens(&format!(
-                "intentic://shell?open=sandbox&id=box&app={}&view={}",
-                "a".repeat(64),
-                "V".repeat(100)
-            )),
-            sandbox(app(&"a".repeat(64), Some(&"V".repeat(100))))
         );
         assert_eq!(
             opens("intentic://shell?open=sandbox&id=box&page=board"),
@@ -1608,13 +1564,9 @@ mod tests {
                 "{page}"
             );
         }
-        // A page is the whole of where: never beside agents or an app.
+        // A page is the whole of where: never beside agents.
         assert_eq!(
             opens("intentic://shell?open=sandbox&id=box&page=board&at=agents"),
-            None
-        );
-        assert_eq!(
-            opens("intentic://shell?open=sandbox&id=box&page=board&app=komodo"),
             None
         );
         for link in [
@@ -1623,16 +1575,12 @@ mod tests {
             "intentic://shell?open=desktop",
             "intentic://shell?open=web",
             "intentic://shell?open=device&command=reboot",
-            "intentic://shell?open=device&card=reboot",
-            "intentic://shell?open=device&card=sound&card=network",
+            "intentic://shell?open=device&card=sound",
             // The settings open at a section and change nothing.
             "intentic://shell?open=settings&at=reboot",
             "intentic://shell?open=settings&at=",
             "intentic://shell?open=settings&at=sound&at=network",
-            "intentic://shell?open=settings&card=sound",
             "intentic://shell?open=settings&at=sound&id=box",
-            "intentic://shell?open=device&card=displays",
-            "intentic://shell?open=sandbox&id=box&card=sound",
             "intentic://shell?open=sandbox&id=box&at=terminal",
             "intentic://shell?open=sandbox&id=../box",
             "intentic://shell?open=sandbox&id=box&id=other",
@@ -1640,28 +1588,7 @@ mod tests {
             "intentic://shell/anything?open=device",
             "intentic://shell?open=device#reboot",
             "intentic://shell?open=sandbox&id=box&url=https://elsewhere.test",
-            // An app by its id alone, and a view only of an app.
-            "intentic://shell?open=sandbox&id=box&app=Pipelines",
-            "intentic://shell?open=sandbox&id=box&app=pipe_lines",
-            "intentic://shell?open=sandbox&id=box&app=-pipelines",
-            "intentic://shell?open=sandbox&id=box&app=..",
-            "intentic://shell?open=sandbox&id=box&app=..%2Fsettings",
-            "intentic://shell?open=sandbox&id=box&app=pipe%2Flines",
-            "intentic://shell?open=sandbox&id=box&app=",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=..",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=.hidden",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs%2F..%2F..",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs/1",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs%3Fx%3D1",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=",
-            "intentic://shell?open=sandbox&id=box&view=runs",
-            "intentic://shell?open=sandbox&id=box&at=agents&view=runs",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&at=agents",
-            "intentic://shell?open=sandbox&id=box&at=agents&app=pipelines",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&app=terminal",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&view=a&view=b",
-            "intentic://shell?open=sandbox&app=pipelines",
-            "intentic://shell?open=sandbox&id=box&app=pipelines&status=hello",
+            "intentic://shell?open=sandbox&id=box&app=pipelines",
         ] {
             assert_eq!(parse_link(link, Source::External), None, "{link}");
         }
@@ -2585,7 +2512,7 @@ L"}"#,
             (
                 "intentic://window?do=bar&items=%5B%7B%22id%22%3A%22agents%22%2C%22icon%22%3A%22robot%22%2C%22label%22%3A%22Agents%22%7D%5D",
                 WindowVerb::Bar(
-                    crate::browser::bar::items_of(
+                    bar::items_of(
                         r#"[{"id":"agents","icon":"robot","label":"Agents"}]"#,
                     )
                     .unwrap(),

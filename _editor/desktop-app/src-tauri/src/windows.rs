@@ -7,7 +7,6 @@ use self::mode::settle_face_background;
 use self::present::Press;
 use self::scripts::open_in_place;
 use self::warmth::WARM;
-use crate::browser::screen;
 use crate::state::{AppState, Face, Opening};
 use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, Url, Webview, Window};
@@ -122,7 +121,7 @@ fn when_drawn(
 /// Whether a face swapped in now would replace what the reader sees: another face of the frame's, or on Intentic OS's
 /// screen the browser.
 fn frame_in_use(app: &AppHandle) -> bool {
-    crate::os::kiosk() || (crate::frame::on_screen(app) && crate::frame::shown().is_some())
+    crate::machine::kiosk() || (crate::frame::on_screen(app) && crate::frame::shown().is_some())
 }
 
 /// The page the reader is typing into, by label: the face the frame draws while the frame has the focus, or the page of
@@ -141,8 +140,8 @@ pub(crate) fn focused_page(app: &AppHandle) -> Option<String> {
 /// The window a dialog of the app's stands over: the frame while it is shown, whichever face it draws, and on Intentic
 /// OS's screen the browser's in its turn, where it is one of Tauri's.
 fn shown_face(app: &AppHandle) -> Option<Window> {
-    if !crate::shell::shows(HOME) {
-        return screen::label().and_then(|label| app.get_window(&label));
+    if !crate::seams::screen().shows(HOME) {
+        return crate::seams::browser().window(app);
     }
     crate::frame::frame(app).filter(|frame| frame.is_visible().unwrap_or(false))
 }
@@ -150,13 +149,10 @@ fn shown_face(app: &AppHandle) -> Option<Window> {
 /// The room a card of the app's has: that of `over`, the window it stands over, or with none that of the browser's window
 /// where it is the screen.
 fn room_over(app: &AppHandle, over: Option<&Window>) -> Option<LogicalSize<f64>> {
-    if let Some(over) = over {
-        return logical_size_of(over);
+    match over {
+        Some(over) => logical_size_of(over),
+        None => crate::seams::browser().room(app),
     }
-    let stood = crate::browser::view::stood(app, &screen::label()?)?;
-    let (width, height) = stood.size;
-    let across = |pixels: u32| f64::from(pixels) / stood.scale;
-    Some(LogicalSize::new(across(width), across(height)))
 }
 
 fn logical_size_of(window: &Window) -> Option<LogicalSize<f64>> {
@@ -222,12 +218,9 @@ fn show_workspace_over(
     path: Option<&str>,
     replaced: Option<Window>,
 ) {
-    if crate::os::kiosk() {
+    if crate::machine::kiosk() {
         // The person's sandboxes are pages of the browser there, and a window they are opened from stays.
-        return match path {
-            Some(path) => screen::show_sandbox(app, path),
-            None => screen::show(app),
-        };
+        return crate::seams::browser().show(app, path);
     }
     let state = app.state::<AppState>();
     state.remember_workspace_seen();
@@ -471,7 +464,7 @@ pub fn show_device(app: &AppHandle, press: Press) {
 pub const DEVICE_ROUTE: &str = "/device";
 
 /// The route of This computer gone into with nothing opened yet, on Intentic OS's screen: its rail over the wallpaper
-/// (the web's local route `desktop`, local/LocalDesktop.vue).
+/// (the web's local route `desktop`, shell/os/ComputerDesktop.vue).
 pub const THIS_COMPUTER_DESKTOP_ROUTE: &str = "/desktop";
 
 /// The route of the folder itself.
@@ -517,8 +510,8 @@ fn show_home_at(app: &AppHandle, press: Press, route: Option<&str>) {
 ///
 /// Intentic OS starts straight into the browser, whatever was last in front there.
 pub fn show_last_face(app: &AppHandle, press: Press) {
-    if crate::os::kiosk() {
-        return screen::show(app);
+    if crate::machine::kiosk() {
+        return crate::seams::browser().show(app, None);
     }
     match app.state::<AppState>().opening() {
         Opening::Home => show_home(app, press),

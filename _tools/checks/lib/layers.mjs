@@ -1,4 +1,4 @@
-// A package's layers, read by daemon-boundaries.mjs and editor-boundaries.mjs. A table lists them lowest first, each
+// A package's layers, read by daemon-, editor- and desktop-boundaries.mjs. A table lists them lowest first, each
 // with the path prefixes it holds; a file belongs to the layer whose prefix matches it longest, so a directory can sit
 // in one layer while one of its subdirectories (or one module, named without its extension) sits in another.
 //

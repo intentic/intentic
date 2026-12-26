@@ -34,7 +34,6 @@ import { presenceOthers } from "../workbench/presence/usePresence";
 import AccountPanel from "./AccountPanel.vue";
 import MasterRail from "./rail/MasterRail.vue";
 import OtherSandboxes from "./rail/OtherSandboxes.vue";
-import OsSignIn from "./os/OsSignIn.vue";
 import RailProcesses from "./rail/RailProcesses.vue";
 import GettingStartedRing from "../features/gettingStarted/GettingStartedRing.vue";
 import { terminalSlot } from "../workbench/window/panelSlots";
@@ -70,9 +69,6 @@ import ShortcutSheet from "./commands/ShortcutSheet.vue";
 import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
-import OsBar from "./os/OsBar.vue";
-import { osShell } from "./os/osShell";
-import { useOsHome } from "../features/home/osDesktop";
 import { useAuth } from "../client/auth/useAuth";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 import { inIntenticBrowser } from "../app/environments/presence/intenticBrowser";
@@ -80,19 +76,14 @@ import { useSwitcherDuties } from "../features/sandbox/gates/switching/switcherD
 
 // The tiles themselves, and every badge on them, are rail/sectionTiles.ts's, shared with the phone's rail.
 const t = useT();
-// INTENTIC OS'S SCREEN (os/osShell.ts): the sandboxes are the system bar's, across the top of the screen, so the rail under
-// it holds the open sandbox's own apps alone: no logo, no others' cluster, and it never unrolls.
-const os = osShell();
-// IN A TAB OF INTENTIC BROWSER (intenticBrowser.ts) they are found on a new tab above this page, and the rail is the same;
-// the logo's other duties, which the bar keeps on Intentic OS, are this shell's.
-const inBrowser = inIntenticBrowser();
-const listedAbove = os || inBrowser;
-if (inBrowser) {
+// IN A TAB OF INTENTIC BROWSER (intenticBrowser.ts) the sandboxes are found on a new tab above this page, so the rail holds
+// the open sandbox's own apps alone: no logo, whose other duties are then this shell's, no others' cluster, and it never
+// unrolls.
+const listedAbove = inIntenticBrowser();
+if (listedAbove) {
     useSwitcherDuties();
-}
-// All sandboxes, in place: the rail unrolls around the page on screen, and folds back (commands/useHomeCommand.ts). Not on
-// where something above holds every sandbox all the time.
-if (!listedAbove) {
+} else {
+    // All sandboxes, in place: the rail unrolls around the page on screen, and folds back (commands/useHomeCommand.ts).
     useHomeCommand(true);
 }
 // Whether the rail has a sandbox's apps to hold. Always where it lists the sandboxes: with none open it unrolls onto them
@@ -102,12 +93,6 @@ if (!listedAbove) {
 // way, this device's signals).
 const { user } = useAuth();
 const sandboxApps = computed(() => !listedAbove || (user.value !== null && activeSandboxId.value !== undefined));
-// THE DESKTOP (features/home/osDesktop.ts): the bar over the wallpaper and nothing else. No rail, no chat, no column for
-// what was opened beside: the rail stands only once a sandbox is gone into (2026-12-04, the owner), and the rest once
-// something is opened from it. A sandbox's Space with nothing opened yet is its rail over that wallpaper.
-const osHome = useOsHome();
-const desktop = computed(() => osHome.value === `desktop`);
-const nothingOpen = computed(() => osHome.value !== undefined);
 
 // The hover: the name alone, or the name as a card's headline over what the tile is carrying. A warning or danger badge
 // lends the headline its dot, since that tone marks a standing state rather than a count.
@@ -284,7 +269,7 @@ watchPostEffect(() => {
 const terminal = useTerminalPanel();
 
 // The page under the chat that covers it (chatPanelLayout.ts `chatFills`): only where the side column stands beside it.
-const pageCovered = computed(() => !onHome.value && !nothingOpen.value && sideColumnShown.value && chatFills.value);
+const pageCovered = computed(() => !onHome.value && sideColumnShown.value && chatFills.value);
 // Under either, the page is out of sight, and the side panel is the window's main landmark in its place.
 const pageHidden = computed(() => !onHome.value && (besideFills.value || pageCovered.value));
 // What the covered page's spine names it by (side/PageSpine.vue): its rail tile, else the title its route gives the tab.
@@ -345,16 +330,13 @@ useGettingStarted();
     <div
         ref="shellEl"
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
-        :class="{ 'shell-os': os, 'shell-os-desktop': desktop, 'shell-os-space': osHome === `space` }"
         :style="railStyle"
     >
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
-             folded, the template below: one sandbox's sections, the others in the cluster under its switcher. None on
-             Intentic OS's desktop. -->
+             folded, the template below: one sandbox's sections, the others in the cluster under its switcher. -->
         <!-- `data-area` and a tile's `data-tile` say where a click was, in the product's own words
              (app/analyticsEvents/productWords.ts). -->
         <nav
-            v-if="!desktop"
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="masterRail && !listedAbove ? `unrolled` : `folded`"
@@ -367,8 +349,8 @@ useGettingStarted();
                  decision (it came back once already): the way to every sandbox is what stands under it, a tile per other
                  place while there are at most three, else the others' cluster, which unrolls them along this rail; a
                  guest, fenced out of Home, sees neither; then the switcher's own
-                 header mark and Mod+Alt+H. On Intentic OS all three are the bar's (os/OsBar.vue), which keeps the logo's
-                 duties too, in Intentic Browser a new tab's, and the rail starts at the sandbox's own apps. -->
+                 header mark and Mod+Alt+H. In Intentic Browser all three are a new tab's, and the rail starts at the
+                 sandbox's own apps. -->
                 <template v-if="!listedAbove">
                     <SandboxSwitcher />
                     <OtherSandboxes v-if="!isGuest" />
@@ -495,21 +477,13 @@ useGettingStarted();
                         <RailSignals />
                         <RailTools v-if="sandboxApps" />
                     </div>
-                    <!-- On Intentic OS the account stands at the bar's right end instead (os/OsBar.vue). -->
-                    <AccountPanel v-if="!os" />
+                    <AccountPanel />
                 </div>
             </template>
         </nav>
 
-        <!-- Intentic OS's own bar, the shell's top row across the rail and the columns (os/). -->
-        <!-- Signed out, its right end holds the sign-in: the desktop under it draws nothing but the wallpaper
-             (features/home/HomeNoSandbox.vue). -->
-        <OsBar v-if="os">
-            <template #signIn><OsSignIn /></template>
-        </OsBar>
-
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
-        <SidePanel v-if="sideShown && !nothingOpen" v-show="sideColumnShown" />
+        <SidePanel v-if="sideShown" v-show="sideColumnShown" />
 
         <!-- Under what was opened while it fills the middle, or the chat while it covers the page: hidden and inert, but
              mounted at its own size, so the section comes back as it was left, scrolled where it was. -->
@@ -534,10 +508,10 @@ useGettingStarted();
 
         <!-- The tucked chat's scratch pad, floating in the section's own cell: opening it must not reflow the page the reader
              opened it to talk about. Outside the gate, like the chat column: a stalled sandbox is a thing to ask about. -->
-        <ChatQuickBar v-if="sandboxBeside && !nothingOpen" />
+        <ChatQuickBar v-if="sandboxBeside" />
 
         <!-- On the way to This computer, lit on the rail: the sandbox's page and chat covered until the app draws it. -->
-        <ThisComputerHold v-if="onThisComputer && !os" />
+        <ThisComputerHold v-if="onThisComputer" />
 
         <!-- Portals to body, so it overlays the whole shell regardless of where it sits in the grid. -->
         <QuickOpen />
@@ -565,30 +539,6 @@ useGettingStarted();
        the sandbox runs is the rail's foot (rail/tools/), its metrics the board's header (BoardMetrics.vue). */
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "rail workspace side";
-}
-
-/* Intentic OS's screen: the system bar across the whole top, the rail and the columns under it. */
-.shell-os {
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas:
-        "bar bar bar"
-        "rail workspace side";
-}
-
-/* A sandbox's Space with nothing opened in it: the rail beside the wallpaper, and no column for the chat. */
-.shell-os-space {
-    grid-template-columns: var(--icon-rail-width) minmax(0, 1fr);
-    grid-template-areas:
-        "bar bar"
-        "rail workspace";
-}
-
-/* Its desktop: the bar over the page alone, which is the wallpaper (features/home/OsDesktop.vue). */
-.shell-os-desktop {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-        "bar"
-        "workspace";
 }
 
 /* The rail's own rules (tiles, glyphs, marks, bands) are the shared stylesheet's, shell/rail/iconRail.css. */

@@ -118,7 +118,7 @@ pub(crate) fn watch_leaving(_window: &tauri::Webview, _origin: &Url) {}
 /// A link out of page `label`: a tab beside a sandbox in Intentic Browser's own window (browser/editor.rs), and the
 /// reader's default browser from every other page.
 pub(crate) fn take_out(app: &AppHandle, label: &str, url: &Url) {
-    if !crate::browser::editor::leaves(app, label, url) {
+    if !crate::seams::browser().leaves(app, label, url) {
         open_in_browser(app, url.as_str());
     }
 }
@@ -140,7 +140,7 @@ pub(crate) fn open_in_browser(app: &AppHandle, url: &str) {
     let app = app.clone();
     let url = url.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = crate::shell::open_link(&app, &url) {
+        if let Err(error) = crate::seams::screen().open_link(&app, &url) {
             eprintln!("could not open link: {url} ({error})");
         }
     });
@@ -171,7 +171,7 @@ pub(crate) fn app_origin(state: &AppState) -> Url {
 /// has another way to hand it over).
 pub(crate) fn init_scripts(app: &AppHandle, label: &str, origin: &Url) -> Vec<String> {
     let state = app.state::<AppState>();
-    let at = if crate::browser::editor::is(label) {
+    let at = if crate::labels::is_editor_tab(label) {
         PageIn::Browser
     } else if label == WORKSPACE {
         PageIn::Frame {
@@ -252,7 +252,7 @@ macro_rules! hosted_page {
                 let origin = origin.clone();
                 move |page, payload| match payload.event() {
                     PageLoadEvent::Started => {
-                        crate::browser::editor::loads(page.app_handle(), page.label(), true);
+                        crate::seams::browser().loads(page.app_handle(), page.label(), true);
                         super::chrome::page_loading(page.label());
                         crate::presence::page_loading(
                             page.app_handle(),
@@ -262,7 +262,7 @@ macro_rules! hosted_page {
                         );
                     }
                     PageLoadEvent::Finished => {
-                        crate::browser::editor::loads(page.app_handle(), page.label(), false);
+                        crate::seams::browser().loads(page.app_handle(), page.label(), false);
                         crate::launch::reached(crate::launch::Stage::Shown);
                     }
                 }
@@ -326,7 +326,7 @@ pub(crate) fn new_window(
     tauri::async_runtime::spawn(async move {
         // In the browser's window, where a sandbox's own pages are tabs, this is one too.
         let own = size.map(|size| (size.width, size.height));
-        if !crate::browser::editor::floats(&app, &label, &url, own) {
+        if !crate::seams::browser().floats(&app, &label, &url, own) {
             show_floating(&app, &panel, url, size, position);
         }
     });

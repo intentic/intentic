@@ -25,7 +25,7 @@ use tauri::{
 };
 
 /// The settings' window: a card like the file picker's, and not a face.
-pub const SYSTEM_SETTINGS: &str = "system-settings";
+pub use crate::labels::SYSTEM_SETTINGS;
 
 /// The window's own title, which nothing draws but sway reads: what [`crate::shell::card_here`] finds it by.
 const TITLE: &str = "System settings";
@@ -111,7 +111,7 @@ pub fn refit(app: &AppHandle) {
     if crate::os::kiosk() {
         // sway places a floating window, not its client. Off the UI thread: the answer waits on sway.
         std::thread::spawn(move || {
-            let _ = crate::shell::sway_command(&refit_command(std::process::id(), size));
+            let _ = crate::sway::command(&refit_command(std::process::id(), size));
         });
         return;
     }

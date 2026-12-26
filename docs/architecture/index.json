@@ -2681,16 +2681,16 @@
           "what": ": screenshots, scripts and frame timing."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "web-accounts",
       "dir": "_devices/browser",
       "files": 41,
       "hasTests": true,
-      "loc": 6152,
+      "loc": 6231,
       "name": "@intentic/browser",
       "oneLiner": "Drives a Chrome-family browser on your computer, and holds the page code Intentic's browsers share.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -2913,16 +2913,16 @@
           "what": ": what old installs get put right."
         }
       ],
-      "behind": 10,
+      "behind": 12,
       "component": "your-computers",
       "dir": "_devices/machine",
       "files": 535,
       "hasTests": true,
-      "loc": 88277,
+      "loc": 88280,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on your own computer: it lets a paired sandbox work there, and syncs the sandbox's folder and ports to it.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "10 commits have touched this package since its README was written",
+      "reason": "12 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3082,16 +3082,16 @@
           "what": ": the store release."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "web-accounts",
       "dir": "_devices/webext",
       "files": 107,
       "hasTests": true,
-      "loc": 14880,
+      "loc": 14883,
       "name": "@intentic/webext",
       "oneLiner": "The browser extension that lets a sandbox's agents work in your own signed-in browser, on the sites you allow.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3152,7 +3152,7 @@
           "what": ": the app's side."
         }
       ],
-      "behind": 2,
+      "behind": 0,
       "component": "browser",
       "dir": "_editor/browser-engine",
       "files": 7,
@@ -3160,10 +3160,9 @@
       "loc": 1089,
       "name": "@intentic/browser-engine",
       "oneLiner": "Our own Chromium for Intentic Browser: which version it is, how it is built, the program its windows are in, and what a build must pass.",
-      "readmeRev": "ec8ebebfb38f2806ba9d7284fc5c0342fb9efcf7",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798220398000
+      "readmeRev": "ebb48a62d32c69a4105d4d3be68577ee0e4b1539",
+      "stale": false,
+      "updatedAt": 1798252259000
     },
     {
       "anchors": [
@@ -3218,7 +3217,7 @@
       "anchors": [
         {
           "path": "_editor/desktop-app/src-tauri/src/lib.rs",
-          "what": ": startup, the command list and the tray."
+          "what": ": startup, the command list, the tray, and who answers the seams."
         },
         {
           "path": "_editor/desktop-app/src-tauri/src/setup_link.rs",
@@ -3241,17 +3240,18 @@
           "what": ": the local editor's entry."
         }
       ],
-      "behind": 0,
+      "behind": 3,
       "component": "desktop-app",
       "dir": "_editor/desktop-app",
-      "files": 220,
+      "files": 222,
       "hasTests": true,
-      "loc": 25559,
+      "loc": 25548,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and…",
-      "readmeRev": "06e702b73b7d0f5cb2cb3fcbcaa6c43706e2ecbb",
-      "stale": false,
-      "updatedAt": 1798236619000
+      "readmeRev": "c43e1e28625dfae3ab5f5768bfbb3444c6fc1e91",
+      "reason": "3 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798244714000
     },
     {
       "anchors": [
@@ -3310,15 +3310,15 @@
           "what": ": what a local window may call."
         }
       ],
-      "behind": 17,
+      "behind": 20,
       "component": "desktop-app",
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 170,
+      "files": 179,
       "hasTests": true,
-      "loc": 99515,
+      "loc": 99493,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "17 commits have touched this package since its README was written",
+      "reason": "20 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3376,15 +3376,15 @@
           "what": ": an open conversation's rows."
         }
       ],
-      "behind": 7,
+      "behind": 8,
       "component": "phone",
       "dir": "_editor/mobile-core",
       "files": 265,
       "hasTests": true,
-      "loc": 65205,
+      "loc": 65356,
       "oneLiner": "The native mobile client's core: everything the app does that is not drawing or platform APIs.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "7 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -3455,16 +3455,16 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 26,
+      "behind": 34,
       "component": "editor",
       "dir": "_editor/ui",
-      "files": 286,
+      "files": 287,
       "hasTests": false,
-      "loc": 38881,
+      "loc": 39104,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "9aa7613cf87d5b6558e1167bcea87e3c0106d111",
-      "reason": "26 commits have touched this package since its README was written",
+      "reason": "34 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798067160000
     },
@@ -3495,16 +3495,16 @@
           "what": ": build settings, shared with the demo."
         }
       ],
-      "behind": 124,
+      "behind": 149,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4966,
+      "files": 4993,
       "hasTests": true,
-      "loc": 595128,
+      "loc": 594752,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "124 commits have touched this package since its README was written",
+      "reason": "149 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3642,16 +3642,16 @@
           "what": ": the calendar week."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "automations",
       "dir": "_extensions/automations",
-      "files": 95,
+      "files": 97,
       "hasTests": true,
-      "loc": 10818,
+      "loc": 10932,
       "name": "@intentic/ext-automations",
       "oneLiner": "The Automations rail view, where the owner creates, edits and watches every automation in the sandbox: the saved ones it fires, and the watches and loops a conversation set on itself, each said by…",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4587,15 +4587,15 @@
           "what": ": which side of a computer keeps a sandbox."
         }
       ],
-      "behind": 4,
+      "behind": 6,
       "component": "sandbox-runner",
       "dir": "_hosts/ic",
-      "files": 905,
+      "files": 894,
       "hasTests": true,
-      "loc": 255395,
+      "loc": 248368,
       "oneLiner": "The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -4610,7 +4610,7 @@
           "what": ": the same in Rust, for the desktop app and the ic of Intel Macs."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "sandbox-runner",
       "dir": "_hosts/ic/bounded",
       "files": 9,
@@ -4618,7 +4618,8 @@
       "loc": 1759,
       "oneLiner": "Runs a child process with a time limit and keeps everything it printed, for ic and the desktop app.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -4730,30 +4731,29 @@
           "what": ": how a test PC always comes back."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "os",
       "dir": "_hosts/os",
-      "files": 9,
+      "files": 11,
       "hasTests": true,
-      "loc": 2636,
+      "loc": 2881,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
-      "readmeRev": "d340dfaf9bcab0f197605f26636ba8c7ce7d1699",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798210445000
+      "readmeRev": "ebb48a62d32c69a4105d4d3be68577ee0e4b1539",
+      "stale": false,
+      "updatedAt": 1798252259000
     },
     {
       "anchors": [],
-      "behind": 2,
+      "behind": 3,
       "component": "os",
       "dir": "_hosts/os/base",
       "files": 62,
       "hasTests": true,
-      "loc": 6737,
+      "loc": 6752,
       "oneLiner": "The one program of Intentic OS between the Linux kernel and the container engine: init, installer, updater, and the os command.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -4780,16 +4780,16 @@
           "what": ": what a payment must pass before it is signed."
         }
       ],
-      "behind": 15,
+      "behind": 16,
       "component": "account",
       "dir": "_platform/api",
-      "files": 338,
+      "files": 333,
       "hasTests": true,
-      "loc": 62026,
+      "loc": 55102,
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted machines, billing, the agent wallet and shared links.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "15 commits have touched this package since its README was written",
+      "reason": "16 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5890,16 +5890,16 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 96,
+      "behind": 103,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
-      "files": 5083,
+      "files": 5086,
       "hasTests": true,
-      "loc": 737284,
+      "loc": 733170,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "96 commits have touched this package since its README was written",
+      "reason": "103 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6671,16 +6671,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 32,
+      "behind": 37,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 814,
+      "files": 811,
       "hasTests": true,
-      "loc": 112004,
+      "loc": 106470,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "32 commits have touched this package since its README was written",
+      "reason": "37 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -6743,16 +6743,16 @@
           "what": ": a setup's progress bar, read from ic's events."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "sandbox-runner",
       "dir": "_shared/sandbox-run",
       "files": 21,
       "hasTests": true,
-      "loc": 2909,
+      "loc": 2922,
       "name": "@intentic/sandbox-run",
       "oneLiner": "How a sandbox container is run: its names, privileges, memory limits, settings carried over, and docker run line.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6913,16 +6913,16 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 2,
+      "behind": 4,
       "component": "website",
       "dir": "_site/demo",
-      "files": 306,
+      "files": 305,
       "hasTests": false,
-      "loc": 45936,
+      "loc": 45793,
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
       "readmeRev": "3bd60eb00313d51a41634a4be1b1e6d34fe9af03",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798221486000
     },
@@ -6953,16 +6953,17 @@
           "what": ": serving the install links."
         }
       ],
-      "behind": 0,
+      "behind": 3,
       "component": "website",
       "dir": "_site/site",
-      "files": 90,
+      "files": 92,
       "hasTests": true,
-      "loc": 11751,
+      "loc": 11944,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
       "readmeRev": "3bd60eb00313d51a41634a4be1b1e6d34fe9af03",
-      "stale": false,
+      "reason": "3 commits have touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798221486000
     },
     {
@@ -6992,7 +6993,7 @@
           "what": ": the comparison pages."
         }
       ],
-      "behind": 11,
+      "behind": 12,
       "component": "website",
       "dir": "_site/site-content",
       "files": 32,
@@ -7001,7 +7002,7 @@
       "name": "@intentic/site-content",
       "oneLiner": "The words, page trees and page metadata of intentic.dev, as typed data apart from the markup.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "11 commits have touched this package since its README was written",
+      "reason": "12 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -7262,16 +7263,16 @@
           "what": ": the released sandbox check."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "build-test",
       "dir": "_tools/e2e",
       "files": 30,
       "hasTests": true,
-      "loc": 4221,
+      "loc": 4226,
       "name": "@intentic/e2e",
       "oneLiner": "Playwright tests that drive the real web app in Chromium, plus screenshots and the promo video.",
       "readmeRev": "45fbcb6e4c7198bf9ce307c3c3f757850b11a84a",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798192138000
     },
@@ -7424,22 +7425,29 @@
           "what": ": the phone lab."
         },
         {
+          "path": "_tools/perf/src/mobile/app-views.ts",
+          "what": ": the views the Android app opens, each timed from the app's ask."
+        },
+        {
+          "path": "_tools/perf/src/mobile/crowd.ts",
+          "what": ": the long lists --crowded gives them."
+        },
+        {
           "path": "_tools/perf/src/chat/chat-scenarios.ts",
           "what": ": the chat lab."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "build-test",
       "dir": "_tools/perf",
-      "files": 42,
+      "files": 45,
       "hasTests": true,
-      "loc": 3697,
+      "loc": 4156,
       "name": "@intentic/perf",
       "oneLiner": "Performance checks that count work instead of timing it, and two timed labs for a phone and a long chat.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798056570000
+      "readmeRev": "32753ecb26808cc5db71115fa27ab198af1a94c0",
+      "stale": false,
+      "updatedAt": 1798244712000
     },
     {
       "anchors": [
@@ -7541,7 +7549,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798237277752,
+  "generatedAt": 1798256526341,
   "guides": [
     {
       "id": "autonomous-employees",

@@ -10,6 +10,7 @@
 
 use super::stands::{self, Stands};
 use super::tabs::{Drawn, Tab};
+pub use crate::windows::bounds::Frame;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -19,15 +20,6 @@ const PLACES: usize = 60;
 const CLOSED: usize = 10;
 /// A site's icon longer than this is fetched again rather than kept.
 const ICON_MAX: usize = 8 * 1024;
-
-/// Where a window of its own stands, in the screens' own pixels: its corner, and the size of what is in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Frame {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KeptTab {

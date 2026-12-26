@@ -2,9 +2,9 @@
      it is drawn beside the browser's own window, told the same and asked the same (BrowserStrip.vue). -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from "vue";
-import type { LocalBrowserHost, LocalBrowserRoster, LocalBrowserSandbox, LocalBrowserState } from "../../../app/environments/localHost";
-import BrowserAgents from "../agents/BrowserAgents.vue";
-import BrowserStrip from "./BrowserStrip.vue";
+import type { LocalBrowserHost, LocalBrowserRoster, LocalBrowserSandbox, LocalBrowserState } from "../../app/environments/localHost";
+import BrowserAgents from "../../local/browser/agents/BrowserAgents.vue";
+import BrowserStrip from "../../local/browser/strip/BrowserStrip.vue";
 
 const { host } = defineProps<{ host: LocalBrowserHost }>();
 

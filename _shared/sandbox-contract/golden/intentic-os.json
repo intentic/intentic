@@ -306,11 +306,6 @@
       "sandboxes": []
     }
   ],
-  "focus": [
-    { "sandbox": { "slug": "home", "id": "box-a", "trusted": true } },
-    { "sandbox": { "slug": "work", "id": null, "trusted": false } },
-    { "sandbox": null }
-  ],
   "recovery": [
     { "recoveryKeys": [{ "volume": "intentic-data", "key": "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }] },
     { "recoveryKeys": [] }

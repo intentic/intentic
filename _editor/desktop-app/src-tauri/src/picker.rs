@@ -82,8 +82,8 @@ pub fn in_app() -> bool {
     *IN_APP.get_or_init(|| {
         in_app_from(
             cfg!(target_os = "linux"),
-            crate::os::is_intentic_os(),
-            crate::os::kiosk(),
+            crate::machine::is_intentic_os(),
+            crate::machine::kiosk(),
             std::env::var_os("INTENTIC_PICKER").as_deref(),
         )
     })
@@ -544,7 +544,7 @@ impl Card {
 #[tauri::command]
 pub fn picker_places(app: AppHandle) -> Vec<Place> {
     let home = app.path().home_dir().ok();
-    places_of(home.as_deref(), &crate::os_settings::mounted_drives())
+    places_of(home.as_deref(), &crate::seams::screen().drives())
 }
 
 /// A folder for the card: `path` as typed or pressed, taken from `from` when relative. Off the main thread, since a

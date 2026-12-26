@@ -175,8 +175,7 @@
     --role-window-shadow: var(--ui-edge), var(--ui-drop-lg);
     --role-rail-fill: var(--color-card);
     /* The screenshot window's top bar: the app's icon rail as the dark shots paint it, so the bar and the rail in the
-       picture are one frame round the page, as Intentic OS's bar and rail are (_editor/web/src/shell/os/OsBar.vue). The
-       page casts its shade up onto it. */
+       picture are one frame round the page. The page casts its shade up onto it. */
     --role-shot-bar: #171411;
     --role-shot-bar-cast: rgb(0 0 0 / 0.3);
     --role-plinth-fill: color-mix(in oklab, var(--color-card) 55%, transparent);
@@ -581,7 +580,7 @@
 
 /* THE WINDOW: every screenshot on the site, in the app's own window shape: rounded, lit, and dropped deep. */
     .window {
-        /* Intentic OS's bar is 30px over an app 1440px wide (OsBar.vue), and the shots are taken 1440 wide: the same
+        /* A bar of 30px over an app 1440px wide, and the shots are taken 1440 wide: the same
            share of whatever width the window is drawn at. */
         --window-rail: calc(100cqw * 30 / 1440);
         container-type: inline-size;

@@ -186,7 +186,7 @@ fn chrome_is_up(page: &Webview) {
 /// A page that has just loaded is in nobody's full screen, so a window still in it was left there by the page before
 /// (one reloaded or navigated away mid-slideshow, whose way out went with it): it is put back as it was.
 fn leave_stale_fullscreen(page: &Webview) {
-    if crate::os::kiosk() || !crate::frame::drawn(page) {
+    if crate::machine::kiosk() || !crate::frame::drawn(page) {
         return;
     }
     let window = page.window();
@@ -203,7 +203,7 @@ fn wear_platform_bar(page: &Webview, bare: bool) {
     SAID.notify_waiters();
     if crate::frame::is_face(page.label()) {
         fit_decorations(page.app_handle());
-    } else if !crate::browser::editor::is(page.label()) {
+    } else if !crate::labels::is_editor_tab(page.label()) {
         // A sandbox in Intentic Browser's window stands under the strip, which is the window's bar whatever it shows.
         let _ = page.window().set_decorations(bare);
     }
@@ -267,10 +267,10 @@ pub(crate) fn page_drew(app: &AppHandle, label: &str) {
     if label == WORKSPACE {
         crate::processes::page_came_up(app);
     }
-    if crate::browser::editor::is(label) || crate::browser::documents::is(label) {
+    if crate::labels::is_editor_tab(label) || crate::labels::is_document(label) {
         // It draws no bar to say `ready` with, which is when every other page first hears whether it is seen.
-        if let Some(page) = crate::browser::view::of(app, label) {
-            crate::shown::tell_view(&page, true);
+        if let Some(page) = crate::seams::browser().page(app, label) {
+            crate::shown::tell_view(page.as_ref(), true);
         }
     }
 }
@@ -279,7 +279,7 @@ pub(crate) fn page_drew(app: &AppHandle, label: &str) {
 ///
 /// A face's page works the frame it is drawn in.
 pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
-    let Some(verb) = crate::browser::view::work(app, label, verb) else {
+    let Some(verb) = crate::seams::browser().works(app, label, verb) else {
         return;
     };
     let Some(page) = app.get_webview(label) else {
@@ -304,10 +304,10 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Drawn => page_drew(app, label),
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
-        WindowVerb::At(sandbox) => crate::browser::editor::at(app, label, sandbox),
-        WindowVerb::Bar(items) => crate::browser::editor::has_on_bar(app, label, items),
+        WindowVerb::At(sandbox) => crate::seams::browser().is_at(app, label, sandbox),
+        WindowVerb::Bar(items) => crate::seams::browser().has_on_bar(app, label, items),
         // sway does neither on Intentic OS's screen.
-        WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() => {}
+        WindowVerb::Minimize | WindowVerb::Maximize if crate::machine::kiosk() => {}
         WindowVerb::Minimize => {
             let _ = window.minimize();
             crate::shown::minimized_by_app(&window);
@@ -327,10 +327,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // CloseRequested, where unsaved changes hold it until its page has asked (`close_turn`), which `confirmed`
         // says it has.
         WindowVerb::Close { .. } if face => request_close(app),
-        // A tab's page closes itself, never the window every other tab is in.
-        WindowVerb::Close { .. } if crate::browser::editor::closes(app, label) => {}
-        // Intentic OS's screen stays.
-        WindowVerb::Close { .. } if crate::browser::screen::is(label) => {}
+        // A tab's page closes itself, never the window every other tab is in; and the browser's that is the screen stays.
+        WindowVerb::Close { .. } if crate::seams::browser().closes(app, label) => {}
         WindowVerb::Close { confirmed } => {
             if confirmed && is_local_window(label) {
                 UNSAVED.lock().unwrap().confirmed.insert(label.to_string());
@@ -346,7 +344,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // region makes, reached by a link instead of by a command.
         WindowVerb::Drag => {
             let _ = window.start_dragging();
-            crate::browser::docking::taken_hold_of(app, label);
+            crate::seams::browser().taken_hold_of(app, label);
         }
         // A face comes back the way the tray brings it back, in the other face's place.
         WindowVerb::Raise if label == WORKSPACE => show_workspace(app, Press::by(Asked::Page)),
@@ -356,7 +354,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         // Sway owns the kiosk's screen (frame.rs keeps the frame out of full screen there), and a face out of sight
         // does not get to take the screen from the one on it.
         WindowVerb::Fullscreen(_)
-            if (crate::os::kiosk() && face) || !crate::frame::drawn(&page) => {}
+            if (crate::machine::kiosk() && face) || !crate::frame::drawn(&page) => {}
         WindowVerb::Fullscreen(on) => {
             if window.is_fullscreen().unwrap_or(!on) != on {
                 let _ = window.set_fullscreen(on);

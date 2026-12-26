@@ -3,15 +3,15 @@
      the right this computer and its reader (StripEnd.vue). One tab is lifted out of it, which is what the page under it
      shows. Any of them can be in a window of its own instead (ownWindows.ts), and then its place on the strip stays.
      It is the window's title bar where the browser is all there is in it (controlsReserve.ts), and ON INTENTIC OS THE BAR OF
-     THE WHOLE SCREEN: there the browser is what the computer starts with, and This computer, the one place that is no page
-     of it (ThisComputer.vue, at the right end), draws the same strip over itself (ComputerStrip.vue). The app does what is asked here in the
+     THE WHOLE SCREEN (systemEnd.ts): there the browser is what the computer starts with, and This computer, the one place
+     that is no page of it, draws the same strip over itself (shell/os/ComputerStrip.vue). The app does what is asked here in the
      browser's window whichever of the two is on the screen (its browser/screen.rs).
      (2026-12-25, the owner: "stop showing all sandboxes person has on tabs"; until then every one stood at its left end.) -->
 <script setup lang="ts">
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef, watchEffect } from "vue";
+import { computed, inject, onBeforeUnmount, shallowRef, useTemplateRef, watchEffect } from "vue";
 import type {
     LocalBrowserAct,
     LocalBrowserHost,
@@ -24,13 +24,13 @@ import type {
 import LiveTabStrip from "../../../features/browsers/LiveTabStrip.vue";
 import { tabMenu } from "../../../features/browsers/pageTabMenu";
 import type { StripTab } from "../../../features/browsers/stripTab";
-import { provideOsBarPanels } from "../../../shell/os/osBarPanels";
-import { osShell } from "../../../shell/os/osShell";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import { closedOf, nativeTabOf, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
 import { sandboxSettingsPath } from "../sandboxPaths";
+import { provideBarPanels } from "./barPanels";
 import { stripCarrier, useDocking } from "./ownWindows";
 import StripEnd from "./StripEnd.vue";
+import { SYSTEM_END } from "./systemEnd";
 
 const { host, state, roster, computer, sandboxes } = defineProps<{
     host: LocalBrowserHost;
@@ -48,11 +48,12 @@ const t = useT();
 const act = (asked: LocalBrowserAct): void => void host.act(asked).catch((error: unknown) => console.warn(`browser: ${asked.do} failed`, error));
 
 // Taken for the screen's until the app has said, so no button of a window's is drawn there first.
-const isBar = computed(() => osShell() && (computer || state === undefined || state.screen === true));
+const systemEnd = inject(SYSTEM_END, undefined);
+const isBar = computed(() => systemEnd !== undefined && (computer || state === undefined || state.screen === true));
 const root = document.documentElement;
 watchEffect(() => root.toggleAttribute(`data-os-bar`, isBar.value));
 onBeforeUnmount(() => root.removeAttribute(`data-os-bar`));
-provideOsBarPanels();
+provideBarPanels();
 
 const tabs = computed(() => state?.tabs ?? []);
 const front = computed(() => (computer ? undefined : (state?.active ?? undefined)));
@@ -78,7 +79,7 @@ const strip = computed(() => [
     ...natives.value.keys(),
 ]);
 // And in the ones that are not open, on the way to them, but for while a new tab says it of each. The clock of Intentic OS's
-// bar has it of every one (OsInbox.vue).
+// bar has it of every one (shell/os/OsInbox.vue).
 const waitingUnopened = computed(() => {
     const isSaid = isBar.value || tabs.value.some((tab) => tab.id === front.value && tab.url === ``);
     const open = new Set(tabs.value.map((tab) => (tab.drawn === `editor` ? tab.sandbox : undefined)));
@@ -192,7 +193,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         />
         <StripEnd
             :roster="roster"
-            :bar="isBar"
+            :system="isBar ? systemEnd : undefined"
             :computer="computer === true"
             :panel="host.systemPanel"
             @go="(path) => act({ do: `sandbox`, path })"

@@ -28,7 +28,6 @@ import {
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
-    IntenticOsFocusSchema,
     IntenticOsScreenStatusSchema,
     IntenticOsRecoverySchema,
     type IntenticOsChannel,
@@ -122,7 +121,6 @@ test("every settings answer in the golden reads back field for field", () => {
         driveFiles: IntenticOsDriveFilesSchema,
         screenStatus: IntenticOsScreenStatusSchema,
         devicesStatus: IntenticOsDevicesStatusSchema,
-        focus: IntenticOsFocusSchema,
         recovery: IntenticOsRecoverySchema,
     } as const;
     for (const [key, schema] of Object.entries(readers)) {
@@ -145,13 +143,10 @@ test("the screen and devices answers of an ic from before trust, graphics memory
     expect(IntenticOsDevicesStatusSchema.parse({ controllers: power, kvm: power, sandboxes: [] }).ntsync).toBeUndefined();
 });
 
-test("a screen row and the focused window's owner read only a real slug, and never without its trust", () => {
+test("a screen row reads only a real slug", () => {
     const row = { slug: "home", allowed: true, trusted: true, socket: true };
     for (const bad of [{ ...row, slug: "../home" }, { ...row, trusted: "yes" }, { ...row, allowed: undefined }]) {
         expect(IntenticOsScreenStatusSchema.safeParse({ available: true, reason: null, sandboxes: [bad] }).success, JSON.stringify(bad)).toBe(false);
-    }
-    for (const sandbox of [{ slug: "a..b", id: null, trusted: false }, { slug: "home", id: null }]) {
-        expect(IntenticOsFocusSchema.safeParse({ sandbox }).success, JSON.stringify(sandbox)).toBe(false);
     }
 });
 

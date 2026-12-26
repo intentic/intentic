@@ -6,7 +6,7 @@ import { fileToSquareDataUrl } from "../../lib/imageDataUrl";
 import { useGoogleReturn } from "../../client/auth/googleReturn";
 import { useAccount } from "../../client/auth/useAccount";
 import { signsInByEmail, signsInWithGoogle } from "../../client/auth/signInMethods";
-import { onOsScreen } from "../../client/auth/waysIn";
+import { onOsScreen } from "../../app/environments/osScreen";
 import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
 import { here, page } from "../../lib/routes/links";
 import SettingsConversations from "./SettingsConversations.vue";

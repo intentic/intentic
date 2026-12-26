@@ -6,7 +6,7 @@ One static build serves every environment. The browser tab, the Desktop app, the
 
 ## Rules
 
-- A directory may import values only from its own layer or a lower one. [layers.json](layers.json) names the layers; the `editor-boundaries` check enforces it.
+- A directory may import values only from its own layer or a lower one. [layers.json](layers.json) names the layers; the `editor-boundaries` check enforces it. A sandbox's screens know nothing of Intentic Browser (`local/browser`), nor the browser of Intentic OS (`shell/os`): what starts them there hands the part in (`local/browser/strip/systemEnd.ts`).
 - Workspace calls go straight to the daemon (`sandboxRpc`). The platform is only asked about the account, the sandbox list and billing.
 - A window has one active sandbox. Anything about another one names its id (`sandboxScopeOf(id)`).
 - A sandbox address given to an element (`src`, frame, download) goes through `client/endpoint/elementAddress.ts`, which the demo replaces.

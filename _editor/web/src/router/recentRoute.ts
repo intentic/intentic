@@ -29,11 +29,8 @@ const installedApp = (): boolean =>
     globalThis.matchMedia?.(`(display-mode: standalone)`).matches === true || (`standalone` in navigator && navigator.standalone === true);
 
 // The desktop app's workspace window, which the app opens at its bare start URL on every launch (windows.rs
-// `show_workspace`). Not on Intentic OS's screen, where the app is the whole screen and "/" is its desktop.
-const desktopWorkspace = (): boolean => {
-    const app = desktopApp();
-    return app !== undefined && app.osShell !== true;
-};
+// `show_workspace`).
+const desktopWorkspace = (): boolean => desktopApp() !== undefined;
 
 // Whether this window goes back to its last page on a cold start, and so keeps note of it.
 export const resumesLastPage = (): boolean => installedApp() || desktopWorkspace();

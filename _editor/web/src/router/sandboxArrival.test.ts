@@ -180,9 +180,7 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         const select = jest.fn((id: string) => {
             active.value = id;
         });
-        const landing = jest.fn((id: string, _rail: ArrivalRail) => ({
-            path: rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents`,
-        }));
+        const landing = jest.fn((id: string, _rail: ArrivalRail) => (rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents`));
         const sandbox: SandboxArrivalHost = { list: async () => rows, select, landing };
         const router = createRouter({
             history: createMemoryHistory(),
@@ -220,24 +218,15 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`shared`, undefined]], at: `/chat` });
     });
 
-    it(`adds what the landing asks of the address to the link's own query, as Intentic OS's Space does`, async () => {
-        const { router } = homeFirst([MINE, PROJECT]);
-        const space: SandboxArrivalHost = { list: async () => [MINE, PROJECT], select: jest.fn(), landing: () => ({ path: `/home`, query: { desktop: `1` } }) };
-
-        const landed = await arriveOnSandbox(router.resolve(`/?sandbox=project&focus=a1`), space);
-
-        expect(landed).toEqual({ path: `/home`, query: { focus: `a1`, desktop: `1` }, hash: `` });
-    });
-
     // A sandbox picked on This computer's rail while it is unrolled onto every sandbox (switcherPlace.ts): the landing is
     // asked for that rail, and the word leaves the address with the id.
     it(`asks for the landing with the rail the link names, and drops the word`, async () => {
         const { landing, router } = homeFirst([MINE, PROJECT]);
-        landing.mockImplementation((_id, rail) => ({ path: rail === `unrolled` ? `/home` : `/agents` }));
+        landing.mockImplementation((_id, rail) => (rail === `unrolled` ? `/chat` : `/agents`));
 
         await router.push(`/?sandbox=project&rail=unrolled&focus=a1`);
 
-        expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`project`, `unrolled`]], at: `/home?focus=a1` });
+        expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`project`, `unrolled`]], at: `/chat?focus=a1` });
     });
 
     it(`reads no rail it does not know, and drops the word from any page the link names`, async () => {

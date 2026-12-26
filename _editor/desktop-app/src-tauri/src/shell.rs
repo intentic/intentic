@@ -5,13 +5,13 @@ pub mod screen;
 pub mod status;
 
 #[cfg(target_os = "linux")]
-mod ipc;
+mod calls;
 #[cfg(target_os = "linux")]
 mod places;
 
 use tauri::Manager;
 
-use crate::setup_link::{SandboxAt, ShellTarget};
+use crate::setup_link::ShellTarget;
 use crate::windows::link_card::{self, Door};
 
 pub fn start(app: &tauri::AppHandle) {
@@ -26,7 +26,7 @@ pub fn start(app: &tauri::AppHandle) {
 
 /// Intentic Browser on the screen, in front of what floats there (places.rs). Nothing outside kiosk mode, where a window
 /// comes to the front as any other does.
-pub fn to_browser(app: &tauri::AppHandle) {
+fn to_browser(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
         places::go(app, places::Place::Browser);
@@ -35,7 +35,7 @@ pub fn to_browser(app: &tauri::AppHandle) {
 }
 
 /// This computer on the screen, whose window is the app's own ([`to_browser`]).
-pub fn to_this_computer(app: &tauri::AppHandle) {
+fn to_this_computer(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
         places::go(app, places::Place::Computer);
@@ -44,7 +44,7 @@ pub fn to_this_computer(app: &tauri::AppHandle) {
 }
 
 /// Whether the reader sees page `label`, as far as which of Intentic OS's two places is on the screen goes.
-pub fn shows(label: &str) -> bool {
+fn shows(label: &str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
         return places::shows(label);
@@ -66,7 +66,7 @@ pub fn status_hello(app: &tauri::AppHandle) {
 
 /// Open `url` where this computer opens a link out of the app: in a tab of Intentic Browser on Intentic OS's screen, by the
 /// machine's own opener everywhere else.
-pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     match link_card::door(url, link_card::here()) {
         Door::Web(page) => {
             crate::browser::screen::open_page(app, &page);
@@ -78,7 +78,7 @@ pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
 
 /// Open `url` as [`open_link`] does, but on Intentic OS's screen on the link card: the app's own flows that come back to it
 /// as an `intentic://` link from the page (the sign-in, auth.rs, whose finish also closes the card).
-pub fn peek_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+fn peek_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     match link_card::door(url, link_card::here()) {
         Door::Web(page) => {
             let handle = app.clone();
@@ -96,23 +96,7 @@ fn open_by(app: &tauri::AppHandle, url: &str, door: Door) -> Result<(), String> 
             "{url} is not a web page, and this screen has nothing else to open it with"
         ));
     }
-    use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|error| error.to_string())
-}
-
-/// sway's IPC, for the app's windows that float over the places (browser/afloat.rs, windows/system_settings.rs): a command
-/// list, Err unless sway ran all of it, and Err with no sway to ask.
-#[cfg(target_os = "linux")]
-pub fn sway_command(command: &str) -> std::io::Result<()> {
-    ipc::command(command)
-}
-
-/// sway's tree, every window in it, the scratchpad's included (browser/afloat.rs).
-#[cfg(target_os = "linux")]
-pub fn sway_tree() -> std::io::Result<serde_json::Value> {
-    ipc::request(ipc::GET_TREE, "")
+    crate::seams::open_outside(app, url)
 }
 
 /// A card is up already and asked for again, the link card (windows/link_card.rs) or the system settings
@@ -125,23 +109,6 @@ pub fn card_here(title: &'static str) -> bool {
     }
     let _ = title;
     false
-}
-
-/// The editor's path to `at` in the sandbox `id`: its home, its agents, or one of its apps at one of its views (the
-/// editor's `/ext/:ext/:key?`). An app and a view are checked as a shell link reads them (setup_link.rs), so neither
-/// can be a second segment or `..`. Pure.
-pub(crate) fn sandbox_path(id: &str, at: &SandboxAt) -> String {
-    let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
-    match at {
-        SandboxAt::Home => format!("/?sandbox={id}"),
-        SandboxAt::Agents => format!("/agents?sandbox={id}"),
-        SandboxAt::App { app, view: None } => format!("/ext/{app}?sandbox={id}"),
-        SandboxAt::App {
-            app,
-            view: Some(view),
-        } => format!("/ext/{app}/{view}?sandbox={id}"),
-        SandboxAt::Page(page) => format!("/s/{id}/{page}"),
-    }
 }
 
 pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
@@ -171,52 +138,56 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
                 crate::windows::show_workspace_at(
                     app,
                     crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-                    Some(&sandbox_path(&id, &at)),
+                    Some(&at.path(&id)),
                 );
             }
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Intentic OS's screen, or any other desktop's, as the layers under it ask for it (seams.rs).
+pub struct Answers;
 
-    #[test]
-    fn a_sandbox_link_becomes_the_editors_own_path() {
-        assert_eq!(sandbox_path("box_2", &SandboxAt::Home), "/?sandbox=box_2");
-        assert_eq!(
-            sandbox_path("box_2", &SandboxAt::Agents),
-            "/agents?sandbox=box_2"
-        );
-        assert_eq!(
-            sandbox_path(
-                "box_2",
-                &SandboxAt::App {
-                    app: "pipelines".into(),
-                    view: None
-                }
-            ),
-            "/ext/pipelines?sandbox=box_2"
-        );
-        assert_eq!(
-            sandbox_path(
-                "box_2",
-                &SandboxAt::App {
-                    app: "pipelines".into(),
-                    view: Some("runs.v2".into())
-                }
-            ),
-            "/ext/pipelines/runs.v2?sandbox=box_2"
-        );
-        assert_eq!(
-            sandbox_path("box_2", &SandboxAt::Page("ext/komodo/main".into())),
-            "/s/box_2/ext/komodo/main"
-        );
-        // An id from the roster rather than a link is escaped, so it stays one query value.
-        assert_eq!(
-            sandbox_path("a&b=c", &SandboxAt::Home),
-            "/?sandbox=a%26b%3Dc"
-        );
+impl crate::seams::Screen for Answers {
+    fn shows(&self, label: &str) -> bool {
+        shows(label)
+    }
+
+    fn to_browser(&self, app: &tauri::AppHandle) {
+        to_browser(app);
+    }
+
+    fn to_this_computer(&self, app: &tauri::AppHandle) {
+        to_this_computer(app);
+    }
+
+    fn resized(&self, app: &tauri::AppHandle) {
+        crate::windows::system_settings::refit(app);
+    }
+
+    fn open_link(&self, app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+        open_link(app, url)
+    }
+
+    fn peek_link(&self, app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+        peek_link(app, url)
+    }
+
+    fn peeked(&self, app: &tauri::AppHandle) {
+        link_card::close(app);
+    }
+
+    fn drives(&self) -> Vec<(String, std::path::PathBuf)> {
+        crate::os_settings::mounted_drives()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn call(
+        &self,
+        app: &tauri::AppHandle,
+        command: &str,
+        given: &mut serde_json::Map<String, serde_json::Value>,
+    ) -> Option<crate::seams::Saying> {
+        calls::call(app, command, given)
     }
 }

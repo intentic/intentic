@@ -191,14 +191,13 @@ pub(crate) fn choose(app: &AppHandle, key: &str, value: String) {
 
 /// Whether page `label` is the hosted editor signed in as the account is: the workspace, or a tab of Intentic Browser's.
 fn speaks_for_account(label: &str) -> bool {
-    label == WORKSPACE || crate::browser::editor::is(label)
+    label == WORKSPACE || crate::labels::is_editor_tab(label)
 }
 
 /// `told` kept, and told to the pages that wear it: every local page but the one that spoke, and the account's for a local
 /// choice.
 fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
-    let was = value(app, crate::browser::pinned::KEY);
-    let (version, changed) = with_held(app, |carried| {
+    let (version, was, changed) = with_held(app, |carried| {
         let before = carried.clone();
         let changed = hear(carried, told, is_accounts, now_ms());
         if *carried != before {
@@ -206,7 +205,7 @@ fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
                 write_json(&path, carried);
             }
         }
-        (carried.version, changed)
+        (carried.version, before.values, changed)
     });
     if changed.is_empty() {
         return;
@@ -214,20 +213,18 @@ fn take(app: &AppHandle, from: Option<&str>, told: Values, is_accounts: bool) {
     let script = tell_script(version, &changed);
     for page in app.webviews().into_values() {
         let label = page.label();
-        let local = is_local_window(label) || crate::browser::documents::is(label);
+        let local = is_local_window(label) || crate::labels::is_document(label);
         let wears = Some(label) != from && (local || (label == WORKSPACE && !is_accounts));
         if wears {
             let _ = page.eval(&script);
         }
     }
     if !is_accounts {
-        for page in crate::browser::editor::pages_up(app) {
+        for page in crate::seams::browser().editors(app) {
             page.eval(&script);
         }
     }
-    if let Some(is) = changed.get(crate::browser::pinned::KEY) {
-        crate::browser::pinned::changed(app, was.as_deref(), is.as_deref());
-    }
+    crate::seams::browser().prefs_changed(app, &was, &changed);
 }
 
 #[cfg(test)]

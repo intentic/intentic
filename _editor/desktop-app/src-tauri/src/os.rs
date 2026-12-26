@@ -5,14 +5,13 @@
 //! speaks to the system itself. It runs the OS's own `ic` (`/usr/bin/ic`, baked into the image), never the one beside this app: the two
 //! can be at different versions, and only the OS's is sure to know `ic os`.
 //!
-//! The desktop edition's sway session starts this app with `INTENTIC_KIOSK=1` ([`kiosk`]): its windows then fill the
+//! The desktop edition's sway session starts this app with `INTENTIC_KIOSK=1` (machine.rs [`kiosk`]): its windows then fill the
 //! screen, its × hides nothing (windows.rs), and it never updates itself, since the OS image carries it (update.rs).
 
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use intentic_ic_client::{Line, Ran};
@@ -20,6 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
+pub use crate::machine::{is_intentic_os, kiosk, Image};
 use crate::scripts::{self, Heard, Stream};
 
 /// What every window hears of a run: that it began, each line it prints, and how it ended ([`Said`]).
@@ -37,28 +37,7 @@ const CHECK_LIMIT: Duration = Duration::from_secs(120);
 /// A run downloads a whole OS image (an update, the other channel) on whatever line this computer has.
 const RUN_LIMIT: Duration = Duration::from_secs(60 * 60);
 
-/// Where Intentic OS keeps what this app reads of it: the record its image build writes, which only Intentic OS has, and
-/// its own `ic`. Paths rather than constants so a test can point them at a folder of its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Image {
-    pub release: PathBuf,
-    pub ic: PathBuf,
-}
-
 impl Image {
-    /// Where every Intentic OS image puts them.
-    pub fn installed() -> Image {
-        Image {
-            release: PathBuf::from("/usr/lib/intentic-os/release.json"),
-            ic: PathBuf::from("/usr/bin/ic"),
-        }
-    }
-
-    /// This computer runs Intentic OS: the record is there, as `ic os` itself decides.
-    pub fn present(&self) -> bool {
-        self.release.is_file()
-    }
-
     /// The OS's own `ic`, which every `ic os` call runs.
     fn ic(&self) -> Result<&Path, String> {
         if self.ic.is_file() {
@@ -70,29 +49,6 @@ impl Image {
             ))
         }
     }
-}
-
-/// Whether this computer runs Intentic OS, read once: the record changes only with the image, which needs a restart.
-pub fn is_intentic_os() -> bool {
-    static PRESENT: OnceLock<bool> = OnceLock::new();
-    *PRESENT.get_or_init(|| Image::installed().present())
-}
-
-/// `INTENTIC_KIOSK` as the desktop edition's session sets it: `1`, and nothing else, turns kiosk mode on. Pure.
-pub fn kiosk_from(value: Option<&OsStr>) -> bool {
-    value.is_some_and(|value| value == "1")
-}
-
-/// This app is the screen: the desktop edition's sway session started it full screen, with nothing behind it to go
-/// back to, and restarts it if it exits. Read once, at the first ask.
-pub fn kiosk() -> bool {
-    static KIOSK: OnceLock<bool> = OnceLock::new();
-    *KIOSK.get_or_init(|| kiosk_from(std::env::var_os("INTENTIC_KIOSK").as_deref()))
-}
-
-/// The OS image carries this app and updates it with everything else: in kiosk mode, and anywhere on Intentic OS.
-pub fn image_carries_app() -> bool {
-    kiosk() || is_intentic_os()
 }
 
 /* WHAT `ic os` IS ASKED. */
@@ -523,6 +479,7 @@ pub async fn os_channel(app: AppHandle, channel: String) -> Result<RunEnd, Strin
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::path::PathBuf;
 
     /// A folder of its own under the temp dir, gone when dropped.
     struct Scratch(PathBuf);
@@ -575,15 +532,6 @@ mod tests {
                 ic: PathBuf::from("/usr/bin/ic"),
             }
         );
-    }
-
-    #[test]
-    fn kiosk_mode_is_the_sessions_one_and_nothing_else() {
-        assert!(kiosk_from(Some(OsStr::new("1"))));
-        for other in ["", "0", "true", "yes", " 1", "1 "] {
-            assert!(!kiosk_from(Some(OsStr::new(other))), "{other:?}");
-        }
-        assert!(!kiosk_from(None));
     }
 
     #[test]

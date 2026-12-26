@@ -32,7 +32,7 @@ pub(crate) enum PageIn {
 impl PageIn {
     /// Where the app's own page `label` stands, one that is no tab's.
     pub(crate) fn of(label: &str) -> Self {
-        if label == super::HOME || crate::browser::is_window(label) {
+        if label == super::HOME || crate::labels::is_browser_window(label) {
             PageIn::Strip
         } else {
             PageIn::Window
@@ -54,7 +54,7 @@ impl PageIn {
 /// machineFace is true only for the workspace window, on a build that ships the face (machine_face.rs `FACE_BUILT`) and a
 /// computer that hosts sandboxes: the hosted page then offers this computer's sandboxes when it cannot reach the platform,
 /// through `intentic://machine-face` (setup_link.rs), which only the workspace window is heard on.
-/// osScreen says this app is Intentic OS's screen (os.rs `kiosk`): there is no other program to go to from it, and its
+/// osScreen says this app is Intentic OS's screen (machine.rs `kiosk`): there is no other program to go to from it, and its
 /// windows are neither minimised nor maximised.
 /// osShell says this page draws the system's signs there: its strip is the bar of the screen. It hears the status the app
 /// pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
@@ -87,8 +87,8 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
         cfg!(windows),
         !in_browser,
-        crate::os::kiosk(),
-        crate::os::kiosk() && at == PageIn::Strip,
+        crate::machine::kiosk(),
+        crate::machine::kiosk() && at == PageIn::Strip,
         crate::launch::telemetry_internal()
     )
 }
@@ -265,7 +265,7 @@ mod tests {
     /// draw it, of which there are none elsewhere.
     #[test]
     fn a_page_is_told_whether_its_strip_is_the_screens_bar() {
-        let kiosk = crate::os::kiosk();
+        let kiosk = crate::machine::kiosk();
         for (at, draws) in [
             (FACE, false),
             (PageIn::Window, false),
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(PageIn::of("files-1"), PageIn::Window);
     }
 
-    /// The bar's account menu offers the system settings only on this word (the web's shell/os/osShell.ts).
+    /// The bar's account menu offers the system settings only on this word (the web's app/environments/osScreen.ts).
     #[test]
     fn the_page_is_told_this_build_has_the_system_settings() {
         assert!(

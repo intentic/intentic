@@ -32,11 +32,11 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ 
 
 const signInThroughBrowser = jest.fn<(options?: { pickAccount?: boolean }) => void>();
 const desktopVersion = jest.fn<() => string | undefined>();
-// The app's own word on the window: Intentic OS's screen (`osShell`) only where a test says so.
-const osShell = jest.fn<() => boolean>();
+// The app's own word on the window: Intentic OS's screen (`osScreen`) only where a test says so.
+const osScreen = jest.fn<() => boolean>();
 jest.doMock(`../../../app/environments/desktop`, () => ({
     DESKTOP_SIGN_IN_LINK: `intentic://signin`,
-    desktopApp: () => (desktopVersion() === undefined ? undefined : { version: desktopVersion(), osShell: osShell() }),
+    desktopApp: () => (desktopVersion() === undefined ? undefined : { version: desktopVersion(), osScreen: osScreen() }),
     desktopVersion: () => desktopVersion(),
     openDesktopLink: jest.fn(),
     signInThroughBrowser: (options?: { pickAccount?: boolean }) => signInThroughBrowser(options),
@@ -67,7 +67,7 @@ beforeEach(() => {
     getIdToken.mockReset().mockResolvedValue(`fresh-id-token`);
     signInThroughBrowser.mockReset();
     desktopVersion.mockReset();
-    osShell.mockReset().mockReturnValue(false);
+    osScreen.mockReset().mockReturnValue(false);
 });
 
 it(`asks Google for its chooser rather than the account it would pick on its own`, async () => {
@@ -105,7 +105,7 @@ it(`hands the app's own window straight to the browser, asking for the chooser t
 // Intentic OS's screen has no browser to put Google's chooser in: asking again is the way on there, never Google.
 it(`offers no Google account switch on Intentic OS's screen, and asks again instead`, async () => {
     desktopVersion.mockReturnValue(`1.2.3`);
-    osShell.mockReturnValue(true);
+    osScreen.mockReturnValue(true);
     const el = await mount();
 
     expect(el.textContent).not.toContain(`Switch Google account`);

@@ -3,7 +3,6 @@ import type { PresentationRead } from "@intentic/sandbox-contract/schemas/system
 import { demoMode } from "../mode";
 import { cloudRow, DEMO_CLOUD_SANDBOXES, DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_TRASH } from "./account";
 import { declineLocalShortcut } from "./browserSeeds";
-import { crowdRows } from "../osScreen";
 import { asleepRows } from "./sleepers";
 
 // THE ACCOUNT'S SANDBOXES AS LIVE STATE: the rows the platform lists, the trash a delete fills, and the setup codes it
@@ -35,8 +34,6 @@ const laptopRow = (): SandboxSummary => ({
 const rows: SandboxSummary[] = asleepRows([
     ...DEMO_SANDBOXES,
     ...(laptopShown && DEMO_SANDBOXES.length > 0 ? [laptopRow(), ...DEMO_CLOUD_SANDBOXES.map(cloudRow)] : []),
-    // Intentic OS's screen with a crowded account (`?os=crowd`), for the system bar's overflow.
-    ...(DEMO_SANDBOXES.length > 0 ? crowdRows(DEMO_SANDBOX) : []),
 ]).map((row) => ({ ...row }));
 const trash: TrashedSandbox[] = [...DEMO_TRASH];
 // The rows the visitor made on this page: each one is a sandbox on its first day (world/fresh.ts serves it so).

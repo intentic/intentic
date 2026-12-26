@@ -11,7 +11,8 @@ import EmailCodeSignIn from "./EmailCodeSignIn.vue";
 import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import { dismissSignIn, signedIn, signInAsk } from "./signInDialog";
 import { GOOGLE_ONLY, readSignInOptions } from "./signInOptions";
-import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
+import { onOsScreen } from "../../app/environments/osScreen";
+import { waysInHere } from "../../client/auth/waysIn";
 
 const t = useT();
 

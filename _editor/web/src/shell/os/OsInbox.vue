@@ -4,14 +4,14 @@
      its notifications: the day said whole, then each sandbox something waits in, most first, and after them the ones whose
      agents work, quieter. A press on one goes to its agents, where its Attention lane is. Until then the clock was said and
      not pressed ("nothing on this screen is a calendar"), and what waited in a sandbox was only a count on its tile, out of
-     sight once the tile went into the bar's overflow. One of the bar's panels (osBarPanels.ts). -->
+     sight once the tile went into the bar's overflow. One of the bar's panels (local/browser/strip/barPanels.ts). -->
 <script setup lang="ts">
 import { AnchoredOverlay, SandboxLogo, ui } from "@intentic/ui";
 import { formatClock, formatDayLong, formatWeekdayDayMonth } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { joinBar } from "../../local/browser/strip/barPanels";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
-import { joinOsBar } from "./osBarPanels";
 
 export interface InboxPlace {
     readonly id: string;
@@ -46,7 +46,7 @@ const label = computed(() =>
 const trigger = ref<HTMLButtonElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
 const open = ref(false);
-const arrive = joinOsBar(`inbox`, {
+const arrive = joinBar(`inbox`, {
     up: () => open.value,
     pressed: () => open.value,
     show: () => (open.value = true),

@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { vTooltip } from "@intentic/ui";
 import { createApp, defineComponent, h, nextTick, ref, withDirectives } from "vue";
-import { arrivalOf, joinOsBar, type OsBarPanels, type PanelState, provideOsBarPanels, supersededOf } from "./osBarPanels";
+import { arrivalOf, type BarPanels, joinBar, type PanelState, provideBarPanels, supersededOf } from "./barPanels";
 
 const state = (id: string, parts: Partial<PanelState> = {}): PanelState => ({ id, up: false, pressed: false, swaps: false, ...parts });
 
@@ -25,16 +25,16 @@ describe(`supersededOf`, () => {
     });
 });
 
-// The bar and two page-drawn panels, each a mark with a hint and a surface, as OsBar.vue holds the launcher and the account.
+// The bar and two page-drawn panels, each a mark with a hint and a surface, as the strip's end holds the inbox and the account.
 const mountBar = () => {
     const open = { launcher: ref(false), account: ref(false) };
     const pressed = { launcher: ref(true), account: ref(false) };
-    let bar: OsBarPanels | undefined;
+    let bar: BarPanels | undefined;
     const panelOf = (id: `launcher` | `account`) =>
         defineComponent({
             setup() {
                 const surface = ref<HTMLElement | null>(null);
-                const arrive = joinOsBar(id, {
+                const arrive = joinBar(id, {
                     up: () => open[id].value,
                     pressed: () => open[id].value && pressed[id].value,
                     show: () => {
@@ -60,7 +60,7 @@ const mountBar = () => {
     document.body.append(host);
     const app = createApp({
         setup() {
-            bar = provideOsBarPanels();
+            bar = provideBarPanels();
             return () => [h(Launcher), h(Account)];
         },
     });
@@ -78,7 +78,7 @@ const point = (el: HTMLElement, pointerType = `mouse`): void => {
     el.dispatchEvent(new MouseEvent(`mouseenter`));
 };
 
-describe(`provideOsBarPanels`, () => {
+describe(`provideBarPanels`, () => {
     it(`moves a pressed panel to the mark the mouse arrives on, and never on a finger`, async () => {
         const { open, el, done } = mountBar();
         open.launcher.value = true;

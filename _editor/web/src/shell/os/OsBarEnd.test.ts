@@ -7,9 +7,11 @@ import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
-import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../../app/environments/localHost";
-import BrowserStrip from "./BrowserStrip.vue";
+import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../app/environments/localHost";
+import BrowserStrip from "../../local/browser/strip/BrowserStrip.vue";
+import { SYSTEM_END } from "../../local/browser/strip/systemEnd";
 import ComputerStrip from "./ComputerStrip.vue";
+import OsBarEnd from "./OsBarEnd.vue";
 
 const roster: LocalBrowserRoster = { signedIn: true, account: { email: `ada@example.com` }, sandboxes: [{ id: `shop`, name: `Shop`, presence: `awake` }] };
 const news = { id: 3, url: `https://news.example/`, title: `News`, loading: false, back: false, forward: false };
@@ -52,6 +54,7 @@ const mount = async (strip: Component, props: Record<string, unknown> = {}) => {
     const place = document.createElement(`div`);
     document.body.append(place);
     app = createApp({ render: () => h(strip, { host, ...props }) });
+    app.provide(SYSTEM_END, OsBarEnd);
     app.use(PrimeVue, { unstyled: true });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});

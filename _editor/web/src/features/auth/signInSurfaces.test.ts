@@ -138,7 +138,7 @@ describe(`in the desktop app's own window`, () => {
 describe(`on Intentic OS's screen`, () => {
     beforeEach(() => {
         desktopVersion.mockReturnValue(`1.2.3`);
-        window.__INTENTIC_DESKTOP__ = { version: `1.2.3`, installId: `i`, update: null, osShell: true };
+        window.__INTENTIC_DESKTOP__ = { version: `1.2.3`, installId: `i`, update: null, osScreen: true };
     });
     afterEach(() => {
         delete window.__INTENTIC_DESKTOP__;

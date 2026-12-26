@@ -49,35 +49,15 @@ interface DesktopWebview {
      * `internal: true` on every event, as the app's own do (analyticsConsent.ts). */
     internal?: boolean;
     /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): there is no other program to go to
-     * from it, and its windows are neither minimised nor maximised. An older one says only `osShell`. */
+     * from it, and its windows are neither minimised nor maximised. */
     osScreen?: boolean;
-    /* THIS PAGE DRAWS THE BAR OF THAT SCREEN (shell/os/), and the app hides sway's own while it is up: Intentic Browser's strip
-     * and This computer's, and in an app from before (2026-12-25), where the editor was the screen, every page. */
+    /* THIS PAGE DRAWS THE BAR OF THAT SCREEN, and the app hides sway's own while it is up: Intentic Browser's strip and This
+     * computer's (osScreen.ts `drawsOsBar`). */
     osShell?: boolean;
-    /* THIS BUILD OPENS ONE OF THE SYSTEM'S OWN SETTINGS FROM THE SYSTEM BAR (`intentic://shell?open=device&card=sound`, the
-     * app's setup_link.rs `DeviceCard`): a card on This device before `osSettings`, its section of System settings from it
-     * on. An older one refuses the link whole, so the bar then opens This device bare. */
-    osCards?: boolean;
     /* THIS BUILD HAS SYSTEM SETTINGS (2026-12-22, `intentic://shell?open=settings[&at=sound]`, the app's
      * windows/system_settings.rs): this computer's network, sound, screens, lock, updates and power in a window of its own
      * over whatever is on screen. An older one refuses the link, so the page then offers no way there. */
     osSettings?: boolean;
-    /* THIS BUILD SHOWS THE DESKTOP FROM THE SYSTEM BAR (`intentic://shell?open=desktop`, an app before 2026-12-25): the bar
-     * over the wallpaper in a Space of its own. Any other refuses the link, so the bar then draws no such press. */
-    osDesktop?: boolean;
-    /* THIS BUILD OPENS A SMALL PANEL UNDER A SYSTEM BAR SIGN (`intentic://shell?panel=sound&x=…&y=…&w=…`, an app before
-     * 2026-12-25): the network, the sound, the battery, a staged update, changed where they are read. An older one refuses
-     * the link, so the bar then opens This device at the sign's card; a later one draws its bar, and them, itself. */
-    osPanels?: boolean;
-    /* THIS BUILD KEEPS THE DOCKED SANDBOX'S WINDOWS WHERE THE READER IS (2026-12-08): it takes the sandbox Intentic OS's
-     * dock holds on the roster (`intentic://roster?…&docked=<id>`) and leaves that sandbox's windows on the Space on screen
-     * instead of moving them to its own (an app before 2026-12-25, whose sandboxes had a Space each), and opens Sandbox windows (`card=screen`). An older
-     * one moves them to its Space, so a start from the dock follows them there, and opens This device bare. */
-    osDock?: boolean;
-    /* THIS BUILD OPENS ANY PAGE OF A SANDBOX FROM THE SYSTEM BAR (`intentic://shell?open=sandbox&id=…&page=board`, the
-     * app's setup_link.rs `SandboxAt::Page`): every rail tile the pinned sandbox keeps. An older one refuses the link
-     * whole, so the bar draws only its agents and its apps' pages, which such a build takes. */
-    osPages?: boolean;
     /* THIS BUILD CARRIES HOW EACH SANDBOX STANDS TO THIS COMPUTER'S RAIL (presence/desktopPresence.ts; its presence.rs), and
      * says when that rail is on screen (onScreen.ts `mirrored`). To an older one the page says nothing. */
     presence?: boolean;
@@ -85,7 +65,7 @@ interface DesktopWebview {
      * browser/pinned_apps.rs). An older one drops the link. */
     pinnedApps?: boolean;
     /* THIS PAGE STANDS IN A TAB OF INTENTIC BROWSER (2026-12-23, the app's browser/editor.rs), where a new tab lists the
-     * sandboxes and each is a tab: the rail then lists none, as under Intentic OS's bar, and the page says which one it is on
+     * sandboxes and each is a tab: the rail then lists none, and the page says which one it is on
      * (presence/intenticBrowser.ts). */
     inBrowser?: boolean;
     /* THE BROWSER'S BAR IS OVER THIS PAGE AND HAS WHAT IT ASKS FOR ON IT (`intentic://window?do=bar`, the app's
@@ -175,14 +155,14 @@ export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | 
 // The last link handed over, so a switcher re-rendering with the same rows and account sends nothing.
 let rosterSent: string | undefined;
 
-/** Tells the app the account, its sandboxes and the one Intentic OS's dock holds, when any changed since it was last told;
- *  nothing after a sign-out. The docked one only to an app that takes it (`osDock`). Never from the face on this
- *  computer's sandboxes (local.ts `sandboxFace`), whose list is this computer's, not the account's (2026-12-18). */
-export const announceDesktopRoster = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount, docked?: string): void => {
+/** Tells the app the account and its sandboxes, when either changed since it was last told; nothing after a sign-out. Never
+ *  from the face on this computer's sandboxes (local.ts `sandboxFace`), whose list is this computer's, not the account's
+ *  (2026-12-18). */
+export const announceDesktopRoster = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount): void => {
     if (desktopVersion() === undefined || window.__INTENTIC_SANDBOX_FACE__ === true) {
         return;
     }
-    const link = desktopRosterLink(entries, account, desktopApp()?.osDock === true ? docked : undefined);
+    const link = desktopRosterLink(entries, account);
     if (link === rosterSent) {
         return;
     }

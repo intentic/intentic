@@ -9,7 +9,6 @@ import { useAccount } from "../../../client/auth/useAccount";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { localRailUnrolled } from "../../../models/home/masterRail";
 import { ADD_SANDBOX_PATH, LOCAL_ADD_SANDBOX_PATH } from "../../../models/sandbox/addSandbox";
-import { desktopApp } from "../../../app/environments/desktop";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 
 // WHERE THE RAIL'S TOP STANDS, the one thing about it that differs between the two windows that draw it. In the
@@ -43,11 +42,11 @@ export const openWorkspacePath = async (router: Router, path: string): Promise<v
  * The workspace on one of the account's sandboxes, from a local window (router/sandboxArrival.ts reads the keys). With
  * this window's rail unrolled onto every sandbox it asks for the workspace's unrolled as well (`rail`), so the sandbox
  * comes up lit among the others rather than folding them away, as This computer arrives wearing the rail the workspace
- * had at its press (desktop.ts `openThisComputer`). Intentic OS's screen draws no such rail.
+ * had at its press (desktop.ts `openThisComputer`).
  */
 const openSandboxFromFolder = (sandboxId: string, path = `/`): Promise<void> => {
     const query = new URLSearchParams({ sandbox: sandboxId });
-    if (path === `/` && localRailUnrolled.value && desktopApp()?.osShell !== true) {
+    if (path === `/` && localRailUnrolled.value) {
         query.set(`rail`, `unrolled`);
     }
     return localHost().openWorkspace(`${path}?${query.toString()}`);
