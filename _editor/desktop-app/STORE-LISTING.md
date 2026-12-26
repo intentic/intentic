@@ -29,12 +29,12 @@ Reserving the name creates the product and gives you the **product id** the auto
 
 ## Properties
 
-- **Category**: Developer tools → **Utilities**
+- **Category**: Developer tools → **Utilities**, secondary **Productivity**
 - **Privacy policy URL**: <https://intentic.dev/privacy>
 - **Website**: <https://intentic.dev>
 - **Support contact**: <https://github.com/intentic/intentic/issues>
 - **Additional license terms**: `MIT — https://github.com/intentic/intentic/blob/main/LICENSE`
-- **Product declarations**: no drivers or NT services, no pen and ink support; accessibility support is not
+- **Product declarations**: **incorporates generative AI features** (Store Policy 11.16); no drivers or NT services, no pen and ink support; accessibility support is not
   claimed (the app has not been tested against the accessibility requirements, and claiming it untested is
   the thing certification actually objects to)
 - **System requirements**:
@@ -81,6 +81,9 @@ WHAT IT DOES TO YOUR COMPUTER
 • Downloads the sandbox image (several GB) when you create a local sandbox
 • Updates itself from official GitHub releases and alerts you when a newer sandbox image is available
 
+LIVE GENERATIVE AI
+intentic connects to AI providers you choose (such as Claude, Codex, Gemini, Grok, or your own model endpoint) to generate text, code and actions in response to your prompts. Review generated output and actions before relying on them. To report inappropriate AI output or issues, open an issue at https://github.com/intentic/intentic/issues or contact the developer through the support link.
+
 More work. Less AI waste. Same subscriptions.
 https://intentic.dev
 ```
@@ -121,6 +124,11 @@ At least one 1366×768 or larger. Take them from the real app rather than the ma
 - the **Agents board** showing parallel agents and status (`docs/marketing/press-kit/screenshot-1-fleet-board.png`, 1500×940)
 - **Reviewing a diff** before landing changes (`docs/marketing/press-kit/screenshot-2-review-a-diff.png`, 1500×940)
 - **Capabilities / connections** (`docs/marketing/press-kit/screenshot-3-capabilities.png`, 1500×940)
+- **Automations** (1848×1162)
+
+### Store logos
+
+The **1:1 box art** (1080×1080) is required; the **2:3 poster** (720×1080) is recommended.
 
 ### Copyright and developer
 

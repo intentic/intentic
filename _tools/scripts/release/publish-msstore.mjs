@@ -7,7 +7,7 @@
 // _editor/desktop-app/STORE-LISTING.md, create a Microsoft Entra ID application associated with the Partner Center
 // account with a client secret, then add MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID and MSSTORE_CLIENT_SECRET as repository
 // secrets and MSSTORE_SELLER_ID and MSSTORE_PRODUCT_ID as repository variables. Release installers must carry an
-// Authenticode signature.
+// Authenticode signature. The first submission is made by hand: until it is through, the API answers 404 and this skips.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -120,6 +120,10 @@ export const checksumFor = (sumsText, name) =>
         .split("\n")
         .map((line) => line.trim().split(/\s+/))
         .find(([, recorded]) => recorded?.replace(/^\*/, "").replace(/^\.\//, "") === name)?.[0];
+
+/** Whether the Store refused because the API cannot see the product yet: until a first submission made by hand in
+ * Partner Center is through, every call answers 404 "No Product Found", even for a complete draft. */
+export const isUnseenProduct = ({ status, reason } = {}) => status === 404 && /no product found/i.test(reason ?? "");
 
 // --- the run ----------------------------------------------------------------------------------------------------
 
@@ -271,6 +275,7 @@ const storeCaller = (accessToken, sellerId) => async (method, path, body) => {
     const reason = detail === "" ? JSON.stringify(envelope) : detail;
     const refusal = new Error(`${method} ${path} refused (${response.status}): ${reason}`);
     refusal.reason = reason;
+    refusal.status = response.status;
     throw refusal;
 };
 
@@ -311,7 +316,9 @@ const settled = ({ action, draftVersion, ongoing }, { version, tag, dashboardUrl
 const download = async (url, into, name, { allowRedirect = true } = {}) => {
     const response = await fetch(url, { redirect: allowRedirect ? "follow" : "manual" });
     if (!allowRedirect && response.status >= 300 && response.status < 400) {
-        throw new Error(`${url} redirected (${response.status} -> ${response.headers.get("location") ?? "?"}) — Microsoft Store refuses package URLs with redirects.`);
+        throw new Error(
+            `${url} redirected (${response.status} -> ${response.headers.get("location") ?? "?"}) — Microsoft Store refuses package URLs with redirects.`,
+        );
     }
     if (!response.ok) {
         throw new Error(`${url} answered ${response.status} — the Store downloads this URL to certify, so it must be publicly fetchable.`);
@@ -461,7 +468,16 @@ const main = async () => {
     const { packageUrl, sumsUrl } = assetsOf(release, { installerName, tag: run.tag, version: run.version });
 
     const store = storeCaller(await accessTokenOf(run), run.sellerId);
-    const state = await draftStateOf(store, { product: run.product, packageUrl, version: run.version });
+    const state = await draftStateOf(store, { product: run.product, packageUrl, version: run.version }).catch((error) => {
+        if (!isUnseenProduct(error)) {
+            throw error;
+        }
+        console.log(
+            "::warning title=Microsoft Store publish skipped::the Store API does not know this product yet. The first submission is made by hand in " +
+                `Partner Center (${run.dashboardUrl}); if it is already live, check MSSTORE_PRODUCT_ID and MSSTORE_SELLER_ID. ${run.version} was NOT submitted.`,
+        );
+        process.exit(0);
+    });
     settled(state, run);
 
     await verifyInstaller({ packageUrl, sumsUrl, installerName, root: run.root });

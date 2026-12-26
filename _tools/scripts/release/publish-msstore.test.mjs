@@ -4,7 +4,16 @@
 // submitting the wrong thing to it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bulletsUnder, checksumFor, compareReleases, nextAction, releaseVersionOf, versionOfPackageUrl, whatsNewFor } from "./publish-msstore.mjs";
+import {
+    bulletsUnder,
+    checksumFor,
+    compareReleases,
+    isUnseenProduct,
+    nextAction,
+    releaseVersionOf,
+    versionOfPackageUrl,
+    whatsNewFor,
+} from "./publish-msstore.mjs";
 
 const DOWNLOAD = "https://github.com/intentic/intentic/releases/download";
 
@@ -56,6 +65,15 @@ test("a draft past this release refuses it: an old tag must not walk the Store b
 
 test("an empty listing is staged, not refused: a product with no package yet has no draft version", () => {
     assert.equal(nextAction({ version: "1.250.0", staged: false, draftVersion: "", ongoing: "" }), "stage");
+});
+
+test("a product the API cannot see before its first submission is told apart from every other refusal", () => {
+    const reason =
+        "submission: Unable to Get Draft Product Package Data for ProductId: 5504a98b - No Product Found with Product Id present in API Request";
+    assert.equal(isUnseenProduct({ status: 404, reason }), true);
+    assert.equal(isUnseenProduct({ status: 404, reason: "submission: not found" }), false);
+    assert.equal(isUnseenProduct({ status: 401, reason }), false);
+    assert.equal(isUnseenProduct(new Error("fetch failed")), false);
 });
 
 test("bullets are read from under one heading and stop at the next", () => {
