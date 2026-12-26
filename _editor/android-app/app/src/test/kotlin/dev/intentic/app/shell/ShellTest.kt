@@ -93,6 +93,19 @@ class ShellTest {
         assertEquals(null, tabFor("/ext/run", setOf(Tab.AGENTS, Tab.WORKSPACE, Tab.MORE)))
     }
 
+    // A page loading as the app moved to another sandbox says its route after the switch.
+    @Test
+    fun aTabKeepsOnlyRoutesOfTheOpenSandbox() {
+        val sandboxes = listOf(sandboxRow("cm1mig000", "mig"), sandboxRow("cm2shinobi", "Shinobi Society"))
+        fun kept(path: String) = ofSandbox(path, "cm2shinobi", sandboxes)
+        assertTrue(kept("/workspace/src/a.ts?sandbox=cm2shinobi#L3"))
+        assertFalse(kept("/workspace?sandbox=cm1mig000"))
+        // An address naming it by its name and the tail of its id, and one naming none.
+        assertTrue(kept("/workspace?sandbox=shinobi-society-hinobi"))
+        assertFalse(kept("/workspace?sandbox=mig-mig000"))
+        assertTrue(kept("/settings/appearance"))
+    }
+
     @Test
     fun theDockStepsAsidePastTheContactListAndNotOnIt() {
         assertTrue(pastList("/messages/c1?sandbox=a"))

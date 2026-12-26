@@ -1,10 +1,12 @@
 import {
     type FloatingPanel,
     FLOATING_PANELS,
+    type FrameKind,
     homePath,
     isSandboxPage,
     LEGACY_PATTERNS,
     legacySandbox,
+    type LegacyTarget,
     legacyTarget,
 } from "@intentic/sandbox-contract/app-routes";
 import type { FunctionalComponent } from "vue";
@@ -34,6 +36,17 @@ const sandboxToOpen = async (): Promise<string | undefined> => {
     return activeSandboxId.value;
 };
 
+/** Where an old address's page opens, of a sandbox and in the frame it was asked from (none on arrival). */
+export const legacyPageIn = (target: LegacyTarget, sandbox: string | undefined, pressedIn: FrameKind | undefined): string => {
+    if (!isSandboxPage(target.link.page)) {
+        return pressedIn === `inside` && sandbox !== undefined ? toInside(sandbox, target.link) : homePath(undefined, target.link);
+    }
+    if (sandbox === undefined) {
+        return homePath();
+    }
+    return (pressedIn ?? target.frame) === `home` ? toHome(sandbox, target.link) : toInside(sandbox, target.link);
+};
+
 /** Where an old address lands, seen from the route it was asked from (none on arrival). */
 const legacyLanding = async (
     to: Pick<RouteLocationNormalized, `fullPath`>,
@@ -46,13 +59,7 @@ const legacyLanding = async (
     const pressedIn = from === undefined ? undefined : frameOf(from);
     const sandbox =
         legacySandbox(to.fullPath) ?? (from === undefined ? undefined : routeSandbox(from)) ?? activeSandboxId.value ?? (await sandboxToOpen());
-    if (!isSandboxPage(target.link.page)) {
-        return pressedIn === `inside` && sandbox !== undefined ? toInside(sandbox, target.link) : homePath(undefined, target.link);
-    }
-    if (sandbox === undefined) {
-        return homePath();
-    }
-    return (pressedIn ?? target.frame) === `home` ? toHome(sandbox, target.link) : toInside(sandbox, target.link);
+    return legacyPageIn(target, sandbox, pressedIn);
 };
 
 const fromShown = (from: RouteLocationNormalized): RouteLocationNormalized | undefined => (from === START_LOCATION ? undefined : from);

@@ -1,6 +1,6 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { isProjectDirName } from "@intentic/sandbox-contract/ids/project-dir";
-import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
+import { type RouteLocationNormalized, type RouteLocationRaw, stringifyQuery } from "vue-router";
 
 // `?sandbox=<id>` on a link into the workspace (`/?sandbox=<id>`): the desktop app opening the workspace on the sandbox
 // it keeps a folder in sync with, or the one picked in a local window's switcher, whichever one this browser had open
@@ -45,6 +45,12 @@ export interface SandboxArrivalHost {
      * unrolled (`rail`). Absent, the bare address is replayed as it is.
      */
     readonly landing?: (id: string, rail: ArrivalRail) => string;
+    /**
+     * Where a link naming a sandbox and a page of it the way addresses did before frames (`/workspace?sandbox=<id>`)
+     * lands: that page, at the address naming that sandbox. None for an address that is no such page. Absent, the page's
+     * address is replayed without the sandbox, which leaves it to mean the one on screen.
+     */
+    readonly page?: (id: string, address: string) => string | undefined;
 }
 
 /** The rail a link asks the workspace to arrive with: `unrolled` onto every sandbox, or none named. */
@@ -56,7 +62,8 @@ export type SandboxArrivalRoute = Pick<RouteLocationNormalized, `path` | `query`
 // Selects the named sandbox before the shell mounts, so nothing connects to the one active before, then replays the
 // link without the id. The replay passes the home redirect again, which already chose a landing by the old sandbox's
 // role (a guest's home is its chat), and every other query key rides along. A link to the bare address with a sandbox
-// named asks for that sandbox, so it lands inside it (`landing`) rather than on Home, which the bare address opens.
+// named asks for that sandbox, so it lands inside it (`landing`) rather than on Home, which the bare address opens; one
+// to a page lands on that page of it (`page`).
 export const arriveOnSandbox = async (to: SandboxArrivalRoute, sandbox: SandboxArrivalHost): Promise<true | RouteLocationRaw> => {
     const named = to.query[`sandbox`];
     if (named === undefined) {
@@ -80,6 +87,13 @@ export const arriveOnSandbox = async (to: SandboxArrivalRoute, sandbox: SandboxA
     const asked = to.redirectedFrom ?? to;
     const { sandbox: _dropped, project: _scoped, rail: word, ...query } = asked.query;
     const rail: ArrivalRail = word === `unrolled` ? `unrolled` : undefined;
+    // Named from here on by its address alone: replayed with the sandbox only dropped, the page was the one of the sandbox
+    // on screen, so the Android app's Workspace tab kept showing the sandbox the reader had left (2026-12-26).
+    const search = stringifyQuery(query);
+    const shown = found === undefined ? undefined : sandbox.page?.(found.id, `${asked.path}${search === `` ? `` : `?${search}`}${asked.hash}`);
+    if (shown !== undefined) {
+        return shown;
+    }
     const landing = asked.path === `/` && found !== undefined && sandbox.landing !== undefined ? sandbox.landing(found.id, rail) : asked.path;
     return { path: landing, query, hash: asked.hash };
 };

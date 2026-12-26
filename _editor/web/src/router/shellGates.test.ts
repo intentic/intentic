@@ -1,6 +1,6 @@
-import { homePath } from "@intentic/sandbox-contract/app-routes";
+import { homePath, insidePath, page, topPath } from "@intentic/sandbox-contract/app-routes";
 import { ref } from "vue";
-import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from "vue-router";
+import { createMemoryHistory, createRouter, type RouteLocationNormalized, type RouteLocationNormalizedLoaded } from "vue-router";
 
 /* The sandbox comes from the address: a route naming one the account lists selects it, the list asked again once before
    a sandbox is called gone; one it does not list is said to be not on the account, and the same page of the sandbox open
@@ -18,7 +18,9 @@ jest.doMock("../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandbo
 const report = jest.fn();
 jest.doMock("../workbench/notifications/notifications", () => ({ useNotifications: () => ({ report }) }));
 
-const { openNamedSandbox, selectRouteSandbox } = await import("./shellGates");
+const { installRouteSandbox, openNamedSandbox, selectRouteSandbox } = await import("./shellGates");
+const { legacyRoutes } = await import("./legacyRoutes");
+const { pageRoutes } = await import("./pageRoutes");
 const { readRoutesOf } = await import("../lib/routes/links");
 
 const BOX = `cmtu1eqyv0001dawma7zi4n3i`;
@@ -141,5 +143,46 @@ describe(`a press on another sandbox, on the strip of Intentic Browser's window`
         onScreen(`/s/before/workspace`, { frame: `inside`, page: `workspace` }, `before`);
 
         expect(await openNamedSandbox(pressed)).toMatchObject({ path: LEFT });
+    });
+});
+
+// The Android app keeps one page loaded behind its tabs and asks it for `/workspace?sandbox=<id>` (index.ts `openInPage`).
+// The page answered with the sandbox it already stood on, so the Workspace tab showed the one left (2026-12-26).
+describe(`a page of another sandbox, asked of a page already on one`, () => {
+    const view = { render: () => null };
+    const openFrom = async (start: string, asked: string): Promise<string> => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [{ path: topPath(`root`), component: view, children: [...pageRoutes(), ...legacyRoutes()] }],
+        });
+        readRoutesOf(router);
+        installRouteSandbox(router);
+        await router.push(start);
+        const settled = await openNamedSandbox(router.resolve(asked));
+        await router.push(settled === true ? asked : settled);
+        return router.currentRoute.value.fullPath;
+    };
+
+    it.each([
+        [`/workspace?sandbox=${BOX}`, insidePath(BOX_SEGMENT, page.workspace())],
+        [
+            `/workspace/src/a.ts?panel=changes&sandbox=${BOX}#L3`,
+            insidePath(BOX_SEGMENT, page.workspace(`src/a.ts`, { query: { panel: `changes` }, hash: `L3` })),
+        ],
+        [`/ext/run?sandbox=${BOX}`, insidePath(BOX_SEGMENT, page.extension(`run`))],
+        [`/preview?target=web&sandbox=${BOX}`, insidePath(BOX_SEGMENT, page.browsers(`preview:web`))],
+        [`/settings/appearance?sandbox=${BOX}`, insidePath(BOX_SEGMENT, page.account(`appearance`))],
+    ])(`%s opens in the sandbox it names`, async (asked, landing) => {
+        expect(await openFrom(insidePath(`before`, page.workspace()), asked)).toBe(landing);
+        expect(activeSandboxId.value).toBe(BOX);
+    });
+
+    it(`keeps Home's frame when asked there`, async () => {
+        expect(await openFrom(homePath(`before`, page.workspace()), `/workspace?sandbox=${BOX}`)).toBe(homePath(BOX_SEGMENT, page.workspace()));
+    });
+
+    it(`stays on the sandbox on screen when the account does not list the one named, and says so`, async () => {
+        expect(await openFrom(insidePath(`before`, page.agents()), `/workspace?sandbox=stranger`)).toBe(insidePath(`before`, page.workspace()));
+        expect(report).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,6 +1,6 @@
 import { TimeoutError, withDeadline } from "@intentic/base/async";
 import type { SandboxSummary } from "@intentic/api-contract";
-import { sandboxOfSegment } from "@intentic/sandbox-contract/app-routes";
+import { legacyTarget, sandboxOfSegment } from "@intentic/sandbox-contract/app-routes";
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import { t } from "@intentic/ui/i18n";
 import { inIntenticBrowser } from "../app/environments/presence/intenticBrowser";
@@ -12,9 +12,10 @@ import { directMode } from "../client/directory/directState";
 import { platformHealth } from "../lib/platform/platformHealth";
 import { enterFromMemory } from "../features/sandbox/recovery/directMode";
 import { useSandbox } from "../client/sandbox/useSandbox";
-import { currentRoute, routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
+import { currentRoute, frameOf, routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
 import { homeEntryPath, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { useNotifications } from "../workbench/notifications/notifications";
+import { legacyPageIn } from "./legacyRoutes";
 import { type ArrivalRail, arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
 import { memoryChoice, unavailable } from "./sessionGuard";
 import { readSetupRedirect } from "./setupGate";
@@ -100,7 +101,20 @@ export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteL
     const linkLanding = (id: string, rail: ArrivalRail): string =>
         rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from);
     const landing = pressed ? pressedLanding : linkLanding;
-    return arriveOnSandbox(to, { held: () => sandboxes.value, list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
+    const pageLanding = (id: string, address: string): string | undefined => {
+        const target = legacyTarget(address);
+        return target === undefined ? undefined : legacyPageIn(target, id, from === undefined ? undefined : frameOf(from));
+    };
+    return arriveOnSandbox(to, {
+        held: () => sandboxes.value,
+        list,
+        refresh,
+        select,
+        missing: reportMissing,
+        scope: openOnProject,
+        landing,
+        page: pageLanding,
+    });
 };
 
 /**

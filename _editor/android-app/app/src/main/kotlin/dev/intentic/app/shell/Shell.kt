@@ -30,6 +30,8 @@ import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
 import dev.intentic.app.web.WebHost
 import dev.intentic.app.web.WebScreen
+import dev.intentic.app.web.sandboxNamed
+import dev.intentic.app.web.sandboxOfSegment
 
 /**
  * The signed-in app (redesign area 3): the root screens under the [Dock], in the one activity. Agents is the board;
@@ -267,6 +269,8 @@ class Shell(
         val asked = awaiting
         awaiting = null
         if (asked != null && section(asked) != section(path)) return
+        // Nor is a page of another sandbox, the last one's still landing after a switch: kept, the tab opened on it again.
+        if (place == null && !ofSandbox(path, snapshot.open, snapshot.sandboxes)) return
         val spot = place?.spot ?: if (tab.web) spots.getOrPut(tab) { rootOf(tab) } else return
         spot.routed(path, canGoBack, keptDeep)
         routeTitle = title
@@ -617,6 +621,12 @@ internal class Spot(var at: String, var deep: Boolean = false) {
 
 /** Whether [spot] is another page than the [first] one, its sandbox and its place on the page aside. */
 internal fun pastFirst(spot: Spot, first: String): Boolean = spot.deep && bare(spot.at) != bare(first)
+
+/** Whether [path] is a page of the [open] sandbox, by the one of [sandboxes] it names; a page naming none is of any. */
+internal fun ofSandbox(path: String, open: String?, sandboxes: List<SandboxRow>): Boolean {
+    val named = sandboxNamed(path) ?: return true
+    return (sandboxOfSegment(named, sandboxes)?.id ?: named) == open
+}
 
 /** The name on a place's bar: the word pressed for it, and past its first page what the page's head goes by, or its route. */
 internal fun placeName(pressed: String, deep: Boolean, head: String, route: String): String =
