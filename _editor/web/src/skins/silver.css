@@ -210,11 +210,10 @@
         background-attachment: fixed;
     }
 
-    /* NO DRAWN EDGES ON THE FRAME. The rail and the file tree are set apart by their tone against the room; a rule along
-       each one was a second, brighter edge saying the same thing. Where the page lies on the rail, and the side panel on the
-       page, there is the seam of every look: shade, never light (shell/rail/iconRail.css). */
-    html[data-skin="silver"] .icon-rail,
-    [data-skin="silver"] aside.bg-card {
+    /* NO DRAWN EDGES ON THE FRAME. The rail is set apart by its tone against the room; a rule along it was a second,
+       brighter edge saying the same thing. Where one column lies on another there is the seam of every look: shade, never
+       light (shell/rail/iconRail.css; `.ui-pane-edge`, @intentic/ui utilities.css). */
+    html[data-skin="silver"] .icon-rail {
         border-color: transparent;
     }
 

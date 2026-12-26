@@ -608,16 +608,14 @@
 
 /* A COLUMN DOCKED BESIDE THE RAIL (a hub's index, the workspace's files) IS A PANE THE ROOM'S LIGHT FALLS ACROSS: a broad
    glow from the window's top left, fixed to the window like the cards' light, so it stays put while the page scrolls past
-   the sticky index. Its drawn rule becomes a lit edge over a dark one, the way a pane's thickness catches light. Glass by
-   its light alone, never translucent: nothing stands behind the column, and the picture behind the board belongs to the
+   the sticky index. Its edge is the seam of every look (`.ui-pane-edge`, @intentic/ui utilities.css); a lit one beside it,
+   the pane's thickness catching light, read as a bright border and went (2026-12-26, the owner). Glass by its light alone, never translucent: nothing stands behind the column, and the picture behind the board belongs to the
    system's layer, which the open sandbox's columns stand in front of (wallpapers.css, 2026-12-03). A second, specular
    streak across its lower half read as a shine on the glass and went (2026-12-04, the owner). */
 [data-skin|="sanctum"] .ui-side-pane {
-    border-right-color: rgb(6 4 2 / 0.5);
     background-image: linear-gradient(115deg, rgb(255 246 228 / 0.041) 0, rgb(255 246 228 / 0.013) 240px, transparent 420px);
     background-attachment: fixed;
     background-repeat: no-repeat;
-    box-shadow: inset -1px 0 0 rgb(var(--sanctum-hairline) / 0.07);
 }
 
 /* THE SANDBOX'S NAMEPLATE (the overview's head, SandboxOverview.vue; its shape is in styles.css) is a warm umber veneer,

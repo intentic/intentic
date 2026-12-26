@@ -421,6 +421,30 @@
    The plate was raised with an accent hatch and an accent hairline round it until 2026-12-16; the owner found that heavy
    on the eyes. For a day a pick was ink alone (its glyph filled, no plate), which read worse: "previous design was
    better ... but softer/calmer, more premium" (2026-12-17). So: the plate, without the hatch, the ring or the gloss. */
+/* A COLUMN OF CARD THAT LISTS WHAT THE PAGE BESIDE IT SHOWS (a hub's index, the workspace's files) LIES ON THAT PAGE, and its
+   right edge is the shell's quiet seam (semantic-colors.css): a line of shade, never of light, since a lit one down a whole
+   column read as a bright border (2026-12-26, the owner), and the soft shade it casts, `--ui-side-cast` turned the other
+   way. Above the page's pinned headers, which are z-20. Not for a list on the page's own ground (a review's changes): in the
+   dark, shade between two equal tones cannot be seen, so that one keeps a thinned rule, `border-line/60`. Nor for a box that
+   scrolls: the strip stands outside it, and would be scrolled to. */
+@layer components {
+    .ui-pane-edge {
+        position: relative;
+        border-inline-end: 1px solid var(--ui-seam-line);
+    }
+    .ui-pane-edge::after {
+        content: "";
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: calc(100% + 1px);
+        z-index: 21;
+        width: 1.25rem;
+        background: var(--ui-side-cast);
+        transform: scaleX(-1);
+        pointer-events: none;
+    }
+}
+
 @layer components {
     .ui-row-select {
         cursor: pointer;

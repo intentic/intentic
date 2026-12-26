@@ -82,7 +82,13 @@
 .side-over {
     border-inline-start: 1px solid var(--ui-seam-line);
 }
-.side-over::before {
+/* The same edge drawn by the column behind, where the one in front is not ours to dress: a popped-out chat's board
+   (shell/window/FloatingBoard.vue), with the chat before it. */
+.side-under {
+    border-inline-end: 1px solid var(--ui-seam-line);
+}
+.side-over::before,
+.side-under::after {
     content: "";
     position: absolute;
     inset-block: 0;
@@ -91,6 +97,9 @@
     width: 1.25rem;
     background: var(--ui-side-cast);
     pointer-events: none;
+}
+.side-under::after {
+    inset-inline-end: 0;
 }
 
 /* flex-shrink: 0 everywhere: with `height` (not min-height) tiles would otherwise compress instead of scrolling. */

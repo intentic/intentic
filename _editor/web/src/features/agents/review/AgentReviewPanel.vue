@@ -696,7 +696,7 @@ const seamWidth = computed<number>({
                     v-if="listMode === `side`"
                     v-show="!covering"
                     class="flex min-h-0 min-w-0 flex-col"
-                    :class="mobile ? 'flex-1' : 'shrink-0 border-r border-line'"
+                    :class="mobile ? 'flex-1' : 'shrink-0 border-r border-line/60'"
                     :style="mobile ? undefined : { width: uiLength(shell.reviewListWidth.value) }"
                 >
                     <!-- The list's own header (count, filter, pass progress), the same height as the diff's toolbar so both align. -->

@@ -72,7 +72,7 @@ const openFirstMatch = (): void => {
 
 <template>
     <!-- Busy while the folder's listing is out: the outline below says so to the eye, this to a screen reader. -->
-    <aside class="ui-side-pane relative flex w-72 shrink-0 flex-col border-r border-line bg-card pl-1" :aria-busy="loading">
+    <aside class="ui-side-pane ui-pane-edge relative flex w-72 shrink-0 flex-col bg-card pl-1" :aria-busy="loading">
         <slot name="head" />
         <!-- The workspace's search box (Ctrl/Cmd+Shift+F for Text): matches take the tree's place, and Esc brings it back. -->
         <ExplorerSearchBar ref="searchBar" :search="search" @submit="openFirstMatch">

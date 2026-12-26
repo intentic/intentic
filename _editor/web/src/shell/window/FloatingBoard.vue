@@ -49,7 +49,7 @@ const width = computed(() => `${dragged.value ?? toPx(share.value)}px`);
 </script>
 
 <template>
-    <aside class="relative flex h-full min-h-0 border-r border-line" :style="{ width, minWidth: uiLength(MIN_BOARD_PX) }">
+    <aside class="side-under relative flex h-full min-h-0" :style="{ width, minWidth: uiLength(MIN_BOARD_PX) }">
         <Agents class="min-w-0 flex-1" />
         <ResizeSeam
             v-model="seam"

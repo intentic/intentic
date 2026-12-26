@@ -23,7 +23,7 @@ const shell = useLayout();
     <div class="flex min-h-0 flex-1">
         <aside
             class="flex min-h-0 min-w-0 flex-col"
-            :class="mobile ? `flex-1` : `shrink-0 border-r border-line`"
+            :class="mobile ? `flex-1` : `shrink-0 border-r border-line/60`"
             :style="mobile ? undefined : { width: uiLength(shell.reviewListWidth.value) }"
         >
             <div class="h-8 shrink-0 border-b border-line max-md:h-12" aria-hidden="true"></div>

@@ -131,7 +131,7 @@ const dropOnFolder = (target: string): void => {
         </header>
 
         <div class="flex min-h-0 flex-1">
-            <nav class="w-56 shrink-0 overflow-y-auto border-r border-line p-2 max-md:hidden" :aria-label="t(`browsers.bookmarks.folders`)">
+            <nav class="w-56 shrink-0 overflow-y-auto border-r border-line/60 p-2 max-md:hidden" :aria-label="t(`browsers.bookmarks.folders`)">
                 <button
                     v-for="choice in folders"
                     :key="choice.id"
