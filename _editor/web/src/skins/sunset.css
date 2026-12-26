@@ -93,6 +93,57 @@
     backdrop-filter: blur(8px);
 }
 
+/* THE COMPOSER IS A WELL OF NIGHT SKY, not Sanctum's raised tray: that tray's gradient, gold rim and halo read as gloss
+   here, and it holds focus from the moment a chat opens, so the glow was permanent (2026-12-26, the owner). Focus
+   brightens the rim. The ridges along its foot stand 6.5px at their tallest, under the 8px every composer keeps below its
+   controls, so they pass behind none of them. */
+[data-skin="sanctum-sunset"] .composer-frame {
+    --composer-well: oklch(19.2% 0.038 256);
+    --composer-ridges: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='10'%3E%3Cpath d='M0 10L0.0 9.28L5.0 8.65L10.0 7.86L15.0 6.61L20.0 5.67L25.0 6.24L30.0 6.67L35.0 7.37L40.0 8.20L45.0 7.09L50.0 6.03L55.0 4.79L60.0 3.65L65.0 4.42L70.0 5.48L75.0 6.84L80.0 7.83L85.0 7.42L90.0 7.23L95.0 6.72L100.0 6.39L105.0 6.90L110.0 7.78L115.0 8.35L120.0 9.13L125.0 7.99L130.0 6.68L135.0 5.80L140.0 4.80L145.0 5.60L150.0 6.07L155.0 6.77L160.0 7.26L165.0 6.16L170.0 5.11L175.0 4.50L180.0 3.50L185.0 4.83L190.0 6.02L195.0 7.45L200.0 8.56L205.0 8.01L210.0 7.72L215.0 7.07L220.0 6.68L225.0 7.63L230.0 8.23L235.0 8.91L240.0 9.28L245.0 8.52L250.0 7.65L255.0 6.52L260.0 5.23L265.0 5.87L270.0 6.54L275.0 7.30L280.0 7.83L285.0 6.88L290.0 5.87L295.0 4.86L300.0 4.22L305.0 5.38L310.0 6.49L315.0 7.64L320.0 8.84L325.0 8.28L330.0 7.54L335.0 6.93L340.0 6.10L345.0 7.04L350.0 8.08L355.0 8.70L360.0 9.28L360 10Z' fill='%231b3350'/%3E%3Cpath d='M0 10L0.0 7.55L5.6 8.11L11.3 8.86L16.9 9.34L22.5 9.42L28.1 9.21L33.8 8.61L39.4 8.50L45.0 8.12L50.6 8.47L56.3 8.59L61.9 9.02L67.5 9.57L73.1 8.53L78.8 7.74L84.4 7.06L90.0 6.68L95.6 7.27L101.3 7.87L106.9 8.25L112.5 8.99L118.1 8.66L123.8 8.21L129.4 8.09L135.0 7.83L140.6 8.40L146.3 8.74L151.9 9.08L157.5 9.57L163.1 9.09L168.8 8.90L174.4 8.85L180.0 8.70L185.6 8.13L191.3 7.89L196.9 7.64L202.5 7.11L208.1 8.00L213.8 8.66L219.4 8.92L225.0 9.42L230.6 8.92L236.3 8.52L241.9 8.13L247.5 7.40L253.1 7.63L258.8 8.19L264.4 8.85L270.0 9.28L275.6 8.51L281.3 7.99L286.9 7.10L292.5 6.39L298.1 7.40L303.8 8.13L309.4 8.67L315.0 9.42L320.6 9.15L326.3 9.01L331.9 8.56L337.5 8.27L343.1 8.21L348.8 8.22L354.4 7.80L360.0 7.55L360 10Z' fill='%2311243c'/%3E%3C/svg%3E");
+    background: var(--composer-ridges) center bottom / 360px 10px repeat-x var(--composer-well);
+    border-color: rgb(168 200 245 / 0.07);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.3);
+}
+[data-skin="sanctum-sunset"] .composer-frame:focus-within {
+    border-color: rgb(168 200 245 / 0.18);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.3);
+}
+/* Armed with the agent's voice, the whole box still says so (chat.css). */
+[data-skin="sanctum-sunset"] .composer-frame.composer-voice {
+    background-color: color-mix(in srgb, var(--color-primary-500) 8%, var(--composer-well));
+    border-color: var(--color-primary-500);
+}
+/* Its presses are flat plates. Only the resting colours are restated: a refused send keeps the kit's blank, and Send anyway
+   its warning tone. */
+[data-skin="sanctum-sunset"] .composer-send {
+    border-radius: 0.625rem;
+    background-image: none;
+    border-color: transparent;
+}
+[data-skin="sanctum-sunset"] .composer-send:not(:focus-visible, .composer-flash) {
+    box-shadow: none;
+}
+[data-skin="sanctum-sunset"] .composer-send:where(:not(.composer-stop, .p-button-warn)):enabled {
+    background-color: #cfc3ae;
+}
+[data-skin="sanctum-sunset"] .composer-send:where(:not(.composer-stop, .p-button-warn)):enabled:hover {
+    background-color: #dbd0bc;
+}
+[data-skin="sanctum-sunset"] .composer-send.composer-stop {
+    background-color: rgb(168 200 245 / 0.1);
+}
+[data-skin="sanctum-sunset"] .composer-send.composer-stop:hover {
+    background-color: rgb(168 200 245 / 0.16);
+}
+[data-skin="sanctum-sunset"] .composer-send.composer-split-main {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+}
+[data-skin="sanctum-sunset"] .composer-send.composer-split-caret {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+}
+
 /* A picked card is the same slate in more light. Gold, Sanctum's wash, turned it olive. */
 [data-skin="sanctum-sunset"] .session-card.session-card-on {
     --card-tint: rgb(206 216 250 / 0.09);
