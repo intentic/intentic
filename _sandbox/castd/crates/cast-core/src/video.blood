@@ -90,9 +90,6 @@ pub fn run(cfg: VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller)
             .Err(e) => fail .Failed { why: if first { e.why() } else { "video restart failed: ${e.why()}" } },
         }
         first = false
-        // New geometry (and a keyframe) for viewers already connected; nobody at startup.
-        hub.state.with({ mut s => s.restart_clients() })
-        hub.tell()
         let ended: std.Result<(), cast.capture.ScreenError> = try show(cfg, hub, mut poller, move p)
         cast.capture.Screen.close()
         match ended {
@@ -122,7 +119,8 @@ priv fn reshape(hub: cast.hub.Hub) needs { cast.capture.Screen, std.Log } {
     if done.err() is .Some(e) { std.Log.warn("resize to ${size.w}x${size.h} failed: ${e.words()}") }
 }
 
-/// Opens the screen and an encoder for each stripe of it, and tells the hub what the picture is now.
+/// Opens the screen and an encoder for each stripe of it, and tells the hub what the picture is now: viewers already
+/// connected get its geometry and a keyframe.
 priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Picture
     needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.Log } fails { VideoError } {
     let crop: Option<cast.geometry.Rect> = hub.state.with({ mut s => s.crop })
@@ -149,7 +147,10 @@ priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Pictur
         s.choice.opened(c.av1, now)
         if c.codec is .Some(codec) { s.codec = codec.clone() }
         s.stripes = c.stripes.len()
+        // With the picture, not after it: a viewer that joined between the two heard this hello twice.
+        s.restart_clients()
     })
+    hub.tell()
     let Coders { stripes, format, .. } = move c
     Picture { area: o.area, ready: o.ready, format, stripes }
 }
