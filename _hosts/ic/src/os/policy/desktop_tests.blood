@@ -6,10 +6,10 @@ fn contract_line() -> Vec<str> { ic.os.policy.contract_line("") }
 
 test "a desktop runc line gets the screen folder the render nodes their group and a sized shm" {
     let nodes = [RenderNode { name: "renderD128", group: 105 }, RenderNode { name: "renderD129", group: 105 }]
-    let line = with_screen(contract_line(), "/run/user/1990/intentic/screen/work", nodes)
+    let line = with_screen(contract_line(), "/run/user/1000/intentic/screen/work", nodes)
     // Everything right after `run`, in one place; the image's own line follows untouched.
     assert line[..7].to_vec() == argv(
-        "run -v /run/user/1990/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m",
+        "run -v /run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m",
     )
     assert line[7..].to_vec() == contract_line()[1..].to_vec()
     // A node root owns needs no group; a machine with no GPU still gets the folder and /dev/shm.
@@ -75,17 +75,17 @@ test "a sandbox that may draw gets the folder made for it and the graphics card"
         ic.fake.file(paths.release(), r#"{"edition":"desktop"}"#)
         ic.fake.file("/os/dev/dri/renderD128", "")
         ic.os.kernel.Script.device("/os/dev/dri/renderD128", 105)
-        std.sys.Fs.make_dir_all("/os/run/user/1990")?
+        std.sys.Fs.make_dir_all("/os/run/user/1000")?
         let line = argv("run --label dev.intentic.sandbox=work img")
-        let given = "run -v /os/run/user/1990/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --group-add=105 --shm-size=2048m --label dev.intentic.sandbox=work img"
+        let given = "run -v /os/run/user/1000/intentic/screen/work:/run/intentic/screen:ro --device=/dev/dri/renderD128 --group-add=105 --shm-size=2048m --label dev.intentic.sandbox=work img"
         assert mount(line.clone(), paths) == argv(given)
         assert ic.os.kernel.Script.handed() == [
-            "folder /os/run/user/1990/intentic",
-            "folder /os/run/user/1990/intentic/screen",
-            "folder /os/run/user/1990/intentic/screen/work",
+            "folder /os/run/user/1000/intentic",
+            "folder /os/run/user/1000/intentic/screen",
+            "folder /os/run/user/1000/intentic/screen/work",
         ]
         // A folder that cannot be handed over stops the windows and not the sandbox.
-        let link = "/os/run/user/1990/intentic/screen"
+        let link = "/os/run/user/1000/intentic/screen"
         ic.os.kernel.Script.refuse(.NotAFolder, link, std.os.ELOOP)
         assert mount(line.clone(), paths) == line
         assert std.sys.Stdio.Capture.stderr_text()?.contains(

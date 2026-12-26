@@ -1441,16 +1441,6 @@
       "to": "_tools/tsconfig"
     },
     {
-      "dev": true,
-      "from": "_hosts/os-image",
-      "to": "_shared/sandbox-contract"
-    },
-    {
-      "dev": true,
-      "from": "_hosts/os-image",
-      "to": "_tools/tsconfig"
-    },
-    {
       "dev": false,
       "from": "_platform/api",
       "to": "_editor/share-viewer"
@@ -2691,16 +2681,16 @@
           "what": ": screenshots, scripts and frame timing."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "web-accounts",
       "dir": "_devices/browser",
       "files": 41,
       "hasTests": true,
-      "loc": 5873,
+      "loc": 6152,
       "name": "@intentic/browser",
       "oneLiner": "Drives a Chrome-family browser on your computer, and holds the page code Intentic's browsers share.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -2883,7 +2873,7 @@
           "what": ": search, by the sandbox's own text-search."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "desktop-app",
       "dir": "_devices/local-files",
       "files": 54,
@@ -2892,7 +2882,7 @@
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
       "readmeRev": "25808281cafedf05ea361a71fb7a4678832dfb5c",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798175468000
     },
@@ -2959,6 +2949,10 @@
           "what": ": the empty boxes adverts leave, and when they may be closed."
         },
         {
+          "path": "_devices/page-looks/src/bar/shortcuts.ts",
+          "what": ": the shortcuts a site's manifest names."
+        },
+        {
           "path": "_devices/page-looks/src/disguise/disguise.ts",
           "what": ": what a site is told of the computer, and how that is taken back."
         },
@@ -2967,18 +2961,17 @@
           "what": ": how a page stands, and how it is put back."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "browser",
       "dir": "_devices/page-looks",
-      "files": 64,
+      "files": 66,
       "hasTests": true,
-      "loc": 8574,
+      "loc": 8729,
       "name": "@intentic/page-looks",
       "oneLiner": "The scripts Intentic Browser runs on every web page.",
-      "readmeRev": "cc26c821f9d8c9cd36220897534c98cb44a67017",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798188903000
+      "readmeRev": "06e702b73b7d0f5cb2cb3fcbcaa6c43706e2ecbb",
+      "stale": false,
+      "updatedAt": 1798236619000
     },
     {
       "anchors": [
@@ -3007,7 +3000,7 @@
           "what": ": the shells."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "your-computers",
       "dir": "_devices/remoted",
       "files": 149,
@@ -3015,7 +3008,8 @@
       "loc": 29059,
       "oneLiner": "intentic-remoted, the daemon on your computer that gives people its screen and terminals in the editor, and lends the sandbox its sound and cameras.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -3247,18 +3241,17 @@
           "what": ": the local editor's entry."
         }
       ],
-      "behind": 3,
+      "behind": 0,
       "component": "desktop-app",
       "dir": "_editor/desktop-app",
       "files": 220,
       "hasTests": true,
-      "loc": 25542,
+      "loc": 25559,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and…",
-      "readmeRev": "ec8ebebfb38f2806ba9d7284fc5c0342fb9efcf7",
-      "reason": "3 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798220398000
+      "readmeRev": "06e702b73b7d0f5cb2cb3fcbcaa6c43706e2ecbb",
+      "stale": false,
+      "updatedAt": 1798236619000
     },
     {
       "anchors": [
@@ -3317,15 +3310,15 @@
           "what": ": what a local window may call."
         }
       ],
-      "behind": 16,
+      "behind": 17,
       "component": "desktop-app",
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 169,
+      "files": 170,
       "hasTests": true,
-      "loc": 99223,
+      "loc": 99515,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "16 commits have touched this package since its README was written",
+      "reason": "17 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3383,15 +3376,15 @@
           "what": ": an open conversation's rows."
         }
       ],
-      "behind": 5,
+      "behind": 7,
       "component": "phone",
       "dir": "_editor/mobile-core",
-      "files": 262,
+      "files": 265,
       "hasTests": true,
-      "loc": 64682,
+      "loc": 65205,
       "oneLiner": "The native mobile client's core: everything the app does that is not drawing or platform APIs.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "7 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -3462,16 +3455,16 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 25,
+      "behind": 26,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 286,
       "hasTests": false,
-      "loc": 38783,
+      "loc": 38881,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "9aa7613cf87d5b6558e1167bcea87e3c0106d111",
-      "reason": "25 commits have touched this package since its README was written",
+      "reason": "26 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798067160000
     },
@@ -3502,16 +3495,16 @@
           "what": ": build settings, shared with the demo."
         }
       ],
-      "behind": 118,
+      "behind": 124,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4949,
+      "files": 4966,
       "hasTests": true,
-      "loc": 594138,
+      "loc": 595128,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "118 commits have touched this package since its README was written",
+      "reason": "124 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3569,7 +3562,7 @@
           "what": "the routes it may read and the files that invalidate it."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "workspace",
       "dir": "_extensions/activity",
       "files": 13,
@@ -3578,7 +3571,7 @@
       "name": "@intentic/ext-activity",
       "oneLiner": "The turns in the Sandbox hub's Activity section, under Records beside the audit log: a read-only record of what woke the agent, which provider calls it made and how each turn went.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3609,16 +3602,16 @@
           "what": ": Approve all, Hold back all and Continue."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "guardrails",
       "dir": "_extensions/approvals",
-      "files": 37,
+      "files": 38,
       "hasTests": true,
-      "loc": 3582,
+      "loc": 3603,
       "name": "@intentic/ext-approvals",
       "oneLiner": "The Posts & actions board: everything the agent prepared but may not do unasked, from posts and actions to held automation wakes and workspace hooks, edited, scheduled and looked back on here.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3649,16 +3642,16 @@
           "what": ": the calendar week."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "automations",
       "dir": "_extensions/automations",
       "files": 95,
       "hasTests": true,
-      "loc": 10800,
+      "loc": 10818,
       "name": "@intentic/ext-automations",
       "oneLiner": "The Automations rail view, where the owner creates, edits and watches every automation in the sandbox: the saved ones it fires, and the watches and loops a conversation set on itself, each said by…",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3850,16 +3843,16 @@
           "what": ": what an agent is told."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "code-issues",
       "dir": "_extensions/forge-inbox",
       "files": 43,
       "hasTests": true,
-      "loc": 4459,
+      "loc": 4472,
       "name": "@intentic/ext-forge-inbox",
       "oneLiner": "A board of the open issues, pull requests and security alerts of your GitHub and GitLab repositories, each with a button that puts an agent on it.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4181,16 +4174,16 @@
           "what": ": a run's job graph."
         }
       ],
-      "behind": 5,
+      "behind": 6,
       "component": "code-issues",
       "dir": "_extensions/pipelines",
-      "files": 106,
+      "files": 108,
       "hasTests": true,
-      "loc": 18153,
+      "loc": 18252,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "A board of CI runs from your GitHub and GitLab repositories, with agents that fix failing branches.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "6 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4740,51 +4733,15 @@
       "behind": 1,
       "component": "os",
       "dir": "_hosts/os",
-      "files": 7,
+      "files": 9,
       "hasTests": true,
-      "loc": 2299,
+      "loc": 2636,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
       "readmeRev": "d340dfaf9bcab0f197605f26636ba8c7ce7d1699",
       "reason": "1 commit has touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798210445000
-    },
-    {
-      "anchors": [
-        {
-          "path": "_hosts/os-image/base/rootfs.sh",
-          "what": ": every package and why."
-        },
-        {
-          "path": "_hosts/os-image/Containerfile",
-          "what": ": the server edition. Containerfile.desktop builds on it."
-        },
-        {
-          "path": "_hosts/os-image/installer/image/install",
-          "what": ": what the installer does to a disk."
-        },
-        {
-          "path": "_hosts/os-image/checks.sh",
-          "what": ": what a booted machine must pass."
-        },
-        {
-          "path": "_hosts/os-image/verified/README.md",
-          "what": ": the verified boot pilot."
-        }
-      ],
-      "behind": 5,
-      "component": "os",
-      "dir": "_hosts/os-image",
-      "files": 7,
-      "hasTests": false,
-      "loc": 1102,
-      "name": "@intentic/os-image",
-      "oneLiner": "The Intentic OS images: bootc images built from Fedora's packages that boot into Docker, ic and a first sandbox.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798056570000
     },
     {
       "anchors": [],
@@ -4990,17 +4947,16 @@
           "what": ": the image's Xvfb, patched for smooth scrolling."
         }
       ],
-      "behind": 2,
+      "behind": 0,
       "component": "live-screen",
       "dir": "_sandbox/castd",
       "files": 10,
       "hasTests": true,
       "loc": 1855,
       "oneLiner": "One browser window's media daemon: it captures an X screen and streams picture, sound, pointer, keys and clipboard to viewers on a Unix socket.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798122965000
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
+      "stale": false,
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -5025,7 +4981,7 @@
           "what": ": every round trip with every loss, then analyze.mjs over the reports."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/browser-bench",
       "files": 10,
@@ -5033,7 +4989,8 @@
       "loc": 1471,
       "oneLiner": "castd's engine in front of a real Chrome, measuring what the browser shows.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5066,9 +5023,9 @@
       "hasTests": true,
       "loc": 716,
       "oneLiner": "libaom as an encoder of castd's pipeline: AV1 in full colour (4:4:4), tuned for a live screen.",
-      "readmeRev": "",
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
       "stale": false,
-      "updatedAt": 0
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -5105,17 +5062,16 @@
           "what": ": the media socket's token."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-core",
       "files": 65,
       "hasTests": true,
       "loc": 12152,
       "oneLiner": "castd's streaming engine without a platform, a socket or an encoder library: what is encoded for whom, at which rate, and what each viewer is sent.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798122965000
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
+      "stale": false,
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -5144,7 +5100,7 @@
           "what": "the part of NVIDIA's API 12.1 header it uses, under that header's MIT licence."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-nvenc",
       "files": 9,
@@ -5152,7 +5108,8 @@
       "loc": 1195,
       "oneLiner": "NVIDIA's hardware H.264 encoder for castd on Linux: NVENC sessions on a CUDA context, through the driver's own libraries, which are opened when the first encoder is asked for.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5178,7 +5135,7 @@
           "what": "the static library per target, from the release tools/blood/pins.env pins."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-openh264",
       "files": 6,
@@ -5186,7 +5143,8 @@
       "loc": 818,
       "oneLiner": "Cisco's openh264 as an encoder of castd's pipeline: the software encoder with no GPL in it, for a program that may not carry x264.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5211,9 +5169,9 @@
       "hasTests": true,
       "loc": 240,
       "oneLiner": "libopus as castd's sound encoder: Opus at 48 kHz, mono or stereo.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
       "stale": false,
-      "updatedAt": 1798122965000
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -5271,9 +5229,9 @@
       "hasTests": true,
       "loc": 1654,
       "oneLiner": "castd's side of a viewer's peer connection: one UDP port for every viewer, and each viewer's stream on the channels and the video track its browser offers.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
       "stale": false,
-      "updatedAt": 1798122965000
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -5306,7 +5264,7 @@
           "what": "and src/clientpeer.blood: a viewer without a decoder, for"
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-server",
       "files": 20,
@@ -5314,7 +5272,8 @@
       "loc": 3153,
       "oneLiner": "castd's sockets: the media socket every viewer of a window opens, the control endpoints beside it, and the UDP port their peer connections use.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5344,7 +5303,7 @@
           "what": "the part of libva 2.22's headers it uses, under their MIT licence."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-vaapi",
       "files": 8,
@@ -5352,7 +5311,8 @@
       "loc": 1585,
       "oneLiner": "VA-API's H.264 encoder for castd on Linux: Intel's, AMD's and, on WSL2, the GPU behind Mesa's D3D12 driver, through the machine's own libva, which is opened when the first encoder is asked for.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5395,7 +5355,7 @@
     },
     {
       "anchors": [],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-win-programs",
       "files": 11,
@@ -5403,7 +5363,8 @@
       "loc": 1380,
       "oneLiner": "A program for a Windows PC that shows what cast-win does there: monitors, encoders, capture, input and sound.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5429,7 +5390,7 @@
           "what": ": connecting to a display with a given cookie file."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-x11",
       "files": 29,
@@ -5437,7 +5398,7 @@
       "loc": 6542,
       "oneLiner": "The X11 side of cast-core: screen capture, resizing, input, the cursor and the clipboard, on Xvfb or a real X server.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -5456,7 +5417,7 @@
           "what": "the static library per target, from the commit tools/blood/pins.env pins."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "live-screen",
       "dir": "_sandbox/castd/crates/cast-x264",
       "files": 5,
@@ -5464,7 +5425,8 @@
       "loc": 656,
       "oneLiner": "x264 as an encoder of castd's pipeline, castd's default: tuned for low-latency streaming of a screen, with castd's own patches.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5489,9 +5451,9 @@
       "hasTests": true,
       "loc": 176,
       "oneLiner": "libyuv as castd's converter from the screen's BGRX to what its encoders take: 4:2:0 for H.264, 4:4:4 for AV1.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
       "stale": false,
-      "updatedAt": 1798122965000
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [],
@@ -5649,7 +5611,7 @@
           "what": ": the TypeScript and its manifest."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "relay",
       "dir": "_sandbox/netd/crates/browser-wire",
       "files": 12,
@@ -5657,7 +5619,8 @@
       "loc": 1708,
       "oneLiner": "Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: the terminal socket, the browser view and media sockets, the vitals, the…",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5927,16 +5890,16 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 95,
+      "behind": 96,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
       "files": 5083,
       "hasTests": true,
-      "loc": 737216,
+      "loc": 737284,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "95 commits have touched this package since its README was written",
+      "reason": "96 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -6677,9 +6640,9 @@
       "hasTests": true,
       "loc": 9451,
       "oneLiner": "WebRTC for castd and remoted: one peer connection to a browser, with H.264 or AV1 pictures one way, data channels both ways, and an estimate of what the network between them can carry.",
-      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "readmeRev": "aa97310205fe08cbeec9448faa74df60800fa7d3",
       "stale": false,
-      "updatedAt": 1798122965000
+      "updatedAt": 1798230277000
     },
     {
       "anchors": [
@@ -6708,16 +6671,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 29,
+      "behind": 32,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
       "files": 814,
       "hasTests": true,
-      "loc": 111950,
+      "loc": 112004,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "29 commits have touched this package since its README was written",
+      "reason": "32 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -6993,9 +6956,9 @@
       "behind": 0,
       "component": "website",
       "dir": "_site/site",
-      "files": 92,
+      "files": 90,
       "hasTests": true,
-      "loc": 12137,
+      "loc": 11751,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev: static pages served by a Cloudflare Worker.",
       "readmeRev": "3bd60eb00313d51a41634a4be1b1e6d34fe9af03",
@@ -7578,7 +7541,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798229855753,
+  "generatedAt": 1798237277752,
   "guides": [
     {
       "id": "autonomous-employees",
@@ -7647,8 +7610,8 @@
     },
     {
       "id": "intentic-os",
-      "oneLiner": "Turn a spare Intel or AMD PC into a machine that only runs your sandboxes, updates itself and rolls back an update that fails to start.",
-      "title": "Install Intentic OS on a spare PC"
+      "oneLiner": "Intentic OS turns a spare PC into a machine that only runs your sandboxes.",
+      "title": "Try Intentic OS before it is out"
     },
     {
       "id": "invite",

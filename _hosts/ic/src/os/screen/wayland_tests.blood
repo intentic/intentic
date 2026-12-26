@@ -87,13 +87,13 @@ test "what the compositor refuses is said" {
 }
 
 test "the compositor is where the session says it is" {
-    assert socket_path(.Some("wayland-1"), .Some("/run/user/1990")) == .Some("/run/user/1990/wayland-1")
+    assert socket_path(.Some("wayland-1"), .Some("/run/user/1000")) == .Some("/run/user/1000/wayland-1")
     assert socket_path(.Some("/tmp/own"), .None) == .Some("/tmp/own")
     for (display, runtime) in [
-        (Option<str>.None, Option<str>.Some("/run/user/1990")),
+        (Option<str>.None, Option<str>.Some("/run/user/1000")),
         (.Some("wayland-1"), .None),
         (.Some("wayland-1"), .Some("run")),
-        (.Some(""), .Some("/run/user/1990")),
+        (.Some(""), .Some("/run/user/1000")),
     ] {
         assert socket_path(display, runtime) == .None
     }

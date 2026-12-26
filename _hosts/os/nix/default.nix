@@ -6,7 +6,10 @@
 #   firmware    what the drivers load into devices, all of it; ../image/assemble.sh takes what this kernel's modules name
 #   microcode   processor updates, as ../image/microcode.py wants them
 #   env         a file to source: the toolchain for the kernel, the base and the image, and for the tests
-{ system ? "x86_64-linux" }:
+#   viewEnv     another: a screen for a virtual machine's window (../view)
+#
+# `app` is the desktop app's .deb for the desktop edition; left out, it is the release ./desktop.nix names.
+{ system ? "x86_64-linux", app ? "" }:
 let
   pkgs = import (fetchTarball {
     url = "https://github.com/NixOS/nixpkgs/archive/1e69be93f90631933f1b6cb823bc985c152d2575.tar.gz";
@@ -191,7 +194,7 @@ rec {
     rm -rf $out/usr/share/zoneinfo/{right,posix}
   '';
 
-  desktop = import ./desktop.nix { inherit pkgs; };
+  desktop = import ./desktop.nix { inherit pkgs; deb = app; };
 
   firmware = "${pkgs.linux-firmware}/lib/firmware";
 
@@ -213,6 +216,12 @@ rec {
   # Sourced after `env` for the desktop edition alone, which is three gigabytes to fetch.
   desktopEnv = pkgs.writeText "intentic-os-desktop-env" ''
     export DESKTOP=${desktop} DESKTOP_PATHS=${desktopPaths}
+  '';
+
+  viewEnv = pkgs.writeText "intentic-os-view-env" ''
+    export PATH=${lib.makeBinPath [ pkgs.xorg-server pkgs.matchbox ]}:$PATH
+    # The C library as a program finds it that was not made by Nix: Blood's compiler (above) is one.
+    export LOADER=${pkgs.glibc}/lib/ld-linux-x86-64.so.2
   '';
 
   env = pkgs.writeText "intentic-os-env" ''

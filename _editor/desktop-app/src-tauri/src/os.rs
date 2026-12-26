@@ -1,8 +1,8 @@
 //! INTENTIC OS (2026-10-13): this computer as the OS itself reports it, when it is Intentic OS, and the changes the
 //! reader makes to it from its settings (src/systemSettings/): an update downloaded and staged for the next boot, the
 //! previous version queued instead, the other channel, the restart into what is waiting, and turning it off. Every answer and every change
-//! is `ic os`'s own: this app runs it and reads what it prints, never bootc or
-//! systemctl. It runs the OS's own `ic` (`/usr/bin/ic`, baked into the image), never the one beside this app: the two
+//! is `ic os`'s own: this app runs it and reads what it prints, and never
+//! speaks to the system itself. It runs the OS's own `ic` (`/usr/bin/ic`, baked into the image), never the one beside this app: the two
 //! can be at different versions, and only the OS's is sure to know `ic os`.
 //!
 //! The desktop edition's sway session starts this app with `INTENTIC_KIOSK=1` ([`kiosk`]): its windows then fill the
@@ -28,7 +28,7 @@ pub const EVENT: &str = "desktop://os-run";
 /// ic's exit on a machine that is not Intentic OS (no release.json): it refused, and changed nothing.
 const EXIT_NOT_OS: i32 = 3;
 
-/// `ic os status --json` reads release.json, the boot's health and `bootc status` through `sudo -n`: seconds.
+/// `ic os status --json` reads release.json, the boot's health and what the system says of its versions: seconds.
 const STATUS_LIMIT: Duration = Duration::from_secs(30);
 
 /// `ic os update --check --json` asks the image's registry for its newest tag.
@@ -126,7 +126,7 @@ impl Channel {
 pub enum Verb {
     /// Download and stage the newer image for the next boot.
     Update { apply: bool },
-    /// Queue the previous deployment for the next boot.
+    /// Queue the previous system for the next boot.
     Rollback { apply: bool },
     /// Stage the same edition from the other channel.
     Channel(Channel),
@@ -306,8 +306,8 @@ fn refused(verb: Verb) -> RunEnd {
     }
 }
 
-/* ONE CHANGE AT A TIME. bootc takes one transaction at a time itself, but this app holds its own turn, so a second press
- * from another window is answered at once rather than as bootc's lock error minutes into the first. */
+/* ONE CHANGE AT A TIME. This app holds its own turn, so a second press from another window is answered at once
+ * rather than waiting behind a download that takes minutes. */
 
 static CHANGING: AtomicBool = AtomicBool::new(false);
 
@@ -383,7 +383,7 @@ fn read_check(image: &Image) -> Result<Value, String> {
 /// What the commands answer on a computer that is not Intentic OS.
 const NOT_OS: &str = "This computer doesn't run Intentic OS.";
 
-/// `ic os status --json`, as ic printed it: the edition, version and channel, what bootc has booted, staged and kept to
+/// `ic os status --json`, as ic printed it: the edition, version and channel, what runs, what is staged and what is kept to
 /// roll back to, whether a restart is waiting, the boot's health and how sandboxes are isolated. Null on a computer that
 /// is not Intentic OS, which has no card for it; `Err` with ic's words when it did not answer.
 #[tauri::command]
@@ -493,7 +493,7 @@ pub async fn os_update(app: AppHandle, apply: bool) -> Result<RunEnd, String> {
     change(app, Verb::Update { apply }).await
 }
 
-/// `ic os rollback [--apply]`: queue the previous deployment for the next boot; with `apply`, restart into it.
+/// `ic os rollback [--apply]`: queue the previous system for the next boot; with `apply`, restart into it.
 #[tauri::command]
 pub async fn os_rollback(app: AppHandle, apply: bool) -> Result<RunEnd, String> {
     change(app, Verb::Rollback { apply }).await
@@ -651,10 +651,10 @@ mod tests {
             "edition": "desktop",
             "version": "2026.10.13.0",
             "channel": "stable",
-            "image": "ghcr.io/intentic/os-desktop:stable",
-            "booted": { "image": "ghcr.io/intentic/os-desktop:stable", "version": "2026.10.13.0", "digest": "sha256:a", "timestamp": "2026-10-13T09:12:00Z" },
+            "image": "https://intentic.dev/os/system:stable",
+            "booted": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.13.0", "digest": "sha256:a", "timestamp": null },
             "staged": null,
-            "rollback": { "image": "ghcr.io/intentic/os-desktop:stable", "version": "2026.10.06.0", "digest": "sha256:b", "timestamp": null },
+            "rollback": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.06.0", "digest": "sha256:b", "timestamp": null },
             "rollbackQueued": false,
             "rebootRequired": false,
             "health": { "verdict": "green", "failed": [] },
@@ -664,12 +664,12 @@ mod tests {
         // Its one line, or that line after whatever else ic said first.
         assert_eq!(status_from(&line.to_string()), Some(line.clone()));
         assert_eq!(
-            status_from(&format!("intentic: reading bootc\n{line}\n")),
+            status_from(&format!("intentic: reading the system\n{line}\n")),
             Some(line.clone())
         );
         // Another object, words, nothing: not a status.
         assert_eq!(
-            status_from(r#"{"os":"fedora","edition":"server","version":"41"}"#),
+            status_from(r#"{"os":"debian","edition":"server","version":"13"}"#),
             None
         );
         assert_eq!(

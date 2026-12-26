@@ -98,7 +98,7 @@ test "default policy never exposes pairing or downgrades privileged jobs" {
         assert vm_runtime(contract_line(flag), Policy {}, false) is .Refuse { .. }
     }
     provide { std.sys.Host } {
-        let shipped = ic.fake.shared("_hosts/os-image/rootfs/usr/lib/intentic-os/os.json")
+        let shipped = ic.fake.shared("_hosts/os/image/root/usr/lib/intentic-os/os.json")
         assert !shipped.is_null()
         let said: Vec<str> = []
         assert merged([("image", shipped)], mut said) == Policy {}

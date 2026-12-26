@@ -17,9 +17,9 @@ use crate::sandbox::{listing, now_ms};
 use crate::util::{bail, Result};
 use page::{Phase, State};
 
-/* FIRST BOOT: TURNING A MACHINE WITH NOTHING ON IT INTO A SANDBOX'S DEVICE. `intentic-pair.service` runs `ic os pair` as
-the `intentic` user while the machine has no sandbox, with tty1 as its terminal on the server edition.
-The desktop pairs within the app. It starts the sandbox image's download at once
+/* FIRST BOOT: TURNING A MACHINE WITH NOTHING ON IT INTO A SANDBOX'S DEVICE. On the server edition the base's
+welcome runs `ic os pair` on the screen, as the `intentic` user, while the machine has no sandbox. The desktop pairs
+within the app. It starts the sandbox image's download at once
 (`pull_ahead`), so the gigabytes come in while the owner fetches a code. It says where to get a setup code (app.intentic.dev,
 New sandbox, On my own machine) and takes one from two places at once: a line typed on the console, and a small page
 on the local network (http.rs), only if the owner chose `pairOnLan: true`. Either may carry the whole setup
@@ -73,7 +73,7 @@ pub fn claim(shared: &Shared, code: &str, codes: &Sender<String>, from: &str) ->
     }
 }
 
-/// How long the machine's docker may take to answer at first boot before pairing gives up (and systemd starts it again).
+/// How long the machine's docker may take to answer at first boot before pairing gives up (and the base starts it again).
 const DOCKER_WAIT: Duration = Duration::from_secs(5 * 60);
 /// How long one `ic sandbox connect` may run: a first image pull is gigabytes.
 const CONNECT_LIMIT: Duration = Duration::from_secs(90 * 60);
@@ -190,8 +190,8 @@ fn pull_ahead() {
 fn wait_for_docker() -> Result<()> {
     let deadline = Instant::now() + DOCKER_WAIT;
     let mut said = false;
-    // allow(product-polling): first boot only, with a deadline; the unit is ordered after docker.service, so this almost
-    // always answers at once, and a Docker still starting says nothing a waiter could hear but its answer.
+    // allow(product-polling): first boot only, with a deadline; a Docker still starting says nothing a waiter could
+    // hear but its answer.
     loop {
         if docker::engine(docker::ENGINE_PROBE).up() {
             return Ok(());
@@ -243,9 +243,6 @@ fn instructions(urls: Option<Vec<String>>, console: bool) {
     say("");
     say("  1. On any device, open app.intentic.dev, choose New sandbox, then On my own machine.");
     say("     Copy the setup code it shows (or the whole setup command).");
-    if console {
-        say("  On a TPM-encrypted server, type /recovery here to view the disk recovery key before pairing.");
-    }
     match (&urls, console) {
         (Some(urls), true) => {
             say("  2. Type the code here and press Enter, or paste it on this machine's page:");
@@ -277,21 +274,6 @@ fn console(input: impl BufRead, shared: &Shared, codes: &Sender<String>) {
             return;
         };
         if line.trim().is_empty() {
-            continue;
-        }
-        // This path is exclusive to a local, interactive console. Nothing enters the HTTP state or connect log.
-        if line.trim() == "/recovery" {
-            use std::io::IsTerminal;
-            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-                let shown =
-                    super::bootc::privileged("/usr/libexec/intentic-os/recovery-console", &[])
-                        .status();
-                if shown.is_ok_and(|status| status.success()) {
-                    say("Enter your setup code to pair this computer.");
-                } else {
-                    say("Recovery requires the local first-boot console.");
-                }
-            }
             continue;
         }
         match code::setup_code(&line) {
@@ -501,7 +483,7 @@ mod tests {
         let shared: Shared = Arc::new(Mutex::new(State::waiting()));
         let (codes, arrived) = mpsc::channel();
         let typed =
-            "\nhello\n/recovery\ncurl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh\nOtherCode123\n";
+            "\nhello\ncurl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh\nOtherCode123\n";
         console(typed.as_bytes(), &shared, &codes);
         // The second code found the first still being tried.
         assert_eq!(

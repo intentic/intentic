@@ -1,13 +1,13 @@
 /// WHAT THE LONG-LIVED `ic os` PROCESSES WAKE ON. `ic os watch` (the system bar's state), `ic os bar` (the text bar), `ic
 /// os screen serve` and `ic os devices serve` run for as long as the session or the machine does, so a timer in any of
 /// them costs the machine every tick for as long as it is up: asking `ic os network|sound|power status` every 5 s, each
-/// spawning nmcli or wpctl, was about 120k processes a day on an idle machine. They sit on events instead, all of one
+/// spawning a program or two, was about 120k processes a day on an idle machine. They sit on events instead, all of one
 /// process's in one [[Hub]]:
 ///
-/// - a folder ([[Events.folder]], inotify): a file ic or bootc writes, such as `/run/ostree/staged-deployment`;
+/// - a folder ([[Events.folder]], inotify): a file ic or the base writes, such as `/run/os/services.json`;
 /// - the kernel's own news of a device ([[Events.devices]], its uevent socket): a charger plugged in;
-/// - a monitor child that prints a line per change and otherwise sleeps ([[Events.follow]]): `gdbus monitor` on
-///   NetworkManager, `pactl subscribe` on the sound server, `docker events`. One per source for the life of the process,
+/// - a monitor child that prints a line per change and otherwise sleeps ([[Events.follow]]): `pactl
+///   subscribe` on the sound server, `docker events`. One per source for the life of the process,
 ///   ended with it, and started again when it ends: at once after a long run, backing off while it keeps failing;
 /// - what a person clicks ([[Events.input]]), sway's events ([[Events.readable]]), a command's end ([[Events.run]]), and
 ///   another task with something to say ([[Bell]]).

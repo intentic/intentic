@@ -17,7 +17,7 @@ fn held(text: str) -> Grants { grants_in(ic.json.parse(text)) }
 test "screen paths are per sandbox and never traverse" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         let paths = ic.os.Paths { root: "/tmp/os" }
-        assert directory(paths, "work")? == "/tmp/os/run/user/1990/intentic/screen/work"
+        assert directory(paths, "work")? == "/tmp/os/run/user/1000/intentic/screen/work"
         for slug in ["../work", "/work", "work/other", "", "a..b"] {
             assert (try directory(paths, slug)) == .Err(ic.Fail {
                 said: "\"$slug\" is not a sandbox slug; no screen directory was made.",
@@ -139,11 +139,11 @@ test "the run policy and the service agree on which runtimes take a socket" {
 test "a folder that cannot be made or handed over is said by its name" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = ic.os.Paths { root: "/os" }
-        let top = "/os/run/user/1990/intentic"
+        let top = "/os/run/user/1000/intentic"
         // Nobody is logged in: the session's own folder is not there.
         assert (try prepare_directory(paths, "work"))
             == .Err(ic.Fail { said: "Could not make $top: ${bounded.words(.NotFound)}." })
-        std.sys.Fs.make_dir_all("/os/run/user/1990")?
+        std.sys.Fs.make_dir_all("/os/run/user/1000")?
         for (step, says) in [
             (ic.os.kernel.Step.NotAFolder, "$top/screen must be a directory, not a link."),
             (ic.os.kernel.Step.Secure, "Could not give $top/screen to intentic: Operation not permitted (os error 1)."),

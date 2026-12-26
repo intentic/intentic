@@ -24,26 +24,26 @@ recreate, as the render nodes do:
   device file read from a sandbox is a keylogger on the owner's session, and a sandbox that could create a virtual
   input device (/dev/uinput) could type into it, so neither is ever given. The run line lets the container open input
   devices (`--device-cgroup-rule=c 13:* rw`), takes away its power to make device files itself (`--cap-drop=MKNOD`),
-  and mounts a folder of its own at /dev/input read-only. The controller service (`ic os devices serve`, root,
-  intentic-input.service; mirror.rs) puts into that folder a copy of each controller's device file, made with mknod,
-  and nothing else; plugged out, it is gone. The folder is on a tmpfs of its own (run-intentic-input.mount), since /run
-  is mounted nodev and a device file there opens nothing, and the tmpfs labels everything in it container_file_t:s0, the
-  label a container may open.
+  and mounts a folder of its own at /dev/input read-only. The controller service (`ic os devices serve`, root, which
+  the base runs; mirror.rs) puts into that folder a copy of each controller's device file, made with mknod, and nothing
+  else; plugged out, it is gone. The folder has to be on a tmpfs of its own, since /run is mounted nodev and a device
+  file there opens nothing, whose files carry container_file_t:s0, the label a container may open.
 
   The cgroup rule opens every input device to the container, so what keeps a keyboard out is that no file for it can
   reach the sandbox. Every sandbox holds CAP_SYS_ADMIN for its own mounts, and Docker's seccomp lets it mount with it:
-  without SELinux it could mount the kernel's devtmpfs and open the keyboard's file there. On Intentic OS SELinux keeps
-  a container from that mount and from opening a host device file (event_device_t), so the grant takes effect only
-  while SELinux enforces, Docker labels its containers, and container-selinux's `container_use_devices` boolean is off
-  ([`controllers_ready`]); elsewhere the run line gets none of it and says why.
+  without SELinux it could mount the kernel's devtmpfs and open the keyboard's file there. SELinux keeps a container
+  from that mount and from opening a host device file (event_device_t), so the grant takes effect only while SELinux
+  enforces, Docker labels its containers, and container-selinux's `container_use_devices` boolean is off
+  ([`controllers_blocker`]); elsewhere the run line gets none of it and says why. The kernel of `_hosts/os` has no
+  SELinux yet, so there that is what `ic os devices status` answers.
 
   The same grant hands the sandbox /dev/ntsync (`--device=/dev/ntsync`), the kernel's NT synchronization objects that
   Wine 11 uses whenever it can open them: without them every wait on a Windows event, mutex or semaphore is a round
   trip to wineserver, since plain Wine has no esync or fsync. It rides with controllers because it is the other thing a
   Windows game run in a sandbox wants, and it needs none of the controllers' confinement: an open of it makes sync
   objects of its own and reaches nothing else, which is why the kernel makes it 0666. So a sandbox granted controllers
-  gets it even where SELinux keeps the controllers back, and none where the machine has no /dev/ntsync (the image loads
-  the module at boot, os-image/rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf).
+  gets it even where SELinux keeps the controllers back, and none where the machine has no /dev/ntsync (the base loads
+  the module at every start).
 
 - HARDWARE VIRTUALIZATION: /dev/kvm (`--device=/dev/kvm`), for whole virtual machines at full speed without the Docker
   capability. Not /dev/net/tun: QEMU's user-mode network (slirp or passt) gives a guest the sandbox's own network
@@ -63,7 +63,7 @@ fn grants_file(paths: &Paths) -> PathBuf {
     paths.at(GRANTS)
 }
 
-/// The tmpfs the controller service fills, one folder per sandbox (run-intentic-input.mount).
+/// The tmpfs the controller service fills, one folder per sandbox.
 pub fn input_root(paths: &Paths) -> PathBuf {
     paths.at("/run/intentic/input")
 }
@@ -237,7 +237,7 @@ pub fn controllers_blocker(machine: &Confinement) -> Option<String> {
         return Some("SELinux's container_use_devices switch is on, which lets every container open every device on this computer".into());
     }
     if !machine.mounted {
-        return Some("the controllers' folder (/run/intentic/input) is not the tmpfs run-intentic-input.mount puts there".into());
+        return Some("the controllers' folder (/run/intentic/input) is no tmpfs of its own in which a device file opens".into());
     }
     None
 }
@@ -673,7 +673,7 @@ mod tests {
                     mounted: false,
                     ..ready.clone()
                 },
-                "run-intentic-input.mount",
+                "no tmpfs of its own",
             ),
         ] {
             let why = controllers_blocker(&machine).expect("blocked");

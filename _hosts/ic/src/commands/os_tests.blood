@@ -1,6 +1,6 @@
 /// `ic os` is spelled by the contract's argv builders (_shared/sandbox-contract/src/schemas/intentic-os.ts), the
-/// desktop app (src-tauri/src/os.rs) and the image's systemd units; each spelling they use parses, and nothing that
-/// would reboot a machine is implied by a flag that only reads.
+/// desktop app (src-tauri/src/os.rs) and the base; each spelling they use parses, and nothing that would reboot a machine
+/// is implied by a flag that only reads.
 namespace ic.commands
 
 /// The `ic os` verb of a line.
@@ -168,7 +168,7 @@ test "os settings verbs parse as their callers spell them" {
     }
 }
 
-test "drives recovery and nvidia parse as their callers spell them" {
+test "drives and recovery parse as their callers spell them" {
     provide { std.sys.Env.Test } {
         let folder: Option<str> = .Some("DCIM/100CANON")
         assert misread([
@@ -188,8 +188,6 @@ test "drives recovery and nvidia parse as their callers spell them" {
             ),
             ("drives eject /dev/sdb1", .Drives(.Eject { device: "/dev/sdb1" })),
             ("recovery show --json", .Recovery(.Show { json: true })),
-            ("recovery acknowledge", .Recovery(.Acknowledge)),
-            ("nvidia --json", .Nvidia { json: true }),
         ]) == ""
         assert accepted([
             "os drives import /dev/sda1",

@@ -2,7 +2,7 @@
 
 Create a sandbox, connect your AI plan and land an agent's first change.
 
-A sandbox is your agents' own computer. It runs on a machine: one we run, your own computer with the Desktop app, any computer where you run the setup command, or a spare PC with [Intentic OS](intentic-os.md). You open it at https://app.intentic.dev.
+A sandbox is your agents' own computer. It runs on a machine: one we run, your own computer with the Desktop app or any computer where you run the setup command. You open it at https://app.intentic.dev.
 
 1. Sign in at https://app.intentic.dev and go to **Home ▸ Add sandbox**.
 2. Answer the questions and press **Create sandbox**:

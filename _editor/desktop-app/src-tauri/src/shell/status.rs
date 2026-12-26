@@ -1,14 +1,12 @@
 //! THE SYSTEM'S STATUS, FOR THE SIGNS ON THE STRIP (2026-11-29). On Intentic OS's screen the strip a page draws is the
 //! system's bar, and swaybar's text bar is only the fallback for when no page draws it (places.rs puts it away
-//! at a page's first hello, kiosk-app docks it again when the app exits). The page cannot run `ic`, so this thread follows
-//! for it what the text bar follows: the network, the sound, the battery and whether an OS update is staged, from one
-//! `ic os watch --json` (_hosts/ic/src/os/watch.rs) started once and kept for as long as the app runs. ic prints the whole
-//! state as it starts and a line each time it changes, reading each part again only on the system's own events, so an
-//! idle machine starts nothing for the bar and a change shows at once. One that ends is started again, at once after a
-//! long run and backing off while it keeps failing. _(2026-12-07) This thread ran `ic os network|sound|power status`
-//! every 5 s, each spawning nmcli or wpctl (about 120k processes a day on a machine nobody touched), and `ic os status`,
-//! which asks bootc through sudo, every 5 minutes; a change took up to 5 s to show._ It keeps the last reading and tells
-//! the pages each time it changes: those that draw the strip, and the system settings, by a DOM event evaluated into the page
+//! at a page's first hello, the session's `keep` docks it again when the app exits). The page cannot run `ic`, so this
+//! thread follows for it what the text bar follows: the network, the sound, the battery and whether an OS update is
+//! staged, from one `ic os watch --json` (_hosts/ic/src/os/watch.rs) started once and kept for as long as the app runs.
+//! ic prints the whole state as it starts and a line each time it changes, reading each part again only on the system's
+//! own events, so an idle machine starts nothing for the bar and a change shows at once. One that ends is started again,
+//! at once after a long run and backing off while it keeps failing. It keeps the last reading and tells the pages each
+//! time it changes: those that draw the strip, and the system settings, by a DOM event evaluated into the page
 //! ([`PAGE_EVENT`]). It tells them again when a page that has just started listening asks
 //! (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
 

@@ -7,6 +7,7 @@
 # OS_WORK        where the kernel is unpacked and built, kept between runs (default: ~/.cache/intentic-os)
 # IC             the static `ic` program (_tools/scripts/build/build-ic.sh linux-x64); without it the image is a machine
 #                that runs containers and knows nothing of sandboxes
+# OS_APP         the desktop app's .deb for the desktop edition (default: the release nix/desktop.nix names)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
 # and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
 # OS_RELEASE_CERT, OS_HARNESS, OS_EXTRA_CMDLINE
@@ -24,8 +25,8 @@ linux=7.3.10
 linux_sha256=42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
 
 # Both before either is read: the first brings a PATH of its own, without Nix on it.
-nix-build "$here/nix" -A env -o "$work/env" > /dev/null
-[ "${OS_EDITION:-}" != desktop ] || nix-build "$here/nix" -A desktopEnv -o "$work/desktop-env" > /dev/null
+nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
+[ "${OS_EDITION:-}" != desktop ] || nix-build -Q "$here/nix" -A desktopEnv --argstr app "${OS_APP:-}" -o "$work/desktop-env" > /dev/null
 # shellcheck source=/dev/null
 . "$work/env"
 # shellcheck source=/dev/null
@@ -38,7 +39,7 @@ want=$source-$(sum "$here/kernel/base.config" "$here/kernel/build-kernel.sh" "$h
 export KERNEL_SRC=$work/linux-$linux KERNEL_OUT=$work/kernel
 if [ "$(cat "$work/kernel.source" 2> /dev/null)" != "$source" ]; then
   tar=$work/linux-$linux.tar.xz
-  [ -f "$tar" ] || curl -fL --retry 3 -o "$tar" "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$linux.tar.xz"
+  [ -f "$tar" ] || curl -fsSL --retry 3 -o "$tar" "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$linux.tar.xz"
   echo "$linux_sha256  $tar" | sha256sum -c - > /dev/null
   rm -rf "$KERNEL_SRC" "$KERNEL_OUT" "$work/kernel.source" "$work/kernel.built"
   tar -xf "$tar" -C "$work"

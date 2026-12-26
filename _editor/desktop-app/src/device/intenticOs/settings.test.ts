@@ -164,11 +164,11 @@ it(`says why a network could not be joined, forgotten, or Wi-Fi turned off`, asy
     expect(asked(`os_wifi_forget`)[0]?.args).toEqual({ ssid: `Office` });
     expect(settings.wifiError.value).toBeUndefined();
 
-    failing.set(`os_wifi_radio`, `NetworkManager refused`);
+    failing.set(`os_wifi_radio`, `the radio did not answer`);
     await settings.setWifiRadio(false);
     expect(asked(`os_wifi_radio`)[0]?.args).toEqual({ on: false });
     expect(settings.wifiError.value?.ssid).toBeUndefined();
-    expect(settings.wifiError.value?.reason).toContain(`NetworkManager refused`);
+    expect(settings.wifiError.value?.reason).toContain(`the radio did not answer`);
     expect(settings.wifiChanging.value).toBe(false);
 });
 

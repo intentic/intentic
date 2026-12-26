@@ -1,5 +1,5 @@
-/// A NEWER SYSTEM FOR INTENTIC OS'S OWN BASE: which one is out, fetched and handed over, and how the base's two slots read
-/// as the deployments the rest of `ic os` knows ([[ic.os.bootc]]).
+/// A NEWER SYSTEM FOR THIS MACHINE: which one is out, fetched and handed to the base, and what the base's two slots hold
+/// ([[standing]]).
 namespace ic.os.base.release
 
 /// Checking an image and writing it to its slot.
@@ -21,54 +21,60 @@ fn followed() -> str needs { std.sys.Env, std.sys.Fs } {
     if own.len() > 0 { own } else { "stable" }
 }
 
-/// Where the machine stands, in the shape the rest of `ic os` reads.
-pub fn status() -> std.json.Value needs { ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+/// One system: what it is called, its version, and the digest that names it for good.
+@derive(Eq, Show)
+pub struct Image {
+    /// Where its releases come from and the channel followed there (`https://intentic.dev/os/system:stable`).
+    image: str
+    version: str
+    digest: str
+}
+
+/// Where this machine stands between its systems.
+@derive(Eq, Show)
+pub struct Standing {
+    booted: Image
+    /// The channel's newest release, as last asked for.
+    newest: Option<Image> = .None
+    /// Waits for the next start.
+    staged: Option<Image> = .None
+    /// What the machine can go back to.
+    rollback: Option<Image> = .None
+    /// The next start goes back to it.
+    rollback_queued: bool = false
+}
+
+/// Where the machine stands, as the base says it.
+pub fn standing() -> Standing needs { ic.os.base.System, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     let kept: Option<base.Offer> = if ic.files.text(offer_file(ic.os.Paths.here())) is .Some(text) {
         (try std.json.decode<base.Offer>(text)).ok()
     } else {
         .None
     }
-    deployments(ic.os.base.status()?, followed(), kept)
+    between(ic.os.base.status()?, followed(), kept)
 }
 
-priv fn image_of(release: base.Release, hash: str, channel: str) -> std.json.Value {
-    ic.json.object([
-        ("image", ic.json.object([("image", ic.json.str("${release.repository}:$channel"))])),
-        ("imageDigest", ic.json.str("sha256:$hash")),
-        ("timestamp", .Null),
-        ("version", ic.json.str(release.version)),
-    ])
+priv fn system_of(release: base.Release, hash: str, channel: str) -> Image {
+    Image { image: "${release.repository}:$channel", version: release.version.clone(), digest: "sha256:$hash" }
 }
 
-/// The base's status as the deployments the rest of `ic os` knows: what runs, what the next start tries, and what a
-/// rollback goes to.
-fn deployments(status: base.StatusReply, channel: str, offer: Option<base.Offer>) -> std.json.Value {
-    let booted = [("image", image_of(status.release, status.booted, channel))].to_vec()
-    if offer is .Some(newest) { booted.push(("cachedUpdate", image_of(newest.release, newest.rootHash, channel))) }
-    let staged: std.json.Value = .Null
-    let rollback: std.json.Value = .Null
-    let queued = false
+/// What runs, what the next start tries, and what a rollback goes to, out of what the base says of its slots.
+fn between(status: base.StatusReply, channel: str, offer: Option<base.Offer>) -> Standing {
+    let standing = Standing { booted: system_of(status.release, status.booted, channel) }
+    if offer is .Some(newest) { standing.newest = .Some(system_of(newest.release, newest.rootHash, channel)) }
     for slot in status.slots {
         if slot.running { continue }
         let .Some(release) = slot.release else { continue }
-        let held = ic.json.object([("image", image_of(release, slot.hash, channel))])
+        let held = system_of(release, slot.hash, channel)
         if status.waiting.len() > 0 && slot.hash == status.waiting {
-            staged = held
+            standing.staged = .Some(held)
         } else {
-            rollback = held
-            queued = slot.next
+            standing.rollback = .Some(held)
+            standing.rollback_queued = slot.next
         }
         break
     }
-    ic.json.object([
-        ("spec", ic.json.object([
-            ("image", ic.json.object([("image", ic.json.str("${status.release.repository}:$channel"))])),
-        ])),
-        ("status", ic.json.object([
-            ("booted", ic.json.object(move booted)), ("staged", staged), ("rollback", rollback),
-            ("rollbackQueued", ic.json.bool(queued)),
-        ])),
-    ])
+    standing
 }
 
 /// The newest release of a channel: what it says of itself, and that as it was signed, byte for byte.

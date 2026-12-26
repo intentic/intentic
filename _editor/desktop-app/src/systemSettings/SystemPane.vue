@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsChannel } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, DeviceRunLog, formatDateTime, Notice, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
+import { Button, DeviceRunLog, Notice, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import {
@@ -29,9 +29,7 @@ import {
     failedUpdateOf,
     healthOf,
     isolationOf,
-    kernelCrashOf,
     nextChannelOf,
-    type OsKernelCrash,
     waitingOf,
     waitingVersionOf,
 } from "../device/intenticOs/systemCard";
@@ -99,11 +97,6 @@ const failedUpdate = computed(() => {
     const failed = status.value === undefined ? undefined : failedUpdateOf(status.value);
     return failed ?? (checkSaid.value?.kind === `failed` ? { version: checkSaid.value.version } : undefined);
 });
-const kernelCrash = computed(() => (status.value === undefined ? undefined : kernelCrashOf(status.value)));
-const crashSentence = (crash: OsKernelCrash): string => {
-    const when = formatDateTime(crash.at);
-    return crash.version === undefined ? t(`desktop.os.kernelCrash`, { when }) : t(`desktop.os.kernelCrashVersion`, { when, version: crash.version });
-};
 
 /* THE CHANNEL: the one the next boot runs, and the other at the reader's word. */
 const nextChannel = computed(() => (status.value === undefined ? `` : nextChannelOf(status.value)));
@@ -199,19 +192,14 @@ const isolation = computed(() => (status.value === undefined ? undefined : isola
                 <span class="block">{{ t(`desktop.os.checkFailed`) }}</span>
                 <span class="block font-mono text-2xs break-words">{{ osCheckError }}</span>
             </RowNote>
-            <!-- The boot's checks that failed, in ic's words: a boot that keeps failing them restarts, and after three goes back
-                 to the version before. -->
+            <!-- The boot's checks that failed, in ic's words: a new version whose first start fails them goes back to the one
+                 before by itself. -->
             <RowNote v-if="health && health.failed.length > 0" icon="exclamation-circle" tone="danger">
                 <span class="block">{{ t(`desktop.os.failedChecks`) }}</span>
                 <span v-for="failed in health.failed" :key="failed" class="block text-2xs break-words">{{ failed }}</span>
             </RowNote>
             <!-- A version that failed them and was gone back from: ic never installs it again, and the next one comes as usual. -->
             <RowNote v-if="failedUpdate" icon="exclamation-circle" tone="warning">{{ failedSentence(failedUpdate.version) }}</RowNote>
-            <!-- The newest kernel crash on record: this computer restarts by itself after one, so nobody may have seen it. -->
-            <RowNote v-if="kernelCrash" icon="exclamation-circle" tone="warning">
-                <span class="block">{{ crashSentence(kernelCrash) }}</span>
-                <span v-if="kernelCrash.headline" class="block font-mono text-2xs break-words">{{ kernelCrash.headline }}</span>
-            </RowNote>
         </RowGroup>
 
         <RowGroup>

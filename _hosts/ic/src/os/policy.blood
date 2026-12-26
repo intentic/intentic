@@ -45,7 +45,7 @@ fn isolation_of(word: str) -> Option<Isolation> {
     }
 }
 
-/// What the daily update timer does.
+/// What the system's daily update does.
 @derive(Copy, Eq, Show)
 pub enum Updates {
     /// Downloads a newer image and stages it for the next boot; a reboot into it waits for an approval.

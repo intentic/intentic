@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use serde_json::{json, Value};
 
-use super::{bootc, Paths};
+use super::{base, Paths};
 use crate::sandbox::listing::{self, Seen};
 use crate::sandbox::{intent, now_ms, resume};
 use crate::util::{Fail, Result};
@@ -10,8 +12,8 @@ reads like a crash: the agent turns it cuts wait in Attention for a person. So b
 it does before any restart it makes of a sandbox: it leaves each running one the daemon's resume ask
 (`/history/restart-resume.json`, resume.rs; `--no-resume` leaves the cut turns for a person) and says why on its volume
 (intent.rs). Then it records which sandboxes ran (`/var/lib/intentic-os/expected-running.json`), which the next boot's
-health check (health.rs) holds the machine to, and reboots through systemd. The image's `intentic-os-record` unit runs
-`ic os record` at every orderly shutdown too, so a reboot from anywhere else leaves the same record.
+health check (health.rs) holds the machine to, and tells the base to restart. The base runs `ic os record` on every way
+down too, so a restart from anywhere else leaves the same record.
 
 `ic os shutdown` (2026-12-22) goes down the same way and stays down: what it cut is picked up when someone presses the
 power button again. That needs a person at the machine, so an agent's command is refused it. */
@@ -106,6 +108,9 @@ impl Down {
     }
 }
 
+/// The base answers before it takes the machine down.
+const DOWN_LIMIT: Duration = Duration::from_secs(60);
+
 /// The orderly reboot every `--apply` and `ic os reboot` ends in.
 pub fn orderly() -> Result<()> {
     go_down(Down::Reboot)
@@ -120,9 +125,9 @@ pub fn shutdown() -> Result<()> {
     go_down(Down::Off)
 }
 
-/// Each running sandbox asked to resume what this cuts and told why, the record written, then systemd's own verb. A
-/// sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going down:
-/// the shutdown unit records again on the way.
+/// Each running sandbox asked to resume what this cuts and told why, the record written, then the machine told to go
+/// down. A sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going
+/// down: the base has them recorded again on the way.
 fn go_down(down: Down) -> Result<()> {
     match listing::seen() {
         Ok(seen) => {
@@ -140,7 +145,7 @@ fn go_down(down: Down) -> Result<()> {
             match write_expected(&Paths::here(), &slugs) {
                 Ok(()) => crate::ui::note(&recorded_sentence(&slugs)),
                 Err(err) => crate::ui::warn(&format!(
-                    "the running sandboxes were not recorded ({}); the shutdown unit records them on the way down.",
+                    "the running sandboxes were not recorded ({}); the system records them on the way down.",
                     err.0
                 )),
             }
@@ -151,7 +156,11 @@ fn go_down(down: Down) -> Result<()> {
         )),
     }
     crate::ui::note(down.now());
-    bootc::go_down(down == Down::Off)
+    let asked = match down {
+        Down::Reboot => "Restart",
+        Down::Off => "PowerOff",
+    };
+    base::tell(&json!(asked), DOWN_LIMIT)
         .map_err(|err| Fail(format!("the {} was refused: {}", down.noun(), err.0)))
 }
 
@@ -168,18 +177,6 @@ mod tests {
             json!({ "recordedAt": 1_791_240_330_000u64, "slugs": ["work", "lab"] })
         );
         assert_eq!(expected_slugs(Some(&body)), slugs);
-    }
-
-    /// The sudoers rule names each verb whole, so a third would be refused at the machine and nowhere before it.
-    #[test]
-    fn the_image_lets_ic_run_each_way_down() {
-        let sudoers = include_str!("../../../os-image/rootfs/etc/sudoers.d/intentic-os");
-        for verb in ["reboot", "poweroff"] {
-            assert!(
-                sudoers.contains(&format!("/usr/bin/systemctl {verb}")),
-                "{verb}"
-            );
-        }
     }
 
     #[test]

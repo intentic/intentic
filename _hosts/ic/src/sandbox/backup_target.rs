@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(
             mount_of(
                 MOUNTINFO,
-                Path::new("/var/home/intentic/.intentic/backups/work/repo")
+                Path::new("/var/home/ada/.intentic/backups/work/repo")
             ),
             Some(("/dev/nvme0n1p3".to_string(), "xfs".to_string()))
         );

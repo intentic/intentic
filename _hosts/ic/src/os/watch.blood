@@ -6,31 +6,27 @@
 /// `network`, `sound` and `power` are what `ic os network|sound|power status --json` print, `updateStaged` whether an OS
 /// update waits for the next boot, `lock` what `ic os lock status --json` prints; a part whose read failed is null (and
 /// said once on stderr). The desktop app's shell (shell/status.rs) runs one and draws the bar from it, and so does the
-/// text bar ([[ic.os.bar]]). Asking the three status verbs every 5 s instead, each spawning nmcli or wpctl, was about
-/// 120k processes a day on a machine nobody touched, and a change took up to 5 s to show.
+/// text bar ([[ic.os.bar]]). Asking the status verbs every 5 s instead would start processes all day on a machine nobody
+/// touches, and a change would take up to 5 s to show.
 ///
-/// Each part is read again only when its source says it changed ([[ic.os.events]]), never on a clock:
+/// Each part is read again when its source says it changed ([[ic.os.events]]):
 ///
-/// - the network on NetworkManager's D-Bus signals, through one `gdbus monitor` child (or `nmcli monitor` where there is
-///   no gdbus). Device and connection state changes are read again with nmcli; the strength of the access point in use
-///   comes inside NetworkManager's own signal and is taken from it as it is, so a Wi-Fi signal that wavers starts
-///   nothing;
+/// - the network and the update when the base ([[ic.os.base]]) writes its files anew (inotify), which it is then asked for
+///   what they mean;
 /// - the sound on the sound server's events, through one `pactl subscribe` child: a sink's volume, mute or arrival, the
 ///   default sink moving, a card's port (headphones plugged in). A sink is there a moment before it is the default, and
 ///   nobody says when it is, so a sound without an output is looked at a few times more;
-/// - the battery on the kernel's power_supply uevents (a charger plugged in or out), and, while there is a battery, a
-///   read of its level every 30 s: sysfs has no event for a level that drifts down, and that read opens files, it starts
-///   nothing;
-/// - on Intentic OS's own system ([[ic.os.base]]) the network and the update are read again when the base writes its files
-///   anew, and a Wi-Fi signal with the battery's level;
-/// - the update on `/run/ostree/staged-deployment` appearing or going (inotify), the file bootc's staging writes;
+/// - the battery on the kernel's power_supply uevents (a charger plugged in or out);
 /// - the lock on its folder (inotify), where `ic os lock` keeps the PIN and the idle time.
+///
+/// Two things drift with no event of their own, the battery's level and a Wi-Fi signal: while there is either, it is read
+/// every 30 s, which starts nothing.
 ///
 /// What one burst says (a network coming up says a dozen things in a few milliseconds) is read once, 30 ms after it goes
 /// quiet.
 namespace ic.os.watch
 
-/// What drifts with no event of its own (the battery's level, and a Wi-Fi signal the base sees) is read this often.
+/// What drifts with no event of its own is read this often.
 const DRIFT_EVERY: std.time.Duration = std.time.seconds(30)
 /// A burst of events is read once it has been quiet this long…
 const QUIET: std.time.Duration = std.time.millis(30)
@@ -40,11 +36,6 @@ const BURST_MOST: std.time.Duration = std.time.millis(150)
 /// which a machine that starts needs little of.
 const LOOK_AGAIN: std.time.Duration = std.time.millis(250)
 const LOOKS: u64 = 6
-/// gdbus answers from NetworkManager's memory.
-const GDBUS_LIMIT: std.time.Duration = std.time.seconds(5)
-
-const NM: str = "org.freedesktop.NetworkManager"
-const NM_PATH: str = "/org/freedesktop/NetworkManager"
 
 /// A part of the state, read on its own.
 @derive(Copy, Eq, Show)
@@ -53,104 +44,21 @@ enum Part { Network, Sound, Power, Update, Lock }
 const PARTS: [Part; 5] = [.Network, .Sound, .Power, .Update, .Lock]
 
 /// The sources in this program's hub.
-const GDBUS: u32 = 1
-const NMCLI: u32 = 2
-const PACTL: u32 = 3
-const SUPPLIES: u32 = 4
-const DEPLOYMENTS: u32 = 5
-const LOCK_FOLDER: u32 = 6
-const BASE_FILES: u32 = 7
-
-/// What one line of `gdbus monitor` on NetworkManager means for the network's status.
-@derive(Eq, Show)
-enum NmSaid {
-    /// Nothing the status shows: an access point in reach seen again, a lease renewed, a scan's bookkeeping.
-    Nothing,
-    /// A device, a connection or NetworkManager itself changed state: read the status again.
-    Changed,
-    /// The access point at this path hears at this strength now (0-100).
-    Strength { path: str, signal: u64 },
-    /// A Wi-Fi device moved to another access point (or off one): read again, and learn which it is on.
-    Moved,
-    /// NetworkManager came or went: read again, and forget what was learnt of it.
-    Restarted,
-}
-
-/// The properties whose change is a change in what the status shows. `ActiveAccessPoint` is [[NmSaid.Moved]]; the rest
-/// (`LastScan`, `AccessPoints`, `Bitrate`, the IP and DHCP configs, `Connectivity`) are NetworkManager's housekeeping,
-/// some of it every few seconds.
-const STATUS_PROPERTIES: [str; 7] = [
-    "State", "ActiveConnection", "ActiveConnections", "PrimaryConnection", "WirelessEnabled", "Devices", "Id",
-]
-
-/// What stands before and after the first `mark` in `text`.
-priv fn halves(text: str, mark: str) -> Option<(str, str)> {
-    let at: Option<u64> = try text.find(mark)
-    let from = at?
-    .Some((text[..from].clone(), text[from + mark.len()..].clone()))
-}
-
-/// One line of `gdbus monitor --system --dest org.freedesktop.NetworkManager`, sorted: `<path>: <interface>.<member>
-/// (<arguments in GVariant text>)`, or one of gdbus's own lines about who owns the name.
-fn nm_said(line: str) -> NmSaid {
-    if line.starts_with("The name ") { return .Restarted }
-    let .Some((path, rest)) = halves(line, ": ") else { return .Nothing }
-    if !path.starts_with("/") { return .Nothing }
-    let (call, arguments) = halves(rest, " (") ?? (rest.clone(), "")
-    let names = call.split(".")
-    let member = names[names.len() - 1].clone()
-    if ["StateChanged", "DeviceAdded", "DeviceRemoved"].any({ m => m == member }) { return .Changed }
-    if member != "PropertiesChanged" { return .Nothing }
-    if path.contains("/AccessPoint/") {
-        return match strength(arguments) {
-            .Some(signal) => .Strength { path, signal },
-            .None => .Nothing,
-        }
-    }
-    let keys = gvariant_keys(arguments)
-    if keys.contains("ActiveAccessPoint") { return .Moved }
-    if keys.any({ key => STATUS_PROPERTIES[..].any({ p => p == key }) }) { .Changed } else { .Nothing }
-}
-
-/// The keys of the dictionaries in a GVariant text (`{'Strength': <byte 0x48>, 'LastSeen': <1234>}` has Strength and
-/// LastSeen).
-fn gvariant_keys(text: str) -> Vec<str> {
-    let parts = text.split("': <")
-    let keys: Vec<str> = []
-    for i in 0..parts.len() - 1 {
-        let before = parts[i].split("'")
-        if before.len() > 1 { keys.push(before[before.len() - 1].clone()) }
-    }
-    keys
-}
-
-/// The `Strength` an access point's PropertiesChanged carries: GVariant prints a byte as `<byte 0x48>`.
-fn strength(text: str) -> Option<u64> {
-    let (_, after) = halves(text, "'Strength': <")?
-    let value = after.split(">")[0].trim()
-    let number = (value.strip_prefix("byte ") ?? value.clone()).trim()
-    let read: Option<u64> = if number.starts_with("0x") {
-        try std.num.parse_u64_radix(number[2..], 16)
-    } else {
-        ic.util.number(number)
-    }
-    let signal = read?
-    if signal > 255 { .None } else { .Some(std.num.min(signal, 100)) }
-}
-
-/// The object path in what `gdbus call` answered: `(objectpath '/org/…/Devices/3',)` or `(<objectpath '/…'>,)`.
-fn object_path(said: str) -> Option<str> {
-    let (_, after) = halves(said, "objectpath '")?
-    let path = after.split("'")[0].clone()
-    if path.starts_with("/") { .Some(path) } else { .None }
-}
+const PACTL: u32 = 1
+const SUPPLIES: u32 = 2
+/// Where the base keeps what waits for the next start.
+const KEPT: u32 = 3
+const LOCK_FOLDER: u32 = 4
+/// Where the base says how the network is.
+const RUNNING: u32 = 5
 
 /// Whether a line of `pactl subscribe` (`Event 'change' on sink #49`) is about what the sound status shows: a sink, the
 /// server (its default sink), a card (its port). A stream starting or a client connecting is not.
 fn sound_said(line: str) -> bool {
     if !line.starts_with("Event '") { return false }
-    let .Some((_, on)) = halves(line, "' on ") else { return false }
-    let facility = on.split(" #")[0].clone()
+    let said = line.split("' on ")
+    if said.len() < 2 { return false }
+    let facility = said[1].split(" #")[0].clone()
     facility == "sink" || facility == "server" || facility == "card"
 }
 
@@ -181,42 +89,23 @@ fn Reading.has_battery(reading: Reading) -> bool { ic.json.flag(or_null(reading.
 
 fn Reading.on_wifi(reading: Reading) -> bool { ic.json.text(or_null(reading.network), "/kind") == .Some("wifi") }
 
-/// Takes a strength NetworkManager reported for the access point in use. False when it changes nothing.
-fn Reading.take_signal(mut reading: Reading, signal: u64) -> bool {
-    let network = or_null(reading.network)
-    if ic.json.text(network, "/kind") != .Some("wifi") || ic.json.flag(network, "/connected") != .Some(true) {
-        return false
-    }
-    if ic.json.count(network, "/signal") == .Some(signal) { return false }
-    let fields = ic.json.members(network, "").filter({ field => field.0 != "signal" })
-    fields.push(("signal", ic.json.num(signal)))
-    reading.network = .Some(ic.json.object(fields))
-    true
-}
-
-/// The loop's own memory: the reading, what of it waits to be read again, which access point the Wi-Fi is on, which
-/// reads are failing now.
+/// The loop's own memory: the reading, what of it waits to be read again, which reads are failing now.
 struct Watcher {
     paths: ic.os.Paths
-    /// The machine runs Intentic OS's own system, which has no NetworkManager to hear.
-    on_base: bool = false
     reading: Reading = Reading {}
     stale: Vec<Part> = []
-    /// Whether every signal of NetworkManager's is heard (gdbus), or only that something changed (nmcli).
-    hears_signals: bool = false
-    access_point: Option<str> = .None
     failing: Vec<Part> = []
     /// How often the sound was looked at again since the sound server last said something.
     looks: u64 = 0
 }
 
 /// Whether something shown here changes without anybody saying so.
-fn Watcher.drifts(w: Watcher) -> bool { w.reading.has_battery() || w.on_base && w.reading.on_wifi() }
+fn Watcher.drifts(w: Watcher) -> bool { w.reading.has_battery() || w.reading.on_wifi() }
 
 /// Marks what may have drifted.
 fn Watcher.mark_drift(mut w: Watcher) {
     w.mark(.Power)
-    if w.on_base && w.reading.on_wifi() { w.mark(.Network) }
+    if w.reading.on_wifi() { w.mark(.Network) }
 }
 
 fn Watcher.mark(mut w: Watcher, part: Part) { if !w.stale.contains(part) { w.stale.push(part) } }
@@ -251,94 +140,34 @@ fn Watcher.part(mut w: Watcher, part: Part, what: str, read: Result<std.json.Val
 fn Watcher.read(mut w: Watcher) needs { ic.Device } {
     for part in w.stale.clone() {
         match part {
-            .Network => w.read_network(),
+            .Network => {
+                let read = try ic.os.network.read_status()
+                w.reading.network = w.part(.Network, "network", read)
+            },
             .Sound => {
                 let read = try ic.os.sound.read_status()
                 w.reading.sound = w.part(.Sound, "sound", read)
             },
             .Power => w.reading.power = .Some(ic.os.power.read_status(w.paths)),
-            .Update => w.reading.update_staged = if w.on_base {
-                (try ic.os.base.status()) is .Ok(status) && status.waiting.len() > 0
-            } else {
-                ic.files.exists(ic.files.join(w.paths.ostree_run(), "staged-deployment"))
-            },
+            .Update => w.reading.update_staged = (try ic.os.base.status()) is .Ok(status) && status.waiting.len() > 0,
             .Lock => w.reading.lock = .Some(ic.os.lock.settings_value(ic.os.lock.settings(w.paths))),
         }
     }
     w.stale.clear()
 }
 
-priv fn Watcher.read_network(mut w: Watcher) needs { ic.Device } {
-    let wifi: Option<str> = .None
-    let read: Result<std.json.Value, ic.Fail> = try {
-        let (status, device) = ic.os.network.read_status()?
-        wifi = device
-        status
-    }
-    w.reading.network = w.part(.Network, "network", read)
-    let .Some(device) = wifi else {
-        w.access_point = .None
-        return
-    }
-    if w.hears_signals && w.access_point is .None { w.access_point = active_access_point(device) }
-}
-
-/// Which access point the Wi-Fi device `device` is on, as NetworkManager names it on D-Bus.
-fn active_access_point(device: str) -> Option<str> needs { bounded.Programs } {
-    let at = object_path(asked(NM_PATH, ["$NM.GetDeviceByIpIface", device.clone()])?)?
-    let wireless = ["org.freedesktop.DBus.Properties.Get", "$NM.Device.Wireless", "ActiveAccessPoint"]
-    let point = object_path(asked(at, wireless)?)?
-    if point == "/" { .None } else { .Some(point) }
-}
-
-/// What an object of NetworkManager's answers a method and its arguments.
-priv fn asked(object: str, method: [str]) -> Option<str> needs { bounded.Programs } {
-    let args = ["call", "--system", "--dest", NM.clone(), "--object-path", object.clone(), "--method"].to_vec()
-    for word in method { args.push(word.clone()) }
-    (try ic.os.tool.capture("gdbus", args, GDBUS_LIMIT)).ok()
-}
-
-/// What one thing that happened asks of the next read. True when it changed the reading on the spot: a strength for the
-/// access point in use.
-fn Watcher.heard(mut w: Watcher, mut hub: ic.os.events.Hub, news: ic.os.events.News) -> bool
-    needs { ic.os.events.Events, ic.ui.Screen }
-{
+/// What one thing that happened asks of the next read.
+fn Watcher.heard(mut w: Watcher, news: ic.os.events.News) needs { ic.ui.Screen } {
     match news {
-        // gdbus opens by saying who owns NetworkManager's name, which is a restart: that reads the network.
-        .Started { tag: GDBUS } => w.hears_signals = true,
-        .Started { tag: NMCLI } => {
-            w.hears_signals = false
-            w.mark(.Network)
-        },
         .Started { tag: PACTL } => w.mark_sound(),
-        .Line { tag: GDBUS, text } => return w.heard_nm(nm_said(text)),
-        // It opens by saying NetworkManager runs, which is no change.
-        .Line { tag: NMCLI, text } => if text.trim() != "NetworkManager is running" { w.mark(.Network) },
         .Line { tag: PACTL, text } => if sound_said(text) { w.mark_sound() },
-        .Missing { tag: GDBUS } => ic.os.events.Events.follow(mut hub, NMCLI, "nmcli monitor", bounded.cmd("nmcli", ["monitor"]), false),
-        .Missing { tag: NMCLI } =>
-            ic.ui.Screen.warn("neither gdbus nor nmcli is here, so the network is read once and not followed"),
         .Missing { tag: PACTL } => ic.ui.Screen.warn("pactl is not here, so the sound is read once and not followed"),
         .Changed { tag: SUPPLIES } => w.mark(.Power),
-        .Changed { tag: DEPLOYMENTS } => w.mark(.Update),
+        .Changed { tag: KEPT } => w.mark(.Update),
         .Changed { tag: LOCK_FOLDER } => w.mark(.Lock),
-        .Changed { tag: BASE_FILES } => w.mark(.Network),
+        .Changed { tag: RUNNING } => w.mark(.Network),
         _ => {},
     }
-    false
-}
-
-fn Watcher.heard_nm(mut w: Watcher, said: NmSaid) -> bool {
-    match said {
-        .Nothing => {},
-        .Changed => w.mark(.Network),
-        .Moved | .Restarted => {
-            w.access_point = .None
-            w.mark(.Network)
-        },
-        .Strength { path, signal } => if w.access_point == .Some(path.clone()) { return w.reading.take_signal(signal) },
-    }
-    false
 }
 
 /// `ic os watch [--json]`: a line of JSON per state with `--json`, else a line for a person. Ends when whoever reads it
@@ -347,7 +176,7 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     let hub = ic.os.events.Events.open()?
     defer ic.os.events.Events.close(move hub)
-    let w = Watcher { paths: ic.os.Paths.here(), on_base: ic.os.base.here(), stale: PARTS[..].to_vec() }
+    let w = Watcher { paths: ic.os.Paths.here(), stale: PARTS[..].to_vec() }
     // The sources first, so nothing that changes during the first read goes unheard.
     listen(mut hub, w)
     w.read()
@@ -367,17 +196,16 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
             }
         }
         let before = w.reading.clone()
-        let changed = false
         for news in ic.os.events.burst(mut hub, move first, QUIET, BURST_MOST) {
             if news is .Over { return }
-            if w.heard(mut hub, news) { changed = true }
+            w.heard(news)
         }
         let (level, sound) = (w.stale.contains(.Power), w.stale.contains(.Sound))
         w.read()
         if sound { look = next_look(w) }
         // A machine that came to Wi-Fi, or to a battery, only now has something to look at from now on.
         if level || due is .None || !w.drifts() { due = next_drift(w) }
-        if (changed || w.reading != before) && !shown(w.reading, json) { return }
+        if w.reading != before && !shown(w.reading, json) { return }
     }
 }
 
@@ -385,22 +213,19 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
 fn listen(mut hub: ic.os.events.Hub, w: Watcher)
     needs { ic.os.events.Events, ic.ui.Screen, std.os.Libc, std.sys.Env, std.sys.Fs }
 {
-    if !w.on_base {
-        let monitor = bounded.cmd("gdbus", ["monitor", "--system", "--dest", NM.clone()])
-        ic.os.events.Events.follow(mut hub, GDBUS, "gdbus monitor", monitor, false)
-    }
     ic.os.events.Events.follow(mut hub, PACTL, "pactl subscribe", ic.os.tool.in_session("pactl", ["subscribe"]), false)
     if !ic.os.events.Events.devices(mut hub, SUPPLIES, "power_supply") {
         ic.ui.Screen.warn("the kernel's device events cannot be read, so a charger is noticed only with the battery's level")
     }
-    let locked = ic.os.events.Events.folder(mut hub, LOCK_FOLDER, ic.os.lock.folder(w.paths))
-    // On Intentic OS's own system the network and the update are each a file in a folder, written anew when it changes.
-    let staged = if w.on_base { w.paths.at("/var/lib/os") } else { w.paths.ostree_run() }
-    let followed = ic.os.events.Events.folder(mut hub, DEPLOYMENTS, staged) && locked
-    if w.on_base && !ic.os.events.Events.folder(mut hub, BASE_FILES, w.paths.at("/run/os")) || !followed {
-        let network = if w.on_base { "the network, " } else { "" }
+    let followed = true
+    for (tag, folder) in [
+        (LOCK_FOLDER, ic.os.lock.folder(w.paths)), (KEPT, w.paths.at("/var/lib/os")), (RUNNING, w.paths.at("/run/os")),
+    ] {
+        if !ic.os.events.Events.folder(mut hub, tag, folder) { followed = false }
+    }
+    if !followed {
         ic.ui.Screen.warn(
-            "changes of files cannot be heard, so ${network}a staged update and the screen lock are read once and not followed",
+            "changes of files cannot be heard, so the network, a staged update and the screen lock are read once and not followed",
         )
     }
 }

@@ -11,9 +11,9 @@
 # this one failed: a mistake in the last step costs that step and not the ten hours before it.
 #
 # What passes `check` is published, in the one release `browser-engine`: an archive of each engine, and newest.json, which
-# names the newest with its size and its hash. From there the desktop app's next version takes it (browser-program.yml)
-# and so does the next image of Intentic OS (os.yml), both with proof that this workflow made it on main (newest.sh).
-# A build that will not start or fails `check` is a failing run and nobody's browser.
+# names the newest with its size and its hash. From there the desktop app's next version takes it
+# (browser-program.yml), with proof that this workflow made it on main (newest.sh). A build that will not start or fails
+# `check` is a failing run and nobody's browser.
 name: Browser engine
 
 on:

@@ -5,57 +5,49 @@
 /// accounts each region a driver registers (`drm/0000:03:00.0/vram`) per cgroup, and the controller service keeps two
 /// settings in it, as root, since Docker has no flag for either and `ic os screen serve` runs as the intentic user:
 ///
-/// - THE SCREEN'S RESERVE: `dmem.low` on user.slice, for each region an eighth of it, at least 512 MiB and at most 1
-///   GiB, and never more than half ([[reserve]]). user.slice rather than the intentic user's user@1990.service: greetd
-///   starts the session through PAM, so sway, the Intentic app and mako run in logind's session scope
-///   (user-1990.slice/session-N.scope) beside user@1990.service, not in it, and the scope's name changes with each
-///   login. user.slice holds both and nothing a sandbox runs (containers are under system.slice), it lives as long as
-///   the machine is up, and as a child of the root its own `low` is its protection, with no ancestor to grant it too.
-///   The controller is not enabled below it, so every process in it is charged to it. The figure is arithmetic, not a
-///   measurement: a 4K output's swapchain is up to four 33 MB buffers, the app's window two or three more, the
-///   wallpaper one, so one 4K screen holds about 300 MB and two about 550 MB before any texture; 512 MiB covers one 4K
-///   or two 1440p screens, an eighth of a large card up to 1 GiB covers two 4K screens, and half at most leaves a
-///   sandbox half of an APU's small carve-out.
-/// - A CAP PER SANDBOX THAT DRAWS: `dmem.max` on its container's own cgroup (`system.slice/docker-<id>.scope`), each
-///   region less the screen's reserve ([[cap]]), so no one sandbox can hold the whole card. A sandbox that hits it
-///   evicts only its own buffers. "Draws" is what its container was given, not today's grants: a render node (or
-///   `/dev/dri` whole) on its line, or privileged (which sees every device and could lift the cap again: there it
-///   guards against an honest app, not a hostile one). A microVM reaches no GPU. A sandbox's cgroup namespace keeps it
-///   from raising its own cap: systemd mounts cgroup2 with nsdelegate, which refuses a write to the namespace root's
-///   limits from inside.
+/// - THE SCREEN'S RESERVE: `dmem.low` on `/os`, for each region an eighth of it, at least 512 MiB and at most 1 GiB, and
+///   never more than half ([[reserve]]). The base puts every service of the machine under `/os`, the screen's session
+///   with sway and the Intentic app among them, and nothing a sandbox runs; as a child of the root its own `low` is its
+///   protection, with no ancestor to grant it too. The controller is not enabled below it, so every process in it is
+///   charged to it. The figure is arithmetic, not a measurement: a 4K output's swapchain is up to four 33 MB buffers, the
+///   app's window two or three more, the wallpaper one, so one 4K screen holds about 300 MB and two about 550 MB before
+///   any texture; 512 MiB covers one 4K or two 1440p screens, an eighth of a large card up to 1 GiB covers two 4K
+///   screens, and half at most leaves a sandbox half of an APU's small carve-out.
+/// - A CAP PER SANDBOX THAT DRAWS: `dmem.max` on its container's own cgroup (`/work/<id>`, where the base has Docker put
+///   every container), each region less the screen's reserve ([[cap]]), so no one sandbox can hold the whole card. A
+///   sandbox that hits it evicts only its own buffers. "Draws" is what its container was given, not today's grants: a
+///   render node (or `/dev/dri` whole) on its line, or privileged (which sees every device and could lift the cap again:
+///   there it guards against an honest app, not a hostile one). A microVM reaches no GPU. A sandbox's cgroup namespace
+///   keeps it from raising its own cap: the base mounts cgroup2 with nsdelegate, which refuses a write to the namespace
+///   root's limits from inside.
 ///
-/// What the kernel does with these (Fedora 44 runs 7.3; kernel/cgroup/dmem.c, drivers/gpu/drm/ttm/ttm_bo.c, as of
-/// 2026-12-07): `dmem.max` holds in every case, since a charge over it fails and eviction is then limited to the cgroup
-/// that hit it. `dmem.low` holds one way only. The screen's allocations made while it is under its reserve may evict
-/// unprotected buffers rather than spill to system memory (TTM's "below protection" path computes protection from the
-/// root, where user.slice's own low counts). But when a sandbox that is under its cap allocates into a full card, TTM
-/// measures protection from the closest cgroup the two share, which for user.slice and system.slice is the root, and
-/// `dmem_cgroup_state_evict_valuable` lets anything be evicted when that cgroup is the root (dmem.min alike). So with
-/// one sandbox drawing the cap alone keeps the reserve free of it; two sandboxes drawing at once can still crowd the
-/// screen until it allocates again and takes its share back.
+/// What the kernel does with these (kernel/cgroup/dmem.c, drivers/gpu/drm/ttm/ttm_bo.c of 7.3, as of 2026-12-07):
+/// `dmem.max` holds in every case, since a charge over it fails and eviction is then limited to the cgroup that hit it.
+/// `dmem.low` holds one way only. The screen's allocations made while it is under its reserve may evict unprotected
+/// buffers rather than spill to system memory (TTM's "below protection" path computes protection from the root, where
+/// `/os`'s own low counts). But when a sandbox that is under its cap allocates into a full card, TTM measures protection
+/// from the closest cgroup the two share, which for `/os` and `/work` is the root, and `dmem_cgroup_state_evict_valuable`
+/// lets anything be evicted when that cgroup is the root (dmem.min alike). So with one sandbox drawing the cap alone
+/// keeps the reserve free of it; two sandboxes drawing at once can still crowd the screen until it allocates again and
+/// takes its share back.
 ///
-/// Only what is not already so is written ([[plan]]): `+dmem` in cgroup.subtree_control of the root and system.slice
-/// (and of any other cgroup on the way to a target, as Docker's cgroupfs driver's /docker), then one region per write
-/// (7.3 takes exactly one, "cgroup/dmem: accept only one region per limit write"), each opened O_NONBLOCK so lowering a
-/// cap over what a sandbox already holds throttles it without the service waiting on the driver's reclaim. systemd
-/// knows only cpu, cpuset, io, memory and pids: it writes `+name`/`-name` for those five alone
-/// (src/shared/cgroup-setup.c `cg_enable` in v259), so it never takes dmem back out of a subtree_control. A container's
-/// cgroup is made afresh at every start, with no limit, so the service looks again each time Docker starts one (one
-/// `docker events` child), and at its own start and Docker's.
+/// Only what is not already so is written ([[plan]]): `+dmem` in cgroup.subtree_control of the root and `/work`, then one
+/// region per write (7.3 takes exactly one, "cgroup/dmem: accept only one region per limit write"), each opened
+/// O_NONBLOCK so lowering a cap over what a sandbox already holds throttles it without the service waiting on the
+/// driver's reclaim. A container's cgroup is made afresh at every start, with no limit, so the service looks again each
+/// time Docker starts one (one `docker events` child), and at its own start and Docker's.
 ///
 /// Which drivers register a region in 7.3: amdgpu (`vram`, an APU's carve-out included), xe (`vram0`, `vram1`: discrete
-/// Arc only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx, qxl and
-/// NVIDIA's own driver register none; a machine with no region (or a kernel without the controller) does nothing and
-/// says why once. What the service did is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside
-/// the live counters.
+/// Arc only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx and qxl
+/// register none; a machine with no region (or a kernel without the controller) does nothing and says why once. What the
+/// service did is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside the live counters.
 namespace ic.os.devices.gpu_memory
 
-/// The cgroup the screen's reserve is kept on: the screen's session and the intentic user's services are under it, and
-/// nothing a sandbox runs.
-const SESSION: str = "/user.slice"
-/// The cgroup Docker's systemd driver puts every container under: the controller is enabled in it whether or not a
-/// sandbox draws now.
-const CONTAINERS: str = "/system.slice"
+/// The cgroup the screen's reserve is kept on: the base's services and the screen's session are under it, and nothing a
+/// sandbox runs.
+const SESSION: str = "/os"
+/// The cgroup every container is under: the controller is enabled in it whether or not a sandbox draws now.
+const CONTAINERS: str = "/work"
 /// The controller's name in cgroup.controllers and cgroup.subtree_control.
 const CONTROLLER: str = "dmem"
 
@@ -69,9 +61,9 @@ const RESERVE_MOST: u64 = GIB
 /// The kernel has no device memory controller (the contract's golden says it too).
 pub const NO_CONTROLLER: str = "This computer's kernel has no device memory controller (cgroup dmem), so the screen keeps no graphics memory of its own and a sandbox that draws can take all of it."
 /// No driver registers a region (the contract's golden says it too).
-pub const NO_REGION: str = "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 and NVIDIA's own driver do not), so a sandbox that draws can take the graphics memory the screen needs."
+pub const NO_REGION: str = "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 does not), so a sandbox that draws can take the graphics memory the screen needs."
 /// The controller service is not running, or has not looked yet.
-pub const NOT_SERVING: str = "The device service that keeps the screen's graphics memory (intentic-input.service) is not running."
+pub const NOT_SERVING: str = "The device service that keeps the screen's graphics memory is not running."
 
 /// The service's record of what it kept, for `ic os screen status`.
 fn record_file(paths: ic.os.Paths) -> str { paths.at("/run/intentic-os/gpu-memory.json") }
@@ -164,7 +156,7 @@ fn draws(inspect: std.json.Value) -> bool {
     })
 }
 
-/// One write into the cgroup tree: a file (from the mount, `/user.slice/dmem.low`) and the line written to it.
+/// One write into the cgroup tree: a file (from the mount, `/os/dmem.low`) and the line written to it.
 @derive(Eq, Show)
 struct Write {
     file: str
@@ -178,16 +170,16 @@ priv struct Target {
     sandbox: bool
 }
 
-/// What to write for the screen's reserve on user.slice and a cap on each of `drawing` (cgroups), as the tree stands
+/// What to write for the screen's reserve and a cap on each of `drawing` (cgroups), as the tree stands
 /// (`read` answers a file under the mount, `.None` where there is none): `+dmem` in each subtree_control on the way that
-/// lacks it (the root's and system.slice's, then any other on a target's way), then each region's value where it is not
+/// lacks it (the root's and the containers', then any other on a target's way), then each region's value where it is not
 /// already that, the reserve before the caps. A cgroup that is not there (`cgroup.controllers` unread) gets nothing.
 fn plan(regions: [Region], drawing: [str], read: (str) -> Option<str>) -> Vec<Write> {
     let targets: Vec<Target> = [Target { cgroup: SESSION, file: "dmem.low", sandbox: false }]
     for cgroup in drawing { targets.push(Target { cgroup: cgroup.clone(), file: "dmem.max", sandbox: true }) }
     targets.retain({ one => read(ic.os.cgroups.file_in(one.cgroup, "cgroup.controllers")) is .Some(_) })
     let ways: Vec<str> = []
-    // system.slice always, so a container has its dmem files from the moment it starts, before its start is heard.
+    // The containers' always, so a container has its dmem files from the moment it starts, before its start is heard.
     if read(ic.os.cgroups.file_in(CONTAINERS, "cgroup.controllers")) is .Some(_) {
         ways.append_move(ic.os.cgroups.above(CONTAINERS))
         ways.push(CONTAINERS.clone())

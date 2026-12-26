@@ -137,14 +137,6 @@ int32_t ico_put_private(int32_t at, const uint8_t *name, size_t name_len, const 
   return 0;
 }
 
-int32_t ico_open_quietly(const uint8_t *path, size_t path_len) {
-  struct name known;
-  if (named(&known, path, path_len) < 0) return -1;
-  int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY;
-  int fd = open(known.text, flags | O_NOATIME);
-  return fd < 0 ? open(known.text, flags) : fd;
-}
-
 int64_t ico_device_group(const uint8_t *path, size_t path_len) {
   struct name known;
   if (named(&known, path, path_len) < 0) return -1;
@@ -613,7 +605,6 @@ int64_t ico_owner(int32_t fd) NOT_HERE
 int32_t ico_give(int32_t fd, uint32_t owner) NOT_HERE
 int32_t ico_mode(int32_t fd, uint32_t mode) NOT_HERE
 int32_t ico_put_private(int32_t at, const uint8_t *name, size_t name_len, const uint8_t *bytes, size_t len, int64_t owner) NOT_HERE
-int32_t ico_open_quietly(const uint8_t *path, size_t path_len) NOT_HERE
 int64_t ico_device_group(const uint8_t *path, size_t path_len) NOT_HERE
 int32_t ico_write_now(const uint8_t *path, size_t path_len, const uint8_t *bytes, size_t len) NOT_HERE
 int32_t ico_make_fifo(int32_t at, const uint8_t *name, size_t name_len) NOT_HERE

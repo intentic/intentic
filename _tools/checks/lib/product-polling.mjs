@@ -68,7 +68,7 @@ const NOT_PRODUCT = [
 
 // A shell script ships only from a filesystem tree an image is built from, a `bin/` folder, the desktop app's bundle or
 // an image's entrypoint; every other one in these parts builds, tests, deploys or boots something for a developer
-// (`_hosts/os-image/view.sh`, `_hosts/ic/engine/build.sh`).
+// (`_hosts/os/view/run.sh`, `_hosts/ic/engine/build.sh`).
 const SHIPPED_SHELL = /(?:^|\/)(?:rootfs|bin|src-tauri)\/|(?:^|\/)[\w-]*entrypoint[\w-]*(?:\.sh)?$/u;
 
 const JS_SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte)$/u;

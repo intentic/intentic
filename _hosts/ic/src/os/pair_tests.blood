@@ -114,33 +114,6 @@ test "with the console closed and no page there is nothing to wait for" {
     }
 }
 
-test "recovery is for a person at the terminal and has the screen to itself" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        bounded.Script.on_events(CONNECT, [.Out { bytes: b"first\n".to_vec() }, .Quiet, .Quiet, .Exited { code: .Some(0) }])
-        let console = ic.os.bootc.privileged(RECOVERY_CONSOLE, []).line()
-        bounded.Script.on_events(console, [.Quiet, .Quiet, .Quiet, .Exited { code: .Some(0) }])
-        let p = begun()
-        defer p.shut()
-        // Not a terminal: nothing is shown, and nothing is said of it.
-        let _ = p.hear(.Typed { line: "/recovery" })
-        assert !bounded.Script.lines().contains(console)
-        std.sys.Stdio.Capture.set_tty(true)
-        let _ = p.hear(.Typed { line: "vphf3wkQ7xK" })
-        let _ = p.hear(.Typed { line: "/recovery" })
-        assert bounded.Script.lines().contains(console) && p.connect.is_empty()
-        std.sys.Stdio.Capture.clear_stdout()
-        for _ in 0..3 { assert p.hear(.Tick) is .Hush }
-        assert out() == ""
-        assert p.state.log == ["first"]
-        assert ticks(mut p) > 0
-        let said = out()
-        let at = said.find("first\n") ?? said.len()
-        assert at < (said.find("Enter your setup code to pair this computer.\n") ?? 0)
-        // Neither the page nor the connect's log knows of it.
-        assert !ic.os.pair.page.drawn(p.state, .None).contains("ecovery")
-    }
-}
-
 test "a machine with a sandbox or nowhere to take a code from is not paired" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let p = Pairing { console: false }
@@ -189,7 +162,6 @@ test "the port is spelled only when it is not 80" {
     let said = instructions(page_urls(["192.168.1.20"], 80), false)
     assert said.contains("  2. Paste it on this machine's page, from a device on the same network:")
     assert said.contains("       http://192.168.1.20")
-    assert !said.any({ line => line.contains("/recovery") })
     assert instructions([], true).contains("  2. Type the code here and press Enter.")
 }
 

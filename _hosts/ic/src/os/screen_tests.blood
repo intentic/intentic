@@ -1,7 +1,7 @@
 namespace ic.os.screen
 
 const SOCK: str = "/run/sway.sock"
-const DIR: str = "/os/run/user/1990/intentic/screen"
+const DIR: str = "/os/run/user/1000/intentic/screen"
 
 /// What Docker says of these sandboxes, all running: `work` in the container `id1`, and so on.
 fn found(slugs: [str]) -> Looked {
@@ -14,7 +14,7 @@ fn found(slugs: [str]) -> Looked {
 fn a_screen() needs { std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
     std.sys.Env.Test.set("SWAYSOCK", SOCK)
     ic.fake.file(SOCK, "")
-    ic.fake.file("/os/run/user/1990/.keep", "")
+    ic.fake.file("/os/run/user/1000/.keep", "")
     sway_ipc.Session.on(sway_ipc.GET_TREE, "{\"type\":\"root\",\"nodes\":[]}")
     sway_ipc.Session.on(sway_ipc.RUN_COMMAND, "[{\"success\":true}]")
 }

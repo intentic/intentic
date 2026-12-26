@@ -9,9 +9,9 @@ import type { CommandSpan } from "./command-classes.js";
 // may do this at all (the machine's tools/shell.ts). The same verbs and the same wording, so a command and the tool
 // that does the same job cannot drift apart.
 //
-// (2026-10-13) On Intentic OS the machine itself is managed the same way: `ic os update|rollback|reboot|shutdown|channel`, and the
-// `bootc upgrade|switch|rollback` under it, change what the whole box boots, and the ones that reboot it stop every
-// sandbox on it at once. They are read here as the os_* device tools' twins, under the same switch.
+// (2026-10-13) On Intentic OS the machine itself is managed the same way: `ic os update|rollback|reboot|shutdown|channel`, and
+// the system's own `os stage|back|restart|off` under it, change what the whole box boots, and the ones that restart it stop
+// every sandbox on it at once. They are read here as the os_* device tools' twins, under the same switch.
 
 /** The sandbox operations a command can name, in the words `ic sandbox` spells them, and the OS ones in `ic os`'s. */
 export type SandboxPowerOp =
@@ -30,7 +30,7 @@ export type SandboxPowerOp =
     | "resize"
     | "restore"
     | "connect"
-    // The machine's OS (Intentic OS), in `ic os`'s verbs; a bootc spelling reads as the same op.
+    // The machine's OS (Intentic OS), in `ic os`'s verbs; the system's own `os` spelling reads as the same op.
     | "os-update"
     | "os-rollback"
     | "os-reboot"
@@ -64,8 +64,8 @@ export const SANDBOX_POWER_DOING = {
 
 /** One command that manages a sandbox container, and what it aims at. */
 export interface SandboxPowerCommand {
-    /** `ic` for `ic sandbox` and `ic os`, `bootc` for the OS's own tool under `ic os`. */
-    readonly via: "ic" | "docker" | "bootc";
+    /** `ic` for `ic sandbox` and `ic os`, `os` for the OS's own tool under `ic os`. */
+    readonly via: "ic" | "docker" | "os";
     readonly op: SandboxPowerOp;
     /** Whether it ends the turns of a sandbox that is running; false for a start, a download, a resource ask saved for later. */
     readonly stops: boolean;
@@ -84,10 +84,10 @@ const IC_INVOCATION = /(?<![\w.$-])ic(?:\.exe)?["']?\s+sandbox\s+([a-z][a-z-]*)(
 // `docker stop`, `docker container rm`, podman alike. A global option between the program and the verb
 // (`docker -H host stop x`) is not read: the verb then follows an option, and the command is left unrecognised.
 const DOCKER_INVOCATION = /(?<![\w.$-])(?:docker|podman)(?:\.exe)?["']?\s+(?:container\s+)?(stop|restart|rm|remove|kill)(?![\w-])/gi;
-// `ic os <verb>` and `bootc <verb>`, the machine's OS. Only the verbs that change what it boots; `status`, `health`,
-// `record` and `pair` read or set up and are left alone, as is a `--check` that only asks the registry.
+// `ic os <verb>` and the system's own `os <verb>`, the machine's OS. Only the verbs that change what it boots; `status`, `health`,
+// `record` and `pair` read or set up and are left alone, as is a `--check` that only asks for the newest.
 const IC_OS_INVOCATION = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+([a-z][a-z-]*)(?![\w-])/gi;
-const BOOTC_INVOCATION = /(?<![\w.$-])bootc["']?\s+([a-z][a-z-]*)(?![\w-])/gi;
+const OS_INVOCATION = /(?<![\w.$-])(?<!\bic(?:\.exe)?["']?\s+)os["']?\s+([a-z][a-z-]*)(?![\w-])/gi;
 
 const IC_VERBS = new Map<string, SandboxPowerOp>([
     ["start", "start"],
@@ -124,12 +124,12 @@ const IC_OS_VERBS = new Map<string, SandboxPowerOp>([
     ["channel", "os-channel"],
 ]);
 
-// `bootc switch` is what `ic os channel` runs, to any image; `update` is read as `upgrade`'s other spelling.
-const BOOTC_VERBS = new Map<string, SandboxPowerOp>([
-    ["upgrade", "os-update"],
-    ["update", "os-update"],
-    ["switch", "os-channel"],
-    ["rollback", "os-rollback"],
+// The system's own words for the same (_hosts/os/base/control/client.blood), which leave no sandbox its resume ask.
+const OS_VERBS = new Map<string, SandboxPowerOp>([
+    ["stage", "os-update"],
+    ["back", "os-rollback"],
+    ["restart", "os-reboot"],
+    ["off", "os-shutdown"],
 ]);
 
 // The flags of each program that take their value as the next word, so the value is not read as a slug.
@@ -238,7 +238,7 @@ const icAim = (op: SandboxPowerOp, { positionals, flags }: Operands): Aim => {
     return { stops: true, targets: positionals, all };
 };
 
-// What an OS op does: undefined for a check that only asks the registry, which manages nothing. A reboot stops every
+// What an OS op does: undefined for a check that only asks for the newest, which manages nothing. A reboot stops every
 // sandbox on the machine; the rest stage for the next boot unless told `--apply`. Each names the whole machine, so none
 // names a target.
 const osAim = (op: SandboxPowerOp, { flags }: Operands): Aim | undefined =>
@@ -276,13 +276,13 @@ interface PowerProgram {
 const POWER_PROGRAMS: readonly PowerProgram[] = [
     { via: "ic", invocation: IC_INVOCATION, verbs: IC_VERBS, valueFlags: IC_VALUE_FLAGS, aim: icAim },
     { via: "ic", invocation: IC_OS_INVOCATION, verbs: IC_OS_VERBS, valueFlags: OS_VALUE_FLAGS, aim: osAim },
-    { via: "bootc", invocation: BOOTC_INVOCATION, verbs: BOOTC_VERBS, valueFlags: OS_VALUE_FLAGS, aim: osAim },
+    { via: "os", invocation: OS_INVOCATION, verbs: OS_VERBS, valueFlags: OS_VALUE_FLAGS, aim: osAim },
     { via: "docker", invocation: DOCKER_INVOCATION, verbs: DOCKER_VERBS, valueFlags: DOCKER_VALUE_FLAGS, aim: dockerAim },
 ];
 
 /**
  * Every command in `command` that starts, stops or replaces a sandbox container, through `ic sandbox` or `docker`, or
- * changes what an Intentic OS machine boots, through `ic os` or `bootc`.
+ * changes what an Intentic OS machine boots, through `ic os` or `os`.
  * A scan for the programs by name, not a shell parse: it is meant to over-include, since a caller that mistakes
  * a mention for a command asks the owner once, and one that misses a command cuts a fleet's turns unasked.
  */
@@ -301,9 +301,10 @@ export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => 
     );
 };
 
-// No machine tool may retrieve or acknowledge the recovery material. Check the same program, command and
-// keyboard entry points as screen trust, including direct sudo calls, where the agent environment mark is lost.
-const RECOVERY = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+recovery(?![\w-])|intentic-os-recovery|intentic-os\/recovery-(?:notice|console)|(?:^|\n)\s*\/recovery\s*(?=$|\n)/gi;
+// No machine tool may ask for the disk's recovery key, through `ic os recovery` or the system's own `os recovery-key`,
+// which puts it on the machine's screen, nor read the file the system keeps it in. Checked at the same program, command
+// and keyboard entry points as screen trust.
+const RECOVERY = /(?<![\w.$-])os["']?\s+recovery(?:-key)?(?![\w-])|\/var\/lib\/os\/recovery-key/gi;
 export const touchesOsRecovery = (command: string): boolean => mentionsOf(command, RECOVERY, inertRegions(command)).some((hit) => hit.live);
 
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
@@ -381,12 +382,12 @@ export const mayReachSandbox = (hit: SandboxPowerCommand, own: OwnSandbox): bool
 
 /**
  * Whether `hit` manages a sandbox that a device's "Manage sandboxes" switch covers, whichever sandbox it is: any
- * `ic sandbox` or `ic os` verb here and any bootc one (the OS is every sandbox's ground), and a `docker` verb aimed at a
+ * `ic sandbox` or `ic os` verb here and any of the system's own `os` (the OS is every sandbox's ground), and a `docker` verb aimed at a
  * container whose name starts with `containerPrefix` (a sandbox's own, or its tunnel's). A docker target worked out at
  * run time is not read: the device cannot know what it will be.
  */
 export const managesSandbox = (hit: SandboxPowerCommand, containerPrefix: string): boolean =>
     hit.via !== "docker" || hit.targets.some((target) => target.startsWith(containerPrefix));
 
-/** Whether `hit` acts on the machine's OS (`ic os`, `bootc`) rather than on one sandbox. */
+/** Whether `hit` acts on the machine's OS (`ic os`, `os`) rather than on one sandbox. */
 export const isOsPower = (hit: Pick<SandboxPowerCommand, "op">): boolean => hit.op.startsWith("os-");

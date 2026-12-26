@@ -58,7 +58,7 @@ impl Isolation {
     }
 }
 
-/// What the daily update timer does.
+/// What the system's daily update does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Updates {
     /// Download a newer image and stage it for the next boot; a reboot into it waits for an approval.
@@ -421,9 +421,8 @@ it was native again: 16.4/16.8-17.5 ms, 0-2 frames over 20 ms, keys at 0.7 ms, W
 
 So the line that carries the screen folder of a sandbox its owner lets draw also carries the machine's DRM render nodes (`/dev/dri/renderD*`, which
 draw and compute but cannot set display modes; the primary `card*` nodes can, and never go in), the group that owns
-them, and a /dev/shm sized from the sandbox's own memory cap. The node keeps the host's mode and group inside: Fedora's
-udev makes render nodes 0666 (systemd's group-render-mode), so any user opens them; `--group-add` covers a machine where
-they are 0660, for every process that keeps the container's groups. Container root opens them either way, and a
+them, and a /dev/shm sized from the sandbox's own memory cap. The node keeps the host's mode and group inside:
+`--group-add` covers a machine where they are 0660, for every process that keeps the container's groups. Container root opens them either way, and a
 whole-workspace jail's user is root outside its user namespace, so it opens them as their owner. Kata gets none of this,
 as it gets no socket. NVIDIA's proprietary driver has no Mesa render path and is not handled here. */
 
@@ -990,10 +989,10 @@ mod tests {
     #[test]
     fn the_screen_folder_is_mounted_read_only() {
         assert_eq!(
-            screen_volume(Path::new("/run/user/1990/intentic/screen/work")),
+            screen_volume(Path::new("/run/user/1000/intentic/screen/work")),
             [
                 "-v".to_string(),
-                "/run/user/1990/intentic/screen/work:/run/intentic/screen:ro".to_string()
+                "/run/user/1000/intentic/screen/work:/run/intentic/screen:ro".to_string()
             ]
         );
     }
@@ -1055,14 +1054,14 @@ mod tests {
         ];
         let line = screen_line(
             &contract_line(""),
-            Path::new("/run/user/1990/intentic/screen/work"),
+            Path::new("/run/user/1000/intentic/screen/work"),
             &nodes,
         );
         // Everything right after `run`, in one place; the image's own line follows untouched.
         assert_eq!(
             line[..7],
             argv(
-                "run -v /run/user/1990/intentic/screen/work:/run/intentic/screen:ro \
+                "run -v /run/user/1000/intentic/screen/work:/run/intentic/screen:ro \
                  --device=/dev/dri/renderD128 --device=/dev/dri/renderD129 --group-add=105 --shm-size=4096m"
             )[..]
         );
@@ -1680,7 +1679,7 @@ mod tests {
             ));
         }
         let shipped: Value = serde_json::from_str(include_str!(
-            "../../../os-image/rootfs/usr/lib/intentic-os/os.json"
+            "../../../os/image/root/usr/lib/intentic-os/os.json"
         ))
         .unwrap();
         assert_eq!(merged(&[layer("image", shipped)]), (policy, Vec::new()));

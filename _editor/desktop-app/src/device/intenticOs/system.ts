@@ -62,11 +62,11 @@ export const loadOs = async (): Promise<void> => {
     osState.value = status ?? undefined;
 };
 
-/** How often the page's timer reads the status again: each read is a `sudo bootc status`, which the system logs. */
+/** How often the page's timer reads the status again: each read runs `ic os status`. */
 export const OS_REREAD_MS = 5 * 60_000;
 
 /** The page's timer: the status again once it is old, and at every tick while the boot's health is still to be judged
- *  (greenboot waits up to ten minutes for every sandbox to come back). Nothing on a computer that is not Intentic OS. */
+ *  (a new system's first start waits up to ten minutes for every sandbox to come back). Nothing on a computer that is not Intentic OS. */
 export const followOs = (now = Date.now()): void => {
     const status = osState.value;
     if (status !== undefined && osRun.value === undefined && (status.health.verdict === `unknown` || now - readAt >= OS_REREAD_MS)) {

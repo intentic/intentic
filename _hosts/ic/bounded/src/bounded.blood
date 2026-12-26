@@ -20,7 +20,7 @@ pub struct Cmd {
     /// Where it runs; empty is this process's own directory.
     cwd: str = ""
     /// Written to its standard input, which is then closed: for a secret that must not ride on the command line, where
-    /// anyone on the machine can read it (`ps`), such as a Wi-Fi password handed to `nmcli`. Empty leaves it no input.
+    /// anyone on the machine can read it (`ps`), such as a Wi-Fi password handed to `ic`. Empty leaves it no input.
     input: Vec<u8> = []
     reach: Reach = Reach.Child
 }

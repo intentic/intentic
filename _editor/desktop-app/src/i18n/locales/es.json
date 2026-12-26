@@ -477,8 +477,6 @@
         "previous": "Versión anterior",
         "updateFailed": "Una actualización no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "updateFailedVersion": "La versión {version} no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
-        "kernelCrash": "El sistema de este ordenador falló el {when}.",
-        "kernelCrashVersion": "El sistema de este ordenador falló el {when}, con la versión {version}.",
         "isolationTitle": "Aislamiento de los sandboxes",
         "isolation": {
             "auto": "MicroVM para los sandboxes que pueden usar Docker; contenedor para el resto.",

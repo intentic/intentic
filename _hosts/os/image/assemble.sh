@@ -41,6 +41,8 @@ if [ "${OS_EDITION:-server}" = desktop ]; then
   rm -rf "$root"/nix/store/*/share/{man,doc,info,gtk-doc,devhelp}
   cp -a "$here/desktop/." "$root/"
   ln -s "$DESKTOP" "$root/usr/lib/os/programs"
+  # Where `ic os keyboard` reads the layouts.
+  mkdir -p "$root/usr/share/X11"; ln -s ../../lib/os/programs/xkb "$root/usr/share/X11/xkb"
 fi
 [ -z "${OS_RELEASE_CERT:-}" ] || install -m 0644 "$OS_RELEASE_CERT" "$root/usr/lib/os/release.x509"
 install -m 0755 "$BASE" "$root/usr/bin/os"

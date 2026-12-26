@@ -3,7 +3,7 @@
 //! plugs in, on This device (src/device/intenticOs/drives/). Each is
 //! a verb of the OS's own `ic os`, read as the JSON the contract pins
 //! (_shared/sandbox-contract/src/schemas/intentic-os.ts, "THE MACHINE'S OWN SETTINGS"). This app never speaks to
-//! NetworkManager, WirePlumber, sway or udisks itself, so a person here and the agent in the machine's own sandbox change
+//! WirePlumber, sway or the system itself, so a person here and the agent in the machine's own sandbox change
 //! the same things the same way. Like os.rs, it runs the OS's own `ic` (`/usr/bin/ic`), never the one beside this app.
 //!
 //! A thread of its own watches the drives ([`start`]): every few seconds it asks ic which are plugged in, tells every
@@ -39,7 +39,7 @@ const EXIT_NO_ROOM: i32 = 6;
 
 /* HOW LONG EACH MAY TAKE: every call is bounded, and a hung one is killed with all it started. */
 
-/// A status or a list: NetworkManager, WirePlumber, sway and udisks each answer in well under a second.
+/// A status or a list: the system, WirePlumber and sway each answer in well under a second.
 const READ_LIMIT: Duration = Duration::from_secs(20);
 /// The Wi-Fi list rescans first, which takes the adapter a few seconds, more on a busy band.
 const WIFI_LIST_LIMIT: Duration = Duration::from_secs(30);
@@ -51,7 +51,7 @@ const CHANGE_LIMIT: Duration = Duration::from_secs(30);
 const EJECT_LIMIT: Duration = Duration::from_secs(120);
 /// A copy off a whole disk of photos over USB 2 runs for hours.
 const IMPORT_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
-/// One folder of a drive: quick once it is open, but the first look opens it, which udisks may take a minute over on a
+/// One folder of a drive: quick once it is open, but the first look opens it, which may take a minute on a
 /// big or untidy filesystem (ic gives it 90 seconds).
 const FILES_LIMIT: Duration = Duration::from_secs(100);
 

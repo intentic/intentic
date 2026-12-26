@@ -23,8 +23,6 @@ pub enum Word {
 @derive(Eq, Show)
 pub enum Reply {
     Go,
-    /// Go on, and leave the console to another program for now.
-    Hush,
     Answer { bytes: Vec<u8> },
     Over,
 }
@@ -61,14 +59,12 @@ pub layer Desk.AtDoor: Desk needs { reactor.System, std.os.Libc, std.sys.Clock, 
         // allow(product-polling): the first sign-in on the console; the page's process and the files it writes are looked at
         // while it is shown.
         while true {
-            let said = hear(.Tick)
-            if said is .Over { return }
-            let listens = typed.open && !(said is .Hush)
+            if hear(.Tick) is .Over { return }
             if lobby.len() > 0 {
                 // A loop the system fails is no page any more; the console goes on.
                 if (try lobby[0].turn(LOOK, hear)).is_err() { shut_all(std.mem.take(mut lobby)) }
-                if listens && waits(0) { typed.read(hear) }
-            } else if listens {
+                if typed.open && waits(0) { typed.read(hear) }
+            } else if typed.open {
                 if waits(LOOK.ns.to_u64() / 1_000_000) { typed.read(hear) }
             } else {
                 std.sys.Clock.sleep(LOOK)

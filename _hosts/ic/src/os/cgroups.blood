@@ -19,19 +19,17 @@ pub fn unified(text: str) -> Option<str> {
 pub fn of_process(pid: u32) -> Option<str> needs { std.sys.Fs } { unified(ic.files.text("/proc/$pid/cgroup")?) }
 
 /// A container's own cgroup, from its init's (as /proc/<pid>/cgroup names it, which may be a cgroup the sandbox made
-/// below its own): the shortest prefix whose last part is `docker-<id>.scope` (systemd's cgroup driver) or `<id>`
-/// (cgroupfs's), so a cgroup the sandbox names after itself further down is never taken for it. `.None` when there is no
-/// such part, or the path is not a plain absolute one.
+/// below its own): the shortest prefix whose last part is its id, so a cgroup the sandbox names after itself further down
+/// is never taken for it. `.None` when there is no such part, or the path is not a plain absolute one.
 pub fn of_container(init: str, id: str) -> Option<str> {
     if !init.starts_with("/") || id.len() < 12 || !std.bytes.of_str(id).all({ b => std.text.is_ascii_hexdigit(b) }) {
         return .None
     }
-    let scope = "docker-$id.scope"
     let cgroup = ""
     for part in "${init[1..]}".split("/") {
         if part == "" || part == "." || part == ".." { return .None }
         cgroup = "$cgroup/$part"
-        if part == scope || part == id { return .Some(cgroup) }
+        if part == id { return .Some(cgroup) }
     }
     .None
 }

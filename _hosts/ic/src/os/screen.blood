@@ -22,7 +22,7 @@
 /// claim: the sway rules match that engine for a focused window with a hairline frame, and this service leaves its
 /// fullscreen alone. Withdrawn, the trusted engine's windows are closed like those of a sandbox no longer allowed: a
 /// connection made through the trusted listener keeps its context for as long as it lives. Since the frame no longer tells
-/// the system's windows from a sandbox's, Ctrl+Alt+Delete (config.d/50-sandbox-windows.conf) is the key no client can hold
+/// the system's windows from a sandbox's, Ctrl+Alt+Delete (the session's sandbox-windows.conf) is the key no client can hold
 /// or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner grants trust:
 /// no device tool asks for it, and a command marked as an agent's is refused here ([[set_allowed]]).
 ///
@@ -240,8 +240,8 @@ fn listen_to(paths: ic.os.Paths, mut hub: ic.os.events.Hub, link: ic.os.screen.w
     ic.os.passes.ask(looks)
 }
 
-/// The personal browser's own display: tmpfiles makes its setgid folder outside all sandbox mounts. Older desktops lack
-/// it.
+/// The personal browser's own display, in the setgid folder the base makes for it, outside all sandbox mounts. A machine
+/// without that folder has no such browser.
 fn serve_browser(paths: ic.os.Paths, mut link: ic.os.screen.wayland.Link)
     needs { ic.os.screen.wayland.Display, std.sys.Fs } fails { ic.Fail }
 {

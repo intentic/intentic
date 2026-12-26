@@ -26,7 +26,6 @@ pub enum Os {
     Clock(OsClock),
     Drives(OsDrives),
     Recovery(OsRecovery),
-    Nvidia { json: bool },
 }
 
 pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
@@ -65,7 +64,6 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "clock" => .Clock(OsClock.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
-        "nvidia" => .Nvidia { json: m.on("json") },
         word => fail Unread { word: word.clone() }
     }
 }
@@ -73,13 +71,11 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
 @derive(Copy, Eq, Show)
 pub enum OsRecovery {
     Show { json: bool },
-    Acknowledge,
 }
 
 pub fn OsRecovery.read(m: ic.cli.Matches, at: u64) -> OsRecovery fails { Unread } {
     match m.word(at) {
         "show" => .Show { json: m.on("json") },
-        "acknowledge" => .Acknowledge,
         word => fail Unread { word: word.clone() }
     }
 }

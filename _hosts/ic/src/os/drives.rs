@@ -9,12 +9,9 @@ use super::{base, tool};
 use crate::util::{bail, Fail, Result};
 
 /* `ic os drives`: THE USB STICKS AND MEMORY CARDS PLUGGED INTO THIS MACHINE, WHAT IS ON THEM, AND WHAT OF IT IS COPIED
-INTO A SANDBOX. `lsblk -J` says what is plugged in (as util-linux 2.40-2.41 prints it), and the pure functions below keep
-only removable drives: USB, memory cards, and any drive the kernel calls removable or hot-pluggable, and never one that
-holds part of the machine itself (anything mounted outside /run/media, /media or /mnt, or used as swap), so a verb here
-can never be pointed at the OS's own disk. udisks mounts, unmounts and powers off, as the `intentic` user, which the
-image's polkit rule allows for removable drives and nothing else. On Intentic OS's own system the base lists, opens and ejects
-them instead (base.rs), under the same rules.
+INTO A SANDBOX. The base (base.rs) lists, opens and ejects them. It names only drives that can be pulled out, never one
+that holds part of the machine itself, and a verb here takes only a drive it named, so none can be pointed at the
+machine's own disk.
 
 `files` lists one folder of a drive at a time. It opens the drive read-only when it is not open already and leaves it
 open (read-only, so pulling it out loses nothing; `eject` closes it), so the next folder lists at once. A folder or file
@@ -24,15 +21,15 @@ never followed, and a path through one (off the drive or not) is refused.
 An import opens the drive read-only when it is not open already (nothing on the stick changes), measures it, checks the
 sandbox has the room (and stops, exit 6, when it would not fit, before copying a byte), and copies it with `docker cp`
 into `/work/Imports/<label>-<YYYY-MM-DD>/` (or the folder asked for), owned by whoever owns the sandbox's /work, and
-closes the drive again if it opened it. With `--from` it copies only that folder or file, into that folder (made when
+leaves the drive open, read-only. With `--from` it copies only that folder or file, into that folder (made when
 missing, used as it is when there) under its own name, or `<name>-2`, `-3`… when the sandbox has one by that name. While
 it copies it says how far it got every few seconds: a progress line for a person, a `{"progress":…}` line with
 `--json`, whose last line is then the result. */
 
-/// lsblk reads sysfs.
-const LSBLK_LIMIT: Duration = Duration::from_secs(10);
-/// udisks mounting or unmounting a drive, which may flush what was written to it first.
-const UDISKS_LIMIT: Duration = Duration::from_secs(90);
+/// The base looks at each drive to say what is on it.
+const LIST_LIMIT: Duration = Duration::from_secs(30);
+/// Opening a drive, or closing one, which may flush what was written to it first.
+const OPEN_LIMIT: Duration = Duration::from_secs(90);
 /// A docker exec asking the sandbox something small (its free space, who owns /work).
 const EXEC_LIMIT: Duration = Duration::from_secs(30);
 /// The longest a copy may take: a full 2 TB disk over USB 2 is most of a day; past it the copy is stopped.
@@ -45,27 +42,6 @@ const RESERVE_BYTES: u64 = 256 * 1024 * 1024;
 /// The exit code for a drive whose files would not fit in the sandbox (the contract's IC_OS_DRIVE_NO_ROOM_EXIT).
 pub const NO_ROOM: i32 = 6;
 
-/// What `lsblk` is asked for.
-const LSBLK_ARGS: [&str; 4] = [
-    "-J",
-    "-b",
-    "-o",
-    "NAME,PATH,TYPE,SIZE,RM,HOTPLUG,RO,TRAN,LABEL,FSTYPE,MOUNTPOINTS,MODEL",
-];
-
-/// Filesystems that hold no files a person could copy: swap, a locked encrypted volume, pieces of a RAID or LVM set.
-const NOT_FILES: [&str; 6] = [
-    "swap",
-    "crypto_LUKS",
-    "LVM2_member",
-    "linux_raid_member",
-    "zfs_member",
-    "BitLocker",
-];
-
-/// Where udisks and people open removable drives; anything mounted elsewhere is part of the machine.
-const REMOVABLE_MOUNTS: [&str; 3] = ["/run/media/", "/media/", "/mnt/"];
-
 /// The most of one folder `files` lists; past it the rest are left out and `truncated` says so.
 const MOST_ENTRIES: usize = 5_000;
 
@@ -76,11 +52,11 @@ const SYSTEM_FOLDERS: [&str; 3] = ["System Volume Information", "$RECYCLE.BIN", 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drive {
     pub device: String,
-    /// The whole drive it is on (what is powered off).
+    /// The whole drive it is on (what is ejected).
     pub disk: String,
     pub label: Option<String>,
     pub size: u64,
-    pub filesystem: Option<String>,
+    pub filesystem: String,
     pub mounted_at: Option<String>,
     pub read_only: bool,
     pub model: Option<String>,
@@ -117,7 +93,7 @@ impl Drive {
     }
 }
 
-/// A string field, trimmed (lsblk pads a model with spaces), null when empty.
+/// A string field, trimmed (a drive pads its model with spaces), null when empty.
 fn text(value: &Value) -> Option<String> {
     value
         .as_str()
@@ -126,97 +102,30 @@ fn text(value: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The mount points of a block device: util-linux 2.37+ says `mountpoints` (`[]`, or `[null]`, when it has none).
-fn mounts(device: &Value) -> Vec<String> {
-    device["mountpoints"]
+/// The drives with files on them in what the base answers. Pure.
+fn drives(reply: &Value) -> Vec<Drive> {
+    reply["drives"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(text)
-        .chain(text(&device["mountpoint"]))
+        .filter_map(|drive| {
+            Some(Drive {
+                device: text(&drive["device"])?,
+                disk: text(&drive["disk"])?,
+                label: text(&drive["label"]),
+                size: drive["size"].as_u64().unwrap_or(0),
+                filesystem: text(&drive["filesystem"])?,
+                mounted_at: text(&drive["mountedAt"]),
+                read_only: drive["readOnly"] == true,
+                model: text(&drive["model"]),
+                kind: match drive["kind"].as_str() {
+                    Some("usb") => "usb",
+                    Some("card") => "card",
+                    _ => "other",
+                },
+            })
+        })
         .collect()
-}
-
-/// lsblk says a boolean as `true`, or as `"1"` in older versions.
-fn flag(value: &Value) -> bool {
-    value.as_bool().unwrap_or(false) || value.as_str() == Some("1")
-}
-
-/// The removable drives in what `lsblk -J -b -o …` printed. Pure.
-pub fn drives(lsblk: &Value) -> Vec<Drive> {
-    let disks: Vec<&Value> = lsblk["blockdevices"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|device| device["type"] == "disk")
-        .collect();
-    let names: Vec<&str> = disks
-        .iter()
-        .filter_map(|disk| disk["name"].as_str())
-        .collect();
-    let mut found = Vec::new();
-    for disk in &disks {
-        let name = disk["name"].as_str().unwrap_or_default();
-        let transport = disk["tran"].as_str().unwrap_or_default();
-        // An mmcblk with boot partitions beside it is soldered-in eMMC, not a card.
-        let card = name.starts_with("mmcblk")
-            && !name.contains("boot")
-            && !names.contains(&format!("{name}boot0").as_str());
-        let removable = card
-            || flag(&disk["rm"])
-            || flag(&disk["hotplug"])
-            || matches!(transport, "usb" | "mmc");
-        if !removable {
-            continue;
-        }
-        let children: Vec<&Value> = disk["children"].as_array().into_iter().flatten().collect();
-        let parts: Vec<&Value> = if children.is_empty() {
-            vec![*disk]
-        } else {
-            children
-        };
-        // A drive any part of which the machine itself uses is no removable drive, whatever the kernel says of it.
-        let holds_the_machine = std::iter::once(*disk)
-            .chain(parts.iter().copied())
-            .flat_map(mounts)
-            .any(|mount| {
-                !REMOVABLE_MOUNTS
-                    .iter()
-                    .any(|place| mount.starts_with(place))
-            });
-        if holds_the_machine {
-            continue;
-        }
-        let kind = if transport == "usb" {
-            "usb"
-        } else if card || transport == "mmc" {
-            "card"
-        } else {
-            "other"
-        };
-        for part in parts {
-            let Some(filesystem) = text(&part["fstype"]) else {
-                continue;
-            };
-            if NOT_FILES.contains(&filesystem.as_str()) {
-                continue;
-            }
-            found.push(Drive {
-                device: text(&part["path"]).unwrap_or_else(|| {
-                    format!("/dev/{}", part["name"].as_str().unwrap_or_default())
-                }),
-                disk: text(&disk["path"]).unwrap_or_else(|| format!("/dev/{name}")),
-                label: text(&part["label"]),
-                size: part["size"].as_u64().unwrap_or(0),
-                filesystem: Some(filesystem),
-                mounted_at: mounts(part).into_iter().next(),
-                read_only: flag(&part["ro"]) || flag(&disk["ro"]),
-                model: text(&disk["model"]),
-                kind,
-            });
-        }
-    }
-    found
 }
 
 /// `ic os drives list --json`. Pure.
@@ -309,16 +218,6 @@ pub fn free_bytes(df: &str) -> Option<u64> {
     let line = df.lines().nth(1)?;
     let available: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
     Some(available * 1024)
-}
-
-/// Where udisksctl says it mounted a drive: `Mounted /dev/sda1 at /run/media/intentic/KINGSTON` (older versions end
-/// the sentence with a full stop). Pure.
-pub fn mounted_at(said: &str) -> Option<String> {
-    let line = said.lines().find(|line| line.starts_with("Mounted "))?;
-    let (_, place) = line.split_once(" at ")?;
-    let place = place.trim();
-    let place = place.strip_suffix('.').unwrap_or(place);
-    (!place.is_empty()).then(|| place.to_string())
 }
 
 pub use crate::util::human_bytes;
@@ -504,43 +403,10 @@ pub fn files_value(
     })
 }
 
-/* RUNNING lsblk, udisksctl AND docker. */
+/* ASKING THE BASE, AND docker. */
 
 fn read_drives() -> Result<Vec<Drive>> {
-    if base::here() {
-        let limit = Duration::from_secs(30);
-        return Ok(from_base(&base::told(&json!("Drives"), limit)?["Drives"]));
-    }
-    let said = tool::capture("lsblk", &LSBLK_ARGS, LSBLK_LIMIT)?;
-    let listing: Value = serde_json::from_str(&said)
-        .map_err(|err| Fail(format!("lsblk answered what is not JSON: {err}")))?;
-    Ok(drives(&listing))
-}
-
-/// The base's own list, which names only drives that can be pulled out. Pure.
-fn from_base(reply: &Value) -> Vec<Drive> {
-    reply["drives"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|drive| {
-            Some(Drive {
-                device: text(&drive["device"])?,
-                disk: text(&drive["disk"])?,
-                label: text(&drive["label"]),
-                size: drive["size"].as_u64().unwrap_or(0),
-                filesystem: text(&drive["filesystem"]),
-                mounted_at: text(&drive["mountedAt"]),
-                read_only: flag(&drive["readOnly"]),
-                model: text(&drive["model"]),
-                kind: match drive["kind"].as_str() {
-                    Some("usb") => "usb",
-                    Some("card") => "card",
-                    _ => "other",
-                },
-            })
-        })
-        .collect()
+    Ok(drives(&base::told(&json!("Drives"), LIST_LIMIT)?["Drives"]))
 }
 
 /// The listed drive a device names, or the stop that says it is not a removable drive here.
@@ -564,10 +430,6 @@ fn listed(device: &str) -> Result<Drive> {
             )
         ),
     }
-}
-
-fn udisksctl(args: &[&str]) -> Result<String> {
-    tool::capture("udisksctl", args, UDISKS_LIMIT)
 }
 
 /// `ic os drives list [--json]`.
@@ -602,46 +464,21 @@ pub fn list(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// Where a drive is open, and whether it was opened here: read-only, by udisks, when it was not open already.
-fn open(drive: &Drive) -> Result<(String, bool)> {
+/// Where a drive's files are: opened now, to be read and nothing else, when it is not open already. It stays open:
+/// pulling out a drive that is only read loses nothing, and `eject` closes it.
+fn open(drive: &Drive) -> Result<String> {
     if let Some(place) = &drive.mounted_at {
-        return Ok((place.clone(), false));
+        return Ok(place.clone());
     }
     crate::ui::note(&format!("opening {} (read-only)…", drive.called()));
-    if base::here() {
-        let answer = base::told(
-            &json!({ "OpenDrive": { "device": drive.device } }),
-            UDISKS_LIMIT,
-        )?;
-        // Left open afterwards, since it is only read: `eject` closes it.
-        return match text(&answer["Opened"]["folder"]) {
-            Some(place) => Ok((place, false)),
-            None => bail!("the system opened {} but did not say where.", drive.device),
-        };
+    let answer = base::told(
+        &json!({ "OpenDrive": { "device": drive.device } }),
+        OPEN_LIMIT,
+    )?;
+    match text(&answer["Opened"]["folder"]) {
+        Some(place) => Ok(place),
+        None => bail!("the system opened {} but did not say where.", drive.device),
     }
-    let said = udisksctl(&[
-        "mount",
-        "-b",
-        &drive.device,
-        "-o",
-        "ro",
-        "--no-user-interaction",
-    ])?;
-    let place = mounted_at(&said)
-        .or_else(|| {
-            read_drives()
-                .ok()?
-                .into_iter()
-                .find(|found| found.device == drive.device)?
-                .mounted_at
-        })
-        .ok_or_else(|| {
-            Fail(format!(
-                "udisks opened {} but did not say where: {said}",
-                drive.device
-            ))
-        })?;
-    Ok((place, true))
 }
 
 /// A folder or file on a drive open at `root`, `path` from its top (the top itself for None): where it is and what it
@@ -692,8 +529,7 @@ pub fn files(device: &str, path: Option<&str>, json: bool) -> Result<()> {
         bail!("{path:?} is not a folder on the drive: give one from its top, like DCIM/100CANON.");
     }
     let drive = listed(device)?;
-    // Left open, read-only so pulling the drive out loses nothing, so the next folder lists at once: eject closes it.
-    let (root, _) = open(&drive)?;
+    let root = open(&drive)?;
     let (folder, meta) = on_drive(&drive, &root, path)?;
     let path = path.unwrap_or_default();
     if !meta.is_dir() {
@@ -810,19 +646,8 @@ pub fn import(asked: Import) -> Result<()> {
             )
         );
     }
-    let (root, mounted_here) = open(&drive)?;
-    let copied = copy_in(&asked, &drive, &slug, &container, &root);
-    if mounted_here {
-        // Closed again as it was found, so it can be pulled out (or ejected) at once.
-        if let Err(err) = udisksctl(&["unmount", "-b", &drive.device, "--no-user-interaction"]) {
-            crate::ui::warn(&format!(
-                "{} could not be closed again: {}",
-                drive.called(),
-                err.0
-            ));
-        }
-    }
-    copied
+    let root = open(&drive)?;
+    copy_in(&asked, &drive, &slug, &container, &root)
 }
 
 /// The copy itself, from `root` (where the drive is open) into the sandbox.
@@ -996,93 +821,12 @@ fn report_progress(json: bool, bytes: u64, total: u64) {
     ));
 }
 
-/// `ic os drives eject <device>`: every part of the drive closed, then the drive powered off, so it can be pulled out.
+/// `ic os drives eject <device>`: every part of the drive closed, so it can be pulled out.
 pub fn eject(device: &str) -> Result<()> {
     let drive = listed(device)?;
-    if base::here() {
-        base::tell(&json!({ "Eject": { "device": drive.disk } }), UDISKS_LIMIT)?;
-        crate::ui::done(&format!("{} can be pulled out now.", drive.called()));
-        return Ok(());
-    }
-    let parts: Vec<Drive> = read_drives()?
-        .into_iter()
-        .filter(|found| found.disk == drive.disk)
-        .collect();
-    for part in parts.iter().filter(|part| part.mounted_at.is_some()) {
-        udisksctl(&["unmount", "-b", &part.device, "--no-user-interaction"]).map_err(|err| {
-            Fail(format!(
-                "{} is still in use, so it was not ejected: close what uses it and try again. ({})",
-                part.called(),
-                err.0
-            ))
-        })?;
-    }
-    udisksctl(&["power-off", "-b", &drive.disk, "--no-user-interaction"])?;
+    base::tell(&json!({ "Eject": { "device": drive.disk } }), OPEN_LIMIT)?;
     crate::ui::done(&format!("{} can be pulled out now.", drive.called()));
     Ok(())
-}
-
-#[cfg(test)]
-pub(crate) mod fixture {
-    use serde_json::{json, Value};
-
-    /// `lsblk -J -b -o NAME,PATH,TYPE,SIZE,RM,HOTPLUG,RO,TRAN,LABEL,FSTYPE,MOUNTPOINTS,MODEL` from util-linux 2.41 (the
-    /// shape recorded on a 2.41.5 machine), on an Intentic OS laptop: its NVMe system disk, zram swap, a USB stick, a
-    /// USB disk already open with a Windows reserved partition, a read-only stick with no partitions, an SD card, the
-    /// eMMC beside it, and a USB disk the owner mounted for backups (part of the machine, so never listed).
-    pub fn lsblk() -> Value {
-        let size = 7385_u64 * 1_048_576;
-        json!({ "blockdevices": [
-            { "name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "size": 512110190592u64, "rm": false, "hotplug": false,
-              "ro": false, "tran": "nvme", "label": null, "fstype": null, "mountpoints": [null], "model": "Samsung SSD 980 PRO 500GB",
-              "children": [
-                { "name": "nvme0n1p1", "path": "/dev/nvme0n1p1", "type": "part", "size": 629145600, "rm": false, "hotplug": false,
-                  "ro": false, "tran": "nvme", "label": "EFI-SYSTEM", "fstype": "vfat", "mountpoints": ["/boot/efi"], "model": null },
-                { "name": "nvme0n1p2", "path": "/dev/nvme0n1p2", "type": "part", "size": 1073741824, "rm": false, "hotplug": false,
-                  "ro": false, "tran": "nvme", "label": "boot", "fstype": "ext4", "mountpoints": ["/boot"], "model": null },
-                { "name": "nvme0n1p3", "path": "/dev/nvme0n1p3", "type": "part", "size": 510407303168u64, "rm": false, "hotplug": false,
-                  "ro": false, "tran": "nvme", "label": "root", "fstype": "xfs", "mountpoints": ["/var", "/etc", "/sysroot"], "model": null }
-              ] },
-            { "name": "zram0", "path": "/dev/zram0", "type": "disk", "size": 8589934592u64, "rm": false, "hotplug": false,
-              "ro": false, "tran": null, "label": null, "fstype": "swap", "mountpoints": ["[SWAP]"], "model": null },
-            { "name": "sda", "path": "/dev/sda", "type": "disk", "size": 7747928064u64, "rm": true, "hotplug": true,
-              "ro": false, "tran": "usb", "label": null, "fstype": null, "mountpoints": [], "model": "DataTraveler 3.0 ",
-              "children": [
-                { "name": "sda1", "path": "/dev/sda1", "type": "part", "size": size, "rm": true, "hotplug": true,
-                  "ro": false, "tran": "usb", "label": "KINGSTON", "fstype": "vfat", "mountpoints": [null], "model": null }
-              ] },
-            { "name": "sdb", "path": "/dev/sdb", "type": "disk", "size": 1000204886016u64, "rm": false, "hotplug": true,
-              "ro": false, "tran": "usb", "label": null, "fstype": null, "mountpoints": [], "model": "Expansion HDD   ",
-              "children": [
-                { "name": "sdb1", "path": "/dev/sdb1", "type": "part", "size": 1000203091968u64, "rm": false, "hotplug": true,
-                  "ro": false, "tran": "usb", "label": "Photos", "fstype": "exfat", "mountpoints": ["/run/media/intentic/Photos"], "model": null },
-                { "name": "sdb2", "path": "/dev/sdb2", "type": "part", "size": 16777216, "rm": false, "hotplug": true,
-                  "ro": false, "tran": "usb", "label": null, "fstype": null, "mountpoints": [], "model": null }
-              ] },
-            { "name": "sdc", "path": "/dev/sdc", "type": "disk", "size": 4026531840u64, "rm": true, "hotplug": true,
-              "ro": true, "tran": "usb", "label": null, "fstype": "vfat", "mountpoints": [], "model": "Flash Disk" },
-            { "name": "mmcblk0", "path": "/dev/mmcblk0", "type": "disk", "size": 63864569856u64, "rm": false, "hotplug": false,
-              "ro": false, "tran": null, "label": null, "fstype": null, "mountpoints": [], "model": null,
-              "children": [
-                { "name": "mmcblk0p1", "path": "/dev/mmcblk0p1", "type": "part", "size": 63848939520u64, "rm": false, "hotplug": false,
-                  "ro": false, "tran": null, "label": "CANON_DC", "fstype": "exfat", "mountpoints": [], "model": null }
-              ] },
-            { "name": "mmcblk1", "path": "/dev/mmcblk1", "type": "disk", "size": 31268536320u64, "rm": false, "hotplug": false,
-              "ro": false, "tran": null, "label": null, "fstype": null, "mountpoints": [], "model": null,
-              "children": [
-                { "name": "mmcblk1p1", "path": "/dev/mmcblk1p1", "type": "part", "size": 31267487744u64, "rm": false, "hotplug": false,
-                  "ro": false, "tran": null, "label": null, "fstype": "ext4", "mountpoints": [], "model": null }
-              ] },
-            { "name": "mmcblk1boot0", "path": "/dev/mmcblk1boot0", "type": "disk", "size": 4194304, "rm": false, "hotplug": false,
-              "ro": true, "tran": null, "label": null, "fstype": null, "mountpoints": [], "model": null },
-            { "name": "sdd", "path": "/dev/sdd", "type": "disk", "size": 2000398934016u64, "rm": false, "hotplug": true,
-              "ro": false, "tran": "usb", "label": null, "fstype": null, "mountpoints": [], "model": "Backup Plus",
-              "children": [
-                { "name": "sdd1", "path": "/dev/sdd1", "type": "part", "size": 2000397795328u64, "rm": false, "hotplug": true,
-                  "ro": false, "tran": "usb", "label": "backups", "fstype": "ext4", "mountpoints": ["/var/srv/backups"], "model": null }
-              ] }
-        ] })
-    }
 }
 
 #[cfg(test)]
@@ -1096,21 +840,28 @@ mod tests {
         .expect("the golden file is JSON")
     }
 
+    /// What the base lists: a USB stick, a USB disk that is open already, a read-only stick with no partitions, an SD card,
+    /// and a stick with nothing on it.
+    fn plugged_in() -> Vec<Drive> {
+        drives(&json!({ "drives": [
+            { "device": "/dev/sda1", "disk": "/dev/sda", "label": " KINGSTON ", "size": 7_743_733_760u64, "filesystem": "vfat",
+              "mountedAt": "", "readOnly": false, "model": "DataTraveler 3.0 ", "kind": "usb" },
+            { "device": "/dev/sdb1", "disk": "/dev/sdb", "label": "Photos", "size": 1_000_203_091_968u64, "filesystem": "exfat",
+              "mountedAt": "/run/media/intentic/Photos", "readOnly": false, "model": "Expansion HDD", "kind": "usb" },
+            { "device": "/dev/sdc", "disk": "/dev/sdc", "label": "", "size": 4_026_531_840u64, "filesystem": "vfat",
+              "mountedAt": "", "readOnly": true, "model": "Flash Disk", "kind": "usb" },
+            { "device": "/dev/mmcblk0p1", "disk": "/dev/mmcblk0", "label": "CANON_DC", "size": 63_848_939_520u64, "filesystem": "exfat",
+              "mountedAt": "", "readOnly": false, "model": "", "kind": "card" },
+            { "device": "/dev/sdd", "disk": "/dev/sdd", "label": "", "size": 1000, "filesystem": "",
+              "mountedAt": "", "readOnly": false, "model": "", "kind": "usb" },
+        ] }))
+    }
+
     #[test]
-    fn only_removable_drives_are_listed_and_never_one_the_machine_uses() {
-        let found = drives(&fixture::lsblk());
-        let devices: Vec<&str> = found.iter().map(|drive| drive.device.as_str()).collect();
-        // Not the NVMe system disk, not zram, not the eMMC, not the backup disk mounted under /var, not a partition with
-        // no filesystem.
+    fn every_drives_answer_the_contract_shows_is_the_shape_made_here() {
+        assert_eq!(list_value(&plugged_in()), golden()["drives"][0]);
         assert_eq!(
-            devices,
-            vec!["/dev/sda1", "/dev/sdb1", "/dev/sdc", "/dev/mmcblk0p1"]
-        );
-        assert_eq!(found[0].disk, "/dev/sda");
-        assert_eq!(found[2].disk, "/dev/sdc");
-        assert_eq!(list_value(&found), golden()["drives"][0]);
-        assert_eq!(
-            list_value(&drives(&json!({ "blockdevices": [] }))),
+            list_value(&drives(&json!({ "drives": [] }))),
             golden()["drives"][1]
         );
         assert_eq!(drives(&json!({})), vec![]);
@@ -1118,7 +869,7 @@ mod tests {
 
     #[test]
     fn a_drive_is_called_by_its_label_else_its_model_else_its_kind() {
-        let found = drives(&fixture::lsblk());
+        let found = plugged_in();
         assert_eq!(found[0].called(), "KINGSTON");
         assert_eq!(found[2].called(), "Flash Disk");
         let mut card = found[3].clone();
@@ -1396,16 +1147,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_tools_say_is_read() {
-        assert_eq!(
-            mounted_at("Mounted /dev/sda1 at /run/media/intentic/KINGSTON\n"),
-            Some("/run/media/intentic/KINGSTON".to_string())
-        );
-        assert_eq!(
-            mounted_at("Mounted /dev/sda1 at /run/media/intentic/KINGSTON.\n"),
-            Some("/run/media/intentic/KINGSTON".to_string())
-        );
-        assert_eq!(mounted_at("Error mounting /dev/sda1"), None);
+    fn free_room_is_read_and_said() {
         let df = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sdb1        102626232  45678912  51684000      47% /work\n";
         assert_eq!(free_bytes(df), Some(51_684_000 * 1024));
         assert_eq!(free_bytes("Filesystem 1024-blocks\n"), None);
@@ -1493,7 +1235,7 @@ mod tests {
         std::os::unix::fs::symlink("/etc", root.join("out")).unwrap();
         std::os::unix::fs::symlink(dir.path().join("elsewhere"), root.join("beside")).unwrap();
         std::os::unix::fs::symlink("DCIM/100CANON", root.join("latest")).unwrap();
-        let drive = drives(&fixture::lsblk()).remove(0);
+        let drive = plugged_in().remove(0);
         let root = root.to_str().unwrap();
         let (top, meta) = on_drive(&drive, root, None).unwrap();
         assert!(meta.is_dir());

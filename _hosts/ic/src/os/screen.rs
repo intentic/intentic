@@ -42,7 +42,7 @@ mod wayland;
  * client can claim: the sway rules match that engine for a focused window with a hairline frame, and this service leaves
  * its fullscreen alone. Withdrawn, the trusted engine's windows are closed like those of a sandbox no longer allowed:
  * a connection made through the trusted listener keeps its context for as long as it lives. Since the frame no longer
- * tells the system's windows from a sandbox's, Ctrl+Alt+Delete (config.d/50-sandbox-windows.conf) is the key no client
+ * tells the system's windows from a sandbox's, Ctrl+Alt+Delete (the session's sandbox-windows.conf) is the key no client
  * can hold or draw: it takes every sandbox window out of fullscreen and brings back the system's bar. Only the owner
  * grants trust: no device tool asks for it, and a command marked as an agent's is refused here ([`set_allowed`]).
  *
@@ -107,10 +107,7 @@ const DOCKER_EVENTS: [&str; 15] = [
 /// sandbox: a listener replaced after a sway restart then reaches containers already running. Only security-context
 /// listeners ever go here, never sway's own socket.
 fn session_folder(paths: &Paths) -> PathBuf {
-    paths.at(&format!(
-        "/run/user/{}/intentic",
-        super::tool::intentic_uid()
-    ))
+    paths.at(&format!("/run/user/{}/intentic", super::tool::INTENTIC_UID))
 }
 
 fn root(paths: &Paths) -> PathBuf {
@@ -220,7 +217,7 @@ fn private_directory(path: &Path) -> Result<()> {
         bail!("{} must be a directory, not a link.", path.display());
     }
     // connect/recreate can run as root; Docker must never get to create a root-owned mount source for us.
-    let uid = super::tool::intentic_uid();
+    let uid = super::tool::INTENTIC_UID;
     std::os::unix::fs::chown(path, Some(uid), Some(uid))
         .and_then(|()| fs::set_permissions(path, fs::Permissions::from_mode(0o700)))
         .map_err(|err| {
@@ -769,7 +766,7 @@ fn serve_session(paths: &Paths) -> Result<()> {
         );
     }
     let mut compositor = wayland::Compositor::connect()?;
-    // tmpfiles creates this setgid directory outside all sandbox mounts. Older desktops lack it.
+    // The setgid folder the base makes for it, outside all sandbox mounts. A machine without it has no such browser.
     let browser = paths.at("/run/intentic-browser");
     let _browser_listener = if browser.is_dir() {
         let listener = compositor.browser(&browser)?;
@@ -985,7 +982,7 @@ mod tests {
         let paths = Paths::under(Path::new("/tmp/os"));
         assert_eq!(
             directory(&paths, "work").unwrap(),
-            Path::new("/tmp/os/run/user/1990/intentic/screen/work")
+            Path::new("/tmp/os/run/user/1000/intentic/screen/work")
         );
         for slug in ["../work", "/work", "work/other", "", "a..b"] {
             assert!(directory(&paths, slug).is_err());
@@ -1226,9 +1223,8 @@ mod tests {
     /// The service's engines and sway's rules are one decision in two files: the rules must match exactly these.
     #[test]
     fn the_sway_rules_match_each_engine_and_the_attention_key_cannot_be_held() {
-        let rules = include_str!(
-            "../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
-        );
+        let rules =
+            include_str!("../../../os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf");
         let pattern =
             |engine: &str| format!("[sandbox_engine=\"^{}$\"]", engine.replace('.', "\\."));
         let ordinary = pattern(ENGINE);

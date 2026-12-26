@@ -19,8 +19,8 @@ export const strengthOf = (signal: number): Strength => {
     return signal >= 25 ? 2 : 1;
 };
 
-/** How this computer is online, as the first line about it says it. A cable's connection is NetworkManager's own name
- *  ("Wired connection 1"), which says nothing a person needs, so it is not repeated. */
+/** How this computer is online, as the first line about it says it. A cable's connection is named for its
+ *  port ("eth0"), which says nothing a person needs, so it is not repeated. */
 export type Online =
     | { readonly kind: `wifi`; readonly name: string | undefined; readonly strength: Strength | undefined }
     | { readonly kind: `wired` }

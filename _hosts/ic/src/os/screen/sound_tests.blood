@@ -6,7 +6,7 @@ const FAST: Timing = Timing { idle: std.time.millis(300), retry: std.time.millis
 test "the pipe is in each sandboxs own screen folder and never traverses" {
     provide { std.sys.Env.Test, std.sys.MemFs } {
         let paths = ic.os.Paths { root: "/tmp/os" }
-        assert pipe_path(paths, "work")? == "/tmp/os/run/user/1990/intentic/screen/work/sound"
+        assert pipe_path(paths, "work")? == "/tmp/os/run/user/1000/intentic/screen/work/sound"
         for slug in ["../work", "/work", "work/other", "", "a..b"] { assert (try pipe_path(paths, slug)).is_err() }
     }
 }

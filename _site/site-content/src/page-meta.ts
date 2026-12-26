@@ -99,11 +99,11 @@ export const pageMeta: Record<string, PageMeta> = {
         description: "One command on a VPS, home server or old workstation. No open ports, free with no hour limit, and one command removes it.",
         datePublished: "2026-12-22",
     },
-    // The dedicated OS page. Claims match _hosts/README.md and os-image/README.md: what holds by default, not at best.
+    // The dedicated OS page. Claims match _hosts/os/README.md: what holds by default, not at best.
     "/os/": {
         title: "Intentic OS · A spare PC as a machine for your AI agents",
         description:
-            "Intentic OS turns a spare x86-64 PC into a dedicated machine for intentic sandboxes: an immutable Fedora bootc system with Docker, encrypted disk and updates that roll back.",
+            "Intentic OS turns a spare x86-64 PC into a dedicated machine for intentic sandboxes: one read-only system with Docker, an encrypted disk and updates that roll back.",
         datePublished: "2026-11-21",
     },
     // Entries come from GitHub Releases at build; description says what changed, not version numbers.

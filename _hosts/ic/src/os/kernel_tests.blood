@@ -92,12 +92,7 @@ test "a device is told from a file and a kernel file is written without being ma
         assert Kernel.write_now("$dir/none", "1") == .Some("No such file or directory (os error 2)")
         assert !ic.files.exists("$dir/none")
         assert Kernel.write_now("$dir/file", "abc") is .None
-        let reads: Vec<(u64, str)> = [(4, "abc3"), (100, "abc3456789"), (0, "")]
-        for (most, holds) in reads {
-            assert std.text.from_utf8_lossy(Kernel.read_quietly("$dir/file", most) ?? []) == holds
-        }
-        assert Kernel.read_quietly("$dir/none", 4) is .None
-        assert Kernel.read_quietly(dir, 4) is .None
+        assert ic.files.text("$dir/file") == .Some("abc3456789")
     }
 }
 

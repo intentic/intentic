@@ -89,7 +89,7 @@ test "controllers need selinux enforcing labelled containers no device switch an
         (absent, "SELinux is not enforcing"),
         (bare, "--selinux-enabled"),
         (open, "container_use_devices"),
-        (unmounted, "run-intentic-input.mount"),
+        (unmounted, "no tmpfs of its own"),
     ] {
         assert (controllers_blocker(machine) ?? "").contains(says)
     }

@@ -415,14 +415,14 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
 
 | Tool | What it does |
 | --- | --- |
-| \`mcp__devices__os_status\` | The OS as JSON: edition, version, channel, the booted, staged and rollback deployments, whether the next boot changes anything, and this boot's health verdict. |
+| \`mcp__devices__os_status\` | The OS as JSON: edition, version, channel, the system that runs, the one staged and the one to go back to, whether the next boot changes anything, and this boot's health verdict. |
 | \`mcp__devices__os_update\` | \`check\` asks whether a newer image is out; \`stage\` downloads it for the next boot and restarts nothing; \`apply\` stages it and reboots the machine into it. |
-| \`mcp__devices__os_rollback\` | Queue the previous deployment for the next boot, or \`apply: true\` to reboot into it now. |
+| \`mcp__devices__os_rollback\` | Queue the previous system for the next boot, or \`apply: true\` to reboot into it now. |
 | \`mcp__devices__os_reboot\` | Reboot the orderly way: every sandbox is left a note to pick up again, then the machine restarts. |
 | \`mcp__devices__os_channel\` | Follow \`stable\` or \`beta\`: stages that channel's image for the next boot, restarts nothing. |
 
 1. **Manage the sandboxes and the OS only through the device tools**: these and the sandbox tools above. Never ask for
-   the Docker socket, and do not manage either with \`bootc\` or \`docker\` through \`run_command\`: \`ic\` keeps the
+   the Docker socket, and do not manage either with \`os\` or \`docker\` through \`run_command\`: \`ic\` keeps the
    records every sandbox's resume and the next boot's health check read, and the same switch governs both spellings.
 2. **\`os_status\` first**, before any other OS call, and whenever the owner asks how the box is.
 3. **Stage updates freely** when "Manage sandboxes on this device" is on: \`os_update\` with \`stage\`, and
@@ -431,11 +431,11 @@ the first sandbox paired with a box is the one meant to look after it. Its OS ha
    \`apply\` and \`os_reboot\` restart the whole machine, and every sandbox on it with it, this one included: your turn
    ends with the call. Say what will happen and what is staged, ask, and wait for their answer.
 5. **After a reboot**, in the next turn: \`os_status\` (\`health\`: its verdict, and which checks \`failed\`) and
-   \`list_sandboxes\` (everything that ran before is running again). A boot that keeps failing its health checks is
-   rebooted by greenboot and, after three tries, rolled back to the previous deployment by itself: if \`booted\` is not
-   the version you staged, that is what happened, and the owner should hear it from you. \`os_status\` then names that
-   image under \`failedUpdate\`. It is never staged again (\`os_update\` \`check\` names it under \`failed\`, and
-   \`stage\` downloads nothing): do not try to install it some other way, and wait for the channel's next image.
+   \`list_sandboxes\` (everything that ran before is running again). A new system whose first start does not come
+   up healthy goes back to the previous one by itself: if \`booted\` is not the version you staged, that is what
+   happened, and the owner should hear it from you. \`os_status\` then names that image under \`failedUpdate\`. It is
+   never staged again (\`os_update\` \`check\` names it under \`failed\`, and \`stage\` downloads nothing): do not try
+   to install it some other way, and wait for the channel's next image.
 
 Its settings have tools of their own too, the same things a person changes in System settings on its own screen:
 
@@ -469,8 +469,7 @@ Its settings have tools of their own too, the same things a person changes in Sy
 1. **Read before you change**: \`os_network_status\` or \`os_wifi_list\` before a Wi-Fi change, \`os_sound_outputs\`
    or \`os_sound_inputs\` before switching to another (an id can change when a device is plugged in again),
    \`os_display_list\` before a mode, \`os_keyboard_layouts\` before a layout, \`os_drives_list\` before an import or an
-   eject. Use these rather than \`nmcli\`, \`wpctl\`, \`swaymsg\`, \`timedatectl\` or \`udisksctl\` through
-   \`run_command\`.
+   eject. Use these rather than \`wpctl\`, \`swaymsg\` or \`os\` through \`run_command\`.
 2. **Reading takes "Run commands" or "Manage sandboxes on this device"; every change takes "Manage sandboxes on this
    device"**: Wi-Fi, sound, screens, the keyboard, the pointer, the time zone, and importing or ejecting a drive.
 3. **Never ask for a Wi-Fi password in chat**: it would stay in the transcript. When a network needs one, ask the owner

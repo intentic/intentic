@@ -3,38 +3,35 @@ namespace ic.os.cgroups
 const ID: str = "4f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b"
 
 test "a processs cgroup is the unified one and never the root" {
-    assert unified("0::/system.slice/docker-abc.scope\n") == .Some("/system.slice/docker-abc.scope")
-    assert unified("12:devices:/docker/abc\n0::/docker/abc\n") == .Some("/docker/abc")
+    assert unified("0::/work/abc\n") == .Some("/work/abc")
+    assert unified("12:devices:/docker/abc\n0::/work/abc\n") == .Some("/work/abc")
     // Never every process on the machine.
     assert unified("0::/\n") == .None
-    assert unified("12:devices:/docker/abc\n") == .None
-    assert unified("0::system.slice\n") == .None
+    assert unified("12:devices:/work/abc\n") == .None
+    assert unified("0::work\n") == .None
     assert unified("") == .None
 }
 
 test "a containers cgroup is the shortest prefix named for it" {
-    let scope = "/system.slice/docker-$ID.scope"
-    assert of_container(scope, ID) == .Some(scope.clone())
+    let own = "/work/$ID"
+    assert of_container(own, ID) == .Some(own.clone())
     // Its init moved into a cgroup of the sandbox's own, or one the sandbox named after the container itself.
-    assert of_container("$scope/init", ID) == .Some(scope.clone())
-    assert of_container("$scope/daemon/docker-$ID.scope", ID) == .Some(scope.clone())
-    // Docker's cgroupfs driver.
-    assert of_container("/docker/$ID", ID) == .Some("/docker/$ID")
+    assert of_container("$own/init", ID) == .Some(own.clone())
+    assert of_container("$own/daemon/$ID", ID) == .Some(own.clone())
     // Not this container's, not a path, or not an id.
-    assert of_container("/system.slice/docker-0123456789ab.scope", ID) == .None
+    assert of_container("/work/0123456789ab", ID) == .None
     assert of_container("/", ID) == .None
-    assert of_container("system.slice/docker-$ID.scope", ID) == .None
-    assert of_container("/system.slice/../docker-$ID.scope", ID) == .None
-    assert of_container("/system.slice/docker-.scope", "") == .None
+    assert of_container("work/$ID", ID) == .None
+    assert of_container("/work/../$ID", ID) == .None
+    assert of_container("/work/", "") == .None
     assert of_container("/x/../../etc", "../../etc") == .None
 }
 
 test "the cgroups above one go from the root down to its parent" {
-    assert above("/user.slice") == ["/"]
-    assert above("/system.slice/docker-$ID.scope") == ["/", "/system.slice"]
-    assert above("/docker/$ID") == ["/", "/docker"]
+    assert above("/os") == ["/"]
+    assert above("/work/$ID") == ["/", "/work"]
     assert file_in("/", "cgroup.subtree_control") == "/cgroup.subtree_control"
-    assert file_in("/user.slice", "dmem.low") == "/user.slice/dmem.low"
+    assert file_in("/os", "dmem.low") == "/os/dmem.low"
 }
 
 test "a containers processes are those of its group and of every one below it" {

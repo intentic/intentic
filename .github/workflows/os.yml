@@ -1,476 +1,69 @@
-# INTENTIC OS IMAGES: built, booted, signed and published.
+# INTENTIC OS (_hosts/os): built and run in virtual machines. Nothing publishes it yet: its releases have no key to be
+# signed with (_hosts/os/README.md).
 #
-# Two channels, two sources. `beta` is main: every push that touches the OS's files or `ic` builds both editions with
-# an `ic` compiled from that commit. `stable` is a release: release.yml's dispatch-publish.sh starts this AT THE TAG v<x>
-# (a `release: published` trigger never fired, since the Release is published with GITHUB_TOKEN, whose events start no
-# workflow), and it builds both editions from that release's own `ic` and desktop app.
+# Every change to it, or to the `ic` it carries, builds the kernel, the base and the test images, and runs the whole system
+# through QEMU (_hosts/os/test/system.py): an install, a restart, the disk's key, updates that are good, bad and dead,
+# Wi-Fi, drives and microVMs. Left out are the desktop, 3 GB of programs, and `sandbox`, which fetches a released image.
 #
-# Each edition is built and booted in a VM (smoke.sh) in a job of its own, the two side by side, and only an image that
-# booted goes up, under `:candidate-<channel>`, a tag no machine follows. Once both have booted, `publish` signs each
-# candidate by digest with the OS signing key (cosign, see _hosts/os-image/README.md,
-# "Signed updates"), checks that signature against the public key the images carry, and only then points `:<channel>`
-# (and `:<x>` for stable) at those digests. A stable release then makes the installer ISO and a VM disk, installs from
-# the ISO, and publishes both to R2, where intentic.dev/os/iso serves them.
-#
-# A machine on a channel follows it by itself: intentic-os-update.timer stages what the tag points at, and the
-# owner (or the agent, with the owner's yes) reboots into it. So moving a channel tag here is releasing the OS: no
-# edition gets one that did not boot first, and every channel image must be signed.
-#
-# The NVIDIA image (ghcr.io/intentic/os-desktop-nvidia, the desktop edition with NVIDIA's modules signed by the machine
-# owner key) is a third leg, built only once the key's certificate is committed as _hosts/os-image/signing/mok.pem and
-# its private half is in the OS_MOK_PRIVATE_KEY secret (_hosts/os-image/README.md, "NVIDIA and the machine owner key").
-# Its leg does not hold the other two back: when NVIDIA's modules do not build against a new kernel, or its image does
-# not boot, the run says so and its channel stays on the last image that did, kernel and modules together.
-#
-# GitHub-hosted, not the self-hosted pool: the VM needs /dev/kvm, and bootc-image-builder a rootful podman, which the
-# hosted ubuntu image has and the pool's runners deliberately do not.
+# GitHub-hosted, for /dev/kvm. Nix is Ubuntu's own package; it only fetches and builds what
+# _hosts/os/nix pins. The kernel is compiled once for each configuration and then comes from the cache.
 name: OS
 
 on:
   push:
     branches: [main]
     paths:
-      - "_hosts/**"
-      # The system that is to take over from this one has a workflow of its own (os-next.yml).
-      - "!_hosts/os/**"
+      - "_hosts/os/**"
+      - "_hosts/ic/**"
       - ".github/workflows/os.yml"
   workflow_dispatch:
-    inputs:
-      push:
-        description: Push beta images from a branch build. A run at a v* tag is a stable release and always publishes.
-        type: boolean
-        default: false
 
 concurrency:
-  group: os-${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  group: os-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  # One version string for both editions, whichever leg starts first.
-  plan:
+  system:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      channel: ${{ steps.plan.outputs.channel }}
-      version: ${{ steps.plan.outputs.version }}
-      push: ${{ steps.keys.outputs.push || steps.plan.outputs.push }}
-      nvidia: ${{ steps.nvidia.outputs.nvidia }}
-      matrix: ${{ steps.nvidia.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: _hosts/os-image/signing
-
-      - name: What to build
-        id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          TAG: ${{ github.ref_name }}
-          PUSH_INPUT: ${{ inputs.push }}
-        run: |
-          if [[ "$REF" == refs/tags/v* ]]; then
-            channel=stable
-            version="${TAG#v}"
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid OS release version"; exit 1; }
-            push=true
-          else
-            channel=beta
-            version="0.0.0-beta.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
-            push=false
-            if [ "$EVENT" = push ] || [ "$PUSH_INPUT" = true ]; then push=true; fi
-          fi
-          printf 'channel=%s\nversion=%s\npush=%s\n' "$channel" "$version" "$push" >> "$GITHUB_OUTPUT"
-
-      # Nothing goes up unsigned. A release, or a dispatch that asked to publish, fails without the keys; a push to main
-      # still builds and boots both editions and publishes nothing, so the OS keeps being tested until the owner turns
-      # signing on (_hosts/os-image/README.md, "Signed updates").
-      - name: Require keys before pushing even a candidate
-        id: keys
-        if: steps.plan.outputs.push == 'true'
-        env:
-          HAS_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY != '' }}
-          EVENT: ${{ github.event_name }}
-          CHANNEL: ${{ steps.plan.outputs.channel }}
-        run: |
-          if test -s _hosts/os-image/signing/os.pub && test "$HAS_KEY" = true; then
-            echo "push=true" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = push ] && [ "$CHANNEL" = beta ]; then
-            echo "::warning title=OS images not published::signing/os.pub or OS_COSIGN_PRIVATE_KEY is missing, so this run builds and boots both editions and publishes nothing (_hosts/os-image/README.md, Signed updates)."
-            echo "push=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Public OS builds require signing/os.pub and OS_COSIGN_PRIVATE_KEY."
-            exit 1
-          fi
-
-      # The NVIDIA image is the certificate's: committed, it turns the image on, and the secret signs its modules.
-      # Without the secret there is nothing to sign with, so the leg is left out and the run says so.
-      - name: The NVIDIA image
-        id: nvidia
-        env:
-          MOK_KEY: ${{ secrets.OS_MOK_PRIVATE_KEY }}
-        run: |
-          editions='{"edition":"server","name":"os","nvidia":false},{"edition":"desktop","name":"os-desktop","nvidia":false}'
-          nvidia=false
-          if [ ! -f _hosts/os-image/signing/mok.pem ]; then
-            echo "::notice title=No NVIDIA image::_hosts/os-image/signing/mok.pem is not committed, so the NVIDIA image is not built (_hosts/os-image/README.md, NVIDIA and the machine owner key)."
-          elif [ -z "$MOK_KEY" ]; then
-            echo "::warning title=NVIDIA image not built::_hosts/os-image/signing/mok.pem is committed but the OS_MOK_PRIVATE_KEY secret is not set, so the NVIDIA modules cannot be signed and machines on ghcr.io/intentic/os-desktop-nvidia get nothing from this run."
-          else
-            nvidia=true
-            editions="$editions"',{"edition":"desktop","name":"os-desktop-nvidia","nvidia":true}'
-          fi
-          echo "nvidia=$nvidia" >> "$GITHUB_OUTPUT"
-          echo "matrix={\"include\":[$editions]}" >> "$GITHUB_OUTPUT"
-
-  # Build an edition, boot it, and push it as the channel's candidate. The desktop leg builds the server edition first
-  # (its base), so it takes longer; side by side, the two take about as long as the desktop leg alone. The NVIDIA leg,
-  # when there is one, builds both under its own image, and a failure there cancels neither of the others.
-  images:
-    needs: plan
-    name: images (${{ matrix.name }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    continue-on-error: ${{ matrix.nvidia }}
-    permissions:
-      contents: read
-      packages: write
-      # Whether the browser's engine was made by this repository's own workflow.
-      attestations: read
-    strategy:
-      fail-fast: true
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    timeout-minutes: 120
     env:
-      OS_ENGINE: sudo podman
-      CHANNEL: ${{ needs.plan.outputs.channel }}
-      VERSION: ${{ needs.plan.outputs.version }}
-      EDITION: ${{ matrix.edition }}
-      NAME: ${{ matrix.name }}
-      NVIDIA: ${{ matrix.nvidia }}
+      OS_WORK: /mnt/os-work
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Each edition is built and then rechunked (build.sh), so podman's store holds the base, both rechunked editions,
-      # the desktop's unchunked build and the rechunker's working copy at once, beside the OCI layouts the push reads:
-      # up to 20 GB during the desktop's rechunking (measured 2026-10-20), on top of the cargo build and the boot test's
-      # disk. The preinstalled SDKs this job never touches make the room.
-      - name: Disk space
+      - name: Room, KVM and Nix
         run: |
-          df -h /
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      - name: ic and the desktop app, from the release
-        if: needs.plan.outputs.channel == 'stable'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          mkdir -p _hosts/ic/dist-bin _editor/desktop-app/dist-bin
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern ic-linux-amd64 --dir _hosts/ic/dist-bin
-          if [ "$EDITION" = desktop ]; then
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*x86_64.rpm' --dir _editor/desktop-app/dist-bin
-          fi
-          chmod +x _hosts/ic/dist-bin/ic-linux-amd64
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q && sudo apt-get install -yq nix-bin
+          sudo usermod -aG nix-users "$USER"
+          sudo install -d -o "$USER" "$OS_WORK"
 
       - name: ic, from this commit
-        if: needs.plan.outputs.channel != 'stable'
         run: |
           bash _tools/scripts/build/build-ic.sh linux-x64
+          echo "IC=$PWD/_hosts/ic/dist-bin/ic-linux-amd64" >> "$GITHUB_ENV"
 
-      # The newest engine browser-engine.yml published, so that no machine has to fetch it; the program that runs on it
-      # comes with the app. While there is none, the image goes out with the browser on WebKitGTK, as the app does
-      # everywhere it finds no engine.
-      - name: Intentic Browser's engine
-        if: matrix.edition == 'desktop'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: _editor/browser-engine/scripts/newest.sh _editor/browser-engine/dist
+      - name: The kernel and the base
+        run: OS_ONLY=inputs sg nix-users -c "_hosts/os/build.sh $OS_WORK/out"
 
-      - name: KVM for the boot test
+      - name: The images
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          . "$OS_WORK/inputs"
+          OS_FIRMWARE= _hosts/os/test/make-images.sh "$OS_WORK/images"
 
-      - name: Build the ${{ matrix.name }} image
-        if: matrix.nvidia != true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash _hosts/os-image/build.sh --edition "$EDITION" --channel "$CHANNEL" --version "$VERSION"
-
-      # The desktop edition first, then the server edition it was built on goes, for the room the NVIDIA build and its
-      # rechunking take. The private key is written for build.sh, which hands it to the build as a secret no layer
-      # keeps, and deleted whichever way the build ends.
-      - name: Build the NVIDIA image
-        if: matrix.nvidia == true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MOK_KEY: ${{ secrets.OS_MOK_PRIVATE_KEY }}
+      - name: The system, in virtual machines
         run: |
-          bash _hosts/os-image/build.sh --edition desktop --channel "$CHANNEL" --version "$VERSION"
-          sudo podman rmi "ghcr.io/intentic/os:$CHANNEL" || true
-          sudo rm -rf _hosts/os-image/out/oci/os
-          key="$RUNNER_TEMP/mok.key"
-          (umask 077 && printf '%s\n' "$MOK_KEY" > "$key")
-          status=0
-          bash _hosts/os-image/build.sh --edition desktop --nvidia --mok-key "$key" --channel "$CHANNEL" --version "$VERSION" || status=$?
-          rm -f "$key"
-          exit "$status"
+          . "$OS_WORK/inputs"
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick cut keys disk signed attest programs drives settings wifi microvm update fetched early bad dead open passphrase welcome
 
-      # The desktop leg is done with the server edition it built on, and the NVIDIA leg with its desktop edition too;
-      # their images and OCI layouts give the boot test's disk the room. The builder image stays: disk.sh builds in it.
-      - name: Room for the boot test
-        if: matrix.edition == 'desktop'
-        run: |
-          sudo podman rmi "ghcr.io/intentic/os:$CHANNEL" || true
-          sudo rm -rf _hosts/os-image/out/oci/os
-          if [ "$NVIDIA" = true ]; then
-            sudo podman rmi "ghcr.io/intentic/os-desktop:$CHANNEL" || true
-            sudo rm -rf _hosts/os-image/out/oci/os-desktop
-          fi
-          sudo podman image prune -f
-          df -h /
-
-      - name: Verify the update policy inside the candidate
-        if: needs.plan.outputs.push == 'true'
-        run: |
-          image="ghcr.io/intentic/$NAME:$CHANNEL"
-          compare() {
-            sudo podman run --pull=never --rm --network none --entrypoint cat "$image" "$1" | cmp - "_hosts/os-image/signing/$2"
-          }
-          compare /usr/lib/intentic-os/signing/os.pub os.pub
-          compare /etc/containers/policy.json policy.json
-          compare /etc/containers/registries.d/intentic-os.yaml intentic-os.yaml
-
-      - name: Test local recovery access and interrupted enrollment
-        if: matrix.edition == 'server'
-        run: |
-          python3 _hosts/os-image/recovery-console-test.py
-          sudo podman run --pull=never --rm --network none -v "$PWD/_hosts/os-image:/test:ro" \
-            --entrypoint bash "ghcr.io/intentic/$NAME:$CHANNEL" /test/tpm-enroll-test.sh
-
-      - name: Boot it
-        run: bash _hosts/os-image/smoke.sh --image "ghcr.io/intentic/$NAME:$CHANNEL"
-
-      - uses: ./.github/actions/ghcr-login
-        if: needs.plan.outputs.push == 'true'
-        with:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # The login above is docker's; skopeo reads the same auth file. The image goes up from the OCI layout build.sh's
-      # rechunking wrote, byte for byte, not from podman's store: a push from the store drops the layer annotations
-      # the next build reads its layer layout from (build.sh, rechunk). Its digest is what publish signs and tags.
-      - name: Push the candidate
-        if: needs.plan.outputs.push == 'true'
-        run: |
-          export REGISTRY_AUTH_FILE="$HOME/.docker/config.json"
-          mkdir -p "$RUNNER_TEMP/digest"
-          skopeo copy --digestfile "$RUNNER_TEMP/digest/$NAME" \
-            "oci:_hosts/os-image/out/oci/$NAME" "docker://ghcr.io/intentic/$NAME:candidate-$CHANNEL"
-          echo "ghcr.io/intentic/$NAME@$(cat "$RUNNER_TEMP/digest/$NAME")"
-
-      - uses: ./.github/actions/upload-artifact-retry
-        if: needs.plan.outputs.push == 'true'
-        with:
-          name: os-digest-${{ matrix.name }}
-          path: ${{ runner.temp }}/digest/${{ matrix.name }}
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Boot log
-        if: always()
-        run: |
-          sudo cat _hosts/os-image/out/smoke/serial.log 2>/dev/null | tail -n 200 || true
-          sudo cat _hosts/os-image/out/smoke/journal.txt 2>/dev/null || true
-
-  # Both editions booted: sign them, move the channel's tags to them, and for a release make and test the installer.
-  # The NVIDIA image goes with them when its leg booted it; otherwise its channel stays where it was.
-  publish:
-    needs: [plan, images]
-    if: needs.plan.outputs.push == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env:
-      OS_ENGINE: sudo podman
-      CHANNEL: ${{ needs.plan.outputs.channel }}
-      VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/download-artifact-retry
-        with:
-          name: os-digest-os
-          path: ${{ runner.temp }}/digest
-      - uses: ./.github/actions/download-artifact-retry
-        with:
-          name: os-digest-os-desktop
-          path: ${{ runner.temp }}/digest
-      # Missing when the NVIDIA leg failed, which holds back nothing but the NVIDIA image.
-      - uses: ./.github/actions/download-artifact-retry
-        if: needs.plan.outputs.nvidia == 'true'
-        continue-on-error: true
-        with:
-          name: os-digest-os-desktop-nvidia
-          path: ${{ runner.temp }}/digest
-
-      - name: The candidates
-        id: digests
-        env:
-          NVIDIA: ${{ needs.plan.outputs.nvidia }}
-        run: |
-          for name in os os-desktop; do
-            digest="$(cat "$RUNNER_TEMP/digest/$name")"
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $name: $digest"; exit 1; }
-            echo "$name=$digest" >> "$GITHUB_OUTPUT"
-          done
-          if [ "$NVIDIA" = true ]; then
-            digest="$(cat "$RUNNER_TEMP/digest/os-desktop-nvidia" 2>/dev/null || true)"
-            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "os-desktop-nvidia=$digest" >> "$GITHUB_OUTPUT"
-            else
-              echo "::warning title=NVIDIA image held back::its leg did not build or boot it, so ghcr.io/intentic/os-desktop-nvidia:$CHANNEL stays on the last image that did."
-            fi
-          fi
-
-      - uses: ./.github/actions/ghcr-login
-        with:
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # The key's public half in the repository is what turns signing on, here and in the images: they carry it with a
-      # containers policy that refuses any image of ghcr.io/intentic it does not verify (Containerfile, "SIGNED
-      # UPDATES"). cosign 2, not 3: cosign 3 attaches its signatures as OCI referrers, which containers/image, and so
-      # bootc, does not read; it reads the `.sig` tags cosign 2 writes. No transparency log: the policy checks the key,
-      # and a public log of every beta build says nothing a machine checks.
-      - name: Sign
-        id: sign
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.OS_COSIGN_PASSWORD }}
-          OS: ${{ steps.digests.outputs.os }}
-          OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
-          OS_DESKTOP_NVIDIA: ${{ steps.digests.outputs.os-desktop-nvidia }}
-        run: |
-          key=_hosts/os-image/signing/os.pub
-          test -s "$key"
-          [ -n "$COSIGN_PRIVATE_KEY" ] || { echo "::error::$key is committed but the OS_COSIGN_PRIVATE_KEY secret is not set: an unsigned image would be refused by every machine."; exit 1; }
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
-          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  $RUNNER_TEMP/cosign" | sha256sum --check --status
-          chmod 0755 "$RUNNER_TEMP/cosign"
-          refs=("ghcr.io/intentic/os@$OS" "ghcr.io/intentic/os-desktop@$OS_DESKTOP")
-          [ -z "$OS_DESKTOP_NVIDIA" ] || refs+=("ghcr.io/intentic/os-desktop-nvidia@$OS_DESKTOP_NVIDIA")
-          for ref in "${refs[@]}"; do
-            "$RUNNER_TEMP/cosign" sign --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false "$ref"
-            "$RUNNER_TEMP/cosign" verify --key "$key" --insecure-ignore-tlog=true "$ref" > /dev/null
-            echo "signed and verified $ref"
-          done
-
-      # A tag is a manifest put: copying the candidate by digest uploads no layer again, and --preserve-digests refuses
-      # rather than rewrite it, so the channel names exactly the image that booted and was signed.
-      - name: Move the channel tags
-        env:
-          OS: ${{ steps.digests.outputs.os }}
-          OS_DESKTOP: ${{ steps.digests.outputs.os-desktop }}
-          OS_DESKTOP_NVIDIA: ${{ steps.digests.outputs.os-desktop-nvidia }}
-        run: |
-          export REGISTRY_AUTH_FILE="$HOME/.docker/config.json"
-          pairs=("os@$OS" "os-desktop@$OS_DESKTOP")
-          [ -z "$OS_DESKTOP_NVIDIA" ] || pairs+=("os-desktop-nvidia@$OS_DESKTOP_NVIDIA")
-          for pair in "${pairs[@]}"; do
-            repo="ghcr.io/intentic/${pair%@*}"
-            skopeo copy --preserve-digests "docker://$repo@${pair#*@}" "docker://$repo:$CHANNEL"
-            if [ "$CHANNEL" = stable ]; then
-              skopeo copy --preserve-digests "docker://$repo@${pair#*@}" "docker://$repo:$VERSION"
-            fi
-          done
-
-      # Provenance anyone can check before switching to an image: `gh attestation verify oci://ghcr.io/intentic/os:stable
-      # --owner intentic`. Machines do not check it (containers/image reads no attestation); they check the signature.
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/intentic/os
-          subject-digest: ${{ steps.digests.outputs.os }}
-          push-to-registry: true
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/intentic/os-desktop
-          subject-digest: ${{ steps.digests.outputs.os-desktop }}
-          push-to-registry: true
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.digests.outputs.os-desktop-nvidia != ''
-        with:
-          subject-name: ghcr.io/intentic/os-desktop-nvidia
-          subject-digest: ${{ steps.digests.outputs.os-desktop-nvidia }}
-          push-to-registry: true
-
-      - name: Disk space
-        if: needs.plan.outputs.channel == 'stable'
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      - name: KVM for the install test
-        if: needs.plan.outputs.channel == 'stable'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # bootc-image-builder reads the image from rootful podman's store, under the name the installed machine will follow.
-      - name: Installer and VM disk
-        if: needs.plan.outputs.channel == 'stable'
-        env:
-          OS: ${{ steps.digests.outputs.os }}
-        run: |
-          sudo podman pull --authfile "$HOME/.docker/config.json" "ghcr.io/intentic/os@$OS"
-          sudo podman tag "ghcr.io/intentic/os@$OS" ghcr.io/intentic/os:stable
-          bash _hosts/os-image/disk.sh --type iso --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/iso"
-          bash _hosts/os-image/disk.sh --type qcow2 --image ghcr.io/intentic/os:stable --out "$RUNNER_TEMP/qcow2"
-          sudo chown -R "$(id -u)" "$RUNNER_TEMP/iso" "$RUNNER_TEMP/qcow2"
-
-      # The installer as a person meets it: a blank disk, Secure Boot and a TPM (software ones), an unattended install,
-      # then a first boot that must unlock its encrypted root by itself.
-      - name: Install from the ISO
-        if: needs.plan.outputs.channel == 'stable'
-        run: bash _hosts/os-image/install-test.sh --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --out "$RUNNER_TEMP/install-test"
-
-      - name: Sign and verify installer checksums
-        if: needs.plan.outputs.channel == 'stable'
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.OS_COSIGN_PASSWORD }}
-          COSIGN: ${{ runner.temp }}/cosign
-        run: bash _hosts/os-image/sign-download.sh "$VERSION" "$RUNNER_TEMP/iso/bootiso/install.iso" "$RUNNER_TEMP/qcow2/qcow2/disk.qcow2" "$RUNNER_TEMP/SHA256SUMS.sig"
-
-      # THE DOWNLOAD. The VM disk is about 2 GB, at a release asset's 2 GiB cap, so both files go to the R2 bucket the
-      # site worker binds (_site/site/wrangler.jsonc), under os/<version>/, with os/stable.json written last: the worker
-      # reads that manifest for /os/iso, /os/qcow2 and /os/latest.json, so it never names a file that is not up yet.
-      # Only an ISO that installed and booted above gets here. The newest three versions stay; older ones are deleted.
-      - name: Publish the installer to intentic.dev/os
-        if: needs.plan.outputs.channel == 'stable'
-        env:
-          COSIGN: ${{ runner.temp }}/cosign
-          SIGNATURE: ${{ runner.temp }}/SHA256SUMS.sig
-          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_OS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_OS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          # R2 takes the CRC checksums newer AWS CLIs add to every upload only partly; ask for them where required.
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-        run: bash _hosts/os-image/publish-download.sh --version "$VERSION" --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --qcow2 "$RUNNER_TEMP/qcow2/qcow2/disk.qcow2"
+      - name: What the machines said
+        if: failure()
+        run: tail -n 100 "$OS_WORK"/vm/*/console.log || true

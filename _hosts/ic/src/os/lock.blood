@@ -1,14 +1,13 @@
 /// The desktop's optional screen PIN. It is the lock screen's own secret, never an account password: ic keeps a salted
 /// hash of it in a folder only the `intentic` user can read, and the lock screen asks ic (`ic os lock check`, through
-/// pam_exec in the desktop image's /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
+/// pam_exec in /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
 /// password stays locked, so no login (a console, the session's text prompt, SSH) ever accepts the PIN, and the PIN is
 /// never a way in to the account that runs Docker.
 ///
-/// Whether the screen locks is whether a PIN is stored, and nothing else. The session's lock lines are the image's
-/// (/usr/share/intentic-os/sway/config.d/60-lock.conf) and do nothing without a PIN, and the idle delay sits beside the
-/// PIN, so all of it is in /var, which every bootc deployment shares: a rollback past the day a PIN was set still boots
-/// with the lock. The desktop image's intentic-lock-migrate.service moves the delay of an older machine's
-/// /etc/intentic/sway.d/60-lock.conf here and removes that file.
+/// Whether the screen locks is whether a PIN is stored, and nothing else. The session starts the image's
+/// `/usr/lib/os/desktop/screen-lock` and `idle-lock`, which do nothing without a PIN, and the idle delay sits beside the
+/// PIN, so all of it is in /var, which both of the machine's systems share: going back past the day a PIN was set still
+/// starts with the lock.
 namespace ic.os.lock
 
 /// PBKDF2-HMAC-SHA256 rounds. Only the account the PIN protects can read the hash, so the lockout below is what stands
@@ -135,14 +134,14 @@ fn attempts(paths: ic.os.Paths) -> Attempts needs { std.sys.Fs } {
     if misses > 0xffff_ffff { Attempts {} } else { Attempts { misses: misses.to_u32(), wait_until } }
 }
 
-/// Writes one of the lock's files. A folder root makes for it is handed to `intentic`, whose lock screen reads it: `sudo
-/// ic os lock set-pin` at a console must not leave a PIN the session can never check.
+/// Writes one of the lock's files. A folder root makes for it is handed to `intentic`, whose lock screen reads it: `ic
+/// os lock set-pin` as root must not leave a PIN the session can never check.
 fn keep(paths: ic.os.Paths, name: str, text: str) needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     let base = paths.at(KEPT)
     if (try std.sys.Fs.make_dir_all(base)) is .Err(e) {
         fail ic.Fail { said: "Could not make ${folder(paths)}: ${bounded.words(e.kind)}." }
     }
-    let hand = ic.os.kernel.Hand.FromRoot { user: ic.os.tool.intentic_uid() }
+    let hand = ic.os.kernel.Hand.FromRoot { user: ic.os.tool.INTENTIC_UID }
     try { ic.os.kernel.Kernel.private_file(base, [OWN], name, std.bytes.of_str(text), hand)? } catch {
         unmade => fail ic.Fail {
             said: match unmade.step {
@@ -207,24 +206,12 @@ pub fn check() needs { ic.Device } fails { ic.Fail } {
     verify(ic.os.Paths.here(), pin.view_of()[..end], ic.util.now_ms() / 1000)?
 }
 
-/// Starts the session's idle lock again with what is stored now, or stops it when no PIN is. The next login reads the
-/// same files, so with no desktop session there is nothing to do now. The session is looked for rather than read off
-/// SWAYSOCK: the machine agent that may call this starts before sway and has none.
+/// Starts the session's idle lock again with what is stored now, or ends it when no PIN is. The next session reads the
+/// same files, so with none there is nothing to do now. The session is looked for rather than read off SWAYSOCK: the
+/// machine agent that may call this starts before sway and has none. No service manager holds the idle lock: the one that
+/// runs is ended, and sway starts it again as its own.
 fn apply(enabled: bool) needs { bounded.Programs, std.sys.Env, std.sys.Fs, sway_ipc.Compositor } fails { ic.Fail } {
     let .Some(sway) = ic.os.sway.socket() else { return }
-    if ic.os.base.here() { return apply_on_base(sway, enabled)? }
-    let verb = if enabled { "restart" } else { "stop" }
-    let cmd = bounded.cmd("systemctl", ["--user", verb, "intentic-lock.service"]).reaching(.Tree)
-    let ran = try bounded.Programs.capture(cmd, std.time.seconds(10))
-    if ran is .Ok(done) && done.success() { return }
-    fail ic.Fail {
-        said: "The PIN settings were saved, but the screen lock could not start. Sign out and back in to use them.",
-    }
-}
-
-/// On Intentic OS's own system no service manager holds the idle lock: the one that runs is ended, and sway starts it
-/// again as its own (`_hosts/os/image/desktop`).
-priv fn apply_on_base(sway: str, enabled: bool) needs { bounded.Programs, sway_ipc.Compositor } fails { ic.Fail } {
     let _ended = try bounded.Programs.capture(bounded.cmd("pkill", ["-x", "swayidle"]), std.time.seconds(5))
     if !enabled { return }
     try { sway_ipc.command(sway, "exec /usr/lib/os/desktop/idle-lock")? } catch {

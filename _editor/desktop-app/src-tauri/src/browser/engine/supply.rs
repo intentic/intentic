@@ -3,8 +3,7 @@
 //! the engine it was checked with (`engine.json` beside the program: its address, its size and its hash), and fetches it
 //! in the background once the browser is opened, and after that whenever a version of the app names another.
 //!
-//! Until it is there the browser is drawn by the one before it, or by the system's engine. Intentic OS has one in its image,
-//! and fetches none.
+//! Until it is there the browser is drawn by the one before it, or by the system's engine.
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -20,9 +19,6 @@ use tauri::{AppHandle, Manager};
 const FOLDER: &str = "browser-engine";
 const PROGRAM: &str = "intentic-browser";
 const NAMED: &str = "engine.json";
-
-/// Where a system that comes with an engine has it.
-const SYSTEM: &str = "/usr/lib/intentic-browser";
 
 /// The folder of another engine, for whoever works on one.
 const ELSEWHERE: &str = "INTENTIC_BROWSER_ENGINE";
@@ -74,11 +70,9 @@ fn is_engine(folder: &Path) -> bool {
 /// What to draw the browser with; none where the system's engine has to.
 pub fn found(app: &AppHandle) -> Option<Supply> {
     let program = program(app)?;
-    let given = [std::env::var_os(ELSEWHERE), Some(SYSTEM.into())];
-    let given = given.into_iter().flatten().map(PathBuf::from);
-    let engine = given
-        .into_iter()
-        .find(|engine| is_engine(engine))
+    let engine = std::env::var_os(ELSEWHERE)
+        .map(PathBuf::from)
+        .filter(|engine| is_engine(engine))
         .or_else(|| usable(&kept(app)?, &named(&program)?))?;
     Some(Supply { program, engine })
 }
@@ -167,7 +161,7 @@ fn wanted(app: &AppHandle) -> Option<(Named, PathBuf)> {
     let is_told_not_to = [ELSEWHERE, "INTENTIC_DISABLE_UPDATE_CHECK"]
         .iter()
         .any(|name| std::env::var_os(name).is_some());
-    if is_told_not_to || is_engine(Path::new(SYSTEM)) {
+    if is_told_not_to {
         return None;
     }
     let program = program(app)?;

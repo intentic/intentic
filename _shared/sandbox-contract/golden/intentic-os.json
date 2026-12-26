@@ -4,7 +4,7 @@
     "edition": "server",
     "version": "2026.10.13.0",
     "channel": "stable",
-    "repository": "ghcr.io/intentic/os"
+    "repository": "https://intentic.dev/os/system"
   },
   "status": [
     {
@@ -12,63 +12,64 @@
       "edition": "server",
       "version": "2026.10.13.0",
       "channel": "stable",
-      "image": "ghcr.io/intentic/os:stable",
-      "booted": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": "2026-10-13T09:12:00Z" },
+      "image": "https://intentic.dev/os/system:stable",
+      "booted": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": null },
       "staged": null,
-      "rollback": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "timestamp": null },
+      "rollback": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "timestamp": null },
       "rollbackQueued": false,
       "rebootRequired": false,
       "health": { "verdict": "green", "failed": [] },
       "isolation": "auto",
       "vmRuntime": true,
-      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 },
-      "kernelCrash": {
-        "at": 1791240000000,
-        "kind": "panic",
-        "headline": "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009",
-        "lines": [
-          "BUG: kernel NULL pointer dereference, address: 0000000000000008",
-          "Oops: Oops: 0000 [#1] PREEMPT SMP NOPTI",
-          "CPU: 3 UID: 0 PID: 1 Comm: systemd Not tainted 6.17.7-300.fc44.x86_64 #1 PREEMPT(lazy)",
-          "RIP: 0010:ext4_mb_regular_allocator+0x2b1/0xe30"
-        ],
-        "version": "2026.10.14.0",
-        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
-      }
+      "failedUpdate": { "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "at": 1791240330000 }
     },
     {
       "os": "intentic-os",
       "edition": "desktop",
       "version": "2026.10.13.0",
       "channel": "beta",
-      "image": "ghcr.io/intentic/os-desktop:beta",
-      "booted": { "image": "ghcr.io/intentic/os-desktop:beta", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": "2026-10-13T09:12:00Z" },
-      "staged": { "image": "ghcr.io/intentic/os-desktop:beta", "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "timestamp": null },
+      "image": "https://intentic.dev/os/system:beta",
+      "booted": { "image": "https://intentic.dev/os/system:beta", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": null },
+      "staged": { "image": "https://intentic.dev/os/system:beta", "version": "2026.10.14.0", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "timestamp": null },
       "rollback": null,
       "rollbackQueued": false,
       "rebootRequired": true,
       "health": { "verdict": "red", "failed": ["sandbox work is not running", "dockerd did not answer"] },
       "isolation": "vm",
       "vmRuntime": false,
-      "failedUpdate": null,
-      "kernelCrash": null
+      "failedUpdate": null
     },
     {
       "os": "intentic-os",
       "edition": "server",
       "version": "2026.10.13.0",
       "channel": "stable",
-      "image": "ghcr.io/intentic/os:stable",
-      "booted": { "image": null, "version": null, "digest": null, "timestamp": null },
+      "image": "https://intentic.dev/os/system:stable",
+      "booted": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.13.0", "digest": "sha256:9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f", "timestamp": null },
       "staged": null,
-      "rollback": { "image": "ghcr.io/intentic/os:stable", "version": "2026.10.06.0", "digest": null, "timestamp": null },
+      "rollback": { "image": "https://intentic.dev/os/system:stable", "version": "2026.10.06.0", "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333", "timestamp": null },
       "rollbackQueued": true,
       "rebootRequired": true,
       "health": { "verdict": "unknown", "failed": [] },
       "isolation": "container",
       "vmRuntime": false,
-      "failedUpdate": null,
-      "kernelCrash": null
+      "failedUpdate": null
+    },
+    {
+      "os": "intentic-os",
+      "edition": "server",
+      "version": "2026.10.13.0",
+      "channel": "stable",
+      "image": "https://intentic.dev/os/system:stable",
+      "booted": null,
+      "staged": null,
+      "rollback": null,
+      "rollbackQueued": false,
+      "rebootRequired": false,
+      "health": { "verdict": "green", "failed": [] },
+      "isolation": "auto",
+      "vmRuntime": true,
+      "failedUpdate": null
     }
   ],
   "updateCheck": [
@@ -78,7 +79,7 @@
   ],
   "networkStatus": [
     { "connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72 },
-    { "connected": true, "kind": "ethernet", "name": "Wired connection 1", "signal": null },
+    { "connected": true, "kind": "ethernet", "name": "eth0", "signal": null },
     { "connected": false, "kind": "none", "name": null, "signal": null }
   ],
   "wifiList": [
@@ -276,7 +277,7 @@
       "sandboxes": [{ "slug": "work", "allowed": true, "trusted": false, "controllers": false, "kvm": false, "socket": true, "gpuMemory": null }],
       "gpuMemory": {
         "available": false,
-        "reason": "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 and NVIDIA's own driver do not), so a sandbox that draws can take the graphics memory the screen needs.",
+        "reason": "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 does not), so a sandbox that draws can take the graphics memory the screen needs.",
         "regions": []
       }
     }
@@ -311,15 +312,7 @@
     { "sandbox": null }
   ],
   "recovery": [
-    {
-      "recoveryKeys": [
-        { "volume": "/dev/nvme0n1p3", "uuid": "0b7c5f0e-1d5e-4a8e-9c47-1c1f2b3a4d5e", "key": "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }
-      ],
-      "createdAt": "2026-12-07T10:00:00Z",
-      "acknowledged": false,
-      "bootMenu": { "user": "root", "password": "k7wq-3mzd-p9xa-hc2v-nr4t-ye8b" }
-    },
-    { "recoveryKeys": [], "createdAt": null, "acknowledged": true, "bootMenu": { "user": "root", "password": "k7wq-3mzd-p9xa-hc2v-nr4t-ye8b" } },
-    { "recoveryKeys": [], "createdAt": null, "acknowledged": false, "bootMenu": null }
+    { "recoveryKeys": [{ "volume": "intentic-data", "key": "fhcdcbtb-ldtfnkbl-vrtnnubh-ihgthrgl-dukcretr-lkuvnbvg-kfgtbrdb-dnhjiudn" }] },
+    { "recoveryKeys": [] }
   ]
 }

@@ -11,8 +11,7 @@ use serde_json::{json, Value};
 use super::Paths;
 use crate::util::{bail, Fail, Result};
 
-/* THE BASE, AS ic ASKS IT. Intentic OS's own system (`_hosts/os`) is one program that answers typed requests on two
-sockets: `/run/os/status.sock` answers questions from anyone, `/run/os/owner.sock` does what root and the `intentic` user
+/* THE BASE, AS ic ASKS IT. Intentic OS (`_hosts/os`) is one program that answers typed requests on two sockets: `/run/os/status.sock` answers questions from anyone, `/run/os/owner.sock` does what root and the `intentic` user
 ask. A request is one line of JSON and so is its answer; there is no sudo and no command line in between.
 
 The base never goes to the network for a system: it checks and starts what it is handed. Fetching is here. A release is
@@ -31,10 +30,6 @@ const RUN: u64 = 4096;
 const GAP: u64 = 16;
 /// How many stretches are fetched at once.
 const FETCHERS: usize = 8;
-
-pub fn here() -> bool {
-    status_socket().exists()
-}
 
 fn status_socket() -> PathBuf {
     Paths::here().at("/run/os/status.sock")
@@ -86,10 +81,19 @@ pub fn told(request: &Value, limit: Duration) -> Result<Value> {
 /// The time zone the owner picked, and whether the clock was set from the network (`ic os clock status`).
 pub fn clock() -> Value {
     let paths = Paths::here();
-    let zone = std::fs::read_to_string(paths.at("/var/lib/os/timezone")).unwrap_or_default();
-    let clock = super::read_json(&paths.at("/run/os/clock.json"));
+    clock_value(
+        &std::fs::read_to_string(paths.at("/var/lib/os/timezone")).unwrap_or_default(),
+        super::read_json(&paths.at("/run/os/clock.json")).as_ref(),
+    )
+}
+
+/// What a machine shows its time in until someone chooses.
+pub const DEFAULT_ZONE: &str = "UTC";
+
+/// The zone the base keeps and what it says of the clock, as `ic os clock status --json` says them. Pure.
+fn clock_value(zone: &str, clock: Option<&Value>) -> Value {
     json!({
-        "timezone": Some(zone.trim()).filter(|zone| !zone.is_empty()).unwrap_or("UTC"),
+        "timezone": Some(zone.trim()).filter(|zone| !zone.is_empty()).unwrap_or(DEFAULT_ZONE),
         "synced": clock.is_some_and(|clock| clock["synced"] == true),
     })
 }
@@ -156,24 +160,44 @@ pub fn wifi_value(reply: &Value) -> Value {
     json!({ "adapter": reply["adapter"], "enabled": reply["enabled"], "networks": networks })
 }
 
-/// Where the machine stands, in the shape the rest of `ic os` reads (bootc.rs `status`).
-pub fn status() -> Result<Value> {
+/// One system: what it is called, its version, and the digest that names it for good.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    /// Where its releases come from and the channel followed there (`https://intentic.dev/os/system:stable`).
+    pub image: String,
+    pub version: String,
+    pub digest: String,
+}
+
+/// Where this machine stands between its systems.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub booted: Image,
+    /// The channel's newest release, as last asked for.
+    pub newest: Option<Image>,
+    /// Waits for the next start.
+    pub staged: Option<Image>,
+    /// What the machine can go back to.
+    pub rollback: Option<Image>,
+    /// The next start goes back to it.
+    pub rollback_queued: bool,
+}
+
+/// Where the machine stands, as the base says it.
+pub fn standing() -> Result<Standing> {
     let offer = super::read_json(&offer_path());
-    Ok(deployments(
-        &question("Status")?,
-        &followed(),
-        offer.as_ref(),
-    ))
+    Ok(between(&question("Status")?, &followed(), offer.as_ref()))
 }
 
 /// The channel this machine follows: the owner's choice, else the image's.
-fn followed() -> String {
+pub fn followed() -> String {
     let paths = Paths::here();
     let chosen = std::fs::read_to_string(channel_path()).unwrap_or_default();
     match chosen.trim() {
         "" => super::release(&paths)
             .ok()
             .and_then(|release| release["channel"].as_str().map(str::to_string))
+            .filter(|channel| !channel.is_empty())
             .unwrap_or_else(|| "stable".to_string()),
         chosen => chosen.to_string(),
     }
@@ -188,40 +212,31 @@ fn offer_path() -> PathBuf {
     Paths::here().at("/var/lib/intentic-os/offer.json")
 }
 
-/// The base's status as the deployments the rest of `ic os` knows: what runs, what the next start tries, and what a
-/// rollback goes to. Pure.
-pub fn deployments(status: &Value, channel: &str, offer: Option<&Value>) -> Value {
-    let entry = |release: &Value, hash: &Value| {
-        let repository = release["repository"].as_str().unwrap_or_default();
-        json!({ "image": {
-            "image": { "image": format!("{repository}:{channel}") },
-            "version": release["version"],
-            "imageDigest": hash.as_str().map(|hash| format!("sha256:{hash}")),
-            "timestamp": null,
-        }})
+/// What runs, what the next start tries, and what a rollback goes to, out of what the base says of its slots. Pure.
+pub fn between(status: &Value, channel: &str, offer: Option<&Value>) -> Standing {
+    let system = |release: &Value, hash: &Value| {
+        let word = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        Image {
+            image: format!("{}:{channel}", word(&release["repository"])),
+            version: word(&release["version"]),
+            digest: format!("sha256:{}", word(hash)),
+        }
     };
-    let mut booted = entry(&status["release"], &status["booted"]);
-    if let Some(offer) = offer {
-        booted["cachedUpdate"] = entry(&offer["release"], &offer["rootHash"])["image"].clone();
-    }
     let waiting = status["waiting"].as_str().unwrap_or_default();
     let other = status["slots"]
         .as_array()
         .into_iter()
         .flatten()
         .find(|slot| slot["running"] == false && slot["release"].is_object());
-    let shown = other.map(|slot| entry(&slot["release"], &slot["hash"]));
     let staged = other.is_some_and(|slot| !waiting.is_empty() && slot["hash"] == waiting);
-    let queued = !staged && other.is_some_and(|slot| slot["next"] == true);
-    json!({
-        "spec": { "image": { "image": booted["image"]["image"]["image"] } },
-        "status": {
-            "booted": booted,
-            "staged": if staged { shown.clone() } else { None },
-            "rollback": if staged { None } else { shown },
-            "rollbackQueued": queued,
-        }
-    })
+    let held = other.map(|slot| system(&slot["release"], &slot["hash"]));
+    Standing {
+        booted: system(&status["release"], &status["booted"]),
+        newest: offer.map(|offer| system(&offer["release"], &offer["rootHash"])),
+        staged: held.clone().filter(|_| staged),
+        rollback: held.filter(|_| !staged),
+        rollback_queued: !staged && other.is_some_and(|slot| slot["next"] == true),
+    }
 }
 
 /// Asks the channel for its newest release and remembers the answer.
@@ -469,9 +484,17 @@ mod tests {
         })
     }
 
+    fn image(version: &str, hash: &str) -> Image {
+        Image {
+            image: "https://intentic.dev/os/system:stable".to_string(),
+            version: version.to_string(),
+            digest: format!("sha256:{hash}"),
+        }
+    }
+
     #[test]
     fn an_update_in_place_is_staged_and_nothing_else_is() {
-        let made = deployments(
+        let made = between(
             &status(
                 vec![
                     slot("a", Some("1.0"), "aa", true, false),
@@ -482,23 +505,22 @@ mod tests {
             "stable",
             None,
         );
-        assert_eq!(made["status"]["staged"]["image"]["version"], "1.1");
-        assert_eq!(made["status"]["rollback"], Value::Null);
-        assert_eq!(made["status"]["rollbackQueued"], false);
         assert_eq!(
-            made["status"]["booted"]["image"]["imageDigest"],
-            "sha256:aa"
-        );
-        assert_eq!(
-            made["spec"]["image"]["image"],
-            "https://intentic.dev/os/system:stable"
+            made,
+            Standing {
+                booted: image("1.0", "aa"),
+                newest: None,
+                staged: Some(image("1.1", "bb")),
+                rollback: None,
+                rollback_queued: false,
+            }
         );
     }
 
     #[test]
     fn the_other_system_is_the_rollback_and_says_when_it_is_next() {
         for next in [false, true] {
-            let made = deployments(
+            let made = between(
                 &status(
                     vec![
                         slot("a", Some("0.9"), "99", false, next),
@@ -509,10 +531,57 @@ mod tests {
                 "stable",
                 None,
             );
-            assert_eq!(made["status"]["staged"], Value::Null);
-            assert_eq!(made["status"]["rollback"]["image"]["version"], "0.9");
-            assert_eq!(made["status"]["rollbackQueued"], next);
+            assert_eq!(made.staged, None);
+            assert_eq!(made.rollback, Some(image("0.9", "99")));
+            assert_eq!(made.rollback_queued, next);
         }
+    }
+
+    fn golden() -> Value {
+        serde_json::from_str(include_str!(
+            "../../../../_shared/sandbox-contract/golden/intentic-os.json"
+        ))
+        .expect("the golden file is JSON")
+    }
+
+    #[test]
+    fn every_clock_and_network_answer_the_contract_shows_is_what_the_mapping_makes() {
+        let golden = golden();
+        assert_eq!(
+            json!([
+                clock_value("Europe/Warsaw\n", Some(&json!({ "synced": true }))),
+                clock_value("", Some(&json!({ "synced": false }))),
+            ]),
+            golden["clockStatus"]
+        );
+        let cable = json!({ "name": "eth0", "kind": "ethernet", "up": true, "address": "10.0.0.5/24", "network": "", "signal": 0 });
+        let wifi = json!({ "name": "wlan0", "kind": "wifi", "up": true, "address": "10.0.0.6/24", "network": "Home Fiber", "signal": 72 });
+        let network = |links: Value| network_value(&json!({ "links": links, "online": true }));
+        assert_eq!(
+            json!([
+                network(json!([wifi])),
+                network(json!([cable])),
+                network(json!([]))
+            ]),
+            golden["networkStatus"]
+        );
+        let heard = json!([
+            { "ssid": "Home Fiber", "signal": 72, "asks": "password", "known": true, "active": true },
+            { "ssid": "Café: Guest", "signal": 55, "asks": "nothing", "known": false, "active": false },
+            { "ssid": "Office", "signal": 48, "asks": "account", "known": true, "active": false },
+            { "ssid": "Neighbours 5G", "signal": 31, "asks": "password", "known": false, "active": false },
+        ]);
+        let reach = |adapter: bool, enabled: bool, heard: Value| {
+            wifi_value(&json!({ "adapter": adapter, "enabled": enabled, "networks": heard }))
+        };
+        assert_eq!(
+            json!([
+                reach(true, true, heard),
+                reach(true, false, json!([])),
+                reach(false, false, json!([])),
+            ]),
+            golden["wifiList"]
+        );
     }
 
     #[test]
@@ -558,7 +627,7 @@ mod tests {
 
     #[test]
     fn an_empty_second_slot_is_no_rollback() {
-        let made = deployments(
+        let made = between(
             &status(
                 vec![
                     slot("a", Some("1.0"), "aa", true, true),
@@ -567,13 +636,12 @@ mod tests {
                 "",
             ),
             "stable",
-            Some(&json!({ "release": { "version": "1.1", "repository": "r" }, "rootHash": "bb" })),
+            Some(
+                &json!({ "release": { "version": "1.1", "repository": "https://intentic.dev/os/system" }, "rootHash": "bb" }),
+            ),
         );
-        assert_eq!(made["status"]["rollback"], Value::Null);
-        assert_eq!(
-            made["status"]["booted"]["cachedUpdate"]["imageDigest"],
-            "sha256:bb"
-        );
+        assert_eq!(made.rollback, None);
+        assert_eq!(made.newest, Some(image("1.1", "bb")));
     }
 
     #[test]

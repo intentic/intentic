@@ -1,6 +1,6 @@
 namespace ic.os.sound
 
-/// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded in Fedora 44's desktop image, with two
+/// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded, with two
 /// sinks named as a laptop's speakers and an HDMI screen): the speakers chosen, the HDMI screen muted, a microphone, and
 /// a camera whose Video sources must not be read as sinks. The tree's spacer lines end in two spaces, as wpctl's do.
 fn recorded() -> str {
@@ -139,7 +139,7 @@ test "every sound status and output list the contract shows is what the mapping 
 
 test "a change goes to what plays now and never past its own maximum" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/1990")
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/1000")
         bounded.Script.on("wpctl status", bounded.said(recorded()))
         bounded.Script.on("wpctl get-volume", bounded.said("Volume: 0.30 [MUTED]\n"))
         bounded.Script.on("wpctl set-volume", bounded.said(""))

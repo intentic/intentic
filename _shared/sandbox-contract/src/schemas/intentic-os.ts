@@ -3,11 +3,10 @@ import { IntenticOsBlockDeviceSchema, IntenticOsDrivePathSchema, IntenticOsImpor
 
 export * from "./intentic-os-drives.js";
 
-// INTENTIC OS (2026-10-13): the immutable Linux that boots straight into Intentic (_hosts/README.md). Everything that changes
-// the OS goes through `ic os`, and everything that calls it reads ic's JSON rather than bootc's. This is that JSON as the
-// TypeScript side reads it, and the argv every caller spells it with: the machine agent's os_* tools run it, and a page
-// that cannot reach the machine can print it for a person to type. golden/intentic-os.json holds an example of each
-// answer, for ic's Rust to produce field for field.
+// INTENTIC OS (2026-10-13): the Linux that boots straight into Intentic (_hosts/README.md). Everything that changes the OS
+// goes through `ic os`, and everything that calls it reads ic's JSON. This is that JSON as the TypeScript side reads it, and
+// the argv every caller spells it with: the machine agent's os_* tools run it, and a page that cannot reach the machine can
+// print it for a person to type. golden/intentic-os.json holds an example of each answer, for ic to produce field for field.
 
 /** What `ic os status` says the OS is called, and what the machine agent reports in its facts. */
 export const INTENTIC_OS_NAME = "intentic-os";
@@ -51,17 +50,17 @@ export const intenticOsFactsFrom = (release: IntenticOsRelease): IntenticOsFacts
 export const isIntenticOs = (facts: { readonly intenticOs?: { readonly name: string } | undefined } | undefined): boolean =>
     facts?.intenticOs?.name === INTENTIC_OS_NAME;
 
-// A channel is the image tag. `ic os channel` takes only these two; `status` reads the booted image's tag and says
-// whatever it is, so the status field stays a string.
+// `ic os channel` takes only these two; `status` says whatever channel the machine follows, so the status field stays a
+// string.
 export const IntenticOsChannelSchema = z.enum(["stable", "beta"]);
 export type IntenticOsChannel = z.infer<typeof IntenticOsChannelSchema>;
 
-// One bootc deployment (`status.booted|staged|rollback`), each field `null` where bootc does not say.
+// One system on the machine (`status.booted|staged|rollback`), each field `null` where nothing says it.
 export const IntenticOsDeploymentSchema = z.object({
     image: z.string().nullable(),
     version: z.string().nullable(),
     digest: z.string().nullable(),
-    // ISO 8601, as bootc gives it.
+    // ISO 8601 when it was built; null today, since a release does not say.
     timestamp: z.string().nullable(),
 });
 export type IntenticOsDeployment = z.infer<typeof IntenticOsDeploymentSchema>;
@@ -77,30 +76,14 @@ export type IntenticOsHealth = z.infer<typeof IntenticOsHealthSchema>;
 export const IntenticOsIsolationSchema = z.enum(["auto", "vm", "container"]);
 export type IntenticOsIsolation = z.infer<typeof IntenticOsIsolationSchema>;
 
-// An OS image that failed its health checks on this machine, which greenboot then rolled back from: ic never stages or
-// offers that digest again, and the channel's next image is offered as usual. `at` (ms) is when the failure was seen.
+// An OS image whose first start failed its health checks on this machine, which then went back to the one before: ic never
+// stages or offers that digest again, and the channel's next image is offered as usual. `at` (ms) is when the failure was seen.
 export const IntenticOsFailedUpdateSchema = z.object({
     version: z.string().nullable(),
     digest: z.string(),
     at: z.number(),
 });
 export type IntenticOsFailedUpdate = z.infer<typeof IntenticOsFailedUpdateSchema>;
-
-// The newest kernel crash this machine keeps a record of: a panic or oops the kernel wrote to the firmware's persistent
-// store before the machine reset, which systemd-pstore archives at the next boot and keeps for 14 days. `at` (ms) is when
-// the kernel wrote it; `headline` its `Kernel panic - not syncing: …` line (else the oops' first); `lines` the oops' first
-// lines up to its call trace, register dumps left out; `version` and `digest` the OS image booted then, null when no boot
-// ic saw places it. `kind` is what the kernel dumped its log for: anything but a panic or an oops is `other`.
-export const IntenticOsKernelCrashKindSchema = z.enum(["panic", "oops", "other"]);
-export const IntenticOsKernelCrashSchema = z.object({
-    at: z.number(),
-    kind: IntenticOsKernelCrashKindSchema,
-    headline: z.string().nullable(),
-    lines: z.array(z.string()),
-    version: z.string().nullable(),
-    digest: z.string().nullable(),
-});
-export type IntenticOsKernelCrash = z.infer<typeof IntenticOsKernelCrashSchema>;
 
 // `ic os status --json`: one line. A key a newer ic adds is dropped, not refused.
 export const IntenticOsStatusSchema = z.object({
@@ -109,7 +92,7 @@ export const IntenticOsStatusSchema = z.object({
     version: z.string(),
     channel: z.string(),
     image: z.string(),
-    // Nullable for a bootc that would not answer; `staged` and `rollback` are null when there is none.
+    // Nullable for a system that would not answer; `staged` and `rollback` are null when there is none.
     booted: IntenticOsDeploymentSchema.nullable(),
     staged: IntenticOsDeploymentSchema.nullable(),
     rollback: IntenticOsDeploymentSchema.nullable(),
@@ -123,12 +106,10 @@ export const IntenticOsStatusSchema = z.object({
     // The last image that failed here, until a newer one boots green; null when none did. Absent from an ic before
     // 2026-12-07, which kept no such record.
     failedUpdate: IntenticOsFailedUpdateSchema.nullable().optional(),
-    // The newest kernel crash kept here, null when none is. Absent from an ic before 2026-12-07, which did not read them.
-    kernelCrash: IntenticOsKernelCrashSchema.nullable().optional(),
 });
 export type IntenticOsStatus = z.infer<typeof IntenticOsStatusSchema>;
 
-// `ic os update --check --json`: whether the registry has a newer image, and which. `version` and `digest` are null
+// `ic os update --check --json`: whether the channel has a newer image, and which. `version` and `digest` are null
 // when there is none. When the newest image is one that failed on this machine before, nothing is available and
 // `failed` names it (absent from an ic before 2026-12-07).
 export const IntenticOsUpdateCheckSchema = z.object({
@@ -168,8 +149,8 @@ export const icOsChannelArgs = (channel: IntenticOsChannel): string[] => ["os", 
 // in, each a verb of `ic os`. The pointer and the clock are in files beside this one
 // (intentic-os-pointer.ts, intentic-os-clock.ts). The desktop app's System settings, its status bar and the machine
 // agent's tools all read these shapes, so a person and the agent in the machine's own sandbox change the same
-// things the same way ("connect to the guest Wi-Fi"). ic reads NetworkManager, WirePlumber, sway and udisks for them:
-// nothing that calls ic speaks to those.
+// things the same way ("connect to the guest Wi-Fi"). ic asks the system itself, WirePlumber and sway for them: nothing
+// that calls ic speaks to those.
 
 /** Exit code of the screen verbs (display, keyboard) on an edition with no screen (the server edition). */
 export const IC_OS_NO_SCREEN_EXIT = 4;
@@ -182,7 +163,7 @@ export const IC_OS_WIFI_PASSWORD_EXIT = 5;
 export const IC_OS_DRIVE_NO_ROOM_EXIT = 6;
 
 // `ic os network status --json`: how this machine is online right now. `name` is the Wi-Fi network's name or the wired
-// connection's, `signal` the Wi-Fi strength 0-100 (null on a wire and offline). The status bar reads exactly this.
+// port's (`eth0`), `signal` the Wi-Fi strength 0-100 (null on a wire and offline). The status bar reads exactly this.
 export const IntenticOsNetworkKindSchema = z.enum(["wifi", "ethernet", "none"]);
 export type IntenticOsNetworkKind = z.infer<typeof IntenticOsNetworkKindSchema>;
 
@@ -545,25 +526,14 @@ export const icOsDriveFilesArgs = (device: string, path?: string): string[] => [
 ];
 export const icOsDriveEjectArgs = (device: string): string[] => ["os", "drives", "eject", IntenticOsBlockDeviceSchema.parse(device)];
 
-// THE DISK'S RECOVERY KEY (2026-12-07). An encrypted install keeps its recovery key, root's alone, until the owner says
-// it is written down, and keeps the boot menu's password for good. `ic os recovery
-// show --json` reads both through the image's sudo rule; `acknowledge` deletes the key. `recoveryKeys` is empty once it
-// is acknowledged (`acknowledged: true`) and on a disk the TPM does not unlock, where `bootMenu` is null as well.
+// THE DISK'S RECOVERY KEY (2026-12-07). An encrypted install makes a key that opens the disk without this machine, and
+// keeps it for the owner. `ic os recovery show --json` reads it for root; anyone else is shown it on the machine's own
+// screen, and is answered with no JSON. `recoveryKeys` is empty where the disk is not encrypted. `volume` is the partition
+// it opens.
 export const IntenticOsRecoveryKeySchema = z.object({
     volume: z.string().nullable(),
-    uuid: z.string().nullable(),
-    // systemd-cryptenroll's form: eight groups of eight modhex letters.
+    // Eight groups of eight modhex letters.
     key: z.string().regex(/^[a-z]{8}(-[a-z]{8}){7}$/),
 });
-export const IntenticOsRecoverySchema = z.object({
-    recoveryKeys: z.array(IntenticOsRecoveryKeySchema),
-    createdAt: z.string().nullable(),
-    acknowledged: z.boolean(),
-    bootMenu: z.object({ user: z.string().min(1), password: z.string().min(1) }).nullable(),
-});
+export const IntenticOsRecoverySchema = z.object({ recoveryKeys: z.array(IntenticOsRecoveryKeySchema) });
 export type IntenticOsRecovery = z.infer<typeof IntenticOsRecoverySchema>;
-
-// `show` reads and changes nothing; `acknowledge` makes the machine forget the key, so it comes only after the owner
-// says it is written down.
-export const IntenticOsRecoveryOpSchema = z.enum(["show", "acknowledge"]);
-export type IntenticOsRecoveryOp = z.infer<typeof IntenticOsRecoveryOpSchema>;

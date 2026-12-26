@@ -512,7 +512,6 @@ SETTINGS = [
     ("drives list --json", r'"drives":\[\]'),
     ("lock status --json", r'^\{'),
     ("recovery show --json", r"on this machine's own screen"),
-    ("nvidia --json", r'^\{'),
     ("health --wait 60", r'(?i)healthy|answers'),
     ("bar < /dev/null & sleep 4; kill $!; true", r'"version":1'),
     ("watch --json < /dev/null & sleep 4; kill $!; true", r'"network"'),

@@ -3,6 +3,7 @@ namespace ic.os.status
 const OLDER: str = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 const RUNNING: str = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const NEWER: str = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+const IMAGE: str = "https://intentic.dev/os/system:stable"
 
 fn version_of(digest: str) -> str {
     for (known, version) in [(OLDER, "2026.10.06.0"), (RUNNING, "2026.10.13.0"), (NEWER, "2026.10.14.0")] {
@@ -11,142 +12,92 @@ fn version_of(digest: str) -> str {
     "2026.10.20.0"
 }
 
-/// An image as bootc says it, `null` for the empty digest.
-fn image_said(digest: str) -> str {
-    if digest.len() == 0 { return "null" }
-    let stamp = if digest == OLDER { "null" } else if digest == RUNNING { "'2026-10-13T09:12:00Z'" } else { "'2026-10-14T04:00:12Z'" }
-    "{'image':{'image':'ghcr.io/intentic/os:stable','transport':'registry','signature':null},'version':'${version_of(digest)}','timestamp':$stamp,'imageDigest':'$digest','architecture':'amd64'}"
+/// The system of this digest; none for the empty one.
+fn system(digest: str) -> Option<ic.os.base.release.Image> {
+    if digest.len() == 0 { return .None }
+    .Some(ic.os.base.release.Image { image: IMAGE, version: version_of(digest), digest: digest.clone() })
 }
 
-fn deployment_said(digest: str, cached: str) -> str {
-    if digest.len() == 0 { return "null" }
-    "{'image':${image_said(digest)},'cachedUpdate':${image_said(cached)},'incompatible':false,'pinned':false,'softRebootCapable':false,'downloadOnly':false,'store':'ostreeContainer','ostree':{'stateroot':'default','checksum':'4b7a91c2','deploySerial':0}}"
+/// A machine with these digests booted, staged, kept to go back to, and newest on its channel. An empty one is not there.
+fn stands(booted: str, staged: str, rollback: str, newest: str = "", queued: bool = false) -> ic.os.base.release.Standing {
+    ic.os.base.release.Standing {
+        booted: ic.os.base.release.Image { image: IMAGE, version: version_of(booted), digest: booted.clone() },
+        newest: system(newest), staged: system(staged), rollback: system(rollback), rollback_queued: queued,
+    }
 }
 
-/// `bootc status --json` as bootc 1.x prints it, with these digests booted, staged, kept to go back to, and already seen on
-/// the registry (`cachedUpdate`). An empty one is not there.
-fn bootc_says(booted: str, staged: str, rollback: str, cached: str, queued: bool = false) -> std.json.Value {
-    ic.fake.json(ic.os.crash.quoted("{'apiVersion':'org.containers.bootc/v1','kind':'BootcHost','metadata':{'name':'host'},'spec':{'bootOrder':'default','image':{'image':'ghcr.io/intentic/os:stable','transport':'registry','signature':null}},'status':{'staged':${deployment_said(staged, "")},'booted':${deployment_said(booted, cached)},'rollback':${deployment_said(rollback, "")},'rollbackQueued':$queued,'type':'bootcHost'}}"))
+fn release() -> std.json.Value {
+    ic.fake.quoted("{'name':'Intentic OS','edition':'server','version':'2026.10.13.0','channel':'stable','repository':'https://intentic.dev/os/system'}")
 }
 
-/// A machine with an update staged and an older deployment to go back to.
-fn bootc_status() -> std.json.Value { bootc_says(RUNNING, NEWER, OLDER, NEWER) }
-
-fn release(channel: str = "stable") -> std.json.Value {
-    ic.fake.json(ic.os.crash.quoted("{'name':'Intentic OS','edition':'server','version':'2026.10.13.0','channel':'$channel','repository':'ghcr.io/intentic/os'}"))
-}
-
-/// bootc's document with one text in it changed.
-fn but(bootc: std.json.Value, old: str, new: str) -> std.json.Value { ic.fake.json(jsonx.encode(bootc).replace(old, new)) }
-
-test "bootcs document becomes the one shape every caller reads" {
+test "what the base says becomes the one shape every caller reads" {
     let status = status_value(Read {
         release: release(),
-        bootc: bootc_status(),
+        standing: .Some(stands(RUNNING, NEWER, OLDER)),
         health: .Some(ic.fake.json(r#"{"verdict":"green","failed":[],"at":1791240330000}"#)),
         kata: true,
     })
-    assert status == ic.fake.json(ic.os.crash.quoted("{'os':'intentic-os','edition':'server','version':'2026.10.13.0','channel':'stable','image':'ghcr.io/intentic/os:stable','booted':{'image':'ghcr.io/intentic/os:stable','version':'2026.10.13.0','digest':'$RUNNING','timestamp':'2026-10-13T09:12:00Z'},'staged':{'image':'ghcr.io/intentic/os:stable','version':'2026.10.14.0','digest':'$NEWER','timestamp':'2026-10-14T04:00:12Z'},'rollback':{'image':'ghcr.io/intentic/os:stable','version':'2026.10.06.0','digest':'$OLDER','timestamp':null},'rollbackQueued':false,'rebootRequired':true,'health':{'verdict':'green','failed':[]},'isolation':'auto','vmRuntime':true,'failedUpdate':null,'kernelCrash':null}"))
+    assert status == ic.fake.quoted("{'os':'intentic-os','edition':'server','version':'2026.10.13.0','channel':'stable','image':'$IMAGE','booted':{'image':'$IMAGE','version':'2026.10.13.0','digest':'$RUNNING','timestamp':null},'staged':{'image':'$IMAGE','version':'2026.10.14.0','digest':'$NEWER','timestamp':null},'rollback':{'image':'$IMAGE','version':'2026.10.06.0','digest':'$OLDER','timestamp':null},'rollbackQueued':false,'rebootRequired':true,'health':{'verdict':'green','failed':[]},'isolation':'auto','vmRuntime':true,'failedUpdate':null}")
 }
 
 test "nothing staged needs no reboot unless a rollback is queued" {
-    let quiet = status_value(Read { release: release(), bootc: bootc_says(RUNNING, "", OLDER, "") })
+    let quiet = status_value(Read { release: release(), standing: .Some(stands(RUNNING, "", OLDER)) })
     assert ic.fake.part(quiet, "/staged").is_null()
     assert ic.json.flag(quiet, "/rebootRequired") == .Some(false)
     assert ic.json.text(quiet, "/health/verdict") == .Some("unknown")
     assert ic.json.flag(quiet, "/vmRuntime") == .Some(false)
-    let queued = status_value(Read { release: release(), bootc: bootc_says(RUNNING, "", OLDER, "", true) })
+    let queued = status_value(Read { release: release(), standing: .Some(stands(RUNNING, "", OLDER, "", true)) })
     assert ic.json.flag(queued, "/rollbackQueued") == .Some(true)
     assert ic.json.flag(queued, "/rebootRequired") == .Some(true)
 }
 
-test "the channel is the booted tag and the image is what the machine follows" {
-    // Switched to beta, not yet rebooted: the machine follows beta and still runs stable.
-    let spec = r#""spec":{"bootOrder":"default","image":{"image":"ghcr.io/intentic/os:"#
-    let switched = but(bootc_status(), "${spec}stable", "${spec}beta")
-    let status = status_value(Read { release: release(), bootc: switched.clone() })
-    assert ic.json.text(status, "/image") == .Some("ghcr.io/intentic/os:beta")
-    assert ic.json.text(status, "/channel") == .Some("stable")
-    // A booted image named by digest alone has no tag: release.json's channel stands.
-    let bare = but(switched, "ghcr.io/intentic/os:stable", "ghcr.io/intentic/os@$RUNNING")
-    assert ic.json.text(status_value(Read { release: release("beta"), bootc: bare }), "/channel") == .Some("beta")
-}
-
-test "what bootc does not say is null and a red verdict names its checks" {
-    let bootc = ic.fake.json(r#"{"apiVersion":"org.containers.bootc/v1","kind":"BootcHost","spec":{"image":null},"status":{"booted":{"image":null,"cachedUpdate":null},"staged":null,"rollback":null,"type":null}}"#)
+test "what nothing says is null or empty and a red verdict names its checks" {
     let status = status_value(Read {
         release: release(),
-        bootc: bootc.clone(),
+        channel: "beta",
         health: .Some(ic.fake.json(r#"{"verdict":"red","failed":["sandbox work is not running",7],"at":1}"#)),
         policy: ic.os.policy.Policy { isolation: .Vm },
     })
-    assert ic.fake.part(status, "/booted") == ic.fake.json(r#"{"image":null,"version":null,"digest":null,"timestamp":null}"#)
-    // Nothing names an image but release.json: its repository at its channel.
-    assert ic.json.text(status, "/image") == .Some("ghcr.io/intentic/os:stable")
-    assert ic.json.text(status, "/channel") == .Some("stable")
-    let bare = status_value(Read { release: ic.fake.json("{}"), bootc: bootc.clone() })
-    for key in ["edition", "version", "channel", "image"] { assert ic.json.text(bare, "/$key") == .Some("") }
+    for key in ["booted", "staged", "rollback"] { assert ic.fake.part(status, "/$key").is_null() }
+    assert ic.json.text(status, "/image") == .Some("https://intentic.dev/os/system:beta")
+    assert ic.json.text(status, "/channel") == .Some("beta")
     assert ic.json.flag(status, "/rollbackQueued") == .Some(false)
     assert ic.fake.part(status, "/health") == ic.fake.json(r#"{"verdict":"red","failed":["sandbox work is not running"]}"#)
     assert ic.json.text(status, "/isolation") == .Some("vm")
+    let bare = status_value(Read { release: ic.fake.json("{}") })
+    for key in ["edition", "version", "image"] { assert ic.json.text(bare, "/$key") == .Some("") }
     // A verdict the file does not spell right is no verdict.
-    let odd = status_value(Read { release: release(), bootc, health: .Some(ic.fake.json(r#"{"verdict":"amber","failed":[]}"#)) })
+    let odd = status_value(Read { release: release(), health: .Some(ic.fake.json(r#"{"verdict":"amber","failed":[]}"#)) })
     assert ic.json.text(odd, "/health/verdict") == .Some("unknown")
 }
 
-test "a kernel crash is carried as it was summarized and said in one line" {
-    let crash = ic.fake.json(ic.os.crash.quoted("{'at':1791951130000,'kind':'panic','headline':'Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009','lines':['BUG: kernel NULL pointer dereference, address: 0000000000000008'],'version':'2026.10.14.0','digest':'$NEWER'}"))
-    let status = status_value(Read { release: release(), bootc: bootc_status(), kata: true, crash: crash.clone() })
-    assert ic.fake.part(status, "/kernelCrash") == crash
-    assert crash_line(status, "/kernelCrash")
-        == .Some("2026-10-14 04:12 UTC on 2026.10.14.0: Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000009")
-    let bare = ic.fake.json(r#"{"crash":{"at":null,"kind":"oops","headline":null,"lines":[],"version":null,"digest":null}}"#)
-    assert crash_line(bare, "/crash") == .Some("at an unknown time: a kernel oops")
-    assert crash_line(bare, "/none") is .None
+/// An example's system as the base would have said it.
+priv fn said(example: std.json.Value, at: str) -> Option<ic.os.base.release.Image> {
+    .Some(ic.os.base.release.Image {
+        image: ic.json.text(example, "$at/image")?, version: ic.json.text(example, "$at/version")?,
+        digest: ic.json.text(example, "$at/digest")?,
+    })
 }
 
-test "a tag is never a registry port or a digest" {
-    for (reference, tag) in [
-        ("ghcr.io/intentic/os:stable", "stable"), ("ghcr.io/intentic/os-desktop:beta", "beta"), ("localhost:5000/intentic/os:dev", "dev"),
-        ("ghcr.io/intentic/os:stable@sha256:abc", "stable"),
-    ] {
-        assert image_tag(reference) == .Some(tag.clone())
-    }
-    for reference in ["localhost:5000/intentic/os", "ghcr.io/intentic/os@sha256:abc", "os:", ""] { assert image_tag(reference) is .None }
-}
-
-/// An example's deployment as bootc would have said it.
-fn as_bootc(example: std.json.Value, at: str) -> std.json.Value {
-    let .Some(said) = ic.json.find(example, at) else { return .Null }
-    if said.is_null() { return .Null }
-    if ic.json.members(example, at).all({ member => member.1.is_null() }) {
-        return ic.fake.json(r#"{"image":null,"cachedUpdate":null,"store":"ostreeContainer"}"#)
-    }
-    let image = ic.json.object([
-        ("image", ic.json.object([("image", ic.json.maybe(ic.json.text(said, "/image")))])),
-        ("version", ic.json.maybe(ic.json.text(said, "/version"))),
-        ("timestamp", ic.json.maybe(ic.json.text(said, "/timestamp"))),
-        ("imageDigest", ic.json.maybe(ic.json.text(said, "/digest"))),
-    ])
-    ic.json.object([("image", image), ("cachedUpdate", .Null)])
-}
-
-/// Each example of the contract, put back into what bootc, release.json, the health file and the policy would have said,
-/// comes out of the mapping field for field.
+/// Each example of the contract, put back into what the base, release.json, the health file and the policy would have
+/// said, comes out of the mapping field for field.
 test "every status the contract shows is what the mapping makes" {
     provide { std.sys.Host } {
         let examples = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/status")
         assert examples.len() > 0
         for example in examples {
+            let channel = ic.json.text(example, "/channel").get()?
             let named = ic.json.object([
                 ("edition", ic.json.maybe(ic.json.text(example, "/edition"))), ("version", ic.json.maybe(ic.json.text(example, "/version"))),
-                ("channel", ic.json.maybe(ic.json.text(example, "/channel"))),
+                ("repository", ic.json.str(ic.json.text(example, "/image").get()?.strip_suffix(":$channel")?)),
             ])
-            let followed = ic.json.object([("image", ic.json.object([("image", ic.json.maybe(ic.json.text(example, "/image")))]))])
-            let deployments = ic.json.object([
-                ("booted", as_bootc(example, "/booted")), ("staged", as_bootc(example, "/staged")), ("rollback", as_bootc(example, "/rollback")),
-                ("rollbackQueued", ic.json.bool(ic.json.flag(example, "/rollbackQueued") == .Some(true))),
-            ])
+            let standing: Option<ic.os.base.release.Standing> = .None
+            if said(example, "/booted") is .Some(booted) {
+                standing = .Some(ic.os.base.release.Standing {
+                    booted, staged: said(example, "/staged"), rollback: said(example, "/rollback"),
+                    rollback_queued: ic.json.flag(example, "/rollbackQueued") == .Some(true),
+                })
+            }
             let trials = ic.os.update_trial.Trials {}
             if ic.json.text(example, "/failedUpdate/digest") is .Some(digest) {
                 trials.digests.push(ic.os.update_trial.Entry {
@@ -160,28 +111,21 @@ test "every status the contract shows is what the mapping makes" {
                 "vm" => ic.os.policy.Isolation.Vm, "container" => ic.os.policy.Isolation.Container, _ => ic.os.policy.Isolation.Auto,
             }
             let status = status_value(Read {
-                release: named,
-                bootc: ic.json.object([("spec", followed), ("status", deployments)]),
-                health,
-                policy: ic.os.policy.Policy { isolation },
-                kata: ic.json.flag(example, "/vmRuntime") == .Some(true),
-                trials,
-                crash: ic.fake.part(example, "/kernelCrash"),
+                release: named, channel, standing, health, policy: ic.os.policy.Policy { isolation },
+                kata: ic.json.flag(example, "/vmRuntime") == .Some(true), trials,
             })
             assert status == example
         }
     }
 }
 
-test "a bootc that does not answer leaves the rest worth saying" {
+test "a base that does not answer leaves the rest worth saying" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        let paths = ic.os.Paths.here()
-        ic.fake.file(paths.release(), jsonx.encode(release()))
+        ic.fake.file(ic.os.Paths.here().release(), jsonx.encode(release()))
         bounded.Script.on("docker", bounded.said("{}"))
-        bounded.Script.on(ic.os.bootc.privileged("bootc", []).line(), bounded.refused(1, "sudo: a password is required"))
         run(false)?
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("Booted: none") && out.contains("Version: 2026.10.13.0")
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("bootc did not answer, so the deployments are left out: ")
+        assert out.contains("Version: 2026.10.13.0\nChannel: stable\nBooted: none\n")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("the system did not answer: Connection refused (os error 111), so what runs and what waits is left out.")
     }
 }

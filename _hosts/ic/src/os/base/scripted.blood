@@ -15,7 +15,7 @@ priv struct Table {
     heard: Vec<(str, str)> = []
 }
 
-/// A base for tests. The machine has one once there is a status socket ([[scripted]]).
+/// A base for tests, silent until told what to answer ([[scripted]]).
 pub layer System.Scripted: System, Replies needs {} {
     let table: std.sync.Shared<std.sync.Mutex<Table>> = std.sync.Shared.new_mutex<Table>(Table {})
 

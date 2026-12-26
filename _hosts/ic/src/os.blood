@@ -1,7 +1,7 @@
 /// INTENTIC OS: the immutable Linux that boots straight into Intentic (_hosts/README.md), and `ic os`, the one door
-/// through which anything changes it. The machine agent's tools, the desktop app, greenboot and the image's systemd
-/// units all call these verbs and read their JSON rather than bootc's, so what bootc says and how is held in one place
-/// instead of in every caller.
+/// through which anything changes it. The machine agent's tools, the desktop app, the text bar and the base itself all
+/// call these verbs and read their JSON. What the base is asked, and how, is held in one place ([[ic.os.base]]) instead of
+/// in every caller.
 ///
 /// A machine is Intentic OS when its image carries `/usr/lib/intentic-os/release.json`, which the image build writes.
 /// Anywhere else every verb stops with exit code 3 and one sentence, so a caller tells "not this kind of machine" from
@@ -45,12 +45,8 @@ pub fn Paths.expected_running(paths: Paths) -> str { paths.at("/var/lib/intentic
 /// This boot's health verdict (`/run` is gone at the next boot, so an old verdict never stands for a new one).
 pub fn Paths.health(paths: Paths) -> str { paths.at("/run/intentic-os/health.json") }
 
-/// Left once first-boot pairing succeeded; the pairing unit does not start again while it is there.
+/// Left once first-boot pairing succeeded; nothing asks for a code again while it is there.
 pub fn Paths.paired(paths: Paths) -> str { paths.at("/var/lib/intentic-os/paired") }
-
-/// Where ostree keeps this boot's runtime state: `staged-deployment` is there while an update waits for the next boot
-/// (bootc stages through ostree, and ostree-finalize-staged.path waits on the same file).
-pub fn Paths.ostree_run(paths: Paths) -> str { paths.at("/run/ostree") }
 
 /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's.
 pub fn Paths.power_supplies(paths: Paths) -> str { paths.at("/sys/class/power_supply") }

@@ -1,25 +1,28 @@
 /* `ic os watch --json` AGAINST THE BUILT BINARY, WITH EVERY EXEC LOGGED (2026-12-07). An Intentic OS machine stands in a
-folder (INTENTIC_OS_ROOT), and fakes of nmcli, gdbus, wpctl and pactl on PATH answer from files this test writes; the two
-monitors (`gdbus monitor`, `pactl subscribe`) print what the test writes into a FIFO each. The watch runs with
+folder (INTENTIC_OS_ROOT): this test answers on the base's sockets there, and fakes of wpctl and pactl on PATH answer from
+files it writes; the monitor (`pactl subscribe`) prints what the test writes into a FIFO. The watch runs with
 tests/idle/exec-log.c preloaded, which logs every program it or any child runs.
 
 It holds two things. Idle: once startup has settled, the watch starts nothing at all for a while (IC_IDLE_WINDOW
-seconds, 10 by default), where the shell it replaced spawned three `ic` and their nmcli and wpctl every 5 s. And events:
-each change the sources announce is a line at once, a Wi-Fi strength change starts nothing (it comes inside
-NetworkManager's signal), a stream starting is no line at all, and the monitors die with the watch.
+seconds, 10 by default), where a poll of the status verbs would start several every few seconds. And events: each change
+the sources announce is a line at once, what the base says anew starts nothing, a stream starting is no line at all, and
+the monitor dies with the watch.
 
 Needs a C compiler to build the logger; without one it says so and passes, as Omarchy's own test skips. Linux only. */
 
 #![cfg(target_os = "linux")]
 
+#[path = "common/base.rs"]
+mod base;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// How long the idle watch lasts: long enough to catch the old 5 s poll twice; IC_IDLE_WINDOW stretches it.
 fn idle_window() -> Duration {
@@ -73,30 +76,48 @@ fn machine(root: &Path) {
         "usr/lib/intentic-os",
         "sys/class/power_supply",
         "var/lib/intentic-os/screen-lock",
-        "etc/intentic/sway.d",
-        "run",
+        "var/lib/os",
+        "run/os",
     ] {
         std::fs::create_dir_all(root.join(dir)).expect("a folder");
     }
     std::fs::write(
         root.join("usr/lib/intentic-os/release.json"),
-        r#"{"name":"Intentic OS","edition":"desktop","version":"2026.12.7.0","channel":"stable","repository":"ghcr.io/intentic/os-desktop"}"#,
+        r#"{"name":"Intentic OS","edition":"desktop","version":"2026.12.7.0","channel":"stable","repository":"https://example.org/os"}"#,
     )
     .expect("release.json");
 }
 
-/// The tools, answering from `state`: NetworkManager on Wi-Fi at 72%, the speakers at 40%.
+/// What the base says: whether a system waits for the next start, and the links.
+struct Base {
+    waiting: &'static str,
+    links: Value,
+}
+
+fn wifi(signal: u8) -> Value {
+    json!({"name": "wlan0", "kind": "wifi", "up": true, "address": "10.0.0.6/24", "network": "Home Fiber", "signal": signal})
+}
+
+/// The base on Wi-Fi at 72%, its answers changed through what this returns.
+fn answering(root: &Path) -> Arc<Mutex<Base>> {
+    let base = Arc::new(Mutex::new(Base {
+        waiting: "",
+        links: json!([wifi(72)]),
+    }));
+    let said = base.clone();
+    base::answers(root, move |request| {
+        let base = said.lock().unwrap();
+        match request.as_str() {
+            Some("Network") => json!({"Network": {"links": base.links, "online": true}}),
+            Some("Status") => json!({"Status": {"waiting": base.waiting}}),
+            _ => json!({"Refused": {"why": "nobody asks that here"}}),
+        }
+    });
+    base
+}
+
+/// The sound's tools, answering from `state`: the speakers at 40%.
 fn tools(bin: &Path, state: &Path) {
-    std::fs::write(
-        state.join("devices"),
-        "wlp2s0:wifi:connected:Home Fiber\nenp3s0:ethernet:unavailable:\nlo:loopback:connected (externally):lo\n",
-    )
-    .unwrap();
-    std::fs::write(
-        state.join("aps"),
-        "*:Home Fiber:72:WPA2\n :Neighbour:40:WPA2\n",
-    )
-    .unwrap();
     std::fs::write(
         state.join("sinks"),
         "PipeWire 'pipewire-0' [1.6.9, intentic@box, cookie:1]\n └─ Clients:\n        31. WirePlumber\n\nAudio\n ├─ Devices:\n │      45. Built-in Audio\n │  \n ├─ Sinks:\n │  *   49. Built-in Audio Analog Stereo        [vol: 0.40]\n │  \n ├─ Sources:\n │  \n └─ Filters:\n\nVideo\n",
@@ -104,36 +125,6 @@ fn tools(bin: &Path, state: &Path) {
     .unwrap();
     std::fs::write(state.join("volume"), "Volume: 0.40\n").unwrap();
     let state = state.display();
-    script(
-        bin,
-        "nmcli",
-        &format!(
-            r#"case "$*" in
-  *"device status"*) cat "{state}/devices" ;;
-  *"device wifi list"*) cat "{state}/aps" ;;
-  *) exit 1 ;;
-esac"#
-        ),
-    );
-    script(
-        bin,
-        "gdbus",
-        &format!(
-            r#"case "$1" in
-  monitor)
-    echo "Monitoring signals from all objects owned by org.freedesktop.NetworkManager"
-    echo "The name org.freedesktop.NetworkManager is owned by :1.5"
-    exec cat "{state}/nm.fifo" ;;
-  call)
-    case "$*" in
-      *GetDeviceByIpIface*wlp2s0*) echo "(objectpath '/org/freedesktop/NetworkManager/Devices/3',)" ;;
-      *Devices/3*ActiveAccessPoint*) echo "(<objectpath '/org/freedesktop/NetworkManager/AccessPoint/7'>,)" ;;
-      *) exit 1 ;;
-    esac ;;
-  *) exit 1 ;;
-esac"#
-        ),
-    );
     script(
         bin,
         "wpctl",
@@ -218,8 +209,8 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
         std::fs::create_dir_all(folder).unwrap();
     }
     machine(&root);
+    let base = answering(&root);
     tools(&bin, &state);
-    let mut nm = fifo(&state.join("nm.fifo"));
     let mut pa = fifo(&state.join("pa.fifo"));
     let log = dir.path().join("exec.log");
     let path = format!(
@@ -279,7 +270,7 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
         serde_json::json!({"enabled": false, "idleMinutes": 5})
     );
 
-    // Startup settles: the first reads, and the second once each monitor stands, then nothing for a second and a half.
+    // Startup settles: the first reads, and the second once the monitor stands, then nothing for a second and a half.
     let started = Instant::now();
     let mut seen = exec_lines(&watch.log).len();
     let mut quiet_since = Instant::now();
@@ -304,11 +295,8 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
     );
     let startup = exec_lines(&watch.log);
     assert!(
-        startup
-            .iter()
-            .any(|line| line.contains("gdbus monitor --system"))
-            && startup.iter().any(|line| line.contains("pactl subscribe")),
-        "both monitors run: {startup:#?}"
+        startup.iter().any(|line| line.contains("pactl subscribe")),
+        "the monitor runs: {startup:#?}"
     );
 
     // Idle: nothing started, no line.
@@ -322,33 +310,28 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
         &after[startup.len()..]
     );
 
-    // The access point in use hears weaker: taken from NetworkManager's signal, nothing run.
-    writeln!(nm, "/org/freedesktop/NetworkManager/AccessPoint/7: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.NetworkManager.AccessPoint', {{'Strength': <byte 0x30>}}, @as [])").unwrap();
+    // The access point in use hears weaker, and a cable is plugged in: each time the base writes its files anew, and is
+    // asked for what they mean, with nothing run.
+    let changed = |links: Value| {
+        base.lock().unwrap().links = links;
+        std::fs::write(root.join("run/os/resolv.conf"), "nameserver 10.0.0.1\n").unwrap();
+    };
+    changed(json!([wifi(48)]));
     watch.expect("the new signal", |line| line["network"]["signal"] == 48);
-    assert_eq!(
-        exec_lines(&watch.log).len(),
-        startup.len(),
-        "a strength started a process"
-    );
-    // Another access point in reach, a scan's bookkeeping and a stream starting are no line.
-    writeln!(nm, "/org/freedesktop/NetworkManager/AccessPoint/9: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.NetworkManager.AccessPoint', {{'Strength': <byte 0x10>}}, @as [])").unwrap();
-    writeln!(nm, "/org/freedesktop/NetworkManager/Devices/3: org.freedesktop.DBus.Properties.PropertiesChanged ('org.freedesktop.NetworkManager.Device.Wireless', {{'LastScan': <int64 4180223>}}, @as [])").unwrap();
+    changed(json!([
+        wifi(48),
+        {"name": "eth0", "kind": "ethernet", "up": true, "address": "10.0.0.5/24", "network": "", "signal": 0}
+    ]));
+    watch.expect("the wire", |line| line["network"]["kind"] == "ethernet");
+    // A stream starting is no line, and what the base wrote without a change is none either.
+    std::fs::write(root.join("run/os/resolv.conf"), "nameserver 10.0.0.1\n").unwrap();
     writeln!(pa, "Event 'new' on sink-input #120").unwrap();
     watch.quiet(Duration::from_millis(500));
     assert_eq!(
         exec_lines(&watch.log).len(),
         startup.len(),
-        "news nobody shows started a process"
+        "news of the network, or that nobody shows, started a process"
     );
-
-    // A cable plugged in: NetworkManager says a device changed state, and the network is read again.
-    std::fs::write(
-        state.join("devices"),
-        "wlp2s0:wifi:connected:Home Fiber\nenp3s0:ethernet:connected:Wired connection 1\n",
-    )
-    .unwrap();
-    writeln!(nm, "/org/freedesktop/NetworkManager/Devices/4: org.freedesktop.NetworkManager.Device.StateChanged (uint32 100, uint32 70, uint32 0)").unwrap();
-    watch.expect("the wire", |line| line["network"]["kind"] == "ethernet");
 
     // The volume turned up and muted.
     std::fs::write(state.join("volume"), "Volume: 0.55 [MUTED]\n").unwrap();
@@ -357,18 +340,12 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
         line["sound"]["volume"] == 55 && line["sound"]["muted"] == true
     });
 
-    // An update staged: bootc's staging writes ostree's file, in a folder that was not there.
-    std::fs::create_dir_all(root.join("run/ostree")).unwrap();
-    std::fs::write(root.join("run/ostree/staged-deployment"), b"").unwrap();
+    // An update staged: the base keeps what it staged in its own folder.
+    base.lock().unwrap().waiting = "2026.12.8.0";
+    std::fs::write(root.join("var/lib/os/ahead"), "").unwrap();
     watch.expect("the staged update", |line| line["updateStaged"] == true);
 
-    // The screen lock turned on, with its idle time: the PIN written last, as `ic os lock set-pin` does. (The settings
-    // line in sway.d is how an ic before 2026-12-07 kept them; the idle-minutes file how it keeps them since.)
-    std::fs::write(
-        root.join("etc/intentic/sway.d/60-lock.conf"),
-        "# intentic-lock {\"enabled\":true,\"idleMinutes\":10}\n# idle-minutes 10\n",
-    )
-    .unwrap();
+    // The screen lock turned on, with its idle time: the PIN written last, as `ic os lock set-pin` does.
     std::fs::write(
         root.join("var/lib/intentic-os/screen-lock/idle-minutes"),
         "10\n",
@@ -387,15 +364,15 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
     // line under the same pid.)
     let mut monitors: Vec<u32> = exec_lines(&watch.log)
         .iter()
-        .filter(|line| line.ends_with("nm.fifo") || line.ends_with("pa.fifo"))
+        .filter(|line| line.ends_with("pa.fifo"))
         .filter_map(|line| line.split_whitespace().next()?.parse().ok())
         .collect();
     monitors.sort_unstable();
     monitors.dedup();
     assert_eq!(
         monitors.len(),
-        2,
-        "one exec of each monitor: {:#?}",
+        1,
+        "one exec of the monitor: {:#?}",
         exec_lines(&watch.log)
     );
     drop(watch);

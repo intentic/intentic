@@ -55,7 +55,7 @@ pub fn capture(command: Command, limit: Duration, reach: Reach) -> std::io::Resu
 }
 
 /// [`capture`], with `input` written to the child's stdin and stdin then closed: for a secret that must not ride on the
-/// command line, where anyone on the machine can read it (`ps`), such as a Wi-Fi password handed to `nmcli` or `ic`.
+/// command line, where anyone on the machine can read it (`ps`), such as a Wi-Fi password handed to `ic`.
 /// Written on a thread of its own, so a child that never reads it cannot hold the deadline up.
 pub fn capture_with_input(
     command: Command,

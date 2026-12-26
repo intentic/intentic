@@ -12,11 +12,12 @@ use super::Paths;
 use crate::sandbox::listing;
 use crate::util::{bail, Fail, Result};
 
-/* THE CONTROLLER SERVICE: `ic os devices serve`, root (intentic-input.service), on either edition. It keeps each folder
+/* THE CONTROLLER SERVICE: `ic os devices serve`, root, which the base runs on either edition. It keeps each folder
 under /run/intentic/input, which a sandbox granted controllers has as its /dev/input, holding a device file for every game
 controller plugged in now and nothing else, made with mknod under the kernel's own name and number (`event17`, 13:81).
 
-What a controller is comes from udev's record of the input device a file belongs to (`/run/udev/data/+input:input42`),
+What a controller is comes from the base's udev record of the input device a file belongs to
+(`/run/udev/data/+input:input42`),
 never from the file's minor alone: the kernel numbers each plugged-in input device once (`input42`) and never again, but
 hands a freed minor to the next device that asks, so a minor that was a gamepad's can be a keyboard's a moment after
 the gamepad is unplugged. The service watches /dev/input, where the kernel removes a device's file before it frees the
@@ -474,7 +475,9 @@ fn sweep_due(none_granted: bool, since_sweep: Option<Duration>) -> Option<Durati
 pub fn serve() -> Result<()> {
     // SAFETY: reads the process's effective uid, nothing else.
     if unsafe { libc::geteuid() } != 0 {
-        bail!("The game controller service makes device files, which takes root: it runs as intentic-input.service.");
+        bail!(
+            "The game controller service makes device files, which takes root: the system runs it."
+        );
     }
     let paths = Paths::here();
     let lock_path = super::serve_lock(&paths);
@@ -527,7 +530,7 @@ pub fn serve() -> Result<()> {
             next = sweep_due(granted.is_empty(), swept.map(|at| at.elapsed()));
         } else if !unmounted_said {
             crate::ui::warn(&format!(
-                "{} is not the tmpfs run-intentic-input.mount puts there, so no sandbox is handed a controller.",
+                "{} is no tmpfs of its own in which a device file opens, so no sandbox is handed a controller.",
                 root.display()
             ));
             unmounted_said = true;
@@ -756,10 +759,7 @@ mod tests {
         );
         assert_eq!(handed_pid(&inspect(json!(null), false, 4242)), None);
         assert_eq!(handed_pid(&inspect(json!(["c 13:* rw"]), false, 0)), None);
-        assert_eq!(
-            unified_cgroup("0::/system.slice/docker-abc.scope\n"),
-            Some("/system.slice/docker-abc.scope")
-        );
+        assert_eq!(unified_cgroup("0::/work/abc\n"), Some("/work/abc"));
         assert_eq!(
             unified_cgroup("0::/\n"),
             None,

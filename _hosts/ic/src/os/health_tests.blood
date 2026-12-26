@@ -39,9 +39,9 @@ test "a boot is green once its sandbox answers and the image it booted has prove
         expecting("true\n")
         let paths = ic.os.Paths.here()
         let trials = ic.os.update_trial.Trials {}
-        trials.staged(ic.os.status.RUNNING, .None, 1)
+        trials.staged("sha256:aa", .None, 1)
         ic.os.update_trial.write(paths, trials)?
-        bounded.Script.on(ic.os.bootc.privileged("bootc", []).line(), bounded.said(jsonx.encode(ic.os.status.bootc_status())))
+        ic.os.base.scripted([(.Status, .Status(ic.os.base.standing([("a", "1.0", "aa", true, true)], "")))])
         run(600)?
         assert verdict_kept() == "green"
         assert ic.os.update_trial.read(paths).digests[0].state is .Promoted
@@ -49,7 +49,7 @@ test "a boot is green once its sandbox answers and the image it booted has prove
     }
 }
 
-test "a boot is red when the wait is over and never for bootc alone" {
+test "a boot is red when the wait is over and never for a silent base alone" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         expecting("false\n")
         let from = std.sys.Clock.now()
@@ -60,9 +60,9 @@ test "a boot is red when the wait is over and never for bootc alone" {
     }
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         expecting("true\n")
-        // The longest wait there is overflows nothing, and bootc never answers.
+        // The longest wait there is overflows nothing, and the base never answers.
         run(std.u64.MAX)?
         assert verdict_kept() == "green"
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("bootc did not answer, so this boot's verdict was not kept")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("this boot's verdict was not kept against the OS image: the system did not answer")
     }
 }

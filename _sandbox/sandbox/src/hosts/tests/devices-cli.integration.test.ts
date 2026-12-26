@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -38,8 +38,9 @@ const bodyOf = async (request: IncomingMessage): Promise<Record<string, unknown>
     return raw === "" ? undefined : (JSON.parse(raw) as Record<string, unknown>);
 };
 
-// The routes `devices run` calls, answered as the daemon would, each request kept.
-const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[]): Promise<Daemon> => {
+// The routes `devices run` calls, answered as the daemon would, each request kept. With `pushedTo` the computer holds no
+// build yet, and the one sent is kept there.
+const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[], pushedTo?: string): Promise<Daemon> => {
     const asked: Asked[] = [];
     const answers = new Map<string, unknown>(Object.entries({
         "POST /devices/builds": { held: true, id: "hold-1", repo: "game", renewEveryMs: 40 },
@@ -64,8 +65,13 @@ const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[]
             if (path.endsWith("/renew")) {
                 await writeFile(join(repo, ".git", "renewed"), "");
             }
-            // The push's probe: this computer already holds the build.
-            const answer = path === "/devices/rog/artifacts" ? { path: "C:\\runs\\server\\abc" } : answers.get(key);
+            const probe = path === "/devices/rog/artifacts" && (request.url ?? "").endsWith("&probe=1");
+            if (path === "/devices/rog/artifacts" && !probe && pushedTo !== undefined) {
+                await writeFile(pushedTo, request);
+            }
+            // The push's probe: this computer already holds the build, unless it is to be sent.
+            const held = probe && pushedTo !== undefined ? {} : { path: "C:\\runs\\server\\abc" };
+            const answer = path === "/devices/rog/artifacts" ? held : answers.get(key);
             response.writeHead(answer === undefined ? 404 : 200, { "content-type": "application/json" });
             response.end(JSON.stringify(answer ?? { error: `no route ${key}` }));
         })();
@@ -78,12 +84,12 @@ const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[]
 const git = (cwd: string, ...args: string[]): string => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
 
 // A repository whose one target builds a file (touching a tracked one while it does, when asked to) and carries it.
-const project = async (build: string): Promise<{ root: string; token: string }> => {
+const project = async (build: string, artifact: string | Record<string, string> = "out.txt"): Promise<{ root: string; token: string }> => {
     const root = await mkdtemp(join(tmpdir(), "devices-cli-"));
     await mkdir(join(root, STATE_DIR));
     await writeFile(
         join(root, STATE_DIR, "run.json"),
-        JSON.stringify({ targets: [{ name: "server", device: "rog", build, artifact: "out.txt" }] }),
+        JSON.stringify({ targets: [{ name: "server", device: "rog", build, artifact, program: "out.txt" }] }),
     );
     await writeFile(join(root, "src.txt"), "one\n");
     git(root, "init", "-q");
@@ -176,4 +182,19 @@ test("devices reach takes a host as <host>:<port>, which the computer dials on i
 
     const wrong = await devices(root, token, daemon.port, ["reach", "rog", "nas.corp"]);
     expect([wrong.code, wrong.out]).toEqual([2, expect.stringContaining("reach takes a device and a port, or a host and a port as <host>:<port>")]);
+});
+
+test("a folder in a target's set of files reaches the computer with its links as they are written", async () => {
+    const { root, token } = await project("echo built > out.txt", { "out.txt": "out.txt", image: "image" });
+    await mkdir(join(root, "image", "share"), { recursive: true });
+    await symlink("../lib/layouts", join(root, "image", "share", "layouts"));
+    const pushed = `${token}.tar`;
+    const daemon = await fakeDaemon(root, [], pushed);
+    cleanups.push(daemon.close, () => rm(root, { recursive: true, force: true }), () => rm(token, { force: true }), () => rm(pushed, { force: true }));
+
+    const { code, out } = await devices(root, token, daemon.port, ["run", "server", "--detach"]);
+
+    expect([code, out]).toEqual([0, expect.stringContaining("Started server")]);
+    const listed = spawnSync("tar", ["-tvf", pushed], { encoding: "utf8" }).stdout;
+    expect(listed).toMatch(/image\/share\/layouts -> \.\.\/lib\/layouts$/m);
 });

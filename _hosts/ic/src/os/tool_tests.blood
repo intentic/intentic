@@ -1,36 +1,33 @@
 namespace ic.os.tool
 
 test "a tool is quoted by its last line without its own error prefix" {
-    assert last_words("", "Warning: x\nError: NetworkManager is not running.\n", "nmcli")
-        == "nmcli: NetworkManager is not running."
+    assert last_words("", "Warning: x\nError: Connection refused\n", "pactl") == "pactl: Connection refused"
     assert last_words("Volume: 0.40\n\n", "", "wpctl") == "wpctl: Volume: 0.40"
     assert last_words("x", " error: y ", "wpctl") == "wpctl: y"
-    assert last_words("  ", "", "udisksctl") == "udisksctl failed and said nothing."
+    assert last_words("  ", "", "swaymsg") == "swaymsg failed and said nothing."
 }
 
 test "root acts on the intentic users session and anyone else on their own" {
-    provide { std.sys.Env.Test, std.sys.MemFs } {
-        assert session_runtime_dir(.Some(1990)) == "/run/user/1990"
-        assert session_runtime_dir(.Some(1000)) == "/run/user/1000"
-        assert session_runtime_dir(.Some(0)) == "/run/user/1990"
-        assert session_runtime_dir(.None) == "/run/user/1990"
-        // Intentic OS's own system numbers its owner 1000.
-        ic.fake.file("/run/os/status.sock", "")
-        assert session_runtime_dir(.Some(0)) == "/run/user/1000"
-        assert session_runtime_dir(.None) == "/run/user/1000"
-        assert session_runtime_dir(.Some(1234)) == "/run/user/1234"
+    assert session_runtime_dir(.Some(0)) == "/run/user/1000"
+    assert session_runtime_dir(.None) == "/run/user/1000"
+    assert session_runtime_dir(.Some(1234)) == "/run/user/1234"
+}
+
+/// The image numbers its people itself, and what runs as root here reaches into the owner's session by that number.
+test "the owner has the number the image gives them" {
+    provide { std.sys.Host } {
+        let people = ic.files.text("_hosts/os/image/root/etc/passwd").get()?
+        assert people.lines().any({ line => line.starts_with("intentic:x:$INTENTIC_UID:") })
     }
 }
 
 test "sound ignores a runtime directory inherited from another user" {
-    provide { std.sys.Env.Test, std.sys.MemFs } {
-        assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1990)) == "/run/user/1990"
-        assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1000)) == "/run/x"
-        assert sound_runtime_dir(.Some("/run/x"), .None, .Some(1000)) == "/run/user/1000"
-        assert sound_runtime_dir(.Some("/run/x"), .None, .None) == "/run/user/1990"
-        assert sound_runtime_dir(.Some("/run/x"), .Some(0), .Some(0)) == "/run/user/1990"
-        assert sound_runtime_dir(.None, .None, .Some(1000)) == "/run/user/1000"
-    }
+    assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1234)) == "/run/user/1234"
+    assert sound_runtime_dir(.Some("/run/x"), .Some(1000), .Some(1000)) == "/run/x"
+    assert sound_runtime_dir(.Some("/run/x"), .None, .Some(1000)) == "/run/user/1000"
+    assert sound_runtime_dir(.Some("/run/x"), .None, .None) == "/run/user/1000"
+    assert sound_runtime_dir(.Some("/run/x"), .Some(0), .Some(0)) == "/run/user/1000"
+    assert sound_runtime_dir(.None, .None, .Some(1000)) == "/run/user/1000"
 }
 
 test "a folder says whose it is and nothing else does" {
@@ -47,7 +44,7 @@ test "a folder says whose it is and nothing else does" {
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("XDG_RUNTIME_DIR", dir.path())
             let asked = in_session("wpctl", ["status"])
-            let expected = if uid() == .Some(0) { "/run/user/1990" } else { dir.path().clone() }
+            let expected = if uid() == .Some(0) { "/run/user/1000" } else { dir.path().clone() }
             assert asked.env.any({ one => one.name == "XDG_RUNTIME_DIR" && one.value == .Some(expected.clone()) })
             assert asked.args == ["status"]
         }
@@ -67,9 +64,9 @@ test "input reaches the tool and a failure is its own words" {
 
 test "a tool that does not answer or is not there is named" {
     provide { bounded.Programs.Scripted, std.sys.MemFs } {
-        bounded.Script.on("nmcli general", bounded.hung())
+        bounded.Script.on("wpctl status", bounded.hung())
         let limit = std.time.seconds(10)
-        assert (try capture("nmcli", ["general", "status"], limit)).err().get()?.said
-            == "nmcli general did not answer within 10s."
+        assert (try capture("wpctl", ["status"], limit)).err().get()?.said
+            == "wpctl status did not answer within 10s."
     }
 }

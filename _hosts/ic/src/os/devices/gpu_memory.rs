@@ -16,57 +16,50 @@ bar and the shell stutter or stall while the sandbox draws. The kernel's device 
 accounts each region a driver registers (`drm/0000:03:00.0/vram`) per cgroup, and the controller service keeps two
 settings in it, as root, since Docker has no flag for either and `ic os screen serve` runs as the intentic user:
 
-- THE SCREEN'S RESERVE: `dmem.low` on user.slice, for each region an eighth of it, at least 512 MiB and at most 1 GiB,
-  and never more than half ([`reserve`]). user.slice rather than the intentic user's user@1990.service: greetd starts
-  the session through PAM, so sway, the Intentic app and mako run in logind's session scope
-  (user-1990.slice/session-N.scope) beside user@1990.service, not in it, and the scope's name changes with each login.
-  user.slice holds both and nothing a sandbox runs (containers are under system.slice), it lives as long as the machine
-  is up, and as a child of the root its own `low` is its protection, with no ancestor to grant it too. The controller is
-  not enabled below it, so every process in it is charged to it. The figure is arithmetic, not a measurement: a 4K
-  output's swapchain is up to four 33 MB buffers, the app's window two or three more, the wallpaper one, so one 4K
-  screen holds about 300 MB and two about 550 MB before any texture; 512 MiB covers one 4K or two 1440p screens, an
-  eighth of a large card up to 1 GiB covers two 4K screens, and half at most leaves a sandbox half of an APU's small
-  carve-out.
-- A CAP PER SANDBOX THAT DRAWS: `dmem.max` on its container's own cgroup (`system.slice/docker-<id>.scope`), each region
-  less the screen's reserve ([`cap`]), so no one sandbox can hold the whole card. A sandbox that hits it evicts only its
-  own buffers. "Draws" is what its container was given, not today's grants: a render node (or `/dev/dri` whole) on its
-  line, or privileged (which sees every device and could lift the cap again: there it guards against an honest app, not
-  a hostile one). A microVM reaches no GPU. A sandbox's cgroup namespace keeps it from raising its own cap: systemd
-  mounts cgroup2 with nsdelegate, which refuses a write to the namespace root's limits from inside.
+- THE SCREEN'S RESERVE: `dmem.low` on `/os`, for each region an eighth of it, at least 512 MiB and at most 1 GiB, and
+  never more than half ([`reserve`]). The base puts every service of the machine under `/os`, the screen's session with
+  sway and the Intentic app among them, and nothing a sandbox runs; as a child of the root its own `low` is its
+  protection, with no ancestor to grant it too. The controller is not enabled below it, so every process in it is
+  charged to it. The figure is arithmetic, not a measurement: a 4K output's swapchain is up to four 33 MB buffers, the
+  app's window two or three more, the wallpaper one, so one 4K screen holds about 300 MB and two about 550 MB before any
+  texture; 512 MiB covers one 4K or two 1440p screens, an eighth of a large card up to 1 GiB covers two 4K screens, and
+  half at most leaves a sandbox half of an APU's small carve-out.
+- A CAP PER SANDBOX THAT DRAWS: `dmem.max` on its container's own cgroup (`/work/<id>`, where the base has Docker put
+  every container), each region less the screen's reserve ([`cap`]), so no one sandbox can hold the whole card. A
+  sandbox that hits it evicts only its own buffers. "Draws" is what its container was given, not today's grants: a
+  render node (or `/dev/dri` whole) on its line, or privileged (which sees every device and could lift the cap again:
+  there it guards against an honest app, not a hostile one). A microVM reaches no GPU. A sandbox's cgroup namespace
+  keeps it from raising its own cap: the base mounts cgroup2 with nsdelegate, which refuses a write to the namespace
+  root's limits from inside.
 
-What the kernel does with these (Fedora 44 runs 7.3; kernel/cgroup/dmem.c, drivers/gpu/drm/ttm/ttm_bo.c, as of
-2026-12-07): `dmem.max` holds in every case, since a charge over it fails and eviction is then limited to the cgroup
-that hit it. `dmem.low` holds one way only. The screen's allocations made while it is under its reserve may evict
-unprotected buffers rather than spill to system memory (TTM's "below protection" path computes protection from the root,
-where user.slice's own low counts). But when a sandbox that is under its cap allocates into a full card, TTM measures
-protection from the closest cgroup the two share, which for user.slice and system.slice is the root, and
-`dmem_cgroup_state_evict_valuable` lets anything be evicted when that cgroup is the root (dmem.min alike). So with one
-sandbox drawing the cap alone keeps the reserve free of it; two sandboxes drawing at once can still crowd the screen
-until it allocates again and takes its share back.
+What the kernel does with these (kernel/cgroup/dmem.c, drivers/gpu/drm/ttm/ttm_bo.c of 7.3, as of 2026-12-07):
+`dmem.max` holds in every case, since a charge over it fails and eviction is then limited to the cgroup that hit it.
+`dmem.low` holds one way only. The screen's allocations made while it is under its reserve may evict unprotected buffers
+rather than spill to system memory (TTM's "below protection" path computes protection from the root, where `/os`'s own
+low counts). But when a sandbox that is under its cap allocates into a full card, TTM measures protection from the
+closest cgroup the two share, which for `/os` and `/work` is the root, and `dmem_cgroup_state_evict_valuable` lets
+anything be evicted when that cgroup is the root (dmem.min alike). So with one sandbox drawing the cap alone keeps the
+reserve free of it; two sandboxes drawing at once can still crowd the screen until it allocates again and takes its
+share back.
 
-Only what is not already so is written ([`plan`]): `+dmem` in cgroup.subtree_control of the root and system.slice (and
-of any other cgroup on the way to a target, as Docker's cgroupfs driver's /docker), then one region per write (7.3 takes
-exactly one, "cgroup/dmem: accept only one region per limit write"), each opened O_NONBLOCK so lowering a cap over what
-a sandbox already holds throttles it without the service waiting on the driver's reclaim. systemd knows only cpu,
-cpuset, io, memory and pids: it writes `+name`/`-name` for those five alone (src/shared/cgroup-setup.c `cg_enable` in
-v259), so it never takes dmem back out of a subtree_control. A container's cgroup is made afresh at every start, with no
-limit, so the service looks again each time Docker starts one (one `docker events` child), and at its own start and
-Docker's.
+Only what is not already so is written ([`plan`]): `+dmem` in cgroup.subtree_control of the root and `/work`, then one
+region per write (7.3 takes exactly one, "cgroup/dmem: accept only one region per limit write"), each opened O_NONBLOCK
+so lowering a cap over what a sandbox already holds throttles it without the service waiting on the driver's reclaim. A
+container's cgroup is made afresh at every start, with no limit, so the service looks again each time Docker starts one
+(one `docker events` child), and at its own start and Docker's.
 
 Which drivers register a region in 7.3: amdgpu (`vram`, an APU's carve-out included), xe (`vram0`, `vram1`: discrete Arc
-only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx, qxl and NVIDIA's
-own driver register none; a machine with no region (or a kernel without the controller) does nothing and says why once.
-What the service did is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside the live
-counters. */
+only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx and qxl register
+none; a machine with no region (or a kernel without the controller) does nothing and says why once. What the service did
+is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside the live counters. */
 
 /// Where cgroup v2 is mounted.
 const CGROUPS: &str = "/sys/fs/cgroup";
-/// The cgroup the screen's reserve is kept on: the screen's session and the intentic user's services are under it, and
-/// nothing a sandbox runs.
-const SESSION: &str = "/user.slice";
-/// The cgroup Docker's systemd driver puts every container under: the controller is enabled in it whether or not a
-/// sandbox draws now.
-const CONTAINERS: &str = "/system.slice";
+/// The cgroup the screen's reserve is kept on: the base's services and the screen's session are under it, and nothing a
+/// sandbox runs.
+const SESSION: &str = "/os";
+/// The cgroup every container is under: the controller is enabled in it whether or not a sandbox draws now.
+const CONTAINERS: &str = "/work";
 /// The controller's name in cgroup.controllers and cgroup.subtree_control.
 const CONTROLLER: &str = "dmem";
 
@@ -79,16 +72,17 @@ const RESERVE_MOST: u64 = 1024 * MIB;
 /// The kernel has no device memory controller (the contract's golden says it too).
 pub const NO_CONTROLLER: &str = "This computer's kernel has no device memory controller (cgroup dmem), so the screen keeps no graphics memory of its own and a sandbox that draws can take all of it.";
 /// No driver registers a region (the contract's golden says it too).
-pub const NO_REGION: &str = "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 and NVIDIA's own driver do not), so a sandbox that draws can take the graphics memory the screen needs.";
+pub const NO_REGION: &str = "No graphics card here reports its memory to the kernel's device memory controller (amdgpu, xe and nouveau do; i915 does not), so a sandbox that draws can take the graphics memory the screen needs.";
 /// The controller service is not running, or has not looked yet.
-pub const NOT_SERVING: &str = "The device service that keeps the screen's graphics memory (intentic-input.service) is not running.";
+pub const NOT_SERVING: &str =
+    "The device service that keeps the screen's graphics memory is not running.";
 
 /// The service's record of what it kept, for `ic os screen status`.
 fn record_file(paths: &Paths) -> PathBuf {
     paths.at("/run/intentic-os/gpu-memory.json")
 }
 
-/// A file of the cgroup tree, as [`plan`] names it (`/system.slice/cgroup.subtree_control`), on disk.
+/// A file of the cgroup tree, as [`plan`] names it (`/work/cgroup.subtree_control`), on disk.
 fn on_disk(paths: &Paths, file: &str) -> PathBuf {
     paths.at(CGROUPS).join(file.trim_start_matches('/'))
 }
@@ -179,14 +173,12 @@ pub fn draws(inspect: &Value) -> bool {
 }
 
 /// A container's own cgroup, from its init's (as /proc/<pid>/cgroup names it, which may be a cgroup the sandbox made
-/// below its own): the shortest prefix whose last part is `docker-<id>.scope` (systemd's cgroup driver) or `<id>`
-/// (cgroupfs's), so a cgroup the sandbox names after itself further down is never taken for it. None when there is no
-/// such part, or the path is not a plain absolute one. Pure.
+/// below its own): the shortest prefix whose last part is its id, so a cgroup the sandbox names after itself further down
+/// is never taken for it. None when there is no such part, or the path is not a plain absolute one. Pure.
 pub fn container_cgroup(init: &str, id: &str) -> Option<String> {
     if !init.starts_with('/') || id.len() < 12 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    let scope = format!("docker-{id}.scope");
     let mut cgroup = String::new();
     for part in init.split('/').skip(1) {
         if part.is_empty() || part == "." || part == ".." {
@@ -194,7 +186,7 @@ pub fn container_cgroup(init: &str, id: &str) -> Option<String> {
         }
         cgroup.push('/');
         cgroup.push_str(part);
-        if part == scope || part == id {
+        if part == id {
             return Some(cgroup);
         }
     }
@@ -210,16 +202,16 @@ fn ancestors(cgroup: &str) -> Vec<String> {
         .collect()
 }
 
-/// One write into the cgroup tree: a file (from the mount, `/user.slice/dmem.low`) and the line written to it.
+/// One write into the cgroup tree: a file (from the mount, `/os/dmem.low`) and the line written to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Write {
     pub file: String,
     pub line: String,
 }
 
-/// What to write for the screen's reserve on user.slice and a cap on each of `drawing` (cgroups), as the tree stands
+/// What to write for the screen's reserve and a cap on each of `drawing` (cgroups), as the tree stands
 /// (`read` answers a file under the mount, None where there is none): `+dmem` in each subtree_control on the way that
-/// lacks it (the root's and system.slice's, then any other on a target's way), then each region's value where it is not
+/// lacks it (the root's and the containers', then any other on a target's way), then each region's value where it is not
 /// already that, the reserve before the caps. A cgroup that is not there (`cgroup.controllers` unread) gets nothing.
 /// Pure but for `read`.
 pub fn plan(
@@ -238,7 +230,7 @@ pub fn plan(
         .collect();
     let mut writes = Vec::new();
     let mut enabled = BTreeSet::new();
-    // system.slice always, so a container has its dmem files from the moment it starts, before its start is heard.
+    // The containers' always, so a container has its dmem files from the moment it starts, before its start is heard.
     let containers = Some(CONTAINERS)
         .filter(|slice| read(&file_in(slice, "cgroup.controllers")).is_some())
         .into_iter()
@@ -630,7 +622,7 @@ mod tests {
 
     #[test]
     fn a_containers_cgroup_is_the_shortest_prefix_named_for_it() {
-        let scope = format!("/system.slice/docker-{ID}.scope");
+        let scope = format!("/work/{ID}");
         assert_eq!(container_cgroup(&scope, ID), Some(scope.clone()));
         // Its init moved into a cgroup of the sandbox's own, or one the sandbox named after the container itself.
         assert_eq!(
@@ -638,48 +630,30 @@ mod tests {
             Some(scope.clone())
         );
         assert_eq!(
-            container_cgroup(&format!("{scope}/daemon/docker-{ID}.scope"), ID),
+            container_cgroup(&format!("{scope}/daemon/{ID}"), ID),
             Some(scope.clone())
         );
-        // Docker's cgroupfs driver.
-        assert_eq!(
-            container_cgroup(&format!("/docker/{ID}"), ID),
-            Some(format!("/docker/{ID}"))
-        );
         // Not this container's, not a path, or not an id.
-        assert_eq!(
-            container_cgroup("/system.slice/docker-0123456789ab.scope", ID),
-            None
-        );
+        assert_eq!(container_cgroup("/work/0123456789ab", ID), None);
         assert_eq!(container_cgroup("/", ID), None);
-        assert_eq!(
-            container_cgroup(&format!("system.slice/docker-{ID}.scope"), ID),
-            None
-        );
-        assert_eq!(
-            container_cgroup(&format!("/system.slice/../docker-{ID}.scope"), ID),
-            None
-        );
-        assert_eq!(container_cgroup("/system.slice/docker-.scope", ""), None);
+        assert_eq!(container_cgroup(&format!("work/{ID}"), ID), None);
+        assert_eq!(container_cgroup(&format!("/work/../{ID}"), ID), None);
+        assert_eq!(container_cgroup("/work/", ""), None);
         assert_eq!(container_cgroup("/x/../../etc", "../../etc"), None);
     }
 
     #[test]
     fn the_controller_is_enabled_from_the_root_down_to_each_parent() {
-        assert_eq!(ancestors("/user.slice"), vec!["/"]);
-        assert_eq!(
-            ancestors(&format!("/system.slice/docker-{ID}.scope")),
-            vec!["/", "/system.slice"]
-        );
-        assert_eq!(ancestors(&format!("/docker/{ID}")), vec!["/", "/docker"]);
+        assert_eq!(ancestors("/os"), vec!["/"]);
+        assert_eq!(ancestors(&format!("/work/{ID}")), vec!["/", "/work"]);
         assert_eq!(
             file_in("/", "cgroup.subtree_control"),
             "/cgroup.subtree_control"
         );
-        assert_eq!(file_in("/user.slice", "dmem.low"), "/user.slice/dmem.low");
+        assert_eq!(file_in("/os", "dmem.low"), "/os/dmem.low");
     }
 
-    /// A cgroup tree as systemd leaves it at boot: its five controllers enabled, dmem nowhere.
+    /// A cgroup tree with dmem enabled nowhere yet.
     fn booted(sandbox: &str) -> BTreeMap<String, String> {
         BTreeMap::from([
             (
@@ -691,19 +665,19 @@ mod tests {
                 "cpuset cpu io memory pids\n".into(),
             ),
             (
-                "/system.slice/cgroup.controllers".into(),
+                "/work/cgroup.controllers".into(),
                 "cpuset cpu io memory pids\n".into(),
             ),
             (
-                "/system.slice/cgroup.subtree_control".into(),
+                "/work/cgroup.subtree_control".into(),
                 "cpu io memory pids\n".into(),
             ),
             (
-                "/user.slice/cgroup.controllers".into(),
+                "/os/cgroup.controllers".into(),
                 "cpuset cpu io memory pids\n".into(),
             ),
             (
-                "/user.slice/cgroup.subtree_control".into(),
+                "/os/cgroup.subtree_control".into(),
                 "cpu memory pids\n".into(),
             ),
             (
@@ -719,7 +693,7 @@ mod tests {
 
     #[test]
     fn the_plan_enables_the_controller_on_the_way_then_keeps_the_reserve_and_caps_each_region() {
-        let sandbox = format!("/system.slice/docker-{ID}.scope");
+        let sandbox = format!("/work/{ID}");
         let regions = [
             region("drm/0000:03:00.0/vram", 8 * GIB),
             region("drm/0000:00:02.0/vram0", 2 * GIB),
@@ -733,9 +707,9 @@ mod tests {
             plan(&regions, std::slice::from_ref(&sandbox), reader(&tree)),
             vec![
                 write("/cgroup.subtree_control", "+dmem"),
-                write("/system.slice/cgroup.subtree_control", "+dmem"),
-                write("/user.slice/dmem.low", "drm/0000:03:00.0/vram 1073741824"),
-                write("/user.slice/dmem.low", "drm/0000:00:02.0/vram0 536870912"),
+                write("/work/cgroup.subtree_control", "+dmem"),
+                write("/os/dmem.low", "drm/0000:03:00.0/vram 1073741824"),
+                write("/os/dmem.low", "drm/0000:00:02.0/vram0 536870912"),
                 write(
                     &format!("{sandbox}/dmem.max"),
                     "drm/0000:03:00.0/vram 7516192768"
@@ -746,12 +720,12 @@ mod tests {
                 ),
             ]
         );
-        // Never user.slice's own subtree, nor anything inside the container, nor a cgroup that is not there.
-        let gone = format!("/system.slice/docker-{}.scope", "9".repeat(64));
+        // Never the session's own subtree, nor anything inside the container, nor a cgroup that is not there.
+        let gone = format!("/work/{}", "9".repeat(64));
         let writes = plan(&regions, &[sandbox.clone(), gone.clone()], reader(&tree));
         assert!(writes
             .iter()
-            .all(|write| !write.file.starts_with("/user.slice/cgroup")
+            .all(|write| !write.file.starts_with("/os/cgroup")
                 && !write.file.starts_with(&format!("{sandbox}/cgroup"))
                 && !write.file.starts_with(&gone)));
         // Once all is so, nothing is written again; a value changed by someone else is put back, alone.
@@ -761,11 +735,11 @@ mod tests {
             "cpuset cpu io memory pids dmem\n".into(),
         );
         kept.insert(
-            "/system.slice/cgroup.subtree_control".into(),
+            "/work/cgroup.subtree_control".into(),
             "cpu io memory pids dmem\n".into(),
         );
         kept.insert(
-            "/user.slice/dmem.low".into(),
+            "/os/dmem.low".into(),
             "drm/0000:03:00.0/vram 1073741824\ndrm/0000:00:02.0/vram0 536870912\n".into(),
         );
         kept.insert(
@@ -787,36 +761,13 @@ mod tests {
                 "drm/0000:03:00.0/vram 7516192768"
             )]
         );
-        // With no sandbox drawing, the reserve, and the controller in system.slice for the next one to start.
+        // With no sandbox drawing, the reserve, and the controller where the next one starts.
         assert_eq!(
             plan(&regions[..1], &[], reader(&tree)),
             vec![
                 write("/cgroup.subtree_control", "+dmem"),
-                write("/system.slice/cgroup.subtree_control", "+dmem"),
-                write("/user.slice/dmem.low", "drm/0000:03:00.0/vram 1073741824"),
-            ]
-        );
-        // Docker's cgroupfs driver: its /docker on the way as well.
-        let cgroupfs = format!("/docker/{ID}");
-        let mut other = tree.clone();
-        other.insert(
-            "/docker/cgroup.subtree_control".into(),
-            "cpu memory pids\n".into(),
-        );
-        other.insert(
-            format!("{cgroupfs}/cgroup.controllers"),
-            "cpu memory pids\n".into(),
-        );
-        assert_eq!(
-            plan(
-                &regions[..1],
-                std::slice::from_ref(&cgroupfs),
-                reader(&other)
-            )[..3],
-            [
-                write("/cgroup.subtree_control", "+dmem"),
-                write("/system.slice/cgroup.subtree_control", "+dmem"),
-                write("/docker/cgroup.subtree_control", "+dmem"),
+                write("/work/cgroup.subtree_control", "+dmem"),
+                write("/os/dmem.low", "drm/0000:03:00.0/vram 1073741824"),
             ]
         );
     }
@@ -826,9 +777,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::under(dir.path());
         let mount = dir.path().join("sys/fs/cgroup");
-        fs::create_dir_all(mount.join("user.slice")).unwrap();
+        fs::create_dir_all(mount.join("os")).unwrap();
         fs::write(mount.join("cgroup.subtree_control"), "").unwrap();
-        fs::write(mount.join("user.slice/dmem.low"), "").unwrap();
+        fs::write(mount.join("os/dmem.low"), "").unwrap();
         let failed = apply(
             &paths,
             &[
@@ -837,11 +788,11 @@ mod tests {
                     line: "+dmem".into(),
                 },
                 Write {
-                    file: "/user.slice/dmem.low".into(),
+                    file: "/os/dmem.low".into(),
                     line: "drm/0000:03:00.0/vram 1073741824".into(),
                 },
                 Write {
-                    file: "/system.slice/dmem.max".into(),
+                    file: "/work/dmem.max".into(),
                     line: "drm/0000:03:00.0/vram 1".into(),
                 },
             ],
@@ -851,20 +802,20 @@ mod tests {
             "+dmem"
         );
         assert_eq!(
-            fs::read_to_string(mount.join("user.slice/dmem.low")).unwrap(),
+            fs::read_to_string(mount.join("os/dmem.low")).unwrap(),
             "drm/0000:03:00.0/vram 1073741824"
         );
         assert_eq!(failed.len(), 1);
         assert!(
-            failed[0].contains("/sys/fs/cgroup/system.slice/dmem.max"),
+            failed[0].contains("/sys/fs/cgroup/work/dmem.max"),
             "{failed:?}"
         );
-        assert!(!mount.join("system.slice").exists());
+        assert!(!mount.join("work").exists());
     }
 
     #[test]
     fn status_reads_the_record_and_the_counters_now() {
-        let sandbox = format!("/system.slice/docker-{ID}.scope");
+        let sandbox = format!("/work/{ID}");
         let regions = [region("drm/0000:03:00.0/vram", 8 * GIB)];
         let capped = [
             Capped {
@@ -873,13 +824,13 @@ mod tests {
             },
             Capped {
                 slug: "stopped".into(),
-                cgroup: "/system.slice/docker-gone.scope".into(),
+                cgroup: "/work/gone".into(),
             },
         ];
         let written = record(None, &regions, &capped);
         let tree = BTreeMap::from([
             (
-                "/user.slice/dmem.current".to_string(),
+                "/os/dmem.current".to_string(),
                 "drm/0000:03:00.0/vram 402653184\n".to_string(),
             ),
             (

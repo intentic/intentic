@@ -1,10 +1,9 @@
 /// THE SCREEN, AS THE SETTINGS VERBS REACH IT. The desktop edition's screen is a sway session of the `intentic` user
-/// (_hosts/os-image/desktop), and these verbs change it through sway's IPC with `swaymsg`, as any Linux desktop's
+/// (_hosts/os/image/desktop), and these verbs change it through sway's IPC with `swaymsg`, as any Linux desktop's
 /// settings would. The machine agent that runs them starts at boot, before anyone's session and with no SWAYSOCK of its
-/// own, so the socket is found the way sway names it: `sway-ipc.<uid>.<pid>.sock` in the session's runtime folder, the
-/// newest whose sway still runs. What a person sets here is also written under /etc/intentic/sway.d, which the session's
-/// config includes, so it holds at the next start; the folder belongs to the `intentic` user's group for that
-/// (tmpfiles.d/intentic-os-desktop.conf).
+/// own, so the socket is looked for where the session is told to make it: `sway.sock` in its runtime folder. What a person
+/// sets here is also written under /etc/intentic/sway.d, which the session's config includes, so it holds at the next
+/// start; the folder is the `intentic` user's.
 ///
 /// The server edition has no screen: there the screen verbs stop with exit code 4 and say so, which callers tell apart
 /// from a failure.
@@ -32,62 +31,13 @@ pub fn require_screen() needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
     }
 }
 
-/// The pid in a socket's name, `sway-ipc.<uid>.<pid>.sock`.
-pub fn socket_pid(file_name: str) -> Option<u32> {
-    let named = (try file_name.strip_prefix("sway-ipc.")).ok()?
-    let rest = (try named.strip_suffix(".sock")).ok()?
-    let parts = (try rest.split_once(".")).ok()?
-    let _uid = whole_u32(parts.before)?
-    whole_u32(parts.after)
-}
-
-priv fn whole_u32(text: str) -> Option<u32> {
-    let n = ic.util.number(text)?
-    if n <= 0xffff_ffff { .Some(n.to_u32()) } else { .None }
-}
-
-/// One socket file found: its path, when it was made, and whether the sway that made it still runs.
-@derive(Eq, Show)
-pub struct Candidate {
-    path: str
-    made: std.time.Timestamp
-    alive: bool
-}
-
-/// The socket of the running sway: the newest of those whose sway still runs (a crashed session leaves its socket
-/// behind, and the kiosk session restarts).
-pub fn pick_socket(candidates: [Candidate]) -> Option<str> {
-    let newest: Option<Candidate> = .None
-    for one in candidates {
-        let older = newest is .Some(best) && best.made.ns > one.made.ns
-        if one.alive && !older { newest = .Some(one.clone()) }
-    }
-    .Some(newest?.path)
-}
-
-/// Whether `pid` is a running sway.
-fn is_sway(pid: u32) -> bool needs { std.sys.Fs } {
-    (ic.files.text("/proc/$pid/comm") ?? "").trim().starts_with("sway")
-}
-
-/// The sockets in a runtime folder.
-fn candidates(dir: str) -> Vec<Candidate> needs { std.sys.Fs } {
-    let found: Vec<Candidate> = []
-    for entry in ic.files.list(dir) {
-        let path = ic.files.join(dir, entry.name)
-        if socket_pid(entry.name) is .Some(pid) && ic.files.stat(path) is .Some(stat) {
-            found.push(Candidate { path, made: stat.modified, alive: is_sway(pid) })
-        }
-    }
-    found
-}
-
 /// The running sway's socket: SWAYSOCK when this process was started inside the session (the app is) and it is still
-/// there, else the newest live one in the session's runtime folder. `.None` while no screen session runs.
+/// there, else the one in the session's runtime folder. `.None` while no screen session runs.
 pub fn socket() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     let own = std.sys.Env.var("SWAYSOCK") ?? ""
     if own.len() > 0 && ic.files.exists(own) { return .Some(own) }
-    pick_socket(candidates(ic.os.tool.session_runtime_dir(ic.os.tool.uid())))
+    let there = ic.files.join(ic.os.tool.session_runtime_dir(ic.os.tool.uid()), "sway.sock")
+    if ic.files.exists(there) { .Some(there) } else { .None }
 }
 
 /// The socket, or the stop for a screen whose session is not running (before sign-in, or between restarts).

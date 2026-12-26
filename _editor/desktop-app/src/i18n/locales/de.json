@@ -477,8 +477,6 @@
         "previous": "Vorherige Version",
         "updateFailed": "Ein Update ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Es wird nicht noch einmal installiert, die nächste Version schon.",
         "updateFailedVersion": "Version {version} ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Sie wird nicht noch einmal installiert, die nächste Version schon.",
-        "kernelCrash": "Das System dieses Computers ist am {when} abgestürzt.",
-        "kernelCrashVersion": "Das System dieses Computers ist am {when} mit Version {version} abgestürzt.",
         "isolationTitle": "Trennung der Sandboxes",
         "isolation": {
             "auto": "MicroVMs für Sandboxes, die Docker nutzen können, sonst Container.",

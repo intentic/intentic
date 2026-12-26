@@ -1,5 +1,0 @@
-#!/bin/bash
-set -euo pipefail
-[[ $EUID == 1990 && $# -le 1 ]] || exit 1
-# One NUL-terminated address. The privileged transition never interprets it.
-printf '%s\0' "${1:-}" | /usr/bin/sudo -n -H -u intentic-browser -- /usr/libexec/intentic-os/run-personal-browser

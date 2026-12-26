@@ -201,7 +201,7 @@ enum OsCommand {
         /// Stage it, then reboot into it the orderly way (each running sandbox asked to resume what the reboot cuts)
         #[arg(long, conflicts_with = "scheduled")]
         apply: bool,
-        /// The daily timer's run: stage as without it, but with `updates: off` in the policy say so and check nothing
+        /// The system's own daily run: stage as without it, but with `updates: off` in the policy say so and check nothing
         #[arg(long)]
         scheduled: bool,
         /// Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again once it is
@@ -209,7 +209,7 @@ enum OsCommand {
         #[arg(long = "no-resume", requires = "apply")]
         no_resume: bool,
     },
-    /// Queue the previous OS deployment for the next boot
+    /// Queue the previous system for the next boot
     Rollback {
         /// Reboot into it now, the orderly way
         #[arg(long)]
@@ -220,11 +220,11 @@ enum OsCommand {
     },
     /// Follow another channel of the same edition (stable, beta), staged for the next boot
     Channel {
-        /// The channel: the image tag to follow, e.g. stable or beta
+        /// The channel to follow, e.g. stable or beta
         name: String,
     },
     /// Reboot the orderly way: each running sandbox asked to resume what the reboot cuts, which sandboxes run recorded
-    /// for the next boot's health check, then systemd's reboot
+    /// for the next boot's health check, then the machine told to restart
     Reboot {
         /// Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again
         #[arg(long = "no-resume")]
@@ -237,10 +237,11 @@ enum OsCommand {
         #[arg(long = "no-resume")]
         no_resume: bool,
     },
-    /// Record which sandboxes run now, for the next boot's health check (the shutdown unit runs this)
+    /// Record which sandboxes run now, for the next boot's health check (the system runs this on its way
+    /// down)
     Record,
     /// This boot's health verdict: docker answers and every sandbox recorded as running answers again. Exit 0 healthy,
-    /// 1 not (greenboot's required check)
+    /// 1 not (a new system's first start is kept or gone back from by it)
     Health {
         /// How long to wait for everything to answer, in seconds
         #[arg(long, value_name = "SECONDS", default_value_t = 600)]
@@ -282,29 +283,19 @@ enum OsCommand {
     /// USB drives and memory cards: list them, copy one into a sandbox, eject it
     #[command(subcommand)]
     Drives(OsDrivesCommand),
-    /// The encrypted disk's recovery key, kept until the owner says it is written down, and the boot menu's password
+    /// The encrypted disk's recovery key, which opens it without this machine
     #[command(subcommand)]
     Recovery(OsRecoveryCommand),
-    /// The NVIDIA image's driver: which driver each NVIDIA card runs on, and the one step at a restart its signing key
-    /// may need from a person at the keyboard
-    Nvidia {
-        /// One line of JSON: {"image","version","cards":[{"address","driver"}],"key","secureBoot","password"}; every
-        /// human line goes to stderr
-        #[arg(long)]
-        json: bool,
-    },
 }
 
 #[derive(Subcommand)]
 enum OsRecoveryCommand {
-    /// Show the saved disk key and boot menu password (requires root on a server)
+    /// Show the disk's recovery key; asked at the machine's own screen
     Show {
-        /// One line of JSON: {"recoveryKeys":[{"volume","uuid","key"}],"createdAt","acknowledged","bootMenu"}
+        /// One line of JSON: {"recoveryKeys":[{"volume","key"}]}, none when the disk is not encrypted
         #[arg(long)]
         json: bool,
     },
-    /// The owner has written the recovery key down: overwrite and delete the copy this machine keeps
-    Acknowledge,
 }
 
 #[derive(Subcommand)]
@@ -592,7 +583,7 @@ enum ScreenCommand {
 
 #[derive(Subcommand)]
 enum DevicesCommand {
-    /// Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by intentic-input.service
+    /// Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by the system
     Serve,
     /// Whether this computer can give each device now, and for every sandbox which it is granted
     Status {
@@ -2365,8 +2356,7 @@ fn allowed_during_a_move(command: &Command) -> bool {
         Command::Docker(DockerCommand::Prepare { dry_run, .. }) => *dry_run,
         // The lock screen's check reads nothing of an engine, and refusing it would keep the owner out of their screen.
         Command::Os(OsCommand::Lock(LockCommand::Check | LockCommand::Status { .. })) => true,
-        Command::Os(OsCommand::Recovery(OsRecoveryCommand::Show { .. })) => true,
-        Command::Os(OsCommand::Nvidia { .. }) => true,
+        Command::Os(OsCommand::Recovery(_)) => true,
         _ => false,
     }
 }
@@ -2554,8 +2544,6 @@ fn run_os(command: OsCommand) -> util::Result<()> {
             OsDrivesCommand::Eject { device } => os::drives::eject(&device),
         },
         OsCommand::Recovery(OsRecoveryCommand::Show { json }) => os::recovery::show(json),
-        OsCommand::Recovery(OsRecoveryCommand::Acknowledge) => os::recovery::acknowledge(),
-        OsCommand::Nvidia { json } => os::nvidia::status(json),
         OsCommand::Trust { slug, off } => os::policy::trust(&slug, !off),
     }
 }
@@ -3288,8 +3276,8 @@ mod tests {
     }
 
     /* `ic os` is spelled by the contract's argv builders (_shared/sandbox-contract/src/schemas/intentic-os.ts), the
-    desktop app (src-tauri/src/os.rs) and the image's systemd units; each spelling they use parses, and nothing that
-    would reboot a machine is implied by a flag that only reads. */
+    desktop app (src-tauri/src/os.rs) and the base; each spelling they use parses, and nothing that would reboot a machine
+    is implied by a flag that only reads. */
     #[test]
     fn os_verbs_parse_as_their_callers_spell_them() {
         let os = |args: &[&str]| -> OsCommand {
@@ -3617,14 +3605,6 @@ mod tests {
         assert!(matches!(
             os(&["recovery", "show", "--json"]),
             OsCommand::Recovery(OsRecoveryCommand::Show { json: true })
-        ));
-        assert!(matches!(
-            os(&["recovery", "acknowledge"]),
-            OsCommand::Recovery(OsRecoveryCommand::Acknowledge)
-        ));
-        assert!(matches!(
-            os(&["nvidia", "--json"]),
-            OsCommand::Nvidia { json: true }
         ));
         for refused in [
             // A password on the command line is not a flag ic has.

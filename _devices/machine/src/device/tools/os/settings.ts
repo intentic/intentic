@@ -51,13 +51,13 @@ import { answerJson, answerOf, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, OS
 // own screen) is a tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest
 // Wi-Fi", "turn it down", "copy the USB stick into my sandbox". Not its lock, nor what a sandbox may do on its screen: those
 // are the owner's (../shell.ts). Nor turning it off, which nothing on this side could take back. Thin callers of `ic os …`, like the OS tools beside them (os.ts): argv
-// spelled by the contract, ic's JSON read as the contract's, ic's exit codes said in words, and nothing of NetworkManager,
-// WirePlumber, sway or udisks spoken here. A read takes either seeing switch; a change takes "Manage sandboxes on this
+// spelled by the contract, ic's JSON read as the contract's, ic's exit codes said in words, and nothing of WirePlumber,
+// sway or the system's own sockets spoken here. A read takes either seeing switch; a change takes "Manage sandboxes on this
 // device", the switch that already says a sandbox may look after this box.
 
 // The Wi-Fi list rescans first, which takes a few seconds, longer with many networks in reach.
 const SCAN_DEADLINE_MS = 60_000;
-// Joining a network: NetworkManager gives one 90 seconds to answer, then the machine asks it for an address.
+// Joining a network: ic gives it a minute and a half to answer and hand out an address.
 const JOIN_DEADLINE_MS = 2 * 60_000;
 
 // Where a Wi-Fi password comes from when this machine does not know it: never the chat, where it would stay in the

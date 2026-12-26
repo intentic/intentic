@@ -62,13 +62,19 @@ case "$ROOT" in
         ;;
 esac
 source_root=""
+said=""
 for candidate in "${candidates[@]}"; do
-    if docker run --rm -v "$candidate:/probe:ro" "$IMAGE" test -e "/probe/$probe" >/dev/null 2>&1; then
+    if said="$(docker run --rm -v "$candidate:/probe:ro" "$IMAGE" test -e "/probe/$probe" 2>&1)"; then
         source_root="$candidate"
         break
     fi
 done
 rm -f "$ROOT/$probe"
+# A container that saw no probe says nothing; words mean that none could be started.
+if [ -z "$source_root" ] && [ -n "$said" ]; then
+    printf 'error: docker started no container to build in:\n%s\n' "$said" >&2
+    exit 1
+fi
 if [ -z "$source_root" ]; then
     echo "error: the docker daemon cannot see this checkout (tried: ${candidates[*]}); it would build some other tree." >&2
     exit 1

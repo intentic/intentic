@@ -2,7 +2,7 @@
 ///
 /// The network, the sound, the battery and a staged update come from an `ic os watch` this starts and keeps
 /// ([[ic.os.watch]]), so a block changes the moment its source says so, an idle machine starts nothing for them, and a
-/// NetworkManager that takes seconds to answer holds up neither the clock nor a click. swaybar stops the whole process
+/// system that takes seconds to answer holds up neither the clock nor a click. swaybar stops the whole process
 /// group (SIGSTOP) while the bar is hidden, which it is whenever the app draws the bar, and starts it again when it
 /// shows.
 ///

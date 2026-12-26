@@ -5,8 +5,7 @@
 // INTENTIC_EXEC_LOG names; with none set, nothing is logged.
 //
 // Ported from Omarchy's idle-shell exec logger (test/shell.d/fixtures/idle-shell/exec-log.c, MIT), which holds its
-// Quickshell desktop to starting nothing while idle; here it holds `ic os watch` and the desktop shell to the same
-// (tests/os_watch.rs, tests/idle/idle-spawn.sh).
+// Quickshell desktop to starting nothing while idle; here it holds `ic os watch` to the same (tests/os_watch.rs).
 //
 // Known gap: system() and popen() spawn their /bin/sh from inside libc, past these wrappers, so that sh is not logged
 // itself. What it runs is, since the preload is inherited, under a parent the log has never seen.

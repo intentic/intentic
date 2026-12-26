@@ -3,13 +3,11 @@ use std::os::unix::fs::MetadataExt as _;
 use std::process::Command;
 use std::time::Duration;
 
-use crate::util::{bail, Fail, Result};
+use crate::util::{bail, Result};
 
-/* THE MACHINE'S OWN TOOLS AS THE SETTINGS VERBS RUN THEM: nmcli, wpctl, swaymsg, udisksctl and lsblk, as the user ic
-runs as (the `intentic` user, whom the image's polkit rules let change exactly what these verbs change), never through
-sudo. Every call has a deadline: a NetworkManager or a sound server that stops answering must not park the machine
-agent's tool call, or the desktop app's card, for good. A tool that fails is answered in its own words, which are the
-only diagnosis there is. */
+/* THE SESSION'S OWN TOOLS AS THE SETTINGS VERBS RUN THEM: wpctl, pactl and swaymsg, as the user ic runs as. Every call has
+a deadline: a sound server that stops answering must not park the machine agent's tool call, or the desktop app's card,
+for good. A tool that fails is answered in its own words, which are the only diagnosis there is. */
 
 /// `program args…` with a deadline: what it printed on stdout, or Err with what it said on its way out.
 pub fn capture(program: &str, args: &[&str], limit: Duration) -> Result<String> {
@@ -22,8 +20,8 @@ pub fn capture(program: &str, args: &[&str], limit: Duration) -> Result<String> 
 }
 
 /// [`capture`] for a tool that talks to the session's own services (wpctl to the sound server): `XDG_RUNTIME_DIR`
-/// names the session's folder, which the machine agent's user service and the screen's session both set, and which a
-/// shell without a login (or root at the console) may not.
+/// names the session's folder, which the screen's session sets, and which a shell without a login (or root at the console)
+/// may not.
 pub fn capture_in_session(program: &str, args: &[&str], limit: Duration) -> Result<String> {
     let mut command = in_session(program);
     command.args(args);
@@ -54,32 +52,6 @@ fn sound_runtime_dir(inherited: Option<OsString>, uid: Option<u32>) -> OsString 
             std::fs::metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.uid() == uid)
         })
         .unwrap_or_else(|| session_runtime_dir(uid).into())
-}
-
-/// The same, with `input` on its stdin and then stdin closed: how a secret reaches a tool without riding on its command
-/// line, which anyone on the machine can read (`ps`).
-pub fn capture_with_input(
-    program: &str,
-    args: &[&str],
-    input: &[u8],
-    limit: Duration,
-) -> Result<String> {
-    let mut command = Command::new(program);
-    command.args(args);
-    let ran =
-        intentic_bounded::capture_with_input(command, input, limit, intentic_bounded::Reach::Child)
-            .map_err(|err| Fail(format!("could not run {program}: {err}")))?;
-    finish(
-        program,
-        args,
-        limit,
-        crate::docker::Bounded {
-            code: ran.code,
-            timed_out: ran.timed_out,
-            stdout: ran.stdout.trim_end().to_string(),
-            stderr: ran.stderr.trim_end().to_string(),
-        },
-    )
 }
 
 fn finish(
@@ -138,23 +110,14 @@ pub fn uid() -> Option<u32> {
     Some(unsafe { libc::getuid() })
 }
 
-/// The uid of the `intentic` user, fixed by the image (sysusers.d/intentic.conf): whose session root reaches into.
-pub const INTENTIC_UID: u32 = 1990;
+/// The uid of the `intentic` user, fixed by the image (its /etc/passwd): whose session root reaches into.
+pub const INTENTIC_UID: u32 = 1000;
 
-/// Whose session that is on this machine: Intentic OS's own system numbers its owner 1000 (`_hosts/os`).
-pub fn intentic_uid() -> u32 {
-    if super::base::here() {
-        1000
-    } else {
-        INTENTIC_UID
-    }
-}
-
-/// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (a person at the console
-/// with sudo), the `intentic` user's, whose screen and sound these are. Pure.
+/// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (the base's own services,
+/// a person at the console), the `intentic` user's, whose screen and sound these are. Pure.
 pub fn session_runtime_dir(uid: Option<u32>) -> String {
     match uid {
-        Some(0) | None => format!("/run/user/{}", intentic_uid()),
+        Some(0) | None => format!("/run/user/{INTENTIC_UID}"),
         Some(uid) => format!("/run/user/{uid}"),
     }
 }
@@ -166,29 +129,24 @@ mod tests {
     #[test]
     fn a_tool_is_quoted_by_its_last_line_without_its_own_error_prefix() {
         assert_eq!(
-            last_words(
-                "",
-                "Warning: x\nError: NetworkManager is not running.\n",
-                "nmcli"
-            ),
-            "nmcli: NetworkManager is not running."
+            last_words("", "Warning: x\nError: Connection refused\n", "pactl"),
+            "pactl: Connection refused"
         );
         assert_eq!(
             last_words("Volume: 0.40\n\n", "", "wpctl"),
             "wpctl: Volume: 0.40"
         );
         assert_eq!(
-            last_words("  ", "", "udisksctl"),
-            "udisksctl failed and said nothing."
+            last_words("  ", "", "swaymsg"),
+            "swaymsg failed and said nothing."
         );
     }
 
     #[test]
     fn root_acts_on_the_intentic_users_session_and_anyone_else_on_their_own() {
-        assert_eq!(session_runtime_dir(Some(1990)), "/run/user/1990");
-        assert_eq!(session_runtime_dir(Some(1000)), "/run/user/1000");
-        assert_eq!(session_runtime_dir(Some(0)), "/run/user/1990");
-        assert_eq!(session_runtime_dir(None), "/run/user/1990");
+        assert_eq!(session_runtime_dir(Some(1001)), "/run/user/1001");
+        assert_eq!(session_runtime_dir(Some(0)), "/run/user/1000");
+        assert_eq!(session_runtime_dir(None), "/run/user/1000");
     }
 
     #[test]
@@ -196,7 +154,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("runtime directory");
         let owner = dir.path().metadata().unwrap().uid();
         let user = if owner == INTENTIC_UID {
-            1000
+            1001
         } else {
             INTENTIC_UID
         };
@@ -215,21 +173,11 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn input_reaches_the_tool_and_a_failure_is_its_own_words() {
-        let echoed = capture_with_input(
-            "sh",
-            &["-c", "read -r line; echo \"[$line]\""],
-            b"secret\n",
-            Duration::from_secs(20),
-        )
-        .expect("sh runs");
-        assert_eq!(echoed, "[secret]");
-        let failed = capture(
-            "sh",
-            &["-c", "echo 'Error: nope' >&2; exit 4"],
-            Duration::from_secs(20),
-        )
-        .expect_err("it failed");
+    fn a_tool_says_what_it_printed_and_a_failure_is_its_own_words() {
+        let limit = Duration::from_secs(20);
+        assert_eq!(capture("echo", &["said"], limit).expect("it ran"), "said");
+        let failed =
+            capture("sh", &["-c", "echo 'Error: nope' >&2; exit 4"], limit).expect_err("it failed");
         assert_eq!(failed.0, "sh: nope");
     }
 }

@@ -1,7 +1,6 @@
 /* INTENTIC OS: the immutable Linux that boots straight into Intentic (_hosts/README.md), and `ic os`, the one door through
-which anything changes it. The machine agent's tools, the desktop app, greenboot and the image's systemd units all call
-these verbs and read their JSON rather than bootc's, so what bootc says and how is held in one place (status.rs) instead
-of in every caller.
+which anything changes it. The machine agent's tools, the desktop app and the system's own services all call these verbs
+and read their JSON; what the base is asked, and how, is in one place (base.rs).
 
 A machine is Intentic OS when its image carries `/usr/lib/intentic-os/release.json`, which the image build writes.
 Anywhere else every verb stops with exit code 3 and one sentence, so a caller tells "not this kind of machine" from "it
@@ -25,11 +24,7 @@ pub mod lock;
 #[cfg(unix)]
 mod base;
 #[cfg(unix)]
-mod bootc;
-#[cfg(unix)]
 pub mod clock;
-#[cfg(unix)]
-pub mod crash;
 #[cfg(unix)]
 pub mod display;
 #[cfg(unix)]
@@ -42,8 +37,6 @@ pub mod health;
 pub mod keyboard;
 #[cfg(unix)]
 pub mod network;
-#[cfg(unix)]
-pub mod nvidia;
 #[cfg(unix)]
 pub mod pair;
 #[cfg(unix)]
@@ -135,17 +128,10 @@ impl Paths {
         self.at("/run/intentic-os/health.json")
     }
 
-    /// Left once first-boot pairing succeeded; the pairing unit does not start again while it is there.
+    /// Left once first-boot pairing succeeded; nothing asks for a code again while it is there.
     #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
     pub fn paired(&self) -> PathBuf {
         self.at("/var/lib/intentic-os/paired")
-    }
-
-    /// Where ostree keeps this boot's runtime state: `staged-deployment` is there while an update waits for the next
-    /// boot (bootc stages through ostree, and ostree-finalize-staged.path waits on the same file).
-    #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
-    pub fn ostree_run(&self) -> PathBuf {
-        self.at("/run/ostree")
     }
 
     /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's (os/power.rs).

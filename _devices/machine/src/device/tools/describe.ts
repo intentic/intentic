@@ -335,12 +335,12 @@ const powerLines = (facts: Pick<DeviceFacts, "power">): string[] => {
     ];
 };
 
-// The line describe adds on Intentic OS, so the os_* tools are found before a model reaches for bootc. Pure.
+// The line describe adds on Intentic OS, so the os_* tools are found. Pure.
 const intenticOsLine = (facts: Pick<DeviceFacts, "intenticOs">): string[] =>
     facts.intenticOs === undefined
         ? []
         : [
-              `Intentic OS: the ${facts.intenticOs.edition} edition, ${facts.intenticOs.version}, on the ${facts.intenticOs.channel} channel. os_status says what is staged and how this boot's health checks went; os_update, os_rollback, os_reboot and os_channel manage it through ic. Never bootc directly.`,
+              `Intentic OS: the ${facts.intenticOs.edition} edition, ${facts.intenticOs.version}, on the ${facts.intenticOs.channel} channel. os_status says what is staged and how this boot's health checks went; os_update, os_rollback, os_reboot and os_channel manage it through ic.`,
           ];
 
 // The other environments of this same computer, and how a command crosses into them: the one fact about a Windows

@@ -1,45 +1,15 @@
 namespace ic.os.sway
 
-test "a socket names the sway that made it" {
-    assert socket_pid("sway-ipc.1990.2412.sock") == .Some(2412)
-    assert socket_pid("sway-ipc.0.1127311.sock") == .Some(1127311)
-    for other in [
-        "sway-ipc.1990.sock", "wayland-1", "sway-ipc.x.1.sock", "sway-ipc.1.x.sock", "sway-ipc.1.99999999999.sock",
-        "sway-ipc..sock", "sway-ipc.1.2.3.sock",
-    ] {
-        assert socket_pid(other) is .None
-    }
-}
-
-test "the newest live socket is the screens and a dead one never is" {
-    let found = [
-        Candidate { path: "/a", made: std.time.Timestamp { ns: 100 }, alive: true },
-        Candidate { path: "/c", made: std.time.Timestamp { ns: 300 }, alive: false },
-        Candidate { path: "/b", made: std.time.Timestamp { ns: 200 }, alive: true },
-    ]
-    assert pick_socket(found) == .Some("/b")
-    assert pick_socket(found[1..2]) is .None
-    assert pick_socket([]) is .None
-}
-
-test "the sessions folder is searched for the sway that still runs" {
-    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Test } {
-        let dir = ic.os.tool.session_runtime_dir(ic.os.tool.uid())
-        std.sys.Fs.make_dir_all(dir)?
-        for name in ["sway-ipc.1990.100.sock", "sway-ipc.1990.200.sock", "wayland-1"] {
-            ic.files.write(ic.files.join(dir, name), "")?
-        }
+test "the screen is the sessions own word for it and else the socket in its folder" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        let there = ic.files.join(ic.os.tool.session_runtime_dir(ic.os.tool.uid()), "sway.sock")
         assert socket() is .None
         assert (try require_socket()).err().get()?.said.starts_with("The screen's session is not running right now")
-        std.sys.Fs.make_dir_all("/proc/100")?
-        ic.files.write("/proc/100/comm", "sway\n")?
-        std.sys.Fs.make_dir_all("/proc/200")?
-        ic.files.write("/proc/200/comm", "bash\n")?
-        assert socket() == .Some(ic.files.join(dir, "sway-ipc.1990.100.sock"))
-        // The session's own word for it wins while the socket is there.
+        ic.fake.file(there, "")
+        assert socket() == .Some(there.clone())
         std.sys.Env.Test.set("SWAYSOCK", "/gone")
-        assert require_socket()? == ic.files.join(dir, "sway-ipc.1990.100.sock")
-        ic.files.write("/own.sock", "")?
+        assert require_socket()? == there
+        ic.fake.file("/own.sock", "")
         std.sys.Env.Test.set("SWAYSOCK", "/own.sock")
         assert socket() == .Some("/own.sock")
     }

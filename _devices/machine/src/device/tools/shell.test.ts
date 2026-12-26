@@ -53,7 +53,7 @@ test.each<[string, readonly string[]]>([
 
 // The sandbox tools refuse without "Manage sandboxes on this device"; `ic`, `docker` and the OS under them through the
 // shell are the same tools by another door.
-test.each(["ic sandbox restart work", "cd /tmp && ic sandbox rm other -y", "docker rm -f intentic-sandbox-other", "ic os update --apply", "sudo bootc upgrade --apply"])(
+test.each(["ic sandbox restart work", "cd /tmp && ic sandbox rm other -y", "docker rm -f intentic-sandbox-other", "ic os update --apply", "os restart"])(
     "%s is refused while 'Manage sandboxes on this device' is off, and judged no further when it is on",
     async (command) => {
         expect(await refusal(command, scopes({ destructive: "on" }))).toContain(`"Manage sandboxes on this device" is switched off`);
@@ -71,7 +71,8 @@ test.each(["ic sandbox list --json", "ic os status --json", "docker restart post
 // The owner's alone, at the machine: no switch on this device's card hands any of them to an agent.
 test.each([
     ["ic os recovery show", /Disk recovery/],
-    ["cat /var/lib/intentic-os-recovery/boot-menu.json", /Disk recovery/],
+    ["os recovery-key", /Disk recovery/],
+    ["cat /var/lib/os/recovery-key", /Disk recovery/],
     ["ic os screen allow home --trusted", /Only the owner grants that/],
     [`printf '{"trusted":["home"]}' > /var/lib/intentic-os/screen-allowed.json`, /Only the owner grants that/],
     ["ic os devices allow home --kvm", /Only the owner grants that/],

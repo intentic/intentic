@@ -36,40 +36,22 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS from this checkout in a VM: builds the app's .rpm, ic and editor here, both editions on the computer; app opens this editor (app.intentic.dev, real API). Each run is a clean VM: no pairing, login, sandbox or tab from earlier runs (OS_VIEW_KEEP=1 keeps them). Needs /dev/kvm and Docker.",
+            "description": "Intentic OS from this checkout, desktop edition, in a VM: its screen is that computer's screen in Devices, the log its console. Each run is a new machine whose app opens this checkout's editor (OS_VIEW_KEEP=1 keeps the last). Needs /dev/kvm and Docker; the first run builds for about an hour.",
             "device": "z440",
             "build": "bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {
-                "view-run.sh": "_hosts/os-image/view-run.sh",
-                "view.sh": "_hosts/os-image/view.sh",
-                "view-qmp.py": "_hosts/os-image/view-qmp.py",
-                "view-web.py": "_hosts/os-image/view-web.py",
-                "disk.sh": "_hosts/os-image/disk.sh",
-                "build.sh": "_hosts/os-image/build.sh",
-                "base": "_hosts/os-image/base",
-                "Containerfile": "_hosts/os-image/Containerfile",
-                "Containerfile.desktop": "_hosts/os-image/Containerfile.desktop",
-                "rootfs": "_hosts/os-image/rootfs",
-                "signing": "_hosts/os-image/signing",
-                "desktop/rootfs": "_hosts/os-image/desktop/rootfs",
+                "view": "_hosts/os/view",
+                "test": "_hosts/os/test",
+                "base": "_hosts/os/base",
+                "image": "_hosts/os/image",
+                "kernel": "_hosts/os/kernel",
+                "nix": "_hosts/os/nix",
+                "build.sh": "_hosts/os/build.sh",
                 "ic": "_editor/desktop-app/src-tauri/binaries/intentic-ic-x86_64-unknown-linux-gnu",
-                "app.rpm": "_editor/desktop-app/dist-bin/Intentic-0.0.0-x86_64.rpm",
+                "app.deb": "_editor/desktop-app/dist-bin/Intentic-0.0.0-amd64.deb",
                 "web": "_editor/web/dist"
             },
-            "program": "view-run.sh",
-            "stopGraceSeconds": 120
-        },
-        {
-            "name": "os-stable",
-            "description": "Intentic OS as released (desktop edition, the newest :stable from the registry) in a clean VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
-            "device": "z440",
-            "artifact": {
-                "view-run.sh": "_hosts/os-image/view-run.sh",
-                "view.sh": "_hosts/os-image/view.sh",
-                "view-qmp.py": "_hosts/os-image/view-qmp.py",
-                "disk.sh": "_hosts/os-image/disk.sh"
-            },
-            "program": "view-run.sh",
+            "program": "view/run.sh",
             "stopGraceSeconds": 120
         },
         {

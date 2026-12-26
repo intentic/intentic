@@ -21,8 +21,6 @@ int32_t ico_mode(int32_t fd, uint32_t mode);
 // Puts a new file in the place of `name` in the folder `at`: whole, on the disk, readable by `owner` alone from before
 // it has the name. An `owner` of -1 leaves it to who makes it.
 int32_t ico_put_private(int32_t at, const uint8_t *name, size_t name_len, const uint8_t *bytes, size_t len, int64_t owner);
-// Opens a file for reading without touching when it was last read, where the kernel lets this process.
-int32_t ico_open_quietly(const uint8_t *path, size_t path_len);
 // The group of the character device at `path`, links followed.
 int64_t ico_device_group(const uint8_t *path, size_t path_len);
 // Writes `bytes` in one go to a file that is there, without waiting for the kernel to act on them.

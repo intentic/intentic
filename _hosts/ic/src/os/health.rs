@@ -7,24 +7,19 @@ use crate::docker::{self, Asked};
 use crate::sandbox::{container_of, inside, now_ms};
 use crate::util::{bail, Result};
 
-/* THE BOOT'S HEALTH VERDICT, which greenboot acts on. greenboot runs `ic os health --wait 600` as a required check on
-every boot; a red verdict makes it reboot, and after three red boots it rolls back to the previous deployment. So green
+/* THE BOOT'S HEALTH VERDICT, which the base acts on. Its verdict service (`_hosts/os/base/verdict.blood`) runs `ic os
+health --wait 600` at every start; red on the first start of a new system makes it go back to the one before. So green
 has to mean the machine does its one job again: dockerd answers, and every sandbox that ran when the machine last went
 down in order (`expected-running.json`, reboot.rs) runs again with its daemon answering. Docker's `--restart
 unless-stopped` starts them by itself; this only waits for them, and starts nothing. A sandbox somebody stopped before
 the reboot is not in the record and is not expected.
 
 What one look found and what it means are kept apart: `verdict` is a pure function of the observations, so the rule
-greenboot's rollback hangs on is a test, not a reading of a polling loop.
+going back hangs on is a test, not a reading of a polling loop.
 
-The verdict also settles the record of the images staged here (update_trial.rs), since this runs at every boot: a green
-boot promotes the image it booted, and a boot of the old image with the staged one as its rollback marks that one
-failed, so the daily update never stages it again.
-
-Before it waits, it reads what the kernel left of a crash (crash.rs, as root under greenboot) and summarizes the newest
-record systemd-pstore archived for `ic os status`. A crash never changes the verdict: a panic before an update's first
-healthy boot is already a failed boot to greenboot's counter (panic=10 resets the machine before greenboot marks the boot
-a success), and one after it is the owner's to weigh. */
+The verdict also settles the record of the systems staged here (update_trial.rs), since this runs at every start: a green
+one promotes the system it started, and a start of the old system with the staged one as its rollback marks that one
+failed, so the daily update never stages it again. */
 
 /// How long one read of a sandbox's daemon may take.
 const READ_LIMIT: Duration = Duration::from_secs(15);
@@ -84,7 +79,6 @@ pub fn health_body(green: bool, failed: &[String], at: u64) -> Value {
 pub fn run(wait: u64) -> Result<()> {
     let paths = Paths::here();
     let expected = reboot::expected_slugs(super::read_json(&paths.expected_running()).as_ref());
-    keep_crash_record(&paths);
     if !expected.is_empty() {
         crate::ui::note(&format!(
             "waiting up to {wait}s for docker and {} to answer: {}.",
@@ -93,8 +87,8 @@ pub fn run(wait: u64) -> Result<()> {
         ));
     }
     let deadline = Instant::now() + Duration::from_secs(wait);
-    // allow(product-polling): greenboot's boot-time wait, with a deadline, that ends as soon as everything answers; a
-    // sandbox's daemon answering has no event to wait on, so it is asked again every 5 s until then.
+    // allow(product-polling): the boot-time wait, with a deadline, that ends as soon as everything answers; a sandbox's
+    // daemon answering has no event to wait on, so it is asked again every 5 s until then.
     let (green, failed) = loop {
         let (green, failed) = verdict(&look(&expected));
         if green || Instant::now() + POLL >= deadline {
@@ -106,13 +100,13 @@ pub fn run(wait: u64) -> Result<()> {
     if let Err(err) = super::write_atomic(&paths.health(), format!("{body}\n").as_bytes()) {
         crate::ui::warn(&format!("the verdict was not written: {}", err.0));
     }
-    // Never a reason for a red boot: bootc not answering here says nothing about whether the sandboxes came back.
-    match super::bootc::status() {
-        Ok(status) => {
-            super::update_trial::settled(&paths, &status, Some(green), now_ms());
+    // Never a reason for a red boot: a base that does not answer here says nothing about whether the sandboxes came back.
+    match super::base::standing() {
+        Ok(now) => {
+            super::update_trial::settled(&paths, &now, Some(green), now_ms());
         }
         Err(err) => crate::ui::warn(&format!(
-            "bootc did not answer, so this boot's verdict was not kept against the OS image: {}",
+            "this boot's verdict was not kept against the OS image: {}",
             err.0
         )),
     }
@@ -132,15 +126,6 @@ pub fn run(wait: u64) -> Result<()> {
         )
     });
     Ok(())
-}
-
-/// The kernel's crash records read at the start of the boot's check (crash.rs): this boot noted with the image bootc
-/// booted, and the newest record summarized for `ic os status`. A bootc that does not answer leaves this boot's image
-/// unknown, so a crash in it is shown without a version.
-fn keep_crash_record(paths: &Paths) {
-    let bootc = super::bootc::status().ok();
-    let trials = super::update_trial::read(paths);
-    super::crash::at_boot(paths, bootc.as_ref(), &trials);
 }
 
 /// One look: docker first, and each expected sandbox only when docker answered.

@@ -4,8 +4,8 @@ const A: str = ic.os.status.OLDER
 const B: str = ic.os.status.RUNNING
 const C: str = ic.os.status.NEWER
 
-/// bootc's status with these digests booted, staged and kept for rollback, empty for no such deployment.
-fn bootc(booted: str, staged: str, rollback: str) -> std.json.Value { ic.os.status.bootc_says(booted, staged, rollback, "") }
+/// A machine with these digests booted, staged and kept for rollback, empty for none.
+fn stands(booted: str, staged: str, rollback: str) -> ic.os.base.release.Standing { ic.os.status.stands(booted, staged, rollback) }
 
 fn state(trials: Trials, digest: str) -> Option<State> {
     let entry = trials.entry(digest)?
@@ -16,34 +16,34 @@ test "an image goes from staged to trial to promoted by its boots" {
     let trials = Trials {}
     trials.staged(B, .Some("2026.10.13.0"), 1)
     // Not rebooted yet: still waiting.
-    assert !trials.settle(bootc(A, B, ""), .None, 2)
+    assert !trials.settle(stands(A, B, ""), .None, 2)
     assert state(trials, B) == .Some(State.Staged)
-    // Booted, no verdict yet, then a red one: on trial, as greenboot tries it again.
-    assert trials.settle(bootc(B, "", A), .None, 3)
+    // Booted, no verdict yet, then a red one: on trial until a green one or the way back.
+    assert trials.settle(stands(B, "", A), .None, 3)
     assert state(trials, B) == .Some(State.Trial)
-    assert !trials.settle(bootc(B, "", A), .Some(false), 4)
+    assert !trials.settle(stands(B, "", A), .Some(false), 4)
     assert state(trials, B) == .Some(State.Trial)
-    assert trials.settle(bootc(B, "", A), .Some(true), 5)
+    assert trials.settle(stands(B, "", A), .Some(true), 5)
     assert trials.entry(B) == .Some(Entry { digest: B, version: .Some("2026.10.13.0"), state: .Promoted, at: 5 })
     // Going back to A on purpose later leaves a promoted image promoted.
-    assert !trials.settle(bootc(A, "", B), .Some(true), 6)
+    assert !trials.settle(stands(A, "", B), .Some(true), 6)
     assert state(trials, B) == .Some(State.Promoted)
     assert trials.shown_failure() is .None
 }
 
 test "an image the machine went back from failed whether it booted or not" {
-    // greenboot's rollback after red boots: the old deployment runs with the trial one as its rollback.
+    // The base went back after a red start: the old system runs with the trial one as its rollback.
     let trials = Trials {}
     trials.staged(B, .Some("2026.10.13.0"), 1)
-    let _ = trials.settle(bootc(B, "", A), .Some(false), 2)
-    assert trials.settle(bootc(A, "", B), .None, 3)
+    let _ = trials.settle(stands(B, "", A), .Some(false), 2)
+    assert trials.settle(stands(A, "", B), .None, 3)
     assert state(trials, B) == .Some(State.TrialFailed)
     assert trials.failed(B) is .Some
     assert trials.shown_failure().get()?.at == 3
     // One that never booted far enough to run anything of ic's is still staged when the old one comes back.
     let early = Trials {}
     early.staged(B, .None, 1)
-    assert early.settle(bootc(A, "", B), .Some(true), 2)
+    assert early.settle(stands(A, "", B), .Some(true), 2)
     assert state(early, B) == .Some(State.TrialFailed)
     // The booted image proving itself is no reason to forgive the one that failed.
     assert state(early, A) is .None
@@ -52,35 +52,30 @@ test "an image the machine went back from failed whether it booted or not" {
 test "a failed digest stays failed and a newer one moves on normally" {
     let trials = Trials {}
     trials.staged(B, .None, 1)
-    let _ = trials.settle(bootc(A, "", B), .None, 2)
-    // The tag moved back to B between a check and a download: staging it again does not clear the failure.
+    let _ = trials.settle(stands(A, "", B), .None, 2)
+    // The channel went back to B between a check and a download: staging it again does not clear the failure.
     trials.staged(B, .None, 3)
     assert state(trials, B) == .Some(State.TrialFailed)
-    assert !trials.settle(bootc(A, B, ""), .None, 4)
+    assert !trials.settle(stands(A, B, ""), .None, 4)
     assert state(trials, B) == .Some(State.TrialFailed)
     // The channel's next image is staged, booted and proves itself: the old failure is left behind.
     trials.staged(C, .Some("2026.10.20.0"), 5)
     assert state(trials, C) == .Some(State.Staged)
     assert trials.shown_failure().get()?.digest == B
-    let _ = trials.settle(bootc(C, "", A), .Some(true), 6)
+    let _ = trials.settle(stands(C, "", A), .Some(true), 6)
     assert state(trials, C) == .Some(State.Promoted)
     assert state(trials, B) == .Some(State.TrialFailed)
     assert trials.shown_failure() is .None
 }
 
-test "a replaced or discarded stage is forgotten and an unanswered bootc changes nothing" {
+test "a replaced or discarded stage is forgotten" {
     let trials = Trials {}
     trials.staged(B, .None, 1)
     trials.staged(C, .None, 2)
     assert state(trials, B) is .None
     // The stage was dropped outside ic: nothing is staged, booted or kept as C.
-    assert trials.settle(bootc(A, "", ""), .None, 3)
+    assert trials.settle(stands(A, "", ""), .None, 3)
     assert state(trials, C) is .None
-    trials.staged(C, .None, 4)
-    for unsaid in ["null", r#"{"status":{"booted":{"image":null}}}"#, r#"{"status":{"booted":{"image":{"imageDigest":""}}}}"#] {
-        assert !trials.settle(ic.fake.json(unsaid), .Some(true), 5)
-    }
-    assert state(trials, C) == .Some(State.Staged)
 }
 
 test "the record survives a round trip and keeps only the latest" {
@@ -91,7 +86,7 @@ test "the record survives a round trip and keeps only the latest" {
         for at in 0..KEPT + 5 {
             let digest = "sha256:${ic.util.zeros(at, 64)}"
             trials.staged(digest, .None, at)
-            let _ = trials.settle(bootc(digest, "", ""), .Some(true), at)
+            let _ = trials.settle(stands(digest, "", ""), .Some(true), at)
         }
         assert trials.digests.len() == KEPT && trials.digests[0].at == 5
         write(paths, trials)?
@@ -103,10 +98,10 @@ test "the record survives a round trip and keeps only the latest" {
 test "one entry that does not read costs no other" {
     provide { ic.fake.Quiet, std.sys.MemFs } {
         let paths = ic.os.Paths { root: "/os" }
-        ic.fake.file(record_file(paths), ic.os.crash.quoted("{'digests':[{'digest':'$A','state':'tried','at':1},{'digest':'$B','state':'trial-failed','at':9},7,{'digest':'$C','state':'staged','at':-1}]}"))
+        ic.fake.file(record_file(paths), jsonx.encode(ic.fake.quoted("{'digests':[{'digest':'$A','state':'tried','at':1},{'digest':'$B','state':'trial-failed','at':9},7,{'digest':'$C','state':'staged','at':-1}]}")))
         let trials = read(paths)
         assert trials.digests.len() == 1
-        assert failure_value(trials.shown_failure().get()?) == ic.fake.json(ic.os.crash.quoted("{'version':null,'digest':'$B','at':9}"))
+        assert failure_value(trials.shown_failure().get()?) == ic.fake.quoted("{'version':null,'digest':'$B','at':9}")
     }
 }
 
@@ -116,12 +111,12 @@ test "settled writes only what changed" {
         let trials = Trials {}
         trials.staged(B, .None, 1)
         write(paths, trials)?
-        let after = settled(paths, bootc(A, "", B), .None, 2)
+        let after = settled(paths, stands(A, "", B), .None, 2)
         assert state(after, B) == .Some(State.TrialFailed)
         assert read(paths) == after
         // Written by hand since, and as good: nothing changed, so it is left as it is.
         ic.fake.file(record_file(paths), "${ic.files.text(record_file(paths)).get()?}  ")
-        let _ = settled(paths, bootc(A, "", B), .None, 3)
+        let _ = settled(paths, stands(A, "", B), .None, 3)
         assert ic.files.text(record_file(paths)).get()?.ends_with("  ")
     }
 }
@@ -138,7 +133,7 @@ test "what failed here stays failed whatever comes" (seed: u64, mut tape: std.Ta
             let green: Option<bool> = if tape.pick(3) == 0 { .Some(true) } else { .None }
             // A failed image somebody boots on purpose, and that comes out green, has proved itself after all.
             let booted = digests[tape.pick(3)]
-            let _ = trials.settle(bootc(booted, digests[tape.pick(4)], digests[tape.pick(4)]), green, at)
+            let _ = trials.settle(stands(booted, digests[tape.pick(4)], digests[tape.pick(4)]), green, at)
             if green is .Some(_) { failed.retain({ digest => digest != booted }) }
         }
         for digest in failed { assert trials.failed(digest) is .Some }

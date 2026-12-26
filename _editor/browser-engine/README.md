@@ -2,7 +2,7 @@
 
 Our own Chromium for Intentic Browser: which version it is, how it is built, the program its windows are in, and what a build must pass.
 
-On Linux the desktop app brings the program, fetches the engine when the browser first opens and draws with WebKitGTK until then. Intentic OS has the newest engine in its image. Windows has WebView2.
+On Linux the desktop app brings the program, fetches the engine when the browser first opens and draws with WebKitGTK until then. Windows has WebView2.
 
 The engine is CEF (Chromium as a library) with our patches, on the version Chrome's extended channel serves, which gets every security fix. Every day the [workflow](../../.github/workflows/browser-engine.yml) looks for a new version, builds it on GitHub's free runners in parts of five hours, checks it, and adds it to the `browser-engine` release.
 

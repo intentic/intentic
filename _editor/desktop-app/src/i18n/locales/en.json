@@ -477,8 +477,6 @@
         "previous": "Previous version",
         "updateFailed": "An update didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "updateFailedVersion": "Version {version} didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
-        "kernelCrash": "This computer's system crashed on {when}.",
-        "kernelCrashVersion": "This computer's system crashed on {when}, running version {version}.",
         "isolationTitle": "Sandbox isolation",
         "isolation": {
             "auto": "MicroVMs for sandboxes that can use Docker, containers for the rest.",

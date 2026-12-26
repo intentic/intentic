@@ -3,19 +3,15 @@ import { DESKTOP_ROUTES } from "./src/lib/desktop-downloads";
 import { createReleaseResolver } from "./src/lib/release";
 import type { LiveContent, LiveSwitch } from "./src/lib/live";
 import { createLiveContentResolver } from "./src/lib/worker/live-resolver";
-import { createOsDownloads, type OsBucket } from "./src/lib/worker/os-downloads";
 import { serveReleaseInstaller } from "./src/lib/worker/release-installer";
 import { injectPs1, injectSh, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./src/lib/worker-verbs";
 import { aiFetchOf, sendAiFetch } from "./src/lib/ai-fetch";
 import { handleSiteWire, type WireEnv } from "./src/lib/site-wire";
 
-// The Worker's bindings: the static assets, the R2 bucket the Intentic OS installer is published to (os-downloads.ts),
-// and the site counter's PostHog key and salt (lib/site-wire.ts), set as Worker secrets; the counter sends nothing
-// without the key.
+// The Worker's bindings: the static assets, and the site counter's PostHog key and salt (lib/site-wire.ts), set as Worker
+// secrets; the counter sends nothing without the key.
 interface WorkerEnv extends WireEnv {
     readonly ASSETS: { fetch: typeof fetch };
-    /** Absent in `astro dev` and a local `wrangler dev` without the bucket: the /os/ routes then answer "none yet". */
-    readonly OS_DOWNLOADS?: OsBucket;
 }
 
 // Cloudflare's two-letter country for the visitor, or undefined where it does not know (`XX`, Tor, a local run).
@@ -165,8 +161,6 @@ async function latestReleaseJson(): Promise<Response> {
 }
 
 const liveContent = createLiveContentResolver((input, init) => fetch(input, init));
-
-const osDownloads = createOsDownloads();
 
 // Switch controls matched by what a control already looks like (`a.btn` to the app host, or a download href).
 const APP_HOST = new URL(PLATFORM_WEB_ORIGIN).host;
@@ -342,11 +336,6 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
 
     if (url.pathname === LATEST_JSON_PATH) {
         return latestReleaseJson();
-    }
-
-    const os = await osDownloads.route(request, url, env.OS_DOWNLOADS, async () => (await liveContent())?.switches.download.enabled !== false);
-    if (os !== undefined) {
-        return os;
     }
 
     const releaseInstaller = await serveReleaseInstaller(request, url);

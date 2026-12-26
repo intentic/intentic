@@ -135,7 +135,7 @@ test("a shell loop that sleeps counts, at the loop's line, one-liner or not", ()
 test("product scope leaves out tests, harnesses, build scripts and output; shell is known by its shebang", () => {
     assert.equal(isProductPath("_sandbox/sandbox/src/a.ts"), true);
     assert.equal(isProductPath("_devices/webext/src/background/scripts/runtime.ts"), true);
-    assert.equal(isProductPath("_hosts/os-image/rootfs/usr/libexec/intentic-os/tpm-enroll"), true);
+    assert.equal(isProductPath("_sandbox/castd/rootfs/usr/bin/start"), true);
     assert.equal(isProductPath("_sandbox/sandbox/bin/tmux-run"), true);
     assert.equal(isProductPath("_sandbox/sandbox/docker-entrypoint.sh"), true);
     assert.equal(isProductPath("_sandbox/sandbox/src/agent/run/harness/plan.ts"), true);
@@ -154,7 +154,7 @@ test("product scope leaves out tests, harnesses, build scripts and output; shell
         "_devices/remoted/src/camera/choose_tests.blood",
         "_editor/web/vite.shared.ts",
         "_editor/desktop-app/local/devDesktop.ts",
-        "_hosts/os-image/view.sh",
+        "_hosts/os/view/run.sh",
         "_hosts/ic/engine/build.sh",
     ]) {
         assert.equal(isProductPath(path), false, path);

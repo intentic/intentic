@@ -18,20 +18,7 @@ export type OsWaiting = `update` | `rollback`;
 export const failedUpdateOf = (status: IntenticOsStatus): { readonly version: string | undefined } | undefined =>
     status.failedUpdate === undefined || status.failedUpdate === null ? undefined : { version: status.failedUpdate.version ?? undefined };
 
-/** The newest kernel crash this computer keeps a record of (ic's crash.rs, kept 14 days): when, the version it hit when
- * ic could tell, and the kernel's own line. The computer restarts itself after one, so nobody may have seen it. */
-export interface OsKernelCrash {
-    readonly at: number;
-    readonly version: string | undefined;
-    readonly headline: string | undefined;
-}
-
-export const kernelCrashOf = (status: IntenticOsStatus): OsKernelCrash | undefined => {
-    const crash = status.kernelCrash;
-    return crash === undefined || crash === null ? undefined : { at: crash.at, version: crash.version ?? undefined, headline: crash.headline ?? undefined };
-};
-
-/** A queued rollback outranks a staged image: bootc boots the rollback deployment next. */
+/** A queued rollback outranks a staged image: the previous system starts next. */
 export const waitingOf = (status: IntenticOsStatus): OsWaiting | undefined => {
     if (status.rollbackQueued) {
         return `rollback`;
@@ -39,7 +26,7 @@ export const waitingOf = (status: IntenticOsStatus): OsWaiting | undefined => {
     return status.staged === null ? undefined : `update`;
 };
 
-/** The version the next boot runs, when one waits and bootc says which. */
+/** The version the next boot runs, when one waits and says which it is. */
 export const waitingVersionOf = (status: IntenticOsStatus): string | undefined => {
     switch (waitingOf(status)) {
         case `rollback`:
@@ -54,7 +41,7 @@ export const waitingVersionOf = (status: IntenticOsStatus): string | undefined =
 /**
  * The change that restarts into what waits. A staged update is applied (`ic os update --apply`, the approval the OS
  * waits for); a queued rollback is restarted into (`ic os reboot`), since `ic os rollback` again would queue the other
- * deployment back.
+ * system back.
  */
 export type OsRestart = `applyUpdate` | `reboot`;
 
@@ -69,13 +56,13 @@ export const restartOf = (status: IntenticOsStatus): OsRestart | undefined => {
     }
 };
 
-/** The previous version can be queued: bootc kept one, and nothing else waits for the next boot. */
+/** The previous version can be queued: one is kept, and nothing else waits for the next boot. */
 export const canRollBack = (status: IntenticOsStatus): boolean => status.rollback !== null && !status.rebootRequired;
 
 /** The channel can be switched: not over a queued rollback, which the switch's staged image would take the place of. */
 export const canSwitchChannel = (status: IntenticOsStatus): boolean => !status.rollbackQueued;
 
-/** An image reference's tag: `stable` in `ghcr.io/intentic/os:stable`, none for a bare name or a digest alone. */
+/** An image reference's tag: `stable` in `https://intentic.dev/os/system:stable`, none for a bare name or a digest alone. */
 export const tagOf = (image: string | null | undefined): string | undefined => {
     if (image === null || image === undefined) {
         return undefined;

@@ -1,15 +1,13 @@
 //! The desktop's optional screen PIN. It is the lock screen's own secret, never an account password: ic keeps a salted
 //! hash of it in a folder only the `intentic` user can read, and the lock screen asks ic (`ic os lock check`, through
-//! pam_exec in the desktop image's /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
+//! pam_exec in /etc/pam.d/swaylock) instead of the account database. The `intentic` account's own
 //! password stays locked, so no login (a console, the session's text prompt, SSH) ever accepts the PIN, and the PIN is
 //! never a way in to the account that runs Docker.
 //!
-//! Whether the screen locks is whether a PIN is stored, and nothing else. The session's lock lines are the image's
-//! (/usr/share/intentic-os/sway/config.d/60-lock.conf) and do nothing without a PIN, and the idle delay sits beside the
-//! PIN, so all of it is in /var, which every bootc deployment shares. Until 2026-12-07 ic wrote the lines and the delay
-//! into /etc/intentic/sway.d/60-lock.conf, and each deployment has its own /etc: a rollback past the day a PIN was set
-//! booted with no lock while the PIN still stood. The desktop image's intentic-lock-migrate.service moves an old file's
-//! delay here and removes it.
+//! Whether the screen locks is whether a PIN is stored, and nothing else. The session starts the image's
+//! `/usr/lib/os/desktop/screen-lock` and `idle-lock`, which do nothing without a PIN, and the idle delay sits beside the
+//! PIN, so all of it is in /var, which both of the machine's systems share: going back past the day a PIN was set still
+//! starts with the lock.
 
 use std::io::Read;
 use std::num::NonZeroU32;
@@ -181,7 +179,7 @@ fn read_attempts(paths: &Paths) -> Attempts {
 }
 
 /// The folder for the PIN, made private if it is not. A folder root made is handed to `intentic`, whose lock screen
-/// reads it: `sudo ic os lock set-pin` at a console must not leave a PIN the session can never check.
+/// reads it: `ic os lock set-pin` as root must not leave a PIN the session can never check.
 fn private_folder(paths: &Paths) -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = folder(paths);
@@ -208,8 +206,8 @@ fn hand_to_intentic(path: &Path) -> Result<()> {
     if owner == 0 {
         std::os::unix::fs::chown(
             path,
-            Some(super::tool::intentic_uid()),
-            Some(super::tool::intentic_uid()),
+            Some(super::tool::INTENTIC_UID),
+            Some(super::tool::INTENTIC_UID),
         )
         .map_err(|err| {
             Fail(format!(
@@ -283,37 +281,12 @@ pub fn check() -> Result<()> {
     result
 }
 
-/// Start the session's idle lock again with what is stored now, or stop it when no PIN is. The next login reads the
-/// same files, so with no desktop session there is nothing to do now. The session is looked for rather than read off
-/// SWAYSOCK: the machine agent that may call this starts before sway and has none.
-fn apply(enabled: bool) -> Result<()> {
-    #[cfg(target_os = "linux")]
-    if super::base::here() {
-        return apply_on_base(enabled);
-    }
-    if super::sway::socket().is_some() {
-        let mut command = Command::new("systemctl");
-        command.args([
-            "--user",
-            if enabled { "restart" } else { "stop" },
-            "intentic-lock.service",
-        ]);
-        let ran = intentic_bounded::capture(
-            command,
-            Duration::from_secs(10),
-            intentic_bounded::Reach::Tree,
-        )?;
-        if !ran.success() {
-            bail!("The PIN settings were saved, but the screen lock could not start. Sign out and back in to use them.");
-        }
-    }
-    Ok(())
-}
-
-/// On Intentic OS's own system no service manager holds the idle lock: the one that runs is ended, and sway starts it
-/// again as its own (`_hosts/os/image/desktop`).
+/// Start the session's idle lock again with what is stored now, or end it when no PIN is. The next session reads the
+/// same files, so with none there is nothing to do now. The session is looked for rather than read off SWAYSOCK: the
+/// machine agent that may call this starts before sway and has none. No service manager holds the idle lock: the one that
+/// runs is ended, and sway starts it again as its own.
 #[cfg(target_os = "linux")]
-fn apply_on_base(enabled: bool) -> Result<()> {
+fn apply(enabled: bool) -> Result<()> {
     let Some(sway) = super::sway::socket() else {
         return Ok(());
     };
@@ -331,6 +304,12 @@ fn apply_on_base(enabled: bool) -> Result<()> {
             ))
         })?;
     }
+    Ok(())
+}
+
+/// Only Intentic OS has a screen to lock.
+#[cfg(not(target_os = "linux"))]
+fn apply(_enabled: bool) -> Result<()> {
     Ok(())
 }
 
@@ -440,31 +419,21 @@ mod tests {
         }
     }
 
-    /* THE BUG THIS GUARDS (2026-12-07): the lock's lines lived in /etc, which bootc gives each deployment its own copy
-    of, so a rollback past the day a PIN was set booted unlocked. They are the image's now, so every deployment from
-    this one on carries them, and each does nothing without the PIN in /var. */
+    /// The lock's lines are the image's, so both of a machine's systems carry them, one from before the day a PIN was set
+    /// too, and each does nothing without the PIN in /var.
     #[test]
     fn the_images_lock_lines_lock_only_while_a_pin_is_stored() {
-        let config = include_str!(
-            "../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/60-lock.conf"
+        let sway = include_str!("../../../os/image/desktop/usr/lib/os/desktop/sway.conf");
+        for program in ["idle-lock", "screen-lock"] {
+            let line = format!("exec /usr/lib/os/desktop/{program}");
+            assert!(sway.lines().any(|said| said == line), "{line}");
+        }
+        let screen_lock = include_str!("../../../os/image/desktop/usr/lib/os/desktop/screen-lock");
+        assert!(
+            screen_lock.contains("[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0"),
+            "{screen_lock}"
         );
-        let lines: Vec<&str> = config
-            .lines()
-            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
-            .collect();
-        assert_eq!(
-            lines,
-            vec![
-                "exec_always systemctl --user restart intentic-lock.service",
-                "exec /usr/libexec/intentic-os/screen-lock",
-            ]
-        );
-        let pin_guard = "[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0";
-        let screen_lock =
-            include_str!("../../../os-image/desktop/rootfs/usr/libexec/intentic-os/screen-lock");
-        assert!(screen_lock.contains(pin_guard), "{screen_lock}");
-        let idle_lock =
-            include_str!("../../../os-image/desktop/rootfs/usr/libexec/intentic-os/idle-lock");
+        let idle_lock = include_str!("../../../os/image/desktop/usr/lib/os/desktop/idle-lock");
         assert!(
             idle_lock.contains("dir=/var/lib/intentic-os/screen-lock")
                 && idle_lock.contains("[ -s \"$dir/pin\" ] || exit 0")
@@ -472,9 +441,6 @@ mod tests {
                 && idle_lock.contains(&format!("minutes={IDLE_MINUTES}")),
             "{idle_lock}"
         );
-        let sway =
-            include_str!("../../../os-image/desktop/rootfs/usr/share/intentic-os/sway/config");
-        assert!(sway.contains("include /usr/share/intentic-os/sway/config.d/*"));
     }
 
     // A PIN stored before ic moved from ring to aws-lc-rs (2026-12-01) must still open the screen: PBKDF2-HMAC-SHA256 is
@@ -612,7 +578,7 @@ mod tests {
                 idle_minutes: 9
             }
         );
-        // Everything the lock keeps is under /var: a deployment's /etc holds none of it.
+        // Everything the lock keeps is under /var: a system's own /etc holds none of it.
         assert!(idle_file(&paths).starts_with(dir.path().join("var/lib/intentic-os")));
         assert!(!dir.path().join("etc").exists());
         // A delay the file does not spell right is the default, as idle-lock reads it.

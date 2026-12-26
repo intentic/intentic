@@ -670,9 +670,10 @@ const stage = (root, target) => {
         }
         const to = join(folder, name);
         mkdirSync(dirname(to), { recursive: true });
-        // A folder (resources an app reads beside itself) is copied whole.
+        // A folder (resources an app reads beside itself) is copied whole, its links as they read: resolved, a relative one
+        // would name a path of this sandbox on the device.
         if (statSync(from).isDirectory()) {
-            cpSync(from, to, { recursive: true });
+            cpSync(from, to, { recursive: true, verbatimSymlinks: true });
         } else {
             copyFileSync(from, to);
         }

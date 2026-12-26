@@ -9,11 +9,9 @@
 /// So the line that carries the screen folder of a sandbox its owner lets draw also carries the machine's DRM render nodes
 /// (`/dev/dri/renderD*`, which draw and compute but cannot set display modes; the primary `card*` nodes can, and never go
 /// in), the group that owns them, and a /dev/shm sized from the sandbox's own memory cap. The node keeps the host's mode
-/// and group inside: Fedora's udev makes render nodes 0666 (systemd's group-render-mode), so any user opens them;
-/// `--group-add` covers a machine where they are 0660, for every process that keeps the container's groups. Container root
-/// opens them either way, and a whole-workspace jail's user is root outside its user namespace, so it opens them as their
-/// owner. Kata gets none of this, as it gets no socket. NVIDIA's proprietary driver has no Mesa render path and is not
-/// handled here.
+/// and group inside: the base makes render nodes 0660, so `--group-add` lets every process that keeps the container's
+/// groups open them. Container root opens them either way, and a whole-workspace jail's user is root outside its user
+/// namespace, so it opens them as their owner. Kata gets none of this, as it gets no socket.
 namespace ic.os.policy.desktop
 
 /// Whether a `/dev/dri` entry is a render node (`renderD128`), never a primary node (`card0`).

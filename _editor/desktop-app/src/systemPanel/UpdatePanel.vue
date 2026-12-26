@@ -15,7 +15,7 @@ import { forgetRestart, restartEnd, restartFailure, restartInto, restarting } fr
 const t = useT();
 const emit = defineEmits<{ close: [] }>();
 
-/** What Intentic OS says of itself (`ic os status`, a `sudo bootc status`: a second or two): the version that waits. */
+/** What Intentic OS says of itself (`ic os status`): the version that waits. */
 const system = ref<IntenticOsStatus | undefined>(undefined);
 onMounted(async () => {
     try {

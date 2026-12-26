@@ -4,50 +4,51 @@ const NEWER: str = ic.os.status.NEWER
 const RUNNING: str = ic.os.status.RUNNING
 const NEXT: str = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 
-/// The registry's newest is staged and failed here: the machine runs the image before it, with it as its rollback.
-fn gone_back(cached: str = NEWER) -> std.json.Value { ic.os.status.bootc_says(RUNNING, "", NEWER, cached) }
+/// The channel's newest is staged and failed here: the machine runs the system before it, with it as its rollback.
+fn gone_back(newest: str = NEWER) -> ic.os.base.release.Standing { ic.os.status.stands(RUNNING, "", NEWER, newest) }
 
-test "an update is out when bootc cached one unlike what runs" {
-    assert check_value(ic.os.status.bootc_status(), ic.os.update_trial.Trials {})
-        == ic.fake.json(ic.os.crash.quoted("{'available':true,'version':'2026.10.14.0','digest':'$NEWER','failed':null}"))
+fn newer() -> ic.os.base.release.Image {
+    ic.os.base.release.Image { image: ic.os.status.IMAGE, version: "2026.10.14.0", digest: NEWER }
 }
 
-test "nothing cached or the same digest is no update" {
+test "an update is out when the channels newest is unlike what runs" {
+    assert check_value(ic.os.status.stands(RUNNING, NEWER, "", NEWER), ic.os.update_trial.Trials {})
+        == ic.fake.quoted("{'available':true,'version':'2026.10.14.0','digest':'$NEWER','failed':null}")
+}
+
+test "nothing known of the channel or what runs already is no update" {
     let none = ic.fake.json(r#"{"available":false,"version":null,"digest":null,"failed":null}"#)
-    for bootc in [ic.os.status.bootc_says(RUNNING, NEWER, "", RUNNING), ic.os.status.bootc_says(RUNNING, NEWER, "", ""), ic.fake.json("{}")] {
-        assert check_value(bootc, ic.os.update_trial.Trials {}) == none
+    for standing in [ic.os.status.stands(RUNNING, NEWER, "", RUNNING), ic.os.status.stands(RUNNING, NEWER, "", "")] {
+        assert check_value(standing, ic.os.update_trial.Trials {}) == none
     }
 }
 
-/// greenboot went back from a staged image after red boots, and the next daily run staged the same digest again, so the
-/// owner was asked every day to restart into it (2026-12-07).
-test "an image that failed here is never offered again and a newer one is" {
+/// The machine went back from a staged system after a red start, and the next daily run staged the same digest again, so
+/// the owner was asked every day to restart into it (2026-12-07).
+test "a system that failed here is never offered again and a newer one is" {
     let trials = ic.os.update_trial.Trials {}
     trials.staged(NEWER, .Some("2026.10.14.0"), 1)
     assert trials.settle(gone_back(), .None, 2)
     let answer = check_value(gone_back(), trials)
-    assert answer == ic.fake.json(ic.os.crash.quoted("{'available':false,'version':null,'digest':null,'failed':{'version':'2026.10.14.0','digest':'$NEWER'}}"))
+    assert answer == ic.fake.quoted("{'available':false,'version':null,'digest':null,'failed':{'version':'2026.10.14.0','digest':'$NEWER'}}")
     assert failed_sentence(answer).get()?.contains("2026.10.14.0")
-    // The channel moves on: its next image is offered as any other.
+    // The channel moves on: its next release is offered as any other.
     let moved = check_value(gone_back(NEXT), trials)
-    assert moved == ic.fake.json(ic.os.crash.quoted("{'available':true,'version':'2026.10.20.0','digest':'$NEXT','failed':null}"))
+    assert moved == ic.fake.quoted("{'available':true,'version':'2026.10.20.0','digest':'$NEXT','failed':null}")
     assert failed_sentence(moved) is .None
 }
 
 test "a stage is recorded and one that failed before is told apart" {
     provide { ic.fake.Quiet, std.sys.MemFs, ic.ui.Screen.On(ic.ui.Look {}) } {
         let paths = ic.os.Paths { root: "/os" }
-        let staged = ic.fake.json(ic.os.crash.quoted("{'version':'2026.10.14.0','digest':'$NEWER'}"))
-        assert record_staged(paths, staged)
+        assert record_staged(paths, newer())
         assert ic.os.update_trial.read(paths).digests[0].state is .Staged
         let _ = ic.os.update_trial.settled(paths, gone_back(), .None, 2)
-        assert !record_staged(paths, staged)
-        // A deployment bootc names no digest for is nothing to remember.
-        assert record_staged(paths, ic.fake.json(r#"{"version":null,"digest":null}"#))
+        assert !record_staged(paths, newer())
     }
 }
 
-test "a channel is a tag and nothing a shell or a registry would read otherwise" {
+test "a channel is one plain word and nothing an address would read otherwise" {
     for good in ["stable", "beta", "2026.10", "rc-1", "a_b", "0", "a".repeat(128)] { assert valid_channel(good) }
     for bad in ["", "Stable", "-beta", ".x", "beta:latest", "beta/x", "be ta", "beta@sha256", "\u{fc}", "beta\n", "a".repeat(129)] { assert !valid_channel(bad) }
 }
@@ -58,106 +59,91 @@ test "every update check the contract shows is the shape made here" {
         assert examples.len() > 0
         for example in examples {
             let trials = ic.os.update_trial.Trials {}
-            let bootc = ic.os.status.bootc_says(RUNNING, NEWER, "", "")
-            let failed = ic.json.text(example, "/failed/digest")
-            let cached = failed.clone() ?? ic.json.text(example, "/digest") ?? ""
-            if cached.len() > 0 {
-                // The machine runs an image unlike any of them, and the versions are the example's.
-                let runs = "sha256:${"9".repeat(64)}"
-                bootc = ic.os.status.bootc_says(runs, "", cached, cached)
-                let version = ic.json.text(example, if failed is .Some { "/failed/version" } else { "/version" }) ?? ""
-                bootc = ic.os.status.but(bootc, ic.os.status.version_of(cached), version)
-                if failed is .Some(_) {
-                    trials.staged(cached, .None, 1)
-                    let _ = trials.settle(bootc, .None, 2)
+            let standing = ic.os.status.stands(RUNNING, NEWER, "")
+            let at = if ic.json.has(example, "/failed/digest") { "/failed" } else { "" }
+            if ic.json.text(example, "$at/digest") is .Some(digest) {
+                // The machine runs a system unlike any of them, and the version is the example's.
+                standing = ic.os.status.stands("sha256:${"9".repeat(64)}", "", digest)
+                let version = ic.json.text(example, "$at/version").get()?
+                standing.newest = .Some(ic.os.base.release.Image { image: ic.os.status.IMAGE, version, digest: digest.clone() })
+                if at.len() > 0 {
+                    trials.staged(digest, .None, 1)
+                    let _ = trials.settle(standing, .None, 2)
                 }
             }
-            assert check_value(bootc, trials) == example
+            assert check_value(standing, trials) == example
         }
     }
 }
 
-/// bootc's three questions and answers of an update: what it says before the download, and after.
-priv fn bootc_answers(before: std.json.Value, after: std.json.Value) needs { bounded.Programs, bounded.Script } {
-    bounded.Script.on(ic.os.bootc.privileged("bootc", ["upgrade", "--check"]).line(), bounded.said(""))
-    bounded.Script.on(ic.os.bootc.privileged("bootc", ["upgrade"]).line(), bounded.said(""))
-    let status = ic.os.bootc.privileged("bootc", ["status", "--json"]).line()
-    bounded.Script.on(status, bounded.said(jsonx.encode(before)))
-    bounded.Script.on(status, bounded.said(jsonx.encode(after)))
+/// A machine that runs 1.0 where 1.1 waits already, so there is nothing to fetch: what an owner reads is the same as
+/// after a download. Its channel's newest is `newest`, version and hash.
+priv fn waiting(newest: (str, str)) needs { ic.Device, fetch.StubControl, ic.os.base.Replies } {
+    ic.os.base.release.machine([1, 2, 3], "bb")
+    ic.os.base.Replies.answers("\"Status\"", base.reply_text(.Status(ic.os.base.standing([("a", "1.0", "aa", true, false), ("b", "1.1", "bb", false, true)], "bb"))))
+    // What stood here before is answered once.
+    let _old = try ic.os.base.status()
+    let offer = std.json.encode(ic.os.base.release.offered(newest.0, newest.1, 0))
+    fetch.Http.Stub.on(.Get, "https://a.test/os/stable.json", ic.os.base.release.body(offer))
 }
 
-priv fn downloaded() -> bool needs { bounded.Programs, bounded.Script } {
-    bounded.Script.lines().contains(ic.os.bootc.privileged("bootc", ["upgrade"]).line())
-}
-
-test "an update is downloaded and recorded and nothing restarts by itself" {
+test "an update is staged and recorded and nothing restarts by itself" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        bootc_answers(ic.os.status.bootc_says(RUNNING, "", "", NEWER), ic.os.status.bootc_says(RUNNING, NEWER, "", NEWER))
-        run(Args { check: false, json: false, apply: false, scheduled: false })?
-        assert downloaded()
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("Staged 2026.10.14.0; it runs from the next boot")
-        assert ic.os.update_trial.read(ic.os.Paths.here()).digests[0].digest == NEWER
-        assert !bounded.Script.lines().any({ line => line.contains("systemctl") })
-    }
-}
-
-test "an image that failed here is not even downloaded" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        let paths = ic.os.Paths.here()
-        assert record_staged(paths, ic.fake.json(ic.os.crash.quoted("{'version':'2026.10.14.0','digest':'$NEWER'}")))
-        bootc_answers(gone_back(), gone_back())
-        run(Args { check: false, json: false, apply: true, scheduled: false })?
-        assert !downloaded()
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("(2026.10.14.0) failed its health checks on this machine")
-        // What the boots said is kept.
-        assert ic.os.update_trial.read(paths).failed(NEWER) is .Some
-    }
-}
-
-test "a failed image the channel went back to during the download is never rebooted into" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        assert record_staged(ic.os.Paths.here(), ic.fake.json(ic.os.crash.quoted("{'version':'2026.10.14.0','digest':'$NEWER'}")))
-        bootc_answers(gone_back(NEXT), ic.os.status.bootc_says(RUNNING, NEWER, "", NEWER))
-        let why = (try run(Args { check: false, json: false, apply: true, scheduled: false })).err().get()?.said
-        assert why.starts_with("bootc staged 2026.10.14.0, an image that already failed its health checks on this machine.")
-        assert !bounded.Script.lines().any({ line => line.contains("systemctl") })
-    }
-}
-
-test "a channel switch names the same edition and only a tag" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        ic.fake.file(ic.os.Paths.here().release(), jsonx.encode(ic.os.status.release()))
-        assert (try channel("beta; reboot")).err().get()?.said.contains("is not a channel name.")
-        assert bounded.Script.lines().is_empty()
-        let switched = ic.os.bootc.privileged("bootc", ["switch", "ghcr.io/intentic/os:beta"]).line()
-        bounded.Script.on(switched, bounded.said(""))
-        // bootc does not answer afterwards: the switch stands, and it is said that the image was not recorded.
-        channel("beta")?
-        assert bounded.Script.lines().contains(switched)
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("This machine follows ghcr.io/intentic/os:beta now")
-        assert std.sys.Stdio.Capture.stderr_text()?.contains(NOT_RECORDED)
-    }
-}
-
-test "intentic oss own system is updated without bootc" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        // 1.1 waits already, so there is nothing to fetch: what an owner reads is the same as after a download.
-        ic.os.base.release.machine([1, 2, 3], "bb")
-        let standing = ic.os.base.standing([("a", "1.0", "aa", true, false), ("b", "1.1", "bb", false, true)], "bb")
-        ic.os.base.Replies.answers("\"Status\"", base.reply_text(.Status(standing)))
+        waiting(("1.1", "bb"))
         ic.os.base.Replies.answers("\"GoBack\"", base.reply_text(.Done))
-        let _old = ic.os.base.status()?
-        let offer = std.json.encode(ic.os.base.release.offered("1.1", "bb", 0))
-        fetch.Http.Stub.on(.Get, "https://a.test/os/stable.json", ic.os.base.release.body(offer))
         run(Args { check: false, json: false, apply: false, scheduled: false })?
         rollback(false)?
         // Last: from here on what a person reads goes to standard error.
         run(Args { check: true, json: true, apply: false, scheduled: false })?
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert ic.fake.part_of(out, "\"version\":\"1.1\"") == "\"version\":\"1.1\""
         assert out.contains("Staged 1.1; it runs from the next boot")
-        assert out.contains("The previous OS deployment runs from the next boot")
+        assert out.contains("The previous system runs from the next boot")
+        assert ic.fake.part_of(out, "\"version\":\"1.1\"") == "\"version\":\"1.1\""
         assert ic.os.update_trial.read(ic.os.Paths.here()).digests[0].digest == "sha256:bb"
-        assert bounded.Script.lines().is_empty()
+        assert ic.os.base.release.orders() == ["\"GoBack\""]
+    }
+}
+
+test "a system that failed here is not even downloaded" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths.here()
+        // The machine runs 1.0 again, with the 1.1 it was handed yesterday as its rollback.
+        ic.os.base.release.machine([1, 2, 3], "")
+        ic.os.base.Replies.answers("\"Status\"", base.reply_text(.Status(ic.os.base.standing([("a", "1.0", "aa", true, true), ("b", "1.1", "bb", false, false)], ""))))
+        let _old = ic.os.base.status()?
+        assert record_staged(paths, ic.os.base.release.Image { image: "", version: "1.1", digest: "sha256:bb" })
+        fetch.Http.Stub.on(.Get, "https://a.test/os/stable.json", ic.os.base.release.body(std.json.encode(ic.os.base.release.offered("1.1", "bb", 0))))
+        run(Args { check: false, json: false, apply: true, scheduled: false })?
+        assert ic.os.base.release.fetched() == ["https://a.test/os/stable.json"] && ic.os.base.release.orders().is_empty()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("(1.1) failed its health checks on this machine")
+        // What the start said is kept.
+        assert ic.os.update_trial.read(paths).failed("sha256:bb") is .Some
+    }
+}
+
+test "a failed system the channel went back to during the download is never rebooted into" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths.here()
+        let failed = ic.os.update_trial.Entry { digest: "sha256:bb", version: .Some("1.1"), state: .TrialFailed, at: 1 }
+        ic.os.update_trial.write(paths, ic.os.update_trial.Trials { digests: [failed] })?
+        // 1.2 is the newest when it is asked for, and 1.1 when it is fetched.
+        waiting(("1.2", "cc"))
+        fetch.Http.Stub.on(.Get, "https://a.test/os/stable.json", ic.os.base.release.body(std.json.encode(ic.os.base.release.offered("1.1", "bb", 0))))
+        let why = (try run(Args { check: false, json: false, apply: true, scheduled: false })).err().get()?.said
+        assert why.starts_with("1.1 was staged, an image that already failed its health checks on this machine.")
+        assert ic.os.base.release.orders().is_empty()
+    }
+}
+
+test "a channel switch follows the same edition only once its release is in place" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        waiting(("1.1", "bb"))
+        assert (try channel("beta; reboot")).err().get()?.said.contains("is not a channel name.")
+        assert ic.os.base.release.fetched().is_empty()
+        fetch.Http.Stub.on(.Get, "https://a.test/os/beta.json", ic.os.base.release.body(std.json.encode(ic.os.base.release.offered("1.1", "bb", 0))))
+        channel("beta")?
+        assert ic.os.base.release.followed() == "beta"
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("This machine follows https://a.test/os:beta now")
+        assert ic.os.update_trial.read(ic.os.Paths.here()).digests[0].digest == "sha256:bb"
     }
 }

@@ -21,6 +21,12 @@ def inside(path):
     return path[len(VM_ROOT) :] if VM_ROOT and path.startswith(VM_ROOT) else path
 
 
+# Where a character is on a US keyboard, by QEMU's names, and what Shift makes of the key next to it.
+KEYS = dict(zip(" \n\t-=[];'`\\,./", "spc ret tab minus equal bracket_left bracket_right semicolon apostrophe grave_accent backslash comma dot slash".split()))
+SHIFTED = dict(zip('!@#$%^&*()_+{}:"~|<>?', "1234567890-=[];'`\\,./"))
+HIDDEN = ("-display", "none", "-vga", "none", "-device", "virtio-gpu-pci")
+
+
 class Port:
     """A Unix socket QEMU serves, read by a thread that notes when each byte came."""
 
@@ -70,10 +76,11 @@ class Port:
 
 
 class VM:
-    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True):
+    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, screen=HIDDEN):
         """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
         `chip`: with a security chip, whose memory is in the folder like the firmware's settings are.
-        `order`: the firmware is told to start them in the order given, rather than keep an order of its own."""
+        `order`: the firmware is told to start them in the order given, rather than keep an order of its own.
+        `screen`: QEMU's words for the graphics card and the window it is seen in; unless told, nobody sees it."""
         self.folder = pathlib.Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.vars = self.folder / "vars.fd"
@@ -88,7 +95,7 @@ class VM:
         # machine waits for and which took a quarter of a desktop's start.
         line += ["-object", f"memory-backend-ram,id=ram,size={memory}M,prealloc=on,prealloc-threads={cpus}", "-machine", "q35,memory-backend=ram"]
         line += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}/OVMF_CODE.fd", "-drive", f"if=pflash,format=raw,file={f}/vars.fd"]
-        line += ["-display", "none", "-vga", "none", "-device", "virtio-gpu-pci", "-device", "qemu-xhci,id=xhci", "-serial", "none"]
+        line += [*screen, "-device", "qemu-xhci,id=xhci", "-serial", "none"]
         line += ["-device", "virtio-serial-pci", "-chardev", f"socket,id=con,path={f}/console,server=on,wait=off", "-device", "virtconsole,chardev=con"]
         line += ["-chardev", f"socket,id=har,path={f}/harness,server=on,wait=off", "-device", "virtserialport,chardev=har,name=harness"]
         line += ["-qmp", f"unix:{f}/qmp,server=on,wait=off"]
@@ -198,10 +205,10 @@ class VM:
 
     def type(self, text):
         """Presses keys on the machine's keyboard."""
-        named = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot"}
         for c in text:
-            keys = [{"type": "qcode", "data": named.get(c, c.lower())}]
-            if c.isupper():
+            plain = SHIFTED.get(c, c.lower())
+            keys = [{"type": "qcode", "data": KEYS.get(plain, plain)}]
+            if plain != c:
                 keys.insert(0, {"type": "qcode", "data": "shift"})
             self.qmp("send-key", keys=keys, **{"hold-time": 20})
             time.sleep(0.05)

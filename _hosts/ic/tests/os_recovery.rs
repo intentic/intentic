@@ -1,48 +1,41 @@
 #![cfg(target_os = "linux")]
 
+#[path = "common/base.rs"]
+mod base;
+
 use std::{fs, process::Command};
 
+use serde_json::{json, Value};
+
 #[test]
-fn agent_commands_cannot_read_or_acknowledge_local_recovery_material() {
+fn the_recovery_key_is_the_bases_and_no_agents_command_sees_it() {
     let dir = tempfile::tempdir().unwrap();
     let release = dir.path().join("usr/lib/intentic-os");
-    let store = dir.path().join("var/lib/intentic-os-recovery");
     fs::create_dir_all(&release).unwrap();
-    fs::create_dir_all(&store).unwrap();
-    fs::write(release.join("release.json"), r#"{"name":"Intentic OS","edition":"server","version":"1.0.0","channel":"stable","repository":"ghcr.io/intentic/os"}"#).unwrap();
-    let key = store.join("disk-recovery-key.json");
-    let body = r#"{"keys":[{"key":"sample-recovery"}]}"#;
-    fs::write(&key, body).unwrap();
-    fs::write(
-        store.join("boot-menu.json"),
-        r#"{"user":"root","password":"sample-grub"}"#,
-    )
-    .unwrap();
-    let run = |agent: bool, args: &[&str]| {
+    fs::write(release.join("release.json"), r#"{"name":"Intentic OS","edition":"server","version":"1.0.0","channel":"stable","repository":"https://example.org/os"}"#).unwrap();
+    base::answers(dir.path(), |request| match request.as_str() {
+        Some("Status") => json!({"Status": {"guard": "tpm"}}),
+        Some("RecoveryKey") => json!({"RecoveryKey": {"key": "sample-recovery"}}),
+        _ => json!({"Refused": {"why": "nobody asks that here"}}),
+    });
+    let show = |agent: bool| {
         Command::new(env!("CARGO_BIN_EXE_ic"))
             .env("INTENTIC_OS_ROOT", dir.path())
             .env("INTENTIC_AGENT_COMMAND", if agent { "1" } else { "0" })
-            .args(["os", "recovery"])
-            .args(args)
+            .args(["os", "recovery", "show", "--json"])
             .output()
             .unwrap()
     };
-    for args in [&["show"][..], &["show", "--json"], &["acknowledge"]] {
-        let out = run(true, args);
-        assert!(!out.status.success());
-        let logs = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
-        assert!(logs.contains("only to the owner"), "{logs}");
-        assert!(!logs.contains("sample-"));
-        assert_eq!(fs::read_to_string(&key).unwrap(), body);
-        assert!(!store.join("acknowledged").exists());
-    }
-    let out = run(false, &["show", "--json"]);
+    let out = show(true);
+    assert!(!out.status.success());
+    let logs = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+    assert!(logs.contains("only to the owner"), "{logs}");
+    assert!(!logs.contains("sample-"), "{logs}");
+    let out = show(false);
     assert!(out.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(json["recoveryKeys"][0]["key"], "sample-recovery");
-    assert_eq!(json["bootMenu"]["password"], "sample-grub");
-    assert!(run(false, &["acknowledge"]).status.success());
-    assert!(!key.exists());
-    assert!(store.join("acknowledged").is_file());
-    assert!(store.join("boot-menu.json").is_file());
+    let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        said,
+        json!({"recoveryKeys": [{"volume": "intentic-data", "key": "sample-recovery"}]})
+    );
 }

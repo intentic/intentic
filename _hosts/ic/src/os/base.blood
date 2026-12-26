@@ -1,6 +1,6 @@
-/// THE BASE, AS ic ASKS IT. Intentic OS's own system (`_hosts/os`) is one program that answers typed requests on two
-/// sockets: `/run/os/status.sock` answers questions from anyone, `/run/os/owner.sock` does what root and the `intentic`
-/// user ask. A request is one line of JSON and so is its answer; there is no sudo and no command line in between.
+/// THE BASE, AS ic ASKS IT. Intentic OS's system (`_hosts/os`) is one program that answers typed requests on two sockets:
+/// `/run/os/status.sock` answers questions from anyone, `/run/os/owner.sock` does what root and the `intentic` user ask. A
+/// request is one line of JSON and so is its answer; there is no sudo and no command line in between.
 ///
 /// What is asked and answered is written down once, in the base's own `control/wire.blood`: ic depends on that package,
 /// and both programs of an image are built from the same commit. [[System]] is the socket; a test says what is answered
@@ -15,9 +15,6 @@ const QUESTION_LIMIT: std.time.Duration = std.time.seconds(30)
 
 /// The most an answer may be: a listing of networks or drives, with room to spare.
 const LONGEST_ANSWER: u64 = 1 << 20
-
-/// Whether this machine runs Intentic OS's own system, rather than the Fedora image with bootc and systemd.
-pub fn here() -> bool needs { std.sys.Env, std.sys.Fs } { ic.files.exists(socket_of(base.Request.Status)) }
 
 /// Which socket a request goes to: the one anybody may ask on takes only questions.
 fn socket_of(request: base.Request) -> str needs { std.sys.Env } {
@@ -127,6 +124,9 @@ pub fn open_drive(device: str, limit: std.time.Duration) -> str needs { System, 
     folder
 }
 
+/// What a machine shows its time in until someone chooses.
+pub const DEFAULT_ZONE: str = "UTC"
+
 /// The time zone the owner picked, and whether the clock was set from the network (`ic os clock status`).
 pub fn clock() -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
     let paths = ic.os.Paths.here()
@@ -134,7 +134,7 @@ pub fn clock() -> std.json.Value needs { std.sys.Env, std.sys.Fs } {
     let clock = ic.os.read_json(paths.at("/run/os/clock.json")) ?? .Null
     ic.json.object([
         ("synced", ic.json.bool(ic.json.flag(clock, "/synced") == .Some(true))),
-        ("timezone", ic.json.str(if zone.len() == 0 { "UTC" } else { zone })),
+        ("timezone", ic.json.str(if zone.len() == 0 { DEFAULT_ZONE } else { zone })),
     ])
 }
 

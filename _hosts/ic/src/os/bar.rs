@@ -1,10 +1,8 @@
 //! The desktop bar's i3bar stream. Reads fail closed to an absent block so an older `ic` is quiet.
 //!
 //! The network, the sound, the battery and a staged update come from the loop `ic os watch` runs (watch.rs), in this
-//! process, so a block changes the moment its source says so and an idle machine starts nothing for them. _(2026-12-07)
-//! Each was a spawned `ic os … status` on a clock (network and sound every 5 s, the battery every 30 s, `ic os status`
-//! and its sudo bootc every 3 minutes) and the clock a spawned `date` every 15 s._ swaybar stops the whole process group
-//! (SIGSTOP) while the bar is hidden, which it is whenever the app draws the bar, and starts it again when it shows.
+//! process, so a block changes the moment its source says so and an idle machine starts nothing for them. swaybar stops the
+//! whole process group (SIGSTOP) while the bar is hidden, which it is whenever the app draws the bar, and starts it again when it shows.
 //!
 //! Its first block names the sandbox whose window has the keyboard, as sway attests it (security-context-v1): a trusted
 //! sandbox's windows wear no title, so the bar says whose they are. Nothing for the system's own windows.

@@ -991,7 +991,7 @@
             "name": "Intentic OS",
             "oneLiner": "A spare PC that starts straight into intentic.",
             "facts": [
-                "The installer erases the first disk inside the PC.",
+                "It cannot be downloaded yet.",
                 "The system is read-only: an update replaces it whole, and a bad one rolls back.",
                 "The first sandbox is asked to look after the PC. Others can if allowed."
             ],
@@ -999,7 +999,6 @@
                 "intentic-os"
             ],
             "packages": [
-                "_hosts/os-image",
                 "_hosts/os",
                 "_hosts/os/base",
                 "_hosts/ic/sway-ipc"

@@ -1,20 +1,19 @@
-/// WHICH OS IMAGES HAVE PROVED THEMSELVES ON THIS MACHINE. bootc stages whatever the channel's tag points at, and
-/// greenboot sends a boot that keeps failing its health checks back to the deployment before it, but neither remembers
-/// which image failed: the next daily `ic os update` would stage the same digest again, and the owner would be asked
-/// every day to restart into an image that had already failed here. ic keeps each digest it staged, in /var, which every
-/// deployment shares, so a rollback cannot take the record back with it. A digest is in one of four states:
+/// WHICH SYSTEMS HAVE PROVED THEMSELVES ON THIS MACHINE. `ic os update` stages whatever is newest on the channel, and the
+/// base goes back to the system before when a new one's first start is not healthy, but neither remembers which one
+/// failed: the next daily update would stage the same digest again, and the owner would be asked every day to restart
+/// into a system that had already failed here. ic keeps each digest it staged, in /var, which both systems share, so
+/// going back cannot take the record along. A digest is in one of four states:
 ///
-///   staged        `ic os update` or `ic os channel` put it in place for the next boot
-///   trial         this machine booted it, and no boot of it has come out green yet
-///   promoted      a boot of it came out green (`ic os health`, greenboot's required check)
-///   trial-failed  it was staged or on trial, and the machine now runs another deployment with it as the rollback:
-///                 greenboot (or the boot loader's counter under it) went back, or it never booted far enough to say
-///                 anything
+///   staged        `ic os update` or `ic os channel` put it in place for the next start
+///   trial         this machine started it, and no start of it has come out green yet
+///   promoted      a start of it came out green (`ic os health`, which the base's verdict asks for)
+///   trial-failed  it was staged or on trial, and the machine now runs the other system with it as the rollback: the
+///                 base went back, or it never got far enough to say anything
 ///
-/// A failed digest is never staged again and `--check` never offers it. A newer image on the channel is offered as usual.
-/// The rules are one function of the record and bootc's status ([[Trials.settle]]). `ic os health` runs it at every boot,
-/// and `ic os update` before it downloads anything, and both write what it found. `ic os status` and `--check` run it
-/// without writing, so they agree with the record whichever of them ran last.
+/// A failed digest is never staged again and `--check` never offers it. A newer one on the channel is offered as usual.
+/// The rules are one function of the record and what the base says ([[Trials.settle]]). `ic os health` runs it at every
+/// start, and `ic os update` before it downloads anything, and both write what it found. `ic os status` and `--check` run
+/// it without writing, so they agree with the record whichever of them ran last.
 namespace ic.os.update_trial
 
 @derive(Copy, Eq, Show)
@@ -81,18 +80,12 @@ pub fn write(paths: ic.os.Paths, trials: Trials) needs { std.sys.Fs } fails { ic
     ic.os.write_atomic(record_file(paths), std.bytes.of_str(body(trials)))?
 }
 
-/// The digest of one of bootc's deployments: `booted`, `staged`, `rollback`.
-priv fn digest_of(bootc: std.json.Value, which: str) -> Option<str> {
-    let digest = ic.json.text(bootc, "/status/$which/image/imageDigest")?
-    if digest.len() == 0 { .None } else { .Some(digest) }
-}
-
 fn Trials.entry(trials: Trials, digest: str) -> Option<Entry> {
     for entry in trials.digests { if entry.digest == digest { return .Some(entry.clone()) } }
     .None
 }
 
-/// The version `digest` was staged as, when the registry said.
+/// The version `digest` was staged as.
 pub fn Trials.version(trials: Trials, digest: str) -> Option<str> { trials.entry(digest)?.version.clone() }
 
 /// The digest's entry when it failed on this machine.
@@ -110,22 +103,21 @@ priv fn Trials.set(mut trials: Trials, digest: str, version: Option<str>, state:
     if over > 0 { trials.digests = trials.digests[over..].to_vec() }
 }
 
-/// `digest` was just staged for the next boot. Only one image waits for a boot at a time, so an older stage it replaced
-/// never booted and is forgotten. A digest that failed here stays failed: staging it again (the channel's tag moved back
+/// `digest` was just staged for the next boot. Only one system waits for a boot at a time, so an older stage it replaced
+/// never booted and is forgotten. A digest that failed here stays failed: staging it again (the channel went back to it
 /// between the check and the download) proves nothing.
 pub fn Trials.staged(mut trials: Trials, digest: str, version: Option<str>, now: u64) {
     trials.digests.retain({ entry => !(entry.state is .Staged) || entry.digest == digest })
     if trials.failed(digest) is .None { trials.set(digest, version, .Staged, now) }
 }
 
-/// What `bootc status --json` and this boot's verdict (`.None` when there is none yet) say about each digest: the one
+/// What the machine's two systems and this boot's verdict (`.None` when there is none yet) say about each digest: the one
 /// booted is on trial, or promoted once a boot of it is green; one staged or on trial that is now the rollback while
-/// another runs did not stick; a stage that is no longer anywhere was discarded. Nothing changes when bootc named no
-/// booted image. Whether anything changed.
-pub fn Trials.settle(mut trials: Trials, bootc: std.json.Value, green: Option<bool>, now: u64) -> bool {
-    let .Some(booted) = digest_of(bootc, "booted") else { return false }
-    let staged = digest_of(bootc, "staged") ?? ""
-    let rollback = digest_of(bootc, "rollback") ?? ""
+/// another runs did not stick; a stage that is no longer anywhere was discarded. Whether anything changed.
+pub fn Trials.settle(mut trials: Trials, standing: ic.os.base.release.Standing, green: Option<bool>, now: u64) -> bool {
+    let booted = standing.booted.digest
+    let staged = if standing.staged is .Some(system) { system.digest.clone() } else { "" }
+    let rollback = if standing.rollback is .Some(system) { system.digest.clone() } else { "" }
     let changes: Vec<(str, State)> = []
     let gone: Vec<str> = []
     for entry in trials.digests {
@@ -167,7 +159,7 @@ pub fn failure_value(entry: Entry) -> std.json.Value {
     ])
 }
 
-/// Changes the record on disk, one run of ic at a time (the daily timer's and the owner's meet here), and answers it as
+/// Changes the record on disk, one run of ic at a time (the daily update's and the owner's meet here), and answers it as
 /// it then is; written only when `change` says it changed. A record that cannot be written is warned about as `lost`
 /// says, and this run still acts on what it holds.
 pub fn changed(paths: ic.os.Paths, lost: str, change: |mut Trials| -> bool from { change }) -> Trials
@@ -180,9 +172,9 @@ pub fn changed(paths: ic.os.Paths, lost: str, change: |mut Trials| -> bool from 
     trials
 }
 
-/// The record settled against what bootc says now, and written when that changed it.
-pub fn settled(paths: ic.os.Paths, bootc: std.json.Value, green: Option<bool>, now: u64) -> Trials
+/// The record settled against where the machine stands now, and written when that changed it.
+pub fn settled(paths: ic.os.Paths, standing: ic.os.base.release.Standing, green: Option<bool>, now: u64) -> Trials
     needs { ic.ui.Screen, std.sys.Clock, std.sys.Fs }
 {
-    changed(paths, "what this boot says about the OS image was not kept", { mut trials => trials.settle(bootc, green, now) })
+    changed(paths, "what this boot says about the OS image was not kept", { mut trials => trials.settle(standing, green, now) })
 }

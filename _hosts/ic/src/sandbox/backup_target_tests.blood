@@ -96,7 +96,7 @@ priv fn mounted(source: str, fstype: str) -> Option<Mount> {
 }
 
 test "the mount holding a folder is the deepest and the one on top" {
-    assert mount_of(MOUNTINFO, "/var/home/intentic/.intentic/backups/work/repo") == mounted("/dev/nvme0n1p4", "xfs")
+    assert mount_of(MOUNTINFO, "/var/home/ada/.intentic/backups/work/repo") == mounted("/dev/nvme0n1p4", "xfs")
     assert mount_of(MOUNTINFO, "/usr") == mounted("/dev/nvme0n1p3", "xfs")
     // Two mounts at one point: the later one is what the folder is on.
     assert mount_of(MOUNTINFO, "/var/mnt/nas/work") == mounted("//nas/backups", "cifs")

@@ -75,12 +75,6 @@ pub layer Kernel.Scripted: Kernel, Script needs { std.sys.Fs } {
         book.with_mutex { mut b => b.handed.push("file $path") }
     }
 
-    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>> {
-        let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
-        let whole = bytes?
-        .Some(if whole.len() > most { whole[..most].to_vec() } else { whole })
-    }
-
     fn device_group(path: str) -> Option<u32> {
         book.with_mutex { b =>
             for d in b.devices { if d.0 == path { return .Some(d.1) } }

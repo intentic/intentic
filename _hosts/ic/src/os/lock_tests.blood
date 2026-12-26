@@ -12,26 +12,20 @@ test "the idle delay is one whole number of minutes from 1 to 240" {
     for bad in ["", "0", "241", "-5", "5m", "twelve", "\n12", "99999999999999999999"] { assert idle_in(bad) is .None }
 }
 
-/// The lock's lines are the image's, so every deployment carries them, a rollback past the day a PIN was set too, and
-/// each does nothing without the PIN in /var.
+/// The lock's lines are the image's, so both of a machine's systems carry them, one from before the day a PIN was set too,
+/// and each does nothing without the PIN in /var.
 test "the images lock lines lock only while a pin is stored" {
     provide { std.sys.Host } {
-        let image = "_hosts/os-image/desktop/rootfs/usr"
-        let lines = ic.files.text("$image/share/intentic-os/sway/config.d/60-lock.conf").get()?.lines()
-            .filter({ line => !line.starts_with("#") && line.trim().len() > 0 })
-        assert lines == [
-            "exec_always systemctl --user restart intentic-lock.service",
-            "exec /usr/libexec/intentic-os/screen-lock",
-        ]
-        let screen_lock = ic.files.text("$image/libexec/intentic-os/screen-lock").get()?
+        let image = "_hosts/os/image/desktop/usr/lib/os/desktop"
+        let sway = ic.files.text("$image/sway.conf").get()?
+        for program in ["idle-lock", "screen-lock"] { assert sway.lines().contains("exec /usr/lib/os/desktop/$program") }
+        let screen_lock = ic.files.text("$image/screen-lock").get()?
         assert screen_lock.contains("[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0")
-        let idle_lock = ic.files.text("$image/libexec/intentic-os/idle-lock").get()?
+        let idle_lock = ic.files.text("$image/idle-lock").get()?
         for said in [
             "dir=/var/lib/intentic-os/screen-lock", "[ -s \"$$dir/pin\" ] || exit 0", "\"$$dir/idle-minutes\"",
             "minutes=$IDLE_MINUTES",
         ] { assert idle_lock.contains(said) }
-        let sway = ic.files.text("$image/share/intentic-os/sway/config").get()?
-        assert sway.contains("include /usr/share/intentic-os/sway/config.d/*")
     }
 }
 
@@ -143,7 +137,7 @@ test "the lock is on exactly while a pin is stored and keeps its delay beside it
         assert settings(paths) == Settings { enabled: false, idle_minutes: 9 }
         store_pin(paths, "1234")?
         assert settings(paths) == Settings { enabled: true, idle_minutes: 9 }
-        // Everything the lock keeps is private, and under /var: a deployment's /etc holds none of it.
+        // Everything the lock keeps is private, and under /var: a system's own /etc holds none of it.
         let own = "/os/var/lib/intentic-os/screen-lock"
         assert ic.os.kernel.Script.handed() == ["folder $own", "file $own/idle-minutes", "folder $own", "file $own/pin"]
         // A delay the file does not spell right is the default, as idle-lock reads it.
@@ -159,41 +153,41 @@ fn desk() needs { std.sys.Env.TestControl, std.sys.Fs } {
     ic.fake.file("/run/sway.sock", "")
 }
 
+const IDLE_LOCK: str = "exec /usr/lib/os/desktop/idle-lock"
+
 test "the idle lock starts with a pin and stops without one" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         desk()
-        bounded.Script.on("systemctl", bounded.said(""))
         bounded.Script.on("pkill", bounded.said(""))
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
         std.sys.Stdio.Capture.feed_text("4821\n")
         set_pin()?
         idle(12)?
         off()?
-        assert bounded.Script.lines() == [
-            "systemctl --user restart intentic-lock.service",
-            "systemctl --user restart intentic-lock.service",
-            "systemctl --user stop intentic-lock.service",
-            "pkill -USR1 -x swaylock",
-        ]
+        assert bounded.Script.lines()
+            == ["pkill -x swayidle", "pkill -x swayidle", "pkill -x swayidle", "pkill -USR1 -x swaylock"]
+        let started = [(sway_ipc.RUN_COMMAND, IDLE_LOCK.clone()), (sway_ipc.RUN_COMMAND, IDLE_LOCK.clone())]
+        assert sway_ipc.Session.asked() == started
         assert settings(ic.os.Paths.here()) == Settings { enabled: false, idle_minutes: 12 }
         // Without a PIN a new delay starts nothing, and turning off what is off is fine.
         idle(3)?
         assert bounded.Script.lines().len() == 4
         off()?
         assert bounded.Script.lines().len() == 6
+        assert sway_ipc.Session.asked() == started
     }
 }
 
-test "a lock screen that is up is released even when its idle lock does not stop" {
+test "a pin is kept even when sway does not start its idle lock" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         desk()
-        bounded.Script.on("systemctl", bounded.refused(1, "no bus"))
-        bounded.Script.on("pkill", bounded.said(""))
+        bounded.Script.on("pkill", bounded.refused(1, ""))
+        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":false,"error":"no such command"}]"#)
         std.sys.Stdio.Capture.feed_text("4821")
         let set = try set_pin()
-        assert set is .Err(e) && e.said.starts_with("The PIN settings were saved, but the screen lock could not start.")
+        assert set is .Err(e) && e.said.starts_with("The PIN settings were saved, but the screen lock could not start: ")
         assert settings(ic.os.Paths.here()).enabled
-        assert (try off()) is .Err(_)
-        assert bounded.Script.lines()[2] == "pkill -USR1 -x swaylock"
+        off()?
         assert !settings(ic.os.Paths.here()).enabled
     }
 }
@@ -271,19 +265,5 @@ test "what the lock is reads as a person and a program take it" {
         let shown = std.sys.Stdio.Capture.stdout_text()?
         assert shown.contains("Screen lock is off; locks after 5 minutes.")
         assert shown.contains("{\"enabled\":true,\"idleMinutes\":5}")
-    }
-}
-
-test "intentic oss own system has sway start the idle lock again" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        desk()
-        ic.fake.file("/os/run/os/status.sock", "")
-        bounded.Script.on("pkill", bounded.said(""))
-        sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
-        std.sys.Stdio.Capture.feed_text("4821\n")
-        set_pin()?
-        off()?
-        assert bounded.Script.lines() == ["pkill -x swayidle", "pkill -x swayidle", "pkill -USR1 -x swaylock"]
-        assert sway_ipc.Session.asked() == [(sway_ipc.RUN_COMMAND, "exec /usr/lib/os/desktop/idle-lock")]
     }
 }

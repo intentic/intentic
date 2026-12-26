@@ -29,7 +29,7 @@ import { answerJson, answerOf, icOs, MANAGING, OS_DEPS, type OsDeps, readOs, typ
 
 // Ejecting first writes out whatever the drive still has pending, which on a slow stick takes minutes.
 const EJECT_DEADLINE_MS = 5 * 60_000;
-// One folder of a drive: the first look opens it, which udisks may take a minute and a half over on an untidy filesystem.
+// One folder of a drive: the first look opens it, which can take a minute and a half on an untidy filesystem.
 const FILES_DEADLINE_MS = 2 * 60_000;
 // An import has none: a big drive takes many minutes, and like an OS update it is left to finish.
 

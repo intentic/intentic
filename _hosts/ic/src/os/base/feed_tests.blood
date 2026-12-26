@@ -89,8 +89,8 @@ test "releases come from the address in the image's own record" {
         let release = ic.os.Paths.here().release()
         ic.fake.file(release, r#"{"repository":"https://intentic.dev/os/system//"}"#)
         assert Feed.here()?.url == "https://intentic.dev/os/system"
-        ic.fake.file(release, r#"{"repository":"ghcr.io/intentic/os"}"#)
-        assert said(try Feed.here()) == "this image names no address its updates come from (\"ghcr.io/intentic/os\")."
+        ic.fake.file(release, r#"{"repository":"registry.example/os"}"#)
+        assert said(try Feed.here()) == "this image names no address its updates come from (\"registry.example/os\")."
         ic.fake.file(release, "{}")
         assert said(try Feed.here()).contains("(\"\")")
     }

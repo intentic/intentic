@@ -16,7 +16,6 @@ pub shareable extern service Native {
     fn give(fd: i32, owner: u32) -> i32 fails { std.os.Errno } = "ico_give";
     fn mode(fd: i32, mode: u32) -> i32 fails { std.os.Errno } = "ico_mode";
     fn put_private(at: i32, name: [u8], bytes: [u8], owner: i64) -> i32 fails { std.os.Errno } = "ico_put_private";
-    fn open_quietly(path: [u8]) -> i32 fails { std.os.Errno } = "ico_open_quietly";
     fn device_group(path: [u8]) -> i64 fails { std.os.Errno } = "ico_device_group";
     fn write_now(path: [u8], bytes: [u8]) -> i32 fails { std.os.Errno } = "ico_write_now";
     fn make_fifo(at: i32, name: [u8]) -> i32 fails { std.os.Errno } = "ico_make_fifo";
@@ -119,9 +118,6 @@ pub shareable service Kernel {
     /// [[private_folders]], and the file `name` in the last of them: whole, on the disk, and its owner's alone (0600)
     /// from before it has the name.
     fn private_file(base: str, below: [str], name: str, bytes: [u8], hand: Hand) fails { Unmade };
-    /// The first `most` bytes of a file, read without touching when it was last read where the kernel lets this process.
-    /// `.None` when it cannot be read.
-    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>>;
     /// The group of the character device at `path`, links followed. `.None` for anything else.
     fn device_group(path: str) -> Option<u32>;
     /// Writes a line to a kernel file that is there, without waiting for the kernel to act on it. Answers its words when
@@ -160,13 +156,6 @@ pub layer Kernel.Live: Kernel needs { Native, std.os.Libc, std.sys.Fs } {
         try { let _ = Native.put_private(at, std.bytes.of_str(name), bytes, owner)? } catch {
             std.os.Errno { code } => fail Unmade { step: .Write, path: ic.files.join(whole(base, below), name), code },
         }
-    }
-
-    fn read_quietly(path: str, most: u64) -> Option<Vec<u8>> {
-        if !(std.os.target() is .Linux) { return .None }
-        let fd = (try Native.open_quietly(std.bytes.of_str(path))).ok()?
-        defer std.os.close_quiet(move std.os.from_raw(fd))
-        read_up_to(fd, most)
     }
 
     fn device_group(path: str) -> Option<u32> {
@@ -261,19 +250,6 @@ priv fn step_into(at: i32, name: str, path: str, hand: Hand) -> i32 needs { Nati
         }
     } catch { std.os.Errno { code } => fail Unmade { step, path: path.clone(), code } }
     fd
-}
-
-/// What `fd` still holds, up to `most` bytes. `.None` when it cannot be read.
-priv fn read_up_to(fd: i32, most: u64) -> Option<Vec<u8>> needs { Native } {
-    let all: Vec<u8> = []
-    let room: Vec<u8> = Vec.zeroed_u8(16384)
-    while all.len() < most {
-        let want = std.num.min(most - all.len(), room.len())
-        let got = (try Native.read(fd, mut room[..want])).ok()?.to_u64()
-        if got == 0 { break }
-        all.push_bytes(room[..got])
-    }
-    .Some(all)
 }
 
 priv fn put_input(base: str, below: str, name: str, minor: u32) needs { Native, std.os.Libc } fails { std.os.Errno } {

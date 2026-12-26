@@ -35,7 +35,6 @@ import {
     intenticOsFactsFrom,
     IntenticOsReleaseSchema,
     IntenticOsDevicesStatusSchema,
-    IntenticOsKernelCrashSchema,
     IntenticOsStatusSchema,
     IntenticOsUpdateCheckSchema,
     isIntenticOs,
@@ -44,8 +43,8 @@ import { IntenticOsClockStatusSchema, IntenticOsTimeZoneSchema, IntenticOsTimeZo
 import { icOsPointerSetArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
 
 // What `ic os` answers, as examples: golden/intentic-os.json holds a release.json, the shapes `ic os status --json`
-// gives (a quiet box, one with an update staged and a failed boot, one whose bootc said little) and both answers of
-// `ic os update --check --json`. This is the TS half: what ic gives is what the contract reads, to the field.
+// gives (a quiet box, one with an update staged and a failed boot, one going back at its next start, one whose system did
+// not answer) and the answers of `ic os update --check --json`. This is the TS half: what ic gives is what the contract reads, to the field.
 
 // SAFETY: the golden is this package's own file; the assertions below fail on any field it lacks.
 const GOLDEN = JSON.parse(readFileSync(join(packageRoot(import.meta.url), "golden", "intentic-os.json"), "utf8")) as {
@@ -56,7 +55,7 @@ const GOLDEN = JSON.parse(readFileSync(join(packageRoot(import.meta.url), "golde
 };
 
 test("every status and update check in the golden reads back field for field", () => {
-    expect(GOLDEN.status.length).toBe(3);
+    expect(GOLDEN.status.length).toBe(4);
     for (const status of GOLDEN.status) {
         const read: unknown = IntenticOsStatusSchema.parse(status);
         expect(read).toEqual(status);
@@ -67,13 +66,10 @@ test("every status and update check in the golden reads back field for field", (
     }
 });
 
-test("a status from an ic that reads no kernel crashes still reads, and a crash of a kind this side does not know is none", () => {
-    const crashed: Readonly<Record<string, unknown>> = GOLDEN.status[0] ?? {};
-    const { kernelCrash, ...older } = crashed;
-    expect(kernelCrash).not.toBeNull();
-    expect(IntenticOsStatusSchema.parse(older).kernelCrash).toBeUndefined();
-    expect(IntenticOsStatusSchema.parse({ ...crashed, kernelCrash: null }).kernelCrash).toBeNull();
-    expect(IntenticOsStatusSchema.safeParse({ ...crashed, kernelCrash: { ...IntenticOsKernelCrashSchema.parse(kernelCrash), kind: "hang" } }).success).toBe(false);
+test("a status from an older ic that still names a kernel crash reads without it", () => {
+    const [quiet] = GOLDEN.status;
+    const read: unknown = IntenticOsStatusSchema.parse({ ...quiet, kernelCrash: null });
+    expect(read).toEqual(quiet);
 });
 
 test("a status from a newer ic keeps what this side reads, and only a wrong verdict, isolation or OS is no status", () => {
@@ -82,7 +78,7 @@ test("a status from a newer ic keeps what this side reads, and only a wrong verd
     expect(read).toEqual(quiet);
     expect(IntenticOsStatusSchema.safeParse({ ...quiet, health: { verdict: "amber", failed: [] } }).success).toBe(false);
     expect(IntenticOsStatusSchema.safeParse({ ...quiet, isolation: "gvisor" }).success).toBe(false);
-    expect(IntenticOsStatusSchema.safeParse({ ...quiet, os: "fedora" }).success).toBe(false);
+    expect(IntenticOsStatusSchema.safeParse({ ...quiet, os: "debian" }).success).toBe(false);
 });
 
 test("the facts a device reports are release.json's edition, version and channel, under the OS's own name", () => {

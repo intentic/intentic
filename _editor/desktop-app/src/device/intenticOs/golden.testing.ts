@@ -59,10 +59,10 @@ export const BOOTED: IntenticOsStatus = {
     edition: `desktop`,
     version: `2026.10.13.0`,
     channel: `stable`,
-    image: `ghcr.io/intentic/os-desktop:stable`,
-    booted: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.13.0`, digest: `sha256:a`, timestamp: `2026-10-13T09:12:00Z` },
+    image: `https://intentic.dev/os/system:stable`,
+    booted: { image: `https://intentic.dev/os/system:stable`, version: `2026.10.13.0`, digest: `sha256:a`, timestamp: null },
     staged: null,
-    rollback: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.06.0`, digest: `sha256:b`, timestamp: null },
+    rollback: { image: `https://intentic.dev/os/system:stable`, version: `2026.10.06.0`, digest: `sha256:b`, timestamp: null },
     rollbackQueued: false,
     rebootRequired: false,
     health: { verdict: `green`, failed: [] },
@@ -73,6 +73,6 @@ export const BOOTED: IntenticOsStatus = {
 /** The same with a newer version downloaded, waiting for the restart. */
 export const STAGED: IntenticOsStatus = {
     ...BOOTED,
-    staged: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.20.0`, digest: `sha256:c`, timestamp: null },
+    staged: { image: `https://intentic.dev/os/system:stable`, version: `2026.10.20.0`, digest: `sha256:c`, timestamp: null },
     rebootRequired: true,
 };

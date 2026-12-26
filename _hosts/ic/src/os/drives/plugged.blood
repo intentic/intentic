@@ -1,19 +1,11 @@
-/// The removable drives in what `lsblk` printed: USB, memory cards, and any drive the kernel calls removable or
-/// hot-pluggable, and never one that holds part of the machine itself (anything mounted outside /run/media, /media or
-/// /mnt, or used as swap).
+/// The removable drives plugged in, out of the base's list, which names only what can be pulled out.
 namespace ic.os.drives.plugged
-
-/// Filesystems that hold no files a person could copy: swap, a locked encrypted volume, pieces of a RAID or LVM set.
-const NOT_FILES: [str; 6] = ["swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member", "BitLocker"]
-
-/// Where udisks and people open removable drives; anything mounted elsewhere is part of the machine.
-const REMOVABLE_MOUNTS: [str; 3] = ["/run/media/", "/media/", "/mnt/"]
 
 /// One removable drive's filesystem: a partition, or the whole stick when it has none.
 @derive(Eq, Show)
 struct Drive {
     device: str
-    /// The whole drive it is on (what is powered off).
+    /// The whole drive it is on (what is ejected).
     disk: str
     label: Option<str>
     size: u64
@@ -50,75 +42,8 @@ fn list_value(drives: [Drive]) -> std.json.Value {
     ic.json.object([("drives", ic.json.items(all))])
 }
 
-/// A string, trimmed (lsblk pads a model with spaces); `.None` when empty.
-priv fn text(of: std.json.Value, at: str) -> Option<str> {
-    let said = ic.util.trimmed(ic.json.text(of, at)?)
-    if said.len() == 0 { .None } else { .Some(said) }
-}
-
-/// The mount points of a block device: util-linux 2.37+ says `mountpoints` (`[]`, or `[null]`, when it has none).
-priv fn mounts(device: std.json.Value) -> Vec<str> {
-    let all: Vec<str> = []
-    for one in ic.json.list(device, "/mountpoints") {
-        if one.as_str() is .Some(place) && ic.util.trimmed(place).len() > 0 { all.push(ic.util.trimmed(place)) }
-    }
-    if text(device, "/mountpoint") is .Some(place) { all.push(place.clone()) }
-    all
-}
-
-/// lsblk says a boolean as `true`, or as `"1"` in older versions.
-priv fn flag(device: std.json.Value, at: str) -> bool {
-    ic.json.flag(device, at) == .Some(true) || ic.json.text(device, at) == .Some("1")
-}
-
-/// Whether the machine itself uses any of a device: the device, its partitions, or what an unlocked or assembled one of
-/// them turned into, however far down.
-priv fn holds_the_machine(device: std.json.Value) -> bool {
-    let left: Vec<std.json.Value> = [device.clone()]
-    while (try left.pop()) is .Ok(one) {
-        for mount in mounts(one) { if !REMOVABLE_MOUNTS.any({ place => mount.starts_with(place) }) { return true } }
-        left.append_move(ic.json.list(one, "/children"))
-    }
-    false
-}
-
-fn drives(lsblk: std.json.Value) -> Vec<Drive> {
-    let disks = [device.clone() for device in ic.json.list(lsblk, "/blockdevices") if ic.json.text(device, "/type") == .Some("disk")]
-    let names = [ic.json.text(disk, "/name") ?? "" for disk in disks]
-    let found: Vec<Drive> = []
-    for disk in disks {
-        let name = ic.json.text(disk, "/name") ?? ""
-        let transport = ic.json.text(disk, "/tran") ?? ""
-        // An mmcblk with boot partitions beside it is soldered-in eMMC, not a card.
-        let card = name.starts_with("mmcblk") && !name.contains("boot") && !names.contains("${name}boot0")
-        let removable = card || flag(disk, "/rm") || flag(disk, "/hotplug") || transport == "usb" || transport == "mmc"
-        // A drive any part of which the machine itself uses is no removable drive, whatever the kernel says of it.
-        if !removable || holds_the_machine(disk) { continue }
-        let kind = if transport == "usb" { "usb" } else if card || transport == "mmc" { "card" } else { "other" }
-        let parts = ic.json.list(disk, "/children")
-        if parts.is_empty() { parts.push(disk.clone()) }
-        for part in parts {
-            let .Some(filesystem) = text(part, "/fstype") else { continue }
-            if NOT_FILES.any({ kind => kind == filesystem }) { continue }
-            let places = mounts(part)
-            found.push(Drive {
-                device: text(part, "/path") ?? "/dev/${ic.json.text(part, "/name") ?? ""}",
-                disk: text(disk, "/path") ?? "/dev/$name",
-                label: text(part, "/label"),
-                size: ic.json.count(part, "/size") ?? 0,
-                filesystem,
-                mounted_at: if places.is_empty() { .None } else { .Some(places[0].clone()) },
-                read_only: flag(part, "/ro") || flag(disk, "/ro"),
-                model: text(disk, "/model"),
-                kind: kind.clone(),
-            })
-        }
-    }
-    found
-}
-
-/// The base's own list, which names only drives that can be pulled out.
-fn from_base(reply: base.DrivesReply) -> Vec<Drive> {
+/// The drives with files on them.
+fn drives(reply: base.DrivesReply) -> Vec<Drive> {
     let found: Vec<Drive> = []
     for drive in reply.drives {
         if drive.device.len() == 0 || drive.disk.len() == 0 || drive.filesystem.len() == 0 { continue }
@@ -137,6 +62,7 @@ fn from_base(reply: base.DrivesReply) -> Vec<Drive> {
     found
 }
 
+/// What a drive says of itself, `.None` when it says nothing.
 priv fn given(said: str) -> Option<str> {
     let bare = ic.util.trimmed(said)
     if bare.len() == 0 { .None } else { .Some(bare) }

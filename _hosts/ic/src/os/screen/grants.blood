@@ -9,9 +9,7 @@ namespace ic.os.screen
 const BELOW_SESSION: [str; 2] = ["intentic", "screen"]
 
 /// The `intentic` user's runtime folder.
-fn session_folder(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } {
-    paths.at("/run/user/${ic.os.tool.intentic_uid()}")
-}
+fn session_folder(paths: ic.os.Paths) -> str { paths.at("/run/user/${ic.os.tool.INTENTIC_UID}") }
 
 /// Where every sandbox's folder is, and the service's lock and status.
 fn root(paths: ic.os.Paths) -> str needs { std.sys.Env, std.sys.Fs } {
@@ -125,7 +123,7 @@ fn prepare_root(paths: ic.os.Paths) needs { ic.os.kernel.Kernel, std.sys.Env, st
 priv fn prepare(paths: ic.os.Paths, below: [str])
     needs { ic.os.kernel.Kernel, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
-    let hand = ic.os.kernel.Hand.Always { user: ic.os.tool.intentic_uid() }
+    let hand = ic.os.kernel.Hand.Always { user: ic.os.tool.INTENTIC_UID }
     try { ic.os.kernel.Kernel.private_folders(session_folder(paths), below, hand)? } catch {
         unmade => fail ic.Fail {
             said: match unmade.step {

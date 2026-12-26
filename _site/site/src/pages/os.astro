@@ -1,45 +1,37 @@
 ---
 import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import { githubUrl } from "@intentic/site-content/site";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
 import PageHero from "../components/content/PageHero.astro";
 import Band from "../components/kit/Band.astro";
 import SectionHead from "../components/kit/SectionHead.astro";
-import OsInstaller from "../components/download/OsInstaller.astro";
 
 /* INTENTIC OS: a spare PC given over to sandboxes. One of the four machines on /where-it-runs/, and this page is its one
-   home (/download/ links here). Read top to bottom: what the machine is, how it differs from your computer, what to
-   know before the stick goes in, then the installer. Every line here is what the shipped image does by default, from
-   _hosts/README.md and _hosts/os-image/. */
+   home. Read top to bottom: that it cannot be downloaded yet, what the machine is, how it differs from your computer, and
+   what is missing. Every line here is what the system does by default, from _hosts/os/README.md. */
 
 // THE SPEC SHEET: what the machine is, one short line each. The docs page (/docs/intentic-os/) holds the how.
 const spec: { label: string; value: string }[] = [
-    { label: "Built from", value: "Fedora 44, one read-only bootc image, with your data beside it." },
+    { label: "Built from", value: "The Linux kernel, one small program of ours, and Docker." },
     { label: "Runs", value: "Docker and several intentic sandboxes." },
     { label: "Isolation", value: "Containers; a Kata microVM for privileged ones, or for all." },
-    { label: "Disk", value: "Always encrypted; unlocked by TPM 2.0 and Secure Boot, or your passphrase." },
-    { label: "Updates", value: "Staged daily; they apply only when you restart it." },
-    { label: "Rollback", value: "Three boots failing the health check return it to the last release." },
-    { label: "Needs", value: "x86-64, UEFI and a 40 GB disk; tested with 4 GB of memory." },
+    { label: "Disk", value: "Encrypted when the PC has a TPM 2.0 chip, or with your passphrase." },
+    { label: "Updates", value: "Fetched daily; they start only when you restart it." },
+    { label: "Rollback", value: "An update whose sandboxes do not come up is left again by itself." },
+    { label: "Needs", value: "A 64-bit Intel or AMD PC that starts with UEFI." },
 ];
 
 // ON YOUR COMPUTER OR ON INTENTIC OS: the sandbox is the same (the lede says so), the machine under it is not.
 const differs: { what: string; computer: string; os: string }[] = [
     { what: "What runs it", computer: "Docker Desktop, or a WSL engine on Windows", os: "Docker on the metal, no layers between" },
     { what: "Its other jobs", computer: "Everything else you use it for", os: "None" },
-    { what: "System updates", computer: "Yours to look after", os: "One image, staged daily, rolled back if it fails" },
+    { what: "System updates", computer: "Yours to look after", os: "One read-only image, rolled back if it fails" },
     { what: "Privileged sandboxes", computer: "A container", os: "A Kata microVM" },
 ];
 
-// BEFORE YOU INSTALL: what a reader should know before the stick goes in. Erasing the disk is said beside the button.
-const before: { title: string; line: string }[] = [
-    { title: "Pairing happens at its screen", line: "Plug in a screen and keyboard once, for the setup code." },
-    { title: "Save the recovery key", line: "A TPM-unlocked machine shows one; copy it before pairing." },
-    { title: "Check the download", line: "Compare the SHA-256 shown under the button." },
-];
-
-const notYet = ["ARM machines", "NVIDIA graphics", "Release signatures", "Pairing without a screen"];
+const notYet = ["Signed releases", "NVIDIA graphics", "Bluetooth", "Screen brightness", "ARM machines"];
 ---
 
 <BaseLayout breadcrumbs={[{ name: "Where it runs", path: WHERE_IT_RUNS_PATH }, { name: "Intentic OS", path: "/os/" }]}>
@@ -48,11 +40,11 @@ const notYet = ["ARM machines", "NVIDIA graphics", "Release signatures", "Pairin
         <PageHero
             eyebrow="Intentic OS"
             heading="A spare PC, given over to your agents"
-            sub="An operating system that only hosts sandboxes, installed from a USB stick."
+            sub="An operating system that only hosts sandboxes; there is no download yet."
         >
             <div class="mt-8 flex flex-wrap items-center gap-4">
-                <a href="#installer" class="btn btn-primary">Download the ISO</a>
-                <a href="/docs/intentic-os/" class="btn btn-secondary">Read the docs</a>
+                <a href={WHERE_IT_RUNS_PATH} class="btn btn-primary">See where intentic runs today</a>
+                <a href={`${githubUrl}/tree/main/_hosts/os`} class="btn btn-secondary">Read the source</a>
             </div>
         </PageHero>
 
@@ -104,30 +96,11 @@ const notYet = ["ARM machines", "NVIDIA graphics", "Release signatures", "Pairin
             </div>
         </Band>
 
-        <Band ground="plain" labelledby="before-heading">
-            <SectionHead slot="head" id="before-heading" heading="Before you install" />
-            <div class="grid max-w-5xl gap-x-10 gap-y-7 sm:grid-cols-3">
-                {
-                    before.map((item) => (
-                        <div>
-                            <h3 class="text-base font-semibold text-content">{item.title}</h3>
-                            <p class="mt-1 text-sm text-muted">{item.line}</p>
-                        </div>
-                    ))
-                }
-            </div>
-            {/* What it cannot do yet, as names: the docs' "Not yet" says why and when. */}
-            <div class="mt-8 flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-5">
-                <span class="text-sm font-semibold text-content">Not yet</span>
-                <ul class="flex flex-wrap gap-2">
-                    {notYet.map((item) => <li class="chip">{item}</li>)}
-                </ul>
-                <a href="/docs/intentic-os/" class="ml-1 text-sm text-link hover:underline">What is still being built</a>
-            </div>
-        </Band>
-
-        <Band ground="plain" id="installer" labelledby="installer-heading" class="scroll-mt-24">
-            <OsInstaller />
+        <Band ground="plain" labelledby="missing-heading">
+            <SectionHead slot="head" id="missing-heading" heading="Not there yet" />
+            <ul class="flex flex-wrap gap-2">
+                {notYet.map((item) => <li class="chip">{item}</li>)}
+            </ul>
         </Band>
     </main>
     <Footer />

@@ -27,7 +27,7 @@ const ok = (output: string): IcRun => ({ code: 0, output });
 const UPDATE = { available: true, version: "2026.10.20.0", digest: "sha256:cc" };
 
 test("asking for an update is a read: either switch opens it, and it is answered past a note, less what this agent does not know", async () => {
-    const ic = fakeIc(ok(`note: bootc answered slowly\n${JSON.stringify({ ...UPDATE, newerField: 1 })}\n`));
+    const ic = fakeIc(ok(`note: the system answered slowly\n${JSON.stringify({ ...UPDATE, newerField: 1 })}\n`));
     expect(JSON.parse(await osUpdate("check", scopes({ sandboxes: "off" }), ic.deps))).toEqual(UPDATE);
     expect(JSON.parse(await osUpdate("check", scopes({ shell: "off" }), ic.deps))).toEqual(UPDATE);
     const blind = scopes({ shell: "off", sandboxes: "off" });
@@ -66,8 +66,8 @@ test("every change needs Manage sandboxes, whatever else is on, and is left to f
 });
 
 test("an ic that fails, that is not on Intentic OS, or that answers in no shape this agent reads is said in its own words", async () => {
-    await expect(osUpdate("apply", scopes(), fakeIc({ code: 1, output: "error: sudo: a password is required" }).deps)).rejects.toThrow(
-        /Nothing was rebooted\.\n\nerror: sudo: a password is required/,
+    await expect(osUpdate("apply", scopes(), fakeIc({ code: 1, output: "error: the system did not answer within 30s" }).deps)).rejects.toThrow(
+        /Nothing was rebooted\.\n\nerror: the system did not answer within 30s/,
     );
     await expect(osReboot(scopes(), fakeIc({ code: 3, output: "not Intentic OS" }).deps)).rejects.toThrow(/not running Intentic OS/);
     await expect(osUpdate("check", scopes(), fakeIc(ok(JSON.stringify({ ...UPDATE, available: "soon" }))).deps)).rejects.toThrow(

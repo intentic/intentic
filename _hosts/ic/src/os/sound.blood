@@ -1,9 +1,8 @@
 /// `ic os sound`: THE VOLUME, MUTE AND WHICH SPEAKER PLAYS, and the same for the microphone that hears. PipeWire carries
 /// the sound on Intentic OS and WirePlumber manages it; `wpctl` is WirePlumber's own command line, and the functions
-/// here read what it prints (as WirePlumber 0.5.18 prints it on Fedora 44, recorded). PipeWire runs in the `intentic`
-/// user's systemd user manager, which linger starts at boot, so the machine agent's tool call reaches the same sound
-/// server as the screen's session, with nobody signed in ([[ic.os.tool.capture_in_session]] names the session's folder
-/// for a caller whose environment does not).
+/// here read what it prints (as WirePlumber 0.5.18 prints it, recorded). The screen's session starts PipeWire as the
+/// `intentic` user, so the machine agent's tool call reaches the same sound server ([[ic.os.tool.capture_in_session]]
+/// names the session's folder for a caller whose environment does not).
 ///
 /// wpctl's volume is the one a person sees on a slider (cubic): 0.40 is 40%. Above 1.0 is louder than the device's own
 /// maximum, which these verbs never set and the status reads as 100.

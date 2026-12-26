@@ -702,7 +702,7 @@ mod tests {
         let paths = Paths::under(Path::new("/tmp/os"));
         assert_eq!(
             pipe_path(&paths, "work").unwrap(),
-            Path::new("/tmp/os/run/user/1990/intentic/screen/work/sound")
+            Path::new("/tmp/os/run/user/1000/intentic/screen/work/sound")
         );
         for slug in ["../work", "/work", "work/other", "", "a..b"] {
             assert!(pipe_path(&paths, slug).is_err(), "{slug}");

@@ -105,8 +105,7 @@ pub fn allowed_during_a_move(command: ic.commands.Command) -> bool {
             // The lock screen's check reads nothing of an engine, and refusing it would keep the owner out of their
             // screen.
             .Lock(lock) => lock is .Check || lock is .Status { .. },
-            .Recovery(recovery) => recovery is .Show { .. },
-            .Nvidia { .. } => true,
+            .Recovery(_) => true,
             _ => false,
         },
         _ => false,

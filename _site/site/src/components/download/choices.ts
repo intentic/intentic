@@ -1,7 +1,6 @@
 import { APP_URL } from "@intentic/site-content/site";
 import { desktopPlatforms } from "../../lib/desktop-downloads";
 import { BRAND, mark } from "./glyphs";
-import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 /* EVERY WAY TO INSTALL IT, for the picker beside the Download button. One row per file a person can end up with, each
    answering the two questions a reader brings to it: which file is this, and will it run on mine. Names and links come
@@ -20,7 +19,7 @@ export type DetectedSystem = "windows" | "linux" | "macos";
 export interface DownloadChoice {
     /** What it runs on, as the row leads: "Windows". */
     system: string;
-    /** What you get, after it in a quieter ink: ".exe", "Intentic OS". */
+    /** What you get, after it in a quieter ink: ".exe", "one-line install". */
     get: string;
     /** Whether it runs on yours: the oldest release it needs, or its catch. */
     needs: string;
@@ -41,7 +40,6 @@ export interface DownloadGroup {
 
 // Sized by the picker's own styles, so a mark and a line glyph sit in one column at one size.
 const brand = (path: string): string => mark(path, "");
-const line = (name: DiagramGlyphName): string => glyphSvg(name, "");
 
 export const downloadGroups: DownloadGroup[] = [
     {
@@ -74,13 +72,6 @@ export const downloadGroups: DownloadGroup[] = [
                 href: MACOS_SETUP_URL,
                 icon: brand(BRAND.apple),
                 here: "macos",
-            },
-            {
-                system: "Spare PC",
-                get: "Intentic OS",
-                needs: "USB installer",
-                href: "/os/",
-                icon: line("server"),
             },
         ],
     },

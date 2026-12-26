@@ -7,9 +7,9 @@ use crate::util::{bail, Result};
 
 /* `ic os sound`: THE VOLUME, MUTE AND WHICH SPEAKER PLAYS, and the same for the microphone that hears. PipeWire carries the sound on Intentic OS and WirePlumber
 manages it; `wpctl` is WirePlumber's own command line, and the pure functions below read what it prints (as
-WirePlumber 0.5.18 prints it on Fedora 44, recorded). PipeWire runs in the `intentic` user's systemd user manager, which linger starts at boot,
-so the machine agent's tool call reaches the same sound server as the screen's session, with nobody signed in
-(tool::capture_in_session names the session's folder for a caller whose environment does not).
+WirePlumber 0.5.18 prints it, recorded). The screen's session starts PipeWire as the `intentic` user, so the machine
+agent's tool call reaches the same sound server (tool::capture_in_session names the session's folder for a caller whose
+environment does not).
 
 wpctl's volume is the one a person sees on a slider (cubic): 0.40 is 40%. Above 1.0 is louder than the device's own
 maximum, which these verbs never set and the status reads as 100. */
@@ -388,8 +388,8 @@ pub fn set_input(change: Change) -> Result<()> {
 
 #[cfg(test)]
 pub(crate) mod fixture {
-    /// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded 2026-10-16 in Fedora 44's desktop
-    /// image, with two sinks named as a laptop's speakers and an HDMI screen): the speakers chosen, the HDMI screen
+    /// `wpctl status` as WirePlumber 0.5.18 on PipeWire 1.6.9 prints it (recorded 2026-10-16, with two
+    /// sinks named as a laptop's speakers and an HDMI screen): the speakers chosen, the HDMI screen
     /// muted, a microphone, and a camera whose Video sources must not be read as sinks. The tree's spacer lines end in
     /// two spaces, as wpctl prints them.
     pub const STATUS: &str = "PipeWire 'pipewire-0' [1.6.9, intentic@box, cookie:3476764161]
@@ -439,7 +439,7 @@ Settings
             .replace("│      58.", "│  *   58.")
     }
 
-    /// A machine with no sound card, exactly as recorded (WirePlumber 0.5.18, Fedora 44's desktop image in a container).
+    /// A machine with no sound card, exactly as recorded (WirePlumber 0.5.18, in a container).
     pub const STATUS_SILENT: &str =
         "PipeWire 'pipewire-0' [1.6.9, tester@d5160bbabf23, cookie:3476764161]
  └─ Clients:

@@ -1,20 +1,19 @@
-/// `ic os status`: where this machine stands, in the one shape every caller reads (_hosts/README.md). bootc's own
-/// document (`apiVersion: org.containers.bootc/v1`, `kind: BootcHost`) is mapped here and nowhere else, so a change in
-/// what bootc says is one edit and one test, not one per caller. The mapping is a function of what was read:
-/// release.json, bootc's status, this boot's health verdict, the policy, whether dockerd has the kata runtime, the record
-/// of the images staged here ([[ic.os.update_trial]]), settled against bootc's status, and the newest kernel crash
-/// `ic os health` summarized at boot ([[ic.os.crash]]).
+/// `ic os status`: where this machine stands, in the one shape every caller reads (_hosts/README.md). The document is a
+/// function of what was read: release.json, the channel followed, what the base says of its two systems
+/// ([[ic.os.base.release.Standing]]), this boot's health verdict, the policy, whether dockerd has the kata runtime, and
+/// the record of the systems staged here ([[ic.os.update_trial]]), settled against what the base says.
 namespace ic.os.status
 
 /// What the status is made of.
 struct Read {
     release: std.json.Value
-    bootc: std.json.Value = .Null
+    channel: str = "stable"
+    /// `.None` when the base did not answer.
+    standing: Option<ic.os.base.release.Standing> = .None
     health: Option<std.json.Value> = .None
     policy: ic.os.policy.Policy = ic.os.policy.Policy {}
     kata: bool = false
     trials: ic.os.update_trial.Trials = ic.os.update_trial.Trials {}
-    crash: std.json.Value = .Null
 }
 
 /// `ic os status [--json]`.
@@ -22,88 +21,73 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     let paths = ic.os.Paths.here()
     let release = ic.os.release(paths)?
-    // A bootc that will not answer (no sudo rule, a wedged daemon) still leaves the rest worth saying: the deployments
-    // come out null, as the contract's schema allows for exactly this, and the reason goes to stderr.
-    let bootc = try { ic.os.bootc.status()? } catch {
-        e => {
-            ic.ui.Screen.warn("bootc did not answer, so the deployments are left out: ${e.said}")
-            std.json.Value.Null
+    let trials = ic.os.update_trial.read(paths)
+    // A base that does not answer still leaves the rest worth saying: the systems come out null, as the contract's schema
+    // allows for exactly this, and the reason goes to stderr.
+    let standing: Option<ic.os.base.release.Standing> = match (try ic.os.base.release.standing()) {
+        .Ok(now) => {
+            let _ = trials.settle(now, .None, ic.util.now_ms())
+            .Some(now)
+        },
+        .Err(e) => {
+            ic.ui.Screen.warn("${e.said.strip_suffix(".") ?? e.said}, so what runs and what waits is left out.")
+            .None
         },
     }
-    let trials = ic.os.update_trial.read(paths)
-    let _ = trials.settle(bootc, .None, ic.util.now_ms())
     let status = status_value(Read {
         release,
-        bootc,
+        channel: ic.os.base.release.followed(),
+        standing,
         health: ic.os.read_json(paths.health()),
         policy: ic.os.policy.current()?,
         kata: ic.os.policy.kata_available(),
         trials,
-        crash: ic.os.crash.shown(paths),
     })
     if json { return ic.os.emit_json(status) }
     ic.ui.Screen.report("Intentic OS ${word(status, "/edition")}", .Some(word(status, "/image")))
     ic.ui.Screen.fields(facts(status))
 }
 
-/// The status document. `image` is the image this machine follows (bootc's spec, which a channel switch changes before
-/// the reboot), else the booted one, else release.json's repository at its channel; `channel` is the booted image's tag,
-/// else release.json's. These four are always strings (empty for what nothing says), as the contract's
-/// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last image that failed its boots here and was gone back
-/// from, until a newer one proves itself. `kernelCrash` is the newest crash the kernel left a record of, null when none
-/// is kept.
+/// The status document. `image` is where the releases of the channel followed come from, release.json's repository at that
+/// channel. It, `edition`, `version` and `channel` are always strings (empty for what nothing says), as the contract's
+/// `IntenticOsStatusSchema` reads them. `failedUpdate` is the last system that failed its first start here and was gone
+/// back from, until a newer one proves itself.
 fn status_value(read: Read) -> std.json.Value {
     let release = read.release.clone()
-    let bootc = read.bootc.clone()
-    let booted = ic.json.text(bootc, "/status/booted/image/image/image")
-    let channel = ic.json.text(release, "/channel") ?? ""
-    if booted is .Some(reference) && image_tag(reference) is .Some(tag) { channel = tag.clone() }
-    let image = if ic.json.text(bootc, "/spec/image/image") is .Some(followed) { followed.clone() }
-        else if booted is .Some(reference) { reference.clone() }
-        else if ic.json.text(release, "/repository") is .Some(repository) { "$repository:$channel" }
-        else { "" }
-    let staged = deployment(bootc, "/status/staged")
-    let queued = ic.json.flag(bootc, "/status/rollbackQueued") ?? false
+    let image = if ic.json.text(release, "/repository") is .Some(repository) { "$repository:${read.channel}" } else { "" }
+    let (booted, staged, rollback, queued) = if read.standing is .Some(now) {
+        (deployment(.Some(now.booted.clone())), deployment(now.staged), deployment(now.rollback), now.rollback_queued)
+    } else {
+        (std.json.Value.Null, std.json.Value.Null, std.json.Value.Null, false)
+    }
     let failure: std.json.Value = .Null
     if read.trials.shown_failure() is .Some(entry) { failure = ic.os.update_trial.failure_value(entry) }
     ic.json.object([
         ("os", ic.json.str("intentic-os")),
         ("edition", ic.json.str(ic.json.text(release, "/edition") ?? "")),
         ("version", ic.json.str(ic.json.text(release, "/version") ?? "")),
-        ("channel", ic.json.str(channel)),
+        ("channel", ic.json.str(read.channel)),
         ("image", ic.json.str(image)),
-        ("booted", deployment(bootc, "/status/booted")),
+        ("booted", booted),
         ("rebootRequired", ic.json.bool(!staged.is_null() || queued)),
         ("staged", staged),
-        ("rollback", deployment(bootc, "/status/rollback")),
+        ("rollback", rollback),
         ("rollbackQueued", ic.json.bool(queued)),
         ("health", health_of(read.health)),
         ("isolation", ic.json.str(read.policy.isolation.word())),
         ("vmRuntime", ic.json.bool(read.kata)),
         ("failedUpdate", failure),
-        ("kernelCrash", read.crash.clone()),
     ])
 }
 
-/// One of bootc's deployments as `{image, version, digest, timestamp}`, null for each thing bootc does not say; null for
-/// no deployment.
-pub fn deployment(bootc: std.json.Value, at: str) -> std.json.Value {
-    if !(ic.json.find(bootc, at) is .Some(entry) && entry.is_object()) { return .Null }
+/// One system as `{image, version, digest, timestamp}`; null for none. A release does not say when it was built, so
+/// `timestamp` is null, which readers know as "not said".
+priv fn deployment(system: Option<ic.os.base.release.Image>) -> std.json.Value {
+    let .Some(held) = system else { return .Null }
     ic.json.object([
-        ("image", ic.json.maybe(ic.json.text(bootc, "$at/image/image/image"))),
-        ("version", ic.json.maybe(ic.json.text(bootc, "$at/image/version"))),
-        ("digest", ic.json.maybe(ic.json.text(bootc, "$at/image/imageDigest"))),
-        ("timestamp", ic.json.maybe(ic.json.text(bootc, "$at/image/timestamp"))),
+        ("image", ic.json.str(held.image)), ("version", ic.json.str(held.version)), ("digest", ic.json.str(held.digest)),
+        ("timestamp", .Null),
     ])
-}
-
-/// The tag of an image reference (`ghcr.io/intentic/os:stable` → `stable`), never a registry's port or a digest.
-fn image_tag(reference: str) -> Option<str> {
-    let named = reference.split("@")[0]
-    let parts = named.split("/")
-    let last = parts[parts.len() - 1]
-    let colon = (try last.find(":")).ok()?
-    if colon + 1 == last.len() { .None } else { .Some(last[colon + 1..].clone()) }
 }
 
 /// This boot's verdict as status carries it: `unknown` before `ic os health` wrote one.
@@ -131,13 +115,12 @@ fn facts(status: std.json.Value) -> Vec<(str, str)> {
         ("Staged", told(status, "/staged")),
         ("Rollback", told(status, "/rollback")),
     ]
-    if ic.json.flag(status, "/rollbackQueued") == .Some(true) { fields.push(("Next boot", "the rollback deployment")) }
+    if ic.json.flag(status, "/rollbackQueued") == .Some(true) { fields.push(("Next start", "the rollback")) }
     fields.push(("Reboot needed", if ic.json.flag(status, "/rebootRequired") == .Some(true) { "yes" } else { "no" }))
     if ic.json.has(status, "/failedUpdate/digest") {
-        let version = ic.json.text(status, "/failedUpdate/version") ?? "an unversioned image"
-        fields.push(("Failed update", "$version failed its health checks and was rolled back; it is not staged again"))
+        let version = ic.json.text(status, "/failedUpdate/version") ?? "an unversioned system"
+        fields.push(("Failed update", "$version did not start healthy and the machine went back; it is not staged again"))
     }
-    if crash_line(status, "/kernelCrash") is .Some(line) { fields.push(("Kernel crash", line.clone())) }
     let failed: Vec<str> = []
     for check in ic.json.list(status, "/health/failed") { failed.push(check.as_str() ?? "") }
     let checks = if failed.is_empty() { "" } else { " (${std.text.join(failed, ", ")})" }
@@ -151,18 +134,4 @@ priv fn told(status: std.json.Value, at: str) -> str {
     if !ic.json.has(status, "$at/version") { return "none" }
     let version = ic.json.text(status, "$at/version") ?? "unversioned"
     if ic.json.text(status, "$at/image") is .Some(image) { "$version ($image)" } else { version }
-}
-
-/// The newest kernel crash in one line: when, on which version, and the kernel's own words.
-fn crash_line(status: std.json.Value, at: str) -> Option<str> {
-    if !ic.json.has(status, "$at/kind") { return .None }
-    let when = if ic.json.count(status, "$at/at") is .Some(ms) { ic.util.utc_minute(ms) } else { "at an unknown time" }
-    let on = if ic.json.text(status, "$at/version") is .Some(version) { " on $version" } else { "" }
-    let said = match ic.json.text(status, "$at/kind") {
-        .Some("panic") => "a kernel panic",
-        .Some("oops") => "a kernel oops",
-        _ => "the kernel dumped its log",
-    }
-    if ic.json.text(status, "$at/headline") is .Some(headline) { said = headline.clone() }
-    .Some("$when$on: $said")
 }

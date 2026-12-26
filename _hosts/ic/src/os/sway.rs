@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -7,12 +7,11 @@ use super::{tool, Paths};
 use crate::util::{bail, Result};
 
 /* THE SCREEN, AS THE SETTINGS VERBS REACH IT. The desktop edition's screen is a sway session of the `intentic` user
-(_hosts/os-image/desktop), and these verbs change it through sway's IPC with `swaymsg`, as any Linux desktop's settings
-would. The machine agent that runs them starts at boot, before anyone's session and with no SWAYSOCK of its own, so
-the socket is found the way sway names it: `sway-ipc.<uid>.<pid>.sock` in the session's runtime folder, the newest
-whose sway still runs. What a person sets here is also written under /etc/intentic/sway.d, which the session's config
-includes, so it holds at the next start; the folder belongs to the `intentic` user's group for that
-(tmpfiles.d/intentic-os-desktop.conf).
+(_hosts/os/image/desktop), and these verbs change it through sway's IPC with `swaymsg`, as any Linux desktop's settings
+would. The machine agent that runs them starts at boot, before anyone's session and with no SWAYSOCK of its own, so the
+socket is looked for where the session is told to make it: `sway.sock` in its runtime folder. What a person sets here is
+also written under /etc/intentic/sway.d, which the session's config includes, so it holds at the next start; the folder
+is the `intentic` user's.
 
 The server edition has no screen: there the screen verbs stop with exit code 4 and say so, which callers tell apart
 from a failure. */
@@ -52,60 +51,8 @@ pub fn require_screen() -> Result<()> {
     Ok(())
 }
 
-/// The pid in a socket's name, `sway-ipc.<uid>.<pid>.sock`. Pure.
-pub fn socket_pid(file_name: &str) -> Option<u32> {
-    let rest = file_name.strip_prefix("sway-ipc.")?.strip_suffix(".sock")?;
-    let (uid, pid) = rest.split_once('.')?;
-    uid.parse::<u32>().ok()?;
-    pid.parse().ok()
-}
-
-/// One socket file found: its path, when it was made, and whether the sway that made it still runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Candidate {
-    pub path: PathBuf,
-    pub made: SystemTime,
-    pub alive: bool,
-}
-
-/// The socket of the running sway: the newest of those whose sway still runs (a crashed session leaves its socket
-/// behind, and the kiosk session restarts). Pure.
-pub fn pick_socket(candidates: &[Candidate]) -> Option<PathBuf> {
-    candidates
-        .iter()
-        .filter(|candidate| candidate.alive)
-        .max_by_key(|candidate| candidate.made)
-        .map(|candidate| candidate.path.clone())
-}
-
-/// Whether `pid` is a running sway.
-fn is_sway(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm"))
-        .is_ok_and(|comm| comm.trim().starts_with("sway"))
-}
-
-/// The sockets in a runtime folder.
-fn candidates(dir: &Path) -> Vec<Candidate> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let pid = socket_pid(name.to_str()?)?;
-            let made = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            Some(Candidate {
-                path: entry.path(),
-                made,
-                alive: is_sway(pid),
-            })
-        })
-        .collect()
-}
-
 /// The running sway's socket: SWAYSOCK when this process was started inside the session (the app is) and it is still
-/// there, else the newest live one in the session's runtime folder. None while no screen session runs.
+/// there, else the one in the session's runtime folder. None while no screen session runs.
 pub fn socket() -> Option<PathBuf> {
     if let Some(sock) = std::env::var_os("SWAYSOCK")
         .filter(|sock| !sock.is_empty())
@@ -114,8 +61,8 @@ pub fn socket() -> Option<PathBuf> {
     {
         return Some(sock);
     }
-    let dir = PathBuf::from(tool::session_runtime_dir(tool::uid()));
-    pick_socket(&candidates(&dir))
+    let there = PathBuf::from(tool::session_runtime_dir(tool::uid())).join("sway.sock");
+    there.exists().then_some(there)
 }
 
 /// The socket, or the stop for a screen whose session is not running (before sign-in, or between restarts).
@@ -187,36 +134,6 @@ pub fn number(value: f64) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn a_socket_names_the_sway_that_made_it() {
-        assert_eq!(socket_pid("sway-ipc.1990.2412.sock"), Some(2412));
-        assert_eq!(socket_pid("sway-ipc.0.1127311.sock"), Some(1127311));
-        assert_eq!(socket_pid("sway-ipc.1990.sock"), None);
-        assert_eq!(socket_pid("wayland-1"), None);
-        assert_eq!(socket_pid("sway-ipc.x.1.sock"), None);
-    }
-
-    #[test]
-    fn the_newest_live_socket_is_the_screens_and_a_dead_one_never_is() {
-        let at = |secs: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
-        let candidate = |name: &str, secs: u64, alive: bool| Candidate {
-            path: PathBuf::from(format!("/run/user/1990/{name}")),
-            made: at(secs),
-            alive,
-        };
-        let found = [
-            candidate("sway-ipc.1990.100.sock", 100, true),
-            candidate("sway-ipc.1990.300.sock", 300, false),
-            candidate("sway-ipc.1990.200.sock", 200, true),
-        ];
-        assert_eq!(
-            pick_socket(&found),
-            Some(PathBuf::from("/run/user/1990/sway-ipc.1990.200.sock"))
-        );
-        assert_eq!(pick_socket(&found[1..2]), None);
-        assert_eq!(pick_socket(&[]), None);
-    }
 
     /// The replies recorded from sway 1.10.1 (headless): a command taken, and a keymap xkb could not build.
     #[test]

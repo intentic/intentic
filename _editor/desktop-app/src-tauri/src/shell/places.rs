@@ -228,7 +228,7 @@ fn key(event: &Value) -> Option<Key> {
     }
 }
 
-/// Ctrl+Alt+Delete, the attention key (the image's config.d/50-sandbox-windows.conf): its command list starts with this
+/// Ctrl+Alt+Delete, the attention key (the image's sandbox-windows.conf): its command list starts with this
 /// nop, and sway has already taken every sandbox window out of fullscreen by the time the app hears it.
 fn attention_binding(event: &Value) -> bool {
     event["binding"]["command"]
@@ -285,7 +285,7 @@ fn focused_name() -> Option<String> {
 static TEXT_BAR_AWAY: AtomicBool = AtomicBool::new(false);
 
 /// swaybar's text bar is the fallback: it is put away once a page that draws the system bar itself says so, by its
-/// first `intentic://shell?status=hello` (only the page's own bar sends one), and kiosk-app docks it again when the app
+/// first `intentic://shell?status=hello` (only the page's own bar sends one), and the session's `keep` docks it again when the app
 /// exits. Never on a face merely shown: an editor too old to draw the bar, or the offline page, would leave the screen
 /// with none. Off the caller's thread; tried again at the next hello when sway did not take it.
 pub(super) fn put_text_bar_away() {
@@ -441,11 +441,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const CONFIG: &str = include_str!(
-        "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
-    );
+    const CONFIG: &str =
+        include_str!("../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sway.conf");
     const SANDBOXES: &str = include_str!(
-        "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
+        "../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
     );
 
     fn pressed_as(command: &str) -> Option<Key> {

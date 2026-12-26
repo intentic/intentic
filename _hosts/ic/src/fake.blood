@@ -89,6 +89,9 @@ pub fn home(at: str) needs { std.sys.Env.TestControl } {
 /// JSON as a test writes it down. What is no JSON reads as `null`, which no test expects.
 pub fn json(text: str) -> std.json.Value { ic.json.parse(text) ?? .Null }
 
+/// JSON a test writes with `'` for `"`, so that it can hold what the test has at hand (`"{'digest':'$RUNNING'}"`).
+pub fn quoted(text: str) -> std.json.Value { json(text.replace("'", "\"")) }
+
 /// The part of `value` at `path` for a test to compare, `null` where there is none.
 pub fn part(value: std.json.Value, path: str) -> std.json.Value {
     if ic.json.find(value, path) is .Some(there) { return there.to_owned() }

@@ -1,12 +1,12 @@
 /* WHAT THE LONG-LIVED `ic os` PROCESSES WAKE ON (2026-12-07). `ic os watch` (the system bar's state), `ic os bar` (the
 text bar) and `ic os screen serve` run for as long as the session does, so a timer in any of them costs the machine every
-tick for as long as it is up: the bar used to spawn `ic os network|sound|power status` every 5 s, each spawning
-nmcli or wpctl, about 120k processes a day on an idle machine. They sit on events instead, from three kinds of source:
+tick for as long as it is up: asking `ic os network|sound|power status` every 5 s, each spawning a program or two, was
+about 120k processes a day on an idle machine. They sit on events instead, from three kinds of source:
 
-- a folder, through inotify ([`watch_dirs`]): a file ic or bootc writes, such as `/run/ostree/staged-deployment`;
+- a folder, through inotify ([`watch_dirs`]): a file ic or the base writes, such as `/run/os/services.json`;
 - the kernel's own news of a device, through its uevent socket ([`on_uevents`]): a charger plugged in;
-- a monitor child that prints a line per change and otherwise sleeps ([`follow_lines`]): `gdbus monitor` on
-  NetworkManager, `pactl subscribe` on the sound server, `docker events`. One per source for the life of the process,
+- a monitor child that prints a line per change and otherwise sleeps ([`follow_lines`]): `pactl
+  subscribe` on the sound server, `docker events`. One per source for the life of the process,
   killed with it (PR_SET_PDEATHSIG), and started again when it ends: at once after a long run, backing off while it
   keeps failing.
 
@@ -109,7 +109,7 @@ pub fn follow_lines(
 }
 
 /// The child gets SIGTERM when the thread that started it ends, which for these monitors is when ic does: a watch the
-/// desktop app stops leaves no `gdbus monitor` behind.
+/// desktop app stops leaves no `pactl subscribe` behind.
 fn dies_with_parent(command: &mut Command) {
     #[cfg(target_os = "linux")]
     {
@@ -535,7 +535,7 @@ mod tests {
     fn inotify_records_are_read_one_after_another() {
         let mut bytes = Vec::new();
         for (wd, mask, name) in [
-            (3i32, libc::IN_CREATE, "staged-deployment"),
+            (3i32, libc::IN_CREATE, "network.json"),
             (5, libc::IN_DELETE, ""),
         ] {
             let len = if name.is_empty() { 0 } else { 32 };

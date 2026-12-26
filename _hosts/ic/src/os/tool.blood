@@ -1,8 +1,6 @@
-/// THE MACHINE'S OWN TOOLS AS THE SETTINGS VERBS RUN THEM: nmcli, wpctl, swaymsg, udisksctl and lsblk, as the user ic
-/// runs as (the `intentic` user, whom the image's polkit rules let change exactly what these verbs change), never
-/// through sudo. Every call has a deadline: a NetworkManager or a sound server that stops answering must not park the
-/// machine agent's tool call, or the desktop app's card, for good. A tool that fails is answered in its own words, which
-/// are the only diagnosis there is.
+/// THE SESSION'S OWN TOOLS AS THE SETTINGS VERBS RUN THEM: wpctl, pactl and swaymsg, as the user ic runs as. Every call
+/// has a deadline: a sound server that stops answering must not park the machine agent's tool call, or the desktop app's
+/// card, for good. A tool that fails is answered in its own words, which are the only diagnosis there is.
 ///
 /// A verb that tells outcomes apart by the exit code (the contract names each: a Wi-Fi network that needs its password,
 /// a screen verb on an edition with none, a drive too big) stops with `fail ic.Fail { said, code }`.
@@ -16,8 +14,8 @@ pub fn capture(program: str, args: [str], limit: std.time.Duration) -> str
 }
 
 /// [[capture]] for a tool that talks to the session's own services (wpctl to the sound server): `XDG_RUNTIME_DIR` names
-/// the session's folder, which the machine agent's user service and the screen's session both set, and which a shell
-/// without a login (or root at the console) may not.
+/// the session's folder, which the screen's session sets, and which a shell without a login (or root at the console) may
+/// not.
 pub fn capture_in_session(program: str, args: [str], limit: std.time.Duration) -> str
     needs { bounded.Programs, std.os.Libc, std.sys.Env, std.sys.Fs } fails { ic.Fail }
 {
@@ -34,7 +32,7 @@ pub fn in_session(program: str, args: [str]) -> bounded.Cmd needs { std.os.Libc,
 
 /// The session's folder: the one this run inherited when it is this user's own. A shell started by su can inherit the
 /// previous user's.
-fn sound_runtime_dir(inherited: Option<str>, owner: Option<u32>, uid: Option<u32>) -> str needs { std.sys.Env, std.sys.Fs } {
+fn sound_runtime_dir(inherited: Option<str>, owner: Option<u32>, uid: Option<u32>) -> str {
     if inherited is .Some(dir) && uid is .Some(own) && own != 0 && owner == uid { return dir.clone() }
     session_runtime_dir(uid)
 }
@@ -80,19 +78,12 @@ priv fn last_line(text: str) -> Option<str> {
 /// wpctl call.
 pub fn uid() -> Option<u32> { std.os.current_euid() }
 
-/// The uid of the `intentic` user, fixed by the image (sysusers.d/intentic.conf): whose session root reaches into.
-const INTENTIC_UID: u32 = 1990
-/// The same user on Intentic OS's own system (`_hosts/os`).
-const BASE_UID: u32 = 1000
+/// The uid of the `intentic` user, fixed by the image (its /etc/passwd): whose session root reaches into.
+pub const INTENTIC_UID: u32 = 1000
 
-/// Whose session that is on this machine.
-pub fn intentic_uid() -> u32 needs { std.sys.Env, std.sys.Fs } {
-    if ic.os.base.here() { BASE_UID } else { INTENTIC_UID }
-}
-
-/// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (a person at the console
-/// with sudo), the `intentic` user's, whose screen and sound these are.
-pub fn session_runtime_dir(uid: Option<u32>) -> str needs { std.sys.Env, std.sys.Fs } {
+/// The runtime folder of the session the settings verbs act on: the caller's own, or, for root (the base's own services,
+/// a person at the console), the `intentic` user's, whose screen and sound these are.
+pub fn session_runtime_dir(uid: Option<u32>) -> str {
     let own = uid ?? 0
-    "/run/user/${if own == 0 { intentic_uid() } else { own }}"
+    "/run/user/${if own == 0 { INTENTIC_UID } else { own }}"
 }

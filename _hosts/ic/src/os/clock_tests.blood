@@ -9,22 +9,26 @@ test "a zone is said by its city" {
     assert city("UTC") == "UTC"
 }
 
-test "every clock status the contract shows is what the mapping makes" {
-    provide { std.sys.Host } {
-        let statuses = golden("/clockStatus")
-        assert status_value("Timezone=Europe/Warsaw\nNTPSynchronized=yes\n") == statuses[0]
-        // The installer's machine, and one whose zone timedated cannot name.
-        assert status_value("NTPSynchronized=no\nTimezone=UTC") == statuses[1]
-        assert status_value("Timezone=n/a\nNTPSynchronized=no") == statuses[1]
-        assert status_value("") == statuses[1]
-        assert statuses.len() == 2
-    }
+/// The machine's own record of its zone and its clock.
+priv fn kept(zone: str, synced: bool) needs { std.sys.Fs } {
+    ic.fake.file("/var/lib/os/timezone", "$zone\n")
+    ic.fake.file("/run/os/clock.json", "{\"synced\":$synced}")
 }
 
-test "the zones are timedateds own in its order" {
-    provide { std.sys.Host } {
-        let said = "Africa/Abidjan\nAmerica/Argentina/Buenos_Aires\nEurope/Warsaw\nUTC\n\n"
-        assert ic.json.object([("zones", ic.json.strings(zones(said)))]) == golden("/timeZones")[0]
+test "every clock answer the contract shows is what this machine says" {
+    let (statuses, zones) = provide { std.sys.Host } { (golden("/clockStatus"), golden("/timeZones")) }
+    assert statuses.len() == 2 && zones.len() == 1
+    for (zone, synced, example) in [("Europe/Warsaw", true, 0u64), ("UTC", false, 1)] {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            kept(zone, synced)
+            status(true)?
+            assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?) == statuses[example]
+        }
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.fake.file("/usr/share/zoneinfo/tzdata.zi", "Z Africa/Abidjan 0 - LMT\nZ America/Argentina/Buenos_Aires 0 - LMT\nZ Europe/Warsaw 0 - LMT\n")
+        list(true)?
+        assert ic.fake.json(std.sys.Stdio.Capture.stdout_text()?) == zones[0]
     }
 }
 
@@ -42,31 +46,16 @@ test "a zone is a name never a flag or a path" {
 
 test "a zone this machine knows is set and any other is refused" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
-        bounded.Script.on("timedatectl list-timezones --no-pager", bounded.said("Europe/Warsaw\nUTC\n"))
-        bounded.Script.on("timedatectl --no-ask-password set-timezone", bounded.said(""))
-        set_timezone("Europe/Warsaw")?
-        assert bounded.Script.lines().contains("timedatectl --no-ask-password set-timezone Europe/Warsaw")
-        for zone in ["Europe/Paris", "a\"b"] {
-            let refused = try set_timezone(zone)
-            assert refused is .Err(e) && e.said.starts_with("There is no time zone called ")
-        }
-        assert bounded.Script.lines().len() == 3
-        list(false)?
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("Europe/Warsaw: Warsaw\n")
-    }
-}
-
-test "intentic oss own system keeps the zone and has the databases" {
-    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         ic.os.base.scripted([(.TimeZone { name: "Europe/Warsaw" }, .Done)])
         assert (try list(false)).err().get()?.said.starts_with("/usr/share/zoneinfo/tzdata.zi cannot be read: ")
         ic.fake.file("/usr/share/zoneinfo/tzdata.zi", "Z Europe/Warsaw 1:24 - LMT 1880\nL Europe/Warsaw Poland\n")
         set_timezone("Europe/Warsaw")?
-        assert (try set_timezone("Europe/Paris")).err().get()?.said.starts_with("There is no time zone called ")
-        status(true)?
-        list(true)?
-        assert std.sys.Stdio.Capture.stdout_text()?.contains(r#"{"zones":["Europe/Warsaw","Poland","UTC"]}"#)
+        for zone in ["Europe/Paris", "a\"b"] {
+            let refused = try set_timezone(zone)
+            assert refused is .Err(e) && e.said.starts_with("There is no time zone called ")
+        }
         assert ic.os.base.Replies.heard() == [("owner", r#"{"TimeZone":{"name":"Europe/Warsaw"}}"#)]
-        assert bounded.Script.lines().is_empty()
+        list(false)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Europe/Warsaw: Warsaw\n")
     }
 }

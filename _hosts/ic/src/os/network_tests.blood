@@ -1,214 +1,34 @@
 namespace ic.os.network
 
-/// What nmcli 1.56 prints for a laptop on its home Wi-Fi, with Docker's bridge and an unplugged cable beside it.
-fn devices_on_wifi() -> str {
-    let lines = [
-        "wlp2s0:wifi:connected:Home Fiber",
-        "enp3s0:ethernet:unavailable:",
-        "docker0:bridge:connected (externally):docker0",
-        "lo:loopback:connected (externally):lo",
-        "p2p-dev-wlp2s0:wifi-p2p:disconnected:",
-    ]
-    "${std.text.join(lines.to_vec(), "\n")}\n"
-}
-
-fn devices_on_a_wire() -> str {
-    let lines = [
-        "enp3s0:ethernet:connected:Wired connection 1",
-        "wlp2s0:wifi:connected:Home Fiber",
-        "docker0:bridge:connected (externally):docker0",
-        "lo:loopback:connected (externally):lo",
-    ]
-    "${std.text.join(lines.to_vec(), "\n")}\n"
-}
-
-fn devices_offline() -> str {
-    let lines = [
-        "wlp2s0:wifi:disconnected:",
-        "enp3s0:ethernet:unavailable:",
-        "lo:loopback:connected (externally):lo",
-    ]
-    "${std.text.join(lines.to_vec(), "\n")}\n"
-}
-
-const DEVICES_WITHOUT_WIFI: str = "enp3s0:ethernet:connected:Wired connection 1\nlo:loopback:connected (externally):lo\n"
-
-/// One line of a scan.
-fn heard_as(mark: str, ssid: str, signal: u64, security: str) -> str {
-    "$mark:${std.enc.hex_str(std.bytes.of_str(ssid))}:$signal:$security\n"
-}
-
-/// The home network on two radios, a café with a colon in its name and no password, a WPA2/WPA3 neighbour, a hidden
-/// network and an office's 802.1X.
-fn scan() -> str {
-    let lines = [
-        heard_as("*", "Home Fiber", 72, "WPA2"),
-        heard_as(" ", "Home Fiber", 40, "WPA2"),
-        heard_as(" ", "Café: Guest", 55, ""),
-        heard_as(" ", "Neighbours 5G", 31, "WPA2 WPA3"),
-        heard_as(" ", "", 20, "WPA2"),
-        heard_as(" ", "Office", 48, "WPA2 802.1X"),
-    ]
-    std.text.join(lines.to_vec(), "")
-}
-
-/// `nmcli -t -f NAME,UUID,TYPE connection show`.
-fn connections() -> str {
-    let lines = [
-        "Home Fiber:5f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b:802-11-wireless",
-        "Wired connection 1:9e8d7c6b-5a49-3827-1605-f4e3d2c1b0a9:802-3-ethernet",
-        "docker0:2b3c4d5e-6f70-8192-a3b4-c5d6e7f8091a:bridge",
-        "Office old:7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d:802-11-wireless",
-    ]
-    "${std.text.join(lines.to_vec(), "\n")}\n"
-}
-
-/// What the details of its two Wi-Fi profiles say.
-fn profiles_said() -> str {
-    let lines = [
-        "connection.uuid:5f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b",
-        "802-11-wireless.ssid:Home Fiber",
-        "802-11-wireless-security.key-mgmt:wpa-psk",
-        "connection.uuid:7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d",
-        "802-11-wireless.ssid:Office",
-        "802-11-wireless-security.key-mgmt:wpa-eap",
-    ]
-    "${std.text.join(lines.to_vec(), "\n")}\n"
-}
-
 fn golden(of: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
     ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)
 }
 
-test "a terse line splits on colons and keeps escaped ones" {
-    assert terse_fields("a:b::c") == ["a", "b", "", "c"]
-    assert terse_fields(" :Café\\: Guest:55:") == [" ", "Café: Guest", "55", ""]
-    assert terse_fields("back\\\\slash:x") == ["back\\slash", "x"]
-    assert terse_fields("") == [""]
-    assert terse_fields("cut\\") == ["cut"]
+fn heard(ssid: str, signal: u64, asks: str, known: bool, active: bool) -> base.Heard {
+    base.Heard { ssid: ssid.clone(), signal, asks: asks.clone(), known, active }
 }
 
-test "devices and access points read as nmcli lists them" {
-    let listed = devices(devices_on_wifi())
-    assert listed.len() == 5
-    assert listed[0] == Link { name: "wlp2s0", kind: "wifi", state: "connected", connection: "Home Fiber" }
-    assert listed[2].connected()
-    assert !listed[1].connected()
-    let heard = access_points(scan())
-    // The hidden network is left out.
-    assert heard.len() == 5
-    assert heard[0].in_use && !heard[1].in_use
-    assert heard[2].ssid == "Café: Guest" && heard[2].security == ""
-}
-
-test "a network whose name holds a line feed adds no network to a scan" {
-    let bait = "x\n*:Home Fiber:99:\n:1:"
-    let heard = access_points("${heard_as(" ", bait, 90, "WPA2")}${heard_as(" ", "\u{0}\u{0}", 90, "")}")
-    assert heard == [AccessPoint { in_use: false, ssid: bait, signal: 90, security: "WPA2" }]
-    // Lines no scan holds.
-    assert access_points("*:4:50:\n*:zz:50:\n*:41:loud:\n*:41:50\n") == []
-    // A name in an older encoding is listed as near as it gets.
-    assert access_points(" :436166e9:50:\n")[0].ssid.starts_with("Caf")
-}
-
-test "every network status the contract shows is what the mapping makes" {
-    provide { std.sys.Host } {
-        let examples = golden("/networkStatus")
-        let heard = access_points(scan())
-        assert status_value(devices(devices_on_wifi()), heard) == examples[0]
-        // A wire wins over Wi-Fi that is also up: it carries the default route.
-        assert status_value(devices(devices_on_a_wire()), heard) == examples[1]
-        assert status_value(devices(devices_offline()), []) == examples[2]
-        // Wi-Fi up but no access point marked in use (a scan between radios): the connection's name, no signal.
-        assert jsonx.encode(status_value(devices(devices_on_wifi()), []))
-            == r#"{"connected":true,"kind":"wifi","name":"Home Fiber","signal":null}"#
+/// The home network in use, a café with a colon in its name and no password, a work network and a neighbour.
+fn nearby() -> base.WifiReply {
+    base.WifiReply {
+        adapter: true, enabled: true, networks: [
+            heard("Home Fiber", 72, "password", true, true), heard("Café: Guest", 55, "nothing", false, false),
+            heard("Office", 48, "account", true, false), heard("Neighbours 5G", 31, "password", false, false),
+        ],
     }
 }
 
 test "every wifi list the contract shows is what the mapping makes" {
     provide { std.sys.Host } {
         let examples = golden("/wifiList")
-        let known = [profile.ssid.clone() for profile in profiles(profiles_said())]
-        let heard = networks(access_points(scan()), known)
-        assert list_value(true, true, heard) == examples[0]
-        assert list_value(true, false, heard) == examples[1]
-        assert list_value(false, true, heard) == examples[2]
-        assert !devices(DEVICES_WITHOUT_WIFI).any({ link => link.kind == "wifi" })
-    }
-}
-
-test "saved profiles are read with the network each joins" {
-    assert wifi_profile_uuids(connections()) == ["5f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b", "7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d"]
-    assert profiles(profiles_said()) == [
-        Profile { uuid: "5f1c2d3e-4b5a-6978-8a9b-0c1d2e3f4a5b", ssid: "Home Fiber", key_mgmt: "wpa-psk" },
-        Profile { uuid: "7a6b5c4d-3e2f-1a0b-9c8d-7e6f5a4b3c2d", ssid: "Office", key_mgmt: "wpa-eap" },
-    ]
-    // A name with a colon in it, unescaped (`-e no`): everything after the field's own colon.
-    assert profiles("connection.uuid:u\n802-11-wireless.ssid:Café: Guest\n")[0].ssid == "Café: Guest"
-    // Details with no profile before them belong to none.
-    assert profiles("802-11-wireless.ssid:x\nnonsense\nconnection.uuid:u\n") == []
-}
-
-// Recorded from nmcli 1.56.1 (NetworkManager running in the server image): a name with a colon comes escaped in a listing
-// and whole in details, and a profile with no password has no key-mgmt line at all.
-test "what nmcli 1 56 printed reads back" {
-    let listing = [
-        "lo:1d8fc18d-5785-41af-a6f9-f91f6c922df2:loopback", "eth0:bd8a152b-68e2-41ce-bb07-da63b3de2735:802-3-ethernet",
-        "Café\\: Guest:b4b87915-4212-43e4-8ba0-08bd9595fe53:802-11-wireless",
-        "Home Fiber:5d08e76a-5499-4355-bfdf-abb4cb758251:802-11-wireless",
-        "Wired connection 1:4b99df03-8e31-353d-bf28-5aea93cef444:802-3-ethernet",
-    ]
-    assert wifi_profile_uuids(std.text.join(listing.to_vec(), "\n"))
-        == ["b4b87915-4212-43e4-8ba0-08bd9595fe53", "5d08e76a-5499-4355-bfdf-abb4cb758251"]
-    let details = [
-        "connection.uuid:b4b87915-4212-43e4-8ba0-08bd9595fe53", "802-11-wireless.ssid:Café: Guest",
-        "connection.uuid:5d08e76a-5499-4355-bfdf-abb4cb758251", "802-11-wireless.ssid:Home Fiber",
-        "802-11-wireless-security.key-mgmt:wpa-psk",
-    ]
-    assert profiles(std.text.join(details.to_vec(), "\n")) == [
-        Profile { uuid: "b4b87915-4212-43e4-8ba0-08bd9595fe53", ssid: "Café: Guest" },
-        Profile { uuid: "5d08e76a-5499-4355-bfdf-abb4cb758251", ssid: "Home Fiber", key_mgmt: "wpa-psk" },
-    ]
-    assert added_uuid("Connection 'Café: Guest' (b4b87915-4212-43e4-8ba0-08bd9595fe53) successfully added.")
-        == .Some("b4b87915-4212-43e4-8ba0-08bd9595fe53")
-    let wired = devices("lo:loopback:connected (externally):lo\neth0:ethernet:connected (externally):eth0\n")
-    assert jsonx.encode(status_value(wired, [])) == r#"{"connected":true,"kind":"ethernet","name":"eth0","signal":null}"#
-    // No Wi-Fi adapter: nmcli lists nothing and says so with exit 0.
-    assert access_points("") == []
-}
-
-test "what a network asks for is read off its security field" {
-    for (field, security) in [
-        ("", Security.Open), ("--", Security.Open), ("OWE", Security.Open), ("WPA2", Security.Psk), ("WPA1 WPA2", Security.Psk),
-        ("WPA2 WPA3", Security.Psk), ("WPA3", Security.Sae), ("WEP", Security.Wep), ("WPA2 802.1X", Security.Enterprise),
-        ("WPA3 802.1X", Security.Enterprise),
-    ] {
-        assert security_of(field) == security
-    }
-    assert secret_line("wpa-psk", "pa:ss=wörd") == "802-11-wireless-security.psk:pa:ss=wörd\n"
-    assert secret_line("sae", "x") == "802-11-wireless-security.psk:x\n"
-    assert secret_line("none", "abcde") == "802-11-wireless-security.wep-key0:abcde\n"
-    // nmcli reads `\n` as a line feed and drops the spaces at both ends, so neither goes as it is.
-    assert secret_line("sae", " a\\n b\r\u{7f} ") == "802-11-wireless-security.psk:\\040a\\134n\\040b\\015\\177\\040\n"
-}
-
-test "an added profile is named by its uuid and a refused password is told apart" {
-    assert added_uuid("Connection 'Home (2)' (0f6e1b4c-8d2a-4e6f-9b1c-3d5e7f9a1b2c) successfully added.")
-        == .Some("0f6e1b4c-8d2a-4e6f-9b1c-3d5e7f9a1b2c")
-    for said in ["Connection 'x' successfully added.", "(", "()", "(0f6e1b4c-8d2a-4e6f-9b1c-3d5e7f9a1b2z)"] {
-        assert added_uuid(said) is .None
-    }
-    for said in [
-        "nmcli: Connection activation failed: Secrets were required, but not provided.",
-        "nmcli: Connection activation failed: (7) Secrets were required, but not provided",
-        "nmcli: Connection activation failed: 802.1X supplicant took too long to authenticate",
-    ] {
-        assert wanted_password(said)
-    }
-    for said in [
-        "nmcli: Connection activation failed: The Wi-Fi network could not be found", "nmcli: NetworkManager is not running.",
-    ] {
-        assert !wanted_password(said)
+        assert examples.len() == 3
+        for (adapter, enabled, example) in [(true, true, 0u64), (true, false, 1), (false, true, 2)] {
+            let reply = nearby()
+            reply.adapter = adapter
+            reply.enabled = enabled
+            let (there, on, networks) = in_reach(reply)
+            assert list_value(there, on, networks) == examples[example]
+        }
     }
 }
 
@@ -222,41 +42,59 @@ test "a network name is one to thirty two bytes" {
     assert !valid_ssid("ü".repeat(17))
 }
 
-/// Networks as Intentic OS's own system hears them.
-fn heard_by_base() -> base.WifiReply {
-    base.WifiReply {
-        adapter: true, enabled: true, networks: [
-            base.Heard { ssid: "Home Fiber", signal: 72, asks: "password", known: true, active: true },
-            base.Heard { ssid: "Café", signal: 55, asks: "nothing", known: false, active: false },
-        ],
-    }
-}
-
-test "networks in reach say whether they want a password" {
-    let (adapter, enabled, heard) = from_base(heard_by_base())
-    let value = list_value(adapter, enabled, heard)
-    assert ic.json.flag(value, "/networks/0/secured") == .Some(true)
-    assert ic.json.flag(value, "/networks/1/secured") == .Some(false)
-    assert ic.json.flag(value, "/enabled") == .Some(true)
-}
-
-test "intentic oss own system says how it is online and what is in reach" {
+test "this machine says how it is online and what is in reach" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let wifi = ic.os.base.link("wlan0", "wifi", "10.0.0.6/24", "Home Fiber", 72)
+        let reach = nearby()
+        reach.networks.push(heard("Evil\u{1b}[2J", 5, "nothing", false, false))
         ic.os.base.scripted([
             (.Network, .Network(base.NetworkReply { links: [wifi], online: true })),
-            (.Wifi { scan: true }, .Wifi(heard_by_base())),
+            (.Wifi { scan: true }, .Wifi(reach)),
             (.ForgetWifi { ssid: "Office" }, .Done),
+            (.SwitchWifi { on: true }, .Done),
             (.SwitchWifi { on: false }, .Refused { why: "there is no Wi-Fi" }),
         ])
         status(false)?
         wifi_list(false)?
         wifi_forget("Office")?
+        wifi_radio(true)?
         assert (try wifi_radio(false)).err().get()?.said == "there is no Wi-Fi."
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out.contains("Connected to the Wi-Fi network Home Fiber (signal 72%).")
-        assert out.contains("Home Fiber: 72%, password, joined before, in use\nCafé: 55%\n")
-        assert out.contains("Forgot Office")
+        for line in [
+            "Connected to the Wi-Fi network Home Fiber (signal 72%).",
+            "Home Fiber: 72%, password, joined before, in use", "Café: Guest: 55%\n", "Evil[2J: 5%",
+            "Forgot Office: this machine no longer joins it by itself.", "Wi-Fi is on.",
+        ] {
+            assert out.contains(line)
+        }
+        assert !out.contains("\u{1b}[2J")
+        assert bounded.Script.lines().is_empty()
+    }
+}
+
+/// What joining `ssid` with `password` asks of the base.
+fn joining(ssid: str, password: str) -> base.Request { .JoinWifi { ssid: ssid.clone(), password: password.clone() } }
+
+/// What stops a join, with its exit code.
+fn stopped(ssid: str) -> (str, u8) needs { ic.Device } {
+    match (try wifi_connect(ssid, true)) { .Ok(_) => ("", 0u8), .Err(e) => (e.said.clone(), e.code) }
+}
+
+test "a network is joined and says which password is wanted" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ic.os.base.scripted([
+            (joining("Home", ""), .Done), (joining("Office", ""), .NeedsPassword), (joining("Office", "wrong"), .NeedsPassword),
+            (joining("Office", "p\\w"), .Done), (joining("Far", ""), .Refused { why: "there is no such network in reach" }),
+        ])
+        wifi_connect("Home", false)?
+        assert stopped("Far") == ("there is no such network in reach.", 1u8)
+        assert stopped("Office") == ("Office needs its password: give it on stdin with --password-stdin.", WIFI_PASSWORD)
+        std.sys.Stdio.Capture.feed_text("wrong\n")
+        assert stopped("Office") == ("Office did not take that password.", WIFI_PASSWORD)
+        // The first line is the password, whatever follows it.
+        std.sys.Stdio.Capture.feed_text("p\\w\r\nmore\n")
+        wifi_connect("Office", true)?
+        for name in ["", "012345678901234567890123456789012"] { assert stopped(name).0.contains("is not a Wi-Fi network's name") }
         assert bounded.Script.lines().is_empty()
     }
 }

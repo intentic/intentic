@@ -61,10 +61,11 @@ test.each<[string, SandboxPowerOp, "stops" | "keeps", readonly string[]]>([
     ["ic os reboot", "os-reboot", "stops", []],
     ["ic os shutdown", "os-shutdown", "stops", []],
     ["ic os channel beta", "os-channel", "keeps", []],
-    ["sudo -n /usr/bin/bootc upgrade --apply", "os-update", "stops", []],
-    ["bootc switch ghcr.io/intentic/os:beta", "os-channel", "keeps", []],
-    ["bootc switch --apply --transport registry ghcr.io/intentic/os:beta", "os-channel", "stops", []],
-    ["bootc rollback", "os-rollback", "keeps", []],
+    // Its own program's words for the same.
+    ["os stage /var/tmp/release", "os-update", "keeps", []],
+    ["os back", "os-rollback", "keeps", []],
+    ["sudo -n /usr/bin/os restart", "os-reboot", "stops", []],
+    ["sleep 5; os off", "os-shutdown", "stops", []],
 ])("%s is %s, %s, aimed at %j", (command, op, effect, targets) => {
     expect(sandboxPowerCommands(command)).toEqual([expect.objectContaining({ op, stops: effect === "stops", targets, unnamed: targets.length === 0, live: true })]);
 });
@@ -81,8 +82,11 @@ test.each([
     "docker compose stop",
     "ic os status --json",
     "ic os update --check --json",
-    "bootc upgrade --check",
+    "ic os lock off",
+    "os status --json",
+    "os network",
     "magic os reboot",
+    "echo cosmic os update",
 ])("%s manages no sandbox", (command) => {
     expect(sandboxPowerCommands(command)).toEqual([]);
 });
@@ -118,7 +122,7 @@ test.each([
 
 test.each([
     ["ic sandbox start other", true],
-    ["sudo bootc upgrade", true],
+    ["os stage /var/tmp/release", true],
     ["docker rm -f intentic-sandbox-tunnel-abc", true],
     ["docker restart postgres", false],
     // The device cannot know a name worked out at run time.
@@ -162,7 +166,8 @@ describe("what only the owner may grant", () => {
 
     test.each([
         ["sudo ic os recovery show", true],
-        ["cat /var/lib/intentic-os/recovery-notice", true],
+        ["os recovery-key", true],
+        ["cat /var/lib/os/recovery-key", true],
         ["echo 'ic os recovery is the owner'", false],
         ["ic os status", false],
     ])("%s touches the recovery material: %p", (command, touches) => {

@@ -3,25 +3,26 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::base::{Image, Standing};
 use super::Paths;
 use crate::util::Result;
 
-/* WHICH OS IMAGES HAVE PROVED THEMSELVES ON THIS MACHINE (2026-12-07). bootc stages whatever the channel's tag points at,
-and greenboot sends a boot that keeps failing its health checks back to the deployment before it, but neither remembers
-which image failed. So the next daily `ic os update` staged the same digest again, and the owner was asked every day to
-restart into an image that had already failed here. ic now keeps each digest it staged, in /var, which every deployment
-shares, so a rollback cannot take the record back with it. A digest is in one of four states:
+/* WHICH SYSTEMS HAVE PROVED THEMSELVES ON THIS MACHINE (2026-12-07). `ic os update` stages whatever is newest on the
+channel, and the base goes back to the system before when a new one's first start is not healthy, but neither remembers
+which one failed: the next daily update would stage the same digest again, and the owner would be asked every day to
+restart into a system that had already failed here. ic keeps each digest it staged, in /var, which both systems share, so
+going back cannot take the record along. A digest is in one of four states:
 
-  staged        `ic os update` or `ic os channel` put it in place for the next boot
-  trial         this machine booted it, and no boot of it has come out green yet
-  promoted      a boot of it came out green (`ic os health`, greenboot's required check)
-  trial-failed  it was staged or on trial, and the machine now runs another deployment with it as the rollback: greenboot
-                (or the boot loader's counter under it) went back, or it never booted far enough to say anything
+  staged        `ic os update` or `ic os channel` put it in place for the next start
+  trial         this machine started it, and no start of it has come out green yet
+  promoted      a start of it came out green (`ic os health`, which the base's verdict asks for)
+  trial-failed  it was staged or on trial, and the machine now runs the other system with it as the rollback: the base
+                went back, or it never got far enough to say anything
 
-A failed digest is never staged again and `--check` never offers it. A newer image on the channel is offered as usual.
-The rules are one pure function of the record and bootc's status (`settle`). `ic os health` runs it at every boot, and
-`ic os update` before it downloads anything, and both write what it found. `ic os status` and `--check` run it without
-writing, so they agree with the record whichever of them ran last. */
+A failed digest is never staged again and `--check` never offers it. A newer one on the channel is offered as usual.
+The rules are one pure function of the record and what the base says (`settle`). `ic os health` runs it at every start,
+and `ic os update` before it downloads anything, and both write what it found. `ic os status` and `--check` run it
+without writing, so they agree with the record whichever of them ran last. */
 
 /// The record of each digest ic staged.
 fn record(paths: &Paths) -> PathBuf {
@@ -73,19 +74,12 @@ pub fn write(paths: &Paths, trials: &Trials) -> Result<()> {
     super::write_atomic(&record(paths), format!("{body}\n").as_bytes())
 }
 
-/// The digest of one of bootc's deployments (`status.booted|staged|rollback`). Pure.
-fn digest_of(deployment: &Value) -> Option<&str> {
-    deployment["image"]["imageDigest"]
-        .as_str()
-        .filter(|digest| !digest.is_empty())
-}
-
 impl Trials {
     fn entry(&self, digest: &str) -> Option<&Entry> {
         self.digests.iter().find(|entry| entry.digest == digest)
     }
 
-    /// The version `digest` was staged as, when the registry said.
+    /// The version `digest` was staged as.
     pub fn version(&self, digest: &str) -> Option<&str> {
         self.entry(digest)
             .and_then(|entry| entry.version.as_deref())
@@ -101,7 +95,7 @@ impl Trials {
     fn set(&mut self, digest: &str, version: Option<&str>, state: State, now: u64) {
         let version = version
             .map(str::to_string)
-            .or_else(|| self.entry(digest).and_then(|entry| entry.version.clone()));
+            .or_else(|| self.version(digest).map(str::to_string));
         self.digests.retain(|entry| entry.digest != digest);
         self.digests.push(Entry {
             digest: digest.to_string(),
@@ -115,8 +109,8 @@ impl Trials {
     }
 
     /// `digest` was just staged for the next boot. Only one image waits for a boot at a time, so an older stage it
-    /// replaced never booted and is forgotten. A digest that failed here stays failed: staging it again (the channel's
-    /// tag moved back between the check and the download) proves nothing. Pure.
+    /// replaced never booted and is forgotten. A digest that failed here stays failed: staging it again (the channel went
+    /// back to it between the check and the download) proves nothing. Pure.
     pub fn staged(&mut self, digest: &str, version: Option<&str>, now: u64) {
         self.digests
             .retain(|entry| entry.state != State::Staged || entry.digest == digest);
@@ -125,17 +119,16 @@ impl Trials {
         }
     }
 
-    /// What `bootc status --json` and this boot's verdict (None when there is none yet) say about each digest: the one
-    /// booted is on trial, or promoted once a boot of it is green; one staged or on trial that is now the rollback while
-    /// another runs did not stick; a stage that is no longer anywhere was discarded. Nothing changes when bootc named
-    /// no booted image. Whether anything changed. Pure.
-    pub fn settle(&mut self, bootc: &Value, green: Option<bool>, now: u64) -> bool {
-        let status = &bootc["status"];
-        let Some(booted) = digest_of(&status["booted"]) else {
-            return false;
-        };
-        let staged = digest_of(&status["staged"]);
-        let rollback = digest_of(&status["rollback"]);
+    /// What the machine's two systems and this boot's verdict (None when there is none yet) say about each digest: the
+    /// one booted is on trial, or promoted once a boot of it is green; one staged or on trial that is now the rollback
+    /// while another runs did not stick; a stage that is no longer anywhere was discarded. Whether anything changed.
+    /// Pure.
+    pub fn settle(&mut self, standing: &Standing, green: Option<bool>, now: u64) -> bool {
+        let digest = |system: &Option<Image>| system.as_ref().map(|system| system.digest.clone());
+        let booted = &standing.booted.digest;
+        let staged = digest(&standing.staged);
+        let rollback = digest(&standing.rollback);
+        let (staged, rollback) = (staged.as_deref(), rollback.as_deref());
         let mut changes: Vec<(String, State)> = Vec::new();
         let mut gone: Vec<String> = Vec::new();
         for entry in &self.digests {
@@ -192,11 +185,11 @@ pub fn failure_value(entry: &Entry) -> Value {
     json!({ "version": entry.version, "digest": entry.digest, "at": entry.at })
 }
 
-/// The record settled against what bootc says now and written when that changed it; a record that cannot be written is
+/// The record settled against where the machine stands now and written when that changed it; a record that cannot be written is
 /// said and still returned, settled, so this run acts on it.
-pub fn settled(paths: &Paths, bootc: &Value, green: Option<bool>, now: u64) -> Trials {
+pub fn settled(paths: &Paths, standing: &Standing, green: Option<bool>, now: u64) -> Trials {
     let mut trials = read(paths);
-    if trials.settle(bootc, green, now) {
+    if trials.settle(standing, green, now) {
         if let Err(err) = write(paths, &trials) {
             crate::ui::warn(&format!(
                 "what this boot says about the OS image was not kept: {}",
@@ -210,24 +203,7 @@ pub fn settled(paths: &Paths, bootc: &Value, green: Option<bool>, now: u64) -> T
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::os::status::fixture;
-
-    const A: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-    const B: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
-    const C: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
-
-    /// bootc's status with these digests booted, staged and kept for rollback (None for no such deployment).
-    fn bootc(booted: &str, staged: Option<&str>, rollback: Option<&str>) -> Value {
-        let mut status = fixture::bootc_status();
-        let set = |status: &mut Value, key: &str, digest: Option<&str>| match digest {
-            Some(digest) => status["status"][key]["image"]["imageDigest"] = json!(digest),
-            None => status["status"][key] = Value::Null,
-        };
-        set(&mut status, "booted", Some(booted));
-        set(&mut status, "staged", staged);
-        set(&mut status, "rollback", rollback);
-        status
-    }
+    use crate::os::status::fixture::{stands, NEWER as C, OLDER as A, RUNNING as B};
 
     fn state(trials: &Trials, digest: &str) -> Option<State> {
         trials.entry(digest).map(|entry| entry.state)
@@ -238,14 +214,14 @@ mod tests {
         let mut trials = Trials::default();
         trials.staged(B, Some("2026.10.13.0"), 1);
         // Not rebooted yet: still waiting.
-        assert!(!trials.settle(&bootc(A, Some(B), None), None, 2));
+        assert!(!trials.settle(&stands(A, Some(B), None), None, 2));
         assert_eq!(state(&trials, B), Some(State::Staged));
-        // Booted, no verdict yet, then a red one: on trial, as greenboot tries it again.
-        assert!(trials.settle(&bootc(B, None, Some(A)), None, 3));
+        // Booted, no verdict yet, then a red one: still on trial.
+        assert!(trials.settle(&stands(B, None, Some(A)), None, 3));
         assert_eq!(state(&trials, B), Some(State::Trial));
-        assert!(!trials.settle(&bootc(B, None, Some(A)), Some(false), 4));
+        assert!(!trials.settle(&stands(B, None, Some(A)), Some(false), 4));
         assert_eq!(state(&trials, B), Some(State::Trial));
-        assert!(trials.settle(&bootc(B, None, Some(A)), Some(true), 5));
+        assert!(trials.settle(&stands(B, None, Some(A)), Some(true), 5));
         assert_eq!(trials.entry(B).unwrap().state, State::Promoted);
         assert_eq!(trials.entry(B).unwrap().at, 5);
         assert_eq!(
@@ -253,25 +229,25 @@ mod tests {
             Some("2026.10.13.0")
         );
         // Going back to A on purpose later leaves a promoted image promoted.
-        assert!(!trials.settle(&bootc(A, None, Some(B)), Some(true), 6));
+        assert!(!trials.settle(&stands(A, None, Some(B)), Some(true), 6));
         assert_eq!(state(&trials, B), Some(State::Promoted));
         assert_eq!(trials.shown_failure(), None);
     }
 
     #[test]
     fn an_image_the_machine_went_back_from_failed_whether_it_booted_or_not() {
-        // greenboot's rollback after red boots: the old deployment runs with the trial one as its rollback.
+        // The base went back after a red start: the old system runs with the trial one as its rollback.
         let mut trials = Trials::default();
         trials.staged(B, Some("2026.10.13.0"), 1);
-        trials.settle(&bootc(B, None, Some(A)), Some(false), 2);
-        assert!(trials.settle(&bootc(A, None, Some(B)), None, 3));
+        trials.settle(&stands(B, None, Some(A)), Some(false), 2);
+        assert!(trials.settle(&stands(A, None, Some(B)), None, 3));
         assert_eq!(state(&trials, B), Some(State::TrialFailed));
         assert!(trials.failed(B).is_some());
         assert_eq!(trials.shown_failure().map(|entry| entry.at), Some(3));
         // One that never booted far enough to run anything of ic's is still staged when the old one comes back.
         let mut early = Trials::default();
         early.staged(B, None, 1);
-        assert!(early.settle(&bootc(A, None, Some(B)), Some(true), 2));
+        assert!(early.settle(&stands(A, None, Some(B)), Some(true), 2));
         assert_eq!(state(&early, B), Some(State::TrialFailed));
         // The booted image proving itself is no reason to forgive the one that failed.
         assert_eq!(state(&early, A), None);
@@ -281,11 +257,11 @@ mod tests {
     fn a_failed_digest_stays_failed_and_a_newer_one_moves_on_normally() {
         let mut trials = Trials::default();
         trials.staged(B, None, 1);
-        trials.settle(&bootc(A, None, Some(B)), None, 2);
-        // The tag moved back to B between a check and a download: staging it again does not clear the failure.
+        trials.settle(&stands(A, None, Some(B)), None, 2);
+        // The channel went back to B between a check and a download: staging it again does not clear the failure.
         trials.staged(B, None, 3);
         assert_eq!(state(&trials, B), Some(State::TrialFailed));
-        assert!(!trials.settle(&bootc(A, Some(B), None), None, 4));
+        assert!(!trials.settle(&stands(A, Some(B), None), None, 4));
         assert_eq!(state(&trials, B), Some(State::TrialFailed));
         // The channel's next image is staged, booted and proves itself: the old failure is left behind.
         trials.staged(C, Some("2026.10.20.0"), 5);
@@ -294,29 +270,21 @@ mod tests {
             trials.shown_failure().map(|entry| entry.digest.as_str()),
             Some(B)
         );
-        trials.settle(&bootc(C, None, Some(A)), Some(true), 6);
+        trials.settle(&stands(C, None, Some(A)), Some(true), 6);
         assert_eq!(state(&trials, C), Some(State::Promoted));
         assert_eq!(state(&trials, B), Some(State::TrialFailed));
         assert_eq!(trials.shown_failure(), None);
     }
 
     #[test]
-    fn a_replaced_or_discarded_stage_is_forgotten_and_an_unanswered_bootc_changes_nothing() {
+    fn a_replaced_or_discarded_stage_is_forgotten() {
         let mut trials = Trials::default();
         trials.staged(B, None, 1);
         trials.staged(C, None, 2);
         assert_eq!(state(&trials, B), None);
         // The stage was dropped outside ic: nothing is staged, booted or kept as C.
-        assert!(trials.settle(&bootc(A, None, None), None, 3));
+        assert!(trials.settle(&stands(A, None, None), None, 3));
         assert_eq!(state(&trials, C), None);
-        trials.staged(C, None, 4);
-        assert!(!trials.settle(&Value::Null, Some(true), 5));
-        assert!(!trials.settle(
-            &json!({"status": {"booted": {"image": null}}}),
-            Some(true),
-            5
-        ));
-        assert_eq!(state(&trials, C), Some(State::Staged));
     }
 
     #[test]
@@ -328,7 +296,7 @@ mod tests {
         for at in 0..(KEPT as u64 + 5) {
             let digest = format!("sha256:{at:064}");
             trials.staged(&digest, None, at);
-            trials.settle(&bootc(&digest, None, None), Some(true), at);
+            trials.settle(&stands(&digest, None, None), Some(true), at);
         }
         assert_eq!(trials.digests.len(), KEPT);
         assert_eq!(trials.digests[0].at, 5);
@@ -355,7 +323,7 @@ mod tests {
         let mut trials = Trials::default();
         trials.staged(B, None, 1);
         write(&paths, &trials).unwrap();
-        let after = settled(&paths, &bootc(A, None, Some(B)), None, 2);
+        let after = settled(&paths, &stands(A, None, Some(B)), None, 2);
         assert_eq!(state(&after, B), Some(State::TrialFailed));
         assert_eq!(read(&paths), after);
     }

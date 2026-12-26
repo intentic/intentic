@@ -1,8 +1,8 @@
-# Intentic OS from the kernel up
+# Intentic OS
 
 An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.
 
-It is to replace the Fedora image in [`os-image`](../os-image), which is still what people install. No boot loader, initial RAM disk, systemd or package manager: the firmware starts a signed kernel whose command line names the read-only root's hash.
+No boot loader, initial RAM disk, systemd or package manager: the firmware starts a signed kernel whose command line names the read-only root's hash.
 
 An update goes into the spare of two slots and starts once. It becomes permanent only after the engine and sandboxes answer.
 
@@ -12,7 +12,7 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- Proven on one real PC, a laptop with a security chip and two graphics chips. No release key exists yet, and releases are signed with RSA alone. A post-quantum signature has to be settled before the first key is made.
+- Nothing is published. It is proven on one real PC, a laptop with a security chip and two graphics chips. No release key exists yet, and releases are signed with RSA alone. A post-quantum signature has to be settled before the first key is made.
 - No NVIDIA driver, Bluetooth, microphone for sandboxes, brightness control or SSH server.
 
 ## Build and test
@@ -26,6 +26,10 @@ test/system.py work images            # every test, or name some: stick keys upd
 ```
 
 `blood test` in `base/` runs the unit tests.
+
+## In a window
+
+The `os` app of the [Run targets](../../.intentic/run.json) starts [view/run.sh](view/run.sh) on a computer with Docker and `/dev/kvm`: this checkout's desktop edition, new each time, on that computer's screen in Devices. `view/run.sh shot`, `type`, `key`, `click` and `sh` do things in it.
 
 ## On a real PC
 

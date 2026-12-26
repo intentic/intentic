@@ -477,8 +477,6 @@
         "previous": "Poprzednia wersja",
         "updateFailed": "Aktualizacja nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
         "updateFailedVersion": "Wersja {version} nie uruchomiła się poprawnie na tym komputerze, więc wrócił on do poprzedniej wersji. Nie zostanie zainstalowana ponownie; następna wersja tak.",
-        "kernelCrash": "System tego komputera uległ awarii {when}.",
-        "kernelCrashVersion": "System tego komputera uległ awarii {when} w wersji {version}.",
         "isolationTitle": "Izolacja sandboxów",
         "isolation": {
             "auto": "Mikromaszyny dla sandboxów z dostępem do Dockera, kontenery dla reszty.",

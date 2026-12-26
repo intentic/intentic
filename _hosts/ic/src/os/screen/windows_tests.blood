@@ -45,7 +45,7 @@ test "a trusted listener is registered under its own engine" {
 /// The service's engines and sway's rules are one decision in two files: the rules must match exactly these.
 test "the sway rules match each engine and the attention key cannot be held" {
     provide { std.sys.Host } {
-        let path = "_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config.d/50-sandbox-windows.conf"
+        let path = "_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
         let rules = ic.files.text(path) ?? ""
         let ordinary = "[sandbox_engine=\"^${engine_for(false).replace(".", "\\.")}$$\"]"
         let trusted = "[sandbox_engine=\"^${engine_for(true).replace(".", "\\.")}$$\"]"

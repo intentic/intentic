@@ -1,96 +1,50 @@
 namespace ic.os.drives.plugged
 
-/// One block device as `lsblk -J -b -o NAME,PATH,TYPE,SIZE,RM,HOTPLUG,RO,TRAN,LABEL,FSTYPE,MOUNTPOINTS,MODEL` of util-linux
-/// 2.41 prints it. `rest` is everything behind its size.
-fn device(name: str, kind: str, size: u64, rest: str) -> str {
-    "{'name':'$name','path':'/dev/$name','type':'$kind','size':$size,$rest}"
+/// A drive as the base lists it, with no label, no model, open nowhere and writable.
+fn listed(device: str, disk: str, kind: str, size: u64, filesystem: str) -> base.Drive {
+    base.Drive {
+        device: device.clone(), disk: disk.clone(), label: "", size, filesystem: filesystem.clone(), mountedAt: "",
+        readOnly: false, model: "", kind: kind.clone(),
+    }
 }
 
-/// The same with what hangs below it.
-fn holding(name: str, kind: str, size: u64, rest: str, children: [str]) -> str {
-    device(name, kind, size, "$rest,'children':[${std.text.join(children.to_vec(), ",")}]")
+/// A USB stick, a USB disk that is open already, a read-only stick with no partitions, an SD card, and a stick with
+/// nothing on it.
+fn plugged_in() -> base.DrivesReply {
+    let stick = listed("/dev/sda1", "/dev/sda", "usb", 7_743_733_760, "vfat")
+    stick.label = " KINGSTON "
+    stick.model = "DataTraveler 3.0 "
+    let disk = listed("/dev/sdb1", "/dev/sdb", "usb", 1_000_203_091_968, "exfat")
+    disk.label = "Photos"
+    disk.model = "Expansion HDD"
+    disk.mountedAt = "/run/media/intentic/Photos"
+    let locked = listed("/dev/sdc", "/dev/sdc", "usb", 4_026_531_840, "vfat")
+    locked.model = "Flash Disk"
+    locked.readOnly = true
+    let card = listed("/dev/mmcblk0p1", "/dev/mmcblk0", "card", 63_848_939_520, "exfat")
+    card.label = "CANON_DC"
+    base.DrivesReply { drives: [stick, disk, locked, card, listed("/dev/sdd", "/dev/sdd", "usb", 1000, "")] }
 }
 
-const FIXED: str = "'rm':false,'hotplug':false,'ro':false,'tran':'nvme'"
-const STICK: str = "'rm':true,'hotplug':true,'ro':false,'tran':'usb'"
-const USB: str = "'rm':false,'hotplug':true,'ro':false,'tran':'usb'"
-const SOLDERED: str = "'rm':false,'hotplug':false,'ro':false,'tran':null"
-const NOTHING: str = "'label':null,'fstype':null,'mountpoints':[],'model':null"
-
-fn whole(devices: [str]) -> std.json.Value { ic.fake.json(ic.os.crash.quoted("{'blockdevices':[${std.text.join(devices.to_vec(), ",")}]}")) }
-
-/// An Intentic OS laptop: its NVMe system disk, zram swap, a USB stick, a USB disk already open with a Windows reserved
-/// partition, a read-only stick with no partitions, an SD card, the eMMC beside it, and a USB disk the owner mounted for
-/// backups (part of the machine, so never listed).
-fn lsblk() -> std.json.Value {
-    whole([
-        holding("nvme0n1", "disk", 512110190592, "$FIXED,'label':null,'fstype':null,'mountpoints':[null],'model':'Samsung SSD 980 PRO 500GB'", [
-            device("nvme0n1p1", "part", 629145600, "$FIXED,'label':'EFI-SYSTEM','fstype':'vfat','mountpoints':['/boot/efi'],'model':null"),
-            device("nvme0n1p2", "part", 1073741824, "$FIXED,'label':'boot','fstype':'ext4','mountpoints':['/boot'],'model':null"),
-            device("nvme0n1p3", "part", 510407303168, "$FIXED,'label':'root','fstype':'xfs','mountpoints':['/var','/etc','/sysroot'],'model':null"),
-        ]),
-        device("zram0", "disk", 8589934592, "$SOLDERED,'label':null,'fstype':'swap','mountpoints':['[SWAP]'],'model':null"),
-        holding("sda", "disk", 7747928064, "$STICK,'label':null,'fstype':null,'mountpoints':[],'model':'DataTraveler 3.0 '", [
-            device("sda1", "part", 7385 * 1048576, "$STICK,'label':'KINGSTON','fstype':'vfat','mountpoints':[null],'model':null"),
-        ]),
-        holding("sdb", "disk", 1000204886016, "$USB,'label':null,'fstype':null,'mountpoints':[],'model':'Expansion HDD   '", [
-            device("sdb1", "part", 1000203091968, "$USB,'label':'Photos','fstype':'exfat','mountpoints':['/run/media/intentic/Photos'],'model':null"),
-            device("sdb2", "part", 16777216, "$USB,$NOTHING"),
-        ]),
-        device("sdc", "disk", 4026531840, "'rm':true,'hotplug':true,'ro':true,'tran':'usb','label':null,'fstype':'vfat','mountpoints':[],'model':'Flash Disk'"),
-        holding("mmcblk0", "disk", 63864569856, "$SOLDERED,$NOTHING", [
-            device("mmcblk0p1", "part", 63848939520, "$SOLDERED,'label':'CANON_DC','fstype':'exfat','mountpoints':[],'model':null"),
-        ]),
-        holding("mmcblk1", "disk", 31268536320, "$SOLDERED,$NOTHING", [
-            device("mmcblk1p1", "part", 31267487744, "$SOLDERED,'label':null,'fstype':'ext4','mountpoints':[],'model':null"),
-        ]),
-        device("mmcblk1boot0", "disk", 4194304, "'rm':false,'hotplug':false,'ro':true,'tran':null,$NOTHING"),
-        holding("sdd", "disk", 2000398934016, "$USB,'label':null,'fstype':null,'mountpoints':[],'model':'Backup Plus'", [
-            device("sdd1", "part", 2000397795328, "$USB,'label':'backups','fstype':'ext4','mountpoints':['/var/srv/backups'],'model':null"),
-        ]),
-    ])
-}
-
-test "only removable drives are listed and never one the machine uses" {
-    let found = drives(lsblk())
-    // Not the NVMe system disk, not zram, not the eMMC, not the backup disk mounted under /var, not a partition with no
-    // filesystem.
-    assert [drive.device.clone() for drive in found] == ["/dev/sda1", "/dev/sdb1", "/dev/sdc", "/dev/mmcblk0p1"]
-    assert found[0].disk == "/dev/sda" && found[2].disk == "/dev/sdc"
+test "every drives answer the contract shows is the shape made here" {
     provide { std.sys.Host } {
         let golden = ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json")
-        assert list_value(found) == ic.fake.part(golden, "/drives/0")
-        assert list_value(drives(whole([]))) == ic.fake.part(golden, "/drives/1")
+        assert list_value(drives(plugged_in())) == ic.fake.part(golden, "/drives/0")
+        assert list_value(drives(base.DrivesReply { drives: [] })) == ic.fake.part(golden, "/drives/1")
     }
-    assert drives(ic.fake.json("{}")).is_empty()
 }
 
-/// A USB disk with a locked partition whose volume is open at `place`, and a plain one.
-priv fn mapped(place: str) -> std.json.Value {
-    let volume = device("vg-home", "lvm", 1000, "$SOLDERED,'label':'home','fstype':'ext4','mountpoints':['$place'],'model':null")
-    let opened = holding("luks-1", "crypt", 1000, "$SOLDERED,'label':null,'fstype':'LVM2_member','mountpoints':[null],'model':null", [volume])
-    let locked = holding("sde1", "part", 1000, "$USB,'label':null,'fstype':'crypto_LUKS','mountpoints':[],'model':null", [opened])
-    let plain = device("sde2", "part", 1000, "$USB,'label':'spare','fstype':'vfat','mountpoints':[],'model':null")
-    whole([holding("sde", "disk", 2000, "$USB,$NOTHING", [locked, plain])])
-}
-
-/// An unlocked or assembled volume hangs below the partition it came from, and what it holds may be the machine itself.
-test "a drive the machine uses through a volume on it is never listed" {
-    assert drives(mapped("/var/home")).is_empty()
-    assert [drive.device.clone() for drive in drives(mapped("/run/media/intentic/home"))] == ["/dev/sde2"]
+test "a drive with no files on it is left out and an unknown kind is other" {
+    let found = drives(base.DrivesReply {
+        drives: [listed("", "/dev/sda", "usb", 1, "vfat"), listed("/dev/sdf1", "/dev/sdf", "floppy", 1, "vfat"), listed("/dev/sdg", "/dev/sdg", "usb", 1, "")],
+    })
+    assert found.len() == 1 && found[0].device == "/dev/sdf1" && found[0].kind == "other"
 }
 
 test "a drive is called by its label else its model else its kind" {
-    let found = drives(lsblk())
+    let found = drives(plugged_in())
     assert found[0].called() == "KINGSTON"
     assert found[2].called() == "Flash Disk"
     found[3].label = .None
     assert found[3].called() == "memory card"
-}
-
-test "older versions say a boolean as a number and one mount point" {
-    let old = whole([device("sdf", "disk", 1000, "'rm':'1','hotplug':'0','ro':'1','tran':null,'label':'OLD','fstype':'vfat','mountpoint':'/media/OLD','model':null")])
-    let found = drives(old)
-    assert found.len() == 1 && found[0].read_only && found[0].kind == "other"
-    assert found[0].mounted_at == .Some("/media/OLD")
 }

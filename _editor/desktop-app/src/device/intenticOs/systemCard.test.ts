@@ -20,12 +20,12 @@ import { BOOTED, STAGED } from "./golden.testing";
 const UNNAMED = { image: null, version: null, digest: null, timestamp: null };
 const ROLLBACK_QUEUED: IntenticOsStatus = { ...BOOTED, rollbackQueued: true, rebootRequired: true };
 
-// A staged update is applied, and a queued rollback only restarted into: bootc boots it next, staged image or not, and
+// A staged update is applied, and a queued rollback only restarted into: it starts next, staged image or not, and
 // queueing it again would undo it. While either waits, nothing that would replace it is offered.
 it.each<[string, IntenticOsStatus, (string | boolean | undefined)[]]>([
     [`nothing`, BOOTED, [undefined, undefined, undefined, true, true]],
     [`a staged update`, STAGED, [`update`, `2026.10.20.0`, `applyUpdate`, false, true]],
-    [`a staged update bootc does not name`, { ...STAGED, staged: UNNAMED }, [`update`, undefined, `applyUpdate`, false, true]],
+    [`a staged update with no version`, { ...STAGED, staged: UNNAMED }, [`update`, undefined, `applyUpdate`, false, true]],
     [`a queued rollback`, ROLLBACK_QUEUED, [`rollback`, `2026.10.06.0`, `reboot`, false, false]],
     [`both`, { ...STAGED, rollbackQueued: true }, [`rollback`, `2026.10.06.0`, `reboot`, false, false]],
 ])(`offers for the next boot, with %s waiting, what will not undo it`, (_, status, offers) => {
@@ -33,11 +33,11 @@ it.each<[string, IntenticOsStatus, (string | boolean | undefined)[]]>([
 });
 
 it(`reads the channel the next boot runs from its image's tag, a registry's port being none`, () => {
-    expect([`ghcr.io/intentic/os-desktop:beta@sha256:abc`, `localhost:5000/intentic/os`, `ghcr.io/intentic/os@sha256:abc`, `ghcr.io/intentic/os:`, null].map(tagOf)).toEqual(
+    expect([`https://intentic.dev/os/system:beta@sha256:abc`, `localhost:5000/os/system`, `intentic.dev/os/system@sha256:abc`, `https://intentic.dev/os/system:`, null].map(tagOf)).toEqual(
         [`beta`, undefined, undefined, undefined, undefined],
     );
     expect(nextChannelOf(BOOTED)).toBe(`stable`);
-    expect(nextChannelOf({ ...STAGED, staged: { ...UNNAMED, image: `ghcr.io/intentic/os-desktop:beta` } })).toBe(`beta`);
+    expect(nextChannelOf({ ...STAGED, staged: { ...UNNAMED, image: `https://intentic.dev/os/system:beta` } })).toBe(`beta`);
     expect(nextChannelOf({ ...STAGED, staged: UNNAMED })).toBe(`stable`);
 });
 

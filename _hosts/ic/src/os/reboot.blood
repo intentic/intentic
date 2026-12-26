@@ -3,9 +3,8 @@
 /// machine it does what it does before any restart it makes of a sandbox: it leaves each running one the daemon's resume
 /// ask ([[ic.sandbox.resume]]; `--no-resume` leaves the cut turns for a person) and says why on its volume
 /// ([[ic.sandbox.intent]]). Then it records which sandboxes ran (`/var/lib/intentic-os/expected-running.json`), which the
-/// next boot's health check ([[ic.os.health]]) holds the machine to, and reboots through systemd. The image's
-/// `intentic-os-record` unit runs `ic os record` at every orderly shutdown too, so a reboot from anywhere else leaves the
-/// same record.
+/// next boot's health check ([[ic.os.health]]) holds the machine to, and tells the base to restart. The base runs `ic os
+/// record` on every way down too, so a restart from anywhere else leaves the same record.
 ///
 /// `ic os shutdown` goes down the same way and stays down: what it cut is picked up when someone presses the power button
 /// again. That needs a person at the machine, so an agent's command is refused it.
@@ -65,6 +64,9 @@ const OFF: Down = Down {
     now: "shutting down now.", noun: "shutdown",
 }
 
+/// The base answers before it takes the machine down.
+const DOWN_LIMIT: std.time.Duration = std.time.seconds(60)
+
 /// The orderly reboot every `--apply` and `ic os reboot` ends in.
 pub fn orderly() needs { ic.Device } fails { ic.Fail } { go_down(REBOOT)? }
 
@@ -80,7 +82,7 @@ pub fn shutdown() needs { ic.Device } fails { ic.Fail } {
 
 /// Each running sandbox asked to resume what this cuts and told why, the record written, then the machine told to go down. A
 /// sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going down: the
-/// shutdown unit records again on the way.
+/// base has them recorded again on the way.
 priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
     match (try ic.sandbox.listing.seen()) {
         .Ok(seen) => tell(seen, down),
@@ -91,7 +93,7 @@ priv fn go_down(down: Down) needs { ic.Device } fails { ic.Fail } {
         },
     }
     ic.ui.Screen.note(down.now)
-    try { ic.os.bootc.go_down(down.off)? } catch {
+    try { ic.os.base.tell(if down.off { .PowerOff } else { .Restart }, DOWN_LIMIT)? } catch {
         e => fail ic.Fail { said: "the ${down.noun} was refused: ${e.said}" },
     }
 }
@@ -108,6 +110,6 @@ fn tell(seen: [ic.sandbox.listing.Seen], down: Down) needs { ic.Device } {
     let slugs = running(seen)
     match (try write_expected(ic.os.Paths.here(), slugs)) {
         .Ok(_) => ic.ui.Screen.note(recorded_sentence(slugs)),
-        .Err(e) => ic.ui.Screen.warn("the running sandboxes were not recorded (${e.said}); the shutdown unit records them on the way down."),
+        .Err(e) => ic.ui.Screen.warn("the running sandboxes were not recorded (${e.said}); the system records them on the way down."),
     }
 }

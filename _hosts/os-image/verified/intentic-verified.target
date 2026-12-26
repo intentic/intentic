@@ -1,5 +1,0 @@
-[Unit]
-Description=Intentic OS verified boot laboratory
-Requires=intentic-attest.service
-After=intentic-attest.service
-AllowIsolate=no

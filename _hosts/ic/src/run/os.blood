@@ -37,11 +37,7 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         .Record => ic.os.reboot.record()?,
         .Health { wait } => ic.os.health.run(wait)?,
         .Pair { port, no_lan, no_console } => ic.os.pair.run(ic.os.pair.Args { port, no_lan, no_console })?,
-        .Recovery(recovery) => match recovery {
-            .Show { json } => ic.os.recovery.show(json)?,
-            .Acknowledge => ic.os.recovery.acknowledge()?,
-        },
-        .Nvidia { json } => ic.os.nvidia.status(json)?,
+        .Recovery(recovery) => match recovery { .Show { json } => ic.os.recovery.show(json)? },
         rest => settings(rest)?,
     }
 }

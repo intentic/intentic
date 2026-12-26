@@ -147,7 +147,7 @@ test "a path on the drive is taken only where its name says" {
         std.sys.Fs.symlink("/etc", "$root/out")?
         std.sys.Fs.symlink("$around/elsewhere", "$root/beside")?
         std.sys.Fs.symlink("DCIM/100CANON", "$root/latest")?
-        let drive = ic.os.drives.plugged.drives(ic.os.drives.plugged.lsblk())[0].clone()
+        let drive = ic.os.drives.plugged.drives(ic.os.drives.plugged.plugged_in())[0].clone()
         assert on_drive(drive, root, "")?.stat.kind is .Dir
         let place = on_drive(drive, root, "DCIM/100CANON")?
         assert place.at == "$root/DCIM/100CANON" && place.stat.kind is .Dir

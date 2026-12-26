@@ -565,8 +565,8 @@ pub fn parse_inside(text: &str) -> Inside {
 }
 
 /// The machine's swap from the doctor script's `swap=<name> <KiB>` lines, one per line of `/proc/swaps` with its heading
-/// among them: (on a disk, in zram), in bytes. A `/dev/zram*` device is zram (zram-generator's, as Intentic OS makes
-/// one at boot, or any other). None when no line came back at all, which means the file was not read, since it always
+/// among them: (on a disk, in zram), in bytes. A `/dev/zram*` device is zram (what Intentic OS makes at boot,
+/// zram-generator's, or any other). None when no line came back at all, which means the file was not read, since it always
 /// has its heading. Pure.
 pub fn machine_swap(text: &str) -> Option<(u64, u64)> {
     let lines: Vec<&str> = text
@@ -1231,7 +1231,7 @@ mod tests {
             machine_swap(rog),
             Some((23_068_672 * 1024, 12_582_908 * 1024))
         );
-        // An Intentic OS box of 32 GiB: its zram alone (min(ram / 2, 8 GiB), zram-generator.conf), no disk swap.
+        // An Intentic OS box of 32 GiB: its zram alone (half its memory, at most 8 GiB), no disk swap.
         let intentic_os = "swap=Filename Size\nswap=/dev/zram0 8388604\n";
         let inside = parse_inside(&format!(
             "root=max\nworkload=1073741824\noverride=\n{intentic_os}"

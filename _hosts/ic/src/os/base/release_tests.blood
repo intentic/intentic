@@ -10,29 +10,29 @@ fn offered(version: str, hash: str, bytes: u64) -> base.Offer {
 }
 
 test "an update in place is staged and nothing else is" {
-    let made = deployments(ic.os.base.standing([("a", "1.0", "aa", true, false), ("b", "1.1", "bb", false, true)], "bb"), "stable", .None)
-    assert ic.json.text(made, "/status/staged/image/version") == .Some("1.1")
-    assert ic.fake.part(made, "/status/rollback").is_null()
-    assert ic.json.flag(made, "/status/rollbackQueued") == .Some(false)
-    assert ic.json.text(made, "/status/booted/image/imageDigest") == .Some("sha256:aa")
-    assert ic.json.text(made, "/spec/image/image") == .Some("https://intentic.dev/os/system:stable")
+    let made = between(ic.os.base.standing([("a", "1.0", "aa", true, false), ("b", "1.1", "bb", false, true)], "bb"), "stable", .None)
+    let image = "https://intentic.dev/os/system:stable"
+    assert made == Standing {
+        booted: Image { image: image.clone(), version: "1.0", digest: "sha256:aa" },
+        staged: .Some(Image { image, version: "1.1", digest: "sha256:bb" }),
+    }
 }
 
 test "the other system is the rollback and says when it is next" {
     for next in [false, true] {
-        let made = deployments(ic.os.base.standing([("a", "0.9", "99", false, next), ("b", "1.0", "aa", true, !next)], ""), "stable", .None)
-        assert ic.fake.part(made, "/status/staged").is_null()
-        assert ic.json.text(made, "/status/rollback/image/version") == .Some("0.9")
-        assert ic.json.flag(made, "/status/rollbackQueued") == .Some(next)
+        let made = between(ic.os.base.standing([("a", "0.9", "99", false, next), ("b", "1.0", "aa", true, !next)], ""), "stable", .None)
+        assert made.staged is .None
+        assert made.rollback.get()?.version == "0.9"
+        assert made.rollback_queued == next
     }
 }
 
 test "an empty second slot is no rollback" {
-    let made = deployments(
+    let made = between(
         ic.os.base.standing([("a", "1.0", "aa", true, true), ("b", "", "", false, false)], ""), "stable", .Some(offered("1.1", "bb", 0)),
     )
-    assert ic.fake.part(made, "/status/rollback").is_null()
-    assert ic.json.text(made, "/status/booted/cachedUpdate/imageDigest") == .Some("sha256:bb")
+    assert made.rollback is .None
+    assert made.newest.get()?.digest == "sha256:bb"
 }
 
 /// A machine that runs 1.0, whose blocks are `runs`, with `waiting` in its other slot.
@@ -83,7 +83,7 @@ test "a release is fetched and handed to the base and nothing of it stays" {
         assert ic.files.text("/var/lib/intentic-os/offer.json") == .Some(note)
         assert std.sys.Stdio.Capture.stdout_text()?.contains("downloaded 0 MB of 0 MB; the rest was already here.")
         // Only the newest that is out was looked at before.
-        assert ic.json.text(status()?, "/status/booted/cachedUpdate/version") == .Some("1.1")
+        assert standing()?.newest.get()?.version == "1.1"
     }
 }
 
@@ -124,7 +124,7 @@ test "a machine changes its channel only with that channels release in place" {
         let _note = puts("beta", runs)
         follow("beta")?
         assert followed() == "beta" && ic.files.text("/var/lib/intentic-os/channel") == .Some("beta\n")
-        assert ic.json.text(status()?, "/spec/image/image") == .Some("https://intentic.dev/os/system:beta")
+        assert standing()?.booted.image == "https://intentic.dev/os/system:beta"
     }
     provide { std.sys.Env.Test, std.sys.MemFs } { assert followed() == "stable" }
 }

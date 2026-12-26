@@ -1,15 +1,15 @@
 # The desktop edition's programs, laid over the server's root: a compositor, sound, notifications, a browser and the
 # Intentic app. They are ordinary packages with their libraries beside them, so they sit in /nix/store inside the
 # verified root, and nothing of them is on the path the machine starts by.
-{ pkgs }:
+{ pkgs, deb ? "" }:
 let
   inherit (pkgs) lib;
 
-  # The app as it was released. Its libraries are WebKit's and GTK's.
+  # The app as it was released, or `deb`. Its libraries are WebKit's and GTK's.
   app = pkgs.stdenv.mkDerivation rec {
     pname = "intentic-desktop";
     version = "1.468.0";
-    src = pkgs.fetchurl {
+    src = if deb != "" then /. + deb else pkgs.fetchurl {
       url = "https://github.com/intentic/intentic/releases/download/v${version}/Intentic-${version}-amd64.deb";
       sha256 = "7435d71e01f03743dd517883c905a4d92f8c25db89c69674af5f77f769ebeedf";
     };

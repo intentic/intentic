@@ -50,7 +50,7 @@ priv fn os_spec() -> ic.cli.Spec {
                 cuts)
                 """).not_with(["scheduled"]),
             ic.cli.flag("scheduled", """
-                The daily timer's run: stage as without it, but with `updates: off` in the policy say so and check
+                The system's own daily run: stage as without it, but with `updates: off` in the policy say so and check
                 nothing
                 """),
             ic.cli.flag("no_resume", """
@@ -58,7 +58,7 @@ priv fn os_spec() -> ic.cli.Spec {
                 it is back (and withdraw an earlier restart's ask that is still standing)
                 """).only_with("apply"),
         ]),
-        ic.cli.command("rollback", "Queue the previous OS deployment for the next boot", [
+        ic.cli.command("rollback", "Queue the previous system for the next boot", [
             ic.cli.flag("apply", "Reboot into it now, the orderly way"),
             ic.cli.flag("no_resume", """
                 Leave the agents' turns the reboot cuts for you (with --apply)
@@ -67,11 +67,11 @@ priv fn os_spec() -> ic.cli.Spec {
         ic.cli.command("channel", """
             Follow another channel of the same edition (stable, beta), staged for the next boot
             """, [
-            ic.cli.operand("name", "The channel: the image tag to follow, e.g. stable or beta").must(),
+            ic.cli.operand("name", "The channel to follow, e.g. stable or beta").must(),
         ]),
         ic.cli.command("reboot", """
             Reboot the orderly way: each running sandbox asked to resume what the reboot cuts, which sandboxes run
-            recorded for the next boot's health check, then systemd's reboot
+            recorded for the next boot's health check, then the machine told to restart
             """, [
             ic.cli.flag("no_resume", """
                 Leave the agents' turns the reboot cuts for you instead of having each sandbox pick them up again
@@ -87,11 +87,11 @@ priv fn os_spec() -> ic.cli.Spec {
                 """),
         ]),
         ic.cli.command("record", """
-            Record which sandboxes run now, for the next boot's health check (the shutdown unit runs this)
+            Record which sandboxes run now, for the next boot's health check (the system runs this on its way down)
             """, []),
         ic.cli.command("health", """
             This boot's health verdict: docker answers and every sandbox recorded as running answers again. Exit 0
-            healthy, 1 not (greenboot's required check)
+            healthy, 1 not (a new system's first start is kept or gone back from by it)
             """, [
             ic.cli.option("wait", """
                 How long to wait for everything to answer, in seconds
@@ -115,31 +115,19 @@ priv fn os_spec() -> ic.cli.Spec {
         os_clock_spec(),
         os_drives_spec(),
         os_recovery_spec(),
-        ic.cli.command("nvidia", """
-            The NVIDIA image's driver: which driver each NVIDIA card runs on, and the one step at a restart its
-            signing key may need from a person at the keyboard
-            """, [
-            ic.cli.flag("json", """
-                One line of JSON: {"image","version","cards":[{"address","driver"}],"key","secureBoot","password"};
-                every human line goes to stderr
-                """),
-        ]),
     ])
 }
 
 /// `ic os recovery`: its commands and arguments, and what the help says of them.
 priv fn os_recovery_spec() -> ic.cli.Spec {
     ic.cli.family("recovery", """
-        The encrypted disk's recovery key, kept until the owner says it is written down, and the boot menu's password
+        The encrypted disk's recovery key, which opens it without this machine
         """, [
-        ic.cli.command("show", "Show the saved disk key and boot menu password (requires root on a server)", [
+        ic.cli.command("show", "Show the disk's recovery key; asked at the machine's own screen", [
             ic.cli.flag("json", """
-                One line of JSON: {"recoveryKeys":[{"volume","uuid","key"}],"createdAt","acknowledged","bootMenu"}
+                One line of JSON: {"recoveryKeys":[{"volume","key"}]}, none when the disk is not encrypted
                 """),
         ]),
-        ic.cli.command("acknowledge", """
-            The owner has written the recovery key down: overwrite and delete the copy this machine keeps
-            """, []),
     ])
 }
 
@@ -393,8 +381,7 @@ priv fn os_devices_spec() -> ic.cli.Spec {
         Hand a sandbox this computer's game controllers or its hardware virtualization (Linux only; either edition)
         """, [
         ic.cli.command("serve", """
-            Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by
-            intentic-input.service
+            Keep every sandbox granted game controllers supplied with the ones plugged in; root, run by the system
             """, []),
         ic.cli.command("status", """
             Whether this computer can give each device now, and for every sandbox which it is granted

@@ -1,6 +1,6 @@
 namespace ic.os.drives.copy
 
-fn stick() -> ic.os.drives.plugged.Drive { ic.os.drives.plugged.drives(ic.os.drives.plugged.lsblk())[0].clone() }
+fn stick() -> ic.os.drives.plugged.Drive { ic.os.drives.plugged.drives(ic.os.drives.plugged.plugged_in())[0].clone() }
 
 test "an imports folder is named after the drive and the day" {
     let drive = stick()

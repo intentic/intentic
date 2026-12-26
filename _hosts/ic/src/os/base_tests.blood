@@ -1,8 +1,7 @@
 namespace ic.os.base
 
-/// Makes the test's machine one that runs Intentic OS's own system, which answers `replies` to these requests.
-fn scripted(replies: [(base.Request, base.Reply)]) needs { Replies, std.sys.Env, std.sys.Fs } {
-    ic.fake.file(ic.os.Paths.here().at(base.STATUS_SOCKET), "")
+/// Has the test's machine answer `replies` to these requests.
+fn scripted(replies: [(base.Request, base.Reply)]) needs { Replies } {
     for (request, reply) in replies { Replies.answers(std.json.encode(request), base.reply_text(reply)) }
 }
 
@@ -33,6 +32,17 @@ fn link(name: str, kind: str, address: str, network: str, signal: u64) -> base.L
 
 fn said<T>(result: Result<T, ic.Fail>) -> str { if result is .Err(e) { e.said.clone() } else { "" } }
 
+test "every network status the contract shows is what the mapping makes" {
+    provide { std.sys.Host } {
+        let examples = ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), "/networkStatus")
+        let wifi = link("wlan0", "wifi", "10.0.0.6/24", "Home Fiber", 72)
+        let cable = link("eth0", "ethernet", "10.0.0.5/24", "", 0)
+        let cases: Vec<Vec<base.Link>> = [[wifi], [cable], []]
+        let answers = [network_value(base.NetworkReply { links: links.clone(), online: true }) for links in cases]
+        assert answers == examples
+    }
+}
+
 test "a cable comes before wifi and a link without an address is none" {
     let cable = link("eth0", "ethernet", "10.0.0.5/24", "", 0)
     let wifi = link("wlan0", "wifi", "10.0.0.6/24", "Home Fiber", 72)
@@ -56,9 +66,7 @@ test "zones and their other names come out of the database" {
 
 test "a question goes to the socket anybody may ask on and an order to the owners" {
     provide { System.Scripted, std.sys.Env.Test, std.sys.MemFs } {
-        assert !here()
         scripted([(.Status, .Status(standing([], ""))), (.Restart, .Done), (.Wifi { scan: true }, .Refused { why: "there is no Wi-Fi" })])
-        assert here()
         assert status()?.release.version == "1.0"
         tell(.Restart, std.time.seconds(1))?
         assert said(try wifi(std.time.seconds(1))) == "there is no Wi-Fi."
