@@ -12,7 +12,7 @@ import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
-import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../../../client/sandbox/access/useOrgPolicy";
 import { registerMark } from "../../../tour/tourMarks";
 import { ACCOUNT_NUDGE, PLANS_OFFERED } from "../../accounts/accountNudge";
 

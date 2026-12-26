@@ -55,7 +55,9 @@
             "listEmpty": "Erlaubt keine"
         },
         "held": {
-            "notice": "{org} verwaltet diesen Teil der Sandbox. Du kannst ihn ansehen, Änderungen nimmt der Admin deiner Organisation vor."
+            "until": "{org} hat das bis {until} geöffnet.",
+            "adminLocked": "Für alle hier nur lesbar, außer für die Admins von {org}.",
+            "adminHidden": "Für alle hier ausgeblendet, außer für die Admins von {org}."
         },
         "console": {
             "couldntLoad": "Deine Organisationen konnten nicht geladen werden",
@@ -66,7 +68,8 @@
             "summary": "{role} · {count} Sandbox | {role} · {count} Sandboxes",
             "none": "Du bist in keiner Organisation. Persönliche Sandboxes funktionieren ohne.",
             "namePlaceholder": "Name, z. B. Gemeindeverwaltung Beispiel",
-            "create": "Organisation anlegen"
+            "create": "Organisation anlegen",
+            "waiting": "{count} Anfrage | {count} Anfragen"
         },
         "role": {
             "admin": "Admin",
@@ -114,7 +117,7 @@
             "couldntBind": "Diese Sandbox konnte nicht hinzugefügt werden",
             "couldntUnbind": "Diese Sandbox konnte nicht freigegeben werden",
             "applied": "Richtlinie v{version} gilt",
-            "pending": "wartet auf v{version}",
+            "pending": "Wartet auf v{version}",
             "policy": "Richtlinie · Version {version}",
             "savePolicy": "Als neue Version speichern",
             "members": "Personen",
@@ -125,21 +128,21 @@
             "noSandboxes": "Noch gehört keine Sandbox zu dieser Organisation.",
             "pickSandbox": "Wähle eine deiner Sandboxes",
             "bind": "Zur Organisation hinzufügen",
-            "bindNote": "Die Richtlinie gilt, bis ein Admin die Sandbox freigibt.",
+            "bindNote": "Die Admins der Organisation können sie dann öffnen und betreiben.",
             "membersOnly": "Zugang nur für Personen auf dieser Liste",
-            "policyReset": "kam am {date} ohne ihre Kopie der Richtlinie zurück und hat sie erneut erhalten",
+            "policyReset": "Kam am {date} ohne ihre Kopie der Richtlinie zurück und hat sie erneut erhalten",
             "policyScope": "Gilt für jede Sandbox dieser Organisation.",
             "legend": {
                 "title": "Wie ein Teil gehalten wird",
                 "open": "wie gewohnt änderbar.",
-                "locked": "sichtbar, nie änderbar, auch für den Besitzer.",
+                "locked": "sichtbar, nur von Admins änderbar.",
                 "hidden": "fehlt auch im Menü der Sandbox.",
-                "arrives": "Sandboxes übernehmen eine neue Version binnen Minuten."
+                "admins": "Admins können in jeder Sandbox alles ändern.",
+                "asks": "Alle anderen können fragen, ihre Anfrage kommt hierher."
             },
             "membersOnlyHint": {
                 "removed": "Wer hier entfernt wird, verliert den Zugang zu jeder Sandbox.",
-                "soon": "Binnen Minuten, ohne dass jemand in der Sandbox etwas tun muss.",
-                "owners": "Besitzer von Sandboxes sind nicht betroffen."
+                "soon": "Sofort, oder sobald die Sandbox wieder aufwacht."
             },
             "couldntRevoke": "Der Schlüssel konnte nicht widerrufen werden",
             "installSticks": "Intentic-OS-Installationssticks",
@@ -147,7 +150,17 @@
             "stickSavedOn": "Schlüsseldatei gespeichert am {date}",
             "stickComputers": "{count} PC | {count} PCs",
             "stickLastUsed": "zuletzt benutzt am {date}",
-            "stickNote": "Jeder damit installierte PC betreibt eine Sandbox dieser Organisation, die Ihnen gehört."
+            "stickNote": "Jeder damit installierte PC betreibt eine Sandbox dieser Organisation.",
+            "onlyYou": "Nur du kannst sie öffnen",
+            "onlyOwner": "Nur {owner} kann sie öffnen, bis die Admins zugelassen sind",
+            "cloud": "Cloud, bezahlt von {owner}",
+            "openedHere": "{section} ist hier offen",
+            "openedUntil": "{section} ist offen bis {until}",
+            "closeAgain": "Schließen",
+            "couldntClose": "Das Schließen hat nicht geklappt",
+            "letIn": "Admins zulassen",
+            "couldntLetIn": "Die Admins konnten nicht zugelassen werden",
+            "sandboxAway": "Die Sandbox hat nicht geantwortet. Öffne sie und versuche es noch einmal."
         },
         "working": {
             "saving": "Richtlinie von {name} wird gespeichert",
@@ -157,7 +170,57 @@
             "releasing": "Sandbox wird aus {name} freigegeben",
             "creating": "{name} wird gegründet",
             "makingInstallKey": "Installationsschlüssel für {name} wird erstellt",
-            "revokingInstallKey": "Installationsschlüssel von {name} wird widerrufen"
+            "revokingInstallKey": "Installationsschlüssel von {name} wird widerrufen",
+            "answering": "Anfrage an {name} wird beantwortet",
+            "lettingIn": "Admins von {name} werden zugelassen",
+            "closing": "Freigabe von {name} wird geschlossen"
+        },
+        "requests": {
+            "group": "Warten auf deine Antwort",
+            "answered": "In den letzten 7 Tagen beantwortet",
+            "agentOf": "Agent von {email}",
+            "couldntAnswer": "Deine Antwort konnte nicht gespeichert werden",
+            "more": "Mehr erlauben",
+            "decline": "Ablehnen",
+            "note": "Warum nicht? (optional)",
+            "allow": {
+                "hour": "Für eine Stunde erlauben",
+                "once": "Erlauben",
+                "sandbox": "Immer in {sandbox}",
+                "everyone": "Für alle"
+            },
+            "hint": {
+                "sandbox": "{section} bleibt dort offen, bis du es schließt",
+                "everyone": "{section} öffnet sich in jeder Sandbox"
+            },
+            "outcome": {
+                "hour": "Für eine Stunde erlaubt",
+                "once": "Erlaubt",
+                "sandbox": "In dieser Sandbox geöffnet",
+                "everyone": "Für alle geöffnet",
+                "declined": "Abgelehnt"
+            }
+        },
+        "terminal": {
+            "title": "Terminals",
+            "full-access": "Voller Zugriff",
+            "admins": "Admins",
+            "hint": {
+                "title": "Wer in einer Sandbox ein Terminal öffnen darf.",
+                "reach": "Ein Terminal erreicht dort jede Datei, auch die mit den Einstellungen.",
+                "agents": "Agenten führen Befehle in jedem Fall für alle aus.",
+                "sync": "Das Synchronisieren von Dateien mit einem Computer gehört dazu."
+            }
+        },
+        "overview": {
+            "label": "Organisation",
+            "title": "Diese Sandbox gehört zu {org}.",
+            "you": "Du",
+            "theirs": "bestimmt einige ihrer Einstellungen",
+            "yours": "arbeitest darin wie in jeder anderen",
+            "ask": "Was festgelegt ist, sagt es dir und lässt dich fragen.",
+            "letInHeader": "Die Admins von {org} zulassen?",
+            "letInNote": "Sie öffnen und betreiben diese Sandbox wie du, und sie bleibt bei {org}, wenn du gehst."
         }
     },
     "a11yKit": {
@@ -6470,7 +6533,8 @@
                 "org": "{org} verwaltet {place}",
                 "aiAccounts": "Kein KI-Konto ist mit dir geteilt",
                 "sealed": "{place} ist privat",
-                "guided": "Das ändert, wer deinen Assistenten eingerichtet hat"
+                "guided": "Das ändert, wer deinen Assistenten eingerichtet hat",
+                "orgTerminal": "Terminals sind bei {org} den Admins vorbehalten"
             },
             "note": {
                 "owner": "Du kannst dich umsehen. Ändern kann hier nur der Eigentümer.",
@@ -6480,23 +6544,35 @@
                 "agentsOff": "Du kannst mitlesen. Agenten auszuführen ist für dich hier ausgeschaltet.",
                 "guest": "Das ist nicht mit dir geteilt.",
                 "area": "Dieser Ordner ist nicht mit dir geteilt.",
-                "org": "{org} verwaltet das. Du kannst es ansehen, Änderungen nimmt der Admin deiner Organisation vor.",
+                "org": "{org} verwaltet das. Du kannst dich umsehen.",
                 "aiAccounts": "Du kannst mitlesen. Ein Modell auszuführen braucht ein mit dir geteiltes KI-Konto.",
                 "sealed": "Diese Unterhaltung ist privat. Nur ihre Leser können darin lesen oder schreiben.",
                 "sealedUntil": "Du kannst das bis {until} lesen. Schreiben können nur ihre Leser.",
                 "sealedUntilBy": "Du kannst das bis {until} lesen. Schreiben können nur die Leser, die {author} gewählt hat.",
-                "guided": "Dein Assistent wurde für dich eingerichtet. Wer ihn eingerichtet hat, ändert das."
+                "guided": "Dein Assistent wurde für dich eingerichtet. Wer ihn eingerichtet hat, ändert das.",
+                "orgTerminal": "Terminals sind bei {org} den Admins vorbehalten. Ein Agent kann Befehle für dich ausführen."
             },
             "line": {
                 "ask": "Bitte den Eigentümer um Zugriff. Es öffnet sich hier, sobald er ihn gewährt.",
                 "asked": "Du hast den Eigentümer um Zugriff gebeten. Es öffnet sich hier, sobald er ihn gewährt.",
-                "org": "Änderungen hier nimmt der Admin deiner Organisation vor.",
+                "org": "Bitte die Admins, es zu öffnen. Es öffnet sich hier, sobald sie zustimmen.",
                 "sealed": "Bitte ihren Autor, sie dir zu zeigen.",
-                "guided": "Frag, wer diese Sandbox verwaltet."
+                "guided": "Frag, wer diese Sandbox verwaltet.",
+                "orgTerminal": "Bitte einen Agenten im Chat, das Nötige auszuführen."
             },
             "ask": "Zugriff anfragen",
             "asked": "Angefragt",
-            "askFailed": "Deine Anfrage konnte nicht gesendet werden."
+            "askFailed": "Deine Anfrage konnte nicht gesendet werden.",
+            "org": {
+                "ask": "Änderung anfragen",
+                "again": "Erneut anfragen",
+                "why": "Wofür? (optional)",
+                "send": "Anfragen",
+                "waiting": "{org} wurde gefragt. Es öffnet sich, sobald zugestimmt wird.",
+                "declined": "{org} hat abgelehnt.",
+                "declinedNote": "{org} hat abgelehnt: „{note}“",
+                "failed": "{org} konnte nicht gefragt werden. Versuche es gleich noch einmal."
+            }
         }
     },
     "connect": {
@@ -7453,9 +7529,12 @@
             "declining": "„{title}“ wird abgelehnt",
             "waitsOn": {
                 "maintainer": "Wartet auf die Antwort eines Maintainers.",
-                "owner": "Wartet auf die Antwort des Eigentümers."
+                "owner": "Wartet auf die Antwort des Eigentümers.",
+                "org": "Wartet auf einen Admin von {org}. Du kannst inzwischen weitermachen."
             },
-            "onRole": "Zu {role} hinzugefügt"
+            "onRole": "Zu {role} hinzugefügt",
+            "orgAllowed": "Deine Organisation hat das erlaubt.",
+            "notNeeded": "Nicht mehr nötig"
         },
         "capability": {
             "connecting": "{name} wird verbunden",
@@ -10622,7 +10701,8 @@
             "lockedOwn": "Deinen eigenen Zugriff ändert der Eigentümer oder jemand mit vollem Zugriff.",
             "lockedFull": "Vollen Zugriff ändert der Eigentümer oder jemand anderes mit vollem Zugriff.",
             "aiAccountsOwnAlways": "Wer ein Konto selbst verbunden hat, kann immer darauf arbeiten, ob angehakt oder nicht.",
-            "peopleManagedBy": "Leute einladen und Zugriff ändern kann der Eigentümer, jemand mit vollem Zugriff oder jemand, dem Personen und Zugriff übertragen wurden."
+            "peopleManagedBy": "Leute einladen und Zugriff ändern kann der Eigentümer, jemand mit vollem Zugriff oder jemand, dem Personen und Zugriff übertragen wurden.",
+            "orgAdmin": "Admin von {org}"
         },
         "sandboxAgent": {
             "agentSettingsCategory": "Kategorie der Agenteneinstellungen",

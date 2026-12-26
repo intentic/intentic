@@ -274,6 +274,8 @@ export const NeedSchema = z.object({
     outcome: z.string().optional().describe("How it ended, in the daemon's words, once it has."),
     told: NeedToldSchema.optional().describe("How the agent heard the outcome, once it has."),
     unattended: z.boolean().optional().describe("Raised by a turn nobody was watching, so the card waited for whoever came next."),
+    org: z.string().max(120).optional().describe("The organisation whose admins answer it, because it changes what they hold here. Absent: the people of this sandbox do."),
+    orgAllowed: z.boolean().optional().describe("An admin of the organisation allowed this one, so the people of this sandbox may finish it though the section stays held."),
     outside: z.string().optional().describe("Outside content a turn that asked for it had taken in: the guardrails never approve it without a card."),
 });
 export type Need = z.infer<typeof NeedSchema>;

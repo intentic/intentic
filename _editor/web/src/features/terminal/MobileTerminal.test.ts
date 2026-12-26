@@ -19,7 +19,7 @@ jest.doMock(`../../models/terminal/useTerminalPanel`, () => ({
     globalTerminalSource: {},
     useTerminalPanel: () => ({ requested, surfaced: ref(undefined), openFocused }),
 }));
-jest.doMock(`../../components/heldPlace`, () => ({ useHeldPlace: () => ({ open: ref(true), refused: ref(undefined) }) }));
+jest.doMock(`../../components/heldPlace`, () => ({ useHeldTerminal: () => ({ open: ref(true), refused: ref(undefined) }) }));
 jest.doMock(`./TerminalPanel.vue`, () => ({ default: { props: [`initial`], render: () => null } }));
 
 const { default: MobileTerminal } = await import("./MobileTerminal.vue");

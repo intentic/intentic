@@ -35,6 +35,7 @@ import {
     LocalDnsBodySchema,
     LocalDnsConfirmBodySchema,
     LocalDnsConfirmedSchema,
+    OrgAskBodySchema,
     OrgPolicyAnswerSchema,
     OrgPolicyFetchBodySchema,
     PlatformIdentitySchema,
@@ -268,6 +269,16 @@ export const PLATFORM_INGRESS = {
         answer: "json",
         input: OrgPolicyFetchBodySchema,
         output: OrgPolicyAnswerSchema,
+    },
+    // Something the organisation holds here, asked of its admins, or an ask taken back.
+    orgAsk: {
+        method: "POST",
+        path: "/sandbox/org-ask",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: OrgAskBodySchema,
+        output: IngressOkSchema,
     },
     // Its owner's name for it and its logo, for an export bundle.
     presentation: { method: "POST", path: "/sandbox/presentation", auth: "connect", body: "json", answer: "json", output: PresentationSchema },

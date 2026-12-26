@@ -32,6 +32,9 @@ const roster = async () => {
     return file;
 };
 
+// Held to the organisation's policy, its admins not let in: org-ownership.integration.test.ts has the sandbox that is its own.
+const notJoined = { to: async () => false };
+
 const holder = async (policy: OrgPolicy | undefined) => {
     const orgPolicy = createOrgPolicyHolder({ authRoot: mkdtempSync(join(tmpdir(), "org-roster-")), logger: createLogger(testConfig) });
     if (policy !== undefined) {
@@ -54,12 +57,12 @@ test("the people list is digests salted by the organisation, and fences only whe
 test("the roster as the daemon reads it leaves out a person the organisation no longer lists, at once", async () => {
     const file = await roster();
     const orgPolicy = await holder(membersOnly(["clerk@gmina.test", "leaver@gmina.test"]));
-    const members = fencedMembers(file, orgPolicy);
+    const members = fencedMembers(file, orgPolicy, notJoined);
     expect((await members.list()).map((member) => member.email)).toEqual(["clerk@gmina.test", "leaver@gmina.test"]);
     await orgPolicy.accept(membersOnly(["clerk@gmina.test"], 2));
     expect((await members.list()).map((member) => member.email)).toEqual(["clerk@gmina.test"]);
     // A personal sandbox's roster reads as its file says.
-    expect((await fencedMembers(file, await holder(undefined)).list()).map((member) => member.email)).toEqual(["clerk@gmina.test", "leaver@gmina.test"]);
+    expect((await fencedMembers(file, await holder(undefined), notJoined).list()).map((member) => member.email)).toEqual(["clerk@gmina.test", "leaver@gmina.test"]);
 });
 
 test("a policy that arrives takes the leaver off the roster file, closes what they hold and says so in the audit trail", async () => {
@@ -99,7 +102,7 @@ test("the holder tells a listener the policy boot read, then each one after", as
 test("a grant to someone the organisation does not list is refused, and one to a member goes through", async () => {
     const file = await roster();
     const orgPolicy = await holder(membersOnly(["clerk@gmina.test", "new@gmina.test"]));
-    const app = createApp(services({ orgPolicy, members: fencedMembers(file, orgPolicy) }));
+    const app = createApp(services({ orgPolicy, members: fencedMembers(file, orgPolicy, notJoined) }));
     const grant = (email: string) =>
         app.request("/members", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, tier: "viewer" }) });
     const outsider = await grant("outsider@example.com");

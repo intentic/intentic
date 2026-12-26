@@ -4,7 +4,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { t } from "@intentic/ui/i18n";
 import { formatChord } from "../../../workbench/commands/keybindings";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
-import { belowMaintainer } from "../../../components/heldPlace";
+import { terminalRefused } from "../../../components/heldPlace";
 
 // The right-click menu both file surfaces (the tree, the home) build: one list, so a verb never exists in one and not
 // the other, and the wording of a bulk verb ("Delete 3 items") is decided once. Each surface supplies its own rows in
@@ -292,7 +292,7 @@ export const entryMenuItems = (input: EntryMenuInput): MenuItem[] => {
     const { head = [], lead = [], tail = [], verbs } = input;
     const opening = [...head, ...askRow(input)];
     // A terminal is a maintainer's (components/heldPlace.ts): below one, no row opening a socket that would be refused.
-    const terminal = input.target?.type === `dir` && !input.multi && verbs.openTerminal !== undefined && !belowMaintainer();
+    const terminal = input.target?.type === `dir` && !input.multi && verbs.openTerminal !== undefined && !terminalRefused();
     return [
         ...opening,
         ...(opening.length > 0 ? [{ separator: true }] : []),

@@ -9,7 +9,7 @@ import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { useTerminalFloating } from "../../features/terminal/terminalFloating";
 import { useQuickOpen } from "../../workbench/commands/useQuickOpen";
 import { doorTo } from "../../workbench/navigation/doors";
-import { useHeldDoor } from "../../components/heldPlace";
+import { useTerminalDoor } from "../../components/heldPlace";
 import { t } from "@intentic/ui/i18n";
 
 // Core shell's built-in actions: what the shell can *do*, against the panels it owns. Where these commands can take
@@ -20,7 +20,7 @@ export function useShellCommands(): void {
     const terminal = useTerminalPanel();
     // A terminal is a maintainer's (components/heldPlace.ts): below one its commands are not offered at all, rather than
     // listed and doing nothing, since the daemon refuses the socket they would open.
-    const terminalDoor = useHeldDoor();
+    const terminalDoor = useTerminalDoor();
     const chat = useChatFloating();
     const terminalFloat = useTerminalFloating();
     const browsersFloat = useBrowsersFloating();

@@ -55,7 +55,9 @@
             "listEmpty": "N'en permet aucun"
         },
         "held": {
-            "notice": "{org} gère cette partie du sandbox. Vous pouvez la consulter, mais les modifications sont faites par l'administrateur de votre organisation."
+            "until": "{org} a ouvert ceci jusqu'à {until}.",
+            "adminLocked": "En lecture seule pour tous ici, sauf les administrateurs de {org}.",
+            "adminHidden": "Masqué pour tous ici, sauf les administrateurs de {org}."
         },
         "console": {
             "couldntLoad": "Impossible de charger vos organisations",
@@ -66,7 +68,8 @@
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxes",
             "none": "Vous ne faites partie d'aucune organisation. Les sandboxes personnels fonctionnent sans.",
             "namePlaceholder": "Nom, p. ex. Mairie d'Exemple",
-            "create": "Créer l'organisation"
+            "create": "Créer l'organisation",
+            "waiting": "{count} demande | {count} demandes"
         },
         "role": {
             "admin": "Administrateur",
@@ -113,8 +116,8 @@
             "couldntRemove": "Impossible de retirer cette personne",
             "couldntBind": "Impossible d'ajouter ce sandbox",
             "couldntUnbind": "Impossible de libérer ce sandbox",
-            "applied": "politique v{version} en vigueur",
-            "pending": "en attente de la v{version}",
+            "applied": "Politique v{version} en vigueur",
+            "pending": "En attente de la v{version}",
             "policy": "Politique · version {version}",
             "savePolicy": "Enregistrer comme nouvelle version",
             "members": "Personnes",
@@ -125,21 +128,21 @@
             "noSandboxes": "Aucun sandbox n'appartient encore à cette organisation.",
             "pickSandbox": "Choisissez un de vos sandboxes",
             "bind": "Ajouter à l'organisation",
-            "bindNote": "La politique s'applique jusqu'à ce qu'un administrateur libère le sandbox.",
+            "bindNote": "Les administrateurs de l'organisation pourront l'ouvrir et le gérer.",
             "membersOnly": "Donner l'accès seulement aux personnes de cette liste",
-            "policyReset": "est revenu sans sa copie de la politique le {date} et l'a reçue à nouveau",
+            "policyReset": "Est revenu sans sa copie de la politique le {date} et l'a reçue à nouveau",
             "policyScope": "S'applique à chaque sandbox de cette organisation.",
             "legend": {
                 "title": "Comment une partie est tenue",
                 "open": "modifiable comme d'habitude.",
-                "locked": "visible, jamais modifiable, propriétaire compris.",
+                "locked": "visible, modifié seulement par les administrateurs.",
                 "hidden": "disparaît aussi du menu du sandbox.",
-                "arrives": "Les sandboxes adoptent une nouvelle version en quelques minutes."
+                "admins": "Les administrateurs peuvent tout modifier dans chaque sandbox.",
+                "asks": "Les autres peuvent demander, et leur demande arrive ici."
             },
             "membersOnlyHint": {
                 "removed": "Retirer quelqu'un ici le retire de chaque sandbox.",
-                "soon": "En quelques minutes, sans action de personne dans le sandbox.",
-                "owners": "Les propriétaires des sandboxes ne sont pas concernés."
+                "soon": "Aussitôt, ou au prochain réveil du sandbox."
             },
             "couldntRevoke": "Impossible de révoquer cette clé",
             "installSticks": "Clés USB d'installation d'Intentic OS",
@@ -147,7 +150,17 @@
             "stickSavedOn": "Fichier de clé enregistré le {date}",
             "stickComputers": "{count} PC | {count} PC",
             "stickLastUsed": "dernière utilisation le {date}",
-            "stickNote": "Chaque PC installé avec lui exécute un sandbox de cette organisation, dont vous êtes propriétaire."
+            "stickNote": "Chaque PC installé avec lui exécute un sandbox de cette organisation.",
+            "onlyYou": "Vous seul pouvez l'ouvrir",
+            "onlyOwner": "Seul {owner} peut l'ouvrir tant qu'il n'a pas laissé entrer les administrateurs",
+            "cloud": "Cloud, payé par {owner}",
+            "openedHere": "{section} est ouvert ici",
+            "openedUntil": "{section} est ouvert jusqu'à {until}",
+            "closeAgain": "Fermer",
+            "couldntClose": "Impossible de fermer",
+            "letIn": "Laisser entrer les administrateurs",
+            "couldntLetIn": "Impossible de laisser entrer les administrateurs",
+            "sandboxAway": "Le sandbox n'a pas répondu. Ouvrez-le, puis réessayez."
         },
         "working": {
             "saving": "Enregistrement de la politique de {name}",
@@ -157,7 +170,57 @@
             "releasing": "Libération d'une sandbox de {name}",
             "creating": "Création de {name}",
             "makingInstallKey": "Création d'une clé d'installation pour {name}",
-            "revokingInstallKey": "Révocation d'une clé d'installation de {name}"
+            "revokingInstallKey": "Révocation d'une clé d'installation de {name}",
+            "answering": "Réponse à une demande à {name}",
+            "lettingIn": "Ouverture aux administrateurs de {name}",
+            "closing": "Fermeture de ce que {name} a ouvert"
+        },
+        "requests": {
+            "group": "En attente de votre réponse",
+            "answered": "Traitées ces 7 derniers jours",
+            "agentOf": "Agent de {email}",
+            "couldntAnswer": "Impossible d'enregistrer votre réponse",
+            "more": "Autoriser davantage",
+            "decline": "Refuser",
+            "note": "Pourquoi ? (facultatif)",
+            "allow": {
+                "hour": "Autoriser une heure",
+                "once": "Autoriser",
+                "sandbox": "Toujours dans {sandbox}",
+                "everyone": "Pour tous"
+            },
+            "hint": {
+                "sandbox": "{section} y reste ouvert jusqu'à ce que vous le fermiez",
+                "everyone": "{section} s'ouvre dans tous les sandboxes"
+            },
+            "outcome": {
+                "hour": "Autorisé une heure",
+                "once": "Autorisé",
+                "sandbox": "Ouvert dans ce sandbox",
+                "everyone": "Ouvert pour tous",
+                "declined": "Refusé"
+            }
+        },
+        "terminal": {
+            "title": "Terminaux",
+            "full-access": "Accès complet",
+            "admins": "Administrateurs",
+            "hint": {
+                "title": "Qui peut ouvrir un terminal dans un sandbox.",
+                "reach": "Un terminal atteint tous ses fichiers, y compris ceux de ses réglages.",
+                "agents": "Les agents exécutent des commandes pour tous dans les deux cas.",
+                "sync": "La synchronisation des fichiers avec un ordinateur en fait partie."
+            }
+        },
+        "overview": {
+            "label": "Organisation",
+            "title": "Ce sandbox appartient à {org}.",
+            "you": "Vous",
+            "theirs": "décide de certains de ses réglages",
+            "yours": "y travaillez comme dans tout autre",
+            "ask": "Ce qui est tenu le dit, et vous laisse demander.",
+            "letInHeader": "Laisser entrer les administrateurs de {org} ?",
+            "letInNote": "Ils ouvrent et gèrent ce sandbox comme vous, et il reste à {org} si vous partez."
         }
     },
     "a11yKit": {
@@ -6470,7 +6533,8 @@
                 "org": "{org} gère {place}",
                 "aiAccounts": "Aucun compte d'IA n'est partagé avec vous",
                 "sealed": "{place} est privé",
-                "guided": "Seule la personne qui a configuré votre assistant change cela"
+                "guided": "Seule la personne qui a configuré votre assistant change cela",
+                "orgTerminal": "{org} réserve les terminaux à ses administrateurs"
             },
             "note": {
                 "owner": "Vous pouvez regarder. Seul le propriétaire peut modifier les choses ici.",
@@ -6480,23 +6544,35 @@
                 "agentsOff": "Vous pouvez suivre la conversation. Le lancement d'agents est désactivé pour vous ici.",
                 "guest": "Ceci n'est pas partagé avec vous.",
                 "area": "Ce dossier n'est pas partagé avec vous.",
-                "org": "{org} gère ceci. Vous pouvez le consulter, mais les modifications passent par l'administrateur de votre organisation.",
+                "org": "{org} gère ceci. Vous pouvez regarder.",
                 "aiAccounts": "Vous pouvez suivre la conversation. Lancer un modèle demande un compte d'IA partagé avec vous.",
                 "sealed": "Cette conversation est privée. Seuls ses lecteurs peuvent y lire ou écrire.",
                 "sealedUntil": "Vous pouvez la lire jusqu’à {until}. Seuls ses lecteurs peuvent y écrire.",
                 "sealedUntilBy": "Vous pouvez la lire jusqu’à {until}. Seuls les lecteurs choisis par {author} peuvent y écrire.",
-                "guided": "Votre assistant a été configuré pour vous. La personne qui l’a fait change cela."
+                "guided": "Votre assistant a été configuré pour vous. La personne qui l’a fait change cela.",
+                "orgTerminal": "{org} réserve les terminaux à ses administrateurs. Un agent peut exécuter des commandes pour vous."
             },
             "line": {
                 "ask": "Demandez l'accès au propriétaire. Il s'ouvrira ici dès qu'il l'accordera.",
                 "asked": "Vous avez demandé l'accès au propriétaire. Il s'ouvrira ici dès qu'il l'accordera.",
-                "org": "Les modifications ici passent par l'administrateur de votre organisation.",
+                "org": "Demandez à ses administrateurs de l'ouvrir. Cela s'ouvrira ici dès qu'ils acceptent.",
                 "sealed": "Demandez à son auteur de vous la montrer.",
-                "guided": "Demandez à qui gère cette sandbox."
+                "guided": "Demandez à qui gère cette sandbox.",
+                "orgTerminal": "Demandez à un agent dans le chat d'exécuter ce qu'il vous faut."
             },
             "ask": "Demander l'accès",
             "asked": "Demandé",
-            "askFailed": "Votre demande n'a pas pu être envoyée."
+            "askFailed": "Votre demande n'a pas pu être envoyée.",
+            "org": {
+                "ask": "Demander à modifier",
+                "again": "Redemander",
+                "why": "Pour quoi faire ? (facultatif)",
+                "send": "Demander",
+                "waiting": "La demande est chez {org}. Cela s'ouvrira dès qu'ils acceptent.",
+                "declined": "{org} a refusé.",
+                "declinedNote": "{org} a refusé : « {note} »",
+                "failed": "Impossible de demander à {org}. Réessayez dans un instant."
+            }
         }
     },
     "connect": {
@@ -7453,9 +7529,12 @@
             "declining": "Refus de « {title} »",
             "waitsOn": {
                 "maintainer": "En attente de la réponse d’un mainteneur.",
-                "owner": "En attente de la réponse du propriétaire."
+                "owner": "En attente de la réponse du propriétaire.",
+                "org": "En attente d'un administrateur de {org}. Vous pouvez continuer entre-temps."
             },
-            "onRole": "Ajouté à {role}"
+            "onRole": "Ajouté à {role}",
+            "orgAllowed": "Votre organisation l'a autorisé.",
+            "notNeeded": "Plus nécessaire"
         },
         "capability": {
             "connecting": "Connexion de {name}",
@@ -10622,7 +10701,8 @@
             "lockedOwn": "Votre propre accès est modifié par le propriétaire ou une personne ayant l’accès complet.",
             "lockedFull": "L’accès complet est modifié par le propriétaire ou une autre personne ayant l’accès complet.",
             "aiAccountsOwnAlways": "Qui a connecté un compte lui-même peut toujours travailler dessus, coché ou non.",
-            "peopleManagedBy": "Le propriétaire, une personne ayant l’accès complet ou à qui l’on a confié Personnes et accès invite des gens et change les accès."
+            "peopleManagedBy": "Le propriétaire, une personne ayant l’accès complet ou à qui l’on a confié Personnes et accès invite des gens et change les accès.",
+            "orgAdmin": "Administrateur de {org}"
         },
         "sandboxAgent": {
             "agentSettingsCategory": "Catégorie de paramètres de l'agent",

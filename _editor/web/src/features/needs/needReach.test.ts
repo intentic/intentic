@@ -20,6 +20,9 @@ jest.doMock("../../client/sandbox/access/useAccess", () => ({
 }));
 jest.doMock("../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail: email }) }));
 
+const orgAdmin = ref(false);
+jest.doMock("../../client/sandbox/access/useOrgPolicy", () => ({ useOrgPolicy: () => ({ admin: orgAdmin }) }));
+
 const { useNeedReach } = await import("./needReach");
 
 const need = (subject: Need[`subject`]): Need => ({
@@ -46,6 +49,7 @@ afterEach(() => {
     refused.value = undefined;
     email.value = `viewer@acme.dev`;
     tier.value = undefined;
+    orgAdmin.value = false;
 });
 
 it(`refuses nothing while the reader's access is not known yet`, () => {
@@ -72,4 +76,17 @@ it.each<[MemberTier, boolean, boolean, boolean, boolean]>([
     const reach = useNeedReach();
     expect([PAYMENT, SEND, SECRET, STACK].map(reach.mayAnswer)).toEqual([payment, send, secret, stack]);
     expect([PAYMENT, SEND].map(reach.waiter)).toEqual([`owner`, `maintainer`]);
+});
+
+// What the sandbox's organisation holds is answered by its admins; somebody who runs the sandbox may only take it back.
+it(`leaves a need its organisation holds to the organisation's admins, whoever runs the sandbox`, () => {
+    tier.value = `owner`;
+    const held = { ...SECRET, org: `Gmina` };
+    const reach = useNeedReach();
+    expect([reach.mayAnswer(held), reach.waiter(held), reach.mayTakeBack(held), reach.mayTakeBack(SECRET)]).toEqual([false, `org`, true, false]);
+    orgAdmin.value = true;
+    expect([reach.mayAnswer(held), reach.mayTakeBack(held)]).toEqual([true, false]);
+    orgAdmin.value = false;
+    tier.value = `writer`;
+    expect(reach.mayTakeBack(held)).toBe(false);
 });

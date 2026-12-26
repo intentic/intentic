@@ -97,6 +97,11 @@ const grantsUnread = computed<NoticeModel | undefined>(() =>
 const fencesUnknown = computed(() => grantsUnread.value !== undefined || roster.value === undefined);
 const grantOf = (address: string) => grants.value.find((grant) => grant.email === address.toLowerCase());
 
+// The admins of the organisation this sandbox belongs to, who run it by being that: drawn among the people, with nothing
+// here to change or take away (an admin is made and unmade in the organisation).
+const orgAdmins = computed(() => grants.value.filter((grant) => grant.org !== undefined && !isMe(grant.email)));
+const byOrg = (address: string): boolean => grantOf(address)?.org !== undefined;
+
 // What a person's access is as the panel edits it: the daemon's row, or the platform's tier alone for one it never wrote.
 const accessOf = (member: InviteRecord): AccessDraft => draftOf(grantOf(member.email), member.tier);
 const wordOf = (member: InviteRecord): string => ACCESS_WORDS[accessWord(accessOf(member))]();
@@ -159,7 +164,7 @@ const { words: newEmail, open: adding, clear: cancelAdd } = useKeptForm(`access.
 const validEmail = (value: string): boolean => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
 const newAddress = computed(() => newEmail.value.trim().toLowerCase());
 const newTaken = computed(
-    () => members.value.some((member) => member.email === newAddress.value) || newAddress.value === user.value?.email?.toLowerCase(),
+    () => byOrg(newAddress.value) || members.value.some((member) => member.email === newAddress.value) || newAddress.value === user.value?.email?.toLowerCase(),
 );
 // Said only once there is something to say it about: an address already here at once, one that is not an address only
 // after Enter was pressed on it, since a half-typed one is the next keystroke rather than a mistake.
@@ -205,7 +210,7 @@ const { busy, listing, load, notice, panelNotice, handover, clearNotice, invite,
 // The people grid's answer, for whoever manages people: a failed read says so above the grid and leaves it empty.
 // Their own record is their own card, first, rather than a tile among the others.
 const people = useLoaded(() => ({
-    data: listing.value ? undefined : members.value.filter((member) => !isMe(member.email)),
+    data: listing.value ? undefined : members.value.filter((member) => !isMe(member.email) && !byOrg(member.email)),
     error: undefined,
     fetching: listing.value && managesPeople.value,
     wanted: managesPeople.value,
@@ -286,6 +291,12 @@ watch(
                             </div>
                         </template>
                         <template #default="{ data: invited }">
+                            <PersonCard
+                                v-for="person in orgAdmins"
+                                :key="person.email"
+                                :email="person.email"
+                                :line="t(`sandbox.sandboxAccess.orgAdmin`, { org: person.org })"
+                            />
                             <PersonCard
                                 v-for="member in invited"
                                 :key="member.email"

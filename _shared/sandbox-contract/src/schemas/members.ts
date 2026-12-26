@@ -239,6 +239,7 @@ export const accessRefusal = (access: MemberAccess): string | undefined => (acce
 // One person on the roster as the daemon answers it. `areas` fences what of the workspace they reach, and with it which
 // assistants they may talk to: absent is the whole workspace, empty is nothing.
 export const MemberRowSchema = z.object({
+    org: z.string().optional().describe("The organisation this person runs the sandbox for, as one of its admins: their row follows the organisation and is not changed here."),
     email: z.string().describe("Who, lowercased."),
     tier: GrantedTierSchema.describe("The tier their access makes: maintainer when they manage the sandbox, else what `agents` and `edit` add up to."),
     areas: z.array(z.string()).optional().describe("The areas they may see, and their agents work in. Absent means the whole workspace."),

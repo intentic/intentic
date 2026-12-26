@@ -337,6 +337,8 @@ export const SandboxSummarySchema = z.object({
     // without one and from an older platform. For showing, opening and copying addresses only: the editor still talks to
     // `daemonUrl`, which no DNS change of the owner's can take away.
     ownDomain: z.string().optional(),
+    // (2026-12-26) The organisation it belongs to, whose admins run it; absent on a personal one and from an older platform.
+    org: z.object({ id: z.string(), name: z.string() }).optional(),
 });
 export type SandboxSummary = z.infer<typeof SandboxSummarySchema>;
 

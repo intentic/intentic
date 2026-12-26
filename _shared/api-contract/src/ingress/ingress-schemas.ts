@@ -1,4 +1,4 @@
-import { OrgPolicySchema } from "@intentic/sandbox-contract/schemas/organisation";
+import { OrgAskSchema, OrgPolicySchema } from "@intentic/sandbox-contract/schemas/organisation";
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { PASS_SCOPES } from "@intentic/sandbox-contract/protocol/doors/pass-scopes";
@@ -504,8 +504,26 @@ export const ingressRefusalOf = (body: string): string | undefined => {
  * daemon holds, so a bound sandbox cannot be loosened by cutting it off from the platform. */
 export const OrgPolicyFetchBodySchema = z.object({
     applied: z.number().int().min(1).optional().catch(undefined),
+    // (2026-12-26) Whether the organisation's admins may open and run this sandbox (sandbox daemon org/org-ownership.ts).
+    joined: z.boolean().optional().catch(undefined),
+    // Holds the ask up to `waitMs` while what it would be answered is still what `tag` names, so an admin's answer or a new
+    // policy reaches the sandbox at once. `tag` is the last answer's own, meaningless to the daemon.
+    tag: z.string().max(64).optional().catch(undefined),
+    waitMs: z.number().int().min(0).optional().catch(undefined),
 });
-export const OrgPolicyAnswerSchema = z.object({ policy: OrgPolicySchema.nullable() });
+export const OrgPolicyAnswerSchema = z.object({
+    policy: OrgPolicySchema.nullable(),
+    // Absent from a platform that holds no asks, which a daemon goes on asking on its own beat.
+    tag: z.string().max(64).optional(),
+});
+
+/* `POST /sandbox/org-ask` (2026-12-26): what a sandbox's people or its agent ask the organisation's admins for, or take
+ * back. The answer reaches the sandbox with its policy. `by` is who asked, as the sandbox verified them. */
+export const OrgAskBodySchema = z.union([
+    z.object({ ask: OrgAskSchema.pick({ section: true, need: true, title: true, why: true, by: true }) }),
+    z.object({ withdraw: z.string().min(1).max(64).describe("The agent's card that no longer waits.") }),
+]);
+export type OrgAskBody = z.infer<typeof OrgAskBodySchema>;
 
 /* Account-level report routing: who on this account owns a project, and the claims a sandbox holds (projects.ts). */
 

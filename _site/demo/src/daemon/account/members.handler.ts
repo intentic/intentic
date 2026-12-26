@@ -4,10 +4,14 @@ import { accessRequests, askAccess, grantAccess, grantProfile, grants, revokeAcc
 import { demoSelf } from "../../floors";
 import { DEMO_USER } from "../../platform";
 import type { Doors } from "../doors";
+import { orgAdminRows } from "./org.handler";
+
+// The roster as the editor reads it: the people granted, and the admins of the organisation it belongs to.
+const members = () => [...grants(), ...orgAdminRows()];
 
 // The enforced roster, mutable: the Access tab pushes its grant here first, and a guest's chips come back from it.
 export const membersDoors = {
-    list: () => ({ owner: `ada@acme.dev`, members: grants() }),
+    list: () => ({ owner: `ada@acme.dev`, members: members() }),
     // The refusals the real daemon makes on the spot (auth/members/members.routes.ts), through the contract's own rules: an
     // access no grant could make, a role that is not the tier the access makes, and a maintainer carrying a fence. A
     // maintainer may carry a list of credentials or AI accounts, as anyone may: managing and spending are separate answers.
@@ -16,7 +20,7 @@ export const membersDoors = {
         settleAccess(grant.email);
         if (grant.profile !== undefined) {
             grantProfile(grant.email, grant.profile, grant.emailSignIn, grant.manages);
-            return { members: grants() };
+            return { members: members() };
         }
         const access = memberAccess(grant);
         const refused = accessRefusal(access);
@@ -37,12 +41,12 @@ export const membersDoors = {
             manages: grant.manages,
             assistants: grant.assistants,
         });
-        return { members: grants() };
+        return { members: members() };
     },
     revoke: ({ email }) => {
         revokeAccess(email);
         settleAccess(email);
-        return { members: grants() };
+        return { members: members() };
     },
     // The page's own row is the platform's to drop, which the editor asks it next.
     leave: () => ({ ok: true }),

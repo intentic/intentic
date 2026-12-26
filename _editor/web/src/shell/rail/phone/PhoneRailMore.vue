@@ -9,7 +9,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
-import { useHeldDoor } from "../../../components/heldPlace";
+import { useHeldDoor, useTerminalDoor } from "../../../components/heldPlace";
 import { here, page } from "../../../lib/routes/links";
 import { tileShows } from "../tileShows";
 import { sandboxHubPath } from "../../../models/sandbox/sandboxNav";
@@ -31,6 +31,7 @@ const pins = useRailPins();
 const { canShip, isGuest } = useTier();
 // Connections is a maintainer's page: below that the row is no door (components/heldPlace.ts).
 const connects = useHeldDoor(`capabilities.list`);
+const terminalDoor = useTerminalDoor();
 
 const trigger = ref<HTMLButtonElement | null>(null);
 const open = ref(false);
@@ -54,7 +55,7 @@ interface BoxRow {
 // is the whole sandbox), the sandbox's own pages, and what it can reach. Settings is the
 // avatar's, as on the desktop.
 const boxRows = computed<readonly BoxRow[]>(() => [
-    ...(canShip.value ? [{ id: `terminal`, to: here(page.terminal()), label: t(`shared.terminal`), icon: `code` as const }] : []),
+    ...(canShip.value && terminalDoor.value ? [{ id: `terminal`, to: here(page.terminal()), label: t(`shared.terminal`), icon: `code` as const }] : []),
     { id: `sandbox`, to: sandboxHubPath(isGuest.value), label: t(`shared.sandboxHub`), icon: `box` },
     ...(connects.value ? [{ id: `capabilities`, to: here(page.capabilities()), label: t(`shell.words.addCapability`) }] : []),
 ]);

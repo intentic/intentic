@@ -181,6 +181,10 @@ const RUNTIME_DOMAINS = [
     // A block was made, kept, lifted or ended, or stopped something (blocks/blocks-service.ts): the Blocked list, and the
     // mark on what it stopped.
     { domain: "blocks", invalidates: [["blocks"]] },
+
+    // The organisation's policy moved (org/org-policy.ts): a rule its admins changed, a section they opened for a while and
+    // the moment it closes again, an answer to something asked. Held under the auth root, which no file push watches.
+    { domain: "org-policy", invalidates: [["org-policy"]] },
 ] as const satisfies readonly RuntimeDomainBinding[];
 
 export const RUNTIME_DOMAIN_BINDINGS: readonly RuntimeDomainBinding[] = RUNTIME_DOMAINS;

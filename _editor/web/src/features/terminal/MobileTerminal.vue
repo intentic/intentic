@@ -7,7 +7,7 @@ import { useTerminalsQuery } from "../../models/terminal/terminalsQuery";
 import { globalTerminalSource, useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import TerminalPanel from "./TerminalPanel.vue";
 import AccessGate from "../../components/access/AccessGate.vue";
-import { useHeldPlace } from "../../components/heldPlace";
+import { useHeldTerminal } from "../../components/heldPlace";
 import { t } from "@intentic/ui/i18n";
 import { onPhone } from "./touch/onPhone";
 
@@ -19,7 +19,7 @@ const route = useRoute();
 const router = useRouter();
 const { keyboardInset } = useDevice();
 // A terminal is a maintainer's: anyone below meets the gate here, never a socket that reconnects into a refusal.
-const { open, refused } = useHeldPlace();
+const { open, refused } = useHeldTerminal();
 const phone = computed(onPhone);
 // The bar holds the way back and the terminals on one line; the app's own above it would take three more of its rows.
 useOwnBar(() => open.value && phone.value);

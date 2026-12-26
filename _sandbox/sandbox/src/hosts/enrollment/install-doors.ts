@@ -1,4 +1,5 @@
 import { queueOnFile } from "@intentic/base/fs";
+import { orgTerminalRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { type SyncEnrollmentAnswer, SyncEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { type PeerEnrollmentRequest, PeerEnrollmentRequestSchema } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Context } from "hono";
@@ -20,7 +21,7 @@ import { syncFileProblem } from "./older-sync-file.js";
    pairing the handler checks itself. */
 
 type Files = Pick<FileGrant, "key" | "mode">;
-type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "syncPairings">;
+type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "orgPolicy" | "syncPairings">;
 
 // Facts about a computer and one public key.
 const SAID_BYTES = 256 * 1024;
@@ -129,6 +130,10 @@ export const enrollKey = async (c: Context<AppEnv>, services: Doors): Promise<Re
         const denied = await ownerDenied(services, c);
         if (denied !== undefined) {
             return denied;
+        }
+        const held = orgTerminalRefusal(await services.orgPolicy.current(), c.get("identity")?.email);
+        if (held !== undefined) {
+            return c.json({ error: held }, 403);
         }
     }
     if (key === undefined) {

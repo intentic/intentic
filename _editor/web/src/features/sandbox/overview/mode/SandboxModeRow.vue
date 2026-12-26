@@ -13,7 +13,7 @@ import { modeSwitchLines, useSandboxMode } from "../../../../models/sandbox/mode
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import ModeChoice from "../../../../parts/sandbox/ModeChoice.vue";
 import ModeHint from "../hints/ModeHint.vue";
-import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../../../client/sandbox/access/useOrgPolicy";
 import OverviewSettingRow from "../row/OverviewSettingRow.vue";
 import OverviewValue from "../row/OverviewValue.vue";
 

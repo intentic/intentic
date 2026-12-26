@@ -106,7 +106,7 @@ import { providerDisplayLabel } from "../../models/providers/providerCatalog";
 import { useChat } from "../../models/conversations/run/useChat";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import OrgHeldSection from "../organisations/OrgHeldSection.vue";
-import { useOrgPolicy } from "../organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../client/sandbox/access/useOrgPolicy";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../lib/routes/links";
 import SectionLink from "./SectionLink.vue";
@@ -284,7 +284,7 @@ const sectionOf = (row: SandboxSection): readonly HubTab[] => {
     if (row.embeds !== undefined && !canShip.value && embedded(row.slug) === undefined) {
         return [];
     }
-    // A section the sandbox's organisation hides leaves the index (organisations/useOrgPolicy.ts), as does one drawn from a
+    // A section the sandbox's organisation hides leaves the index (client/sandbox/access/useOrgPolicy.ts), as does one drawn from a
     // route this sandbox's daemon does not serve.
     if (orgHidden.value.has(row.slug) || (row.route !== undefined && !supportsRoute(row.route))) {
         return [];

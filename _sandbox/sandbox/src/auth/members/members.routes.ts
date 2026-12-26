@@ -220,6 +220,14 @@ const managerOf = (services: MembersRoutesDeps, { identity }: Pick<OrpcContext, 
     return services.auth === undefined ? { email: "", tier: "owner" } : undefined;
 };
 
+// An admin of the organisation runs its sandbox for as long as they are one (org/org-ownership.ts), so there is no row of
+// theirs here to change, take away or give up.
+const refuseOrgAdmin = (row: RosterRow | undefined): void => {
+    if (row?.org !== undefined) {
+        throw new ORPCError("FORBIDDEN", { message: `${row.email} runs this sandbox as an admin of ${row.org}: that is changed in the organisation, not here` });
+    }
+};
+
 const NAMELESS_CHANGE = "A change to the people on this sandbox is a signed-in person's own: this request names nobody.";
 
 // Refuses a request that may not make `change`: with peopleChangeRefusal's answer for the person it names, and a refusal
@@ -294,6 +302,7 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
             }
             return orUnavailable(async () => {
                 const before = await rosterRow(grant.email);
+                refuseOrgAdmin(before);
                 ensureChange(services, context, { email: grant.email, before, after: { tier: grant.tier, manages: grant.manages } });
                 // Made from the row at `revision` when the grant names one. A row moved since is answered with how it
                 // stands now: nothing is written, settled or revoked.
@@ -318,7 +327,9 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
             await ensureRight(services, context.headers, "people");
             const email = input.email.toLowerCase();
             return orUnavailable(async () => {
-                ensureChange(services, context, { email, before: await rosterRow(email) });
+                const before = await rosterRow(email);
+                refuseOrgAdmin(before);
+                ensureChange(services, context, { email, before });
                 await services.members.remove(email);
                 noteAudit({ target: email });
                 await settleRequest(services, email);
@@ -330,6 +341,7 @@ export const createMembersRoutes = (services: MembersRoutesDeps) => {
         leave: i.leave.handler(async ({ context }) => {
             const email = await leaver(services, context);
             return orUnavailable(async () => {
+                refuseOrgAdmin(await rosterRow(email.toLowerCase()));
                 // Normalized: the roster holds lowercase, but identity carries Google's claim as sent; raw form hits no row.
                 await services.members.remove(email.toLowerCase());
                 await settleRequest(services, email);

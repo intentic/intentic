@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OrgDetail } from "@intentic/api-contract";
-import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, ui, useKeptForm, useRemembered } from "@intentic/ui";
+import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, StatusBadge, ui, useKeptForm, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -9,7 +9,7 @@ import { useAccount } from "../../client/auth/useAccount";
 import { page, toHome } from "../../lib/routes/links";
 import { useOperation } from "../../workbench/operations/operations";
 import OrgDetailPanel from "./OrgDetailPanel.vue";
-import { createOrg, useOrgDetail, useOrgList } from "./orgConsole";
+import { createOrg, orgToShow, useOrgDetail, useOrgList } from "./orgConsole";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 
@@ -27,7 +27,8 @@ const orgs = computed(() => list.data.value?.orgs ?? []);
 const canCreate = computed(() => list.data.value?.canCreate === true);
 const pickedId = useRemembered<string | undefined>(`organisation.open`, undefined, `place`);
 // Read only while it is listed: one left since the reader was last here is nothing to read, and no failure either.
-const detail = useOrgDetail(computed(() => orgs.value.find(({ id }) => id === pickedId.value)?.id));
+const shown = computed<string | undefined>((shows) => orgToShow(orgs.value, pickedId.value, shows));
+const detail = useOrgDetail(shown);
 // A departing admin's answer is null: their console closes along with the list's refresh.
 const picked = computed(() => (detail.data.value === null ? undefined : detail.data.value));
 
@@ -114,7 +115,11 @@ const openInWorkspace = async (): Promise<void> => {
                 :description="t(`organisations.console.summary`, { role: t(`organisations.role.${org.role}`), count: org.sandboxCount }, org.sandboxCount)"
                 :selected="picked?.id === org.id"
                 @click="open(org.id)"
-            />
+            >
+                <template v-if="(org.waiting ?? 0) > 0" #meta>
+                    <StatusBadge variant="info" :label="t(`organisations.console.waiting`, { count: org.waiting }, org.waiting ?? 0)" />
+                </template>
+            </Row>
             <SkeletonRows v-if="list.isLoading.value" :rows="1" description />
             <RowNote v-if="list.isSuccess.value && orgs.length === 0">{{ t(`organisations.console.none`) }}</RowNote>
             <RowNote v-if="canCreate" variant="block">

@@ -87,6 +87,7 @@ import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { noteUsesDocument } from "../notes/note-uses.js";
+import { orgJoinedDocument } from "../org/org-ownership.js";
 import { hostEnrollmentsDocument, hostPairConsumedDocument, phoneEnrollmentsDocument, phonePairConsumedDocument, runnerEnrollmentsDocument, runnerPairConsumedDocument, syncPairConsumedDocument, webextEnrollmentsDocument, webextPairConsumedDocument } from "../peers/enrollment.js";
 import { peerToolsDocument } from "../peers/peer-tool-memory.js";
 import { phonePairingsDocument } from "../phones/phone-pairings.js";
@@ -282,6 +283,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     loopsDocument,
     needsDocument,
     noteUsesDocument,
+    orgJoinedDocument,
     hostEnrollmentsDocument,
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
@@ -319,10 +321,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
-    s2sThreadsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,

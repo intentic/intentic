@@ -15,7 +15,7 @@ import { hostedSummaryOf } from "./hosted/fly/hosted-state.js";
 import { ingressEnabled } from "./reachability.js";
 
 // The relations a summary is made from (`toSummary`).
-export const SUMMARISED = { hosted: true, ownDomain: SHOWN_DOMAIN } as const;
+export const SUMMARISED = { hosted: true, ownDomain: SHOWN_DOMAIN, org: { select: { id: true, name: true } } } as const;
 
 // Ingress's wildcard zone when the fabric is configured; a zone default alone must not flag a sandbox.
 const intenticZoneOf = (context: OrpcContext): string | undefined => (ingressEnabled(context.config) ? context.config.ingress.zone : undefined);
@@ -85,6 +85,8 @@ export const toSummary = async (
         listedKey?: string | null;
         // Absent likewise; reads as having no domain of its own.
         ownDomain?: ShownDomain | null;
+        // Absent likewise; reads as personal.
+        org?: { id: string; name: string } | null;
         // Hosted machine relation; optional so a caller that skipped the include reads as not-hosted, never crashes.
         hosted?: { region: string; warm: boolean; previousImage?: string | null; appName?: string; machineId?: string } | null;
         token: string;
@@ -101,6 +103,7 @@ export const toSummary = async (
     return {
         id: sandbox.id,
         name: sandbox.name,
+        ...(sandbox.org == null ? {} : { org: { id: sandbox.org.id, name: sandbox.org.name } }),
         image: sandbox.image,
         color: sandbox.color ?? null,
         daemonUrl: sandbox.daemonUrl,

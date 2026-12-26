@@ -1,9 +1,11 @@
 import type { OrgDetail } from "@intentic/api-contract";
 import {
     addMember,
+    answerAsk,
     bindSandbox,
     createOrg,
     detailOf,
+    endAsk,
     isMe,
     makeInstallKey,
     type OrgRefusal,
@@ -53,4 +55,6 @@ export const orgAnswers = {
         return { file: { platform: `https://api.example.test`, key }, org: detailOf(org) };
     },
     revokeInstallKey: ({ orgId, keyId }) => asAdmin(orgId, (org) => revokeInstallKey(org, keyId)),
+    answerAsk: ({ orgId, askId, answer, note }) => asAdmin(orgId, (org) => answerAsk(org, askId, answer, note)),
+    endAsk: ({ orgId, askId }) => asAdmin(orgId, (org) => endAsk(org, askId)),
 } satisfies NonNullable<PlatformRouter[`org`]>;

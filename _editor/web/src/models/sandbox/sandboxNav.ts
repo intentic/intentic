@@ -126,7 +126,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
                 // else. A setting about one thing stays with that thing: a secret's gate on Secrets, a member's role on
                 // Access, an area on Areas; Data protection links to them as it links to these.
                 // Maintainer, as the daemon refuses their reads and writes below; an organisation's Agent lock holds the
-                // three that write settings (organisations/useOrgPolicy.ts), since the daemon files their routes under it.
+                // three that write settings (client/sandbox/access/useOrgPolicy.ts), since the daemon files their routes under it.
                 key: `privacy`,
                 label: t(`sandbox.sandboxNav.privacy`),
                 icon: `lock`,
@@ -204,7 +204,7 @@ export const sandboxSections = (
 ): readonly SandboxSection[] =>
     builtInSections()
         .filter((section) => (guest ? section.slug === GUEST_SECTION : sectionOpens(section, canShip, holds)))
-        // What the sandbox's organisation hides (organisations/useOrgPolicy.ts) is no destination either.
+        // What the sandbox's organisation hides (client/sandbox/access/useOrgPolicy.ts) is no destination either.
         .filter((section) => !orgHidden.has(section.slug));
 
 /** A section's link, the default named outright. */

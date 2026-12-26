@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { OrgDetail, OrgRole } from "@intentic/api-contract";
-import type { OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
+import type { OrgSectionMode, OrgTerminal } from "@intentic/sandbox-contract/schemas/organisation";
 import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch, ui, useKeptForm } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { isSendKey } from "@intentic/ui/keys";
+import { formatUntil } from "@intentic/ui/time";
 import { computed, nextTick, ref } from "vue";
+import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { apiClient } from "../../lib/useApi";
 import { useOperations } from "../../workbench/operations/operations";
@@ -13,7 +15,8 @@ import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
 import InstallStickForm from "../../components/InstallStickForm.vue";
 import { saveKeyFile, type StickOptions } from "../../components/installStick";
 import OrgAccessPolicy from "./OrgAccessPolicy.vue";
-import { changeOrg, type OrgChange, orgScope } from "./orgConsole";
+import OrgRequests from "./OrgRequests.vue";
+import { changeOrg, joinOrg, type OrgChange, orgScope } from "./orgConsole";
 import { useOrgPolicyDraft } from "./useOrgPolicyDraft";
 import { usePageAdvanced } from "../../parts/sandbox/pageDetail";
 
@@ -25,6 +28,7 @@ const { org } = defineProps<{ org: OrgDetail }>();
 
 const t = useT();
 const { sandboxes } = useSandbox();
+const { user } = useAccount();
 const admin = computed(() => org.role === `admin`);
 // The preset's pins, who may be given access and the access profiles are the page's Advanced side (OrgConsole.vue).
 const advanced = usePageAdvanced();
@@ -41,9 +45,16 @@ const act = (name: string, change: OrgChange): Promise<OrgDetail | null | undefi
 // THE POLICY, edited as a draft and saved as one new edition: how each section is held, which groups of the
 // public-office preset every sandbox is pinned to (the daemon holds them on what it reads, whatever its files say), and
 // whether only the organisation's people may be given access (removing someone then removes them everywhere).
-const { profiles, ceiling, phoneRules, draft, pins, membersOnly, dirty, rules, expectedVersion, accept } = useOrgPolicyDraft(() => org);
+const { profiles, ceiling, phoneRules, draft, pins, membersOnly, terminal, dirty, rules, expectedVersion, accept } = useOrgPolicyDraft(() => org);
 const MODES: readonly OrgSectionMode[] = [`open`, `locked`, `hidden`];
 const modeOptions = computed(() => MODES.map((mode) => ({ value: mode, label: t(`organisations.mode.${mode}`) })));
+const TERMINALS: readonly OrgTerminal[] = [`full-access`, `admins`];
+const terminalOptions = computed(() => TERMINALS.map((who) => ({ value: who, label: t(`organisations.terminal.${who}`) })));
+const terminalFacts = computed<readonly HintFact[]>(() => [
+    { icon: `code`, text: t(`organisations.terminal.hint.reach`) },
+    { icon: `robot`, text: t(`organisations.terminal.hint.agents`) },
+    { icon: `sync`, text: t(`organisations.terminal.hint.sync`) },
+]);
 const savePolicy = async (): Promise<void> => {
     const input = { orgId: org.id, rules: rules.value, expectedVersion: expectedVersion.value };
     const saved = await act(`policy`, {
@@ -76,7 +87,8 @@ const modeLegend = computed<readonly HintFact[]>(() => [
     { icon: `unlock`, term: t(`organisations.mode.open`), text: t(`organisations.detail.legend.open`) },
     { icon: `lock`, term: t(`organisations.mode.locked`), text: t(`organisations.detail.legend.locked`) },
     { icon: `eye-slash`, term: t(`organisations.mode.hidden`), text: t(`organisations.detail.legend.hidden`) },
-    { icon: `clock`, text: t(`organisations.detail.legend.arrives`) },
+    { icon: `shield`, text: t(`organisations.detail.legend.admins`) },
+    { icon: `send`, text: t(`organisations.detail.legend.asks`) },
 ]);
 const presetFacts = computed<readonly HintFact[]>(() => [
     { icon: `arrow-up`, text: t(`organisations.preset.hint.stricter`) },
@@ -85,7 +97,6 @@ const presetFacts = computed<readonly HintFact[]>(() => [
 const membersOnlyFacts = computed<readonly HintFact[]>(() => [
     { icon: `sign-out`, text: t(`organisations.detail.membersOnlyHint.removed`) },
     { icon: `clock`, text: t(`organisations.detail.membersOnlyHint.soon`) },
-    { icon: `user`, text: t(`organisations.detail.membersOnlyHint.owners`) },
 ]);
 
 // THE PEOPLE.
@@ -122,7 +133,25 @@ const bind = async (): Promise<void> => {
     await act(`sandbox/bind/${sandboxId}`, {
         what: t(`organisations.working.binding`, { name: org.name }),
         failed: t(`organisations.detail.couldntBind`),
-        call: () => apiClient.org.bindSandbox({ orgId: org.id, sandboxId }),
+        // Adding it here is the owner's word on both sides: the sandbox hears it at once where it is awake, and where it
+        // is not its row says what is left to do.
+        call: async () => {
+            const bound = await apiClient.org.bindSandbox({ orgId: org.id, sandboxId });
+            return (await joinOrg(org.id, sandboxId)) ?? bound;
+        },
+    });
+};
+const letIn = async (sandboxId: string): Promise<void> => {
+    await act(`sandbox/join/${sandboxId}`, {
+        what: t(`organisations.working.lettingIn`, { name: org.name }),
+        failed: t(`organisations.detail.couldntLetIn`),
+        call: async () => {
+            const joined = await joinOrg(org.id, sandboxId);
+            if (joined === undefined) {
+                throw new Error(t(`organisations.detail.sandboxAway`));
+            }
+            return joined;
+        },
     });
 };
 const unbind = async (sandboxId: string): Promise<void> => {
@@ -136,15 +165,33 @@ const unbind = async (sandboxId: string): Promise<void> => {
 // once came back holding less than it had (its copy deleted, broken or restored) says when, as evidence for the admin.
 const applied = (held: number | undefined): string =>
     held === org.policyVersion ? t(`organisations.detail.applied`, { version: held }) : t(`organisations.detail.pending`, { version: org.policyVersion });
-const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): string =>
-    [
-        sandbox.ownerEmail,
-        applied(sandbox.policyApplied),
-        ...(sandbox.policyResetAt === undefined ? [] : [t(`organisations.detail.policyReset`, { date: formatDateTime(Date.parse(sandbox.policyResetAt)) })]),
-    ].join(` · `);
+// Whose account it is under is said only where it means something: the cloud machine somebody pays for, and one only its
+// owner can open yet.
+type OrgBox = NonNullable<OrgDetail[`sandboxes`]>[number];
+const mine = (sandbox: OrgBox): boolean => sandbox.ownerEmail.toLowerCase() === user.value?.email.toLowerCase();
+const standing = (sandbox: OrgBox): readonly string[] => {
+    if (sandbox.joined === false) {
+        return [mine(sandbox) ? t(`organisations.detail.onlyYou`) : t(`organisations.detail.onlyOwner`, { owner: sandbox.ownerEmail })];
+    }
+    return sandbox.cloud === true ? [t(`organisations.detail.cloud`, { owner: sandbox.ownerEmail })] : [];
+};
+const sandboxLine = (sandbox: OrgBox): string => [...standing(sandbox), applied(sandbox.policyApplied)].join(` · `);
+
+// What an admin's answer opened in one sandbox alone, closed again from here.
+const openedLine = ({ section, until }: NonNullable<OrgBox[`opened`]>[number]): string => {
+    const name = t(`organisations.section.${section}`);
+    return until === undefined ? t(`organisations.detail.openedHere`, { section: name }) : t(`organisations.detail.openedUntil`, { section: name, until: formatUntil(Date.parse(until)) });
+};
+const endAsk = async (askId: string): Promise<void> => {
+    await act(`ask/end/${askId}`, {
+        what: t(`organisations.working.closing`, { name: org.name }),
+        failed: t(`organisations.detail.couldntClose`),
+        call: () => apiClient.org.endAsk({ orgId: org.id, askId }),
+    });
+};
 
 // THE STICKS. A key file puts every PC installed with it in this organisation, each with a sandbox of its own that belongs
-// to the admin who saved the file. It is saved where the platform answers, so leaving the page meanwhile loses no key.
+// to the organisation. It is saved where the platform answers, so leaving the page meanwhile loses no key.
 const stickSaved = ref(false);
 const makeInstallKey = async ({ extras }: StickOptions): Promise<void> => {
     const made = await act(`install-key/make`, {
@@ -177,6 +224,8 @@ const installKeyLine = (key: NonNullable<OrgDetail[`installKeys`]>[number]): str
     <div class="flex flex-col gap-6">
         <Notice v-if="notice" :of="notice" />
 
+        <OrgRequests v-if="admin" :org="org" :answered="advanced" :busy="busy" :act="act" />
+
         <RowGroup :label="t(`organisations.detail.policy`, { version: org.policyVersion })">
             <template #info>
                 <FactsHint
@@ -189,6 +238,21 @@ const installKeyLine = (key: NonNullable<OrgDetail[`installKeys`]>[number]): str
                 <template #control>
                     <SegmentedControl v-if="admin" v-model="row.mode" :options="modeOptions" :aria-label="t(`organisations.section.${row.section}`)" size="xs" />
                     <span v-else class="text-xs text-subtle">{{ t(`organisations.mode.${row.mode}`) }}</span>
+                </template>
+            </Row>
+            <Row>
+                <template #title>
+                    {{ t(`organisations.terminal.title`) }}
+                    <FactsHint
+                        class="ml-1 align-[-0.125em]"
+                        :label="t(`settings.explainers.about`, { name: t(`organisations.terminal.title`) })"
+                        :title="t(`organisations.terminal.hint.title`)"
+                        :facts="terminalFacts"
+                    />
+                </template>
+                <template #control>
+                    <SegmentedControl v-if="admin" v-model="terminal" :options="terminalOptions" :aria-label="t(`organisations.terminal.title`)" size="xs" />
+                    <span v-else class="text-xs text-subtle">{{ t(`organisations.terminal.${terminal}`) }}</span>
                 </template>
             </Row>
         </RowGroup>
@@ -265,9 +329,27 @@ const installKeyLine = (key: NonNullable<OrgDetail[`installKeys`]>[number]): str
                 icon="box"
                 :title="sandbox.name"
                 :description="sandboxLine(sandbox)"
+                indent
             >
                 <template #control>
+                    <Button
+                        v-if="sandbox.joined === false && mine(sandbox)"
+                        :label="t(`organisations.detail.letIn`)"
+                        size="small"
+                        tier="boring"
+                        :disabled="busy"
+                        @click="letIn(sandbox.id)"
+                    />
                     <Button :label="t(`organisations.detail.unbind`)" size="small" tier="quiet" :disabled="busy" @click="unbind(sandbox.id)" />
+                </template>
+                <template v-if="(sandbox.opened ?? []).length > 0 || sandbox.policyResetAt !== undefined" #below>
+                    <ul class="flex flex-col gap-1 text-xs text-muted">
+                        <li v-if="sandbox.policyResetAt !== undefined">{{ t(`organisations.detail.policyReset`, { date: formatDateTime(Date.parse(sandbox.policyResetAt)) }) }}</li>
+                        <li v-for="one in sandbox.opened" :key="one.askId" class="flex items-center gap-2">
+                            {{ openedLine(one) }}
+                            <button type="button" :class="ui.textButton({ flush: true })" :disabled="busy" @click="endAsk(one.askId)">{{ t(`organisations.detail.closeAgain`) }}</button>
+                        </li>
+                    </ul>
                 </template>
             </Row>
             <RowNote v-if="(org.sandboxes ?? []).length === 0">{{ t(`organisations.detail.noSandboxes`) }}</RowNote>

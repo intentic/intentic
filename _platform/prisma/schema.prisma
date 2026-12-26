@@ -378,6 +378,10 @@ model Sandbox {
     // held policy was deleted, broken or restored from an older copy, and the platform sent it again. Kept as evidence
     // for the organisation's console; null for a sandbox that never did. Binding resets the edition record, not this.
     orgPolicyResetAt   DateTime?
+    // (2026-12-26) Whether its daemon said the organisation's admins may open and run it: its owner let them in, or it was
+    // the organisation's from its first start.
+    orgJoined          Boolean         @default(false)
+    orgAsks            OrgAsk[]
     // (2026-12-26) The computer this sandbox came up on by itself with an organisation's install key (OrgInstallKey below):
     // a digest its system makes from the computer's own serial numbers, the same after every install, so a computer
     // installed anew gets this sandbox back instead of another one. Null on every other sandbox, and once it is unbound.
@@ -1275,6 +1279,9 @@ model Organisation {
     members       OrgMember[]
     sandboxes     Sandbox[]
     installKeys   OrgInstallKey[]
+    asks          OrgAsk[]
+    // When its admins were last mailed that something is asked of them, so a busy morning is one mail (api org/org-asks.ts).
+    asksMailedAt  DateTime?
     createdAt     DateTime    @default(now())
     updatedAt     DateTime    @updatedAt
 
@@ -1282,8 +1289,7 @@ model Organisation {
 }
 
 // (2026-12-26) What an Intentic OS install stick carries so that every computer installed from it runs a sandbox of an
-// organisation from its first start (api org/install-keys.ts). Whoever saved it owns those sandboxes, and it works only
-// while they are an admin there. Revoking one deletes the row; the sandboxes it brought stay.
+// organisation from its first start (api org/install-keys.ts). It works only while whoever saved it is an admin there. Revoking one deletes the row; the sandboxes it brought stay.
 model OrgInstallKey {
     id         String       @id @default(cuid())
     orgId      String
@@ -1299,6 +1305,38 @@ model OrgInstallKey {
     @@index([orgId])
     @@index([userId])
     @@map("org_install_key")
+}
+
+// (2026-12-26) Something a sandbox's people or its agent asked an organisation's admins for, because the policy holds it
+// there, and their answer (api org/org-asks.ts; sandbox-contract OrgAskSchema). An answer of `hour` or `sandbox` is also
+// the opening itself: the section stands open in that sandbox until `until`, or until an admin ends it (`endedAt`).
+model OrgAsk {
+    id         String       @id @default(cuid())
+    orgId      String
+    org        Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+    sandboxId  String
+    sandbox    Sandbox      @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    section    String
+    // The agent's card it is about, by its id in the sandbox; null for a person asking to have the section opened.
+    need       String?
+    title      String
+    why        String?
+    // Who asked, by address, as the sandbox verified them.
+    askedBy    String
+    createdAt  DateTime     @default(now())
+    answer     String?
+    answeredBy String?
+    answeredAt DateTime?
+    note       String?
+    until      DateTime?
+    endedAt    DateTime?
+    // When the admins were mailed that it waits; null until a mail that counts it went out.
+    mailedAt   DateTime?
+
+    @@index([orgId, answeredAt])
+    @@index([sandboxId, answeredAt])
+    @@index([answeredAt, mailedAt])
+    @@map("org_ask")
 }
 
 // A person in an organisation, by address like SandboxMember: they need not have signed in yet, and the row is what

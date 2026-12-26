@@ -33,6 +33,7 @@ jest.doMock(`./sandbox/hosted/hosted-app-lock.js`, () => ({ withHostedAppLock: f
 
 const NOW = new Date(`2026-09-15T12:00:00Z`);
 const SUSPENDED_AT = new Date(`2026-09-10T08:00:00Z`);
+const SEATED = new Date(`2026-03-01T00:00:00Z`);
 
 const config = configSchema.parse({
     database: { url: `postgres://test` },
@@ -64,7 +65,7 @@ const empty = {
     standing: [] as { subjectHash: string; suspendedAt: Date | null; strikes: number; standingAt: Date | null; month: string | null; freeMinutes: number }[],
     // Keyed by an address rather than an account: organisations and their seats, and grants or invites to sandboxes.
     orgs: [] as { id: string; name: string; policy: { membersOnly?: boolean }; policyVersion: number }[],
-    seats: [] as { orgId: string; email: string; role: string }[],
+    seats: [] as { orgId: string; email: string; role: string; createdAt: Date }[],
     members: [] as { sandboxId: string; email: string }[],
     wallets: [] as { userId: string; network: string; address: string }[],
 };
@@ -414,11 +415,11 @@ describe(`what the account's address holds`, () => {
             { id: `o-team`, name: `Team`, policy: {}, policyVersion: 1 },
         );
         store.rows.seats.push(
-            { orgId: `o-alone`, email: `gone@example.test`, role: `admin` },
-            { orgId: `o-people`, email: `gone@example.test`, role: `member` },
-            { orgId: `o-people`, email: `stays@example.test`, role: `admin` },
-            { orgId: `o-team`, email: `gone@example.test`, role: `admin` },
-            { orgId: `o-team`, email: `colleague@example.test`, role: `admin` },
+            { orgId: `o-alone`, email: `gone@example.test`, role: `admin`, createdAt: SEATED },
+            { orgId: `o-people`, email: `gone@example.test`, role: `member`, createdAt: SEATED },
+            { orgId: `o-people`, email: `stays@example.test`, role: `admin`, createdAt: SEATED },
+            { orgId: `o-team`, email: `gone@example.test`, role: `admin`, createdAt: SEATED },
+            { orgId: `o-team`, email: `colleague@example.test`, role: `admin`, createdAt: SEATED },
         );
         store.rows.members.push({ sandboxId: `s2`, email: `gone@example.test` }, { sandboxId: `s2`, email: `friend@example.test` });
         return store;
@@ -429,8 +430,8 @@ describe(`what the account's address holds`, () => {
         flyWith();
         await eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW });
         expect(store.rows.seats).toEqual([
-            { orgId: `o-people`, email: `stays@example.test`, role: `admin` },
-            { orgId: `o-team`, email: `colleague@example.test`, role: `admin` },
+            { orgId: `o-people`, email: `stays@example.test`, role: `admin`, createdAt: SEATED },
+            { orgId: `o-team`, email: `colleague@example.test`, role: `admin`, createdAt: SEATED },
         ]);
         expect(store.rows.orgs).toEqual([
             { id: `o-people`, name: `People`, policy: { membersOnly: true }, policyVersion: 4 },
@@ -443,7 +444,7 @@ describe(`what the account's address holds`, () => {
 
     it(`is refused whole while the account is the only admin of an organisation others are in`, async () => {
         const store = seated();
-        store.rows.seats.splice(4, 1, { orgId: `o-team`, email: `colleague@example.test`, role: `member` });
+        store.rows.seats.splice(4, 1, { orgId: `o-team`, email: `colleague@example.test`, role: `member`, createdAt: SEATED });
         const fly = flyWith();
         const result = await deleteUserAccount(store.prisma, config, logger, `u1`, stripeWith().gateway);
         expect(result).toEqual({

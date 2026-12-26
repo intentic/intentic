@@ -7,6 +7,7 @@ import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { clientIp } from "../client-ip.js";
 import { decryptSecret } from "../crypto.js";
 import { requireFullAccess, requireOwnedSandbox, requireUser } from "../guards.js";
+import { heldBy } from "../org/org-holders.js";
 import { CloudflareTokenError, listZoneNames } from "./cloudflare.js";
 import { edgeTransports } from "./edge/edge-transports.js";
 import { getMachine, isFlyGone } from "./hosted/fly/fly.js";
@@ -56,12 +57,12 @@ const os = implement(apiContract).$context<OrpcContext>();
 const MACHINE_STATES = HostedStatusSchema.shape.machine.options;
 
 export const sandboxRoutes = {
-    // Every sandbox the caller owns or was granted access to, owned first; includes token + daemonUrl so the browser
+    // Every sandbox the caller runs or was granted access to, the ones they run first; includes token + daemonUrl so the browser
     // can reach each daemon directly.
     list: os.sandbox.list.handler(async ({ context }) => {
         const user = requireUser(context);
         const [owned, memberships] = await Promise.all([
-            context.prisma.sandbox.findMany({ where: { ownerId: user.id }, include: SUMMARISED, orderBy: { createdAt: `asc` } }),
+            context.prisma.sandbox.findMany({ where: heldBy(user), include: SUMMARISED, orderBy: { createdAt: `asc` } }),
             // Only accepted memberships surface a shared sandbox; queried through the membership row (not `some`)
             // because it carries the caller's tier.
             context.prisma.sandboxMember.findMany({
@@ -72,11 +73,12 @@ export const sandboxRoutes = {
             // Beside the rows, never after them: what the edge declares, which each row the edge fronts carries.
             ingressEnabled(context.config) ? edgeTransports.read(context.config) : undefined,
         ]);
+        const runs = new Set(owned.map(({ id }) => id));
         return {
             sandboxes: await Promise.all([
                 ...owned.map((sandbox) => toSummary(sandbox, `owner`, context)),
                 // Same fallback as toInviteRecord: an unrecognized stored tier degrades to the safest one.
-                ...memberships.map((membership) => toSummary(membership.sandbox, GrantedTierSchema.catch(`viewer`).parse(membership.tier), context)),
+                ...memberships.filter(({ sandboxId }) => !runs.has(sandboxId)).map((membership) => toSummary(membership.sandbox, GrantedTierSchema.catch(`viewer`).parse(membership.tier), context)),
             ]),
         };
     }),
@@ -405,7 +407,7 @@ export const sandboxRoutes = {
         const sandbox = await context.prisma.sandbox.findFirst({
             where: {
                 id: input.sandboxId,
-                OR: [{ ownerId: user.id }, { members: { some: { email: user.email.toLowerCase(), acceptedAt: { not: null } } } }],
+                OR: [heldBy(user), { members: { some: { email: user.email.toLowerCase(), acceptedAt: { not: null } } } }],
             },
             include: { hosted: true, owner: { select: { email: true } } },
         });

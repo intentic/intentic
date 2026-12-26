@@ -7,6 +7,7 @@ import { destroyQueuedApps, lockHostedSandbox, queueHostedTeardown } from "./san
 import { eraseStripeCustomer, queueStripeErasure } from "./sandbox/hosted/plan/hosted-plan.js";
 import type { StripeGateway } from "./sandbox/hosted/plan/hosted-plan-stripe.js";
 import { accountHoursOf, usageMonth } from "./sandbox/hosted/hosted-usage.js";
+import { handOver } from "./org/org-holders.js";
 import { lockOrganisation, rulesOf } from "./org/org-policy.js";
 import { purgeGoneShares } from "./share/share-lifecycle.js";
 import { type ChainReader, chainReader } from "./wallet/wallet-chain.js";
@@ -46,9 +47,10 @@ const assertWalletsEmpty = async (prisma: PrismaClient, chain: ChainReader, logg
     }
 };
 
-/* Refused while the account owns sandboxes an organisation holds: the organisation's work in them is not the person's to
- * erase with their account, and the erase would destroy them with no recovery window. An admin of the organisation releases
- * them first (org.unbindSandbox), or hands the account's work over. Read inside the erase's transaction, after it has taken
+/* Refused while an organisation's sandboxes are still under the account: the organisation's work in them is not the
+ * person's to erase with it, and the erase would destroy them with no recovery window. What another admin can take over
+ * has gone to them by now (org/org-holders.ts `handOver`); left is a cloud sandbox this account pays for, and any at all
+ * where no other admin has signed in. An admin releases those first (org.unbindSandbox). Read inside the erase's transaction, after it has taken
  * every owned sandbox's row lock: a bind takes the same lock (org.routes.ts), so one that committed first is seen here, and
  * one still waiting finds the sandbox gone. */
 const assertNoneInstitutional = async (tx: Prisma.TransactionClient, userId: string): Promise<void> => {
@@ -166,6 +168,11 @@ export const eraseAccount = async (
         // Memberships and invites are stored under the address as typed in lowercase (invite.routes.ts, org.routes.ts).
         const email = (await tx.user.findUnique({ where: { id: userId }, select: { email: true } }))?.email.toLowerCase();
         const seats = email === undefined ? [] : await lockedSeatsOf(tx, email);
+        // The organisations' sandboxes stay the organisations': they move to another admin before what is this account's goes.
+        for (const orgId of email === undefined ? [] : seats) {
+            // under each organisation's row lock, taken above
+            await handOver(tx, orgId, email ?? ``);
+        }
         // In id order, the one order every erase takes them in; each is the lock a provision's handoff and a release take.
         const sandboxes = await tx.sandbox.findMany({ where: { ownerId: userId }, select: { id: true }, orderBy: { id: `asc` } });
         for (const sandbox of sandboxes) {

@@ -1,11 +1,14 @@
 <!-- The one press every access refusal offers: ask the owner for what stood in the way. Once asked it becomes a fact, as
-     Request land does, and a refusal no grant can lift (an organisation's lock, the owner's own tier) draws nothing. -->
+     Request land does, and a refusal no grant can lift (the owner's own tier) draws nothing. What an organisation holds is
+     asked of its admins instead (OrgAsk.vue). -->
 <script setup lang="ts">
 import { Button, Icon } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import { OrgSectionSchema } from "@intentic/sandbox-contract/schemas/organisation";
 import { computed } from "vue";
 import type { AccessReason } from "../../client/sandbox/access/accessReason";
 import { useAccessRequest, wantOf } from "../../client/sandbox/access/accessRequest";
+import OrgAsk from "./OrgAsk.vue";
 
 const {
     reason,
@@ -23,10 +26,13 @@ const {
 
 const { asked, asking, failure, ask } = useAccessRequest();
 const askable = computed(() => wantOf(reason) !== undefined);
+// A section its admins can open; the terminal they keep to themselves is none.
+const held = computed(() => (reason.kind === `org` ? OrgSectionSchema.safeParse(reason.section).data : undefined));
 </script>
 
 <template>
-    <template v-if="askable">
+    <OrgAsk v-if="reason.kind === `org` && held !== undefined" :section="held" :org="reason.org" :tier="tier" :small="small" />
+    <template v-else-if="askable">
         <span v-if="asked" class="inline-flex shrink-0 items-center gap-1 text-2xs text-muted">
             <Icon name="clock" class="text-2xs" />{{ t(`common.access.asked`) }}
         </span>

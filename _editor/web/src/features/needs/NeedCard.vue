@@ -6,6 +6,7 @@ import { computed } from "vue";
 import ChatAgentCase from "../../components/card/ChatAgentCase.vue";
 import ChatCard from "../../components/ChatCard.vue";
 import NeedAnswer from "./NeedAnswer.vue";
+import NeedNotNeeded from "./NeedNotNeeded.vue";
 import NeedOutcome from "./NeedOutcome.vue";
 import { NEED_ICONS, needStatus, workingLine } from "../../models/needs/needStatus";
 import { useNeeds } from "../../models/needs/useNeeds";
@@ -23,7 +24,7 @@ const need = computed<Need | undefined>(() => needs.byId(props.needId) ?? props.
 const open = computed(() => need.value !== undefined && isOpenNeed(need.value));
 // A reader who may not answer reads the need and who it waits on, with no answers drawn. A release keeps its own card,
 // which names its approvers and answers only for them (NeedReleaseBody).
-const { mayAnswer, waiter } = useNeedReach();
+const { mayAnswer, waiter, mayTakeBack } = useNeedReach();
 const release = computed(() => need.value?.subject.kind === `release`);
 const answerable = computed(() => need.value !== undefined && (release.value || mayAnswer(need.value)));
 // A connection pressed for in this window draws its own steps where the button was.
@@ -36,8 +37,10 @@ const stepping = computed(() => {
 const saidBelow = computed(() => stepping.value || need.value?.subject.kind === `environment`);
 const working = computed(() => (need.value === undefined || (answerable.value && saidBelow.value) ? undefined : workingLine(need.value)));
 const unattended = computed(() => need.value?.unattended === true && answerable.value);
+// An organisation's admin said yes to what is left for a person here to do (a secret's value, which is never sent to them).
+const allowed = computed(() => need.value?.orgAllowed === true && answerable.value);
 // Anything to say above the kind's own answer: the agent's case first, since the decision rests on it.
-const lead = computed(() => Boolean(need.value?.why) || unattended.value || !answerable.value || working.value !== undefined);
+const lead = computed(() => Boolean(need.value?.why) || unattended.value || allowed.value || !answerable.value || working.value !== undefined);
 </script>
 
 <template>
@@ -47,14 +50,18 @@ const lead = computed(() => Boolean(need.value?.why) || unattended.value || !ans
             <div v-if="lead" class="chat-card-body flex flex-col gap-1.5">
                 <ChatAgentCase v-if="need.why" :text="need.why" />
                 <span v-if="unattended" class="text-2xs text-subtle">{{ t(`needs.card.unattended`) }}</span>
+                <span v-if="allowed" class="flex items-center gap-1.5 text-2xs text-muted">
+                    <Icon name="check" aria-hidden="true" class="shrink-0 text-success" />{{ t(`needs.card.orgAllowed`) }}
+                </span>
                 <span v-if="!answerable" class="flex items-center gap-1.5 text-2xs text-muted">
-                    <Icon name="lock" aria-hidden="true" class="shrink-0" />{{ t(`needs.card.waitsOn.${waiter(need)}`) }}
+                    <Icon name="lock" aria-hidden="true" class="shrink-0" />{{ t(`needs.card.waitsOn.${waiter(need)}`, { org: need.org ?? `` }) }}
                 </span>
                 <span v-if="working" class="flex items-center gap-1.5 text-2xs text-muted">
                     <Icon name="spinner" spin class="text-link" />{{ working }}
                 </span>
             </div>
             <NeedAnswer v-if="answerable" :need="need" />
+            <NeedNotNeeded v-else-if="mayTakeBack(need)" :need="need" />
         </template>
 
         <!-- Over: one line of what it ended as, with the case one press away. -->

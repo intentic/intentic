@@ -1,6 +1,7 @@
 import type { OrgDetail, OrgList } from "@intentic/api-contract";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, toValue } from "vue";
+import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { ACCOUNT_ORGS, ORG_DETAIL, ORG_LIST } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { apiClient } from "../../lib/useApi";
@@ -12,6 +13,9 @@ import { runOperation } from "../../workbench/operations/operations";
 // it shows, and a press there used to hand its answer up by an event once the platform replied: picking another
 // organisation, or leaving Settings, dropped it, so the list's counts went stale and a refusal went unsaid. The run now
 // outlives the panel, and a refusal no panel shows reaches the reader as the ledger's receipt.
+
+// How soon an open console shows a request made since it was read.
+const REREAD_MS = 20_000;
 
 const detailKey = (orgId: string): readonly unknown[] => [...ORG_DETAIL.every, orgId];
 
@@ -26,12 +30,22 @@ export const useOrgList = (enabled: MaybeRefOrGetter<boolean>) =>
         queryClient,
     );
 
+/**
+ * Which organisation the console opens: the one the reader picked, while they are in it; else the one it `shows`
+ * already, so answering its last request does not close it under them; else the one with requests waiting, which is
+ * what the admins' mail brings them here for; else their only one.
+ */
+export const orgToShow = (orgs: OrgList[`orgs`], picked: string | undefined, shows: string | undefined): string | undefined =>
+    (orgs.find(({ id }) => id === picked) ?? orgs.find(({ id }) => id === shows) ?? orgs.find(({ waiting }) => (waiting ?? 0) > 0) ?? (orgs.length === 1 ? orgs[0] : undefined))?.id;
+
 /** One organisation in detail; `null` once the reader left it (a departing admin's answer). */
 export const useOrgDetail = (orgId: MaybeRefOrGetter<string | undefined>) =>
     useQuery(
         {
             queryKey: computed(() => detailKey(toValue(orgId) ?? ``)),
             queryFn: (): Promise<OrgDetail | null> => apiClient.org.get({ orgId: toValue(orgId) ?? `` }),
+            // allow(product-polling): the platform pushes nothing to the editor, and an admin with the page open waits on what others ask and on sandboxes taking the policy.
+            refetchInterval: REREAD_MS,
             enabled: computed(() => toValue(orgId) !== undefined),
         },
         queryClient,
@@ -68,6 +82,21 @@ export const changeOrg = async (orgId: string, act: string, change: OrgChange): 
         },
     });
     return started.kind === `ran` && started.run.state === `done` ? started.run.value : undefined;
+};
+
+/**
+ * Lets the organisation's admins run a sandbox the reader owns: the owner's own word, given to that sandbox
+ * (POST /org/join) and never to the platform, whose say alone opens nobody's computer. Answers the organisation as it
+ * then stands, or undefined where the sandbox could not be reached.
+ */
+export const joinOrg = async (orgId: string, sandboxId: string): Promise<OrgDetail | undefined> => {
+    try {
+        await sandboxRpc.org.join({ orgId }, { context: { at: sandboxId } });
+        return await apiClient.org.get({ orgId });
+    } catch (error) {
+        console.warn(`organisation: ${sandboxId} could not let the admins in`, error);
+        return undefined;
+    }
 };
 
 /** Starts an organisation; answers it, or undefined when the platform refused (said where `account/org/new` is read). */

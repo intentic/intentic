@@ -67,6 +67,9 @@ export interface Answerer {
     readonly standing?: true;
     // (2026-12-21) A reply to the card an ask is drawn as (POST /agent/reply), whose own rule says who may answer it.
     readonly card?: true;
+    // (2026-12-26) An organisation's admin, on its page and not in this sandbox (org-asks.ts): nobody here saw the answer
+    // given, so a no wakes the conversation as a yes does.
+    readonly fromOrg?: true;
 }
 
 // What a person's answer did. `met` and `declined` settle the need; `working` is a yes still being carried out (a

@@ -5,7 +5,9 @@ import type { OrpcContext } from "../context.js";
 import { requireAdmin, requireUser } from "../guards.js";
 import { lockHostedSandbox } from "../sandbox/hosted/hosted-cleanup.js";
 import { mintInstallKey } from "./install-keys.js";
-import { lockOrganisation, rulesOf } from "./org-policy.js";
+import { answerAsk, asksOfOrg } from "./org-asks.js";
+import { handOver } from "./org-holders.js";
+import { lockOrganisation, NEW_ORG_RULES, orgSignal, rulesOf } from "./org-policy.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
 
@@ -59,7 +61,7 @@ const membershipIn = async (
 // caller removed or demoted by a change that committed first is answered as such, never let through on a stale read.
 const asAdmin = async <T>(context: OrpcContext, orgId: string, change: (tx: Prisma.TransactionClient, org: OrgRow) => Promise<T>): Promise<T> => {
     requireUser(context);
-    return context.prisma.$transaction(async (tx) => {
+    const done = await context.prisma.$transaction(async (tx) => {
         await lockOrganisation(tx, orgId);
         const { org, role } = await membershipIn(context, orgId, tx);
         if (role !== `admin`) {
@@ -67,6 +69,9 @@ const asAdmin = async <T>(context: OrpcContext, orgId: string, change: (tx: Pris
         }
         return change(tx, org);
     });
+    // Whatever moved, its sandboxes hold an ask open for it (org-policy-http.ts); one that finds nothing new asks again.
+    await context.wakeSignals.notify(orgSignal(orgId));
+    return done;
 };
 
 const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promise<OrgDetail> => {
@@ -74,18 +79,19 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
     if (role !== `admin`) {
         return base;
     }
-    const [members, sandboxes, installKeys] = await Promise.all([
+    const [members, sandboxes, installKeys, { asks, openedIn }] = await Promise.all([
         context.prisma.orgMember.findMany({ where: { orgId: org.id }, orderBy: { createdAt: `asc` }, select: { email: true, role: true, createdAt: true } }),
         context.prisma.sandbox.findMany({
             where: { orgId: org.id },
             orderBy: { createdAt: `asc` },
-            select: { id: true, name: true, lastSeenAt: true, orgPolicyApplied: true, orgPolicyResetAt: true, owner: { select: { email: true } } },
+            select: { id: true, name: true, lastSeenAt: true, orgPolicyApplied: true, orgPolicyResetAt: true, orgJoined: true, owner: { select: { email: true } }, hosted: { select: { id: true } } },
         }),
         context.prisma.orgInstallKey.findMany({
             where: { orgId: org.id },
             orderBy: { createdAt: `asc` },
             select: { id: true, createdAt: true, lastUsedAt: true, user: { select: { email: true } }, _count: { select: { sandboxes: true } } },
         }),
+        asksOfOrg(context.prisma, org.id, new Date()),
     ]);
     return {
         ...base,
@@ -95,7 +101,14 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
             addedAt: member.createdAt.toISOString(),
         })),
         sandboxes: sandboxes.map((sandbox) => {
-            const row: OrgSandbox = { id: sandbox.id, name: sandbox.name, ownerEmail: sandbox.owner.email };
+            const row: OrgSandbox = {
+                id: sandbox.id,
+                name: sandbox.name,
+                ownerEmail: sandbox.owner.email,
+                cloud: sandbox.hosted !== null,
+                joined: sandbox.orgJoined,
+                opened: openedIn(sandbox.id),
+            };
             if (sandbox.lastSeenAt !== null) {
                 row.lastSeenAt = sandbox.lastSeenAt.toISOString();
             }
@@ -114,7 +127,17 @@ const detailOf = async (context: OrpcContext, org: OrgRow, role: OrgRole): Promi
             ...(key.lastUsedAt === null ? {} : { lastUsedAt: key.lastUsedAt.toISOString() }),
             computers: key._count.sandboxes,
         })),
+        asks,
     };
+};
+
+/* A role somebody loses takes their hold on the organisation's sandboxes with it: the ones under their account go to another
+ * admin's (org-holders.ts). Only a sandbox whose machine they pay for stays under it. */
+const releaseHold = async (context: OrpcContext, tx: Prisma.TransactionClient, orgId: string, email: string): Promise<void> => {
+    const moved = await handOver(tx, orgId, email);
+    if (moved > 0) {
+        context.logger.info({ orgId, moved }, `org: the sandboxes under an account that is no longer an admin's were handed to another admin`);
+    }
 };
 
 // Re-reads the row after a write, so the answer is what the database now holds rather than what the write meant.
@@ -146,7 +169,7 @@ export const orgRoutes = {
         const rows = await context.prisma.orgMember.findMany({
             where: { email: user.email.toLowerCase() },
             orderBy: { createdAt: `asc` },
-            select: { role: true, org: { select: { id: true, name: true, _count: { select: { sandboxes: true } } } } },
+            select: { role: true, org: { select: { id: true, name: true, _count: { select: { sandboxes: true, asks: { where: { answeredAt: null } } } } } } },
         });
         return {
             orgs: rows.map((row) => ({
@@ -154,18 +177,19 @@ export const orgRoutes = {
                 name: row.org.name,
                 role: roleOf(row.role),
                 sandboxCount: row.org._count.sandboxes,
+                ...(roleOf(row.role) === `admin` ? { waiting: row.org._count.asks } : {}),
             })),
             canCreate: await mayCreate(context),
         };
     }),
-    // The creator is its first admin; an organisation starts with every section open, the same as a personal sandbox.
+    // The creator is its first admin; it starts with every section open and the rules in NEW_ORG_RULES.
     create: os.org.create.handler(async ({ context, input }) => {
         const user = requireUser(context);
         if (!(await mayCreate(context))) {
             throw new ORPCError(`FORBIDDEN`, { message: `on this platform, organisations are started by its operators` });
         }
         const org = await context.prisma.organisation.create({
-            data: { name: input.name, members: { create: { email: user.email.toLowerCase(), role: `admin` } } },
+            data: { name: input.name, policy: NEW_ORG_RULES, members: { create: { email: user.email.toLowerCase(), role: `admin` } } },
             select: { id: true, name: true, policy: true, policyVersion: true },
         });
         return detailOf(context, org, `admin`);
@@ -203,6 +227,8 @@ export const orgRoutes = {
             });
             if (existing === null) {
                 await raiseIfMembersOnly(tx, org);
+            } else if (roleOf(existing.role) === `admin` && input.role !== `admin`) {
+                await releaseHold(context, tx, input.orgId, email);
             }
         });
         return freshDetail(context, input.orgId);
@@ -220,6 +246,7 @@ export const orgRoutes = {
             const gone = await tx.orgMember.deleteMany({ where: { orgId: input.orgId, email } });
             if (gone.count > 0) {
                 await tx.sandboxMember.deleteMany({ where: { email, sandbox: { orgId: input.orgId } } });
+                await releaseHold(context, tx, input.orgId, email);
                 await raiseIfMembersOnly(tx, org);
             }
             return gone.count > 0;
@@ -244,7 +271,7 @@ export const orgRoutes = {
             if (sandbox.orgId !== null && sandbox.orgId !== input.orgId) {
                 throw new ORPCError(`CONFLICT`, { message: `this sandbox already belongs to another organisation` });
             }
-            await tx.sandbox.update({ where: { id: sandbox.id }, data: { orgId: input.orgId, orgPolicyApplied: null } });
+            await tx.sandbox.update({ where: { id: sandbox.id }, data: { orgId: input.orgId, orgPolicyApplied: null, orgJoined: false } });
         });
         return freshDetail(context, input.orgId);
     }),
@@ -253,11 +280,24 @@ export const orgRoutes = {
             const unbound = await tx.sandbox.updateMany({
                 where: { id: input.sandboxId, orgId: input.orgId },
                 // Its computer, installed anew from the organisation's stick, gets one of its own rather than this one back.
-                data: { orgId: null, orgPolicyApplied: null, installComputer: null, installKeyId: null },
+                data: { orgId: null, orgPolicyApplied: null, orgJoined: false, installComputer: null, installKeyId: null },
             });
             if (unbound.count === 0) {
                 throw new ORPCError(`NOT_FOUND`, { message: `that sandbox is not in this organisation` });
             }
+            // What was opened there was opened in the organisation's sandbox, and would open it again if it came back.
+            await tx.orgAsk.deleteMany({ where: { sandboxId: input.sandboxId } });
+        });
+        return freshDetail(context, input.orgId);
+    }),
+    answerAsk: os.org.answerAsk.handler(async ({ context, input }) => {
+        const by = requireUser(context).email.toLowerCase();
+        await asAdmin(context, input.orgId, (tx, org) => answerAsk(tx, org, { askId: input.askId, answer: input.answer, note: input.note, by }, new Date()));
+        return freshDetail(context, input.orgId);
+    }),
+    endAsk: os.org.endAsk.handler(async ({ context, input }) => {
+        await asAdmin(context, input.orgId, async (tx) => {
+            await tx.orgAsk.updateMany({ where: { id: input.askId, orgId: input.orgId, answer: { in: [`hour`, `sandbox`] }, endedAt: null }, data: { endedAt: new Date() } });
         });
         return freshDetail(context, input.orgId);
     }),

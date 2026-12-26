@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 import { orgNeedRefusal } from "@intentic/sandbox-contract/policy/org-locks";
+import { orgAdministers } from "@intentic/sandbox-contract/schemas/organisation";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
 import { gateCardOf, settledCardFrames } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
@@ -41,6 +42,7 @@ import { rebuildUnasked } from "./rebuild-unasked.js";
 import { instructionNeed, type InstructionNeedDeps } from "./kinds/instruction-need.js";
 import { claimNeed } from "./kinds/claim-need.js";
 import { contactNeedsOf } from "./kinds/contacts/contact-needs.js";
+import type { OrgSeams } from "./org-asks.js";
 import { deployNeed } from "./kinds/deploy-need.js";
 import { pairedDevice } from "../secrets/stack-grants/stack-grants.js";
 import { routeNeedOf } from "./kinds/route-need.js";
@@ -247,6 +249,23 @@ const drawNeed =
             pushFrame(whole)(need.conversationId, card ?? { kind: "need", need });
         }
     };
+
+// The organisation as the needs reach it (org-asks.ts): what its policy holds, and its admins on the platform. An ask
+// names whoever's conversation it is, so an admin sees who it is for.
+const orgSeamsOf = (whole: NeedsSliceDeps["whole"]): OrgSeams => ({
+    holder: async (kind) => {
+        const refusal = orgNeedRefusal(await whole().orgPolicy.current(), kind);
+        return refusal === undefined ? undefined : { org: refusal.org, section: refusal.section };
+    },
+    administers: async (email) => orgAdministers(await whole().orgPolicy.current(), email),
+    ask: async ({ id, conversationId, title, why }, section) => {
+        const services = whole();
+        const by = services.agents.entry(conversationId)?.social.owner?.email ?? (await services.ownerEmail()) ?? "";
+        return services.orgAsk({ ask: { section, need: id, title: title.slice(0, 200), by, ...opt("why", why) } });
+    },
+    withdraw: (id) => whole().orgAsk({ withdraw: id }),
+    heard: () => whole().orgPolicy.heard(),
+});
 
 // A need stopped waiting, however: its ask's card settles, whoever waits on the conversation's cards is told as of any other
 // (domain event `card.settled`), and its lock-screen ask is replaced on the devices it showed on (push.ts `withdraw`).
@@ -465,7 +484,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
         },
         continueWhenMet: async () => (await whole().sandboxSettings.get()).continueWhenNeedMet,
         ...guardrailsNeedSeams(() => whole().guardrails),
-        heldFrom: async (kind) => orgNeedRefusal(await whole().orgPolicy.current(), kind)?.error,
+        org: orgSeamsOf(whole),
         provideSecret: (need, value, given) => secret.provide(need, value, given),
         onTurnEnded: (listener) => whole().events.subscribe("run.settled", ({ conversationId }) => listener(conversationId)),
         beginCheckPass: sites.begin,

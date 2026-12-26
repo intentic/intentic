@@ -1,5 +1,5 @@
-import type { OrgDetail, OrgInstallKey, OrgList, OrgMember, OrgRole, OrgSandbox } from "@intentic/api-contract";
-import type { OrgPolicyRules } from "@intentic/sandbox-contract/schemas/organisation";
+import type { OrgConsoleAsk, OrgDetail, OrgInstallKey, OrgList, OrgMember, OrgRole, OrgSandbox } from "@intentic/api-contract";
+import type { OrgAskAnswer, OrgPolicyRules } from "@intentic/sandbox-contract/schemas/organisation";
 import { officeOrganisation, officeOrganisations } from "../fixture/offices/organisation";
 import { DEMO_USER } from "./account";
 import { rowOf } from "./sandboxRegistry";
@@ -21,6 +21,7 @@ interface Org {
     members: OrgMember[];
     sandboxes: OrgSandbox[];
     installKeys: OrgInstallKey[];
+    asks: OrgConsoleAsk[];
 }
 
 /** Why a write was refused, in the platform's words and status. */
@@ -41,6 +42,7 @@ const orgs: Org[] = [
         members: [...(officeOrganisation.members ?? []), { email: me, role: `admin`, addedAt: `2026-10-16T08:30:00.000Z` }],
         sandboxes: (officeOrganisation.sandboxes ?? []).map((sandbox) => ({ ...sandbox })),
         installKeys: [...(officeOrganisation.installKeys ?? [])],
+        asks: (officeOrganisation.asks ?? []).map((ask) => ({ ...ask })),
     },
 ];
 
@@ -64,6 +66,7 @@ export const detailOf = (org: Org): OrgDetail => {
         base.members = org.members.map((member) => ({ ...member }));
         base.sandboxes = org.sandboxes.map((sandbox) => ({ ...sandbox }));
         base.installKeys = org.installKeys.map((key) => ({ ...key }));
+        base.asks = org.asks.map((ask) => ({ ...ask }));
     }
     return base;
 };
@@ -71,7 +74,7 @@ export const detailOf = (org: Org): OrgDetail => {
 export const orgList = (): OrgList => ({
     orgs: orgs.flatMap((org) => {
         const role = roleIn(org);
-        return role === undefined ? [] : [{ id: org.id, name: org.name, role, sandboxCount: org.sandboxes.length }];
+        return role === undefined ? [] : [{ id: org.id, name: org.name, role, sandboxCount: org.sandboxes.length, waiting: role === `admin` ? org.asks.filter((ask) => ask.answer === undefined).length : 0 }];
     }),
     // As the fixture's console offers it: this platform lets its accounts start one.
     canCreate: officeOrganisations.canCreate,
@@ -96,9 +99,9 @@ const raiseIfMembersOnly = (org: Org): void => {
     }
 };
 
-/** org.create: the caller is its first admin, and every section starts open. */
+/** org.create: the caller is its first admin; every section starts open, to its own people, with terminals for its admins. */
 export const createOrg = (name: string): Org => {
-    const org: Org = { id: `org-${crypto.randomUUID().slice(0, 8)}`, name, policy: { sections: {} }, policyVersion: 1, members: [{ email: me, role: `admin`, addedAt: now() }], sandboxes: [], installKeys: [] };
+    const org: Org = { id: `org-${crypto.randomUUID().slice(0, 8)}`, name, policy: { sections: {}, membersOnly: true, terminal: `admins` }, policyVersion: 1, members: [{ email: me, role: `admin`, addedAt: now() }], sandboxes: [], installKeys: [], asks: [] };
     orgs.push(org);
     return org;
 };
@@ -161,7 +164,7 @@ export const bindSandbox = (org: Org, sandboxId: string): OrgRefusal | undefined
         return { refused: `This sandbox already belongs to another organisation.`, status: 409 };
     }
     if (!org.sandboxes.some((sandbox) => sandbox.id === sandboxId)) {
-        const bound: OrgSandbox = { id: row.id, name: row.name, ownerEmail: me };
+        const bound: OrgSandbox = { id: row.id, name: row.name, ownerEmail: me, joined: false };
         if (row.lastSeenAt !== null) {
             bound.lastSeenAt = row.lastSeenAt;
         }
@@ -176,6 +179,42 @@ export const unbindSandbox = (org: Org, sandboxId: string): OrgRefusal | undefin
     const before = org.sandboxes.length;
     org.sandboxes = org.sandboxes.filter((sandbox) => sandbox.id !== sandboxId);
     return org.sandboxes.length === before ? { refused: `That sandbox is not in this organisation.`, status: 404 } : undefined;
+};
+
+const HOUR_MS = 3_600_000;
+
+/** org.answerAsk: what opens a section for a sandbox or for everyone does it here too, as the platform's does. */
+export const answerAsk = (org: Org, askId: string, answer: OrgAskAnswer, note: string | undefined): OrgRefusal | undefined => {
+    const ask = org.asks.find((candidate) => candidate.id === askId);
+    if (ask === undefined || ask.answer !== undefined) {
+        return { refused: `Somebody already answered this one.`, status: 409 };
+    }
+    ask.answer = answer;
+    ask.answeredBy = me;
+    ask.answeredAt = now();
+    if (note !== undefined) {
+        ask.note = note;
+    }
+    if (answer === `hour`) {
+        ask.until = new Date(Date.now() + HOUR_MS).toISOString();
+    }
+    const box = org.sandboxes.find((sandbox) => sandbox.id === ask.sandboxId);
+    if (box !== undefined && (answer === `hour` || answer === `sandbox`)) {
+        box.opened = [...(box.opened ?? []), ask.until === undefined ? { askId, section: ask.section } : { askId, section: ask.section, until: ask.until }];
+    }
+    if (answer === `everyone`) {
+        org.policy = { ...org.policy, sections: { ...org.policy.sections, [ask.section]: `open` } };
+        org.policyVersion += 1;
+        applyLater(org);
+    }
+    return undefined;
+};
+
+/** org.endAsk: closes what an answer opened in one sandbox. */
+export const endAsk = (org: Org, askId: string): undefined => {
+    for (const sandbox of org.sandboxes) {
+        sandbox.opened = (sandbox.opened ?? []).filter((one) => one.askId !== askId);
+    }
 };
 
 /** org.makeInstallKey: a stick's key, which here installs nothing. */

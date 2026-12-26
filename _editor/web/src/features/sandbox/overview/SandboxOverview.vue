@@ -42,6 +42,7 @@ import MoveToRow from "../placement/MoveToRow.vue";
 import { useMachineRows, useMoveTo } from "../placement/useMoveTo";
 import NameplateHeading from "./nameplate/NameplateHeading.vue";
 import SandboxModeRow from "./mode/SandboxModeRow.vue";
+import SandboxOrgRow from "./answers/SandboxOrgRow.vue";
 import SandboxPostureRow from "./answers/SandboxPostureRow.vue";
 import SandboxReachRow from "./answers/SandboxReachRow.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
@@ -393,6 +394,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                         <template #fallback><OverviewRowsOutline :list="advanced ? `agents` : `answers`" /></template>
                         <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
                         <template #failed />
+                        <SandboxOrgRow />
                         <SandboxModeRow />
                         <SandboxPostureRow />
                         <SandboxReachRow />

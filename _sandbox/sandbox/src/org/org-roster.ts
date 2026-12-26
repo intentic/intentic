@@ -3,6 +3,7 @@ import { type OrgPolicy, orgPersonPreimage } from "@intentic/sandbox-contract/sc
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Logger } from "pino";
 import type { MembersStore } from "../auth/auth.js";
+import { joinedPolicy, type OrgJoined, withOrgAdmins } from "./org-ownership.js";
 import type { OrgPolicyHolder } from "./org-policy.js";
 
 /* AN ORGANISATION'S MEMBER LIST AS THE OUTER FENCE OF A BOUND SANDBOX'S ROSTER (schemas/organisation.ts `membersOnly`). The roster (auth.ts, history/identity/members.json) stays the copy
@@ -13,8 +14,10 @@ import type { OrgPolicyHolder } from "./org-policy.js";
  *   - each policy that arrives takes such people off the file and closes what their browsers still hold
  *     (`reconcileOrgRoster`), so a person removed from the organisation is removed here without anyone in the sandbox
  *     acting, and without their cooperation.
- * The sandbox's owner is not on the roster, so neither reaches them: an owner leaving is the ownership handover the
- * organisation does not have yet. A policy without `membersOnly`, or one that sends no `people`, fences nothing. */
+ * A policy without `membersOnly`, or one that sends no `people`, fences nothing.
+ *
+ * (2026-12-26) In a sandbox that is the organisation's, its admins are on the roster too, read off the policy and stored
+ * nowhere (org-ownership.ts), which also names the owner. */
 
 export const orgPersonDigest = (orgId: string, email: string): string => sha256Hex(orgPersonPreimage(orgId, email));
 
@@ -22,12 +25,16 @@ export const orgPersonDigest = (orgId: string, email: string): string => sha256H
 export const orgAdmits = (policy: OrgPolicy | undefined, email: string): boolean =>
     policy?.membersOnly !== true || policy.people === undefined || policy.people.includes(orgPersonDigest(policy.orgId, email));
 
-// The roster as everything in the daemon reads it, narrowed to the people the organisation lists. Writes pass through:
-// the grant route refuses a person the organisation does not list before it gets here (members.routes.ts).
-export const fencedMembers = (store: MembersStore, holder: Pick<OrgPolicyHolder, "current">): MembersStore => ({
+// The roster as everything in the daemon reads it: narrowed to the people the organisation lists, with the admins who run
+// this sandbox for it. Writes pass through: the grant and removal routes refuse a person the organisation does not list,
+// and one of its admins, before they get here (members.routes.ts).
+export const fencedMembers = (store: MembersStore, holder: Pick<OrgPolicyHolder, "current">, joined: Pick<OrgJoined, "to">): MembersStore => ({
     list: async () => {
-        const [members, policy] = await Promise.all([store.list(), holder.current()]);
-        return members.filter((member) => orgAdmits(policy, member.email));
+        const [members, policy, runBy] = await Promise.all([store.list(), holder.current(), joinedPolicy({ policy: holder, joined })]);
+        return withOrgAdmins(
+            members.filter((member) => orgAdmits(policy, member.email)),
+            runBy,
+        );
     },
     add: (email, grant, base) => store.add(email, grant, base),
     remove: (email) => store.remove(email),

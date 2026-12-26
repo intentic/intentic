@@ -1,7 +1,17 @@
 import { RAW_ROUTE_LIST } from "../../protocol/raw/raw-routes.js";
 import { SANDBOX_ROUTES, sandboxRouteFor } from "../../index.js";
-import { ORG_SECTIONS, type OrgPolicy, OrgPolicySchema, type OrgSection, orgPinnedGroups, orgUnknownPins } from "../../schemas/organisation.js";
-import { ORG_BOUND_ROUTES, ORG_SECTION_ROUTES, orgLockRefusal, orgNeedRefusal, orgSectionOfRoute } from "../org-locks.js";
+import {
+    ORG_SECTIONS,
+    orgAskAnswers,
+    orgNextClose,
+    type OrgPolicy,
+    orgPolicyAt,
+    OrgPolicySchema,
+    type OrgSection,
+    orgPinnedGroups,
+    orgUnknownPins,
+} from "../../schemas/organisation.js";
+import { ORG_BOUND_ROUTES, ORG_SECTION_ROUTES, orgLockRefusal, orgNeedRefusal, orgSectionOfRoute, orgTerminalRefusal } from "../org-locks.js";
 
 const policy = (sections: OrgPolicy["sections"]): OrgPolicy => ({ orgId: "org-1", orgName: "Urząd Gminy", version: 3, sections });
 
@@ -33,7 +43,7 @@ describe("org locks", () => {
         const twins: Partial<Record<OrgSection, readonly string[]>> = {
             models: ["translator.connect", "translator.complete", "translator.disconnect", "arrivals.applyKeys"],
             agent: ["skills.switch", "settings.adoptRepoChecks", "privacy.applyProposal"],
-            secrets: ["secrets.importValue", "secrets.regenerate", "secrets.setPrograms", "needs.provideSecret", "capabilities.mcpSignIn", "capabilities.deviceSignIn"],
+            secrets: ["secrets.importValue", "secrets.regenerate", "secrets.setPrograms", "capabilities.mcpSignIn", "capabilities.deviceSignIn"],
             access: ["controlTokens.mint"],
         };
         for (const section of ORG_SECTIONS) {
@@ -86,6 +96,44 @@ describe("org locks", () => {
         expect(orgUnknownPins(pinned)).toEqual(["telepathy"]);
         expect(orgPinnedGroups(OrgPolicySchema.parse({ orgId: "o", orgName: "O", version: 1 }))).toEqual([]);
         expect(orgPinnedGroups(undefined)).toEqual([]);
+    });
+
+    it("holds nobody who administers the organisation, except from closing its sandbox", () => {
+        const held = { ...policy({ secrets: "hidden", agent: "locked" }), admins: ["Anna@gmina.test"] };
+        expect(orgLockRefusal(held, "secrets.reveal", "anna@gmina.test")).toBeUndefined();
+        expect(orgLockRefusal(held, "settings.set", "anna@gmina.test")).toBeUndefined();
+        expect(orgLockRefusal(held, "settings.set", "piotr@gmina.test")).toMatchObject({ section: "agent" });
+        // An agent, a panel or a token names nobody, whoever it works for.
+        expect(orgLockRefusal(held, "settings.set")).toMatchObject({ section: "agent" });
+        expect(orgLockRefusal(held, "POST /system/access/disable", "anna@gmina.test")).toMatchObject({ section: "access" });
+    });
+
+    it("keeps terminals to the admins only where the policy says so", () => {
+        const admins = ["anna@gmina.test"];
+        expect(orgTerminalRefusal({ ...policy({}), admins, terminal: "admins" }, "piotr@gmina.test")).toContain("Urząd Gminy");
+        expect(orgTerminalRefusal({ ...policy({}), admins, terminal: "admins" }, undefined)).toContain("Urząd Gminy");
+        expect(orgTerminalRefusal({ ...policy({}), admins, terminal: "admins" }, "anna@gmina.test")).toBeUndefined();
+        expect(orgTerminalRefusal({ ...policy({}), admins, terminal: "full-access" }, "piotr@gmina.test")).toBeUndefined();
+        expect(orgTerminalRefusal({ ...policy({}), admins }, "piotr@gmina.test")).toBeUndefined();
+        expect(orgTerminalRefusal(undefined, "piotr@gmina.test")).toBeUndefined();
+    });
+
+    it("reads what an admin opened off the clock, and says when the next of it closes", () => {
+        const noon = Date.parse("2026-12-26T12:00:00Z");
+        const held: OrgPolicy = {
+            ...policy({ models: "locked", secrets: "hidden", agent: "locked" }),
+            allowed: [{ section: "models", until: "2026-12-26T13:00:00Z" }, { section: "secrets", until: "2026-12-26T11:00:00Z" }, { section: "agent" }],
+        };
+        expect(orgPolicyAt(held, noon).sections).toEqual({ models: "open", secrets: "hidden", agent: "open" });
+        expect(orgPolicyAt(held, noon + 3_600_000).sections).toEqual({ models: "locked", secrets: "hidden", agent: "open" });
+        expect(orgNextClose(held, noon)).toBe(noon + 3_600_000);
+        expect(orgNextClose(held, noon + 3_600_000)).toBeUndefined();
+        expect(orgNextClose(undefined, noon)).toBeUndefined();
+    });
+
+    it("offers to allow once only for one thing, never for a section a person wants open", () => {
+        expect(orgAskAnswers({})).toEqual(["hour", "sandbox", "everyone", "declined"]);
+        expect(orgAskAnswers({ need: "need-1" })).toEqual(["once", "sandbox", "everyone", "declined"]);
     });
 
     it("takes the people list only as sha256 digests", () => {

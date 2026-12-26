@@ -27,7 +27,7 @@ import { type AuthConnections, createAuthConnections } from "./connections.js";
 import { type AppPasskeys, createAppPasskeys } from "./passkeys/app-origins.js";
 import { createPasskeyCeremonies, filePasskeys, type PasskeyCeremonies, passkeysDocument, type PasskeyStore } from "./passkeys/passkey-store.js";
 import { fencedMembers } from "../org/org-roster.js";
-import type { OrgPolicyHolder } from "../org/org-policy.js";
+import { type OrgSeat, orgOwnerStore } from "../org/org-ownership.js";
 import { createPlatformIdentityKey, fileIdentityKey, type PlatformIdentityKey } from "./platform/platform-identity-key.js";
 import { createPlatformHybridKey, fileHybridKey, type PlatformHybridKey } from "./platform/platform-hybrid-key.js";
 import { platformProofsOf } from "./platform/platform-proofs.js";
@@ -191,22 +191,23 @@ const noGoogle: IdTokenVerifier = () => Promise.reject(new Error("this sandbox t
 
 // Builds the auth slice from config; loopback (no way to verify anybody, auth-enabled.ts) leaves `auth` undefined, so
 // every route is open.
-// `orgPolicy` narrows every read of the roster to the people a bound sandbox's organisation lists (org/org-roster.ts);
-// without one, or for a personal sandbox, the roster reads as its file says.
+// `org` is what a sandbox an organisation holds reads its owner and its roster through (org/org-ownership.ts,
+// org/org-roster.ts); without one, or for a personal sandbox, both read as their files say.
 export const createAuthSlice = (
     config: Config,
     workspaceRoot: string,
     logger: Pick<Logger, "error" | "warn">,
-    orgPolicy?: Pick<OrgPolicyHolder, "current">,
+    org?: OrgSeat,
 ): AuthSlice => {
     const rosterFile = fileMembersStore(join(config.historyRoot, membersDocument.path));
-    const members = orgPolicy === undefined ? rosterFile : fencedMembers(rosterFile, orgPolicy);
+    const members = org === undefined ? rosterFile : fencedMembers(rosterFile, org.policy, org.joined);
     const { passkeys, passkeyCeremonies, appPasskeys, passkeyPolicy } = passkeysOf(config, logger);
     // Bound owner, hoisted since the Access roster and gate routes both need to read, never write, the email.
-    const ownerStore = noticedOwnerStore(fileOwnerStore(join(config.historyRoot, ownerDocument.path)), logger, config.connectToken);
+    const bound = noticedOwnerStore(fileOwnerStore(join(config.historyRoot, ownerDocument.path)), logger, config.connectToken);
+    const ownerStore = org === undefined ? bound : orgOwnerStore(bound, org);
     // Read once now, so a file that cannot be read is said at boot rather than at the owner's first refused sign-in.
     // the read exists only for the notice above; every sign-in reads the file again.
-    void ownerStore.read().catch(() => undefined);
+    void bound.read().catch(() => undefined);
     // Session secret under historyRoot, daemon-private and persistent, so a restart doesn't sign every browser out.
     const sessions = createSessions(join(config.historyRoot, "session-secret"));
     const authConnections = createAuthConnections();
@@ -258,7 +259,7 @@ export const createAuthSlice = (
         sealHouse: fileSealHouse(config.historyRoot),
         accessProfiles: fileAccessProfiles({
             path: join(config.historyRoot, accessProfilesDocument.path),
-            orgPolicy,
+            orgPolicy: org?.policy,
             onInvalid: (id, reason) =>
                 logger.warn(`access profiles: skipping unreadable profile "${id}" (${reason}); whoever holds it reaches nothing until it parses`),
         }),

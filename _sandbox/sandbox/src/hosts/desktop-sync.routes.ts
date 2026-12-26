@@ -1,4 +1,5 @@
 import { desktopSyncContract } from "@intentic/sandbox-contract/contracts/desktop-sync.contract";
+import { orgTerminalRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { DeviceReportSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { implement } from "@orpc/server";
 import { ensureMaintainer, isMaintainerBearer, orUnavailable, unavailableIfUnreadable } from "../auth/owner-gates.js";
@@ -35,12 +36,14 @@ export const createDesktopSyncRoutes = (services: Services) => {
                 machines: await deviceReports(services),
             };
         }),
-        // A caller the operating gate refuses is narrowed to mirror, not refused. Beside the token it mints a short code
+        // A caller the operating gate refuses is narrowed to mirror, not refused, and so is one whose organisation keeps
+        // terminals to its admins: the files travel over this sandbox's sshd, which is a shell. Beside the token it mints a short code
         // the sync command carries instead (peers/redeem-codes.ts), handing out with it the local folder and takeover the
         // editor sent, if any: the person's own choices, on their way to their own sandbox and never the platform. No
         // body is today's request.
         pair: os.pair.handler(async ({ input: { query, body }, context }) => {
-            const mode: SyncMode = (await isMaintainerBearer(services, context.headers)) ? (query.mode ?? "sync") : "mirror";
+            const shell = orgTerminalRefusal(await services.orgPolicy.current(), context.identity?.email) === undefined;
+            const mode: SyncMode = shell && (await isMaintainerBearer(services, context.headers)) ? (query.mode ?? "sync") : "mirror";
             const minted = services.syncPairings.mint(mode);
             const code = services.redeemCodes.mint(
                 { kind: "sync", pairToken: minted.token, mode, syncDir: body?.syncDir, takeover: body?.takeover },

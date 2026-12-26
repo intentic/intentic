@@ -10,6 +10,7 @@ import {
     type NeedSubject,
     type NeedTold,
 } from "@intentic/sandbox-contract/schemas/needs";
+import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { DECLINE_NOTE } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import { needWakePrompt } from "@intentic/sandbox-contract/events/need-wake";
 import type { Logger } from "pino";
@@ -19,6 +20,7 @@ import { agentHears, type Answerer, isGone, type Met, type NeedKinds, type Secre
 import type { NeedsStore } from "./needs-store.js";
 import { unaskedApprovals } from "./unasked.js";
 import { needHolds } from "./need-holds.js";
+import { askedOrg, orgAnswers, type OrgSeams, refuseHeld, takeBack, unasked as unaskedOrg } from "./org-asks.js";
 import { openNeedsPasses } from "./check-passes.js";
 import { opt } from "../opt.js";
 
@@ -58,9 +60,9 @@ export interface NeedsDeps {
     // (2026-12-02) Whether the owner's guardrails say yes to this need without a card: it is raised and drawn as any need is, then carried out as a person's yes would be and
     // recorded as the guardrails' (`approveUnasked`). Absent: never.
     readonly approvesUnasked?: (need: Need) => boolean;
-    // Why nobody here may say yes to a need of this kind: the sandbox's organisation holds the section that yes would
-    // change (org-locks.ts `orgNeedRefusal`). A no is always open. Absent: nothing is held.
-    readonly heldFrom?: (kind: Need["subject"]["kind"]) => Promise<string | undefined>;
+    // The organisation that holds the section a yes would change, and its admins, who then answer (org-asks.ts). Absent:
+    // nothing is held.
+    readonly org?: OrgSeams;
     // (2026-12-02) What outside content the conversation's live turn has taken in (guard/turn-taint.ts): stamped on a need
     // that turn raises or asks for again, so the guardrails never answer it without a card later, from a turn that took
     // in nothing (unasked.ts). Absent: nothing is stamped.
@@ -112,6 +114,8 @@ export interface Needs {
     readonly observe: (conversationId: string, subject: NeedSubject, title: string, why?: string) => Promise<Need>;
     // Holds a call up to `ms`, and no longer than `signal`, for the need to settle; answers the need as it then stands.
     readonly hold: (need: Need, ms: number, signal: AbortSignal | undefined) => Promise<Need>;
+    // The organisation's policy as it now stands, its admins' answers to what this sandbox asked among it (org-asks.ts).
+    readonly orgAnswered: (policy: OrgPolicy | undefined) => Promise<void>;
     // Boot: tell every card what it waits on, deliver answers a restart interrupted, start checking. Answers the stop.
     readonly start: () => () => void;
 }
@@ -140,6 +144,7 @@ const freshNeed = (fields: {
     readonly why: string | undefined;
     readonly unattended: boolean;
     readonly outside: string | undefined;
+    readonly org?: string | undefined;
 }): Need => ({
     id: fields.id,
     conversationId: fields.conversationId,
@@ -151,12 +156,16 @@ const freshNeed = (fields: {
     updatedAt: fields.at,
     ...opt("unattended", fields.unattended ? true : undefined),
     ...opt("outside", fields.outside),
+    ...opt("org", fields.org),
 });
 
 const agentNeed = (need: Need): AgentNeed => ({ id: need.id, kind: need.subject.kind, title: need.title, status: need.status });
 
-const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
-    [
+const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string => {
+    if (need.org !== undefined) {
+        return `Asked: ${need.title} (need ${need.id}). ${askedOrg(need.org, need.id)}`;
+    }
+    return [
         `Asked a person: ${need.title} (need ${need.id}).`,
         unattended
             ? "This turn is unattended, so nobody will answer while it runs."
@@ -169,6 +178,7 @@ const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
               ]
             : []),
     ].join(" ");
+};
 
 // What the kind's own words (`wakeWith`) do with the conversation: wake it where they say something; where they say
 // nothing of a no, a live turn alone hears the general one, as for any kind.
@@ -214,9 +224,10 @@ const agentsWord = (need: Need, kinds: NeedKinds, how: string): string => {
     return `The agent confirmed it works: ${how.trim().replace(/\s+/g, " ").slice(0, 280)}`;
 };
 
-// How a no reaches the conversation: steered into a live turn, or, for a kind that wakes on one, a turn of its own if none is.
-const tellDecline = async (deps: Pick<NeedsDeps, "kinds" | "wake" | "steer">, need: Need, prompt: string): Promise<NeedTold | undefined> => {
-    if (deps.kinds[need.subject.kind].wakesOn === "declined") {
+// How a no reaches the conversation: steered into a live turn, or, for a kind that wakes on one and for a no nobody here
+// gave (`fromOrg`), a turn of its own if none is.
+const tellDecline = async (deps: Pick<NeedsDeps, "kinds" | "wake" | "steer">, need: Need, prompt: string, by: Answerer | undefined): Promise<NeedTold | undefined> => {
+    if (by?.fromOrg === true || deps.kinds[need.subject.kind].wakesOn === "declined") {
         return deps.wake(need.conversationId, prompt);
     }
     return (await deps.steer(need.conversationId, prompt)) ? "turn" : undefined;
@@ -257,8 +268,9 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         });
 
     // Tells the conversation how a need ended, when no call is holding for it. A decline only reaches a live turn: a
-    // finished conversation is not woken to hear a no. A need its agent never hears of (`tellsAgent`) stops here, untold.
-    const deliver = async (need: Need, met: Met | undefined): Promise<void> => {
+    // finished conversation is not woken to hear a no somebody gave on its card (`tellDecline`). A need its agent never
+    // hears of (`tellsAgent`) stops here, untold.
+    const deliver = async (need: Need, met: Met | undefined, by?: Answerer): Promise<void> => {
         if (!agentHears(deps.kinds, need)) {
             return;
         }
@@ -267,7 +279,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             return told(need, await ownWake(deps, need, wakeWith(need), () => promptOf(need, "declined", undefined)));
         }
         if (need.status === "declined") {
-            await told(need, await tellDecline(deps, need, promptOf(need, "declined", undefined)));
+            await told(need, await tellDecline(deps, need, promptOf(need, "declined", undefined), by));
             return;
         }
         if (need.status !== "met" || deps.kinds[need.subject.kind].wakesOn === "declined") {
@@ -316,13 +328,17 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (status === "cancelled") {
             await deps.kinds[need.subject.kind].withdrawn?.(need);
         }
+        if (need.org !== undefined && deps.org !== undefined && by?.fromOrg !== true) {
+            // Over here first: the admins are not left with an ask nobody waits on.
+            void takeBack(deps.org, need.id, deps.logger);
+        }
         // Settled wherever it was answered, so the devices still showing the ask are told it is over.
         deps.settled(need);
         await publish(need.conversationId);
         if (holds.settled(need, met)) {
             await told(need, "call");
         } else if (status !== "cancelled" && by?.agent !== true && by?.guardrails !== true) {
-            await deliver(need, met).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
+            await deliver(need, met, by).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
         }
         return need;
     };
@@ -378,7 +394,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
     // The owner's guardrails answering yes in place of a person (unasked.ts), for a need still on its card.
     const approveUnasked = unaskedApprovals({ ...deps, now, holdOut: passes.holdOut, publish, checkOpen, settle, answered });
     const unaskedFor = async (need: Need): Promise<NeedRaised | undefined> =>
-        need.status === "open" && deps.approvesUnasked?.(need) === true ? approveUnasked(need) : undefined;
+        need.status === "open" && need.org === undefined && deps.approvesUnasked?.(need) === true ? approveUnasked(need) : undefined;
 
     // A need nothing raised yet: stored, drawn, answered by the guardrails where they say yes, else put before its people
     // and held up to `ms` for their answer.
@@ -391,7 +407,9 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (unasked !== undefined) {
             return unasked;
         }
-        deps.notify(need);
+        if (need.org === undefined) {
+            deps.notify(need);
+        }
         // Something may already have met it between resolving and now (the person had the form open).
         void checkOpen();
         const held = await holds.hold(need, ms, signal);
@@ -419,17 +437,15 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (resolved.kind === "refused") {
             return { state: "refused", code: resolved.code, message: resolved.message };
         }
-        // No card is put up that nobody here could approve, and the guardrails do not approve it either.
-        const holder = await deps.heldFrom?.(resolved.subject.kind);
-        if (holder !== undefined) {
-            return { state: "refused", code: "org_held", message: `Nothing was asked: ${holder}. Tell the person what you need and why, so they can pass it on, and carry on without it where you can.` };
-        }
         const earlier = await raisedBefore(deps, conversationId, resolved.subject);
         if (earlier?.status === "declined") {
             return answered(earlier);
         }
         const unattended = standing?.unattended === true;
-        const ms = unattended ? 0 : (raise.wait ?? NEED_WAIT_DEFAULT_S) * 1_000;
+        // An organisation's admins are asked in this need's place, and nothing waits for them by default.
+        const hold = earlier === undefined || !isOpenNeed(earlier) ? await deps.org?.holder(resolved.subject.kind) : undefined;
+        const theirs = hold !== undefined || earlier?.org !== undefined;
+        const ms = unattended ? 0 : (raise.wait ?? (theirs ? 0 : NEED_WAIT_DEFAULT_S)) * 1_000;
         const outside = deps.outsideOf?.(conversationId);
         if (earlier !== undefined && isOpenNeed(earlier)) {
             // The same ask again: the first one is still up, so this call waits on it rather than raising a second, unless
@@ -438,7 +454,13 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             const held = (await unaskedFor(asked)) ?? (await holds.hold(asked, ms, signal));
             return "state" in held ? held : answered(held.need, held.met);
         }
-        return raiseNew(freshNeed({ id: newId(), at: now(), conversationId, subject: resolved.subject, title: resolved.title, why: raise.why, unattended, outside }), ms, signal);
+        const need = freshNeed({ id: newId(), at: now(), conversationId, subject: resolved.subject, title: resolved.title, why: raise.why, unattended, outside, org: hold?.org });
+        const failed = hold === undefined ? undefined : await deps.org?.ask(need, hold.section);
+        if (hold !== undefined && failed !== undefined) {
+            // No card is put up that nobody could approve. One the platform kept all the same is taken back (orgAnswers).
+            return { state: "refused", code: "org_held", message: unaskedOrg(hold, failed.refused) };
+        }
+        return raiseNew(need, ms, signal);
     };
 
     // A need still waiting, as a person's answer finds it.
@@ -453,14 +475,6 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         return need;
     };
 
-    // A card raised before the organisation took the section.
-    const refuseHeld = async (need: Need): Promise<void> => {
-        const held = await deps.heldFrom?.(need.subject.kind);
-        if (held !== undefined) {
-            throw new NeedRefusal("forbidden", held);
-        }
-    };
-
     const answer = async (id: string, reply: NeedAnswer, by: Answerer): Promise<Need> => {
         const asked = await waiting(id);
         const refusedBy = await deps.kinds[asked.subject.kind].mayAnswer?.(asked, by);
@@ -468,7 +482,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             throw new NeedRefusal("forbidden", refusedBy);
         }
         if (reply.kind !== "decline") {
-            await refuseHeld(asked);
+            await refuseHeld(deps.org, asked, by);
         }
         if (answering.has(id)) {
             throw new NeedRefusal("closed", `That need is already answered: ${asked.title}.`);
@@ -542,13 +556,14 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             if (need.subject.kind !== "secret") {
                 throw new NeedRefusal("invalid", "Only a secret need takes a value.");
             }
-            await refuseHeld(need);
+            await refuseHeld(deps.org, need, by);
             return passes.holdOut(id, async () => {
                 const met = await deps.provideSecret(need, value, given);
                 return settle(id, "met", met.result, by, met);
             });
         },
         recheck: checkOpen,
+        orgAnswered: orgAnswers({ ...deps, org: deps.org, now, answer, publish }),
         hold: async (need, ms, signal) => (await holds.hold(need, ms, signal)).need,
         observe: async (conversationId, subject, title, why) => {
             const earlier = await raisedBefore(deps, conversationId, subject, isOpenNeed);

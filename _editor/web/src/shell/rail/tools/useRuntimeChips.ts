@@ -14,6 +14,7 @@ import { useLiveLinks } from "../../../models/sandbox/devices/useLiveLinks";
 import { usePorts } from "../../../models/sandbox/environment/usePorts";
 import { useTerminalActivity } from "../../../features/terminal/useTerminalActivity";
 import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
+import { useTerminalDoor } from "../../../components/heldPlace";
 import { quietRunRows } from "../../../models/terminal/quietRuns";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
 import { sectionReachable } from "../../../workbench/views/registry";
@@ -44,6 +45,7 @@ export function useRuntimeChips(): RuntimeChips {
     const { canShip } = useTier();
     const { reachable } = useSandbox();
     const terminal = useTerminalPanel();
+    const terminalDoor = useTerminalDoor();
     const activity = useTerminalActivity();
     const { sessions: browsers } = useBrowsersQuery();
     const desk = useDesktopQuery();
@@ -55,8 +57,8 @@ export function useRuntimeChips(): RuntimeChips {
     const chips = computed<readonly RuntimeChip[]>(() =>
         [
             // A PTY is the whole sandbox, so ship-tier only, on a hands-off sandbox too: someone who lets it ship by
-            // itself may still want a shell.
-            canShip.value
+            // itself may still want a shell. An organisation may keep it to its admins.
+            canShip.value && terminalDoor.value
                 ? terminalChip({
                       count: activity.count.value,
                       summary: activity.summary.value,

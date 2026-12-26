@@ -62,6 +62,12 @@ export const OrgConversationsSchema = z.object({
 });
 export type OrgConversations = z.infer<typeof OrgConversationsSchema>;
 
+// Who may open a terminal in a bound sandbox, which is a shell over all of it, the files its settings live in included:
+// the organisation's admins alone, or everyone with Full access, as in a personal sandbox (what a policy that says
+// nothing means).
+export const OrgTerminalSchema = z.enum(["admins", "full-access"]);
+export type OrgTerminal = z.infer<typeof OrgTerminalSchema>;
+
 // Omitted policy sections stay open. preset pins effective settings and refuses undoing writes, regardless of underlying files.
 // Unknown preset groups are skipped/reported as unenforced so newer policies still reach older daemons; the platform validates saved names.
 // membersOnly fences roster grants/removals by organisation membership, excluding the owner who is not a roster entry.
@@ -88,6 +94,7 @@ export const OrgPolicyRulesSchema = z.object({
         .optional()
         .describe("Access profiles every bound sandbox may grant, read-only there. Areas and connections they name are each sandbox's own ids."),
     ceiling: OrgCeilingSchema.optional().describe("What no turn in a bound sandbox may exceed, the owner's included."),
+    terminal: OrgTerminalSchema.optional().describe("Who may open a terminal in a bound sandbox. Absent is everyone with Full access."),
     // Private conversations (seal.ts): the house rule every bound sandbox holds, and whether opening one without asking
     // needs a second person. Optional like the rest: a policy stored before it fixes neither.
     conversations: OrgConversationsSchema.optional().describe("Who reads whose conversations in every bound sandbox, and how one is opened without asking."),
@@ -96,6 +103,39 @@ export const OrgPolicyRulesSchema = z.object({
     phoneRules: z.array(PhoneRuleSchema).max(20).optional().describe("Phone rules every phone of a bound sandbox holds as well as its own."),
 });
 export type OrgPolicyRules = z.infer<typeof OrgPolicyRulesSchema>;
+
+/* ASKING THE ORGANISATION (2026-12-26). What a policy holds, a person or an agent may ask for: the ask goes to the
+ * organisation's admins on the platform, and their answer comes back with the policy. */
+
+// `hour` and `sandbox` open the section in the sandbox that asked, `everyone` opens it in the organisation's policy.
+// `once` carries out the one thing an agent's card asked for and opens nothing.
+export const OrgAskAnswerSchema = z.enum(["once", "hour", "sandbox", "everyone", "declined"]);
+export type OrgAskAnswer = z.infer<typeof OrgAskAnswerSchema>;
+
+export const OrgAskSchema = z.object({
+    id: z.string().min(1).max(64),
+    section: OrgSectionSchema,
+    // The agent's card this is about; absent for a person asking to have the section opened.
+    need: z.string().min(1).max(64).optional(),
+    title: z.string().min(1).max(200).describe("What is asked for, in one line."),
+    why: z.string().max(280).optional().describe("The asker's own words on why."),
+    by: z.string().max(320).describe("Who asked, by address."),
+    at: z.string().describe("When it was asked (ISO)."),
+    answer: OrgAskAnswerSchema.optional().describe("The admin's answer. Absent while it waits."),
+    answeredBy: z.string().max(320).optional(),
+    answeredAt: z.string().optional(),
+    note: z.string().max(280).optional().describe("What the admin said with the answer."),
+    until: z.string().optional().describe("When what an `hour` opened closes again (ISO)."),
+});
+export type OrgAsk = z.infer<typeof OrgAskSchema>;
+
+// The answers an admin may give one ask: a person's ask is for a section, so there is no single thing to allow once.
+export const orgAskAnswers = (ask: Pick<OrgAsk, "need">): readonly OrgAskAnswer[] =>
+    ask.need === undefined ? ["hour", "sandbox", "everyone", "declined"] : ["once", "sandbox", "everyone", "declined"];
+
+// A section opened in one sandbox by an admin's answer; without `until` it stays open there until an admin ends it.
+export const OrgAllowanceSchema = z.object({ section: OrgSectionSchema, until: z.string().optional() });
+export type OrgAllowance = z.infer<typeof OrgAllowanceSchema>;
 
 // The rules as one sandbox receives them: whose they are and which edition. `version` only grows on the platform; the
 // daemon reports the edition it holds back, which is how the organisation's console tells applied from pending.
@@ -107,6 +147,14 @@ export const OrgPolicySchema = OrgPolicyRulesSchema.extend({
     orgName: z.string().min(1).max(120),
     version: z.number().int().min(1),
     people: z.array(z.string().regex(/^[0-9a-f]{64}$/u)).max(10_000).optional(),
+    // (2026-12-26) Who runs the sandbox for the organisation, by address, and which of them it counts as its owner
+    // (sandbox daemon org/org-ownership.ts). Computed by the platform, never edited, and never shown by GET /org/policy.
+    admins: z.array(z.string().max(320)).max(200).optional(),
+    owner: z.string().max(320).optional(),
+    // What admins opened in this sandbox alone, and what was asked from it: every ask still waiting, and the ones
+    // answered lately.
+    allowed: z.array(OrgAllowanceSchema).max(100).optional(),
+    asks: z.array(OrgAskSchema).max(100).optional(),
 });
 export type OrgPolicy = z.infer<typeof OrgPolicySchema>;
 
@@ -122,9 +170,33 @@ export const OrgPolicyStateSchema = z.discriminatedUnion("bound", [
         receivedAt: z.string().describe("When this edition arrived (ISO)."),
         provisional: z.boolean().optional(),
         unenforced: z.array(z.string()).optional(),
+        admin: z
+            .boolean()
+            .optional()
+            .describe("The person asking is an admin of the organisation: what it holds here is theirs to change, and is not refused them."),
+        joined: z
+            .boolean()
+            .optional()
+            .describe("Whether the organisation's admins can open and run this sandbox. False until its owner lets them in; absent from an older sandbox."),
     }),
 ]);
 export type OrgPolicyState = z.infer<typeof OrgPolicyStateSchema>;
+
+/** The policy as it stands at `now`: the sections an admin opened in this sandbox, for as long as they are open. */
+export const orgPolicyAt = (policy: OrgPolicy, now: number): OrgPolicy => {
+    const open = (policy.allowed ?? []).filter(({ until }) => until === undefined || Date.parse(until) > now);
+    return open.length === 0 ? policy : { ...policy, sections: { ...policy.sections, ...Object.fromEntries(open.map(({ section }) => [section, "open"])) } };
+};
+
+/** When the next opened section closes, or undefined when none is due to. */
+export const orgNextClose = (policy: OrgPolicy | undefined, now: number): number | undefined => {
+    const due = (policy?.allowed ?? []).flatMap(({ until }) => (until === undefined || Date.parse(until) <= now ? [] : [Date.parse(until)]));
+    return due.length === 0 ? undefined : Math.min(...due);
+};
+
+/** Whether this address administers the organisation whose policy it is. */
+export const orgAdministers = (policy: Pick<OrgPolicy, "admins"> | undefined, email: string | undefined): boolean =>
+    email !== undefined && policy?.admins?.some((admin) => admin.toLowerCase() === email.toLowerCase()) === true;
 
 // How a policy holds one section; anything it does not name is open.
 export const orgSectionMode = (policy: Pick<OrgPolicy, "sections"> | undefined, section: OrgSection): OrgSectionMode =>

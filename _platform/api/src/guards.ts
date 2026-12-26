@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "./context.js";
 import { storedGrant } from "./invite/invites.js";
 import { configList } from "./me/internal-accounts.js";
+import { heldBy } from "./org/org-holders.js";
 import { hasGoogleAccount } from "./sign-in.js";
 
 // The session gate shared by every oRPC handler, resolves the caller or throws UNAUTHORIZED.
@@ -33,11 +34,11 @@ export const requireAdmin = async (context: OrpcContext) => {
     return user;
 };
 
-// Load a sandbox the caller owns, or 404, the gate for every owner-only route (tunnel/delete); sharing is
-// `requireRosterManager`.
+// Load a sandbox the caller runs (org/org-holders.ts `heldBy`: their own, or their organisation's where they are an
+// admin), or 404, the gate for every owner-only route (tunnel/delete); sharing is `requireRosterManager`.
 export const requireOwnedSandbox = async (context: OrpcContext, sandboxId: string) => {
     const user = requireUser(context);
-    const sandbox = await context.prisma.sandbox.findFirst({ where: { id: sandboxId, ownerId: user.id } });
+    const sandbox = await context.prisma.sandbox.findFirst({ where: { id: sandboxId, ...heldBy(user) } });
     if (!sandbox) {
         throw new ORPCError(`NOT_FOUND`, { message: `sandbox not found` });
     }
@@ -50,7 +51,7 @@ export const requireOwnedSandbox = async (context: OrpcContext, sandboxId: strin
  * Full access rename and re-logo a sandbox. */
 export const requireFullAccess = async (context: OrpcContext, sandboxId: string): Promise<`owner` | `maintainer`> => {
     const user = requireUser(context);
-    const owned = await context.prisma.sandbox.findFirst({ where: { id: sandboxId, ownerId: user.id }, select: { id: true } });
+    const owned = await context.prisma.sandbox.findFirst({ where: { id: sandboxId, ...heldBy(user) }, select: { id: true } });
     if (owned) {
         return `owner`;
     }
@@ -80,10 +81,11 @@ export interface RosterManager {
 export const requireRosterManager = async (context: OrpcContext, sandboxId: string) => {
     const user = requireUser(context);
     const email = user.email.toLowerCase();
-    const sandbox = await context.prisma.sandbox.findUnique({ where: { id: sandboxId } });
-    if (sandbox?.ownerId === user.id) {
-        return { sandbox, manager: { email, tier: `owner`, manages: MANAGE_RIGHTS } satisfies RosterManager };
+    const held = await context.prisma.sandbox.findFirst({ where: { id: sandboxId, ...heldBy(user) } });
+    if (held !== null) {
+        return { sandbox: held, manager: { email, tier: `owner`, manages: MANAGE_RIGHTS } satisfies RosterManager };
     }
+    const sandbox = await context.prisma.sandbox.findUnique({ where: { id: sandboxId } });
     if (sandbox) {
         const member = await context.prisma.sandboxMember.findUnique({ where: { sandboxId_email: { sandboxId: sandbox.id, email } } });
         if (member?.acceptedAt) {

@@ -84,7 +84,7 @@ test("a held file edited to an edition far ahead of the platform's is replaced b
     // What phase 1 let outlive every later answer: a looser policy numbered past anything the platform will reach.
     writeFileSync(join(authRoot, ORG_POLICY_FILE), JSON.stringify({ policy: policy(999_999, {}), receivedAt: "2026-10-15T00:00:00.000Z" }));
     const asked: (number | undefined)[] = [];
-    const restarted = holderAt(authRoot, async (applied) => {
+    const restarted = holderAt(authRoot, async ({ applied }) => {
         asked.push(applied);
         return { policy: policy(3, { secrets: "locked" }) };
     });
@@ -125,7 +125,7 @@ test("a held file that does not read holds every section read-only until the pla
     const asked: (number | undefined)[] = [];
     // What the platform answers: nothing yet, then a policy.
     const platform: PlatformAnswer = { answer: undefined };
-    const orgPolicy = holderAt(authRoot, async (applied) => {
+    const orgPolicy = holderAt(authRoot, async ({ applied }) => {
         asked.push(applied);
         return platform.answer === undefined ? undefined : { policy: platform.answer };
     });

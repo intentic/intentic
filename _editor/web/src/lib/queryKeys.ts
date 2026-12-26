@@ -111,6 +111,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     panels: [`panels.list`],
     // A role is placed on a model setup as a job is, so the jobs list holds the roles too.
     roles: [`roles.list`, `roles.kit`, `settings.modelRoles`],
+    // The organisation's policy as this sandbox holds it: a rule changed, a section opened or closed, an ask answered.
+    "org-policy": [`org.policy`],
     // The forward table moving: the rail's exposure indicator, Preview's targets and the preview extension's ports view.
     ports: [`ports.list`],
     // A phone dialling in, what it reported, and its rules, their exceptions and the requests on them moving (the `phones`

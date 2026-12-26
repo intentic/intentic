@@ -7,7 +7,7 @@ import { desktopApp } from "../../app/environments/desktop";
 import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, MESSAGES, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
 import { type CommandRegistration, commands, registerCommand } from "./useCommands";
 import { inAppWindow } from "./windowKind";
-import { belowMaintainer } from "../../components/heldPlace";
+import { terminalRefused } from "../../components/heldPlace";
 
 // EVERY BUILT-IN COMMAND WITH A FIXED ID, declared once: its name, family, glyph, default chord and the condition that
 // gates that chord. The component that can run one binds a handler to it by id (registerBuiltin) while it is mounted;
@@ -49,7 +49,7 @@ export interface CommandDeclaration extends PlatformChords {
     readonly offered?: () => boolean;
 }
 
-const terminalOffered = (): boolean => !belowMaintainer();
+const terminalOffered = (): boolean => !terminalRefused();
 
 const onSurface = (surface: string): string => `tabSurface == '${surface}'`;
 const REVIEW_WHEN = `agentReviewOnScreen && !editableTarget`;

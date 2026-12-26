@@ -6,7 +6,7 @@ import { desktopNotices } from "../app/environments/desktopNotices";
 import { localFace } from "../app/environments/local";
 import { useTier } from "../client/sandbox/useTier";
 import { useAccess } from "../client/sandbox/access/useAccess";
-import { useOrgPolicy } from "../features/organisations/useOrgPolicy";
+import { useOrgPolicy } from "../client/sandbox/access/useOrgPolicy";
 import { SETTINGS_CARDS, settingsPages, settingsPageTerms } from "../features/settings/settingsIndex";
 import { settingsSections } from "../features/settings/settingsNav";
 import { useCapabilities } from "../models/capabilities/useCapabilities";

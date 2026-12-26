@@ -171,6 +171,9 @@ export interface Member {
     // The parts of the sandbox they run besides their own work (sandbox-contract `ManageRightSchema`). Absent is none;
     // never on a maintainer, who runs every part, nor on a guest.
     readonly manages?: readonly ManageRight[];
+    // The organisation this person runs the sandbox for, as one of its admins: a row read off its policy
+    // (org/org-ownership.ts), never one stored or granted.
+    readonly org?: string;
 }
 
 // What a grant decides, in the shape both the store and the route pass it around in. `emailSignIn` and `credentials`

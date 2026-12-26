@@ -726,7 +726,8 @@
             "name": "People & access",
             "oneLiner": "Who may come in, and which folders they see.",
             "tasks": [
-                "invite"
+                "invite",
+                "organisation"
             ],
             "packages": [],
             "areas": [

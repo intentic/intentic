@@ -2,6 +2,7 @@ import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { type Component, computed, type ComputedRef, defineComponent, h } from "vue";
 import type { AccessReason } from "../client/sandbox/access/accessReason";
 import { type AccessRoute, useAccess } from "../client/sandbox/access/useAccess";
+import { useOrgPolicy } from "../client/sandbox/access/useOrgPolicy";
 import AccessGate from "./access/AccessGate.vue";
 
 // A PLACE HELD FOR MAINTAINERS (Capabilities, the terminal): whether this reader may open it, and if not, why. Asked of
@@ -19,7 +20,7 @@ export interface HeldPlace {
     readonly refused: ComputedRef<AccessReason | undefined>;
 }
 
-export const useHeldPlace = (route?: AccessRoute): HeldPlace => {
+const placeHeldBy = (refusal: () => AccessReason | undefined): HeldPlace => {
     const access = useAccess();
     const maintainer = computed(() => access.tier.value !== undefined && tierAtLeast(access.tier.value, `maintainer`));
     const refused = computed<AccessReason | undefined>(() => {
@@ -27,17 +28,30 @@ export const useHeldPlace = (route?: AccessRoute): HeldPlace => {
         if (tier === undefined || tier === `guest`) {
             return undefined;
         }
-        const said = route === undefined ? undefined : access.refusal(route);
-        return said ?? (maintainer.value ? undefined : MAINTAINERS);
+        return refusal() ?? (maintainer.value ? undefined : MAINTAINERS);
     });
     return { open: computed(() => maintainer.value && refused.value === undefined), refused };
 };
+
+const useHeldPlace = (route: AccessRoute): HeldPlace => {
+    const access = useAccess();
+    return placeHeldBy(() => access.refusal(route));
+};
+
+// A terminal is one such place, and one its organisation may keep to its admins (policy `terminal`): its socket's ticket
+// is redeemed at the maintainer tier and under that rule (sandbox terminal/terminal-plan.ts), which no route's floor says.
+const terminalRefusal = (): (() => AccessReason | undefined) => {
+    const { policy, terminalsHeld } = useOrgPolicy();
+    return () => (terminalsHeld.value && policy.value !== undefined ? { kind: `org`, org: policy.value.orgName, section: `terminal` } : undefined);
+};
+
+export const useHeldTerminal = (): HeldPlace => placeHeldBy(terminalRefusal());
 
 /**
  * A routed view held for maintainers: the view itself for one, the gate naming `place` for anyone below. For the
  * router's lazy loaders, which hand over the view's module, so the gate costs no file of its own per page.
  */
-export const heldView = (view: Component, place: () => string, route?: AccessRoute) => ({
+export const heldView = (view: Component, place: () => string, route: AccessRoute) => ({
     default: defineComponent({
         name: `HeldView`,
         inheritAttrs: false,
@@ -59,18 +73,18 @@ export const heldView = (view: Component, place: () => string, route?: AccessRou
  * once the tier is known to be below it. Drawn while nothing is known yet, as a maintainer's would be, so an owner's
  * rail never flickers; the place itself still waits (`useHeldPlace`).
  */
-export const useHeldDoor = (route?: AccessRoute): ComputedRef<boolean> => {
+const doorTo = ({ refused }: HeldPlace): ComputedRef<boolean> => {
     const access = useAccess();
-    const { refused } = useHeldPlace(route);
     return computed(() => access.tier.value !== `guest` && refused.value === undefined);
 };
+export const useHeldDoor = (route: AccessRoute): ComputedRef<boolean> => doorTo(useHeldPlace(route));
+export const useTerminalDoor = (): ComputedRef<boolean> => doorTo(useHeldTerminal());
 
 /**
- * Whether the person is known to stand below a maintainer, for code that runs on a press rather than in a component (a
- * menu built when it opens). A terminal is one such place: its socket's ticket is redeemed at the maintainer tier
- * (sandbox terminal/terminal-plan.ts), which no route's floor says.
+ * Whether the person is known to be refused a terminal, for code that runs on a press rather than in a component (a menu
+ * built when it opens).
  */
-export const belowMaintainer = (): boolean => {
+export const terminalRefused = (): boolean => {
     const tier = useAccess().tier.value;
-    return tier !== undefined && !tierAtLeast(tier, `maintainer`);
+    return tier !== undefined && (!tierAtLeast(tier, `maintainer`) || terminalRefusal()() !== undefined);
 };

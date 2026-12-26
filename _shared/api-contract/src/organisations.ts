@@ -1,4 +1,4 @@
-import { OrgPolicyRulesSchema } from "@intentic/sandbox-contract/schemas/organisation";
+import { OrgAskAnswerSchema, OrgAskSchema, OrgPolicyRulesSchema, OrgSectionSchema } from "@intentic/sandbox-contract/schemas/organisation";
 import { PresetGroupSchema } from "@intentic/sandbox-contract/schemas/compliance";
 import { oc } from "@orpc/contract";
 import { z } from "zod";
@@ -19,6 +19,8 @@ export const OrgSummarySchema = z.object({
     // The caller's own role in it.
     role: OrgRoleSchema,
     sandboxCount: z.number().int(),
+    // How many asks wait for an answer, for an admin; absent for a member and from an older platform.
+    waiting: z.number().int().optional(),
 });
 
 export const OrgMemberSchema = z.object({
@@ -39,8 +41,19 @@ export const OrgSandboxSchema = z.object({
     // When its daemon last came back holding less of the policy than it had reported (its held copy deleted, broken or
     // restored from an older one) and was sent it again; absent for one that never has.
     policyResetAt: z.string().optional(),
+    // (2026-12-26) Set on a cloud sandbox: whose account its machine is paid from, `ownerEmail`. Every other one costs
+    // the organisation's people nothing here, and whose account it is under does not matter to them.
+    cloud: z.boolean().optional(),
+    // Whether every admin can open and run it: false until its owner lets them in from the sandbox itself.
+    joined: z.boolean().optional(),
+    // The sections an admin's answer opened in this sandbox alone; `askId` is what ends one.
+    opened: z.array(z.object({ askId: z.string(), section: OrgSectionSchema, until: z.string().optional() })).optional(),
 });
 export type OrgSandbox = z.infer<typeof OrgSandboxSchema>;
+
+// (2026-12-26) What somebody in one of its sandboxes, or an agent there, asks its admins for.
+export const OrgConsoleAskSchema = OrgAskSchema.extend({ sandboxId: z.string(), sandboxName: z.string() });
+export type OrgConsoleAsk = z.infer<typeof OrgConsoleAskSchema>;
 
 // (2026-12-26) A key an install stick carries, so that each computer installed from it runs a sandbox of this
 // organisation. Never the key itself: that is answered once, when it is made.
@@ -69,6 +82,8 @@ export const OrgDetailSchema = z.object({
     members: z.array(OrgMemberSchema).optional(),
     sandboxes: z.array(OrgSandboxSchema).optional(),
     installKeys: z.array(OrgInstallKeySchema).optional(),
+    // An admin's: every ask still waiting, oldest first, then the ones answered lately, newest first.
+    asks: z.array(OrgConsoleAskSchema).optional(),
 });
 export type OrgDetail = z.infer<typeof OrgDetailSchema>;
 
@@ -114,19 +129,30 @@ export const orgContract = {
         .input(orgIdInput.extend({ email: z.string().min(3) }))
         // A departing admin no longer has an organisation to display; their successful removal answers null.
         .output(OrgDetailSchema.nullable()),
-    // Puts a sandbox under the organisation's policy. Its owner must be an admin of the organisation and the one
-    // asking: binding constrains the owner, so it is never done to a sandbox by somebody else.
+    // Gives a sandbox to the organisation, whose admins then run it. Its owner must be an admin of the organisation and
+    // the one asking, so it is never done to a sandbox by somebody else.
     bindSandbox: oc
         .route({ method: "POST", path: "/org/sandbox/bind" })
         .input(orgIdInput.extend({ sandboxId: z.string().min(1) }))
         .output(OrgDetailSchema),
-    // Back to personal: the daemon drops the policy at its next fetch. An admin's to do, since an owner who could
-    // unbind alone would make every lock optional.
+    // Back to personal, to the admin whose account it is under (`ownerEmail`): the daemon drops the policy at its next
+    // fetch.
     unbindSandbox: oc
         .route({ method: "POST", path: "/org/sandbox/unbind" })
         .input(orgIdInput.extend({ sandboxId: z.string().min(1) }))
         .output(OrgDetailSchema),
-    // The one time the key is seen: the file to put on the stick. The caller owns every sandbox it brings up.
+    // Answers an ask. `everyone` opens the section in the policy itself; the others touch only the sandbox that asked.
+    // CONFLICT when another admin answered it first.
+    answerAsk: oc
+        .route({ method: "POST", path: "/org/ask/answer" })
+        .input(orgIdInput.extend({ askId: z.string().min(1), answer: OrgAskAnswerSchema, note: z.string().trim().max(280).optional() }))
+        .output(OrgDetailSchema),
+    // Closes a section an earlier answer opened in one sandbox.
+    endAsk: oc
+        .route({ method: "POST", path: "/org/ask/end" })
+        .input(orgIdInput.extend({ askId: z.string().min(1) }))
+        .output(OrgDetailSchema),
+    // The one time the key is seen: the file to put on the stick. Every sandbox it brings up is the organisation's.
     makeInstallKey: oc
         .route({ method: "POST", path: "/org/install-key/make" })
         .input(orgIdInput)

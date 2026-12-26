@@ -93,6 +93,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     alerts: 250,
     // A flood under a block counts up on every message it stops; a second folds them.
     blocks: 1000,
+    // An admin's change or answer, or a section closing: one move each.
+    "org-policy": 250,
 };
 
 /**

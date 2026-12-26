@@ -339,7 +339,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         }),
     );
 
-    app.route(`/`, orgPolicyHttpRoutes({ prisma }));
+    app.route(`/`, orgPolicyHttpRoutes({ prisma, config, wakeSignals }));
     app.route(`/`, orgComputerHttpRoutes({ config, prisma }));
 
     /* The sandbox presents itself through the same sessionless credentialed door as announce. The daemon asks when an

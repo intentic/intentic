@@ -47,6 +47,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "identity/account-connectors.json", portability: "identity", note: "People connect their own AI accounts again on the target, which records them as theirs." },
     { path: "identity/control-tokens.json", portability: "identity", note: "Mint fresh control tokens, the old ones authenticate against the source sandbox." },
     { path: "identity/members.json", portability: "identity", note: "Re-invite collaborators from the Access tab, a grant is the platform's record, and the target enforces its own copy." },
+    { path: "identity/org-joined.json", portability: "identity", note: "The target belongs to an organisation only once its own owner gives it to one." },
     { path: "identity/owner.json", portability: "identity", note: "The target is bound by its own owner's first sign-in." },
     { path: "identity/passkeys.json", portability: "identity", note: "Passkeys are bound to the sandbox they were registered with: add them again on the new one from its Access tab." },
     { path: "identity/seal-house.json", portability: "identity", note: "The house rule for private conversations is set again on the target, and each person answers their own default there." },

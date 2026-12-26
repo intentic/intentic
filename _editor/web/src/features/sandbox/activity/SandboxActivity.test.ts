@@ -13,7 +13,7 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 const canShip = ref(true);
 const hiddenAgent = ref(false);
 jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => canShip.value) }) }));
-jest.doMock(`../../organisations/useOrgPolicy`, () => ({
+jest.doMock(`../../../client/sandbox/access/useOrgPolicy`, () => ({
     useOrgPolicy: () => ({ modeOf: (slug: string) => (hiddenAgent.value && slug !== `activity` ? `hidden` : `open`) }),
 }));
 

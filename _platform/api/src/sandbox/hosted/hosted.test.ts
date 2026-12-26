@@ -7,6 +7,7 @@ import { call } from "@orpc/server";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { OrpcContext } from "../../context.js";
 import type { Config } from "../../config.js";
+import { heldBy } from "../../org/org-holders.js";
 import { sandboxRoutes } from "../sandbox.routes.js";
 import { hostOwnerId, mintReachabilityGrant, verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
 import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
@@ -1547,7 +1548,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         const member = { ...user, id: `u2`, email: `Member@example.com` };
         expect(await wake(prisma, { user: member })).toEqual({ ok: true });
         expect(findFirst.mock.calls[0]?.[0]?.where?.OR).toEqual([
-            { ownerId: `u2` },
+            heldBy(member),
             { members: { some: { email: `member@example.com`, acceptedAt: { not: null } } } },
         ]);
         const { env } = finalConfigOf(fly);

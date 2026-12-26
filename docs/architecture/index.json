@@ -7655,6 +7655,11 @@
       "title": "Talk to one assistant for all your sandboxes"
     },
     {
+      "id": "organisation",
+      "oneLiner": "Give people sandboxes that are already set up, keep the settings that matter in your hands, and let them ask for the rest.",
+      "title": "Run sandboxes for an organisation"
+    },
+    {
       "id": "own-domain",
       "oneLiner": "Open a sandbox and its apps at a domain of yours, such as dev.example.com, besides the address it already has.",
       "title": "Use your own domain"

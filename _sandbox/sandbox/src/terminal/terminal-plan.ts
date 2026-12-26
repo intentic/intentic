@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import type { Answer, TerminalPlan } from "@intentic/sandbox-contract/netd-wire";
+import { orgTerminalRefusal } from "@intentic/sandbox-contract/policy/org-locks";
+import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { AGENT_SESSION_PREFIX, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { redeemTicket, type WsTickets } from "../auth/tokens/ws-tickets.js";
 import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
@@ -38,6 +40,15 @@ const planOf = (deps: TerminalPlanDeps, session: string, cwd: string | null): Te
     }
     return attachOnly(session) ? { plan: "session", name: session } : { plan: "session", name: session, createIn: directoryOf(deps.root, cwd) };
 };
+
+/**
+ * A shell refused because the organisation keeps terminals to its admins; a service's log is not one, and stays open.
+ * The words fit a close frame, which holds 123 bytes; the editor says the organisation's name (GET /org/policy).
+ */
+export const heldTerminal = (answer: TerminalAnswer, policy: OrgPolicy | undefined): TerminalAnswer =>
+    answer.plan.plan === "session" && orgTerminalRefusal(policy, answer.member) !== undefined
+        ? { ...answer, plan: { plan: "refused", code: 1008, reason: "your organisation keeps terminals to its admins" } }
+        : answer;
 
 export const planTerminal = (deps: TerminalPlanDeps, query: string): TerminalAnswer => {
     const params = new URLSearchParams(query);

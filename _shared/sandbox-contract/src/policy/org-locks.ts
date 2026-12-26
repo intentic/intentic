@@ -1,5 +1,5 @@
 import type { NeedKind } from "../schemas/needs.js";
-import { ORG_SECTIONS, type OrgPolicy, type OrgSection, orgSectionMode } from "../schemas/organisation.js";
+import { ORG_SECTIONS, orgAdministers, type OrgPolicy, type OrgSection, orgSectionMode } from "../schemas/organisation.js";
 
 // WHICH DAEMON ROUTES AN ORGANISATION'S LOCK COVERS, and the refusal the daemon's middleware hands a request to one of
 // them. Named route by route rather than by contract group: a group mixes the
@@ -81,8 +81,6 @@ export const ORG_SECTION_ROUTES = {
             "secrets.generate",
             "secrets.importValue",
             "secrets.regenerate",
-            // The value an agent's card asked for is stored like one typed into the page.
-            "needs.provideSecret",
             "secrets.remove",
             "secrets.setGate",
             "secrets.removeGate",
@@ -176,12 +174,17 @@ export interface OrgLockRefusal {
 
 // The refusal for one request, or undefined to let it through. No policy (a personal sandbox) is always undefined:
 // this function is the whole of what an organisation changes about a request, and for a personal sandbox it is nothing.
-export const orgLockRefusal = (policy: OrgPolicy | undefined, routeName: string | undefined): OrgLockRefusal | undefined => {
+// `email` is the signed-in person's: an admin of the organisation changes what it holds as themselves, never through a
+// program, which carries nobody's address.
+export const orgLockRefusal = (policy: OrgPolicy | undefined, routeName: string | undefined, email?: string): OrgLockRefusal | undefined => {
     if (policy === undefined || routeName === undefined) {
         return undefined;
     }
     const covered = COVERED.get(routeName);
     if (covered === undefined) {
+        return undefined;
+    }
+    if (covered.kind !== "bound" && orgAdministers(policy, email)) {
         return undefined;
     }
     const mode = orgSectionMode(policy, covered.section);
@@ -196,13 +199,18 @@ const lockedBy = (policy: OrgPolicy, section: OrgSection): OrgLockRefusal => ({
     org: policy.orgName,
 });
 
+// A terminal refused because the organisation keeps them to its admins (schemas/organisation.ts `terminal`).
+export const orgTerminalRefusal = (policy: OrgPolicy | undefined, email: string | undefined): string | undefined =>
+    policy?.terminal === "admins" && !orgAdministers(policy, email) ? `${policy.orgName} keeps terminals in this sandbox to its admins` : undefined;
+
 // The refusal for a change the daemon makes itself rather than on a request, which no route lock sees: an agent's card
 // being approved, or the guardrails' yes that needs no card.
 export const orgSectionRefusal = (policy: OrgPolicy | undefined, section: OrgSection): OrgLockRefusal | undefined =>
     policy !== undefined && orgSectionMode(policy, section) !== "open" ? lockedBy(policy, section) : undefined;
 
 // The needs whose yes is itself a change to a section. Every other kind is met by a route of its own (a connection's
-// form) or changes nothing an organisation holds.
+// form) or changes nothing an organisation holds. A secret's value has no route in ORG_SECTION_ROUTES for that reason:
+// the card itself waits for the organisation's admins (sandbox daemon needs/org-asks.ts).
 export const ORG_NEED_SECTIONS: Readonly<Partial<Record<NeedKind, OrgSection>>> = { environment: "environment", secret: "secrets" };
 
 export const orgNeedRefusal = (policy: OrgPolicy | undefined, kind: NeedKind): OrgLockRefusal | undefined => {

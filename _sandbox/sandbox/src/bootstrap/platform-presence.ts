@@ -6,6 +6,7 @@ import { anyConnected } from "../ports/established.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
 import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
+import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
 import { opt } from "../opt.js";
@@ -21,9 +22,12 @@ import { beforeHostedSleep, setSleepBootFacts } from "../extensions/runtime/exte
 import { handOverSleepWatches } from "../system/sleep/sleep-watches.js";
 import { consentedSleepWatches } from "../extensions/runtime/sleep-watch-cards.js";
 import { join } from "node:path";
-import { fileMembersStore, membersDocument } from "../auth/auth.js";
-import { revokeHeld } from "../auth/members/revoke-held.js";
+import { fileMembersStore, fileOwnerStore, membersDocument, ownerDocument } from "../auth/auth.js";
+import { endLive, revokeHeld } from "../auth/members/revoke-held.js";
+import { followOwnership } from "../org/org-ownership.js";
 import { reconcileOrgRoster } from "../org/org-roster.js";
+import { closeTerminals } from "../org/org-terminals.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { settingsDocument } from "../settings/settings-store.js";
 import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
@@ -98,11 +102,30 @@ const startOrgReactions = ({ config, logger, services, shutdown }: Pick<BootPhas
     // Every policy in force, the one boot read included, takes the people it no longer admits off the roster file. The
     // file's own handle, not services.members: that one is fenced, and no longer lists them.
     const rosterFile = fileMembersStore(join(config.historyRoot, membersDocument.path));
-    shutdown.push(
-        services.orgPolicy.onChange(async (policy) => {
-            await reconcileOrgRoster({ members: rosterFile, revoke: (email) => revokeHeld(services, email), record: services.audit.record, logger }, policy);
-        }),
-    );
+    const revoke = (email: string): void => revokeHeld(services, email);
+    const { record } = services.audit;
+    // The owner first: who runs the sandbox is settled before who else is on it.
+    const ownership = followOwnership({
+        joined: services.orgJoined,
+        ownerFile: fileOwnerStore(join(config.historyRoot, ownerDocument.path)),
+        hosted: config.sandbox.vm,
+        account: config.owner.email === "" ? undefined : config.owner.email,
+        revoke,
+        record,
+        logger,
+    });
+    // In this order on every change. What agents asked its admins for is near the end, since those answers come with the
+    // policy (needs/org-asks.ts), and the open pages hear last, once everything they read has moved.
+    const follow = [
+        ownership,
+        async (policy: OrgPolicy | undefined) => void (await reconcileOrgRoster({ members: rosterFile, revoke, record, logger }, policy)),
+        closeTerminals(() => endLive(services)),
+        (policy: OrgPolicy | undefined) => services.needs.orgAnswered(policy),
+        () => publishRuntimeChange("org-policy"),
+    ];
+    for (const listener of follow) {
+        shutdown.push(services.orgPolicy.onChange(listener));
+    }
     // settings.json edited outside the routes (by hand, or an agent's own write) is read once on the change, which writes
     // the organisation's pinned values back when the edit loosened one (settings-store.ts), so a program that reads the
     // file itself sees them within the watcher's latency rather than at the daemon's next read.

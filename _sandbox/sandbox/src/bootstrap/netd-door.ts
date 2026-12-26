@@ -40,7 +40,7 @@ import { claimHolder, type ContainerRole } from "../system/boot/container-owner.
 import type { ProfileTraits } from "../system/boot/profile.js";
 import { sameProcess } from "../system/resources/proc-stat.js";
 import { createTerminalCapture } from "../secrets/device/terminal-capture.js";
-import { type TerminalAnswer, planTerminal, type TerminalPlanDeps } from "../terminal/terminal-plan.js";
+import { heldTerminal, type TerminalAnswer, planTerminal, type TerminalPlanDeps } from "../terminal/terminal-plan.js";
 import { placePeopleShells } from "../agent/run/placement/jail-placement.js";
 import { buildId } from "../version.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
@@ -453,7 +453,7 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
                 case "preview":
                     return { answer: "preview", route: await previewRoute(question.host, question.probe, preview) };
                 case "terminal": {
-                    const answer = planTerminal(terminal, question.query);
+                    const answer = heldTerminal(planTerminal(terminal, question.query), await services.orgPolicy.current());
                     return answer.plan.plan === "session" ? jailedTerminal(phase, answer) : answer;
                 }
                 // A person's view of one of this sandbox's runners, admitted only by a ticket minted for it.

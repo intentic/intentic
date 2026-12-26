@@ -26,6 +26,7 @@ import { previewOf } from "../../models/conversations/panel/useChat-strip";
 import { sessionIdFrom } from "../../features/agents/fleet/sessionRef";
 import { useAgents } from "../../models/fleet/useAgents";
 import { useTier } from "../../client/sandbox/useTier";
+import { useTerminalDoor } from "../../components/heldPlace";
 import { useTerminalsQuery } from "../../models/terminal/terminalsQuery";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { openScore } from "../../models/workspace/search/artifactFiles";
@@ -160,6 +161,7 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
     const { tabs } = useWorkspaceTabs();
     const { sessions } = useTerminalsQuery();
     const { canShip } = useTier();
+    const terminalDoor = useTerminalDoor();
     const terminal = useTerminalPanel();
     // Resolved once so command rows render their shortcut in native form (⇧⌘P vs Ctrl+Shift+P).
     const isMac = isApplePlatform();
@@ -234,8 +236,9 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
     });
 
     const terminalRows = computed<readonly PaletteRow[]>(() => {
-        // Terminals are a maintainer's surface: below it the daemon refuses the socket, so there is nothing to offer.
-        if (!wants(`terminal`) || !canShip.value) {
+        // Terminals are a maintainer's surface, or the organisation's admins' alone: to anyone else the daemon refuses the
+        // socket, so there is nothing to offer.
+        if (!wants(`terminal`) || !canShip.value || !terminalDoor.value) {
             return [];
         }
         // Unscoped, only the sessions someone keeps — an agent's own shell, a job and a background process are listed

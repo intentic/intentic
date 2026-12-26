@@ -20,7 +20,7 @@ export interface AccessWords {
 }
 
 // The key each reason reads its words under: a tier by its name, the rest by what they are.
-type ReasonKey = `owner` | `maintainer` | `writer` | `collaborator` | `agentsOff` | `guest` | `guided` | `area` | `aiAccounts` | `org` | `sealed`;
+type ReasonKey = `owner` | `maintainer` | `writer` | `collaborator` | `agentsOff` | `guest` | `guided` | `area` | `aiAccounts` | `org` | `orgTerminal` | `sealed`;
 
 const keyOf = (reason: AccessReason): ReasonKey => {
     switch (reason.kind) {
@@ -32,10 +32,12 @@ const keyOf = (reason: AccessReason): ReasonKey => {
             return `agentsOff`;
         case `ai-accounts`:
             return `aiAccounts`;
+        case `org`:
+            // The one place an organisation keeps to its admins outright, which no ask opens (policy `terminal`).
+            return reason.section === `terminal` ? `orgTerminal` : `org`;
         case `guest`:
         case `guided`:
         case `area`:
-        case `org`:
         case `sealed`:
             return reason.kind;
     }
@@ -48,7 +50,7 @@ const shortOf = (key: ReasonKey, reason: AccessReason): string => {
     if (reason.kind === `sealed`) {
         return t(`common.access.short.sealed`);
     }
-    return key === `guest` || key === `area` || key === `aiAccounts` ? t(`common.access.short.notShared`) : t(`common.access.short.${key}`);
+    return key === `guest` || key === `area` || key === `aiAccounts` || key === `orgTerminal` ? t(`common.access.short.notShared`) : t(`common.access.short.${key}`);
 };
 
 // The quiet line over a private conversation the person reads but cannot write in: until when, and whose readers can.
@@ -63,7 +65,7 @@ const sealedNote = (reason: Extract<AccessReason, { kind: `sealed` }>): string =
 
 const lineOf = (reason: AccessReason, asked: boolean): string => {
     if (reason.kind === `org`) {
-        return t(`common.access.line.org`);
+        return t(`common.access.line.${reason.section === `terminal` ? `orgTerminal` : `org`}`);
     }
     if (reason.kind === `sealed`) {
         return t(`common.access.line.sealed`);

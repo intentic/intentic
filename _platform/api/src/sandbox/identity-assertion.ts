@@ -5,6 +5,7 @@ import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { decryptSecret } from "../crypto.js";
 import { requireUser } from "../guards.js";
+import { heldBy } from "../org/org-holders.js";
 import { mintAssertionFor } from "../token-signing/platform-tokens.js";
 import { emailSignInEnabled, hasGoogleAccount } from "../sign-in.js";
 
@@ -22,9 +23,9 @@ export const mintIdentityAssertionFor = async (context: OrpcContext, sandboxId: 
         throw new ORPCError(`FORBIDDEN`, { message: `this account's address has not been confirmed: sign in with a code mailed to it first` });
     }
     const email = user.email.toLowerCase();
-    // The owner, or a member whose invitation was accepted; the daemon checks its own roster on top.
+    // Whoever runs it, or a member whose invitation was accepted; the daemon checks its own roster on top.
     const sandbox = await context.prisma.sandbox.findFirst({
-        where: { id: sandboxId, OR: [{ ownerId: user.id }, { members: { some: { email, acceptedAt: { not: null } } } }] },
+        where: { id: sandboxId, OR: [heldBy(user), { members: { some: { email, acceptedAt: { not: null } } } }] },
         select: { token: true, daemonTokens: true },
     });
     if (sandbox === null) {

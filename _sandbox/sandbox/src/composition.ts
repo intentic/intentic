@@ -87,7 +87,8 @@ import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
 import { readPlatformRow, rememberPlatformRow } from "./store/platform/platform-row.js";
 import type { DatabasesIn } from "./store/evolution/sqlite-migrations.js";
 import { createOrgPolicyHolder, type OrgPolicyHolder } from "./org/org-policy.js";
-import { platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
+import { fileOrgJoined, type OrgJoined } from "./org/org-ownership.js";
+import { type OrgAskSend, platformOrgAsk, platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
 import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
 import { type ReachReporter, createReachReporter } from "./system/listeners/reach-report.js";
 import { type BootTracker, createBootTracker } from "./system/boot/boot.js";
@@ -181,6 +182,10 @@ export interface Services
     readonly announcer: Announcer;
     // The organisation policy this sandbox enforces, if one holds it (org/org-policy.ts); app.ts refuses what it locks.
     readonly orgPolicy: OrgPolicyHolder;
+    // Whether its owner gave this sandbox to that organisation, whose admins then run it (org/org-ownership.ts).
+    readonly orgJoined: OrgJoined;
+    // Puts an ask before the organisation's admins on the platform, or takes one back (org/org.routes.ts, needs).
+    readonly orgAsk: OrgAskSend;
     // Whether this sandbox's public address answers; the announcer proves it started, this proves it's reachable.
     readonly reach: ReachReporter;
     // Makes a turn's browser router, which the turn then mounts.
@@ -468,6 +473,8 @@ const createDaemonMembers = (
         | "scanPorts"
         | "ownerGrants"
         | "orgPolicy"
+        | "orgJoined"
+        | "orgAsk"
     > &
         Pick<AuthSlice, "ownDomain" | "platformIdentityKey" | "platformHybridKey"> & { readonly manifestHost: ExtensionHost },
 ) => {
@@ -489,6 +496,8 @@ const createDaemonMembers = (
             ...presentation.listeners,
         }),
         orgPolicy: deps.orgPolicy,
+        orgJoined: deps.orgJoined,
+        orgAsk: deps.orgAsk,
         reach: createReachReporter(config, logger, () => boot),
         turnGranted: (conversationId: string) => turnStandingOf(conversations, conversationId)?.granted,
         desktopServers: desktopServersOf,
@@ -533,8 +542,9 @@ const turnEngineOf = (whole: () => Services) => ({
 // Hoisted: the HTTP locks, the roster and the pins (compliance/org-pins.ts) the settings, the privacy shield and the
 // guardrails are read through all read the one policy this sandbox holds.
 const orgPolicyOf = (config: Config, authRoot: string, logger: Logger, whole: () => Services) => {
-    const orgPolicy = createOrgPolicyHolder({ authRoot, logger, fetch: platformOrgPolicyFetch(config) });
-    return { orgPolicy, orgPins: createOrgPins({ holder: orgPolicy, logger, whole }) };
+    const orgJoined = fileOrgJoined(config.historyRoot);
+    const orgPolicy = createOrgPolicyHolder({ authRoot, logger, fetch: platformOrgPolicyFetch(config), joined: orgJoined.to });
+    return { orgPolicy, orgJoined, orgPins: createOrgPins({ holder: orgPolicy, logger, whole }) };
 };
 
 // What a slice composed before the guardrails reads of them (a leaf slice), at each call.
@@ -571,10 +581,10 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const { workspace } = workspaceSlice;
     const authRoot = authRootOf({ agentAuthDir: config.agentAuthDir, workspaceRoot: workspace.root });
     const agentDomainPolicy = fileAgentDomainPolicy(join(authRoot, agentDomainPolicyDocument.path));
-    const { orgPolicy, orgPins } = orgPolicyOf(config, authRoot, logger, whole);
+    const { orgPolicy, orgJoined, orgPins } = orgPolicyOf(config, authRoot, logger, whole);
     const providers = createProviderAreas(config, logger, authRoot, whole);
     // Who may call this daemon, and how: the roster, passkeys, sessions and every per-boot and per-extension token.
-    const authSlice = createAuthSlice(config, workspace.root, logger, orgPolicy);
+    const authSlice = createAuthSlice(config, workspace.root, logger, { policy: orgPolicy, joined: orgJoined });
     // Hoisted: worktree ops and the Changes scan must file into the same tracker the summary line reads.
     const perf = createPerfTracker(logger, logFiles.perf, logFiles.perfRollups);
     const conversationsParts = createConversationsSlice({
@@ -765,6 +775,8 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             manifestHost: capabilitiesParts.manifestHost,
             ownerGrants,
             orgPolicy,
+            orgJoined,
+            orgAsk: platformOrgAsk(config),
         }),
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),
         roles,

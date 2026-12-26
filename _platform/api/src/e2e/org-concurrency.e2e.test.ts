@@ -8,6 +8,7 @@ import { eraseAccount, ErasureRefused } from "../account-erase.js";
 import { configSchema, type Config } from "../config.js";
 import type { OrpcContext } from "../context.js";
 import { orgRoutes } from "../org/org.routes.js";
+import { localWakeSignals } from "../sandbox/local-wake/wake-signals.js";
 import { sandboxRoutes } from "../sandbox/sandbox.routes.js";
 import { testIngressConfig } from "../testing.js";
 import { POSTGRES_START_MS, startPostgres, type TestPostgres } from "./postgres.testing.js";
@@ -74,8 +75,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         return { id, email };
     };
     const as = (who: Person): OrpcContext =>
-        // SAFETY: the org and sandbox routes read prisma, config, user and logger; nothing here reaches auth or headers.
-        ({ prisma, config, logger, user: { id: who.id, email: who.email, name: who.id, image: null, emailVerified: true } }) as OrpcContext;
+        // SAFETY: the org and sandbox routes read prisma, config, user, logger and the wake signals; nothing here reaches auth or headers.
+        ({ prisma, config, logger, wakeSignals: localWakeSignals(), user: { id: who.id, email: who.email, name: who.id, image: null, emailVerified: true } }) as OrpcContext;
     const sandboxOf = async (owner: Person): Promise<string> => {
         const token = randomBytes(16).toString(`base64url`);
         const digest = createHash(`sha256`).update(token).digest(`hex`);
@@ -178,5 +179,27 @@ describe.skipIf(!tier.runs)(tier.title, () => {
                 bind?.ok === true ? { round, bound: true, erased: false, row: { orgId } } : { round, bound: false, erased: true, row: null },
             );
         }
+    }, 120_000);
+
+    it(`a sandbox bound while its owner's account is erased goes to the other admin, or went with the account, and is never left with nobody`, async () => {
+        for (let round = 0; round < ROUNDS; round++) {
+            const [owner, deputy] = await Promise.all([person(`leaver`), person(`deputy`)]);
+            const [orgId, sandboxId] = await Promise.all([orgWithAdmins(owner, deputy), sandboxOf(owner)]);
+            const [bind, erase] = (
+                await raced(
+                    round,
+                    () => call(orgRoutes.bindSandbox, { orgId, sandboxId }, { context: as(owner) }),
+                    () => eraseAccount(prisma, config, logger, owner.id),
+                )
+            ).map(outcome);
+            const row = await prisma.sandbox.findUnique({ where: { id: sandboxId }, select: { orgId: true, ownerId: true } });
+            expect({ round, bound: bind?.ok, erased: erase?.ok, row }).toEqual({
+                round,
+                bound: bind?.ok,
+                erased: true,
+                row: bind?.ok === true ? { orgId, ownerId: deputy.id } : null,
+            });
+        }
+        // Every round is two accounts, an organisation, a bind and an erase on a real Postgres.
     }, 120_000);
 });

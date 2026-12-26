@@ -55,7 +55,9 @@
             "listEmpty": "Allows none"
         },
         "held": {
-            "notice": "{org} manages this part of the sandbox. You can look, but changes are made by your organisation's admin."
+            "until": "{org} opened this until {until}.",
+            "adminLocked": "Read-only for everyone here except {org}'s admins.",
+            "adminHidden": "Hidden from everyone here except {org}'s admins."
         },
         "console": {
             "couldntLoad": "Couldn't load your organisations",
@@ -66,7 +68,8 @@
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxes",
             "none": "You are not in any organisation. Personal sandboxes work without one.",
             "namePlaceholder": "Name, e.g. Gmina Example Office",
-            "create": "Start organisation"
+            "create": "Start organisation",
+            "waiting": "{count} request | {count} requests"
         },
         "role": {
             "admin": "Admin",
@@ -113,8 +116,8 @@
             "couldntRemove": "Couldn't remove that person",
             "couldntBind": "Couldn't add that sandbox",
             "couldntUnbind": "Couldn't release that sandbox",
-            "applied": "policy v{version} in force",
-            "pending": "waiting to take v{version}",
+            "applied": "Policy v{version} in force",
+            "pending": "Waiting to take v{version}",
             "policy": "Policy · version {version}",
             "savePolicy": "Save as new version",
             "members": "People",
@@ -125,21 +128,21 @@
             "noSandboxes": "No sandbox belongs to this organisation yet.",
             "pickSandbox": "Choose one of your sandboxes",
             "bind": "Add to organisation",
-            "bindNote": "The policy holds until an admin releases the sandbox.",
+            "bindNote": "The organisation's admins can then open and run it.",
             "membersOnly": "Give access only to people listed here",
-            "policyReset": "came back without its policy copy on {date} and was sent it again",
+            "policyReset": "Came back without its policy copy on {date} and was sent it again",
             "policyScope": "Applies to every sandbox in this organisation.",
             "legend": {
                 "title": "How a part is held",
                 "open": "changed as usual.",
-                "locked": "seen, never changed, the owner included.",
+                "locked": "seen, changed only by admins.",
                 "hidden": "also left out of the sandbox's menu.",
-                "arrives": "Sandboxes take a new version within minutes."
+                "admins": "Admins can change every part in any sandbox.",
+                "asks": "Anyone else can ask, and their request comes here."
             },
             "membersOnlyHint": {
                 "removed": "Removing someone here takes them out of every sandbox.",
-                "soon": "Within minutes, with nobody in the sandbox acting.",
-                "owners": "Sandbox owners are not affected."
+                "soon": "At once, or when that sandbox next wakes."
             },
             "couldntRevoke": "Couldn't revoke that key",
             "installSticks": "Intentic OS install sticks",
@@ -147,7 +150,17 @@
             "stickSavedOn": "Key file saved {date}",
             "stickComputers": "{count} PC | {count} PCs",
             "stickLastUsed": "last used {date}",
-            "stickNote": "Every PC installed with it runs a sandbox of this organisation, owned by you."
+            "stickNote": "Every PC installed with it runs a sandbox of this organisation.",
+            "onlyYou": "Only you can open it",
+            "onlyOwner": "Only {owner} can open it until they let the admins in",
+            "cloud": "Cloud, paid by {owner}",
+            "openedHere": "{section} is open here",
+            "openedUntil": "{section} is open until {until}",
+            "closeAgain": "Close",
+            "couldntClose": "Couldn't close it",
+            "letIn": "Let the admins in",
+            "couldntLetIn": "Couldn't let the admins in",
+            "sandboxAway": "The sandbox didn't answer. Open it, then try again."
         },
         "working": {
             "saving": "Saving the policy of {name}",
@@ -157,7 +170,57 @@
             "releasing": "Releasing a sandbox from {name}",
             "creating": "Starting {name}",
             "makingInstallKey": "Making an install key for {name}",
-            "revokingInstallKey": "Revoking an install key of {name}"
+            "revokingInstallKey": "Revoking an install key of {name}",
+            "answering": "Answering a request to {name}",
+            "lettingIn": "Letting the admins of {name} in",
+            "closing": "Closing what {name} opened"
+        },
+        "requests": {
+            "group": "Waiting for your answer",
+            "answered": "Answered in the last 7 days",
+            "agentOf": "Agent of {email}",
+            "couldntAnswer": "Couldn't record your answer",
+            "more": "Allow more",
+            "decline": "Decline",
+            "note": "Why not? (optional)",
+            "allow": {
+                "hour": "Allow for an hour",
+                "once": "Allow",
+                "sandbox": "Always in {sandbox}",
+                "everyone": "For everyone"
+            },
+            "hint": {
+                "sandbox": "{section} stays open there until you close it",
+                "everyone": "{section} opens in every sandbox"
+            },
+            "outcome": {
+                "hour": "Allowed for an hour",
+                "once": "Allowed",
+                "sandbox": "Opened in that sandbox",
+                "everyone": "Opened for everyone",
+                "declined": "Declined"
+            }
+        },
+        "terminal": {
+            "title": "Terminals",
+            "full-access": "Full access",
+            "admins": "Admins",
+            "hint": {
+                "title": "Who may open a terminal in a sandbox.",
+                "reach": "A terminal reaches every file there, the ones that hold its settings too.",
+                "agents": "Agents run commands for everyone either way.",
+                "sync": "Syncing files to a computer goes with it."
+            }
+        },
+        "overview": {
+            "label": "Organisation",
+            "title": "This sandbox belongs to {org}.",
+            "you": "You",
+            "theirs": "decides some of its settings",
+            "yours": "work in it as in any other",
+            "ask": "What it holds says so, and lets you ask.",
+            "letInHeader": "Let the admins of {org} in?",
+            "letInNote": "They open and run this sandbox as you do, and it stays with {org} if you leave."
         }
     },
     "a11yKit": {
@@ -6470,7 +6533,8 @@
                 "org": "{org} manages {place}",
                 "aiAccounts": "No AI account is shared with you",
                 "sealed": "{place} is private",
-                "guided": "Whoever set up your assistant changes this"
+                "guided": "Whoever set up your assistant changes this",
+                "orgTerminal": "{org} keeps terminals to its admins"
             },
             "note": {
                 "owner": "You can look around. Only the owner can change things here.",
@@ -6480,23 +6544,35 @@
                 "agentsOff": "You can follow along. Running agents is off for you here.",
                 "guest": "This isn't shared with you.",
                 "area": "This folder isn't shared with you.",
-                "org": "{org} manages this. You can look; changes go through your organisation's admin.",
+                "org": "{org} manages this. You can look around.",
                 "aiAccounts": "You can follow along. Running a model needs an AI account shared with you.",
                 "sealed": "This conversation is private. Only its readers can read or write in it.",
                 "sealedUntil": "You can read this until {until}. Only its readers can write in it.",
                 "sealedUntilBy": "You can read this until {until}. Only {author}'s readers can write in it.",
-                "guided": "Your assistant was set up for you. Whoever set it up changes this."
+                "guided": "Your assistant was set up for you. Whoever set it up changes this.",
+                "orgTerminal": "{org} keeps terminals to its admins. An agent can run commands for you."
             },
             "line": {
                 "ask": "Ask the owner for access. It opens here as soon as they grant it.",
                 "asked": "You asked the owner for access. It opens here as soon as they grant it.",
-                "org": "Changes here go through your organisation's admin.",
+                "org": "Ask its admins to open it. It opens here as soon as they agree.",
                 "sealed": "Ask its author to show it to you.",
-                "guided": "Ask whoever manages this sandbox."
+                "guided": "Ask whoever manages this sandbox.",
+                "orgTerminal": "Ask an agent in the chat to run what you need."
             },
             "ask": "Ask for access",
             "asked": "Asked",
-            "askFailed": "Couldn't send your request."
+            "askFailed": "Couldn't send your request.",
+            "org": {
+                "ask": "Ask to change this",
+                "again": "Ask again",
+                "why": "What for? (optional)",
+                "send": "Ask",
+                "waiting": "{org} was asked. This opens as soon as they agree.",
+                "declined": "{org} said no.",
+                "declinedNote": "{org} said no: “{note}”",
+                "failed": "{org} couldn't be asked. Try again in a moment."
+            }
         }
     },
     "connect": {
@@ -7453,9 +7529,12 @@
             "declining": "Declining “{title}”",
             "waitsOn": {
                 "maintainer": "Waiting on a maintainer to answer.",
-                "owner": "Waiting on the owner to answer."
+                "owner": "Waiting on the owner to answer.",
+                "org": "Waiting for an admin of {org}. You can carry on meanwhile."
             },
-            "onRole": "Added to {role}"
+            "onRole": "Added to {role}",
+            "orgAllowed": "Your organisation allowed this.",
+            "notNeeded": "Not needed any more"
         },
         "capability": {
             "connecting": "Connecting {name}",
@@ -10622,7 +10701,8 @@
             "lockedOwn": "Your own access is changed by the owner or someone with Full access.",
             "lockedFull": "Full access is changed by the owner or someone else with Full access.",
             "aiAccountsOwnAlways": "Whoever connected an account themselves can always run on it, ticked or not.",
-            "peopleManagedBy": "The owner, Full access, or someone given People and access invites people and changes access."
+            "peopleManagedBy": "The owner, Full access, or someone given People and access invites people and changes access.",
+            "orgAdmin": "Admin of {org}"
         },
         "sandboxAgent": {
             "agentSettingsCategory": "Agent settings category",

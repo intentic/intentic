@@ -17,7 +17,7 @@ import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrai
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import PostureChoice from "../../../../parts/sandbox/PostureChoice.vue";
 import PostureHint from "../hints/PostureHint.vue";
-import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../../../client/sandbox/access/useOrgPolicy";
 import OverviewSettingRow from "../row/OverviewSettingRow.vue";
 import OverviewValue from "../row/OverviewValue.vue";
 

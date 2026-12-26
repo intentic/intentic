@@ -7,6 +7,7 @@ import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel
 import { call, ORPCError } from "@orpc/server";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { OrpcContext } from "../context.js";
+import { heldBy } from "../org/org-holders.js";
 import { INGRESS_TEST_PUBLIC_KEY, testIngressConfig } from "../testing.js";
 import { RECOVERY_WINDOW_MS } from "../durations.js";
 import { identityKeyOf } from "../sign-in.js";
@@ -611,7 +612,7 @@ describe(`sandbox.identityAssertion`, () => {
         const { assertion } = await call(sandboxRoutes.identityAssertion, { sandboxId: `s1` }, { context: linked });
         expect(verifyIdentityAssertion(keys.publicKey, assertion, Date.now())).toMatchObject({ method: `google` });
         expect(findFirst).toHaveBeenCalledWith({
-            where: { id: `s1`, OR: [{ ownerId: `u1` }, { members: { some: { email: `owner@example.com`, acceptedAt: { not: null } } } }] },
+            where: { id: `s1`, OR: [heldBy({ id: `u1`, email: `owner@example.com` }), { members: { some: { email: `owner@example.com`, acceptedAt: { not: null } } } }] },
             select: { token: true, daemonTokens: true },
         });
     });

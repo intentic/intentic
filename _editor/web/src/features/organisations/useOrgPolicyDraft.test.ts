@@ -19,6 +19,7 @@ const RULE = { id: `rule-1`, kind: `block` as const, enabled: true, apps: { only
 const FULL = {
     sections: { secrets: `hidden` as const },
     membersOnly: true,
+    terminal: `admins` as const,
     profiles: [{ id: `clerk`, tools: { shell: false } }],
     ceiling: { aiAccounts: [`claude`] },
     phoneRules: [RULE],
@@ -42,6 +43,7 @@ it(`follows every rule of a newer policy, and their removal, while the controls 
 it.each<[string, (draft: ReturnType<typeof useOrgPolicyDraft>) => void, ReturnType<typeof useOrgPolicyDraft>[`rules`][`value`]]>([
     [`section`, (draft) => (draft.draft.value.find((row) => row.section === `secrets`)!.mode = `locked`), { ...FULL, sections: { secrets: `locked` } }],
     [`members only`, (draft) => (draft.membersOnly.value = false), { ...FULL, membersOnly: undefined }],
+    [`terminals`, (draft) => (draft.terminal.value = `full-access`), { ...FULL, terminal: undefined }],
     [`preset`, (draft) => (draft.pins.value[0]!.pinned = true), { ...FULL, preset: [expect.any(String) as never] }],
     [`nested access`, (draft) => (draft.profiles.value![0]!.label = `Office clerk`), { ...FULL, profiles: [{ id: `clerk`, label: `Office clerk`, tools: { shell: false } }] }],
     [`ceiling`, (draft) => (draft.ceiling.value = undefined), { ...FULL, ceiling: undefined }],

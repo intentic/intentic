@@ -364,3 +364,30 @@ test("somebody whose phone is managed from here cannot give up their access unti
     expect((await leave()).status).toBe(200);
     expect(await members.list()).toEqual([]);
 });
+
+// An organisation's admins run its sandbox by being admins (org/org-ownership.ts): no row of theirs is kept here.
+test("a person here as an organisation's admin is on the roster, and nobody here changes or removes them", async () => {
+    const members = fileMembersStore(join(await mkdtemp(join(tmpdir(), "members-")), "members.json"));
+    const app = createApp(
+        services({
+            auth: { authorize: async () => proven(`anna@gmina.test`, `owner`), authorizeOwner: async () => undefined },
+            ownerEmail: async () => `anna@gmina.test`,
+            members: {
+                ...members,
+                list: async () => [...(await members.list()), { email: "piotr@gmina.test", tier: "maintainer", emailSignIn: true, org: "Gmina" }],
+            },
+        }),
+    );
+    const roster = MembersRosterSchema.parse(await (await app.request("/members", { headers: { authorization: "Bearer owner" } })).json());
+    expect(roster.members).toMatchObject([{ email: "piotr@gmina.test", tier: "maintainer", org: "Gmina" }]);
+    const regraded = await postJson(app, "/members", { email: "piotr@gmina.test", tier: "viewer" });
+    expect(regraded.status).toBe(403);
+    expect(await regraded.json()).toMatchObject({ message: expect.stringContaining("as an admin of Gmina") });
+    const removed = await app.request("/members", {
+        method: "DELETE",
+        headers: { authorization: "Bearer owner", "content-type": "application/json" },
+        body: JSON.stringify({ email: "piotr@gmina.test" }),
+    });
+    expect(removed.status).toBe(403);
+    expect(await members.list()).toEqual([]);
+});

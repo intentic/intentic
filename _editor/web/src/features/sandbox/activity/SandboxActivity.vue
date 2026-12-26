@@ -17,7 +17,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
-import { useOrgPolicy } from "../../organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../../client/sandbox/access/useOrgPolicy";
 import SectionLink from "../SectionLink.vue";
 import { ACTIVITY_PARTS, type ActivityPart } from "./activityParts";
 import { here, page } from "../../../lib/routes/links";

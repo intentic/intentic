@@ -226,6 +226,8 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // A personal sandbox: no policy held, and nowhere it could be fetched from. A suite about organisations builds
         // its own holder over a directory of its own.
         orgPolicy: createOrgPolicyHolder({ authRoot: join(tmpdir(), "route-services-no-org-policy"), logger: createLogger(testConfig) }),
+        orgJoined: { to: async () => false, join: async () => undefined, leave: async () => false },
+        orgAsk: async () => ({ refused: "no platform here" }),
         // No roles by default: an unattended turn reaches no logged-in account, since an unpinned wake is denied
         // rather than waved through. A suite wanting one builds the card and its browser capability.
         roles: memoryRolesStore(),

@@ -53,7 +53,7 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
     const done: string[] = [];
     const notified: Need[] = [];
     const woken: string[] = [];
-    const org: { held: string | undefined } = { held: undefined };
+    const org = { held: false, asked: [] as string[] };
     const world: World = { standing: "pending", agentsMd: "# Rules\n", rebuild: "The rebuild starts once no agent is mid-turn." };
     const service = await guardrailsFake(guardrails);
     const kinds: NeedKinds = {
@@ -132,7 +132,16 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
         },
         continueWhenMet: async () => true,
         provideSecret: async () => ({ result: "", use: [] }),
-        heldFrom: async (kind) => (kind === "environment" ? org.held : undefined),
+        org: {
+            holder: async (kind) => (kind === "environment" && org.held ? { org: "Acme", section: "environment" } : undefined),
+            administers: async () => false,
+            ask: async (need) => {
+                org.asked.push(need.title);
+                return undefined;
+            },
+            withdraw: async () => undefined,
+            heard: async () => undefined,
+        },
         onTurnEnded: () => () => undefined,
         ...(live ? guardrailsNeedSeams(() => service) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, false) }),
         pollMs: 60_000,
@@ -178,20 +187,27 @@ describe("proposals under the guardrails", () => {
         expect(woken[0]).toContain("Need met");
     });
 
-    // An organisation holding the image has taken that yes from the owner, so from the owner's guardrails and the card too.
-    it("neither approves nor puts up a card for what the sandbox's organisation holds, and says who to ask", async () => {
+    // An organisation holding the image has taken that yes from the owner, so from the owner's guardrails too. What its
+    // admins are asked, and what their answers do, is org-asks.test.ts's.
+    it("never approves what the sandbox's organisation holds, and puts it before its admins instead", async () => {
         const { ask, org, store, done, notified } = await harness({ posture: "comfort" });
-        org.held = "Acme manages this part of the sandbox";
-        expect(await ask("environment")).toMatchObject({ state: "refused", code: "org_held", message: expect.stringContaining("Acme manages this part") });
-        expect([done, notified, await store.all()]).toEqual([[], [], []]);
+        org.held = true;
+        expect(await ask("environment")).toMatchObject({ state: "open", need: { org: "Acme" }, message: expect.stringContaining("Acme manages this part of the sandbox, so its admins were asked") });
+        expect([done, notified, org.asked]).toEqual([[], [], ["Add ffmpeg to the sandbox image"]]);
+        // Asked again while it waits: still the admins', and still one card.
+        expect((await ask("environment")).state).toBe("open");
+        expect([done, await store.all()]).toMatchObject([[], [{ status: "open", org: "Acme" }]]);
         expect((await ask("automation")).state).toBe("met");
     });
 
     it("refuses a person's yes to a card raised before the organisation took the section, and still takes their no", async () => {
         const { ask, needs, org, done } = await harness({ posture: "secure" });
         await ask("environment");
-        org.held = "Acme manages this part of the sandbox";
-        await expect(needs.answer("need-1", { kind: "approve" }, { email: "ada@acme.dev" })).rejects.toMatchObject({ code: "forbidden", message: org.held });
+        org.held = true;
+        await expect(needs.answer("need-1", { kind: "approve" }, { email: "ada@acme.dev" })).rejects.toMatchObject({
+            code: "forbidden",
+            message: "Acme manages this part of the sandbox, so one of its admins answers this",
+        });
         expect(done).toEqual([]);
         expect(await needs.answer("need-1", { kind: "decline" }, { email: "ada@acme.dev" })).toMatchObject({ status: "declined" });
     });

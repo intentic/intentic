@@ -6,7 +6,9 @@ import { ORG_POLICY_FIRST_ANSWER_MS, type OrgPolicyHolder } from "./org-policy.j
 
 // An organisation's locks (org-policy.ts, sandbox-contract policy/org-locks.ts), mounted by app.ts after
 // authentication, for every credential alike: the owner, a member, the agent's token, a panel or a control token. A
-// lock is lifted by changing the organisation's policy on the platform, never from inside the sandbox. A personal
+// lock is lifted by changing the organisation's policy on the platform, or by an admin's answer to an ask
+// (org.routes.ts), never from inside the sandbox. (2026-12-26) It does not hold the organisation's own admins, signed in
+// as themselves: what they hold here is theirs to change, and a program working for them carries no address. A personal
 // sandbox holds no policy and passes after one await, except for a request a lock could cover that arrives while the
 // platform's first answer since boot is still out: that one waits for it (bounded), so a bound sandbox whose held file
 // was deleted does not answer its first changes as a personal one.
@@ -29,6 +31,6 @@ export const orgLocks =
                 return next();
             }
         }
-        const refused = orgLockRefusal(policy, routeName());
+        const refused = orgLockRefusal(policy, routeName(), c.get("identity")?.email);
         return refused === undefined ? next() : c.json(refused, 403);
     };

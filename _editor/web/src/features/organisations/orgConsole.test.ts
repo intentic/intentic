@@ -7,7 +7,7 @@ import { ACCOUNT_ORGS, ORG_DETAIL, ORG_LIST } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { forgetOperations, useOperations } from "../../workbench/operations/operations";
-import { changeOrg, orgScope } from "./orgConsole";
+import { changeOrg, orgScope, orgToShow } from "./orgConsole";
 
 const detail = (members: number): OrgDetail => ({
     id: `a`,
@@ -81,4 +81,16 @@ it(`shows a refusal on the panel that is still there, and one change at a time`,
     expect(onA.changes.all.value.at(-1)?.failure?.title).toBe(`Couldn't save the policy`);
     expect(useNotifications().receipt.value).toBeUndefined();
     onA.close();
+});
+
+it(`opens what the admins' mail is about without a press, and keeps it open once it is answered`, () => {
+    const org = (id: string, waiting?: number) => ({ id, name: id, role: `admin` as const, sandboxCount: 1, ...(waiting === undefined ? {} : { waiting }) });
+    const [a, b] = [org(`a`, 0), org(`b`, 2)];
+    expect(orgToShow([a, b], undefined, undefined)).toBe(`b`);
+    expect(orgToShow([a, org(`b`, 0)], undefined, `b`)).toBe(`b`);
+    expect(orgToShow([a, b], `a`, `b`)).toBe(`a`);
+    // One left since, and nothing that asks for the reader: their only one opens, and of several none does.
+    expect(orgToShow([a], `left`, undefined)).toBe(`a`);
+    expect(orgToShow([a, org(`c`)], `left`, undefined)).toBeUndefined();
+    expect(orgToShow([], undefined, undefined)).toBeUndefined();
 });

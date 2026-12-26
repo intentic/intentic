@@ -6,6 +6,7 @@ import { secretsKeyRefusal } from "./crypto.js";
 import { hybridKeysRefusal } from "./token-signing/hybrid-keys.js";
 import { mask } from "./log.js";
 import { createLogger } from "./logger.js";
+import { startOrgAskMail } from "./org/org-asks.js";
 import { createPrisma } from "./prisma.js";
 import { startHostedAbuse } from "./sandbox/hosted/abuse/hosted-abuse.js";
 import { startHostedBuilds } from "./sandbox/hosted/build/hosted-build.js";
@@ -152,6 +153,8 @@ startEdgeCertificate(prisma, config, logger);
 startDomainSweep(prisma, config, logger);
 // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
 startSetupFailureMail(prisma, config, logger);
+// Mails an organisation's admins of requests that arrived just after their last mail (org/org-asks.ts).
+startOrgAskMail(prisma, config, logger);
 // Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).
 startWalletCardSweep(prisma, config, logger);
 // Tells a machine's held wakes ask that its sandbox was asked for, whichever replica either landed on (wake-signals.ts).

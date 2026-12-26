@@ -39,6 +39,7 @@ const SECTIONS = {
 </script>
 
 <script setup lang="ts">
+import type { ViewBadge } from "@intentic/extension-api";
 import { type NavGroup, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import HubLayout from "../../workbench/hub/HubLayout.vue";
@@ -49,7 +50,9 @@ import { useHubSearchPanel } from "../../workbench/hub/useHubSearchPanel";
 import { computed, nextTick, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useAudience } from "../../app/useAudience";
+import { useAccount } from "../../client/auth/useAccount";
 import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
+import { useOrgList } from "../organisations/orgConsole";
 import { fetchSections, sectionLanded, useSectionWarmup } from "../../workbench/hub/lazySection";
 import { SETTINGS_DEFAULT_SECTION, type SettingsPart, settingsGroups, settingsSections } from "./settingsNav";
 
@@ -82,15 +85,23 @@ const sections = computed(() => {
 const HUB = `settings`;
 const DEFAULT = SETTINGS_DEFAULT_SECTION;
 
-// No counts here — nothing in this hub is an errand — so a row badges only while something it started is still
-// running (hubWork.ts).
+// One count: what an organisation this account administers was asked for and nobody answered yet, the only errand in this
+// hub. Every other row badges only while something it started is still running (hubWork.ts).
+const { local } = useAccount();
+const orgs = useOrgList(!local);
+const asked = computed(() => (orgs.data.value?.orgs ?? []).reduce((sum, org) => sum + (org.waiting ?? 0), 0));
+const countOn = (slug: string): ViewBadge | undefined =>
+    slug === `organisation` && asked.value > 0
+        ? { count: asked.value, tone: `info`, tooltip: t(`organisations.console.waiting`, { count: asked.value }, asked.value) }
+        : undefined;
 const GROUPS = computed<readonly NavGroup<HubTab>[]>(() =>
     settingsGroups(sections.value).map((group) => ({
         key: group.key,
         label: group.label,
         items: group.sections.map((section) => {
             const running = hubWorkRunning(hubWorkKey(HUB, section.slug));
-            return running === undefined ? section : { ...section, badge: { running } };
+            const count = countOn(section.slug);
+            return running === undefined && count === undefined ? section : { ...section, badge: { ...count, ...(running !== undefined && { running }) } };
         }),
     })),
 );

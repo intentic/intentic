@@ -14,8 +14,10 @@ import { useBrowsersFloating } from "../../workbench/browsers/browsersFloating";
 import ChatPanel from "../../features/chat/panel/ChatPanel.vue";
 import { panelEpoch } from "../../features/chat/panel/panelFocusWatch";
 import { loadChunk } from "@intentic/ui/chunk";
+import { Button, Icon } from "@intentic/ui";
 import AccessGate from "../../components/access/AccessGate.vue";
-import { useHeldPlace } from "../../components/heldPlace";
+import AccessNote from "../../components/access/AccessNote.vue";
+import { useHeldTerminal } from "../../components/heldPlace";
 import { t } from "@intentic/ui/i18n";
 import { browsersSlot, chatBarSlot, chatSlot, chatFullSlot, sideBrowsersSlot, terminalSlot } from "../../workbench/window/panelSlots";
 import { tabsOfView } from "../../workbench/side/sideTabs";
@@ -35,8 +37,10 @@ const terminalFloat = useTerminalFloating();
 const terminal = useTerminalPanel();
 const browsers = useBrowsersFloating();
 // A terminal is a maintainer's: below one it never connects (its socket would only be refused), and its own window says
-// so where the panel would be. Docked, the panel stays shut: none of its doors are offered below a maintainer.
-const terminalHeld = useHeldPlace();
+// so where the panel would be. Docked, the panel stays shut: none of its doors are offered below a maintainer. One an
+// organisation took from a maintainer says so in the panel's place, since it may have been open there a moment ago.
+const terminalHeld = useHeldTerminal();
+const terminalShut = computed(() => (terminal.open.value && terminalFloat.shows.value ? terminalHeld.refused.value : undefined));
 const router = useRouter();
 
 // Offscreen, not display:none: a zero-size box would zero the terminal's PTY grid and scroll anchor.
@@ -81,10 +85,14 @@ browsers.onDocked(() => {
     </Teleport>
     <Teleport :to="terminalTarget">
         <div
-            v-if="terminal.open.value && terminalFloat.shows.value && terminalFloat.floats.value && terminalHeld.refused.value !== undefined"
+            v-if="terminalShut !== undefined && terminalFloat.floats.value"
             class="flex h-full min-h-0 flex-col"
         >
-            <AccessGate :reason="terminalHeld.refused.value" :place="t(`shared.terminal`)" size="panel" />
+            <AccessGate :reason="terminalShut" :place="t(`shared.terminal`)" size="panel" />
+        </div>
+        <div v-else-if="terminalShut?.kind === `org` && terminal.shown.value" class="flex items-center justify-between gap-3 border-t border-line px-4 py-2">
+            <AccessNote :reason="terminalShut" :place="t(`shared.terminal`)" />
+            <Button tier="quiet" size="small" :aria-label="t(`ui.action.close`)" @click="terminal.setOpen(false)"><template #icon><Icon name="times" /></template></Button>
         </div>
         <TerminalPanel
             v-else-if="terminal.open.value && terminalFloat.shows.value && terminalHeld.open.value"

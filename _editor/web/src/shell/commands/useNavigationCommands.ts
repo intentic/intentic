@@ -12,7 +12,7 @@ import { sandboxKeyAllowed, sandboxSectionPath, sandboxSections } from "../../mo
 import { useHeldDoor } from "../../components/heldPlace";
 import { useTier } from "../../client/sandbox/useTier";
 import { useAccess } from "../../client/sandbox/access/useAccess";
-import { useOrgPolicy } from "../../features/organisations/useOrgPolicy";
+import { useOrgPolicy } from "../../client/sandbox/access/useOrgPolicy";
 import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
 import { settingsDestinations } from "../../features/settings/settingsNav";
 import { GO_TO, SANDBOX, SETTINGS } from "../../workbench/commands/categories";

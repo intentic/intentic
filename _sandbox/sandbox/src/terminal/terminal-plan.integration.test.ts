@@ -2,7 +2,8 @@ import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWsTickets } from "../auth/tokens/ws-tickets.js";
-import { planTerminal, type TerminalPlanDeps } from "./terminal-plan.js";
+import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
+import { heldTerminal, planTerminal, type TerminalAnswer, type TerminalPlanDeps } from "./terminal-plan.js";
 
 // Node's whole say over a terminal netd serves: who may open it, and which session, directory or log it opens onto.
 
@@ -63,4 +64,18 @@ test("with auth, a maintainer's ticket opens for that member, and anything less 
         plan: { plan: "refused", code: 1008, reason: "unauthorized" },
     });
     expect(warnings).toEqual(["terminal ticket rejected", "terminal ticket rejected"]);
+});
+
+test("an organisation that keeps terminals to its admins refuses everyone else a shell, and nobody a log", () => {
+    const policy: OrgPolicy = { orgId: "org-1", orgName: "Urząd Gminy", version: 1, sections: {}, terminal: "admins", admins: ["it@gmina.test"] };
+    const shell = (member: string): TerminalAnswer => ({ answer: "terminal", plan: { plan: "session", name: "web-1" }, member });
+    expect(heldTerminal(shell("clerk@gmina.test"), policy).plan).toEqual({ plan: "refused", code: 1008, reason: expect.any(String) });
+    expect(heldTerminal(shell("IT@gmina.test"), policy)).toEqual(shell("IT@gmina.test"));
+    expect(heldTerminal(shell("clerk@gmina.test"), { ...policy, terminal: undefined })).toEqual(shell("clerk@gmina.test"));
+    expect(heldTerminal(shell("clerk@gmina.test"), undefined)).toEqual(shell("clerk@gmina.test"));
+    const log: TerminalAnswer = { answer: "terminal", plan: { plan: "tail", path: "/tmp/api.log" }, member: "clerk@gmina.test" };
+    expect(heldTerminal(log, policy)).toEqual(log);
+    // A close frame's reason holds 123 bytes; a longer one takes the socket down without a word.
+    const refused = heldTerminal(shell("clerk@gmina.test"), policy).plan;
+    expect(Buffer.byteLength(refused.plan === "refused" ? refused.reason : "")).toBeLessThanOrEqual(123);
 });

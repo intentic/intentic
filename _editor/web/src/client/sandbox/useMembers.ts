@@ -81,7 +81,8 @@ const selfRead = (): SelfRead => {
                 }),
             });
             return {
-                answer: computed(() => query.data.value),
+                // Never the owner's: one kept from when they were a member (the sandbox was handed to them) is not read again.
+                answer: computed(() => (active.value?.tier === `owner` ? undefined : query.data.value)),
                 settled: computed(() => active.value?.tier === `owner` || query.data.value !== undefined || query.isError.value),
             };
         });

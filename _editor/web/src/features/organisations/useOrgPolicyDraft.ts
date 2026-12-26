@@ -1,6 +1,6 @@
 import type { OrgDetail } from "@intentic/api-contract";
 import { PRESET_GROUPS } from "@intentic/sandbox-contract/schemas/compliance";
-import { ORG_SECTIONS, type OrgPolicyRules, orgPinnedGroups, orgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
+import { ORG_SECTIONS, type OrgPolicyRules, type OrgTerminal, orgPinnedGroups, orgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
 import { computed, reactive, shallowRef, toRefs, watch } from "vue";
 
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -10,6 +10,7 @@ const controlsOf = ({ policy }: OrgDetail) => ({
     draft: ORG_SECTIONS.map((section) => ({ section, mode: orgSectionMode(policy, section) })),
     pins: PRESET_GROUPS.map((group) => ({ group, pinned: orgPinnedGroups(policy).includes(group) })),
     membersOnly: policy.membersOnly === true,
+    terminal: policy.terminal ?? (`full-access` as const satisfies OrgTerminal as OrgTerminal),
     profiles: copy(policy.profiles),
     ceiling: copy(policy.ceiling),
     phoneRules: copy(policy.phoneRules ?? []),
@@ -23,9 +24,9 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
     const controls = reactive(controlsOf(base.value));
     const dirty = computed(() => JSON.stringify(controls) !== JSON.stringify(controlsOf(base.value)));
     const rules = computed(() => {
-        const { profiles, ceiling, phoneRules, draft, pins, membersOnly } = controls;
+        const { profiles, ceiling, phoneRules, draft, pins, membersOnly, terminal } = controls;
         // Rules this page has no control for (private conversations) are saved as they stand, never dropped by a save.
-        const { sections: _s, preset: _p, membersOnly: _m, profiles: _r, ceiling: _c, phoneRules: _h, ...kept } = base.value.policy;
+        const { sections: _s, preset: _p, membersOnly: _m, terminal: _t, profiles: _r, ceiling: _c, phoneRules: _h, ...kept } = base.value.policy;
         const sections: OrgPolicyRules[`sections`] = Object.fromEntries(draft.filter((row) => row.mode !== `open`).map((row) => [row.section, row.mode]));
         const preset = pins.filter((row) => row.pinned).map((row) => row.group);
         return {
@@ -36,6 +37,7 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
             sections,
             ...(preset.length > 0 && { preset }),
             ...(membersOnly && { membersOnly: true }),
+            ...(terminal !== `full-access` && { terminal }),
         };
     });
     const accept = (detail: OrgDetail): void => {

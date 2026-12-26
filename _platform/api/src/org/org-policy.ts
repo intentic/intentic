@@ -1,12 +1,15 @@
 import { AccessProfileSchema } from "@intentic/sandbox-contract/schemas/access-profiles";
 import {
     ORG_SECTIONS,
+    type OrgAllowance,
+    type OrgAsk,
     OrgCeilingSchema,
     OrgConversationsSchema,
     type OrgPolicy,
     type OrgPolicyRules,
     type OrgSection,
     type OrgSectionMode,
+    OrgTerminalSchema,
     OrgSectionModeSchema,
     orgPersonPreimage,
     orgSectionMode,
@@ -18,6 +21,8 @@ import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
+import { asksOfSandbox } from "./org-asks.js";
+import { adminsOf, ownerAmong } from "./org-holders.js";
 
 /* AN ORGANISATION'S POLICY, as the platform keeps it and hands it to a bound sandbox.
  * The platform is where it is written; the daemon is where it is enforced. Two places here enforce it too, because they
@@ -38,6 +43,7 @@ const StoredRulesSchema = z
         ceiling: z.unknown().optional(),
         conversations: z.unknown().optional(),
         phoneRules: z.array(z.unknown()).optional().catch(undefined),
+        terminal: z.unknown().optional(),
     })
     .catch({ sections: {} });
 // The entries of a stored list this build can read, up to `max`: one it cannot is left out on its own, the others still hold.
@@ -50,7 +56,7 @@ const readable = <T>(schema: z.ZodType<T>, entries: readonly unknown[], max: num
         .slice(0, max);
 
 export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
-    const { sections, preset, membersOnly, profiles, ceiling, conversations, phoneRules } = StoredRulesSchema.parse(stored);
+    const { sections, preset, membersOnly, profiles, ceiling, conversations, phoneRules, terminal } = StoredRulesSchema.parse(stored);
     const read: Partial<Record<OrgSection, OrgSectionMode>> = {};
     for (const section of ORG_SECTIONS) {
         const mode = sections[section];
@@ -80,19 +86,48 @@ export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
     if (phoneRules !== undefined) {
         rules.phoneRules = readable(PhoneRuleSchema, phoneRules, 20);
     }
+    if (terminal !== undefined && terminal !== null) {
+        // A rule this build does not know is the strictest one it does, as an unknown section mode is.
+        rules.terminal = OrgTerminalSchema.catch(`admins`).parse(terminal);
+    }
     return rules;
 };
+
+/** What a new organisation starts with (2026-12-26): only its people on its sandboxes, so somebody taken out of it is out
+ * of every sandbox, and terminals its admins' alone, since a shell undoes whatever else a policy holds. Both are the
+ * policy page's to change, and an organisation from before keeps what it had. */
+export const NEW_ORG_RULES: OrgPolicyRules = { sections: {}, membersOnly: true, terminal: `admins` };
 
 // One organisation member as a bound daemon is handed them (sandbox-contract `people`): a salted digest, never the address.
 const orgPersonDigest = (orgId: string, email: string): string => sha256Hex(orgPersonPreimage(orgId, email));
 
+interface PolicyMember {
+    readonly email: string;
+    readonly role: string;
+    readonly createdAt: Date;
+}
+
 // The policy as a bound daemon receives it. `members` is the organisation's member list, read only while the rules keep
-// sandboxes to the organisation's people; it is sent as digests, sorted, so the same list is the same policy.
+// sandboxes to the organisation's people; it is sent as digests, sorted, so the same list is the same policy. The admins
+// are sent by address: a daemon that let them in puts them on its roster, and they are who its people ask.
 const policyOf = (
     org: { readonly id: string; readonly name: string; readonly policy: Prisma.JsonValue; readonly policyVersion: number },
-    members: readonly { readonly email: string }[] = [],
+    members: readonly PolicyMember[],
+    // The account the sandbox is under, and what was asked from it.
+    sandbox: { readonly account: string; readonly allowed: OrgAllowance[]; readonly asks: OrgAsk[] },
 ): OrgPolicy => {
-    const policy: OrgPolicy = { orgId: org.id, orgName: org.name, version: org.policyVersion, ...rulesOf(org.policy) };
+    const admins = adminsOf(members);
+    const policy: OrgPolicy = { orgId: org.id, orgName: org.name, version: org.policyVersion, ...rulesOf(org.policy), admins };
+    const owner = ownerAmong(admins, sandbox.account);
+    if (owner !== undefined) {
+        policy.owner = owner;
+    }
+    if (sandbox.allowed.length > 0) {
+        policy.allowed = sandbox.allowed;
+    }
+    if (sandbox.asks.length > 0) {
+        policy.asks = sandbox.asks;
+    }
     if (policy.membersOnly === true) {
         policy.people = members.map((member) => orgPersonDigest(org.id, member.email)).toSorted();
     }
@@ -113,13 +148,16 @@ export const orgPolicyForToken = async (
     prisma: PrismaClient,
     tokenDigest: string,
     applied: number | undefined,
-): Promise<{ readonly policy: OrgPolicy | null } | undefined> => {
+    joined?: boolean,
+): Promise<{ readonly policy: OrgPolicy | null; readonly tag: string } | undefined> => {
     const sandbox = await prisma.sandbox.findUnique({
         where: { tokenDigest },
         select: {
             id: true,
             orgPolicyApplied: true,
-            org: { select: { id: true, name: true, policy: true, policyVersion: true, members: { select: { email: true } } } },
+            orgJoined: true,
+            owner: { select: { email: true } },
+            org: { select: { id: true, name: true, policy: true, policyVersion: true, members: { select: { email: true, role: true, createdAt: true } } } },
         },
     });
     if (sandbox === null) {
@@ -130,14 +168,20 @@ export const orgPolicyForToken = async (
     const held = sandbox.org === null || applied === undefined || applied > sandbox.org.policyVersion ? null : applied;
     const reset = sandbox.org !== null && policyWasReset(sandbox.orgPolicyApplied, applied, sandbox.org.policyVersion);
     // Written only when it moved (or a reset is to be recorded): this is asked every few minutes by every bound sandbox.
-    if (held !== sandbox.orgPolicyApplied || reset) {
+    const orgJoined = sandbox.org !== null && joined === true;
+    if (held !== sandbox.orgPolicyApplied || reset || orgJoined !== sandbox.orgJoined) {
         await prisma.sandbox.update({
             where: { id: sandbox.id },
-            data: reset ? { orgPolicyApplied: held, orgPolicyResetAt: new Date() } : { orgPolicyApplied: held },
+            data: reset ? { orgPolicyApplied: held, orgJoined, orgPolicyResetAt: new Date() } : { orgPolicyApplied: held, orgJoined },
         });
     }
-    return { policy: sandbox.org === null ? null : policyOf(sandbox.org, sandbox.org.members) };
+    const policy =
+        sandbox.org === null ? null : policyOf(sandbox.org, sandbox.org.members, { account: sandbox.owner.email, ...(await asksOfSandbox(prisma, sandbox.id, new Date())) });
+    return { policy, tag: sha256Hex(JSON.stringify(policy)).slice(0, 32) };
 };
+
+/** What every sandbox of an organisation holds its policy ask open for (sandbox/local-wake/wake-signals.ts). */
+export const orgSignal = (orgId: string): string => `org:${orgId}`;
 
 // The organisation's row lock, taken first by every admin change (org.routes.ts `asAdmin`): a bind takes the sandbox's
 // row lock after it, never before, which is the one order every path that holds both keeps.

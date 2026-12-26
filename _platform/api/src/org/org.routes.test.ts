@@ -1,102 +1,18 @@
-import type { Organisation, OrgMember } from "@intentic/prisma";
 import { orgPersonPreimage } from "@intentic/sandbox-contract/schemas/organisation";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { call } from "@orpc/server";
 import { z } from "zod";
 import { Hono } from "hono";
 import type { Logger } from "pino";
-import type { OrpcContext } from "../context.js";
 import { decryptSecret } from "../crypto.js";
-import { memoryDb, memoryTable } from "../memory-db.testing.js";
 import { testConfig, testIngressConfig } from "../testing.js";
 import { orgComputerHttpRoutes } from "./install-keys.js";
 import { orgPolicyForToken, refuseOutsider, refuseWhenOrgHolds, rulesOf } from "./org-policy.js";
 import { orgRoutes } from "./org.routes.js";
+import { CLERK, DEPUTY, IT, sandboxRow, started, world } from "./org-world.testing.js";
 
 /* THE ORGANISATION CONSOLE'S ROUTES over rows in memory: who may do what, editions that cannot undo each other, and what a
  * bound daemon is answered. e2e/org-concurrency.e2e.test.ts races the locks taken here for real. */
-
-const IT = `it@gmina.test`;
-const DEPUTY = `deputy@gmina.test`;
-const CLERK = `clerk@gmina.test`;
-
-const sandboxRow = (id: string, owner: string) => ({
-    id,
-    name: id,
-    ownerId: `u-${owner}`,
-    tokenDigest: `digest-${id}`,
-    orgId: null as string | null,
-    orgPolicyApplied: null as number | null,
-    orgPolicyResetAt: null as Date | null,
-    lastSeenAt: null as Date | null,
-    token: `sealed-${id}`,
-    installComputer: null as string | null,
-    installKeyId: null as string | null,
-    setupCode: null as string | null,
-    setupCodeExpiresAt: null as Date | null,
-    setupPayload: null as string | null,
-    createdAt: new Date(),
-});
-
-const world = () => {
-    const installKeys: { id: string; orgId: string; userId: string; digest: string; createdAt: Date; lastUsedAt: Date | null }[] = [];
-    const orgs: Pick<Organisation, `id` | `name` | `policy` | `policyVersion`>[] = [];
-    const members: Pick<OrgMember, `orgId` | `email` | `role` | `createdAt`>[] = [];
-    const boxes = [sandboxRow(`sbx-1`, IT), sandboxRow(`sbx-2`, `other@x.test`)];
-    // The platform's copy of who may use which sandbox (SandboxMember), as far as these routes touch it.
-    const grants: { sandboxId: string; email: string }[] = [];
-    const orgOf = (id: string | null) => orgs.find((org) => org.id === id) ?? null;
-    const orgView = (id: string | null) => {
-        const org = orgOf(id);
-        return org && { ...org, members: members.filter((member) => member.orgId === id), _count: { sandboxes: boxes.filter((box) => box.orgId === id).length } };
-    };
-    const organisation = memoryTable(orgs);
-    const { prisma, locked } = memoryDb({
-        organisation: {
-            ...organisation,
-            create: async ({ data }: { data: { name: string; members: { create: { email: string; role: string } } } }) => {
-                orgs.push({ id: `org-1`, name: data.name, policy: {}, policyVersion: 1 });
-                members.push({ orgId: `org-1`, ...data.members.create, createdAt: new Date() });
-                return orgOf(`org-1`);
-            },
-        },
-        orgMember: memoryTable(members, { uniques: [[`orgId`, `email`]], defaults: () => ({ createdAt: new Date() }), relations: { org: (row) => orgView(row.orgId) } }),
-        orgInstallKey: memoryTable(installKeys, {
-            defaults: () => ({ id: `key-${installKeys.length + 1}`, createdAt: new Date(), lastUsedAt: null }),
-            relations: { user: (row) => ({ email: row.userId.slice(2) }), _count: (row) => ({ sandboxes: boxes.filter((box) => box.installKeyId === row.id).length }) },
-        }),
-        sandbox: memoryTable(boxes, { uniques: [[`orgId`, `installComputer`]], defaults: () => sandboxRow(`sbx-${boxes.length + 1}`, IT), relations: { org: (row) => orgView(row.orgId), owner: (row) => ({ email: row.ownerId.slice(2) }) } }),
-        sandboxMember: memoryTable(grants, { relations: { sandbox: (row) => boxes.find((box) => box.id === row.sandboxId) } }),
-    });
-    const as = (email: string, creation: `operators` | `anyone` = `anyone`) => ({
-        // SAFETY: the organisation's routes read only these parts of the context.
-        context: {
-            prisma,
-            user: { id: `u-${email.toLowerCase()}`, email, name: email, image: null, emailVerified: true },
-            config: testConfig({ orgs: { creation } }),
-            logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-        } as unknown as OrpcContext,
-    });
-    return { orgs, members, boxes, grants, locked, installKeys, prisma, as };
-};
-
-// An organisation its IT administrator started, with what that administrator does to it.
-const started = async () => {
-    const state = world();
-    const admin = state.as(`IT@Gmina.test`);
-    const { id: orgId } = await call(orgRoutes.create, { name: `Urząd Gminy` }, admin);
-    type Rules = Parameters<typeof orgRoutes.setPolicy[`~orpc`][`handler`]>[0][`input`][`rules`];
-    return {
-        ...state,
-        admin,
-        orgId,
-        add: (email: string, role: `admin` | `member` = `member`) => call(orgRoutes.addMember, { orgId, email, role }, admin),
-        remove: (email: string, by = admin) => call(orgRoutes.removeMember, { orgId, email }, by),
-        bind: (sandboxId = `sbx-1`) => call(orgRoutes.bindSandbox, { orgId, sandboxId }, admin),
-        save: (rules: Rules, expectedVersion = 1, by = admin) => call(orgRoutes.setPolicy, { orgId, rules, expectedVersion }, by),
-        see: (by = admin) => call(orgRoutes.get, { orgId }, by),
-    };
-};
 
 describe(`organisations`, () => {
     it(`starts one with its creator as the only admin and every section open`, async () => {
@@ -171,7 +87,7 @@ describe(`organisations`, () => {
     it(`binds only a sandbox the admin owns, and unbinds it back to personal`, async () => {
         const { admin, orgId, bind, boxes } = await started();
         await expect(bind(`sbx-2`)).rejects.toMatchObject({ code: `NOT_FOUND` });
-        expect((await bind()).sandboxes).toEqual([{ id: `sbx-1`, name: `sbx-1`, ownerEmail: IT }]);
+        expect((await bind()).sandboxes).toEqual([{ id: `sbx-1`, name: `sbx-1`, ownerEmail: IT, cloud: false, joined: false, opened: [] }]);
         await call(orgRoutes.unbindSandbox, { orgId, sandboxId: `sbx-1` }, admin);
         expect(boxes.map((box) => box.orgId)).toEqual([null, null]);
     });
@@ -267,7 +183,7 @@ describe(`computers installed from an organisation's stick`, () => {
 describe(`what a sandbox's daemon is answered`, () => {
     it(`null for a personal sandbox, and nothing for a token with no row`, async () => {
         const { prisma } = world();
-        expect(await orgPolicyForToken(prisma, `digest-sbx-1`, undefined)).toEqual({ policy: null });
+        expect(await orgPolicyForToken(prisma, `digest-sbx-1`, undefined)).toMatchObject({ policy: null });
         expect(await orgPolicyForToken(prisma, `digest-unknown`, undefined)).toBeUndefined();
     });
 
