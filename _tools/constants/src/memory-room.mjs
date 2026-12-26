@@ -319,7 +319,7 @@ export const needBytes = (workload, attended, size, costBytes, reserve = !attend
  */
 export const judge = (reading, { workload, attended, reservedBytes = 0, size, costBytes, reserve, movesDisk: usesDisk = false }) => {
     const need = needBytes(workload, attended, size, costBytes, reserve);
-    const { limitBytes, usedBytes, swapBytes, stallPercent, availableBytes, othersTookBytes = 0 } = reading;
+    const { limitBytes, usedBytes, swapBytes, stallPercent, availableBytes, othersTookBytes = 0, othersHeldBytes = 0 } = reading;
     const stallSustainedPercent = reading.stallSustainedPercent ?? 0;
     const unreserved = freeBytesOf(reading);
     const counted = countedBytesOf(reading);
@@ -357,9 +357,11 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
     // Named, or a sandbox reading 3 GiB free would seem to refuse work that needs 2.
     const held = reservedBytes > 0 ? `, and ${gib(reservedBytes)} held for work that just started` : "";
     // The machine, not the sandbox's own limit, is what ran out: saying "9 of 16 GiB used" would read as a wrong refusal.
-    if (availableBytes !== undefined && availableBytes - othersTookBytes < limitBytes - counted) {
+    // What the other sandboxes on this memory pool hold for work their gates admitted is not available to this one: the
+    // figure said is what is left past it, in the same words.
+    if (availableBytes !== undefined && availableBytes - othersHeldBytes - othersTookBytes < limitBytes - counted) {
         const others = othersTookBytes > 0 ? `, ${gib(othersTookBytes)} of it kept for other work there, which took that much in the last two minutes` : "";
-        return shortOf(`Sandbox memory is low: the machine it runs on has ${gib(availableBytes)} available${others}${held}`);
+        return shortOf(`Sandbox memory is low: the machine it runs on has ${gib(Math.max(0, availableBytes - othersHeldBytes))} available${others}${held}`);
     }
     // Resident and swapped are named apart once paging starts: the limit bounds resident pages only, so their sum can
     // exceed it, and "19.2 GiB of 16.0 GiB used" reads as a bug. Free is counted against the resident part alone, until
@@ -395,14 +397,16 @@ const diskStalled = (reading) => {
 
 /**
  * Free memory as the formula counts it (the limit less what counts against it: the resident part, and swap too once swap
- * is full), never more than the machine has available past what others on it are taking (`othersTookBytes`), or undefined
- * where nothing bounds or measures it.
+ * is full), never more than the machine has available past what others on it are taking (`othersTookBytes`) and what the
+ * other sandboxes on its memory pool hold for work they admitted (`othersHeldBytes`), or undefined where nothing bounds
+ * or measures it.
  */
 export const freeBytesOf = (reading) => {
     const counted = countedBytesOf(reading);
+    const others = (reading.othersTookBytes ?? 0) + (reading.othersHeldBytes ?? 0);
     return reading.limitBytes === undefined || counted === undefined
         ? undefined
-        : Math.max(0, Math.min(reading.limitBytes - counted, (reading.availableBytes ?? Number.POSITIVE_INFINITY) - (reading.othersTookBytes ?? 0)));
+        : Math.max(0, Math.min(reading.limitBytes - counted, (reading.availableBytes ?? Number.POSITIVE_INFINITY) - others));
 };
 
 // ---- asking the daemon, with the formula itself as the fallback ----

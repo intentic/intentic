@@ -16,7 +16,9 @@ import {
 } from "@intentic/constants/memory-room";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, ON_TIME_LEASE_GRACE_MS, steadyHostOf } from "./leases/agent-leases.js";
+import type { RoomClaim } from "@intentic/sandbox-contract/schemas/room-ledger";
 import { othersGrowthOf } from "./readings/others-growth.js";
+import { createRoomLedger, type LedgerDoor, type OwnShare, type PoolOf, type RoomLedger } from "./readings/room-ledger.js";
 import { createReadings, readMemoryReading, type ReadReading, RECENT_MS, REUSE_MS } from "./readings/room-readings.js";
 import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, type Lane, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
@@ -49,6 +51,22 @@ const WAIT_INTERVAL_MS = 5_000;
 const HOLDER_CHECK_MS = 1_000;
 // How long work nobody is waiting on is held for room before it is turned away.
 export const WAIT_DEADLINE_MS = 10 * 60_000;
+
+/* WHAT THE OTHER SANDBOXES ON THIS MEMORY POOL HOLD (2026-12-26, readings/room-ledger.ts). The computer's daemon keeps a
+   ledger of what every sandbox's gate on one memory pool holds for work it admitted, and each look reads the last answer
+   without waiting: what the others hold is not free here. It and what others took lately (others-growth.ts) are two
+   guesses at the same neighbours' next growth, so the larger of the two is kept free, never both.
+   Work a person is waiting on goes first: it counts what the others already hold, but not what work a person waits on
+   over there is short of, which work nobody waits on here keeps free for them (and the computer's daemon counts each
+   such wait for two minutes at most, so nothing waits behind it for ever). And where room on the pool is tight, a claim
+   for work nobody waits on is judged by the computer's daemon before the work starts, one claim at a time there; with
+   plenty of room it is only told, after. Plenty is room for one more of the largest commands per sandbox claiming
+   there, after this one: two gates starting such work in the same instant both fit. */
+const FAST_ROOM_BYTES = 8 * 1024 ** 3;
+// How old a ledger answer work held for room is judged on at each look (readings/room-ledger.ts `renewed`).
+const HELD_LEDGER_MS = 1_000;
+// A person's work short of room here is kept free by the others this long after it was told, unless it is held here longer.
+const PERSON_WAIT_MS = 60_000;
 
 /* THE DISK HOLDS WORK FOR A MINUTE AND A HALF, NOT FOR AS LONG AS IT IS BUSY (2026-12-25, the overnight audit). The formula
    holds work nobody waits on that moves much of the disk (memory-room.mjs `movesDisk`; every kind, until 2026-12-26) while
@@ -231,6 +249,8 @@ const STAKES = "Starting another agent now can slow the running ones down, and i
 
 interface Reservation {
     readonly owner: string | undefined;
+    // Admitted here, and being judged by the computer's daemon (readings/room-ledger.ts): counted here, not told there.
+    pending: boolean;
     // An agent turn's reservation stands only until its lease does (`localHeld`).
     readonly workload: RoomWorkload;
     readonly place: WorkPlace;
@@ -248,11 +268,11 @@ interface Reservation {
 
 // An agent turn's reservation is done once its lease stands for it: the scan has seen the turn, so the reading shows what
 // it holds and the lease what it may still grow into. Gone for good, so a turn that ends inside RESERVATION_MS does not
-// bring it back once its lease is.
-const supersede = (reservations: Map<string, Reservation>, leased: ReadonlySet<string> | undefined): void => {
+// bring it back once its lease is. `gone` lets each go.
+const supersede = (reservations: Map<string, Reservation>, leased: ReadonlySet<string> | undefined, gone: (id: string) => void): void => {
     for (const [id, held] of reservations) {
         if (held.workload === "agentRuntime" && held.owner !== undefined && leased?.has(held.owner) === true) {
-            reservations.delete(id);
+            gone(id);
         }
     }
 };
@@ -267,6 +287,9 @@ const dropTurnOf = (reservations: Map<string, Reservation>, owner: string): bool
     }
     return dropped;
 };
+
+// Work a person is waiting on, by the gate's own lanes: a person's turn, or a child of a turn a person is watching.
+const forPerson = (request: AdmitRequest): boolean => request.attended || request.reserve === false;
 
 // Whether any reading since `from` had no room for work nobody waits on, by the sandbox's own room alone.
 const shortSince = (recent: readonly Taken[], from: number): boolean =>
@@ -365,6 +388,7 @@ export const createResourceBudget = ({
     waitIntervalMs = WAIT_INTERVAL_MS,
     waitDeadlineMs = WAIT_DEADLINE_MS,
     holderCheckMs = HOLDER_CHECK_MS,
+    pool,
 }: {
     // The sandbox's reading; `hostAwareReading` adds the machine it runs on.
     readonly read?: ReadReading;
@@ -380,20 +404,42 @@ export const createResourceBudget = ({
     readonly waitDeadlineMs?: number;
     // How often, while work is held, the processes reservations name are checked; 0 never checks on a timer.
     readonly holderCheckMs?: number;
+    // Where the computer's daemon that keeps the memory pool's ledger is asked (readings/room-ledger.ts), and the pool
+    // this sandbox is in, read off its kernel where not said; none, and the gate judges as before the ledger.
+    readonly pool?:
+        | {
+              readonly door: LedgerDoor;
+              readonly of?: () => Promise<PoolOf | undefined>;
+              readonly now?: () => number;
+              readonly answerMs?: number;
+              readonly renewMs?: number;
+          }
+        | undefined;
 } = {}): ResourceBudget => {
     const reservations = new Map<string, Reservation>();
+    // The person's work short of room here now, for the ledger.
+    const short = new Map<object, { readonly bytes: number; readonly until: number }>();
+    // The last claim each request made, to drop where nobody is left to take it.
+    const claimOf = new WeakMap<AdmitRequest, string>();
     const running = runningWork(alive);
     const disk = diskPatience();
     let nextId = 0;
     const { recent, take: reading } = createReadings(read, now);
     // Who has been warned this spell; a spell ends at the first reading with room for a person's turn.
     const warned = new Set<string>();
+    // A person told their work is short of room, kept free by the other sandboxes until they go ahead (`personShort`).
+    const personTold = new Map<string, () => void>();
 
     const slotless = (held: Reservation): boolean => held.pid !== undefined && held.lane !== undefined && running.behind(held.pid, held.lane);
+    // A reservation let go: the computer's daemon is told what this sandbox holds now.
+    const forget = (id: string): void => {
+        reservations.delete(id);
+        ledger?.changed();
+    };
     const live = (at: number): Reservation[] => {
         for (const [id, held] of reservations) {
             if ((at - held.at >= RESERVATION_MS && !slotless(held)) || (held.pid !== undefined && !alive(held.pid))) {
-                reservations.delete(id);
+                forget(id);
             }
         }
         return [...reservations.values()];
@@ -403,10 +449,10 @@ export const createResourceBudget = ({
        room for ninety seconds that nothing used, while other work waited for it (waits that began behind reserved room
        began behind a mean 7.5 GiB of it), and then started with none held. As many of a pool as run at once hold their
        price; one behind them does from when it is among them, on the reading of that moment. */
-    const localHeld = (taken: Taken, except?: string): number => {
+    const localHeld = (taken: Taken, except?: string, toldOnly = false): number => {
         const counted = countedBytesOf(taken.reading);
         const holding = live(taken.at).filter((held) => {
-            if (held.place !== "local" || (except !== undefined && held.owner === except)) {
+            if (held.place !== "local" || (except !== undefined && held.owner === except) || (toldOnly && held.pending)) {
                 return false;
             }
             if (!slotless(held)) {
@@ -421,34 +467,82 @@ export const createResourceBudget = ({
 
     const snapshotOf = (taken: { readonly at: number; readonly reading: MemoryReading }): BudgetSnapshot => {
         const held = leases();
-        supersede(reservations, held === undefined ? undefined : new Set(held.agents.keys()));
+        supersede(reservations, held === undefined ? undefined : new Set(held.agents.keys()), forget);
         const snapshot = snapshotFrom(taken, localHeld(taken));
         const agents = agentRoomOf(held, freeBytesOf(taken.reading), snapshot.reservedBytes);
         return agents === undefined ? snapshot : { ...snapshot, agents };
     };
 
+    // What one more of the request holds: `costBytes` where that is not its class's price (an agent turn's envelope).
+    const priceOf = (request: AdmitRequest, costBytes?: number): number =>
+        costBytes ?? (request.size === undefined ? WORKLOAD_COST_BYTES[request.workload] : costBytesOf(request.workload, request.size));
+
+    // A claim held here starts running as admitted work: its process counts among those whose memory comes back.
+    const started = (held: Reservation): void => {
+        held.pending = false;
+        if (held.pid !== undefined && held.place === "local") {
+            running.add(held.pid, held.lane);
+        }
+        ledger?.changed();
+    };
+
     // `taken` is the reading the admission was judged on, or only its time where none was (work sent to a runner);
-    // `costBytes` what it was priced at where that is not its class's price (an agent turn's envelope).
-    const claim = (request: AdmitRequest, taken: Taken | { readonly at: number; readonly reading?: undefined }, costBytes?: number): void => {
+    // `costBytes` what it was priced at where that is not its class's price (an agent turn's envelope). A `pending` claim
+    // is being judged by the computer's daemon: counted here, it runs only once that has answered (`started`).
+    const claim = (request: AdmitRequest, taken: Taken | { readonly at: number; readonly reading?: undefined }, costBytes?: number, pending = false): string => {
         const { at } = taken;
         nextId += 1;
+        const id = String(nextId);
         // A pid this daemon cannot see (another pid namespace) would read as exited at once: the timed hold stands.
         const pid = request.pid !== undefined && alive(request.pid) ? request.pid : undefined;
-        const place = request.where ?? "local";
-        reservations.set(String(nextId), {
+        const held: Reservation = {
             owner: request.owner,
+            pending: true,
             workload: request.workload,
-            place,
-            bytes: costBytes ?? (request.size === undefined ? WORKLOAD_COST_BYTES[request.workload] : costBytesOf(request.workload, request.size)),
+            place: request.where ?? "local",
+            bytes: priceOf(request, costBytes),
             at,
             pid,
             lane: request.lane,
             countedAt: taken.reading === undefined ? undefined : countedBytesOf(taken.reading),
             ticket: request.forTurn === true && request.owner !== undefined,
-        });
-        if (pid !== undefined && place === "local") {
-            running.add(pid, request.lane);
+        };
+        reservations.set(id, held);
+        claimOf.set(request, id);
+        if (!pending) {
+            started(held);
         }
+        return id;
+    };
+
+    // What this sandbox tells the computer's daemon of itself (readings/room-ledger.ts OwnShare): what admitted work still
+    // holds off the newest reading, and what a person's work here is short of.
+    const own = (): OwnShare => {
+        const at = now();
+        const taken = recent.at(-1);
+        const counting = live(at).filter((held) => held.place === "local" && !held.pending && !slotless(held));
+        let waitingBytes = 0;
+        for (const [key, waiting] of short) {
+            if (waiting.until <= at) {
+                short.delete(key);
+            } else {
+                waitingBytes += waiting.bytes;
+            }
+        }
+        return { heldBytes: taken === undefined ? counting.reduce((sum, held) => sum + held.bytes, 0) : localHeld(taken, undefined, true), waitingBytes };
+    };
+    const ledger: RoomLedger | undefined = pool === undefined ? undefined : createRoomLedger({ door: pool.door, own, pool: pool.of, now: pool.now, answerMs: pool.answerMs, renewMs: pool.renewMs });
+
+    // A person's work short of room here, kept free by the others until `until` or until the returned end is called.
+    const personShort = (bytes: number, until: number): (() => void) => {
+        const key = {};
+        short.set(key, { bytes, until });
+        ledger?.changed();
+        return () => {
+            if (short.delete(key)) {
+                ledger?.changed();
+            }
+        };
     };
 
     // A kept admission for this owner, taken once: the door's answer for a child admitted before its turn began.
@@ -461,13 +555,61 @@ export const createResourceBudget = ({
         return true;
     };
 
+    // What the other sandboxes on this pool count for in a request's verdict, by the ledger's last answer (see
+    // FAST_ROOM_BYTES above): what others took lately, what the others hold past that, and what a person waits on there
+    // for work nobody waits on here; with no answer, what others took alone, as before the ledger.
+    interface Others {
+        readonly tookBytes: number | undefined;
+        readonly heldBytes: number;
+        readonly waitingBytes: number;
+        readonly sandboxes: number;
+    }
+    const othersFor = (request: AdmitRequest, taken: Taken): Others => {
+        const neighbours = ledger?.neighbours();
+        return {
+            // A person's turn is judged on what there is, never on a guess at what others will take.
+            tookBytes: request.attended ? undefined : othersGrowthOf(taken, recent),
+            heldBytes: neighbours?.heldBytes ?? 0,
+            waitingBytes: neighbours === undefined || forPerson(request) ? 0 : neighbours.waitingBytes,
+            sandboxes: neighbours?.sandboxes ?? 0,
+        };
+    };
+    // Everything the others count for, the larger of what they took and what they hold, beside what their people wait on.
+    const keptFor = (others: Others): number => Math.max(others.tookBytes ?? 0, others.heldBytes) + others.waitingBytes;
+
+    // The claim the computer's daemon judges before admitted work starts: work nobody waits on, where the pool's room after
+    // it is short of one more large command per sandbox claiming there. Undefined starts it at once.
+    const poolClaimOf = (
+        request: AdmitRequest,
+        taken: Taken,
+        others: Others,
+        judged: RoomJudgement,
+        reservedBytes: number,
+        bytes: number,
+    ): RoomClaim | undefined => {
+        const available = taken.reading.availableBytes;
+        if (ledger === undefined || forPerson(request) || available === undefined || !ledger.asks()) {
+            return undefined;
+        }
+        const after = available - keptFor(others) - reservedBytes - judged.needBytes;
+        if (judged.needBytes <= FAST_ROOM_BYTES && after >= FAST_ROOM_BYTES * Math.max(1, others.sandboxes)) {
+            return undefined;
+        }
+        return { bytes, needBytes: judged.needBytes, availableBytes: Math.max(0, available), tookBytes: others.tookBytes ?? 0, person: false };
+    };
+
     // One verdict on one reading, with no await between it and the claim, so the next request's verdict counts this one.
-    const decide = (request: AdmitRequest, taken: { readonly at: number; readonly reading: MemoryReading }): RoomJudgement => {
+    // `settled` where the computer's daemon has already answered for this request: its claim is not asked again.
+    const decide = (request: AdmitRequest, taken: Taken, settled = false): { readonly judged: RoomJudgement; readonly asked?: { readonly id: string; readonly claim: RoomClaim } } => {
         const lease = leaseFor(request, leases());
-        supersede(reservations, lease?.owners);
+        supersede(reservations, lease?.owners, forget);
         const seen = leasedTurn(request) ? steadyHostOf(taken, recent) : taken.reading;
-        // A person's work is judged on what there is; the rest also on what others on this machine are taking of it.
-        const judgedOn = request.attended ? seen : { ...seen, othersTookBytes: othersGrowthOf(taken, recent) };
+        // A person's work is judged on what there is; the rest also on what others on this machine are taking of it. Both
+        // count what the other sandboxes on its memory pool hold.
+        const others = othersFor(request, taken);
+        const othersHeldBytes = keptFor(others) - (others.tookBytes ?? 0);
+        const judgedOn: MemoryReading =
+            others.tookBytes === undefined ? { ...seen, othersHeldBytes } : { ...seen, othersTookBytes: others.tookBytes, othersHeldBytes };
         // A turn due at a moment, past its grace: priced at its envelope, but the other turns' leases no longer hold it.
         const overdue = lease !== undefined && request.dueAt !== undefined && taken.at >= request.dueAt + ON_TIME_LEASE_GRACE_MS;
         const held = overdue ? { ...lease, heldBytes: 0 } : lease;
@@ -476,17 +618,67 @@ export const createResourceBudget = ({
         if (judged.disk === true && disk.over(request, taken.at)) {
             judged = verdictOf(request, { ...judgedOn, ioStallPercent: 0, ioStallSustainedPercent: 0 }, reserved, held);
         }
-        if (judged.verdict === "run") {
-            disk.done(request);
-            claim(request, taken, lease?.costBytes);
+        if (judged.verdict !== "run") {
+            return { judged };
+        }
+        disk.done(request);
+        const bytes = priceOf(request, lease?.costBytes);
+        const pooled = settled ? undefined : poolClaimOf(request, taken, others, judged, reserved, bytes);
+        const id = claim(request, taken, lease?.costBytes, pooled !== undefined);
+        return pooled === undefined ? { judged } : { judged, asked: { id, claim: pooled } };
+    };
+
+    // A claim nobody is left to take (its caller hung up, or its hold ended while the computer's daemon answered) is let go.
+    const dropFor = (request: AdmitRequest): void => {
+        const id = claimOf.get(request);
+        if (id !== undefined && reservations.has(id)) {
+            forget(id);
+        }
+    };
+
+    // The verdict, with the claim it made judged by the computer's daemon where it asked for that: granted, or no answer
+    // in time (the gate fails open), and the work starts; refused, the claim is let go and the request judged again on
+    // the ledger's newer answer, which holds it as the daemon did. Answered at once where nothing was asked, so a look
+    // judges its whole queue on one reading without a pause between two waiters, as before the ledger.
+    const decideHeld = (request: AdmitRequest, taken: Taken): RoomJudgement | Promise<RoomJudgement> => {
+        const { judged, asked } = decide(request, taken);
+        return asked === undefined || ledger === undefined ? judged : confirmed(request, taken, judged, asked, ledger);
+    };
+    const confirmed = async (
+        request: AdmitRequest,
+        taken: Taken,
+        judged: RoomJudgement,
+        asked: { readonly id: string; readonly claim: RoomClaim },
+        daemon: RoomLedger,
+    ): Promise<RoomJudgement> => {
+        const granted = await daemon.confirm(asked.claim);
+        const held = reservations.get(asked.id);
+        if (granted === false) {
+            if (held !== undefined) {
+                reservations.delete(asked.id);
+            }
+            return decide(request, taken, true).judged;
+        }
+        if (held !== undefined) {
+            started(held);
+        }
+        if (request.wait?.signal?.aborted === true) {
+            dropFor(request);
         }
         return judged;
     };
 
-    const sampling = samplingOf(sampleMs, () => sampleOnce(() => reading(), holds));
+    const sampling = samplingOf(sampleMs, () => {
+        sampleOnce(() => reading(), holds);
+        ledger?.refresh();
+    });
     const holds = createHolds({
-        take: (fresh, forHost) => reading(fresh ? 0 : REUSE_MS, forHost),
-        decide,
+        take: async (fresh, forHost) => {
+            const [taken] = await Promise.all([reading(fresh ? 0 : REUSE_MS, forHost), ledger?.renewed(HELD_LEDGER_MS)]);
+            return taken;
+        },
+        decide: decideHeld,
+        abandoned: dropFor,
         dropGone: () => {
             const before = reservations.size;
             live(now());
@@ -503,8 +695,10 @@ export const createResourceBudget = ({
     // the newest reading and every claim made by now, and the claim of a short start, with no await between the two.
     const ledgerFor = (request: AdmitRequest, taken: Taken): HoldLedger => ({
         running: () => running.count([request.pid, ...(request.under ?? [])]),
-        again: () => decide(request, recent.at(-1) ?? taken),
-        claimShort: () => claim(request, { at: now(), reading: (recent.at(-1) ?? taken).reading }),
+        again: async () => await decideHeld(request, recent.at(-1) ?? taken),
+        claimShort: () => {
+            claim(request, { at: now(), reading: (recent.at(-1) ?? taken).reading });
+        },
     });
 
     // The first verdict on a request, and the reading it was reached on. One that would hold work on the host's last
@@ -515,7 +709,7 @@ export const createResourceBudget = ({
         if (personHasRoom(taken)) {
             warned.clear();
         }
-        const judged = decide(request, taken);
+        const judged = await decideHeld(request, taken);
         if (judged.verdict !== "wait" || judged.host !== true) {
             return { taken, judged };
         }
@@ -523,7 +717,7 @@ export const createResourceBudget = ({
         if (request.wait !== undefined) {
             await holds.settle();
         }
-        return { taken: asked, judged: decide(request, asked) };
+        return { taken: asked, judged: await decideHeld(request, asked) };
     };
 
     const admit = async (request: AdmitRequest): Promise<Admission> => {
@@ -549,16 +743,26 @@ export const createResourceBudget = ({
             // Keyed by person: one member's choice to go ahead does not answer for another who has not been told.
             const who = request.actor ?? "";
             if (warned.has(who)) {
+                personTold.get(who)?.();
+                personTold.delete(who);
                 claim(request, taken);
                 return { verdict: "run", waitedMs: 0 };
             }
             warned.add(who);
+            personTold.get(who)?.();
+            personTold.set(who, personShort(judged.needBytes, now() + PERSON_WAIT_MS));
             return { verdict: "refuse", message: `${diagnosis}. ${STAKES}`, ...(judged.memory === undefined ? {} : { memory: judged.memory }), waitedMs: 0 };
         }
         if (request.wait === undefined) {
             return { verdict: "wait", message: diagnosis, waitedMs: 0 };
         }
-        return holdFor(holds, request, { judged, diagnosis }, { startedAt, now, deadlineMs: waitDeadlineMs, intervalMs: waitIntervalMs, ...ledgerFor(request, taken) });
+        // A child of a turn a person is watching is that person's work, short of room for as long as it is held.
+        const ends = forPerson(request) ? personShort(judged.needBytes, Number.POSITIVE_INFINITY) : undefined;
+        try {
+            return await holdFor(holds, request, { judged, diagnosis }, { startedAt, now, deadlineMs: waitDeadlineMs, intervalMs: waitIntervalMs, ...ledgerFor(request, taken) });
+        } finally {
+            ends?.();
+        }
     };
 
     return {
@@ -576,12 +780,14 @@ export const createResourceBudget = ({
         follow: sampling.follow,
         release: (owner) => {
             if (dropTurnOf(reservations, owner)) {
+                ledger?.changed();
                 holds.look(true);
             }
         },
         stop: () => {
             sampling.stop();
             holds.stop();
+            ledger?.stop();
         },
     };
 };

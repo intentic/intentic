@@ -14,6 +14,7 @@ It only dials out. One resident process per environment serves device tools and 
 - Never cut an `ic` swap short: stopping or upgrading the agent must leave it running.
 - Whatever a release stops installing gets an entry in the upkeep manifest, so old machines are cleaned up too.
 - On a Windows host it keeps a reserve free on the drive and removes runner sandboxes, heaviest first, when space falls under it.
+- It keeps what the sandboxes on this computer share: memory their gates admitted work into, and whose turn it is at a phone. A sandbox learns totals only, and every entry ends once its sandbox stops renewing it.
 - Release binaries are compiled per platform, since Bun cannot cross-compile machine code.
 
 ## Key files

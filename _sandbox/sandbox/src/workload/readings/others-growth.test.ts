@@ -29,3 +29,4 @@ test.each<[what: string, now: Look, recent: Look[], gib: number]>([
 ])("others' growth on the machine, where %s", (_what, now, recent, gib) => {
     expect(othersGrowthOf(now, recent) / GIB).toBeCloseTo(gib, 6);
 });
+

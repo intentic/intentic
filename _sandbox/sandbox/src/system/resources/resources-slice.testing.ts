@@ -14,6 +14,8 @@ export const resourcesSliceFake = () =>
         resources: budgetOn(),
         // No machine runs a route suite, so there is no host part to hand over.
         answerToHost: () => undefined,
+        // Nor a computer's daemon keeping a ledger of the sandboxes beside it.
+        answerToPool: () => undefined,
         // Nor any agent measured, so no lease is handed over and agent turns are judged by the box alone.
         answerToLeases: () => undefined,
         // Nor a host to give memory back to: a press is refused as such, and the advice offers none.

@@ -1,5 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { type LeaseSource, leaseSlot } from "../../workload/leases/agent-leases.js";
+import type { LedgerDoor } from "../../workload/readings/room-ledger.js";
 import { hostAwareReading, type HostSource } from "../../workload/readings/room-readings.js";
 import { type AdmitRequest, createResourceBudget, type ResourceBudget } from "../../workload/resource-budget.js";
 import { createLiveMetrics, type LiveMetrics } from "./live-metrics.js";
@@ -32,6 +33,9 @@ export interface ResourcesSlice {
     // (2026-11-02) Where the memory of the machine running this sandbox comes from, handed over at boot once the device hub
     // exists (hosts/host-memory.ts): heavy work also waits for that machine.
     readonly answerToHost: (host: HostSource) => void;
+    // (2026-12-26) Where the ledger of what the sandboxes on this memory pool hold is kept (workload/readings/room-ledger.ts):
+    // the computer's daemon this sandbox runs on, handed over at boot with the host source (hosts/host-memory.ts).
+    readonly answerToPool: (door: LedgerDoor) => void;
     // (2026-11-25) Where the agent turns running here and their leases are handed over at boot, once the conversations
     // and the minute's process scan exist (agent-leases.ts, bootstrap/daemon-metrics.ts).
     readonly answerToLeases: (leases: LeaseSource) => void;
@@ -90,7 +94,9 @@ export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesD
     // can look back at what the sandbox had.
     const reading = hostAwareReading();
     const leases = leaseSlot();
-    const resources = createResourceBudget({ read: reading.read, leases: leases.read });
+    // Until boot hands the door over there is no ledger to tell, and the gate judges as before it.
+    let poolDoor: LedgerDoor = async () => undefined;
+    const resources = createResourceBudget({ read: reading.read, leases: leases.read, pool: { door: () => poolDoor() } });
     let reclaim = NO_RECLAIM;
     return {
         perf,
@@ -105,6 +111,9 @@ export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesD
         resources: filedAdmissions(resources, perf),
         socketResources: resources,
         answerToHost: reading.answerToHost,
+        answerToPool: (door) => {
+            poolDoor = door;
+        },
         answerToLeases: leases.answerToLeases,
         hostReclaim: { press: () => reclaim.press(), available: () => reclaim.available() },
         answerToReclaim: (door) => {

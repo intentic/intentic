@@ -49,6 +49,11 @@ export interface MemoryReading {
     // What other work on this machine took of its memory lately, expected to be taken again: kept out of the free memory
     // work nobody waits on is judged by (the daemon's workload/readings/others-growth.ts); absent, nothing is.
     readonly othersTookBytes?: number | undefined;
+    // (2026-12-26) What the other sandboxes on this machine's memory pool hold for work their gates admitted and that has
+    // not yet grown into memory, as the computer's daemon keeps it (schemas/room-ledger.ts in @intentic/sandbox-contract),
+    // past `othersTookBytes` (the daemon keeps the larger of the two), and what work a person waits on there is short of:
+    // kept out of free memory beside `othersTookBytes`; absent, nothing is.
+    readonly othersHeldBytes?: number | undefined;
     // (2026-11-02) The machine this sandbox runs on, as its agent last said, added by the daemon only while that is
     // fresh; absent is "no host to answer to", never "no room". Work nobody waits on waits while it would take the host
     // under 2.5 GiB, or under `reserveBytes` where that is less (heavy/host-short.mjs).

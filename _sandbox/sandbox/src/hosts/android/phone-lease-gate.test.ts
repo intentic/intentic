@@ -52,3 +52,14 @@ test("one that waited in vain is told who has the phone, until when, and where i
             "1 in line before this conversation. Its place is kept for 2 min; another call goes on waiting in it.",
     });
 });
+
+// Sandboxes on one computer can be different people's: another sandbox's conversation is never named.
+test("one that waited in vain behind another sandbox is told only that a conversation there has the phone", async () => {
+    busy = { by: undefined, since: NOW - 6 * 60_000, until: NOW + 100_000, ahead: 0, placeUntil: NOW + 120_000 };
+    expect(await gate(tap, { id: "rog", conversationId: "one" })).toEqual({
+        refusal:
+            "Not sent: the phone is in use by a conversation in another sandbox, since 6 min ago. This call waited 2 min in line. " +
+            "The phone comes free when that conversation's turn ends, or in 2 min unless it uses it again. " +
+            "This conversation is next. Its place is kept for 2 min; another call goes on waiting in it.",
+    });
+});

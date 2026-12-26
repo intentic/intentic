@@ -160,7 +160,7 @@ const heldAdmission = (judged: RoomJudgement, diagnosis: string, waitedMs: numbe
 // under), the verdict on it now, admitting it where there is room, and the claim of its price when its caller starts it short.
 export interface HoldLedger {
     readonly running: () => number;
-    readonly again: () => RoomJudgement;
+    readonly again: () => Promise<RoomJudgement>;
     readonly claimShort: () => void;
 }
 
@@ -198,7 +198,7 @@ export const holdFor = async (
             signal: wait.signal,
         });
         if (last.verdict !== "run" && wait.signal?.aborted !== true) {
-            last = defaults.again();
+            last = await defaults.again();
             running = defaults.running();
             stopped &&= running === 0 && last.reservedBytes === 0;
         }
@@ -272,16 +272,20 @@ const holderWatch = (holderCheckMs: number, dropGone: () => boolean, look: (fres
 
 // The queue of held work. `take` reads (fresh, or one a second old; `forHost` while any of the work is held for the
 // machine under the sandbox, whose figure is then asked for rather than read off its last heartbeat), `decide` judges and
-// claims, `dropGone` forgets reservations whose holder exited or aged out and says whether any went.
+// claims (and, where the pool is tight, has the computer's daemon judge the claim before it answers), `abandoned` lets go
+// of a claim made for work whose hold ended meanwhile, `dropGone` forgets reservations whose holder exited or aged out and
+// says whether any went.
 export const createHolds = ({
     take,
     decide,
+    abandoned,
     dropGone,
     holderCheckMs,
     onHeld,
 }: {
     readonly take: (fresh: boolean, forHost: boolean) => Promise<Taken>;
-    readonly decide: (request: AdmitRequest, taken: Taken) => RoomJudgement;
+    readonly decide: (request: AdmitRequest, taken: Taken) => RoomJudgement | Promise<RoomJudgement>;
+    readonly abandoned?: (request: AdmitRequest) => void;
     readonly dropGone: () => boolean;
     readonly holderCheckMs: number;
     // Told when work is first held, and when the last of it leaves.
@@ -303,9 +307,16 @@ export const createHolds = ({
                 queue.some((waiter) => waiter.judged.verdict !== "run" && waiter.judged.host === true),
             );
             for (const waiter of fairOrder(queue, (held) => held.request.group)) {
-                if (waiter.judged.verdict !== "run") {
-                    waiter.judged = decide(waiter.request, taken);
-                    if (waiter.judged.verdict === "run") {
+                // A waiter whose hold ended while an earlier one's claim was judged is not judged again.
+                if (waiter.judged.verdict !== "run" && queue.includes(waiter)) {
+                    const deciding = decide(waiter.request, taken);
+                    const judged = deciding instanceof Promise ? await deciding : deciding;
+                    if (judged.verdict === "run" && !queue.includes(waiter)) {
+                        abandoned?.(waiter.request);
+                        continue;
+                    }
+                    waiter.judged = judged;
+                    if (judged.verdict === "run") {
                         waiter.wake?.();
                     }
                 }

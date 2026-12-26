@@ -11,6 +11,7 @@ import { DialLoopbackSchema, StageArtifactResultSchema, StageArtifactSchema } fr
 import { CopyFileResultSchema, CopyFileSchema } from "../schemas/device-files.js";
 import { RemoteServiceInputSchema, RemoteServiceResultSchema, RemoteStartInputSchema, RemoteStartResultSchema } from "../schemas/device-remote.js";
 import { ReachFixInputSchema, ReachFixResultSchema, ReachPlanInputSchema, ReachPlanSchema } from "../schemas/host-reach.js";
+import { PhoneLeaseAnswerSchema, PhoneLeaseAskSchema, RoomLedgerAnswerSchema, RoomLedgerAskSchema } from "../schemas/room-ledger.js";
 import {
     KeyringCaptureItemSchema,
     KeyringCaptureResultSchema,
@@ -121,4 +122,10 @@ export const deviceContract = {
     // person with Full access, and only on an agent advertising `reach`.
     reachPlan: oc.input(ReachPlanInputSchema).output(ReachPlanSchema),
     reachFix: oc.input(ReachFixInputSchema).output(ReachFixResultSchema),
+    // What the sandboxes on this computer share, kept by the computer's daemon (2026-12-26, schemas/room-ledger.ts): the
+    // memory each sandbox's gate holds for work it admitted, answered with what the others on its memory pool hold, and
+    // whose turn it is at a phone attached here. Only the sandbox's own gate and phone line call them, never a tool, and
+    // only where the computer's daemon advertises `room-ledger` and `phone-lease`; each is keyed by the link it came in on.
+    roomLedger: oc.input(RoomLedgerAskSchema).output(RoomLedgerAnswerSchema),
+    phoneLease: oc.input(PhoneLeaseAskSchema).output(PhoneLeaseAnswerSchema),
 };

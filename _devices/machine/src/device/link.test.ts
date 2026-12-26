@@ -43,7 +43,7 @@ class FakeSocket {
 }
 
 // The whole wiring: machine hosts the contract, "daemon" holds the client, over one socket, as in production.
-const connectedPair = (initial: DeviceScopes = grantWith("agent")) => {
+const connectedPair = (initial: DeviceScopes = grantWith("agent"), sandboxUrl = "https://sandbox.example.dev") => {
     const machineSocket = new FakeSocket();
     const daemonSocket = new FakeSocket();
     machineSocket.peer = daemonSocket;
@@ -53,7 +53,7 @@ const connectedPair = (initial: DeviceScopes = grantWith("agent")) => {
     const logged: string[] = [];
     const handler = new RPCHandler(
         createHostRouter({
-            sandboxUrl: "https://sandbox.example.dev",
+            sandboxUrl,
             scopes: () => live,
             setScopes: (next) => {
                 live = next;
@@ -131,4 +131,23 @@ test("remoteStart is refused as FORBIDDEN with all of its switches off, and for 
     await expect(connectedPair().client.remoteStart(start)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const { client } = connectedPair(grantWith("agent", { remoteTerminal: "on" }));
     await expect(client.remoteStart({ ...start, mediaKey: "too-short" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+// What the sandboxes on this computer share (sandbox-rounds/room-ledger/), over the link as a sandbox's gate and phone
+// line ask it: each link one entry, whatever the call says of itself.
+test("two sandboxes' gates share one ledger over their links: the last room is one's, and a phone is one's at a time", async () => {
+    const first = connectedPair(grantWith("agent"), "https://sandbox-one.example.dev").client;
+    const second = connectedPair(grantWith("agent"), "https://sandbox-two.example.dev").client;
+    const GIB = 1024 ** 3;
+    const ask = { pool: "link-test-pool-0001", totalBytes: 40 * GIB, heldBytes: 0, waitingBytes: 0 };
+    const claim = { bytes: 5 * GIB, needBytes: 6 * GIB, availableBytes: 10 * GIB, tookBytes: 0, person: false };
+    expect(await first.roomLedger({ ...ask, boot: "boot-of-one", seq: 1, claim })).toMatchObject({ granted: true, heldBytes: 0 });
+    // The second link naming the first one's boot is still the second sandbox: the link says who asks.
+    expect(await second.roomLedger({ ...ask, boot: "boot-of-one", seq: 2, claim })).toMatchObject({ granted: false, heldBytes: 5 * GIB });
+    // A field this computer's daemon does not know is refused, and the sandbox judges without the ledger.
+    await expect(second.roomLedger({ ...ask, boot: "boot-of-two", seq: 3, extra: 1 } as typeof ask & { boot: string; seq: number })).rejects.toThrow();
+    expect(await first.phoneLease({ op: "take", serial: "LINK-TEST", busyMs: 1_000 })).toEqual({ lent: true });
+    expect(await second.phoneLease({ op: "take", serial: "LINK-TEST", busyMs: 1_000 })).toMatchObject({ lent: false, ahead: 0 });
+    await first.phoneLease({ op: "release", serial: "LINK-TEST" });
+    expect(await second.phoneLease({ op: "take", serial: "LINK-TEST", busyMs: 1_000 })).toEqual({ lent: true });
 });

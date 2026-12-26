@@ -1,6 +1,7 @@
 import type { HostRoom } from "@intentic/constants/memory-room";
-import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEVICE_FEATURE_ROOM_LEDGER, deviceSupports, HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Pinged } from "../peers/peer-hub.js";
+import type { LedgerDoor } from "../workload/readings/room-ledger.js";
 import type { HostSource } from "../workload/readings/room-readings.js";
 import type { Services } from "../composition.js";
 import { devices } from "./device-reports.js";
@@ -101,13 +102,12 @@ export const hostRoomReader = (hub: Pick<Services["hostHub"], "client" | "state"
     };
 };
 
-// The budget's source of the host part: never throws, and answers undefined until composing has finished (`whole` is
-// read per call for that reason).
-export const hostRoomSource = (whole: () => Services, now: () => number = Date.now): HostSource => {
+// Which door runs this sandbox, read off device readings already held and kept SELF_RECHECK_MS; with none known and a
+// machine connected, a listing is asked for in the background every FIND_SELF_MS.
+const selfDoorFinder = (now: () => number): ((services: Services) => Promise<string | undefined>) => {
     let self: SelfDoor = { at: Number.NEGATIVE_INFINITY, door: undefined };
     let listedAt = Number.NEGATIVE_INFINITY;
-    let reader: ReturnType<typeof hostRoomReader> | undefined;
-    const selfDoor = async (services: Services): Promise<string | undefined> => {
+    return async (services) => {
         if (now() - self.at < SELF_RECHECK_MS) {
             return self.door;
         }
@@ -119,6 +119,13 @@ export const hostRoomSource = (whole: () => Services, now: () => number = Date.n
         }
         return self.door;
     };
+};
+
+// The budget's source of the host part: never throws, and answers undefined until composing has finished (`whole` is
+// read per call for that reason).
+export const hostRoomSource = (whole: () => Services, now: () => number = Date.now): HostSource => {
+    const selfDoor = selfDoorFinder(now);
+    let reader: ReturnType<typeof hostRoomReader> | undefined;
     return async (options) => {
         try {
             const services = whole();
@@ -126,6 +133,33 @@ export const hostRoomSource = (whole: () => Services, now: () => number = Date.n
             return await reader(await selfDoor(services), options);
         } catch {
             // a host part that cannot be read is no host part, and the sandbox's own reading stands
+            return undefined;
+        }
+    };
+};
+
+/* WHERE THE MEMORY POOL'S LEDGER IS KEPT (2026-12-26, workload/readings/room-ledger.ts): the computer's daemon on the
+   computer this sandbox runs on, at its own side, the door named after its card, which every sandbox on that computer
+   reaches, so they all tell one ledger; that side's distro door only where the card's own side does not keep one. Only a
+   daemon advertising `room-ledger` is asked. Never throws: no door is no ledger, and the gate judges as before it. */
+export const hostLedgerDoor = (whole: () => Services, now: () => number = Date.now): LedgerDoor => {
+    const selfDoor = selfDoorFinder(now);
+    return async () => {
+        try {
+            const services = whole();
+            const door = await selfDoor(services);
+            if (door === undefined) {
+                return undefined;
+            }
+            for (const id of new Set([hostConnectionKey(parseHostConnection(door).card, HOST_NATIVE_ENVIRONMENT), door])) {
+                const client = deviceSupports(services.hostHub.state(id).facts, DEVICE_FEATURE_ROOM_LEDGER) ? services.hostHub.client(id) : undefined;
+                if (client !== undefined) {
+                    return (ask, signal) => client.roomLedger(ask, { signal });
+                }
+            }
+            return undefined;
+        } catch {
+            // a hub that cannot be read is no ledger, and the gate judges as before it
             return undefined;
         }
     };

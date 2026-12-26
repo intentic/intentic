@@ -20,11 +20,19 @@ const spoken = (ms: number): string => {
 };
 
 // What the agent reads when the phone did not come free while its call waited.
+// Another sandbox's conversation is never named: sandboxes on one computer can be different people's.
+const holderWords = (by: string | undefined, titleOf: (conversationId: string) => string | undefined): string => {
+    if (by === undefined) {
+        return "a conversation in another sandbox";
+    }
+    const title = titleOf(by);
+    return `conversation ${by}${title === undefined ? "" : ` ("${title}")`}`;
+};
+
 const busyWords = (busy: PhoneBusy, titleOf: (conversationId: string) => string | undefined, now: number): string => {
-    const title = titleOf(busy.by);
     const line = busy.ahead === 0 ? "This conversation is next." : `${busy.ahead} in line before this conversation.`;
     return (
-        `Not sent: the phone is in use by conversation ${busy.by}${title === undefined ? "" : ` ("${title}")`}, since ${spoken(now - busy.since)} ago. ` +
+        `Not sent: the phone is in use by ${holderWords(busy.by, titleOf)}, since ${spoken(now - busy.since)} ago. ` +
         `This call waited ${spoken(WAIT_MS)} in line. The phone comes free when that conversation's turn ends, or in ${spoken(busy.until - now)} unless it uses it again. ` +
         `${line} Its place is kept for ${spoken(busy.placeUntil - now)}; another call goes on waiting in it.`
     );

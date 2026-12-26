@@ -45,6 +45,8 @@ import {
     keyringType,
 } from "../keyring/relay.js";
 import { machineReport } from "../sync/report.js";
+import { machinePhoneLeases } from "./sandbox-rounds/room-ledger/phone-leases.js";
+import { roomLedger } from "./sandbox-rounds/room-ledger/room-ledger.js";
 import { runAgentOp } from "./tools/agent.js";
 import { backupFlow, isBackupOp } from "./tools/backup/sandbox-backup.js";
 import { moveSandbox } from "./tools/move/sandbox-move.js";
@@ -474,5 +476,10 @@ export const createHostRouter = (runtime: HostRuntime) => {
         // People's remote desktop and terminals (remoteProcedures above).
         ...remoteProcedures(os, runtime),
         ...reachProcedures(os, runtime),
+        // WHAT THE SANDBOXES ON THIS COMPUTER SHARE (sandbox-rounds/room-ledger/): the memory each one's gate holds on its
+        // pool, and whose turn it is at a phone attached here, both keyed by this link's sandbox and never by what the
+        // call says. Behind no switch: neither reaches anything on this computer, and each answers in totals alone.
+        roomLedger: os.roomLedger.handler(({ input }) => roomLedger().exchange(runtime.sandboxUrl, input)),
+        phoneLease: os.phoneLease.handler(({ input }) => machinePhoneLeases().ask(runtime.sandboxUrl, input)),
     });
 };

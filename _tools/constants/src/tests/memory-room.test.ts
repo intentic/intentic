@@ -205,6 +205,20 @@ describe("the verdict", () => {
         expect(judge({ ...taken, othersTookBytes: 3 * GIB }, build).verdict).toBe("run");
     });
 
+    // (2026-12-26) What the other sandboxes on the pool hold for work their gates admitted, as the computer's daemon keeps
+    // it: not available here either, and said as the machine having that much less, in the same words.
+    test("what the other sandboxes on the pool hold past what others took is kept out of the free memory too", () => {
+        const taken = free(9, { availableBytes: 5.5 * GIB, othersTookBytes: 2 * GIB, othersHeldBytes: 2 * GIB });
+        expect(freeBytesOf(taken)).toBe(1.5 * GIB);
+        expect(judge(taken, build)).toMatchObject({
+            verdict: "wait",
+            freeBytes: 1.5 * GIB,
+            diagnosis: "Sandbox memory is low: the machine it runs on has 3.5 GiB available, 2.0 GiB of it kept for other work there, which took that much in the last two minutes",
+        });
+        expect(judge(free(9, { availableBytes: 5 * GIB, othersHeldBytes: 4 * GIB }), build).diagnosis).toBe("Sandbox memory is low: the machine it runs on has 1.0 GiB available");
+        expect(judge({ ...taken, othersHeldBytes: 1.5 * GIB }, build).verdict).toBe("run");
+    });
+
     // (2026-11-02) The sandbox's VM had room while Windows under it had 1.1 GB left and froze. (2026-11-26) Charged its whole
     // cost, work waited all day on a host whose memory the VM already held: it is charged what the VM would take back.
     // (2026-12-26) What must be left is the 1.5 GiB the host thrashed under and 1 more, an agent turn down to the 1.5 alone.

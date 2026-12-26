@@ -12,7 +12,16 @@ import type { Taken } from "../room-wait-queue.js";
    nobody waits on is judged by. Two minutes is what the work itself needs to grow and to show in a reading. At most
    MOST_KEPT_BYTES, since a neighbour that starts one large build takes it once. Replayed over the six days before, it cut
    the starts after which the machine fell under 1 GiB by a quarter, for a seventh more waiting; a machine nobody else
-   fills keeps nothing. */
+   fills keeps nothing.
+
+   (2026-12-26) BESIDE THE LEDGER, NOT ON TOP OF IT. Where the computer's daemon keeps a ledger of what the sandboxes on
+   this memory pool hold for work their gates admitted (readings/room-ledger.ts), that and this are two guesses at the
+   same neighbours' next growth: the gate keeps the larger of the two free, never both (resource-budget.ts `othersFor`).
+   This one stays for what the ledger cannot see: a sandbox older than the ledger or not linked to the computer's daemon,
+   a person's own programs in the VM, memory a neighbour's gate never priced, and the next build of a neighbour that has
+   not asked yet. Replayed over the six days before against the two other ways of putting them together, adding them held
+   work three times as long, and taking off this rule what the neighbours' own claims explained of their growth let work
+   start into a machine about to run short; the larger of the two does neither. With no ledger, this is all there is. */
 const WINDOW_MS = 2 * 60_000;
 const MOST_KEPT_BYTES = 4 * 1024 ** 3;
 

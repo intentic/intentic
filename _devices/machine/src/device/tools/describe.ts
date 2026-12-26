@@ -21,6 +21,8 @@ import {
     DEVICE_FEATURE_STACKS_MANAGED,
     DEVICE_FEATURE_STACKS_INSPECT,
     DEVICE_FEATURE_HOST_STATS,
+    DEVICE_FEATURE_PHONE_LEASE,
+    DEVICE_FEATURE_ROOM_LEDGER,
     DEVICE_FEATURE_CI_RUNNERS,
     DEVICE_FEATURE_WSL_MEMORY,
     DEVICE_FEATURE_POWER_RESTART,
@@ -197,7 +199,8 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         // (remotedFeatures). The `power-stay-on` op on Windows' own side alone, the one environment whose power
         // plans the agent changes (power/apply.ts): a Linux or macOS fix needs root, and a WSL distro's are Windows'; so are the
         // `update-pause` and `before-sign-in` ops (power-restart), which answer Windows Update's restarts. The CI
-        // runner and apps tools where their platform has them (platformToolFeatures).
+        // runner and apps tools where their platform has them (platformToolFeatures). The ledger of what the sandboxes on
+        // this computer share (sandbox-rounds/room-ledger/) on every side: a sandbox asks the card's own side first.
         features: [
             ...features,
             DEVICE_FEATURE_LOOPBACK_CATCH,
@@ -210,6 +213,8 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_STACKS_MANAGED,
             DEVICE_FEATURE_STACKS_INSPECT,
             DEVICE_FEATURE_HOST_STATS,
+            DEVICE_FEATURE_ROOM_LEDGER,
+            DEVICE_FEATURE_PHONE_LEASE,
             ...(keyring ? [DEVICE_FEATURE_KEYRING] : []),
             ...remotedFeatures(),
             ...(WINDOWS_SIDE ? [DEVICE_FEATURE_POWER, DEVICE_FEATURE_WSL_MEMORY, DEVICE_FEATURE_POWER_RESTART] : []),

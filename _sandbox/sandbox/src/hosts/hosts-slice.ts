@@ -13,7 +13,7 @@ import { filePeerStore } from "../peers/peer-store.js";
 import { type RedeemCodes, redeemCodes } from "../peers/redeem-codes.js";
 import { defineSlice } from "../seams/slice.js";
 import { createRunGrants, type RunGrants } from "./device-door.js";
-import { type SyncPairings, syncPairings,deviceReports } from "./enrollment/file-access.js";
+import { deviceReports, type SyncPairings, syncPairings } from "./enrollment/file-access.js";
 import { fileStandingKeys, type StandingKeys } from "./enrollment/standing-keys.js";
 import { createDeviceTunnels, type DeviceTunnels } from "./device-tunnels.js";
 import { callTool } from "./device-reports.js";
@@ -32,6 +32,7 @@ import { createListeningSessions, type ListeningSessions } from "./audio/listeni
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
+import { remotePhones } from "./android/phone-remote.js";
 import { createPhoneLeases, type PhoneLeases } from "./android/phone-leases.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
 import { fileAwayStore } from "./away/away-store.js";
@@ -124,7 +125,8 @@ export const hostsSlice = defineSlice<HostsSlice>({
             // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
             hostReach: (granted) => hostDeviceReach(whole(), granted),
             gpuPause: fileGpuPause(historyRoot),
-            phoneLeases: createPhoneLeases({ now: Date.now, timer: realTimer }),
+            // The computer a phone is attached to keeps whose turn it is between sandboxes (android/phone-remote.ts).
+            phoneLeases: createPhoneLeases({ now: Date.now, timer: realTimer, remote: remotePhones(() => whole().hostHub) }),
             hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
             computersAway: createComputerAway({
                 store: fileAwayStore(historyRoot),

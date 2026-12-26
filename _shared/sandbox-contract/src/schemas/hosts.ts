@@ -382,6 +382,11 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-21) The ic the agent drives says what it does as events (`INTENTIC_EVENTS`, _hosts/ic/ic-client), so a
     // flow's lines carry an `event` beside their text. Nothing waits on it: an older ic's lines are read as text.
     "events",
+    // (2026-12-26) `roomLedger`: the memory the sandboxes on this computer's memory pools hold for work their gates
+    // admitted, kept here and judged one claim at a time (schemas/room-ledger.ts).
+    "room-ledger",
+    // (2026-12-26) `phoneLease`: whose turn it is at a phone attached to this computer, between sandboxes.
+    "phone-lease",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -417,6 +422,8 @@ export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
 export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
+export const DEVICE_FEATURE_ROOM_LEDGER: DeviceFeature = "room-ledger";
+export const DEVICE_FEATURE_PHONE_LEASE: DeviceFeature = "phone-lease";
 // What `ic features --json` answers (_hosts/ic/src/features.blood, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

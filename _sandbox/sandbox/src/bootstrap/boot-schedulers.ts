@@ -47,7 +47,7 @@ import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
 import { deviceReports } from "../hosts/enrollment/file-access.js";
 import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
-import { hostRoomSource } from "../hosts/host-memory.js";
+import { hostLedgerDoor, hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
 import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroup } from "../system/resources/cgroup.js";
@@ -256,7 +256,7 @@ const startKeyrings = ({ role, services, shutdown }: Pick<BootPhase, "role" | "s
 // at its next interval: measured before, a held heavy command waited ~2.5 s past the room being there (2026-10-20).
 // Wired here, above both the workload budget and the agent layer, which the budget may not import.
 const wireRoomWakes = (services: BootPhase["services"], logger: BootPhase["logger"], shutdown: BootPhase["shutdown"]): void => {
-    const { events, resources, answerToHost, answerToReclaim } = services;
+    const { events, resources, answerToHost, answerToPool, answerToReclaim } = services;
     const roomFreed = (): void => resources.changed();
     for (const stop of [events.subscribe("run.settled", roomFreed), onJobEnded(roomFreed), onChildSettled(roomFreed)]) {
         shutdown.push(stop);
@@ -264,6 +264,8 @@ const wireRoomWakes = (services: BootPhase["services"], logger: BootPhase["logge
     // Heavy work also waits for the machine this sandbox runs on while that machine is short (2026-11-02).
     const hostSource = hostRoomSource(() => services);
     answerToHost(hostSource);
+    // And for what the other sandboxes on its memory pool hold, as that machine's daemon keeps it (2026-12-26).
+    answerToPool(hostLedgerDoor(() => services));
 
     // (2026-11-26) Targeted reclaim from this sandbox's cgroup when the host is under its low line, so the machine
     // agent's blanket drop_caches becomes a fallback instead of the first resort (host-reclaim.ts).
