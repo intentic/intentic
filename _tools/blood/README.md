@@ -45,7 +45,8 @@ Blood writes LLVM output and leaves compiling and linking to a C driver it reads
 ## Surprises
 
 - Two builds against one store end each other ("superseded by a newer owner"), so `build.sh` gives each target a store of
-  its own under `.blood/`.
+  its own under `.blood/`, or under the folder `BLOOD_STORES` names.
+- `blood cache prune` ignores `--db` for its object cache: it empties the one in your home, which every checkout shares.
 - Blood refuses a musl build without a sysroot holding `crt1.o` and four other names, then leaves the C library to the
   driver. `setup.sh` makes empty files of those names, and `cc.sh` takes them out of the link again.
 - A clang from Nix links the system's C library but names Nix's loader, and the program dies before `main`; `cc.sh` names the

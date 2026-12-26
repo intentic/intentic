@@ -1,11 +1,20 @@
 # Shared Windows smoke job for CI, release and nightly; a reusable workflow owns runs-on/timeouts as well as steps.
-# The windows-desktop label must stay distinct from the Linux fleet's intentic label; label sets are ANDed.
-# Calls serialize on one interactive Windows runner; service session 0 has no desktop for window assertions. See ci-runner-windows.md.
+#
+# WHICH WINDOWS. `hosted` is GitHub's own: a clean machine per run, signed in to a desktop, always there. Tier 1 needs no
+# more. The deep tiers and the engine need a Docker for Linux containers and a signed-in AI account, which only a machine
+# of ours has (`windows-desktop`, docs/ops/ci-runner-windows.md): a job queued for it while it is away waits a whole day,
+# so nothing a release or a push waits on may ask for it. The label must stay distinct from the Linux fleet's `intentic`;
+# label sets are ANDed.
 name: windows smoke
 
 on:
   workflow_call:
     inputs:
+      hosted:
+        description: Run on GitHub's Windows instead of our own machine. Tier 1 only.
+        required: false
+        default: false
+        type: boolean
       artifact-name:
         description: The uploaded artifact holding the installer (and, for a deep run, the ic binary).
         required: true
@@ -72,8 +81,7 @@ on:
         description: >-
           How long the pause below waits for the fleet's busy workers before the tiers start. A worker still busy then
           stops the moment its job ends (wsl-workers.sh), so the tiers run beside at most the jobs already running.
-          The release passes 10: a full drain took a median 6 and a p90 25 minutes on its critical path (2026-10-16..
-          11-23). The default waits the whole 40, which the deep tiers' engine and Docker work want.
+          The default waits the whole 40, which the deep tiers' engine and Docker work want.
         required: false
         default: 40
         type: number
@@ -86,7 +94,7 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: [self-hosted, windows-desktop]
+    runs-on: ${{ inputs.hosted && 'windows-2025' || fromJSON('["self-hosted", "windows-desktop"]') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     env:
       # Every input reaches the steps through the environment rather than by `${{ }}` interpolation into a
@@ -118,6 +126,7 @@ jobs:
       # Enforce the bytes WSL reads: checkout-index still left CRLF on this persistent Windows runner
       # (39960347465), despite the repository's eol=lf attribute.
       - name: Refresh the WSL worker script with LF line endings
+        if: ${{ !inputs.hosted }}
         shell: pwsh
         run: |
           $workerScript = Join-Path $PWD '_tools/scripts/ci/wsl-workers.sh'
@@ -128,6 +137,7 @@ jobs:
       # release run 42991360694 hit pnpm's 30s hook-worker deadline before reaching the pause below the install.
       # wsl-workers.sh drains current jobs and arms a failsafe to restore the workers if this job disappears.
       - name: Pause the fleet's workers on this machine
+        if: ${{ !inputs.hosted }}
         # A pause that could not happen pauses nothing (the script arms its timer first and stops nothing without it), so
         # the job still runs on a busy machine rather than being skipped.
         continue-on-error: true
@@ -144,6 +154,16 @@ jobs:
           FLEET_DISTRO: ${{ vars.WSL_FLEET_DISTRO || 'archlinux' }}
           JOB_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
           DRAIN_MINUTES: ${{ inputs.drain-minutes }}
+
+      # The app runs a setup only once this PC is ready for one, which an answering docker settles (pc_gate in the desktop
+      # app's handed_setup/rules.rs). GitHub's image carries one; tier 1 asks nothing else of it.
+      - name: Have the hosted machine's docker answer
+        if: ${{ inputs.hosted }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if ((Get-Service docker).Status -ne 'Running') { Start-Service docker }
+          docker info --format 'docker {{.ServerVersion}} answers, for {{.OSType}} containers'
 
       # Docker Desktop or Intentic's engine: either is a machine Intentic runs on. Docker Desktop answers every `docker` on
       # the machine. The engine answers only processes that ic and the app point at it, using the record ic keeps
@@ -208,6 +228,7 @@ jobs:
       # .modules.yaml, so a node_modules from elsewhere (or one whose record cannot be read) is removed, once, and
       # installed again from the named store.
       - name: Forget a node_modules linked from another pnpm store
+        if: ${{ !inputs.hosted }}
         shell: pwsh
         run: |
           $record = 'node_modules/.modules.yaml'
@@ -353,7 +374,7 @@ jobs:
       # volume stays. A docker that does not answer here (no engine, a shallow run that never pointed docker at it) has
       # nothing this step can reach. It never fails the job: a full disk is a warning to read, not a broken build.
       - name: Free the disk this run and earlier ones filled
-        if: ${{ always() }}
+        if: ${{ always() && !inputs.hosted }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -394,7 +415,7 @@ jobs:
       # else, so it runs even when the build never did; resume is a no-op on a fleet that was never paused, and the timer
       # the pause armed covers the one case this step cannot, a runner that is gone before it runs.
       - name: Give the fleet's workers back
-        if: ${{ always() }}
+        if: ${{ always() && !inputs.hosted }}
         shell: pwsh
         run: |
           if (-not ((wsl.exe -l -q) -replace "`0", "" | Where-Object { $_.Trim() -eq $env:FLEET_DISTRO })) { exit 0 }

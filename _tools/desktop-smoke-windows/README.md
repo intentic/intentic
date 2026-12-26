@@ -2,7 +2,7 @@
 
 Installs the shipped Windows installer on a real Windows machine and checks what the app does.
 
-It runs on the one self-hosted Windows runner ([setup](../../docs/ops/ci-runner-windows.md)) from `windows-smoke.yml`.
+`windows-smoke.yml` runs it. A release's `install` runs on GitHub's Windows machine, the rest on [ours](../../docs/ops/ci-runner-windows.md) when there is one.
 
 | Command | Checks | Needs |
 | --- | --- | --- |

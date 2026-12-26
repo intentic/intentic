@@ -600,54 +600,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # A real interactive Windows session installs the candidate, handles a cold and warm OS deep link, proves the
-  # WebView loaded local content, and uninstalls while the tray process is still alive.
-  # By its exact versioned name, unlike ci.yml's glob, and with `expected-version` set: this job knows the
-  # version being released, so a candidate built at any other one fails here rather than being verified and
-  # published as this release. Tier 1 only — the deep tiers need a Docker daemon and a connected account, and
-  # a release must not wait on either.
-  # NOT WHILE THE MACHINE IS AWAY. One runner carries windows-desktop, and a job queued for an offline runner neither
-  # runs nor fails: it waits until GitHub drops it a day later, and the whole time this run holds ci.yml's `release`
-  # concurrency group, so every later push's release sits pending behind it (f44f600's held it 2026-12-01..03).
-  # WINDOWS_UNIT_LANE=off is the runbook's switch for that machine being away; with it this job is skipped, and
-  # `windows-away` below says the release is held until the machine is back or RELEASE_SKIP_WINDOWS_VERIFY names it.
+  # A signed-in Windows session installs the candidate, handles a cold and a warm OS deep link, proves the WebView loaded
+  # local content, and uninstalls while the tray process is still alive.
+  # By its exact versioned name, unlike ci.yml's glob, and with `expected-version` set: this job knows the version being
+  # released, so a candidate built at any other one fails here rather than being verified and published as this release.
+  # Tier 1 only: the deep tiers need a Docker daemon and a connected account, and a release must not wait on either.
+  #
+  # ON GITHUB'S WINDOWS, NEVER ON A MACHINE OF OURS. This run holds ci.yml's `release` concurrency group, so a job queued
+  # for a machine that is away holds every later release, and every push's images, until GitHub drops it a day later. It
+  # did on 2026-12-01..03, and on 12-25..26 for a laptop that no longer ran Windows.
   windows-verify:
     needs: [plan, windows-build]
-    if: ${{ needs.windows-build.result == 'success' && vars.WINDOWS_UNIT_LANE != 'off' }}
+    if: ${{ needs.windows-build.result == 'success' }}
     uses: ./.github/workflows/windows-smoke.yml
     with:
+      hosted: true
       artifact-name: windows-release-candidate
       installer: Intentic-${{ needs.plan.outputs.version }}-x64-setup.exe
       expected-version: ${{ needs.plan.outputs.version }}
-      # At most 10 minutes waiting for the fleet's busy workers (windows-smoke.yml's drain-minutes says why).
-      drain-minutes: 10
-
-  # The release a skipped windows-verify holds back, failed where the run shows it rather than left as a silent skip.
-  # It passes once RELEASE_SKIP_WINDOWS_VERIFY names this exact version, and publish needs it, so "Re-run failed jobs"
-  # after setting the variable re-runs this job and then publish.
-  windows-away:
-    needs: [plan, windows-build]
-    if: ${{ needs.windows-build.result == 'success' && vars.WINDOWS_UNIT_LANE == 'off' && needs.plan.outputs.version != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    env:
-      VERSION: ${{ needs.plan.outputs.version }}
-      SKIP_FOR: ${{ vars.RELEASE_SKIP_WINDOWS_VERIFY }}
-    steps:
-      - name: Hold the release, or let it through by name
-        shell: bash
-        run: |
-          if [ "$SKIP_FOR" = "$VERSION" ]; then
-            msg="WINDOWS_UNIT_LANE=off and RELEASE_SKIP_WINDOWS_VERIFY=$VERSION: $VERSION publishes without the Windows smoke."
-            echo "::warning title=release without the Windows smoke::$msg"
-            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          msg="WINDOWS_UNIT_LANE=off: the Windows smoke did not run, so $VERSION is held. Set RELEASE_SKIP_WINDOWS_VERIFY=$VERSION and re-run this run's failed jobs to publish it anyway, or delete WINDOWS_UNIT_LANE once the Windows runner is back."
-          echo "::error title=release held for the Windows runner::$msg"
-          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-          exit 1
 
   # ASSEMBLES rather than builds: every artifact arrives from the parallel jobs above, already verified — the NSIS
   # candidate Windows executed, the Linux bundles a bare Debian installed, the agents, the image halves. What runs here
@@ -655,15 +625,13 @@ jobs:
   # manifest stitching (release-images.sh needs both halves, so `images` gates it — merging without one would fail
   # after the GitHub release already went out), and the attestations.
   publish:
-    needs: [plan, windows-verify, windows-away, ic-build, host-binaries, agent-binaries, images, linux-build, engined]
+    needs: [plan, windows-verify, ic-build, host-binaries, agent-binaries, images, linux-build, engined]
     # THE ONE WAY PAST windows-verify: the repository variable RELEASE_SKIP_WINDOWS_VERIFY set to EXACTLY the version
     # being released lets this job publish though windows-verify failed (it must have run: skipped means no Windows
-    # build to ship), or, with WINDOWS_UNIT_LANE=off, though it never ran: then `windows-away` passing is that check.
-    # It exists for a Windows machine nobody can reach (a locked session no job can unlock, 2026-11-21), not for a
-    # candidate that failed its smoke. Pinned to one version so a forgotten variable never waves a later release
-    # through; delete it once that version is out. `!cancelled()` because a failed need otherwise
-    # skips this job before the expression is read.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.windows-verify.result == 'success' || (needs.windows-verify.result == 'failure' && needs.plan.outputs.version != '' && vars.RELEASE_SKIP_WINDOWS_VERIFY == needs.plan.outputs.version) || (needs.windows-verify.result == 'skipped' && needs.windows-away.result == 'success')) && needs.ic-build.result == 'success' && needs.host-binaries.result == 'success' && needs.agent-binaries.result == 'success' && needs.images.result == 'success' && needs.linux-build.result == 'success' && needs.engined.result == 'success' }}
+    # build to ship). It exists for a Windows machine that cannot answer, not for a candidate that failed its smoke.
+    # Pinned to one version so a forgotten variable never waves a later release through; delete it once that version is
+    # out. `!cancelled()` because a failed need otherwise skips this job before the expression is read.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.windows-verify.result == 'success' || (needs.windows-verify.result == 'failure' && needs.plan.outputs.version != '' && vars.RELEASE_SKIP_WINDOWS_VERIFY == needs.plan.outputs.version)) && needs.ic-build.result == 'success' && needs.host-binaries.result == 'success' && needs.agent-binaries.result == 'success' && needs.images.result == 'success' && needs.linux-build.result == 'success' && needs.engined.result == 'success' }}
     # Hosted: two gigabytes come down from GitHub here and go back up to it (header above).
     runs-on: ubuntu-24.04
     container:
@@ -939,10 +907,9 @@ jobs:
     secrets: inherit
 
   # `!cancelled()` for the reason publish has it: without a status function the `if` is read as `success() && …`, and
-  # success() is false while any job up the chain was skipped. With WINDOWS_UNIT_LANE=off windows-verify is skipped
-  # behind publish, so from v1.437.0 to v1.449.0 this job was skipped on every release: no APK and no
-  # intentic-device.json on the Release, intentic.dev/phone/apk fell back to the releases page and the app's updater
-  # found nothing. The three results below are what this job actually needs.
+  # success() is false while any job up the chain was skipped. A job skipped behind publish took this one with it from
+  # v1.437.0 to v1.449.0: no APK and no intentic-device.json on the Release, intentic.dev/phone/apk fell back to the
+  # releases page and the app's updater found nothing. The three results below are what this job actually needs.
   device-android-attach:
     needs: [plan, publish, device-android]
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.released == 'true' && needs.device-android.result == 'success' }}

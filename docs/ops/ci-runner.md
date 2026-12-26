@@ -4,7 +4,7 @@ Our own runners do the CI jobs that need a warm disk or the machine itself. GitH
 
 | Where | Jobs | Why |
 | --- | --- | --- |
-| GitHub's runners | `changes`, `preflight`, the verify lanes, the images, the CI images, a release's plan, images, agents and `publish`, CodeQL | They start well from nothing, or mostly move files to and from GitHub. The repository is public, so they are free, and twenty run at once. |
+| GitHub's runners | `changes`, `preflight`, the verify lanes, the images, the CI images, a release's plan, images, agents, Windows installer check and `publish`, the Windows unit tests, CodeQL | They start well from nothing, or mostly move files to and from GitHub. The repository is public, so they are free, and twenty run at once. |
 | The fleet | Every native and desktop build, browser and Postgres tests, the privileged suites, the platform deploy, nightlies | A cold cargo or Blood build takes twenty minutes, a warm one two. |
 
 The fleet is ten runners:
@@ -33,6 +33,10 @@ They start empty, so CI saves what it needs in GitHub's cache, 10 GB for the who
 - `pnpm-store-<arch>-<week>`: the packages. Main saves it once a week.
 
 Deleting any of them is safe. The next run is slower, not wrong.
+
+## What the fleet's runners keep
+
+`/ci-cache` on each computer. Blood's compiled output is there once per runner (`blood-<runner>-target`), because the next job empties the checkout. Without it `blood-check` takes ten minutes instead of six.
 
 ## The fork boundary
 

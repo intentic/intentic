@@ -855,6 +855,8 @@ jobs:
       - id: stage-files
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash _tools/scripts/desktop/stage-local-files.sh
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: bash _tools/scripts/ci/blood-stores.sh
       # The ic CLI, the app's second `externalBin`, for the same reason. Nothing here bundles, so this is a debug cargo
       # build of _hosts/ic, or a placeholder the script says it staged (stage-desktop-ic.sh).
       - id: stage-ic
@@ -964,8 +966,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 45
     env:
-      # The compiler, and the C libraries under the programs, each kept by the version it is pinned to. What Blood itself
-      # compiled stays in the checkout's .blood, which `clean: false` keeps for this runner's next run.
+      # The compiler, and the C libraries under the programs, each kept by the version it is pinned to.
       BLOOD_HOME: /ci-cache/blood
       # One of the box's jobs (CI_HOST_JOBS), like the test runner's workers.
       BLOOD_JOBS: "8"
@@ -980,6 +981,7 @@ jobs:
         with:
           persist-credentials: false
           clean: false
+      - run: bash _tools/scripts/ci/blood-stores.sh
       - id: libs
         run: _tools/blood/libs.sh linux-x64 && _tools/blood/blood.sh pkg fetch
       - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}

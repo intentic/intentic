@@ -255,38 +255,32 @@ jobs:
   # branches (paths, processes, the keyring, the desktop), which every other lane tests on Linux only. On
   # `devices-windows` (affected.mjs): a _devices package or anything it is built from changed.
   #
-  # On the one interactive Windows runner windows-smoke.yml uses (docs/ops/ci-runner-windows.md), and NON-BLOCKING
-  # while it proves itself: nothing `needs` it, and its test step continues on error, so a failing suite is a warning
-  # in a passing job rather than a failing main that wakes the CI fix agent for a lane still being shaken out (and a run
-  # in which no test ran at all is an error annotation on that passing job, not the same warning). That runner can be asleep or busy with a
-  # smoke tier, and a job waiting for it holds the run open until GitHub gives up on it, so a newer push supersedes a
-  # waiting one (concurrency below), it is not among the queued `checks`, which would wait for that machine, and the repository variable WINDOWS_UNIT_LANE=off stands the lane down while the
-  # machine is away. Unit files only (`suites --unit`): the integration suites stand up what this box does not carry.
+  # ON GITHUB'S WINDOWS: unit files need no desktop and no machine of ours. On the one Windows computer of the fleet this
+  # job waited for as long as that computer was away and was replaced by every newer push, so over 2026-12-24..26 it ended
+  # cancelled 113 times in 131, and each time the whole run was called cancelled though every check in it had passed.
+  #
+  # NON-BLOCKING while it proves itself: nothing `needs` it, and its test step continues on error, so a failing suite is a
+  # warning in a passing job rather than a failing main that wakes the CI fix agent for a lane still being shaken out (a
+  # run in which no test ran at all is an error annotation on that passing job, not the same warning). Unit files only
+  # (`suites --unit`): the integration suites stand up what a bare Windows does not carry.
   devices-windows:
     needs: checks
-    if: ${{ !cancelled() && needs.checks.outputs.devices-windows == 'true' && vars.WINDOWS_UNIT_LANE != 'off' }}
-    runs-on: [self-hosted, windows-desktop]
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-devices-windows
-      cancel-in-progress: true
+    if: ${{ !cancelled() && needs.checks.outputs.devices-windows == 'true' }}
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          clean: false
-      # Node and pnpm as windows-smoke.yml installs them, into the same named store, so the two jobs share one
-      # node_modules on this kept checkout (that file says why the store is named and why there is no `cache: pnpm`).
-      # Node first, as there: pnpm/action-setup's self-installer runs `npm`, and the box need carry no Node of its own.
+      # As release.yml's agent-binaries installs on this same Windows, so the two share one saved pnpm store.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-      - run: pnpm install --frozen-lockfile --store-dir "$env:RUNNER_TOOL_CACHE/pnpm-store" --filter "{./_devices/*}..."
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "{./_devices/*}..."
       # turbo builds what the suites import first (`test` depends on `^build`); `--unit` reaches each package's
-      # `suites`. One package at a time: the box is a person's desktop as well as a runner. A failing package does not
+      # `suites`. One package at a time: the suites share one machine's memory. A failing package does not
       # stop the rest, so one run says every package's result. Each suite writes a JUnit report into RUNNER_TEMP, which
       # the runner empties before every job, for the verdict below.
       - id: suites
@@ -357,8 +351,8 @@ jobs:
   # exactly this, for exactly this reason.
   #
   # ON DEMAND ONLY, for desktop-verify's reason: a manual windows_smoke dispatch builds it, on a branch or on main, so
-  # installer fixes can be proved before landing. On main the Windows tiers run in nightly.yml (its own cross-build,
-  # then tiers 1 to 4 on the Windows machine) and in a releasing push's release.yml windows-verify, at the real version.
+  # installer fixes can be proved before landing. On main tier 1 runs in a releasing push's release.yml windows-verify, at
+  # the real version, and tiers 1 to 4 in nightly.yml while the fleet has a Windows machine (WINDOWS_RUNNER below).
   desktop-windows-build:
     needs: checks
     if: ${{ !cancelled() && inputs.windows_smoke && needs.checks.result != 'skipped' && needs.checks.outputs.ci-base != 'failure' && needs.checks.outputs.ci-desktop != 'failure' }}
@@ -419,7 +413,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Install the Windows artifact on an interactive Windows runner, test deep links before/after launch, then uninstall while running.
+  # Install the Windows artifact in a signed-in Windows session, test deep links before/after launch, then uninstall while running.
+  # The repository variable WINDOWS_RUNNER=on says the fleet has a Windows machine (docs/ops/ci-runner-windows.md): it runs
+  # there, with the engine tier only that machine can do. Without one, tier 1 on GitHub's Windows.
   # Keep its label distinct from the Linux container fleet; service session 0 cannot drive desktop assertions.
   # Dispatch smoke builds use an installer glob at 0.0.0; nightly covers all tiers and releases verify the real-version installer.
   # Wait for the release verdict and run only when it released nothing, avoiding duplicate installer cycles on the single Windows host.
@@ -433,9 +429,10 @@ jobs:
     with:
       artifact-name: windows-desktop-artifacts
       installer: Intentic-*-x64-setup.exe
+      hosted: ${{ vars.WINDOWS_RUNNER != 'on' }}
       # Tier 4's quick half: our engine installs beside Docker Desktop and Windows reaches a port it publishes. The
       # engine is what a new PC without Docker Desktop gets, so a regression there is every new user.
-      engine: true
+      engine: ${{ vars.WINDOWS_RUNNER == 'on' }}
 
   # Publish sandbox/dind-host on relevant main pushes; require core/machine proofs and preflight explicitly, without unrelated group gates.
   # Verify groups run even when preflight fails, so their success alone cannot authorize a publish.

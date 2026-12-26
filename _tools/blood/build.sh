@@ -32,6 +32,6 @@ mkdir -p "$(dirname "$out")"
 # The packages of Blood's own that ours use, as package.lock names them (an image, a TOML reader).
 blood pkg fetch >&2
 # A store of its own per target: a second build against one store ends the first ("superseded by a newer owner").
-db="${BLOOD_DB:-.blood/build-$target}"
+db="${BLOOD_DB:-${BLOOD_STORES:-.blood}/build-$target}"
 # Blood builds for x86-64-v3 unless told otherwise, and owners run these on computers older than that.
 BLOOD_CPU="${BLOOD_CPU:-generic}" exec blood --db "$db" build "$entry" --target "$triple" -o "$out" "$@"

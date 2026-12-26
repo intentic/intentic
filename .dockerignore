@@ -19,6 +19,8 @@
 # Rust build output (the desktop app, and the Rust that other targets still need): ~16 GB on a dev machine that no COPY
 # reads, and BuildKit uploads the whole context before the first COPY (162 s measured on rog, 2026-11-19).
 **/target
+# The same from Blood, over a gigabyte in a checkout that has run its tests.
+**/.blood
 # The workspace's own sandbox config and records, never an image input.
 .intentic
 **/.env
