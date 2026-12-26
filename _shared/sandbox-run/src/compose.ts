@@ -348,7 +348,7 @@ const serviceLines = (run: SandboxRun, spec: SandboxRunSpec, inputs: ComposeInpu
         "    intentic:",
         ...(spec.networkAlias === undefined ? [] : [`        aliases: [${spec.networkAlias}]`]),
         "logging:",
-        "    driver: json-file",
+        `    driver: ${spec.logDriver}`,
         `    options: { ${spec.logOptions.map(([key, value]) => `${key}: ${quoted(value)}`).join(", ")} }`,
         ...(ports.length === 0 ? [] : ["ports:", ...ports.map((port) => `    - ${quoted(port)}`)]),
         "volumes:",

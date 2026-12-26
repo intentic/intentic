@@ -435,7 +435,9 @@ const identityEnv = (run: SandboxRun): EnvPair[] => [
 // where Docker's (and Compose's) default of 10 s cut that stop short.
 export const STOP_TIMEOUT_SECONDS = 30;
 
-// The json-file log rotation every sandbox container runs with.
+// The log rotation every sandbox container runs with. The options belong to this driver, so the run names it: a host's
+// default may be another, and journald (Intentic OS) refuses the whole run over them.
+const LOG_DRIVER = "json-file";
 const LOG_OPTIONS = [
     ["max-size", "10m"],
     ["max-file", "3"],
@@ -454,6 +456,7 @@ export interface SandboxRunSpec {
     readonly networkAlias: string | undefined;
     readonly extraHosts: readonly string[];
     readonly dns: readonly string[];
+    readonly logDriver: string;
     readonly logOptions: readonly (readonly [string, string])[];
     // Absent on the hosted shape, which is sized elsewhere; `cpus` only when the owner asked for a ceiling.
     readonly resources: { readonly memory: string; readonly memorySwap: string; readonly cpus: string | undefined } | undefined;
@@ -485,6 +488,7 @@ export const sandboxRunSpec = (run: SandboxRun): SandboxRunSpec => {
         networkAlias: run.alias === false ? undefined : ORIGIN_HOST,
         extraHosts: ["host.docker.internal:host-gateway"],
         dns: run.dns ?? [],
+        logDriver: LOG_DRIVER,
         logOptions: LOG_OPTIONS,
         resources: resourcesOf(run),
         capabilities: SANDBOX_CAPABILITIES,
@@ -519,6 +523,8 @@ export const sandboxRunArgv = (run: SandboxRun): string[] => {
         ...(spec.networkAlias === undefined ? [] : ["--network-alias", spec.networkAlias]),
         ...spec.extraHosts.flatMap((host) => ["--add-host", host]),
         ...spec.dns.flatMap((server) => ["--dns", server]),
+        // One word: an `ic` that does not know the option takes it for a switch, and a separate value for the image.
+        `--log-driver=${spec.logDriver}`,
         ...spec.logOptions.flatMap(([key, value]) => ["--log-opt", `${key}=${value}`]),
         ...(spec.resources === undefined
             ? []

@@ -59,6 +59,13 @@ test.each([[1, 1], [4, 1], [5, 2], [7, 2], [8, 2], [12, 3], [13, 4], [64, 4]] as
     expect(localSandboxMemorySwap(`${cap}g`, "")).toBe(`${cap + swap}g`);
 });
 
+// Intentic OS logs to journald by default, which refused a first start there (2026-12-23): "unknown log opt 'max-file'".
+test("the log options come after the driver they belong to, never left to the host's default", () => {
+    const argv = argvOf({});
+    expect(argv.indexOf("--log-driver=json-file")).toBeGreaterThan(-1);
+    expect(argv.indexOf("--log-opt")).toBeGreaterThan(argv.indexOf("--log-driver=json-file"));
+});
+
 test("an owner's swap ask is the swap alone, added to the cap, and a recreate carries it", () => {
     const env = replayableEnv([["SANDBOX_MEMORY", "18g"], ["SANDBOX_SWAP", "3g"]]);
     const argv = argvOf({ memory: "18g", env });

@@ -1462,7 +1462,8 @@ mod tests {
         argv(&format!(
             "run -d --init --restart unless-stopped --stop-timeout 30 --name intentic-sandbox-work \
              --label dev.intentic.sandbox=work --network intentic-net-work --network-alias origin.local \
-             --add-host host.docker.internal:host-gateway --dns 1.1.1.1 --log-opt max-size=10m --log-opt max-file=3 \
+             --add-host host.docker.internal:host-gateway --dns 1.1.1.1 --log-driver=json-file --log-opt max-size=10m \
+             --log-opt max-file=3 \
              --memory 12g --memory-swap 14g --cap-add=SYS_ADMIN {extra} -p 127.0.0.1:41234:8787 \
              -v intentic-workspace-work:/work -v intentic-history-work:/history \
              -v intentic-docker-work:/var/lib/docker -e SANDBOX_NAME=intentic-sandbox-work \

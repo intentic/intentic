@@ -155,6 +155,8 @@ const guardRunArgs = (env: GuardEnv): string[] => [
     "--cgroup-parent=/intentic-guard",
     "--network=none",
     "--memory=64m",
+    // Named, since a host whose default is journald refuses `max-size`.
+    "--log-driver=json-file",
     "--log-opt",
     "max-size=1m",
     "--label",
