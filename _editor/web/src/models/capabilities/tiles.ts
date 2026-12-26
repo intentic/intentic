@@ -3,6 +3,7 @@ import { contributionDiscriminator } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { IconName } from "@intentic/ui";
+import { isIconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
 import { entryDescription, entryHint, entryName, withFieldWords } from "./catalogCopy";
 import { cleanName } from "./form";
@@ -23,13 +24,14 @@ export const CATEGORY_ICONS: Readonly<Record<CapabilityCategory, IconName>> = {
     business: `credit-card`,
     devices: `desktop`,
     servers: `server`,
-    deploy: `cloud-upload`,
-    extend: `th-large`,
+    deploy: `deployments`,
+    extend: `extensions`,
 };
 
 // Fallback glyph tier when a tile has no logo (or it fails to load): a kind's own icon (kindIcons.ts), never bare
 // initials, since the kind is always known.
-export const entryIcon = (entry: CapabilityCatalogEntry): IconName => (entry.icon as IconName | undefined) ?? kindIcon(entry.kind);
+export const entryIcon = (entry: CapabilityCatalogEntry): IconName =>
+    entry.icon !== undefined && isIconName(entry.icon) ? entry.icon : kindIcon(entry.kind);
 
 // Tiles the enabled extensions contribute, first declaration of a kind+id winning (contributionRegistry's
 // precedent). Enabled, not installed: a switched-off extension still lists so its switch is reachable, but its

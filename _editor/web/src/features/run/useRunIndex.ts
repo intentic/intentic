@@ -65,7 +65,7 @@ export function useRunIndex({ route, router, all, lanes, picked, state, read }: 
 
     const whole = computed((): IndexEntry[] => {
         const entries: IndexEntry[] = [
-            { key: ``, scope: { kind: `all` }, label: t(`run.view.allApps`), icon: `boxes`, count: countOf(drawn.value), tone: undefined },
+            { key: ``, scope: { kind: `all` }, label: t(`run.view.allApps`), icon: `apps`, count: countOf(drawn.value), tone: undefined },
             {
                 key: `running`,
                 scope: { kind: `running` },

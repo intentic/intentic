@@ -161,7 +161,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         name: "Network disk",
         kind: "netdisk",
         category: "servers",
-        icon: "server",
+        icon: "network-drive",
         description: "A share on a NAS or file server, mounted read-only or read-write.",
         fields: [
             // The discriminator: SMB today; NFS would be a second arm here and on the contract.
@@ -255,7 +255,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         name: "Geo exit",
         kind: "exit",
         category: "servers",
-        icon: "globe",
+        icon: "geo-exit",
         description: "Browse and fetch as if from another country.",
         fields: [
             // Discriminator ordered by reader cost: tor first, nothing needed; paste-your-own last, the only one that
@@ -338,6 +338,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         name: "Custom MCP server",
         kind: "mcp",
         category: "extend",
+        icon: "mcp",
         description: "Any remote MCP server: sign in, or paste a token.",
         // `token` turns into a Sign in button when the URL names an OAuth sign-in (McpSignInField.vue); the sandbox then
         // holds the tokens and renews them.
@@ -367,7 +368,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         name: "Wallet",
         kind: "wallet",
         category: "business",
-        icon: "credit-card",
+        icon: "wallet",
         description: "Let the agent pay per-call APIs in USDC.",
         singleton: true,
         fields: [
@@ -439,7 +440,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         name: "Sandbox fleet",
         kind: "fleet",
         category: "deploy",
-        icon: "server",
+        icon: "boxes",
         description: "Let the agent create sandboxes on your account.",
         singleton: true,
         // (2026-11-11) The card's Allow mints the token itself, under the owner's session (capabilities/connect/

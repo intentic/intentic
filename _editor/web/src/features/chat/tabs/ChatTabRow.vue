@@ -212,7 +212,7 @@ const closeRow = (event: Event): void => {
                 <Icon name="boxes" class="text-2xs text-subtle" />
             </span>
             <span v-if="isArchived(props.conversation)" class="flex shrink-0 items-center" :aria-label="t(`shared.archived`)">
-                <Icon name="box" class="text-2xs text-subtle" />
+                <Icon name="archive" class="text-2xs text-subtle" />
             </span>
             <!-- Spend, diff and turn count are deliberately absent here; they live on the board and Usage tab. -->
             <!-- The model only where it tells two rows apart (the same prompt sent again on another model): on every row it was

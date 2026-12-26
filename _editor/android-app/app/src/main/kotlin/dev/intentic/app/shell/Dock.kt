@@ -55,7 +55,7 @@ enum class Tab(val glyph: Int, val picked: Int, val label: Int, val path: String
     AGENTS(R.drawable.glyph_robot, R.drawable.glyph_robot_picked, R.string.shared_agents, null),
     WORKSPACE(R.drawable.glyph_folder, R.drawable.glyph_folder_picked, R.string.shared_workspace, "/workspace"),
     MESSAGES(R.drawable.glyph_envelope, R.drawable.glyph_envelope_picked, R.string.sandbox_messages_view_title, "/messages"),
-    RUN(R.drawable.glyph_play, R.drawable.glyph_play_picked, R.string.run_view_title, "/ext/run"),
+    RUN(R.drawable.glyph_apps, R.drawable.glyph_apps_picked, R.string.run_view_title, "/ext/run"),
     MORE(R.drawable.glyph_ellipsis, R.drawable.glyph_ellipsis_picked, R.string.browsers_browsers_more, null),
     ;
 

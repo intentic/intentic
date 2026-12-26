@@ -2,28 +2,27 @@ import { type CapabilityKind, CapabilityKindSchema } from "@intentic/sandbox-con
 import type { IconName } from "@intentic/ui";
 
 // The glyph a kind wears wherever nothing more particular is drawn: a tile with no logo or icon of its own, a map node
-// whose tile is not loaded, a peer's Connect button. Total over the kinds, so a new kind picks one here; most are the
-// bolt. The owner's own browser (`webext`) is the globe, as the Connections page drew it (the map had it `browsers`).
+// whose tile is not loaded, a peer's Connect button. The bolt is reserved for unknown kinds.
 export const KIND_ICONS = {
-    mcp: `bolt`,
-    cli: `bolt`,
+    mcp: `mcp`,
+    cli: `terminal`,
     plugin: `th-large`,
-    extension: `bolt`,
-    ssh: `bolt`,
-    vpn: `bolt`,
-    exit: `bolt`,
-    netdisk: `bolt`,
-    docker: `bolt`,
+    extension: `extensions`,
+    ssh: `ssh`,
+    vpn: `vpn`,
+    exit: `geo-exit`,
+    netdisk: `network-drive`,
+    docker: `docker`,
     browser: `globe`,
     identity: `user`,
     device: `desktop`,
-    webext: `globe`,
+    webext: `browsers`,
     phone: `mobile`,
-    agent: `sparkles`,
-    endpoint: `bolt`,
-    localmodel: `bolt`,
-    wallet: `bolt`,
-    fleet: `bolt`,
+    agent: `robot`,
+    endpoint: `sparkles`,
+    localmodel: `cpu`,
+    wallet: `wallet`,
+    fleet: `boxes`,
 } as const satisfies Record<CapabilityKind, IconName>;
 
 // A kind's glyph, the bolt for a kind this build does not know (a newer daemon's).

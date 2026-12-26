@@ -4,10 +4,10 @@ import { nativeSection } from "./nativeSections";
 // What the Android app's More is told of a place a view adds. The app keeps no copy of the web's icons and none of its
 // words, so both go with it; the sandbox is the app's own to add, as on every page it opens.
 
-const asks = { id: `asks`, to: `/s/box/ext/asks`, label: `Asks`, icon: `check-square` } as const;
+const asks = { id: `asks`, to: `/s/box/ext/asks`, label: `Asks`, icon: `asks` } as const;
 
 it(`names a place by its page below the frame and draws its icon`, () => {
-    expect(nativeSection(asks)).toEqual({ path: `/ext/asks`, label: `Asks`, glyph: ICONS[`check-square`] });
+    expect(nativeSection(asks)).toEqual({ path: `/ext/asks`, label: `Asks`, glyph: ICONS.asks });
 });
 
 it(`gives a place the icon the rail gives it, over the one its view names`, () => {

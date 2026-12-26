@@ -16,6 +16,10 @@ export const ACTION_GLYPHS = {
     "chevron-up": { outline: `m6 15 6-6 6 6` },
     "collapse-all": { outline: `M4 12h16 M8 3l4 4 4-4 M8 21l4-4 4 4` },
     copy: { outline: `M8 8h11l2 2v11H8Z M4 16H2V3h12v2` },
+    // The front page gains a plus when the copy appears immediately beside the original.
+    clone: { outline: `M7 7h12l2 2v12H7Z M3 16H2V2h13v1 M11 14h6 M14 11v6` },
+    cut: { outline: `M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z M8 8l12 12 M8 16 20 4` },
+    paste: { outline: `M8 5H4v15l2 2h12l2-2V5h-4 M8 3h8v4H8Z M8 12h8 M8 17h5` },
     // A page with a line added and a line taken away: what a change set is, without borrowing git's own fork mark.
     diff: { outline: `M5 3h10l4 4v14H5Z M12 7v6 M9 10h6 M9 17h6` },
     // The press that leaves a reaction: a face rather than a plus, since a plus beside a card reads as "new card".
@@ -28,12 +32,12 @@ export const ACTION_GLYPHS = {
     // A graph's reading direction, drawn as the shape it takes: one card fanning out to two, rightwards or downwards.
     "flow-columns": { outline: `M2 9h5v6H2Z M17 4h5v6h-5Z M17 14h5v6h-5Z M7 12h5 M12 7v10 M12 7h5 M12 17h5` },
     "flow-rows": { outline: `M9 2h6v5H9Z M4 17h6v5H4Z M14 17h6v5h-6Z M12 7v5 M7 12h10 M7 12v5 M17 12v5` },
-    fork: { outline: `M6 8v8 M6 12h6l6-6`, solid: `m6 2 3 3-3 3-3-3Z m0 14 3 3-3 3-3-3Z m12-16 3 3-3 3-3-3Z` },
+    fork: { outline: `M6 5v14 M6 13h5l7-7`, solid: `M6 2l3 3-3 3-3-3Z M6 16l3 3-3 3-3-3Z M18 2l3 3-3 3-3-3Z` },
     "layout-left": { outline: `M3 4h18v16H3Z M9 4v16 M13 12h5 M15 9l-3 3 3 3` },
     // Into the narrow pane on the right: what is open moves beside the section, into the side panel.
     "layout-right": { outline: `M3 4h18v16H3Z M15 4v16 M11 12H6 M9 9l3 3-3 3` },
-    link: { outline: `m9 15 6-6 M7 13l-3 3v3l2 2h3l4-4 M11 7l4-4h3l3 3v3l-3 3` },
-    "link-broken": { outline: `m8 15-4 4 2 2h3l4-4 M11 7l4-4h3l3 3-4 4 M3 3l4 4 M17 17l4 4 M4 10H1 M14 1v3` },
+    link: { outline: `M10 6l2-2a5.7 5.7 0 0 1 8 8l-2 2 M14 18l-2 2a5.7 5.7 0 0 1-8-8l2-2 M9 15l6-6` },
+    "link-broken": { outline: `M11 6l2-2a5 5 0 0 1 7 7l-2 2 M13 18l-2 2a5 5 0 0 1-7-7l2-2 M4 4l4 4 M16 16l4 4` },
     pencil: { outline: `m3 21 1-6L17 2l5 5L9 20Z M13 6l5 5` },
     eraser: { outline: `m3 14 11-11 8 8-10 10H8Z M8 9l8 8 M12 21h9` },
     pin: { outline: `M8 3h8 M9 3v7l-4 5h14l-4-5V3 M12 15v7` },
@@ -44,20 +48,27 @@ export const ACTION_GLYPHS = {
     forward: { outline: `M20 4v16 M4 4l12 8-12 8Z` },
     compress: { outline: `M3 8h5V3 M16 3v5h5 M21 16h-5v5 M8 21v-5H3` },
     expand: { outline: `M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6` },
-    pause: { outline: `M6 4h3v16H6Z M15 4h3v16h-3Z` },
+    pause: { outline: ``, solid: `M5 4h5v16H5Z M14 4h5v16h-5Z` },
     "picture-in-picture": { outline: `M3 4h18v6 M3 4v16h7 M13 13h8v7h-8Z` },
     repeat: { outline: `M3 11V6h17 M16 2l4 4-4 4 M21 13v5H4 M8 14l-4 4 4 4` },
     refresh: { outline: `M20 8 15 3H9L3 9v6l6 6h6l6-6 M20 3v5h-5` },
+    sync: { outline: `M3 10V9l6-6h6l6 6 M21 4v5h-5 M21 14v1l-6 6H9l-6-6 M3 20v-5h5` },
     // An answer to one message: the arrow turns back to it.
     reply: { outline: `M9 5 3 11l6 6 M3 11h11l6 6v2` },
     search: { outline: `M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z M15 15l6 6` },
     send: { outline: `M2 10 22 2l-8 20-4-8Z M10 14l7-7` },
-    "sign-in": { outline: `M13 3h5v3h3v15h-8 M17 7v10 M3 12h10 M9 8l4 4-4 4` },
-    "sign-out": { outline: `M11 3H6v3H3v15h8 M7 7v10 M11 12h10 M17 8l4 4-4 4` },
-    "sliders-h": { outline: `M3 6h4 M11 6h10 M7 3v6 M3 12h10 M17 12h4 M17 9v6 M3 18h4 M11 18h10 M7 15v6` },
+    "sign-in": { outline: `M10 3h9l2 2v14l-2 2h-9 M3 12h12 M10 7l5 5-5 5` },
+    "sign-out": { outline: `M10 3h9l2 2v14l-2 2h-9 M16 12H3 M8 7l-5 5 5 5` },
+    "sliders-h": { outline: `M3 5h18 M3 12h18 M3 19h18`, solid: `M7 2h3v6H7Z M15 9h3v6h-3Z M7 16h3v6H7Z` },
     "sort-desc": { outline: `M4 5h16 M4 12h11 M4 19h6` },
     "split-columns": { outline: `M3 4h18v16H3Z M12 4v16` },
     times: { outline: `M5 5l14 14 M19 5 5 19` },
     trash: { outline: `M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7` },
     undo: { outline: `M4 4v7h7 M4 11l5-5h6l6 6v5l-4 4h-6` },
+    "join-tabs": { outline: `M2 5h20v14H2Z M6 9l3 3-3 3 M18 9l-3 3 3 3` },
+    "separate-tabs": { outline: `M8 5H2v14h6 M16 5h6v14h-6 M10 9l-3 3 3 3 M14 9l3 3-3 3` },
+    "terminal-plus": { outline: `M3 7l6 5-6 5 M12 17h8 M17 3v8 M13 7h8` },
+    share: {
+        outline: `M8.5 10.5l8-4 M8.5 13.5l8 4 M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M22 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M22 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z`,
+    },
 } satisfies Record<string, Glyph>;

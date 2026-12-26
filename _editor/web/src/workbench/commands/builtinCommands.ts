@@ -1,4 +1,5 @@
 import type { Disposable } from "@intentic/extension-api";
+import type { IconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { isApplePlatform } from "@intentic/ui/keys";
@@ -42,7 +43,7 @@ export interface CommandDeclaration extends PlatformChords {
     /** Read when drawn, so a language switch reaches it. */
     readonly title: () => string;
     readonly category?: string;
-    readonly icon?: string;
+    readonly icon?: IconName;
     readonly when?: string;
     /** Where the command exists at all, when that is not everywhere; the Keyboard page leaves it off elsewhere. */
     readonly offered?: () => boolean;
@@ -80,7 +81,7 @@ export const BUILTIN_COMMANDS = {
     // The sheet of every chord this window answers (ShortcutSheet.vue). Off a field, where Mod+/ comments a line.
     "workbench.shortcuts": {
         title: () => t(`shell.useShellCommands.keyboardShortcuts`),
-        icon: `bolt`,
+        icon: `keyboard`,
         keybinding: `Mod+/`,
         when: `!editableTarget`,
     },
@@ -93,9 +94,9 @@ export const BUILTIN_COMMANDS = {
     "workspace.commandPalette": { title: () => t(`shell.useShellCommands.commandPalette`), icon: `search`, keybinding: `Mod+Shift+P` },
     // The terminal's three are a maintainer's, as the terminal is (components/heldPlace.ts); the shell registers them only
     // for one, and the Keyboard page lists them only for one.
-    "terminal.toggle": { title: () => t(`shell.useShellCommands.togglePanel`), category: TERMINAL, icon: `code`, keybinding: `Ctrl+\``, offered: terminalOffered },
+    "terminal.toggle": { title: () => t(`shell.useShellCommands.togglePanel`), category: TERMINAL, icon: `terminal`, keybinding: `Ctrl+\``, offered: terminalOffered },
     // Matches the physical key globally so terminal.new works while its panel is closed.
-    "terminal.new": { title: () => t(`shell.words.new`), category: TERMINAL, icon: `code`, keybinding: `Ctrl+Shift+\``, offered: terminalOffered },
+    "terminal.new": { title: () => t(`shell.words.new`), category: TERMINAL, icon: `terminal-plus`, keybinding: `Ctrl+Shift+\``, offered: terminalOffered },
     // The three window toggles say which way a press goes; their live titles follow the state, these name the toggle.
     // Gated off the terminal, where F9 belongs to whatever's there.
     "chat.toggleFloating": {
@@ -169,13 +170,13 @@ export const BUILTIN_COMMANDS = {
     // Finished, Archive, Reopen, Close Pane and Switch are unbound: no file-tab twin, and no chord left free for them; the
     // palette and this page reach them.
     "chat.rename": { title: () => t(`ui.action.renameEllipsis`), category: CHAT, icon: `pencil`, keybinding: `F2`, when: onSurface(`chat`) },
-    "chat.share": { title: () => t(`chat.chatTabs.shareChat`), category: CHAT, icon: `send`, when: onSurface(`chat`) },
+    "chat.share": { title: () => t(`chat.chatTabs.shareChat`), category: CHAT, icon: `share`, when: onSurface(`chat`) },
     "chat.closeTab": { title: () => t(`ui.action.close`), category: CHAT, icon: `times`, ...CLOSE_TAB, when: onSurface(`chat`) },
     "chat.closeOtherTabs": { title: () => t(`chat.words.closeOthers`), category: CHAT, icon: `times`, keybinding: `Ctrl+Shift+,`, when: onSurface(`chat`) },
     "chat.closeTabsToRight": { title: () => t(`ui.action.closeToRight`), category: CHAT, icon: `times`, keybinding: `Ctrl+Shift+.`, when: onSurface(`chat`) },
     "chat.closeFinishedTabs": { title: () => t(`chat.words.closeFinished`), category: CHAT, icon: `times`, when: onSurface(`chat`) },
     "chat.closeAllTabs": { title: () => t(`chat.words.closeAll`), category: CHAT, icon: `times`, keybinding: `Ctrl+Shift+Backspace`, when: onSurface(`chat`) },
-    "chat.archive": { title: () => t(`chat.chatTabs.archiveChat`), category: CHAT, icon: `box`, when: onSurface(`chat`) },
+    "chat.archive": { title: () => t(`chat.chatTabs.archiveChat`), category: CHAT, icon: `archive`, when: onSurface(`chat`) },
     "chat.reopenClosed": { title: () => t(`chat.words.reopenClosedChat`), category: CHAT, icon: `history`, when: onSurface(`chat`) },
     // Off the tab family's Alt+Arrow (rail sections), with Shift: the triage walk through what waits on the reader. ⌥⇧↓
     // extends a selection in a Mac text field, so the Mac takes ⌃⌥↓.
@@ -196,7 +197,7 @@ export const BUILTIN_COMMANDS = {
     // The workspace (WorkspaceDesktop.vue).
     "workspace.search": { title: () => t(`workspace.workspaceDesktop.search`), category: WORKSPACE, icon: `search` },
     "workspace.searchContent": { title: () => t(`workspace.workspaceDesktop.searchInFiles2`), category: WORKSPACE, icon: `search`, keybinding: `Mod+Shift+F` },
-    "workspace.showChanges": { title: () => t(`workspace.workspaceDesktop.showChanges`), category: WORKSPACE, icon: `check-square`, keybinding: `Ctrl+Shift+D` },
+    "workspace.showChanges": { title: () => t(`workspace.workspaceDesktop.showChanges`), category: WORKSPACE, icon: `diff`, keybinding: `Ctrl+Shift+D` },
     "workspace.showFiles": { title: () => t(`workspace.workspaceDesktop.showFiles`), category: WORKSPACE, icon: `folder` },
     "workspace.showHistory": { title: () => t(`workspace.workspaceDesktop.showHistory`), category: WORKSPACE, icon: `history` },
     "workspace.showHome": { title: () => t(`workspace.workspaceDesktop.showHome2`), category: WORKSPACE, icon: `th-large` },
@@ -284,15 +285,15 @@ export const BUILTIN_COMMANDS = {
     "terminal.rename": { title: () => t(`ui.action.rename`), category: TERMINAL, icon: `pencil`, keybinding: `F2`, when: onSurface(`terminal`) },
     "terminal.changeColor": { title: () => t(`terminal.terminalPanel.changeColor2`), category: TERMINAL, icon: `palette` },
     "terminal.changeIcon": { title: () => t(`terminal.terminalPanel.changeIcon2`), category: TERMINAL, icon: `star` },
-    "terminal.join": { title: () => t(`terminal.terminalPanel.joinSelected`), category: TERMINAL, icon: `code`, keybinding: `Ctrl+Shift+G` },
-    "terminal.unsplit": { title: () => t(`terminal.terminalPanel.unsplit`), category: TERMINAL, icon: `code`, keybinding: `Ctrl+Shift+U` },
+    "terminal.join": { title: () => t(`terminal.terminalPanel.joinSelected`), category: TERMINAL, icon: `join-tabs`, keybinding: `Ctrl+Shift+G` },
+    "terminal.unsplit": { title: () => t(`terminal.terminalPanel.unsplit`), category: TERMINAL, icon: `separate-tabs`, keybinding: `Ctrl+Shift+U` },
     "terminal.nextTab": { title: () => t(`ui.action.next`), category: TERMINAL, ...NEXT_TAB, when: onSurface(`terminal`) },
     "terminal.previousTab": { title: () => t(`terminal.terminalPanel.previous`), category: TERMINAL, ...PREVIOUS_TAB, when: onSurface(`terminal`) },
     // ⌘\ on a Mac (VS Code's), gated to this panel there since the chat and the workspace split on the same chord.
     "terminal.split": {
         title: () => t(`terminal.terminalPanel.split`),
         category: TERMINAL,
-        icon: `code`,
+        icon: `split-columns`,
         keybinding: `Ctrl+Shift+5`,
         ...SPLIT,
         when: `!isMac || ${onSurface(`terminal`)}`,

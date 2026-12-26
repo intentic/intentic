@@ -24,7 +24,7 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
         // runnable. A workspace of documents alone has nothing to run and nothing to make runnable, so it gets no Apps tile.
         // The Android app draws its own dock, whose Apps tab always stands (Dock.kt), so there the view always answers:
         // without it the tab put a new sandbox's reader back on the board, saying nothing.
-        detect: (repos) => (repos.length === 0 && !inApp() ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `play` }]),
+        detect: (repos) => (repos.length === 0 && !inApp() ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `apps` }]),
         view: async () => (await import(`../features/run/RunView.vue`)).default,
     },
     {
@@ -50,7 +50,7 @@ export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistr
         // Always there, in More and the palette; its badge brings it onto the rail by itself. The badge is the shell's
         // (shell/rail/sectionTiles.ts), since it reads the sandbox's needs, fleet and requests, which a view's pure badge
         // function cannot.
-        detect: () => [{ key: ASKS_VIEW_ID, title: t(`asks.title`), icon: `check-square` }],
+        detect: () => [{ key: ASKS_VIEW_ID, title: t(`asks.title`), icon: `asks` }],
         warm: () => askSources().flatMap(({ source }) => source.warm?.() ?? []),
         view: async () => (await import(`../features/asks/AsksView.vue`)).default,
     },

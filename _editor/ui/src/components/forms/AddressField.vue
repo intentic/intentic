@@ -190,7 +190,7 @@ defineExpose({ focus });
             :aria-label="t(`ui.action.share`)"
             @click="share({ url: value, title: shareTitle })"
         >
-            <Icon name="send" class="text-2xs" />
+            <Icon name="share" class="text-2xs" />
         </button>
     </div>
 </template>

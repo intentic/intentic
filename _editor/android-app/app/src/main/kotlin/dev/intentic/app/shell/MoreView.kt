@@ -491,8 +491,8 @@ class MoreView(
                     Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
                 NeedsKind.Building -> Answered(R.drawable.glyph_box, "/sandbox/environment#sandbox-rebuild", R.string.sandbox_words_environment)
                 NeedsKind.Proposal -> Answered(R.drawable.glyph_exclamation_triangle, "/sandbox/environment", R.string.sandbox_words_environment)
-                NeedsKind.MovedExtension -> Answered(R.drawable.glyph_sliders_h, "$CAPABILITIES/extension", R.string.shared_capabilities)
-                NeedsKind.Extensions -> Answered(R.drawable.glyph_sliders_h, "/sandbox/extensions", R.string.sandbox_sandbox_nav_extensions)
+                NeedsKind.MovedExtension -> Answered(R.drawable.glyph_extensions, "$CAPABILITIES/extension", R.string.shared_capabilities)
+                NeedsKind.Extensions -> Answered(R.drawable.glyph_extensions, "/sandbox/extensions", R.string.sandbox_sandbox_nav_extensions)
                 NeedsKind.NoRemote -> Answered(R.drawable.glyph_code, "/sandbox/environment#sandbox-publish", R.string.sandbox_words_environment)
                 NeedsKind.Update, NeedsKind.UpdateReady ->
                     Answered(R.drawable.glyph_arrow_circle_up, "/sandbox#sandbox-update-action", R.string.sandbox_access_profiles_sandbox)

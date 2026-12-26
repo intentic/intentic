@@ -55,7 +55,7 @@ const ARROW = `shrink-0 text-2xs text-subtle`;
                 <span class="text-muted">{{ t(`shared.explainer.cannotRead`) }}</span>
                 <Icon name="refresh" class="text-subtle" />
                 <span class="text-muted">{{ t(`shared.explainer.update`) }}</span>
-                <Icon name="send" class="text-subtle" />
+                <Icon name="share" class="text-subtle" />
                 <span class="text-muted">{{ t(`shared.explainer.shareFrom`) }}</span>
             </span>
         </div>

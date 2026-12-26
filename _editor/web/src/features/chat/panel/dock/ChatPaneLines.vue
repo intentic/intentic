@@ -65,7 +65,7 @@ const shipAgent = computed(() => {
         <!-- Who asked to read this private conversation, answered by its reader here (SealAsks). -->
         <SealAsks />
         <!-- This conversation's agent is off the board. -->
-        <ChatDockRow v-if="activeArchived !== undefined" icon="box" :title="t(`chat.chatPaneNotices.archived`)" role="status">
+        <ChatDockRow v-if="activeArchived !== undefined" icon="archive" :title="t(`chat.chatPaneNotices.archived`)" role="status">
             <template #detail>{{ t(`chat.chatPaneNotices.archivedDetail`) }}</template>
             <template #actions>
                 <Button size="small" thumb tier="boring" :disabled="!reachable || busyIds.includes(activeArchived.id)" @click="restore([activeArchived.id])">

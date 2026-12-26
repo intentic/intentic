@@ -168,7 +168,7 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
     }),
     // The Extension tile holds its install, prefilled, for the owner to approve.
     movedExtension: (row) => ({
-        icon: `sliders-h`,
+        icon: `extensions`,
         tone: `info`,
         message: t(`sandbox.sandboxAttention.extensionMoved`, { reason: row.reason }),
         to: here(page.capabilities(`extension`)),

@@ -184,7 +184,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 :class="hoverAction"
                 @click.stop="emit(`archive`)"
             >
-                <Icon name="box" class="text-2xs" />
+                <Icon name="archive" class="text-2xs" />
             </button>
             <!-- The way back, permanent and per-row, like the archived agent card's: an undo on the card can't expire. -->
             <button

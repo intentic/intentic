@@ -6,11 +6,7 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="m7 3 14 9-14 9Z"
-        android:fillColor="#FF000000"
-        android:fillAlpha="0.34" />
-    <path
-        android:pathData="m7 3 14 9-14 9Z"
+        android:pathData="M3 6h5V5a3 3 0 0 1 6 0v1h4v5h1a3 3 0 0 1 0 6h-1v4H3v-5h1a3 3 0 0 0 0-6H3Z"
         android:strokeColor="#FF000000"
         android:strokeWidth="2"
         android:strokeLineCap="square"

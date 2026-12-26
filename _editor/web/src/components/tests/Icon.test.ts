@@ -4,6 +4,7 @@ import { h, nextTick, reactive } from "vue";
 import Icon from "@intentic/ui/icon";
 import { setDeveloperBuild } from "@intentic/ui/motion";
 import { mounting } from "../../testing/mounting";
+import { iconForEntry } from "../../../../ui/src/icons/fileIcon.js";
 import { ICONS, type IconName, isIconName, sectionIcon } from "../../../../ui/src/icons/iconSets.js";
 
 const mount = mounting();
@@ -89,4 +90,32 @@ it(`takes an extension's icon only where it is one, and a section's own over it`
         undefined,
     ]);
     expect([`constructor`, `toString`].filter(isIconName)).toEqual([]);
+});
+
+it(`distinguishes destinations from actions even for a saved rail with old icons`, () => {
+    expect(sectionIcon(`run`, `play`)).toBe(`apps`);
+    expect(sectionIcon(`asks`, `check-square`)).toBe(`asks`);
+    expect(sectionIcon(`public`, `send`)).toBe(`share`);
+    expect(ICONS.extensions).not.toEqual(ICONS.plug);
+});
+
+it(`keeps file operations distinct when they appear in the same menu`, () => {
+    const actions = [ICONS.cut, ICONS.copy, ICONS.clone, ICONS.paste, ICONS[`arrows-h`]];
+    expect(new Set(actions.map((icon) => JSON.stringify(icon))).size).toBe(actions.length);
+    expect(ICONS.sync).not.toEqual(ICONS.refresh);
+});
+
+it.each<[string, IconName]>([
+    [`notes.ODP`, `presentation`],
+    [`figures.pptx`, `presentation`],
+    [`jobs.xlsx`, `spreadsheet`],
+    [`jobs.tsv`, `spreadsheet`],
+    [`jobs.sql`, `database`],
+    [`reel.mp4`, `video`],
+    [`start.sh`, `terminal`],
+    [`docs.zip`, `archive`],
+    [`.gitignore`, `git-branch`],
+])(`draws the format of %s only when it is a file`, (name, icon) => {
+    expect(iconForEntry(name, `file`)).toBe(icon);
+    expect(iconForEntry(name, `dir`)).toBe(`folder`);
 });

@@ -385,7 +385,7 @@ const cardActions = computed((): ActionItem[] => {
         actions.push({
             id: `archive`,
             label: words.value.archiveAgent,
-            icon: `box`,
+            icon: `archive`,
             hint: archiveHint.value,
             note: archiveHint.value.note,
             disabled: busy.value,

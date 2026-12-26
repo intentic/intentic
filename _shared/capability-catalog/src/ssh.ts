@@ -7,7 +7,7 @@ export const SSH_ENTRY: CapabilityCatalogEntry = {
     name: "SSH",
     kind: "ssh",
     category: "servers",
-    icon: "server",
+    icon: "ssh",
     description: "Operate a remote machine over SSH.",
     fields: [
         { key: "host", label: "Host", placeholder: "1.2.3.4 or box.example.com" },

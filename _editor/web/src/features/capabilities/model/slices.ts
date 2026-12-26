@@ -76,7 +76,7 @@ export const tilesAtLevel = (tiles: readonly CatalogTile[], advanced: boolean): 
 
 export const railScopes = (allTiles: readonly CatalogTile[], { machines, advanced = true }: RailOptions = {}): RailScopes => {
     const tiles = tilesAtLevel(allTiles, advanced);
-    const all = scopeOf(ALL, t(`capabilities.slices.all`), `bolt`, tiles);
+    const all = scopeOf(ALL, t(`capabilities.slices.all`), `th-large`, tiles);
     // Every connection, whatever the level: Simple narrows what there is to add, never what is there.
     const connected = allTiles.filter((tile) => tile.connected > 0);
     const recommended = tiles.filter((tile) => tile.recommendation !== undefined);

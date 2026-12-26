@@ -104,7 +104,7 @@ const startNew = (): void => {
                 }}</span>
                 <span v-if="twinFact(c) !== undefined" class="max-w-32 shrink-0 truncate text-2xs text-subtle">{{ twinFact(c) }}</span>
                 <!-- Archived: off the agents board, but the conversation is still open right here. -->
-                <Icon v-if="isArchived(c.conversationId)" name="box" class="shrink-0 text-2xs text-subtle" />
+                <Icon v-if="isArchived(c.conversationId)" name="archive" class="shrink-0 text-2xs text-subtle" />
                 <PresenceAvatars v-if="c.session.value !== undefined" :members="viewersOfSession(c.session.value.id)" :label="t(`chat.words.inChat`)" />
                 <!-- span, not button: a real button can't nest inside the row button. -->
                 <span

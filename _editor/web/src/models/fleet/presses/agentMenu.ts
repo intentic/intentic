@@ -211,7 +211,7 @@ const conversationRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMe
     return [
         ...(rename === undefined ? [] : [{ label: t(`ui.action.rename`), icon: `pencil`, shortcut: own.renameShortcut, command: () => rename() }]),
         ...(react === undefined ? [] : [{ label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, command: () => react() }]),
-        ...(recorded && facts.here && facts.computer !== true ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => act.share(agent) }] : []),
+        ...(recorded && facts.here && facts.computer !== true ? [{ label: t(`chat.chatTabList.share`), icon: `share`, command: () => act.share(agent) }] : []),
         ...(branch === undefined || facts.nameDrawn === true
             ? []
             : [{ label: t(`agents.agentsView.copySessionName`), icon: `code`, command: () => act.copySessionName(branch) }]),
@@ -400,7 +400,7 @@ const filingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActi
     }
     return [
         ...(canArchive(agent) && facts.may(`agents.archive`)
-            ? [{ label: t(`agents.agentsView.archive`), icon: `box`, shortcut: own.archiveShortcut, command: () => act.archive([agent.id]) }]
+            ? [{ label: t(`agents.agentsView.archive`), icon: `archive`, shortcut: own.archiveShortcut, command: () => act.archive([agent.id]) }]
             : []),
         ...closeRow,
         ...(discard !== undefined && facts.canShip && (facts.streaming !== true || endingByHand(agent))

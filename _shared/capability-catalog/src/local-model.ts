@@ -58,7 +58,7 @@ export const LOCAL_MODEL_ENTRY: CapabilityCatalogEntry = {
     name: "Local model",
     kind: "localmodel",
     category: "extend",
-    icon: "robot",
+    icon: "cpu",
     description: "A model that runs inside the sandbox: private, free.",
     fields: [
         {

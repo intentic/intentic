@@ -91,7 +91,7 @@ const actionsFor = ({ path, left }: ChatDeliverable): readonly ActionItem[] => {
     const actions: ActionItem[] = [];
     if (withFiles.value) {
         // A link that opens while the sandbox is off, for whoever the document was made for; its panel hangs off the ⋯.
-        actions.push({ id: `share`, label: t(`workspace.results.share`), icon: `send`, run: (from) => void askShareLink({ source: { kind: `file`, path } }, from) });
+        actions.push({ id: `share`, label: t(`workspace.results.share`), icon: `share`, run: (from) => void askShareLink({ source: { kind: `file`, path } }, from) });
     }
     if (conversationId.value !== undefined) {
         actions.push(

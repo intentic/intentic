@@ -11,10 +11,10 @@ const CATEGORY_ICON: Record<FileCategory, IconName> = {
     data: "database",
     image: "image",
     audio: "waveform",
-    video: "file",
+    video: "video",
     doc: "file-edit",
-    shell: "server",
-    archive: "box",
+    shell: "terminal",
+    archive: "archive",
     lock: "lock",
     binary: "file",
     generic: "file",
@@ -40,10 +40,27 @@ const CATEGORY_COLOR: Record<FileCategory, string> = {
 // Glyph overrides where the category's default icon drops signal worth keeping.
 const ICON_BY_EXT: Partial<Record<string, IconName>> = {
     pdf: "file-pdf",
+    pptx: "presentation",
+    pptm: "presentation",
+    ppsx: "presentation",
+    ppsm: "presentation",
+    potx: "presentation",
+    potm: "presentation",
+    odp: "presentation",
+    otp: "presentation",
+    xlsx: "spreadsheet",
+    xlsm: "spreadsheet",
+    xltx: "spreadsheet",
+    xltm: "spreadsheet",
+    ods: "spreadsheet",
+    ots: "spreadsheet",
+    csv: "spreadsheet",
+    tsv: "spreadsheet",
 };
 const ICON_BY_NAME: Partial<Record<string, IconName>> = {
-    ".gitignore": "github",
-    ".gitattributes": "github",
+    ".gitignore": "git-branch",
+    ".gitattributes": "git-branch",
+    ".gitmodules": "git-branch",
 };
 
 // The icon for a tree entry. Directories get an open/closed folder; files map by exact name, then by a

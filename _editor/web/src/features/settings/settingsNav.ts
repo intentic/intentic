@@ -98,7 +98,7 @@ const SETTINGS_SECTIONS = [
     // switch, until 2026-10-17.
     {
         slug: `notifications`,
-        icon: `volume-up`,
+        icon: `bell`,
         group: `preferences`,
         sandbox: true,
         within: [
@@ -109,7 +109,7 @@ const SETTINGS_SECTIONS = [
     },
     // Everyone's, not only a developer's: a Mac user who finds ⌃⇧X foreign looks here first (until 2026-10-26 it was
     // filed under Developer and left out of a non-coder's index).
-    { slug: `keybindings`, icon: `bolt`, group: `preferences`, keyboard: true },
+    { slug: `keybindings`, icon: `keyboard`, group: `preferences`, keyboard: true },
     // Account credentials, not this sandbox's: a token minted here acts for the person on every sandbox they own,
     // which is why it lives in the account's Settings rather than on a Sandbox tab.
     { slug: `tokens`, icon: `key`, group: `developer`, developer: true },

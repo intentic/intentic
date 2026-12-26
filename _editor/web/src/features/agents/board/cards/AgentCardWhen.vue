@@ -41,7 +41,7 @@ const { corner, now, answered } = clock;
         class="inline-flex shrink-0 items-baseline gap-1 text-2xs text-subtle"
         data-card-when="archived"
     >
-        <Icon name="box" class="shrink-0 text-2xs" />
+        <Icon name="archive" class="shrink-0 text-2xs" />
         <span class="tabular-nums"><AgentCardDate :at="agent.archivedAt" /></span>
     </span>
     <span v-else-if="corner === `answered`" data-fact="when" class="shrink-0 text-2xs tabular-nums text-subtle" data-card-when="answered">

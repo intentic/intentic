@@ -129,7 +129,7 @@ const keyed = (item: MenuItem, keys: string | undefined): MenuItem => (keys === 
 const lockedNote = (): MenuItem => ({ label: t(`workspace.words.keptPrivateBySandbox`), icon: `lock`, disabled: true });
 // Read-only here, whether below the writer tier or outside the folders a writer edits: the one line every surface says it in.
 const readOnlyNote = (): MenuItem => ({ label: accessWords({ kind: `tier`, floor: `writer` }).note, icon: `lock`, disabled: true });
-const archiveNote = (): MenuItem => ({ label: t(`workspace.words.insideArchiveExtractTo`), icon: `box`, disabled: true });
+const archiveNote = (): MenuItem => ({ label: t(`workspace.words.insideArchiveExtractTo`), icon: `archive`, disabled: true });
 const keptNote = (): MenuItem => ({ label: t(`workspace.words.keptInPlaceBySandbox`), icon: `lock`, disabled: true });
 
 const withSeparator = (items: readonly MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ separator: true }, ...items]);
@@ -150,7 +150,7 @@ const downloadRow = (input: EntryMenuInput): MenuItem[] => {
 
 // One entry at a time, since a link is to one file or folder; an outward act, so a writer's menu has it and a reader's not.
 const shareRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
-    target === undefined || multi || verbs.share === undefined ? [] : [{ label: t(`workspace.entryMenu.share`), icon: `send`, command: verbs.share }];
+    target === undefined || multi || verbs.share === undefined ? [] : [{ label: t(`workspace.entryMenu.share`), icon: `share`, command: verbs.share }];
 
 // Changes nothing and is read anywhere, so every menu with a target has it: the read-only one and an archive's too.
 const copyPathRow = ({ target, multi, count, verbs }: EntryMenuInput): MenuItem[] =>
@@ -195,7 +195,7 @@ const soleVerbs = (target: WorkspaceTreeEntry, input: EntryMenuInput): MenuItem[
     const items: MenuItem[] = [];
     // Offered by the same rule the daemon unpacks by, so the row can't promise what it would then refuse.
     if (target.type === `file` && archiveFormat(target.name) !== undefined && verbs.extract !== undefined && offers(input, VERB_ROUTES.extract)) {
-        items.push({ label: t(`workspace.entryMenu.extract`), icon: `box`, command: verbs.extract });
+        items.push({ label: t(`workspace.entryMenu.extract`), icon: `archive`, command: verbs.extract });
     }
     if (offers(input, VERB_ROUTES.rename) && !input.kept) {
         items.push(keyed({ label: t(`ui.action.rename`), icon: `pencil`, command: verbs.rename }, input.keys?.rename));
@@ -234,7 +234,7 @@ const entryVerbs = (input: EntryMenuInput): MenuItem[] => {
                   keyed(
                       {
                           label: multi ? t(`workspace.entryMenu.cutItems`, { count }, count) : t(`workspace.entryMenu.cut`),
-                          icon: `arrows-h`,
+                          icon: `cut`,
                           command: verbs.cut,
                       },
                       keys?.cut,
@@ -274,7 +274,7 @@ const pasteRows = (input: EntryMenuInput): MenuItem[] => {
     if (!clipboardFull) {
         return [];
     }
-    const paste = keyed({ label: t(`ui.action.paste`), icon: `clone`, command: verbs.paste }, keys?.paste);
+    const paste = keyed({ label: t(`ui.action.paste`), icon: `paste`, command: verbs.paste }, keys?.paste);
     const moves = input.clipboardCopied === true && verbs.moveHere !== undefined && offers(input, VERB_ROUTES.cut);
     return moves ? [paste, keyed({ label: t(`workspace.entryMenu.moveHere`), icon: `arrows-h`, command: verbs.moveHere }, keys?.moveHere)] : [paste];
 };

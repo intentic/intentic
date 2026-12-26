@@ -45,7 +45,7 @@ const sandboxPresses = computed((): Press[] => {
         { id: `preview`, label: t(`run.view.preview`), says: `${t(`run.view.preview`)}: ${name.value}`, icon: `eye`, tier: `boring`, run: () => actions.show(app) },
         ...(address.value === undefined && ports.value.length === 0
             ? []
-            : [{ id: `share`, label: t(`run.view.share`), says: t(`run.view.share`), icon: `send`, tier: `quiet`, run: (from) => void share(from) } satisfies Press]),
+            : [{ id: `share`, label: t(`run.view.share`), says: t(`run.view.share`), icon: `share`, tier: `quiet`, run: (from) => void share(from) } satisfies Press]),
         ...(sandboxStoppable.value
             ? [{ id: `stop`, label: t(`ui.action.stop`), says: t(`ui.action.stop`), icon: `stop`, tier: `quiet`, danger: true, disabled: sandboxBusy.value, run: () => actions.stopInSandbox(app) } satisfies Press]
             : []),

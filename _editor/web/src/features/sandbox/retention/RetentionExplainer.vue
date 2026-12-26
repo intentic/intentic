@@ -98,7 +98,7 @@ const FIELD = `w-8 rounded-sm border border-line bg-card px-1 py-0.5 text-right 
                         ><Icon name="spinner" class="text-content" />{{ t(`sandbox.retention.explainer.busy`) }}</span
                     >
                     <span class="flex items-center gap-1"
-                        ><Icon name="box" class="text-subtle" />{{ t(`sandbox.retention.explainer.archived`) }}</span
+                        ><Icon name="archive" class="text-subtle" />{{ t(`sandbox.retention.explainer.archived`) }}</span
                     >
                 </div>
                 <figcaption class="text-2xs text-subtle">{{ t(`sandbox.retention.explainer.sample`) }}</figcaption>

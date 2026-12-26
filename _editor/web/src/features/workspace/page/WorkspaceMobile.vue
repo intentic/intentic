@@ -508,7 +508,7 @@ const sheetHeld = computed(() => {
         return { icon: `lock`, words: t(`workspace.words.keptPrivateBySandbox`) } as const;
     }
     if (archived(path)) {
-        return { icon: `box`, words: t(`workspace.words.insideArchiveExtractTo`) } as const;
+        return { icon: `archive`, words: t(`workspace.words.insideArchiveExtractTo`) } as const;
     }
     if (!writable(path)) {
         return { icon: `lock`, words: accessWords({ kind: `tier`, floor: `writer` }).note } as const;

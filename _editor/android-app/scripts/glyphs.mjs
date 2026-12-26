@@ -75,6 +75,8 @@ const CHROME = [
     `plus`,
     `envelope`,
     `browsers`,
+    `apps`,
+    `extensions`,
     `plug`,
     `bell`,
     `discord`,
@@ -96,7 +98,7 @@ const CHROME = [
 // The dock's tabs (shell/Dock.kt), each drawn a second way for the picked one: the outline's closed shapes filled at a
 // third of the ink under the same strokes, as `glyph_<name>_picked`. The web's pack has no filled set; this is the
 // outline's own shape, so the two never differ but in the fill.
-const PICKED = [`robot`, `folder`, `envelope`, `play`, `ellipsis`];
+const PICKED = [`robot`, `folder`, `envelope`, `apps`, `ellipsis`];
 const PICKED_FILL = `0.34`;
 
 for (const name of CHROME) {

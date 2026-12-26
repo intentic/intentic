@@ -186,7 +186,7 @@ const more = computed((): ActionItem[] => {
         ...(nativeApps.available.value ? [{ id: `get`, label: t(`run.apps.getApps`), icon: `plus`, run: () => getApps() } satisfies ActionItem] : []),
         ...(portsShown.value ? [{ id: `ports`, label: t(`run.view.portsPage`), icon: `ports`, run: () => void router.push(portsLink) } satisfies ActionItem] : []),
         ...(sectionReachable(sharedLink)
-            ? [{ id: `shared`, label: t(`shareLinks.shareLinkDialog.allShared`), icon: `send`, run: () => void router.push(sharedLink) } satisfies ActionItem]
+            ? [{ id: `shared`, label: t(`shareLinks.shareLinkDialog.allShared`), icon: `share`, run: () => void router.push(sharedLink) } satisfies ActionItem]
             : []),
         ...(file === undefined ? [] : [{ id: `file`, label: t(`run.view.editFile`, { file: fileName }), icon: `file-edit`, run: () => openFile(file.path) } satisfies ActionItem]),
     ];
@@ -300,7 +300,7 @@ const EXAMPLE = `{
                 <!-- Nothing says how to run it: an agent can work that out, or the file can be written by hand. -->
                 <EmptyState
                     v-if="nothing"
-                    icon="play"
+                    icon="apps"
                     :title="picked === undefined ? t(`run.view.nothingToRun`) : t(`run.view.declaresNothing`)"
                     :line="picked === undefined ? t(`run.view.nothingToRunLine`) : `${picked}/${RUN_TARGETS_FILE}`"
                 >

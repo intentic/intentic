@@ -19,7 +19,7 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
             id: `public`,
             label: t(`extension.shared`),
             surface: `sandbox`,
-            detect: () => [{ key: `public`, title: t(`extension.shared`), icon: `send` }],
+            detect: () => [{ key: `public`, title: t(`extension.shared`), icon: `share` }],
             view: async () => (await import(`./SharedView.vue`)).default,
         }),
     );

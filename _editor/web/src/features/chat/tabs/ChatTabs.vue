@@ -212,7 +212,7 @@ const shareActive = (): void => {
 };
 const barVerbs = (): MenuItem[] => [
     ...(shareable.value
-        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `send`, shortcut: commandShortcut(`chat.share`), command: shareActive }, { separator: true }]
+        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `share`, shortcut: commandShortcut(`chat.share`), command: shareActive }, { separator: true }]
         : []),
     {
         label: t(`chat.words.closeFinished`),

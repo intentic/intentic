@@ -95,7 +95,7 @@ const DESCRIBE: Describers = {
         icon: `play`,
         label: t(`capabilities.capabilityEffects.runsProcesses`, { names: effect.names.join(`, `) }, effect.names.length),
     }),
-    mcp: () => ({ icon: `bolt`, label: t(`capabilities.capabilityEffects.registersMcpServerAgent`) }),
+    mcp: () => ({ icon: `mcp`, label: t(`capabilities.capabilityEffects.registersMcpServerAgent`) }),
     "trusted-code": () => ({
         icon: `exclamation-triangle`,
         label: t(`capabilities.capabilityEffects.runsCodeInsideApp`),

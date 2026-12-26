@@ -13,7 +13,7 @@ const toggle = (event: Event): void => popover.value?.toggle(event);
 
 <template>
     <Button :label="label ?? t(`sharePreview.share`)" size="small" tier="boring" @click="toggle">
-        <template #icon><Icon name="link" /></template>
+        <template #icon><Icon name="share" /></template>
     </Button>
     <Popover ref="popover">
         <div class="flex w-72 flex-col gap-2 p-1">

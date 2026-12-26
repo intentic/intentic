@@ -1,7 +1,9 @@
 import { type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { catalogEntries, contributedTiles, openingName, suggestName, withConnectionPickers, withIdentityPicker } from "./tiles";
+import { isIconName } from "@intentic/ui/icons";
+import { KIND_ICONS, kindIcon } from "./kinds/kindIcons";
+import { catalogEntries, contributedTiles, entryIcon, openingName, suggestName, withConnectionPickers, withIdentityPicker } from "./tiles";
 
 // Join between a tile and the connections it's answerable for. Each case is one somebody hit: a tile owning two
 // providers, two extensions declaring the same connector, a repeat add that must not overwrite the connection
@@ -15,6 +17,22 @@ const tile = (overrides: Partial<CapabilityCatalogEntry> = {}): CapabilityCatalo
     description: `Query a database.`,
     fields: [],
     ...overrides,
+});
+
+test(`uses a connection's own drawing, then its kind when the drawing is absent or unknown`, () => {
+    expect(entryIcon(tile({ icon: `database` }))).toBe(`database`);
+    expect(entryIcon(tile({ icon: `unavailable` }))).toBe(`terminal`);
+    expect(entryIcon(tile())).toBe(`terminal`);
+    expect(kindIcon(`newer-kind`)).toBe(`bolt`);
+});
+
+test(`the built-in catalog and the map use the same icon for each connection kind`, () => {
+    for (const entry of catalogEntries([], [])) {
+        expect(entryIcon(entry)).toBe(KIND_ICONS[entry.kind]);
+        if (entry.icon !== undefined) {
+            expect(isIconName(entry.icon)).toBe(true);
+        }
+    }
 });
 
 const instance = (id: string, kind: string, config: Record<string, string> = {}): CapabilitySummary =>

@@ -4,6 +4,7 @@ import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Member } from "@intentic/sandbox-contract/schemas/members";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
+import { isIconName } from "@intentic/ui/icons";
 import { lightingOf, relationsOf } from "./reachLighting";
 import { buildReachMap, type Principal, type ReachCapability, type ReachInput } from "./reachModel";
 
@@ -85,7 +86,15 @@ const principal = (map: ReturnType<typeof buildReachMap>, id: string): Principal
     return found;
 };
 
-const reached = (who: Principal): Record<string, string> => Object.fromEntries([...who.reach].toSorted(([left], [right]) => left.localeCompare(right)));
+const reached = (who: Principal): Record<string, string> =>
+    Object.fromEntries([...who.reach].toSorted(([left], [right]) => left.localeCompare(right)));
+
+it(`gives public ports and shared files distinct, drawable marks`, () => {
+    const { nodes } = buildReachMap(input({ publicPorts: [{ port: 3000, title: `Preview` }], outboxFiles: 1 }));
+    const icons = [nodes.get(`port:3000`)?.icon, nodes.get(`outbox`)?.icon];
+    expect(icons.every((name) => name !== undefined && isIconName(name))).toBe(true);
+    expect(new Set(icons).size).toBe(2);
+});
 
 describe(`people`, () => {
     it(`puts the reader first and the owner's reach is everything, editing every area`, () => {

@@ -54,4 +54,5 @@ export const STATUS_GLYPHS = {
     "volume-off": { outline: `M3 9h4l6-5v16l-6-5H3Z M17 9l5 6 M22 9l-5 6` },
     // A battery on its side, its charge a block inside: the system bar's, on a machine that has one.
     battery: { outline: `M2 7h17v10H2Z M22 10v4`, solid: `M5 10h8v4H5Z` },
+    "check-check": { outline: `M2 13l4 4L17 6 M11 14l3 3 8-8` },
 } satisfies Record<string, Glyph>;

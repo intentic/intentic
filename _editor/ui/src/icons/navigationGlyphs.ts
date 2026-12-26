@@ -24,8 +24,7 @@ export const NAVIGATION_GLYPHS = {
         outline: `M8 3h8l5 5v8l-5 5H8l-5-5V8Z M7 12l3 3 7-7`,
     },
     "list-check": {
-        outline: `M10 7h10 M10 17h10 M3 16l2 2 3-4`,
-        solid: `m5 4 3 3-3 3-3-3Z`,
+        outline: `M3 6l2 2 4-4 M3 16l2 2 4-4 M13 7h8 M13 17h8`,
     },
     // A tray with a cut lip, where what was found in the work lands: the Inbox of findings.
     inbox: {
@@ -33,15 +32,17 @@ export const NAVIGATION_GLYPHS = {
     },
     // Three stages along one continuous run, distinct from a workflow's fork.
     pipelines: {
-        outline: `M7 6h10v3 M17 15v3H7 M3 6l2-3 2 3-2 3Z M15 12l2-3 2 3-2 3Z M3 18l2-3 2 3-2 3Z`,
+        outline: `M5 6h10l4 4v4l-4 4H5`,
+        solid: `M5 2l4 4-4 4-4-4Z M19 8l4 4-4 4-4-4Z M5 14l4 4-4 4-4-4Z`,
     },
-    // Lift a release from its base into service.
+    // A launch with swept fins, distinct from Upload.
     deployments: {
-        outline: `M12 15V3 M7 8l5-5 5 5 M3 14v4h3v3h12v-3h3v-4 M7 15h10`,
+        outline: `M7 12l7-7 5-2h2v2l-2 5-7 7Z M9 10H5l-3 5h4 M14 15v4l-5 3v-4 M5.5 18.5 3 21`,
+        solid: `M15 7l2 2-2 2-2-2Z`,
     },
-    // A mason's chisel dressing a stone, rather than a settings wrench.
+    // A spanner at work, with two strikes clear of the jaws.
     maintenance: {
-        outline: `m7 16 1-5L17 2l4 4-9 9Z M13 6l4 4 M3 14v7h16v-7 M5 17l2-1`,
+        outline: `M17 3l-4 4 4 4 4-4a6 6 0 0 1-7 8l-7 7-5-5 7-7a6 6 0 0 1 8-7Z M3 3l3 3 M18 18l3 3`,
     },
     sitemap: {
         outline: `M12 9v4 M5 17v-4h14v4 M9 5l3-3 3 3-3 3Z M2 19l3-3 3 3-3 3Z M16 19l3-3 3 3-3 3Z`,
@@ -64,8 +65,8 @@ export const NAVIGATION_GLYPHS = {
     },
     // A browser window with a pointer, rather than the devices it runs on.
     browsers: {
-        outline: `M10 20H5l-2-2V6l2-2h14l2 2v5 M3 9h18 M13 12v10l3-3h5Z`,
-        solid: `M6 5.5 7.5 7 6 8.5 4.5 7Z`,
+        outline: `M9 20H5l-2-2V6l2-2h14l2 2v5 M3 9h18`,
+        solid: `M12 11l10 6-4 1 2 4-2.5 1-2-4-3.5 3Z`,
     },
     // The sandbox's own desktop: one bevelled screen on its stand with a window open on it. Not the `desktop` object
     // glyph, which is a machine (a screen and a tower), and which Devices draws.
@@ -90,7 +91,8 @@ export const NAVIGATION_GLYPHS = {
         outline: `M4 7l6 5-6 5 M14 17h6`,
     },
     vpn: {
-        outline: `m12 3 8 3v7l-3 5-5 3-5-3-3-5V6Z M9 12V9a3 3 0 0 1 6 0v3 M8 12h8v5H8Z`,
+        outline: `M12 2l9 3v7l-3 6-6 4-6-4-3-6V5Z M9 11V9a3 3 0 0 1 6 0v2`,
+        solid: `M8 11h8v5H8Z`,
     },
     ports: {
         outline: `M5 3h14l2 2v12h-5v4H8v-4H3V5Z M8 7v3 M12 7v3 M16 7v3`,
@@ -106,5 +108,15 @@ export const NAVIGATION_GLYPHS = {
     bars: {
         outline: `M9 5h12 M9 12h12 M9 19h12`,
         solid: `m4 3 2 2-2 2-2-2Z m0 7 2 2-2 2-2-2Z m0 7 2 2-2 2-2-2Z`,
+    },
+    // Apps keeps the Run triangle inside a window. A bare triangle starts one app.
+    apps: {
+        outline: `M4 3h16l2 2v14l-2 2H4l-2-2V5Z M2 8h20`,
+        solid: `M10 11l6 3.5-6 3.5Z`,
+    },
+    // A question in the chat tablet. The seal with a tick is reserved for approvals.
+    asks: {
+        outline: `M5 3h14l2 2v12l-2 2h-8l-5 3v-3H3V5Z M9 8.5c0-3.5 6-3.5 6-.5 0 2-3 2-3 3.5`,
+        solid: `M10.75 14h2.5v2.5h-2.5Z`,
     },
 } satisfies Record<string, Glyph>;

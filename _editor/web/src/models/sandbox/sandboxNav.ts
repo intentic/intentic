@@ -82,7 +82,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             { slug: `environment`, label: t(`sandbox.words.environment`), icon: `box` },
             { slug: `secrets`, label: t(`sandbox.sandboxNav.secrets`), icon: `key`, maintainer: true, right: `secrets` },
             // Finding, installing, managing and disabling as one.
-            { slug: `extensions`, label: t(`sandbox.sandboxNav.extensions`), icon: `sliders-h` },
+            { slug: `extensions`, label: t(`sandbox.sandboxNav.extensions`), icon: `extensions` },
         ],
     },
     {
@@ -149,8 +149,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
                 parts: [
                     { slug: `activity`, label: t(`sandbox.sandboxNav.activity`), icon: `wave-pulse`, embeds: `intentic.activity` },
                     { slug: `audit`, label: t(`sandbox.sandboxNav.audit`), icon: `list-check`, maintainer: true },
-                    // Clock, not a bank card: billing itself lives in Settings ▸ Billing.
-                    { slug: `usage`, label: t(`sandbox.sandboxNav.usage`), icon: `clock`, maintainer: true },
+                    { slug: `usage`, label: t(`sandbox.sandboxNav.usage`), icon: `usage`, maintainer: true },
                 ],
             },
         ],

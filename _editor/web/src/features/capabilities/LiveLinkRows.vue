@@ -94,7 +94,7 @@ const SPECS: { readonly [P in LinkKind]: KindSpec<LinkOf[P]> } = {
         drifted: () => false,
         variant: (link) =>
             link.state === `connected` ? `success` : link.state === `failed` ? `danger` : link.state === `connecting` ? `info` : `neutral`,
-        icon: (link) => (link?.state === `connected` ? `shield` : `globe`),
+        icon: (link) => (link?.state === `connected` ? `vpn` : `globe`),
         facts: (instance, link) => {
             const provider = link?.provider ?? text(instance, `provider`);
             return [
@@ -130,7 +130,7 @@ const SPECS: { readonly [P in LinkKind]: KindSpec<LinkOf[P]> } = {
         auto: (link) => link.autoMount,
         drifted: (link) => link.state === `mounted` && link.writable === true && link.access === `read`,
         variant: (link) => (link.state === `mounted` ? `success` : `neutral`),
-        icon: (link) => (link?.state === `mounted` ? `server` : `box`),
+        icon: (link) => (link?.state === `mounted` ? `network-drive` : `database`),
         facts: (instance, link) => {
             const server = text(instance, `server`);
             return [

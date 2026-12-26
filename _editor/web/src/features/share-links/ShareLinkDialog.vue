@@ -167,7 +167,7 @@ const subjectGlyph = computed((): { readonly icon: IconName; readonly tint: stri
         return { icon: `comments`, tint: `text-subtle` };
     }
     if (at.kind === `app`) {
-        return { icon: `play`, tint: `text-subtle` };
+        return { icon: `apps`, tint: `text-subtle` };
     }
     const type = at.kind === `folder` ? `dir` : `file`;
     const name = at.path.split(`/`).at(-1) ?? at.path;
@@ -472,7 +472,7 @@ const appShared = computed(() => source.value?.kind === `app`);
                 />
                 <Button :tier="sendOn === undefined ? `accent` : `quiet`" :size="small ? `small` : undefined" :label="t(`ui.action.done`)" @click="close" />
                 <Button v-if="sendOn" tier="accent" :size="small ? `small` : undefined" :label="t(`ui.action.share`)" @click="sendOn">
-                    <template #icon><Icon name="send" /></template>
+                    <template #icon><Icon name="share" /></template>
                 </Button>
             </template>
             <template v-else-if="phase === `failed`">

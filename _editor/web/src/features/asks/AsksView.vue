@@ -140,7 +140,7 @@ const FACET_ICONS = {
 const ink = (tally: { readonly blocking: boolean; readonly broken: boolean }): string =>
     tally.broken ? `text-danger` : tally.blocking ? `text-warning` : `text-subtle`;
 const options = computed<PickerOptions<string>>(() => [
-    { options: [{ value: ``, label: t(`asks.all`), description: String(total.value), icon: `check-square` }] },
+    { options: [{ value: ``, label: t(`asks.all`), description: String(total.value), icon: `asks` }] },
     {
         options: tallies.value.map((tally) => ({
             value: tally.facet,
@@ -184,7 +184,7 @@ const allInk = computed(() => ink({ blocking: tallies.value.some((tally) => tall
                     <Row
                         as="button"
                         density="dense"
-                        icon="check-square"
+                        icon="asks"
                         :title="t(`asks.all`)"
                         :selected="facet === undefined"
                         class="rounded-md"

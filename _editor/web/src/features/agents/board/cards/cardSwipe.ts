@@ -26,7 +26,7 @@ export const cardSwipeOf = (agent: FleetAgent): CardSwipe | undefined => {
 export const cardSwipeAction = (swipe: CardSwipe): SwipeAction => {
     switch (swipe) {
         case `archive`:
-            return { label: t(`agents.agentsView.archive`), icon: `box` };
+            return { label: t(`agents.agentsView.archive`), icon: `archive` };
         case `restore`:
             return { label: t(`ui.action.restore`), icon: `undo` };
         case `close`:

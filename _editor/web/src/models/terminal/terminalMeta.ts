@@ -20,9 +20,9 @@ type TerminalKind = TerminalTab[`kind`];
 // Per kind: glyph, whether it is work (tabbed only when shown), whether it is a read-only log view, and its count
 // ("2 shells"), built when read so it follows the language.
 export const KINDS = {
-    shell: { icon: `code`, work: false, logs: false, counted: (count: number) => t(`terminal.terminalMeta.shells`, { count }, count) },
-    panel: { icon: `code`, work: false, logs: false, counted: (count: number) => t(`terminal.terminalMeta.devServers`, { count }, count) },
-    agent: { icon: `sparkles`, work: true, logs: false, counted: (count: number) => t(`terminal.terminalMeta.agentShells`, { count }, count) },
+    shell: { icon: `terminal`, work: false, logs: false, counted: (count: number) => t(`terminal.terminalMeta.shells`, { count }, count) },
+    panel: { icon: `apps`, work: false, logs: false, counted: (count: number) => t(`terminal.terminalMeta.devServers`, { count }, count) },
+    agent: { icon: `robot`, work: true, logs: false, counted: (count: number) => t(`terminal.terminalMeta.agentShells`, { count }, count) },
     job: { icon: `bolt`, work: true, logs: false, counted: (count: number) => t(`terminal.terminalMeta.jobs`, { count }, count) },
     process: { icon: `cog`, work: false, logs: true, counted: undefined },
     // Not counted on the rail, which counts this sandbox's own sessions; it lives on the computer it names.
@@ -48,6 +48,9 @@ export type TerminalColor = keyof typeof TERMINAL_COLORS;
 
 // Icon choices offered in the picker, curated to read at pill size.
 export const TERMINAL_ICONS: readonly IconName[] = [
+    `terminal`,
+    `apps`,
+    `robot`,
     `desktop`,
     `code`,
     `server`,

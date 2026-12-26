@@ -498,7 +498,7 @@ const onBackgroundMenu = (event: MouseEvent): void => {
             </template>
             <!-- Says why there is no New File here and why a drop bounces; the menu's own note only shows on a right-click. -->
             <span v-if="archiveHere" class="ui-chip ui-chip-sm ml-2 shrink-0 text-muted">
-                <Icon name="box" aria-hidden="true" />
+                <Icon name="archive" aria-hidden="true" />
                 {{ t(`workspace.words.readOnly`) }}
             </span>
             <!-- How the tiles are grouped, then the sidebar's query; under a cover there are no tiles for either, and the chip

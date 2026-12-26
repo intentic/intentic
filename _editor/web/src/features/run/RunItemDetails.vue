@@ -29,7 +29,7 @@ const words = computed(() => (mobile.value ? about.value : fullAbout.value));
             <div class="flex min-w-0 items-center gap-2">
                 <code class="min-w-0 flex-1 truncate font-mono text-2xs text-content">{{ address }}</code>
                 <Button v-if="!mobile" :label="t(`run.view.share`)" tier="quiet" size="small" @click="share($event.currentTarget)">
-                    <template #icon><Icon name="link" class="mr-1.5 text-2xs" /></template>
+                    <template #icon><Icon name="share" class="mr-1.5 text-2xs" /></template>
                 </Button>
             </div>
         </div>

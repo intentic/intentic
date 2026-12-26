@@ -22,7 +22,7 @@ export interface KeepingRow {
 export const RECORD_ROWS: readonly KeepingRow[] = [
     { key: `transcriptDays`, icon: `comments`, title: `sandbox.retention.transcripts`, note: `sandbox.retention.transcriptsNote` },
     { key: `restorePointKeepDays`, icon: `history`, title: `sandbox.retention.restorePoints`, note: `sandbox.retention.restorePointsNote` },
-    { key: `agentRetentionDays`, icon: `box`, title: `sandbox.retention.finishedAgents`, note: `sandbox.retention.finishedAgentsNote` },
+    { key: `agentRetentionDays`, icon: `archive`, title: `sandbox.retention.finishedAgents`, note: `sandbox.retention.finishedAgentsNote` },
 ];
 
 // Advanced: what the sandbox keeps while agents work: an idle agent's files, the record of what agents did, then what

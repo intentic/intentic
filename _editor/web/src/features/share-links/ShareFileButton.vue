@@ -25,7 +25,7 @@ const share = (event: MouseEvent): void => {
         v-tooltip.bottom="t(`workspace.results.share`)"
         @click="share"
     >
-        <Icon name="send" class="text-2xs" />
+        <Icon name="share" class="text-2xs" />
         <span :class="words">{{ t(`workspace.results.share`) }}</span>
     </Button>
 </template>

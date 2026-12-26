@@ -7,7 +7,7 @@ export const VPN_ENTRY: CapabilityCatalogEntry = {
     name: "VPN",
     kind: "vpn",
     category: "servers",
-    icon: "shield",
+    icon: "vpn",
     description: "WireGuard, FortiGate, IPsec or Tailscale.",
     fields: [
         // The discriminator: every field below gates on it, so one tile serves four protocols as one config union.
