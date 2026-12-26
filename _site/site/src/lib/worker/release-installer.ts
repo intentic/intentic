@@ -2,8 +2,10 @@
 // Releases always answers asset URLs with a 302 to a short-lived signed S3 URL. This route gives each release an
 // immutable direct URL on intentic.dev (`/releases/v<version>/Intentic-<version>-x64-setup.exe`), follows GitHub's
 // redirect inside the Worker, and streams the exact signed bytes as 200 OK (or 206 Partial Content) with no redirect.
+// `-x64-store-setup.exe` is the one the Store is given: the same app, with WebView2 inside (build-desktop.sh).
 
-const RELEASE_INSTALLER_PATH = /^\/releases\/v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\/Intentic-\k<version>-x64-setup\.exe$/u;
+const RELEASE_INSTALLER_PATH =
+    /^\/releases\/v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\/(?<fileName>Intentic-\k<version>-x64-(?:store-)?setup\.exe)$/u;
 const GITHUB_DOWNLOAD_BASE = "https://github.com/intentic/intentic/releases/download";
 const FORWARDED_REQUEST_HEADERS = ["range", "if-range", "if-none-match", "if-modified-since"] as const;
 const FORWARDED_RESPONSE_HEADERS = ["content-length", "content-range", "etag", "last-modified"] as const;
@@ -18,10 +20,10 @@ export interface ParsedReleaseInstaller {
 export function parseReleaseInstallerPath(pathname: string): ParsedReleaseInstaller | undefined {
     const match = RELEASE_INSTALLER_PATH.exec(pathname);
     const version = match?.groups?.["version"];
-    if (version === undefined) {
+    const fileName = match?.groups?.["fileName"];
+    if (version === undefined || fileName === undefined) {
         return undefined;
     }
-    const fileName = `Intentic-${version}-x64-setup.exe`;
     return {
         version,
         fileName,
@@ -33,11 +35,7 @@ export function parseReleaseInstallerPath(pathname: string): ParsedReleaseInstal
  * Streams a versioned Windows installer directly without redirecting, or returns `undefined` when the path is not a
  * versioned installer route.
  */
-export async function serveReleaseInstaller(
-    request: Request,
-    url: URL,
-    fetcher: typeof fetch = fetch,
-): Promise<Response | undefined> {
+export async function serveReleaseInstaller(request: Request, url: URL, fetcher: typeof fetch = fetch): Promise<Response | undefined> {
     const parsed = parseReleaseInstallerPath(url.pathname);
     if (parsed === undefined) {
         return undefined;

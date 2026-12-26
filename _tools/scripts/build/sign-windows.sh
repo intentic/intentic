@@ -46,11 +46,24 @@ if [ "${1:-}" = "--check" ]; then
     exit $?
 fi
 
-TARGET="${1:?usage: sign-windows.sh <file>}"
+# `--if-unsigned <file>` leaves a signed file as it is: jsign adds a second signature rather than replacing the first, and
+# build-desktop.sh bundles the app it already signed once more, for the Store's installer.
+IF_UNSIGNED=0
+if [ "${1:-}" = "--if-unsigned" ]; then
+    IF_UNSIGNED=1
+    shift
+fi
+
+TARGET="${1:?usage: sign-windows.sh [--if-unsigned] <file>}"
 
 if [ ! -f "$TARGET" ]; then
     echo "error: nothing to sign at $TARGET" >&2
     exit 2
+fi
+
+if [ "$IF_UNSIGNED" -eq 1 ] && is_signed_pe "$TARGET"; then
+    echo "==> $(basename "$TARGET") is already signed"
+    exit 0
 fi
 
 # A TIMESTAMP IS NOT OPTIONAL. Without one, every signature this release makes stops verifying the day the

@@ -282,48 +282,72 @@ check_appimage() {
 }
 
 check_nsis() {
-    local exe="$1" out="$WORK/nsis"
+    local label="${2:-nsis}" exe="$1" out="$WORK/${2:-nsis}"
     need 7z "the NSIS installer"
     mkdir -p "$out"
     # NSIS installers are a readable archive format to 7z. This is the only look inside the Windows artifact
     # anything in this pipeline gets: it is cross-built by cargo-xwin on a Linux runner and, until a Windows
     # runner exists, never executed before a user runs it.
     7z x -o"$out" -y "$exe" >/dev/null
-    compare_scripts "nsis" "$out"
-    check_ic "nsis" "$out" intentic-ic.exe intentic-files.exe
+    compare_scripts "$label" "$out"
+    check_ic "$label" "$out" intentic-ic.exe intentic-files.exe
     # "Open with Intentic" in Windows 11's own menu: the DLL beside the app (tauri.windows.conf.json), which the
     # installer's hooks hand to regsvr32. Missing, every install falls back to the classic entry and says nothing.
     if [ -z "$(find "$out" -maxdepth 2 -type f -name intentic_explorer_menu.dll -print -quit)" ]; then
-        fail "nsis: intentic_explorer_menu.dll did not ship"
+        fail "$label: intentic_explorer_menu.dll did not ship"
     else
-        echo "  ✓ nsis: explorer menu DLL present"
+        echo "  ✓ $label: explorer menu DLL present"
     fi
     # Intentic Browser's icon, which its Start menu shortcut and its taskbar button name by path (installer-hooks.nsh).
     if [ -z "$(find "$out" -maxdepth 2 -type f -name browser.ico -print -quit)" ]; then
-        fail "nsis: browser.ico did not ship, so Intentic Browser's shortcut has no icon"
+        fail "$label: browser.ico did not ship, so Intentic Browser's shortcut has no icon"
     else
-        echo "  ✓ nsis: browser.ico present"
+        echo "  ✓ $label: browser.ico present"
     fi
     # `intentic .` in a terminal: the two launchers in bin/ (tauri.windows.conf.json), the folder the installer's hooks
     # put on the user's PATH. Missing, the hooks still add the folder and the command is not there.
     local launcher
     for launcher in intentic intentic.cmd; do
         if [ -z "$(find "$out" -maxdepth 3 -type f -path "*/bin/$launcher" -print -quit)" ]; then
-            fail "nsis: the terminal command's bin/$launcher did not ship"
+            fail "$label: the terminal command's bin/$launcher did not ship"
         else
-            echo "  ✓ nsis: bin/$launcher present"
+            echo "  ✓ $label: bin/$launcher present"
         fi
     done
     # The release-signed package ships only when this build could sign it (stage-local-files.sh); a signing build
     # without it means WINDOWS_SIGN_PUBLISHER was not given, and users meet a UAC prompt instead of nothing.
     if [ -n "${WINDOWS_SIGN_TOOL:-}" ] && [ -z "$(find "$out" -maxdepth 2 -type f -name intentic-explorer-menu.msix -print -quit)" ]; then
-        fail "nsis: signing build without the signed intentic-explorer-menu.msix (set WINDOWS_SIGN_PUBLISHER)"
+        fail "$label: signing build without the signed intentic-explorer-menu.msix (set WINDOWS_SIGN_PUBLISHER)"
     fi
     # No .desktop file on Windows — the scheme is a registry key the installer writes at install time, which is
     # only observable by installing. That assertion lives in @intentic/desktop-smoke-windows, which installs
     # this same artifact on a real Windows session and reads the key back before the app has ever run.
     check_signature "$exe"
     checked=$((checked + 1))
+}
+
+# The Microsoft Store's installer (build-desktop.sh, build_store_installer): everything the ordinary one is held to, and the
+# two things that make it the Store's. WebView2 travels inside it, since the Store refuses an installer that downloads; and
+# the app is the ordinary installer's own, byte for byte, which is the one Windows installed and ran (windows-verify).
+check_msstore() {
+    local exe="$1" regular="$2"
+    check_nsis "$exe" msstore
+    if [ -z "$(find "$WORK/msstore" -type f -iname 'MicrosoftEdgeWebView2RuntimeInstaller*.exe' -size +50M -print -quit)" ]; then
+        fail "msstore: WebView2 is not inside, so the Store would refuse it as a downloader"
+    else
+        echo "  ✓ msstore: WebView2 travels inside"
+    fi
+    if [ -z "$regular" ]; then
+        return
+    fi
+    local name
+    for name in intentic-desktop.exe intentic-files.exe intentic-ic.exe; do
+        if cmp -s "$WORK/nsis/$name" "$WORK/msstore/$name"; then
+            echo "  ✓ msstore: $name is the ordinary installer's"
+        else
+            fail "msstore: $name differs from the one in $(basename "$regular"), which is the one that was tested"
+        fi
+    done
 }
 
 # THE SIGNATURE, WHEN THIS BUILD WAS MEANT TO MAKE ONE.
@@ -360,10 +384,12 @@ deb="$(desktop_artifact "$DIST" deb)"
 rpm="$(desktop_artifact "$DIST" rpm)"
 appimage="$(desktop_artifact "$DIST" appimage)"
 nsis="$(desktop_artifact "$DIST" nsis)"
+msstore="$(desktop_artifact "$DIST" msstore)"
 if [ -n "$deb" ]; then check_deb "$deb"; fi
 if [ -n "$rpm" ]; then check_rpm "$rpm"; fi
 if [ -n "$appimage" ]; then check_appimage "$appimage"; fi
 if [ -n "$nsis" ]; then check_nsis "$nsis"; fi
+if [ -n "$msstore" ]; then check_msstore "$msstore" "$nsis"; fi
 
 if [ "$checked" -eq 0 ]; then
     echo "error: no known artifacts in $DIST (expected $(desktop_artifact_glob deb) / $(desktop_artifact_glob rpm) / $(desktop_artifact_glob appimage) / $(desktop_artifact_glob nsis))" >&2

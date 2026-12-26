@@ -6,6 +6,11 @@ test("parses only immutable Windows installer paths whose tag and file versions 
         fileName: "Intentic-1.474.0-x64-setup.exe",
         upstreamUrl: "https://github.com/intentic/intentic/releases/download/v1.474.0/Intentic-1.474.0-x64-setup.exe",
     });
+    expect(parseReleaseInstallerPath("/releases/v1.476.0/Intentic-1.476.0-x64-store-setup.exe")).toEqual({
+        version: "1.476.0",
+        fileName: "Intentic-1.476.0-x64-store-setup.exe",
+        upstreamUrl: "https://github.com/intentic/intentic/releases/download/v1.476.0/Intentic-1.476.0-x64-store-setup.exe",
+    });
     expect(parseReleaseInstallerPath("/releases/v2.0.0-rc.1/Intentic-2.0.0-rc.1-x64-setup.exe")?.version).toBe("2.0.0-rc.1");
     expect(parseReleaseInstallerPath("/releases/v1.474.0/Intentic-1.473.0-x64-setup.exe")).toBeUndefined();
     expect(parseReleaseInstallerPath("/releases/v1.474.0/SHA256SUMS")).toBeUndefined();

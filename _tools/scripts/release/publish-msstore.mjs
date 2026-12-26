@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Submits the release's immutable, versioned GitHub installer URL to the Microsoft Store; never use the moving download vanity URL.
+// Submits the release's immutable, versioned URL of the Store's own installer to the Microsoft Store; never use the moving download vanity URL.
+// That installer is the ordinary one with WebView2 inside: the Store refuses one that downloads (build-desktop.sh, build_store_installer).
 // Verify Authenticode first: Microsoft does not sign EXE/MSI submissions. Skip while certification is in flight; reruns resume staged drafts.
 // Requires MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID, MSSTORE_CLIENT_SECRET, MSSTORE_SELLER_ID and MSSTORE_PRODUCT_ID, else skips loudly.
 // Nothing is built or uploaded here; the Store certifies and serves the existing asset URL.
@@ -173,10 +174,10 @@ const configuration = () => {
 
 // What our installer is CALLED is decided in one place (desktop-artifacts.sh), and it is a shell file, so it is
 // asked rather than re-spelled here. Arguments go in positionally: nothing is interpolated into a script.
-const installerNameFor = (root, version) =>
+export const installerNameFor = (root, version) =>
     execFileSync(
         "sh",
-        ["-c", '. "$1"; desktop_artifact_name "$2" "$3"', "artifact-name", join(root, "_tools/scripts/lib/desktop-artifacts.sh"), "nsis", version],
+        ["-c", '. "$1"; desktop_artifact_name "$2" "$3"', "artifact-name", join(root, "_tools/scripts/lib/desktop-artifacts.sh"), "msstore", version],
         {
             encoding: "utf8",
         },

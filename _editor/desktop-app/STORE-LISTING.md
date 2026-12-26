@@ -164,11 +164,12 @@ that it exists so the next submission does not mint a second.
 
 ## Packages — do not edit by hand
 
-The automation replaces this module on every release with a single package:
+The automation replaces this module on every release with a single package. It is the Store's own installer: the same app
+as the download, with WebView2 inside, because the Store refuses an installer that downloads anything.
 
 | Field | Value |
 | --- | --- |
-| Package URL | `https://intentic.dev/releases/v<version>/Intentic-<version>-x64-setup.exe` |
+| Package URL | `https://intentic.dev/releases/v<version>/Intentic-<version>-x64-store-setup.exe` |
 | Architecture | x64 |
 | Languages | en-us |
 | Installer type | EXE |

@@ -33,9 +33,10 @@ case "${2:-}" in
         exit 2
         ;;
 esac
-# What this build's four artifacts are called (desktop-artifacts.sh) — resolved once, here, so the collect and
+# What this build's artifacts are called (desktop-artifacts.sh) — resolved once, here, so the collect and
 # the manifest below cannot drift from each other or from what the release attaches.
 NSIS_NAME="$(desktop_artifact_name nsis "$VERSION")"
+STORE_NAME="$(desktop_artifact_name msstore "$VERSION")"
 APPIMAGE_NAME="$(desktop_artifact_name appimage "$VERSION")"
 DEB_NAME="$(desktop_artifact_name deb "$VERSION")"
 RPM_NAME="$(desktop_artifact_name rpm "$VERSION")"
@@ -45,6 +46,15 @@ RPM_NAME="$(desktop_artifact_name rpm "$VERSION")"
 # installer whose contents claim one version under a file name promising another.
 if [ -n "$WINDOWS_PREBUILT" ] && [ ! -f "$WINDOWS_PREBUILT/$NSIS_NAME" ]; then
     echo "error: no $NSIS_NAME in $WINDOWS_PREBUILT — the tested candidate is missing, or was built at a different version" >&2
+    exit 2
+fi
+# The Microsoft Store's installer, which only a release has a use for: 0.0.0 is not submitted anywhere.
+STORE=0
+if [ "$VERSION" != "0.0.0" ]; then
+    STORE=1
+fi
+if [ -n "$WINDOWS_PREBUILT" ] && [ "$STORE" -eq 1 ] && [ ! -f "$WINDOWS_PREBUILT/$STORE_NAME" ]; then
+    echo "error: no $STORE_NAME in $WINDOWS_PREBUILT — the Microsoft Store's installer is missing, or was built at a different version" >&2
     exit 2
 fi
 # A RELEASE WITHOUT THE SIGNING KEY IS A RELEASE NOBODY CAN BE UPDATED TO, and it used to be a line of output.
@@ -287,6 +297,39 @@ if [ "$LINUX_ONLY" -eq 0 ] && [ -z "$WINDOWS_PREBUILT" ]; then
     pnpm exec tauri build --config "$CONFIG" --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
 fi
 
+# THE SAME APP AGAIN, WITH WEBVIEW2 INSIDE, for the Microsoft Store. The Store takes a standalone installer and no downloader,
+# and the ordinary one fetches WebView2 on a PC without it, or stops there without installing the app. Not the download
+# everyone gets, because the runtime is 295 MB against the app's 70.
+#
+# Both installers carry the same bytes. The bundler puts the unsigned app back once it has packed it, so this pass takes the
+# signed one out of the ordinary installer; `--no-binary-patching` and `--if-unsigned` then leave it and the sidecars
+# alone, and what this pass makes (the installer, its uninstaller, its plugins) is signed. zlib, because LZMA spends
+# minutes on a runtime that does not get smaller. No updater signature: a copy from the Store updates from latest.json
+# like any other.
+#
+# Called after the ordinary installer is collected: the bundler gives this one the same path. Up to three times, since the
+# bundler fetches WebView2 from Microsoft.
+build_store_installer() {
+    local config attempt built="$TARGET_DIR/x86_64-pc-windows-msvc/release"
+    # Removed first: cargo hard-links this name to its own copy, which must stay as compiled.
+    rm -f "$built/intentic-desktop.exe"
+    7z e -y -bso0 -bsp0 -o"$built" "$OUT/$NSIS_NAME" intentic-desktop.exe
+    config="$(printf '{"version":"%s",%s,"bundle":{"createUpdaterArtifacts":false,"windows":{"signCommand":"%s","webviewInstallMode":{"type":"offlineInstaller","silent":true},"nsis":{"compression":"zlib"}}}}' \
+        "$VERSION" "$NO_BEFORE_BUILD" "bash ../../../_tools/scripts/build/sign-windows.sh --if-unsigned %1")"
+    echo "==> building the Microsoft Store's installer (the same app, with WebView2 inside)"
+    for attempt in 1 2 3; do
+        rm -rf "$WIN_BUNDLES/nsis"
+        if pnpm exec tauri bundle --config "$config" --target x86_64-pc-windows-msvc --bundles nsis --no-binary-patching; then
+            cp "$WIN_BUNDLES"/nsis/*-setup.exe "$OUT/$STORE_NAME"
+            return 0
+        fi
+        echo "==> the Store installer failed (attempt $attempt/3)" >&2
+        sleep $((attempt * 5))
+    done
+    echo "error: the Microsoft Store's installer could not be built" >&2
+    return 1
+}
+
 # --- collect under the names the release attaches (desktop-artifacts.sh: version + architecture) ---
 # The bundlers each spell their own output differently and none of them agrees with the others, so the names
 # are imposed here rather than inherited — which is also what makes every downstream consumer able to ask for
@@ -305,11 +348,17 @@ if [ -n "$WINDOWS_PREBUILT" ]; then
     if [ -f "$WINDOWS_PREBUILT/$NSIS_NAME.sig" ]; then
         cp "$WINDOWS_PREBUILT/$NSIS_NAME.sig" "$OUT/$NSIS_NAME.sig"
     fi
+    if [ "$STORE" -eq 1 ]; then
+        cp "$WINDOWS_PREBUILT/$STORE_NAME" "$OUT/$STORE_NAME"
+    fi
 elif [ "$LINUX_ONLY" -eq 0 ]; then
     cp "$WIN_BUNDLES"/nsis/*-setup.exe "$OUT/$NSIS_NAME"
     windows_signatures=("$WIN_BUNDLES"/nsis/*-setup.exe.sig)
     if [ -f "${windows_signatures[0]}" ]; then
         cp "${windows_signatures[0]}" "$OUT/$NSIS_NAME.sig"
+    fi
+    if [ "$STORE" -eq 1 ]; then
+        build_store_installer
     fi
 fi
 

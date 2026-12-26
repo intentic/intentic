@@ -454,8 +454,11 @@ jobs:
       - uses: ./.github/actions/upload-artifact-retry
         with:
           name: windows-release-candidate
-          # The installer and its updater signature, both of which carry the version stamped above.
-          path: _editor/desktop-app/dist-bin/Intentic-*-x64-setup.exe*
+          # The installer and its updater signature, both of which carry the version stamped above, and the same app as the
+          # Microsoft Store takes it, with WebView2 inside (build-desktop.sh, build_store_installer).
+          path: |
+            _editor/desktop-app/dist-bin/Intentic-*-x64-setup.exe*
+            _editor/desktop-app/dist-bin/Intentic-*-x64-store-setup.exe
           if-no-files-found: error
           retention-days: 7
 

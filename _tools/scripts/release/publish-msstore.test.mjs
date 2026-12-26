@@ -8,12 +8,14 @@ import {
     bulletsUnder,
     checksumFor,
     compareReleases,
+    installerNameFor,
     isUnseenProduct,
     nextAction,
     releaseVersionOf,
     versionOfPackageUrl,
     whatsNewFor,
 } from "./publish-msstore.mjs";
+import { repoRoot } from "../../constants/src/node.mjs";
 
 const DOWNLOAD = "https://github.com/intentic/intentic/releases/download";
 
@@ -40,6 +42,12 @@ test("the release a draft carries is read back out of its package URL", () => {
     // The vanity path always resolves to the newest release, which is why it must never be a package URL.
     assert.equal(versionOfPackageUrl("https://intentic.dev/desktop/windows"), "");
     assert.equal(versionOfPackageUrl(undefined), "");
+});
+
+test("the Store is given its own installer, the one with WebView2 inside", () => {
+    const name = installerNameFor(repoRoot(import.meta.url), "1.476.0");
+    assert.equal(name, "Intentic-1.476.0-x64-store-setup.exe");
+    assert.equal(versionOfPackageUrl(`https://intentic.dev/releases/v1.476.0/${name}`), "1.476.0");
 });
 
 test("an ordinary release stages its package and submits", () => {
