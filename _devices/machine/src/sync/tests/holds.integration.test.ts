@@ -29,6 +29,8 @@ const { sandboxAnswered, sandboxSaidGone } = await import("../gone-watch.js");
 const SANDBOX = "sandbox-82789f4106b4-example-com";
 const RESUMING_URL = "https://sandbox-82789f4106b4.example.com";
 const MAIN = `intentic-${SANDBOX}`;
+// The copy of the sandbox's own state: held with the rest of the folder, and never resumed with it, since it rests paused
+// between the copies the sandbox asks for (changes/state-copy.ts).
 const STATE = `intentic-${SANDBOX}-state`;
 
 interface StatefulMutagen {
@@ -193,7 +195,7 @@ describe("a swap", () => {
 
         await mutagen.set({});
         expect([...(await holdSessions(mutagen.path, await pairings(), say))]).toEqual([]);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 
     // A rebuild must not flip a pause the owner made: the swap's settling lifts the swap's hold, not the owner's.
@@ -212,7 +214,7 @@ describe("a swap", () => {
 
         await setOwnerPaused(SANDBOX, undefined);
         await holdSessions(mutagen.path, await pairings(), quiet);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 });
 
@@ -232,7 +234,7 @@ describe("a sandbox said to be gone", () => {
         expect(await mutagen.paused(MAIN)).toBe(true);
         await mutagen.set({});
         await holdSessions(mutagen.path, await pairings(), quiet);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 });
 
@@ -249,7 +251,7 @@ describe("a sandbox that stops answering", () => {
 
         await setUnreachableSince(SANDBOX, undefined);
         await holdSessions(mutagen.path, await pairings(), quiet);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 });
 
@@ -325,7 +327,7 @@ describe("a paused session nothing holds", () => {
     it("is resumed, once pauses from before holds were adopted", async () => {
         const mutagen = await statefulMutagen([MAIN, STATE], [MAIN, STATE]);
         await holdSessions(mutagen.path, await pairings(), quiet);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 
     // A person's `sync pause` kept no record before holds: the first pass of this build takes it as theirs, once.
@@ -341,7 +343,7 @@ describe("a paused session nothing holds", () => {
         await setOwnerPaused(SANDBOX, undefined);
         await holdSessions(mutagen.path, await pairings(), quiet);
         await holdSessions(mutagen.path, await pairings(), quiet);
-        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, true]);
     });
 });
 

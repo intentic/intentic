@@ -1,4 +1,3 @@
-import { WORKSPACE_ROOT } from "@intentic/constants";
 import { t } from "../../i18n/index.js";
 import { formatUntil } from "../../lib/timeWindow.js";
 import type { RunnerOfRow } from "./deviceRunner.js";
@@ -53,10 +52,11 @@ export interface DeviceFolderRow {
     // What holds its file sync still, by whose word first (the contract's DeviceSyncHoldSchema; deviceHolds.ts
     // `folderHold` reads it); absent while nothing does, and from an agent older than the field.
     heldBy?: readonly string[] | undefined;
-    // The second session's word, the one-way mirror carrying the sandbox's own state down; see `backupState`.
-    backupStatus?: string | undefined;
+    // How the copy of the sandbox's conversations and settings stands here, where somebody turned it on for that sandbox
+    // (the contract's DeviceStateCopySchema); see `stateCopyNews`.
+    stateCopy?: { readonly wanted: boolean; readonly failure?: string | undefined } | undefined;
     // Which sandbox folder `localDir` holds when it is not /work itself: a project pairing's `/work/<name>`, the
-    // owner's own folder, which never carries a backup; see `backupState`.
+    // owner's own folder.
     remoteDir?: string | undefined;
     // What the device holds back by itself: a sync paused for a nearly full drive, and repos whose git history stopped
     // following for a while (deviceHolds.ts).
@@ -244,8 +244,8 @@ export const mirroringOff = (folder: DeviceFolderRow | undefined): boolean => fo
 
 // What a sync is doing, in Mutagen's own words rather than mapped onto a traffic light: its halted
 // states name their own cause. A hold wins (deviceHolds.ts `folderHold`), since it says why nothing moves. A sync pairing with no
-// session at all gets our own word rather than a blank, the way `backupState` does: the report carries that as
-// an absent status, and silence reads exactly like healthy.
+// session at all gets our own word rather than a blank: the report carries that as an absent status, and silence reads
+// exactly like healthy.
 export const folderState = (folder: DeviceFolderRow): string | undefined => {
     // A mirror enrollment has no session to be in a state; the row already says so in words.
     if (folder.mode === `mirror`) {
@@ -258,19 +258,12 @@ export const folderState = (folder: DeviceFolderRow): string | undefined => {
 // whose sandbox was unreachable when its session was due keeps the mode and has nothing running.
 export const syncSessionLive = (folder: DeviceFolderRow | undefined): boolean => folder?.mode === `sync` && folder.mutagenStatus !== undefined;
 
-// Whether this sandbox's state is kept anywhere else; the one row where an absence must be louder than
-// any word Mutagen could return. Undefined for a mirror or a paused pairing: neither is a backup that failed. Nor
-// for a project folder (anything but /work): the owner's own project, into which nothing of the sandbox is written.
-export const backupState = (folder: DeviceFolderRow): string | undefined => {
-    if (folder.mode === `mirror` || folder.paused === true || (folder.remoteDir !== undefined && folder.remoteDir !== WORKSPACE_ROOT)) {
-        return undefined;
-    }
-    return folder.backupStatus ?? t(`ui.deviceDetail.notBackedUp`);
-};
-
-// Only two answers, unlike `folderTone`'s three: a backup is either running or a gap worth acting on.
-export const backupTone = (state: string | undefined): `success` | `warning` | `neutral` =>
-    state === undefined ? `neutral` : state === `watching` ? `success` : `warning`;
+// What there is to say beside a folder's path about the copy of the sandbox's conversations and settings: only that the last
+// one somebody asked for did not finish, and why. A copy nobody turned on is nothing to report.
+export const stateCopyNews = (folder: DeviceFolderRow | undefined): { readonly text: string; readonly why: string } | undefined =>
+    folder?.stateCopy?.wanted === true && folder.stateCopy.failure !== undefined
+        ? { text: t(`ui.deviceDetail.stateCopyFailed`), why: folder.stateCopy.failure }
+        : undefined;
 
 // The tint on that word, not a translation of it: only `watching` (settled) and any `halted-…` (stopped)
 // are knowable from outside Mutagen's state machine; everything else stays neutral.

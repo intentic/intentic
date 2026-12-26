@@ -623,9 +623,9 @@ export const SHARED_STATE_PATHS: readonly string[] = STATE_GROUPS.flatMap((group
         : [`${STATE_GROUP_DIR[group]}/`];
 });
 
-// What desktop-sync copies down: ordinary state and the records binding this sandbox to its owner, minus anything
-// that opts out via `backup: false`. Deliberately not the same question as the export bundle: a bundle asks what
-// may be reconstituted elsewhere, this asks what the owner may keep a copy of.
+// What desktop-sync copies down where a person turned that on (sync/state-copy.ts): ordinary state and the records
+// binding this sandbox to its owner, minus anything that opts out via `backup: false`. Deliberately not the same question
+// as the export bundle: a bundle asks what may be reconstituted elsewhere, this asks what the owner may keep a copy of.
 export const BACKED_UP_STATE_PATHS: readonly string[] = WORKSPACE_STATE_FILES.filter(
     (file) => file.backup !== false && (file.portability === "carry" || file.portability === "identity"),
 ).map((file) => file.path);

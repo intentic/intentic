@@ -1,24 +1,26 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Log } from "@intentic/local-agent";
 import type { Dialed } from "../../daemon-base.js";
-import { type Pairing, pairingKey, setChangeSignal } from "../config.js";
+import { noteStateCopy, type Pairing, pairingKey, setChangeSignal } from "../config.js";
 import { syncHeld } from "../holds.js";
 import { flushSession, sessionName } from "../mutagen.js";
+import { createStateCopies, makeStateCopy } from "./state-copy.js";
 import { createFlusher, createFollowers, fetchSyncChanges, FLUSH_TIMING, followSyncChanges } from "./sync-changes.js";
 
 // The mirror watcher's side of the change signal (sync-changes.ts): one follow per sandbox whose files this device
 // syncs, fed each pass with where that sandbox is dialled and its pairing, and a flush of the workspace session while
 // nothing holds it. A sandbox that starts or stops pushing has that recorded (config.ts `changeSignalSince`) and its
 // pairing put back on the watcher's pending list, whose retry brings the session to the interval the record now asks for
-// (mutagen.ts sandboxPollSeconds), from a settled state.
+// (mutagen.ts sandboxPollSeconds), from a settled state. What the signal says of the sandbox's own state goes to its
+// copies (state-copy.ts), which the passes move on too.
 
 export interface ChangeFollow {
     readonly update: (dialed: readonly Dialed<Pairing>[]) => void;
     readonly stopAll: () => void;
 }
 
-// The workspace session a sandbox's signal flushes, unless something holds it. The state backup is left to its own
-// interval (mutagen.ts BACKUP_POLL_SECONDS), as it always was.
+// The workspace session a sandbox's signal flushes, unless something holds it. Never the state copy's, which runs only
+// when the sandbox offers one (state-copy.ts).
 export const flushTarget = (pairing: Pairing, now: number): string | undefined =>
     pairing.mode === "sync" && pairing.localDir !== undefined && !syncHeld(pairing, now) ? sessionName(pairingKey(pairing)) : undefined;
 
@@ -51,6 +53,13 @@ export const createChangeFollow = (mutagen: string, pending: Set<string>, say: L
             );
         }
     };
+    const copies = createStateCopies({
+        pairing: (sandboxId) => latest.get(sandboxId)?.pairing,
+        note: noteStateCopy,
+        copy: async (pairing) => await makeStateCopy(mutagen, pairing, say),
+        say,
+        now: Date.now,
+    });
     const followers = createFollowers((sandboxId, signal) => {
         const flusher = createFlusher(
             async () => {
@@ -72,6 +81,8 @@ export const createChangeFollow = (mutagen: string, pending: Set<string>, say: L
                 },
                 ask: fetchSyncChanges,
                 changed: flusher.request,
+                stateCopy: (said) => copies.said(sandboxId, said),
+                lost: () => copies.lost(sandboxId),
                 supported: (pushes) => void record(sandboxId, pushes).catch(() => recorded.delete(sandboxId)),
                 wait: async (ms, waitSignal) => await sleep(ms, undefined, { signal: waitSignal }),
             },
@@ -84,6 +95,7 @@ export const createChangeFollow = (mutagen: string, pending: Set<string>, say: L
         update: (dialed) => {
             latest = followedSandboxes(dialed);
             followers.reconcile([...latest.keys()]);
+            copies.pass();
         },
         stopAll: followers.stopAll,
     };

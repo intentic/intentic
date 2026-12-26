@@ -17,6 +17,7 @@ import { parseHostConnection, type DeviceFacts, DeviceFactsSchema, MachineIdSche
 import { EgressOwnerKeysSchema, EgressPolicySchema, EgressProofSchema, EgressStatusSchema } from "./egress.js";
 import { RollbackTargetSchema, UpdateOutcomeSchema } from "./updates.js";
 import { DEV_VERSION } from "../state/versions.js";
+import { DeviceStateCopySchema, StateCopyStatusSchema, SyncStateCopySchema } from "../sync/state-copy.js";
 
 export {
     SandboxResourcesAskFieldsSchema,
@@ -264,7 +265,7 @@ export const DevicePairingSchema = z.object({
     // Set only for mode "sync", and only for the sandbox being reported to.
     localDir: z.string().optional(),
     // Which sandbox folder `localDir` holds when it is not /work itself: a project pairing's `/work/<name>`, the
-    // owner's own folder, which carries no state backup and no git bridge. Absent means /work.
+    // owner's own folder, which carries no copy of the sandbox's state and no git bridge. Absent means /work.
     remoteDir: z.string().optional(),
     // Whether landed work in this project folder is delivered to `localDir` by itself (`deliverProject`). A project
     // sandbox's folder says "auto"; absent means Bring back by hand, as before. (2026-10-21) The folderless
@@ -284,7 +285,10 @@ export const DevicePairingSchema = z.object({
     // Mutagen's word, and why the agent holds it still, owner first (DeviceSyncHoldSchema); agreeing by its next pass.
     paused: z.boolean().optional(),
     heldBy: z.array(z.string()).optional(),
-    // Second session's status (the state-dir backup mirror), reported separately: the two fail independently.
+    // The copy of the sandbox's own state folder kept in `localDir` (sync/state-copy.ts), from an agent that makes it
+    // only when told to: always said for a folder holding /work, wanted or not. `backupStatus` is an agent's from before
+    // 2026-12-26, which copies by itself whatever the sandbox's setting says until it is updated.
+    stateCopy: DeviceStateCopySchema.optional(),
     backupStatus: z.string().optional(),
     // (2026-10-18) While the drive holding `localDir` is nearly full, the reading that paused its sync and git bridge; and the
     // repos whose git history stopped following for a while (device-folder.ts). Each absent while it does not hold.
@@ -633,6 +637,9 @@ export const SyncStatusSchema = z.object({
     // Whether this sandbox can do desktop sync at all; absent means a daemon too old to say, so don't offer it.
     available: z.boolean().optional(),
     machines: z.array(DeviceReportSchema).optional(),
+    // What the sandbox itself knows of the state copy (sync/state-copy.ts); absent from a sandbox older than the
+    // choice, whose computers copy or not as their own agents do.
+    stateCopy: StateCopyStatusSchema.optional(),
 });
 export type SyncStatus = z.infer<typeof SyncStatusSchema>;
 
@@ -645,5 +652,8 @@ export const SyncChangesSchema = z.object({
     epoch: z.string(),
     // How many coalesced batches of carried changes this run has seen.
     generation: z.number().int().nonnegative(),
+    // (2026-12-26) What this sandbox asks of the copy of its own state (sync/state-copy.ts); a sandbox that says
+    // nothing is older than the choice, and nobody made it there.
+    stateCopy: SyncStateCopySchema.optional(),
 });
 export type SyncChanges = z.infer<typeof SyncChangesSchema>;

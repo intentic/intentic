@@ -6,8 +6,6 @@
 import { deviceEnvironment } from "@intentic/sandbox-contract/schemas/devices";
 import { DEVICE_FEATURE_SLEEP, deviceSupports, HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
 import {
-    backupState,
-    backupTone,
     BrandMark,
     Button,
     type CardPart,
@@ -29,6 +27,7 @@ import {
     SandboxLogo,
     type SandboxMenuVerb,
     SandboxVerbs,
+    stateCopyNews,
     type Tip,
     toneInk,
     versionLine,
@@ -134,10 +133,7 @@ const TONE = { content: `text-content`, muted: `text-muted`, subtle: `text-subtl
 const fileParts = computed(() => filesLine(group).filter((part) => part.key !== `conflicts`));
 const folderPath = computed(() => fileParts.value.find((part) => part.key === `path` && part.mono === true));
 const fileNews = computed(() => fileParts.value.filter((part) => part !== folderPath.value));
-const backupNews = computed(() => {
-    const word = group.folder === undefined ? undefined : backupState(group.folder);
-    return word === undefined || backupTone(word) === `success` ? undefined : t(`ui.deviceDetail.backup`, { folder: word });
-});
+const copyNews = computed(() => stateCopyNews(group.folder));
 const side = computed(() => (many.value ? owner.value : undefined));
 const offersSync = computed(() => group.folder === undefined && self.value);
 
@@ -279,7 +275,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                         <CopyButton :text="folderPath.text" v-tooltip.top="t(`ui.deviceDetail.copyPath`)" />
                     </span>
                     <span v-for="part in fileNews" :key="part.key" :class="TONE[part.tone]" v-tooltip.top="part.hint">{{ part.text }}</span>
-                    <span v-if="backupNews" class="text-warning">{{ backupNews }}</span>
+                    <span v-if="copyNews" class="text-warning" v-tooltip.top="copyNews.why">{{ copyNews.text }}</span>
                 </span>
             </div>
 

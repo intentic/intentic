@@ -10,6 +10,7 @@ It only dials out. One resident process per environment serves device tools and 
 - One agent per computer. A second would look like a second computer to every sandbox, so setup refuses beside another account's agent.
 - Forget a sandbox only on proof it is gone (a tombstone, the edge's `unknown-sandbox` verdict, or `ic`'s trash), never because it does not answer.
 - Only the resident process creates sync sessions. File sync holds still while its sandbox is swapped here.
+- A sandbox's own state (`.intentic`) is copied here only when that sandbox says so, one copy at a time. Turning that off keeps the copy already made.
 - Never cut an `ic` swap short: stopping or upgrading the agent must leave it running.
 - Whatever a release stops installing gets an entry in the upkeep manifest, so old machines are cleaned up too.
 - On a Windows host it keeps a reserve free on the drive and removes runner sandboxes, heaviest first, when space falls under it.

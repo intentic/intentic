@@ -39,6 +39,10 @@ import { fileCiDiskStore } from "./ci-disk/ci-disk-store.js";
 import { type CiDiskWatch, ciDiskBeats, createCiDiskWatch } from "./ci-disk/ci-disk-watch.js";
 import { tellCiDisk } from "./ci-disk/tell-ci-disk.js";
 import { fileGpuPause, type GpuPause } from "./gpu/gpu-pause.js";
+import { deviceReports } from "./enrollment/file-access.js";
+import { createStateCopy, type StateCopy } from "./sync/state-copy.js";
+import { syncChangeFeed } from "./sync/sync-changes.js";
+import { readText } from "../system/resources/cgroup.js";
 import { tellComputerAway } from "./away/tell-away.js";
 import { realTimer } from "./sensor-sessions.js";
 
@@ -52,6 +56,8 @@ export interface HostsSlice extends CameraParts {
     readonly computersAway: ComputerAway;
     // Which of them host CI runners on a disk nothing keeps, told to the owner while there is still room (ci-disk/).
     readonly ciDisks: CiDiskWatch;
+    // When the computers syncing /work may copy this sandbox's own state too, where a person turned that on (sync/state-copy.ts).
+    readonly stateCopy: StateCopy;
     // Whose turn it is at each Android phone attached to them (android/phone-leases.ts); a turn's end gives its phones back.
     readonly phoneLeases: PhoneLeases;
     // Why GPU work here is paused after a GPU reset on the computer running this sandbox (gpu/gpu-pause.ts).
@@ -99,6 +105,17 @@ const ciDiskWatch = ({ config: { historyRoot }, logger, whole }: CiDiskCore): Ci
         now: Date.now,
     });
 
+const stateCopy = ({ logger, whole }: Pick<CompositionCore, "logger" | "whole">): StateCopy =>
+    createStateCopy({
+        load: () => whole().sandboxSettings.load(),
+        reports: () => deviceReports(whole()),
+        read: readText,
+        say: syncChangeFeed.stateCopy,
+        changed: () => publishRuntimeChange("sync"),
+        warn: (error) => logger.warn({ err: error }, "state copy: the disk could not be judged; the next look tries again"),
+        now: Date.now,
+    });
+
 export const hostsSlice = defineSlice<HostsSlice>({
     build: ({ config: { historyRoot, workspaceRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => {
         const cards = (): Promise<readonly Capability[]> => whole().capabilities.list();
@@ -122,6 +139,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 now: Date.now,
             }),
             ciDisks: ciDiskWatch({ config: { historyRoot }, logger, whole }),
+            stateCopy: stateCopy({ logger, whole }),
             syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
             redeemCodes: redeemCodes(),
             standingKeys: fileStandingKeys(historyRoot),

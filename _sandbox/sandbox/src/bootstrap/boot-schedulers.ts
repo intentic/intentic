@@ -357,11 +357,13 @@ const startCiDisks = (services: BootPhase["services"]): (() => void) => {
     );
 };
 
-// What the sandbox follows of the owner's computers: their sound and cameras, the disks CI fills on them, and those that
-// go away and stay away, told once and cleared on return (hosts/away/computer-away.ts).
+// What the sandbox follows of the owner's computers: their sound and cameras, the disks CI fills on them, those that go
+// away and stay away, told once and cleared on return (hosts/away/computer-away.ts), and when they may copy the sandbox's
+// own state, where a person asked for that (hosts/sync/state-copy.ts).
 const startComputers = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
     startAudio(services, shutdown);
     shutdown.push(startCiDisks(services));
+    shutdown.push(services.stateCopy.start((listener) => onSettingsFileChange(services.sandboxSettings, listener)));
     const stopAway = services.computersAway.start(services.hostHub.watch, services.hostHub.connected());
     shutdown.push(() => void stopAway.then((stop) => stop()));
 };

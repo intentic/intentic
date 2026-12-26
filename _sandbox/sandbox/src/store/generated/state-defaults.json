@@ -840,6 +840,12 @@
         "since": "2026-12-03"
       }
     ],
+    "stateCopy": [
+      {
+        "value": false,
+        "since": "unreleased"
+      }
+    ],
     "stopPolicy": [
       {
         "value": "wait",

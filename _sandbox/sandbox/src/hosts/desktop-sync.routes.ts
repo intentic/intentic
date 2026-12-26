@@ -34,6 +34,7 @@ export const createDesktopSyncRoutes = (services: Services) => {
                 syncing: installs.some(({ sync }) => sync.mode === "sync"),
                 available: true,
                 machines: await deviceReports(services),
+                stateCopy: services.stateCopy.status(),
             };
         }),
         // A caller the operating gate refuses is narrowed to mirror, not refused, and so is one whose organisation keeps

@@ -346,6 +346,15 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Let the computer this sandbox runs on put it to sleep after a stretch nobody needs it (no editor open, no agent working, no terminal typed in, no app of it open), which frees its memory. It starts again when somebody opens it, and a few minutes before anything it has scheduled comes due, so automations still run on time. Off keeps it running. Applies only to a sandbox on your own computer.",
         ),
+    // Whether the sandbox's own state folder is copied onto the computers that sync the workspace (sync/state-copy.ts;
+    // hosts/sync/state-copy.ts says when). Off until a person turns it on, and theirs for this sandbox alone, so a
+    // sandbox.toml and a runner go without it (definition.ts).
+    stateCopy: z
+        .boolean()
+        .default(false)
+        .describe(
+            "Copy this sandbox's own folder (.intentic: conversations, attached files, records and settings, never passwords or sign-ins) onto every computer that syncs its files, into the same folder there. About every ten minutes, and only once the sandbox's disk has been quiet for a few minutes. Off copies nothing; a copy made before stays on the computer.",
+        ),
     // intentic: Claude Code's preset, read the same way, with what this harness does not want cut out (intentic-prompt.ts).
     // Default.
     // claude: Claude Code's preset, read live from the installed CLI, not a stored copy — tracks whatever prompt ships

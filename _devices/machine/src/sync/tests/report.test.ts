@@ -55,12 +55,12 @@ describe("buildReport", () => {
         ]);
     });
 
-    // ONE LISTING SERVES EVERY PAIRING: the sessions are read once per report and looked up by name, the workspace's and
-    // its backup's alike. A pairing whose sessions the daemon does not hold reads as no status, never a guessed one.
-    it("reads each pairing's file sync and backup off one listing of every session", () => {
+    // ONE LISTING SERVES EVERY PAIRING: the sessions are read once per report and looked up by name. A pairing whose
+    // session the daemon does not hold reads as no status, never a guessed one.
+    it("reads each pairing's file sync off one listing of every session", () => {
         const listing = sessionsByName([
-            { name: "intentic-work", status: "watching", alpha: {}, beta: {}, ignore: {} },
-            { name: "intentic-work-state", alpha: {}, beta: {}, ignore: {} },
+            // Mutagen leaves its zero status out of the JSON, and that zero is "disconnected".
+            { name: "intentic-work", alpha: {}, beta: {}, ignore: {} },
             { name: "someone-elses", status: "watching", alpha: {}, beta: {}, ignore: {} },
         ]);
         const built = buildReport(
@@ -69,11 +69,38 @@ describe("buildReport", () => {
             AGENT,
             1,
         );
-        // Mutagen leaves its zero status out of the JSON, and that zero is "disconnected".
-        expect(built.pairings.map((entry) => [entry.sandboxId, entry.mutagenStatus, entry.backupStatus])).toEqual([
-            ["work", "watching", "disconnected"],
-            ["gone", undefined, undefined],
+        expect(built.pairings.map((entry) => [entry.sandboxId, entry.mutagenStatus])).toEqual([
+            ["work", "disconnected"],
+            ["gone", undefined],
         ]);
+    });
+
+    // Said even when off, since a report without it is how a reader tells an older agent, which copies by itself. A
+    // session of it that is not paused is a copy being made; one left over where nobody wants a copy is not.
+    it("says how the copy of the sandbox's own state stands, wanted or not, and never for a project or ports alone", () => {
+        const state = (name: string, paused: boolean) => ({ name: `intentic-${name}-state`, paused, alpha: {}, beta: {}, ignore: {} });
+        const built = buildReport(
+            {
+                pairings: [
+                    pairing({ sandboxId: "off", localDir: "/w/off" }),
+                    pairing({ sandboxId: "rests", localDir: "/w/rests", stateCopy: { wanted: true, run: 5, at: 9 } }),
+                    pairing({ sandboxId: "copies", localDir: "/w/copies", stateCopy: { wanted: true, failure: "cut" } }),
+                    pairing({ sandboxId: "project", localDir: "/w/p", remoteDir: `${WORKSPACE_ROOT}/p`, project: true }),
+                    pairing({ sandboxId: "ports", mode: "mirror" }),
+                ],
+            },
+            sessionsByName([state("off", false), state("rests", true), state("copies", false)]),
+            AGENT,
+            1,
+        );
+        expect(built.pairings.map((entry) => entry.stateCopy)).toEqual([
+            { wanted: false },
+            { wanted: true, run: 5, at: 9 },
+            { wanted: true, failure: "cut", copying: true },
+            undefined,
+            undefined,
+        ]);
+        expect(report({ pairings: [pairing({ sandboxId: "off", localDir: "/w/off" })] }).pairings[0]?.stateCopy).toEqual({ wanted: false });
     });
 });
 

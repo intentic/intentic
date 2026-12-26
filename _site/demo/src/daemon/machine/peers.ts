@@ -5,6 +5,7 @@ import { type PeerPairingAnswer, SHORT_CODE_ALPHABET, SHORT_CODE_LENGTH, type Sy
 import { refuse } from "@intentic/contract-serve";
 import { demoDevices, switchDemoPairings } from "../../fixture/devices";
 import { ruledPhones } from "../../fixture/phones/phoneRules";
+import { demoStateCopyStatus } from "../../stateCopy";
 import { pause, pushDomains } from "./machineKit";
 
 // The machines on the other end of this sandbox's doors (the daemon's hosts/, phones/, runners/, sync/): the desktop
@@ -27,20 +28,27 @@ const shortCode = (): string =>
 const token = (prefix: string): string => `${prefix}_${crypto.randomUUID().replaceAll(`-`, ``)}`;
 
 // Desktop sync: the machines holding this sandbox's files, read off the devices fixture's own reports, so the badge,
-// the Add device card and the Devices page agree about who syncs. A revoked key drops its machine here and its folder
-// there.
+// the Add device card and the Devices page agree about who syncs. A machine posts each sandbox its own folders and ports
+// and no other's. A revoked key drops its machine here and its folder there.
 const revokedMachines = new Set<string>();
 
 const syncReports = (): NonNullable<SyncStatus[`machines`]> =>
-    demoDevices(Date.now()).flatMap((device) =>
-        device.report !== undefined && device.report.pairings.some((pairing) => pairing.sandboxId === `demo`) && !revokedMachines.has(device.report.hostname)
-            ? [device.report]
-            : [],
-    );
+    demoDevices(Date.now()).flatMap(({ report }) => {
+        const pairings = (report?.pairings ?? []).filter((pairing) => pairing.sandboxId === `demo`);
+        return report === undefined || pairings.length === 0 || revokedMachines.has(report.hostname)
+            ? []
+            : [{ ...report, pairings, ports: report.ports.filter((port) => port.sandboxId === `demo`) }];
+    });
 
 export const syncStatus = (): SyncStatus => {
     const machines = syncReports();
-    return { enrolled: machines.length > 0, syncing: machines.some((report) => report.pairings.some((pairing) => pairing.mode === `sync`)), available: true, machines };
+    return {
+        enrolled: machines.length > 0,
+        syncing: machines.some((report) => report.pairings.some((pairing) => pairing.mode === `sync`)),
+        available: true,
+        machines,
+        stateCopy: demoStateCopyStatus(Date.now()),
+    };
 };
 
 /** A pairing for the Add device card's command; a mirror is what was asked when the card asks for one. */

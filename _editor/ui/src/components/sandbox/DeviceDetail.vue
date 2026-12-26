@@ -13,8 +13,6 @@ import CopyButton from "../primitives/CopyButton.vue";
 import Icon from "../primitives/Icon.vue";
 import SandboxLogo from "./SandboxLogo.vue";
 import {
-    backupState,
-    backupTone,
     type CardPart,
     type CardTone,
     cardOrder,
@@ -33,6 +31,7 @@ import {
     portNote,
     portsLine,
     sandboxGroups,
+    stateCopyNews,
 } from "./deviceDetail.js";
 import { runnerLine } from "./deviceRunner.js";
 import type { StatusVariant } from "../feedback/statusBadge.js";
@@ -200,12 +199,6 @@ const items = computed<Item[]>(() => [
 ]);
 const itemKey = (item: Item): string => (item.kind === `card` ? item.group.sandboxId : `:idle`);
 
-// Backup is silent when healthy, since another quiet grey word here would be noise; a stopped one is said on the line.
-const backupNews = (folder: DeviceFolderRow | undefined): string | undefined =>
-    folder === undefined || backupState(folder) === undefined || backupTone(backupState(folder)) === `success`
-        ? undefined
-        : t(`ui.deviceDetail.backup`, { folder: backupState(folder) });
-
 // Scrolls to and flashes the block of the sandbox holding a contested port; scoped by `uid` since a page
 // can render one of these per device and ids would otherwise collide.
 // Long enough to find the row after the scroll settles, short enough to be gone before it's furniture.
@@ -333,7 +326,9 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
                                 </span>
                                 <span v-else class="shrink-0" :class="partClass(part)" v-tooltip.top="part.hint">{{ part.text }}</span>
                             </template>
-                            <span v-if="backupNews(item.group.folder)" class="shrink-0 text-warning">{{ backupNews(item.group.folder) }}</span>
+                            <span v-if="stateCopyNews(item.group.folder)" class="shrink-0 text-warning" v-tooltip.top="stateCopyNews(item.group.folder)?.why">{{
+                                stateCopyNews(item.group.folder)?.text
+                            }}</span>
                         </span>
                     </div>
                     <!-- Nothing synced yet, and this sandbox can start it here: the offer stands where the folder would. -->

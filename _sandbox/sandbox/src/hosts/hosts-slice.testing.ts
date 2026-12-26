@@ -33,6 +33,8 @@ export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
         hostHub: unstubbed<HostsSlice["hostHub"]>("hostHub", { connected: () => [] }),
         // No computer the owner was told is away, which the hosts roster asks of every card it lists.
         computersAway: unstubbed<HostsSlice["computersAway"]>("computersAway", { away: () => undefined }),
+        // No copy of the sandbox's own state is waiting for its disk, which the sync status says.
+        stateCopy: unstubbed<HostsSlice["stateCopy"]>("stateCopy", { status: () => ({}) }),
         // No tunnel is open, which the ports list asks on every read.
         deviceTunnels: unstubbed<HostsSlice["deviceTunnels"]>("deviceTunnels", { ports: () => new Set<number>(), list: () => [] }),
         // The real leases: the devices door and a computer's own socket both ask them of a call that uses a phone.

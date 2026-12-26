@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { Log } from "@intentic/local-agent";
 import { type SyncChanges, SyncChangesSchema } from "@intentic/sandbox-contract/schemas/devices";
+import { type SyncStateCopy, syncStateCopyWord } from "@intentic/sandbox-contract/sync/state-copy";
 
 /* A CHANGE IN THE SANDBOX ASKS FOR A CYCLE, rather than waiting for Mutagen's next scan of /work (2026-11-24). The
    sandbox endpoint has no recursive watcher, so its own scan was the only thing that noticed an agent's edit: every
@@ -9,7 +10,10 @@ import { type SyncChanges, SyncChangesSchema } from "@intentic/sandbox-contract/
    this follows it, one held request per sandbox, asking Mutagen to flush that sandbox's workspace sessions when it
    moves. Its scan then only backs that up, at SIGNALLED_POLL_SECONDS, and only on a sandbox that has answered here: an
    older one answers this route 403 (its sync token reaches no route it never declared) or 404, keeps the 2-second scan,
-   and is asked again every UNSUPPORTED_RECHECK_MS in case it was updated. */
+   and is asked again every UNSUPPORTED_RECHECK_MS in case it was updated.
+
+   The same answer says what the sandbox wants of the copy of its own state (state-copy.ts, 2026-12-26), which is no
+   change of its files and asks for no flush. */
 
 // How long the daemon is asked to hold; it holds 25 s itself, so this is only an upper bound on the wait.
 const HOLD_TIMEOUT_MS = 40_000;
@@ -31,7 +35,8 @@ export const fetchSyncChanges = async (
     signal: AbortSignal,
     fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<ChangesAnswer> => {
-    const query = last === undefined ? "" : `?after=${last.generation}&epoch=${encodeURIComponent(last.epoch)}`;
+    const query =
+        last === undefined ? "" : `?after=${last.generation}&epoch=${encodeURIComponent(last.epoch)}&copy=${encodeURIComponent(syncStateCopyWord(last.stateCopy))}`;
     const response = await fetchImpl(`${base.replace(/\/$/, "")}/system/sync/changes${query}`, {
         headers: { "x-intentic-sync": syncToken },
         signal: AbortSignal.any([signal, AbortSignal.timeout(HOLD_TIMEOUT_MS)]),
@@ -120,6 +125,10 @@ export interface FollowSeams {
     readonly changed: () => void;
     // Said on every answer, so the caller records a sandbox that started or stopped pushing.
     readonly supported: (pushes: boolean) => void;
+    // What an answer said of the state copy; undefined from a sandbox older than the choice.
+    readonly stateCopy: (said: SyncStateCopy | undefined) => void;
+    // The sandbox did not answer, or has no such route.
+    readonly lost: () => void;
     readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
@@ -159,6 +168,7 @@ export const followSyncChanges = async (seams: FollowSeams, signal: AbortSignal)
             }
             failures += 1;
             last = undefined;
+            seams.lost();
             await rest(seams, retryDelayMs(failures), signal);
             continue;
         }
@@ -166,6 +176,7 @@ export const followSyncChanges = async (seams: FollowSeams, signal: AbortSignal)
         if (answer.kind === "unsupported") {
             last = undefined;
             seams.supported(false);
+            seams.lost();
             await rest(seams, UNSUPPORTED_RECHECK_MS, signal);
             continue;
         }
@@ -173,6 +184,7 @@ export const followSyncChanges = async (seams: FollowSeams, signal: AbortSignal)
         if (movedSince(last, answer.changes)) {
             seams.changed();
         }
+        seams.stateCopy(answer.changes.stateCopy);
         last = answer.changes;
     }
 };

@@ -1,7 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { clearableOnDevice } from "@intentic/sandbox-contract/schemas/devices";
 import type { Pairing } from "../config.js";
-import { CONFLICT_PATHS_MAX, conflictsFrom, convergePlan, forwardSessionName, healConflictOf, listedSessions, type LiveSession, ownershipOf, restartsDaemonFor, startsDaemonFor, terminateTargetsIn, terminationTargets, parseForwardNames, parseForwardPorts, parseOrphanForwardNames, parseOrphanSyncNames, sessionCycled, sessionName, sessionSpec, settlesFirst, strayBackupSessions, syncMode, syncSessionNames, SIGNALLED_POLL_SECONDS } from "../mutagen.js";
+import { CONFLICT_PATHS_MAX, conflictsFrom, convergePlan, forwardSessionName, healConflictOf, listedSessions, type LiveSession, ownershipOf, restartsDaemonFor, startsDaemonFor, terminateTargetsIn, terminationTargets, parseForwardNames, parseForwardPorts, parseOrphanForwardNames, parseOrphanSyncNames, sessionCycled, sessionName, sessionSpec, settlesFirst, stateSessionName, syncMode, syncSessionNames, SIGNALLED_POLL_SECONDS, wantedSessionNames } from "../mutagen.js";
 import { IGNORES, PROJECT_IGNORES } from "../ssh.js";
 import { ignoreMatcher } from "../ignores/residue.js";
 import { join } from "node:path";
@@ -102,19 +102,22 @@ test("parseForwardNames keeps this agent's forwards, of one sandbox alone when a
     expect(parseForwardNames(listed, "me", "sandbox-a-b")).toEqual([ab]);
 });
 
-// A project folder is the owner's own, so a state backup writing into it is surplus whoever created it, and the one
-// thing retired; a workspace pairing's backup is never touched, and nothing is retired that does not exist.
-describe("strayBackupSessions", () => {
-    const project = { sandboxId: "sandbox-first.example.dev", project: true as const };
-    const backup = `${sessionName(project.sandboxId)}-state`;
+// The copy of a sandbox's own state is kept only where the sandbox says a person turned it on. Every workspace pairing had
+// one from agents before 2026-12-26, and nobody had chosen it: the orphan sweep ends whatever these names leave out.
+describe("wantedSessionNames", () => {
+    const workspace = { sandboxId: "sandbox-first.example.dev" };
+    const [files, state] = [sessionName(workspace.sandboxId), stateSessionName(workspace.sandboxId)];
 
-    it("names a project pairing's live state backup, never a workspace pairing's, and nothing when none runs", () => {
-        expect(strayBackupSessions(project, [backup])).toEqual([backup]);
-        expect(strayBackupSessions({ sandboxId: project.sandboxId }, [backup])).toEqual([]);
-        expect(strayBackupSessions(project, [])).toEqual([]);
-        // The orphan sweep retires it too, since a project claims one session name alone.
-        expect(syncSessionNames(project)).toEqual([sessionName(project.sandboxId)]);
-        expect(syncSessionNames({ sandboxId: project.sandboxId })).toEqual([sessionName(project.sandboxId), backup]);
+    it("names the state copy's session only while it is wanted, and never for a project's folder", () => {
+        expect(wantedSessionNames(workspace)).toEqual([files]);
+        expect(wantedSessionNames({ ...workspace, stateCopy: { wanted: false, run: 7, at: 1 } })).toEqual([files]);
+        expect(wantedSessionNames({ ...workspace, stateCopy: { wanted: true } })).toEqual([files, state]);
+        expect(wantedSessionNames({ ...workspace, project: true, stateCopy: { wanted: true } })).toEqual([files]);
+    });
+
+    it("leaves it in reach of what pauses and ends a pairing's sessions either way", () => {
+        expect(syncSessionNames(workspace)).toEqual([files, state]);
+        expect(syncSessionNames({ ...workspace, project: true })).toEqual([files]);
     });
 });
 
@@ -496,7 +499,7 @@ describe("moveSessions", () => {
         expect(moved).toMatchObject({ ended: true, remade: [] });
         expect(moved.carried.map((session) => session.name)).toEqual(["intentic-a", "intentic-a-state"]);
         expect(calls).toEqual([
-            // The backup was paused before the move, so its pause is the owner's; the main session's is the move's own.
+            // The state's session was paused before the move, so its pause is the owner's; the main session's is the move's own.
             // Declared before the move pauses anything, so no cut-short move can leave it unsaid.
             "declare paused intentic-a-state",
             "shared sync pause sync_a",

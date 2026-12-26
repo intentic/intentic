@@ -142,7 +142,7 @@ export const placementOf = (flags: Pick<SetupFlags, "remoteDir" | "project">): P
     }
     if (!flags.project && remoteDir !== undefined) {
         throw new Error(
-            `--remote-dir ${remoteDir} is a project folder, so pass --project as well: it is what keeps the sandbox's state backup and git history out of the folder.`,
+            `--remote-dir ${remoteDir} is a project folder, so pass --project as well: it is what keeps the sandbox's own state and git history out of the folder.`,
         );
     }
     return flags.project ? { remoteDir, project: true } : {};
@@ -190,7 +190,7 @@ const setup = buildCommand<SetupGiven>({
             },
             project: {
                 kind: "boolean",
-                brief: "The local dir is your own project: sync it into --remote-dir with no state backup and no git bridge writing into it",
+                brief: "The local dir is your own project: sync it into --remote-dir with no git bridge and no copy of the sandbox's own state writing into it",
             },
             transport: {
                 kind: "parsed",

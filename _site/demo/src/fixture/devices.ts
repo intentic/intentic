@@ -4,6 +4,7 @@ import type { EgressOwnerKeysRead } from "@intentic/sandbox-contract/schemas/egr
 import { demoQuiet, deskEdition } from "../mode";
 import { DEMO_DAEMON_ORIGIN } from "../transport";
 import { demoDeviceReach } from "../deviceReach";
+import { demoStateCopy } from "../stateCopy";
 
 // One of the owner's own computers, as the daemon's device registry reports it. The Devices tab used to answer
 // "the demo fixture doesn't serve GET /system/devices", so every control under a paired folder — pause, unpair,
@@ -23,7 +24,6 @@ const PAIRING: NonNullable<Device[`report`]>[`pairings`][number] = {
     localDir: `/home/ada/intentic/acme-shop`,
     mirroring: `on`,
     mutagenStatus: `watching`,
-    backupStatus: `watching`,
     conflicts: 3,
     conflictedPaths: [
         { path: `packages/acceptance`, local: `untracked`, sandbox: `deleted`, nature: `derived-leftover` },
@@ -40,7 +40,6 @@ const SYNCED_ELSEWHERE: NonNullable<Device[`report`]>[`pairings`][number] = {
     localDir: `/home/ada/intentic/billing-api`,
     mirroring: `on`,
     mutagenStatus: `watching`,
-    backupStatus: `watching`,
     paused: true,
 };
 
@@ -53,7 +52,6 @@ const RUNS_HERE: NonNullable<Device[`report`]>[`pairings`][number] = {
     localDir: `C:\\Users\\ada\\intentic\\docs-site`,
     mirroring: `on`,
     mutagenStatus: `watching`,
-    backupStatus: `watching`,
 };
 
 const AGENT = { running: true, pid: 48211, build: `1.275.0`, installed: `1.275.0` };
@@ -234,6 +232,8 @@ const pairingsOn = (hostId: string): Pairing[] =>
         .filter((pairing) => !demoState.removed.has(pairing.sandboxId) && !demoState.unpaired.has(pairing.sandboxId))
         .map((pairing) => ({
             ...pairing,
+            // A folder of another sandbox has its own to say; none of theirs turned the copy on.
+            ...(pairing.sandboxId === `demo` ? demoStateCopy(Date.now()) : { stateCopy: { wanted: false } }),
             paused: demoState.paused.get(pairing.sandboxId) ?? pairing.paused,
             mirroring: demoState.mirroring.get(pairing.sandboxId) ?? pairing.mirroring,
         }));
@@ -692,7 +692,7 @@ const allDevices = (now: number): Device[] => [
             hostname: `studio-mac`,
             os: `darwin`,
             pairings: [
-                { sandboxId: `design-system`, mode: `sync`, localDir: `/Users/ada/intentic/design-system`, mirroring: `on`, mutagenStatus: `watching`, backupStatus: `watching` },
+                { sandboxId: `design-system`, mode: `sync`, localDir: `/Users/ada/intentic/design-system`, mirroring: `on`, mutagenStatus: `watching` },
             ],
             ports: [],
             // The sync agent is installed and not running: what the board's amber edge is for.

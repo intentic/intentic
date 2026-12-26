@@ -24,7 +24,7 @@ import { type AgentMemory, latestMemoryReading, memoryLine } from "./resident/me
 import { readResident } from "./resident/supervision.js";
 import { registeredDistro } from "./environments/wsl.js";
 import { pairingKey, pairingSlugs, readState } from "./sync/config.js";
-import { existingSyncSessions, runMutagen, syncSessionNames } from "./sync/mutagen.js";
+import { existingSyncSessions, runMutagen, sessionName, syncSessionNames } from "./sync/mutagen.js";
 import { deviceReport, pairedMutagen } from "./sync/report.js";
 import { MACHINE_VERSION } from "./version.js";
 import { keyringLine, keyringStatusLine, type KeyringStatusLine, readKeyringSummary } from "./keyring/keyring-status.js";
@@ -203,11 +203,26 @@ const portItem = (port: DevicePort): Item => {
 };
 
 // The report carries a pairing's remote dir rather than its kind; the two only ever come together (config.ts
-// pairingProblem), so a folder under /work is a project pairing's, and it has no backup session to look for.
+// pairingProblem), so a folder under /work is a project pairing's.
 const reportedKind = (pairing: DevicePairing): { readonly sandboxId: string; readonly project?: true } =>
     pairing.remoteDir === undefined || pairing.remoteDir === WORKSPACE_ROOT ? { sandboxId: pairing.sandboxId } : { sandboxId: pairing.sandboxId, project: true };
 
-// What a sync pairing's two sessions say, as a list of things that can be wrong, each with how bad it is. A count is
+// The copy of the sandbox's own state, a line only where it was turned on for the sandbox: when it was last made, or why
+// it was not.
+const stateCopySaid = (copy: DevicePairing["stateCopy"], now: number): readonly [Tone, string] | undefined => {
+    if (copy?.wanted !== true) {
+        return undefined;
+    }
+    if (copy.failure !== undefined) {
+        return ["warn", `the last copy of the sandbox's own state did not finish (${copy.failure}); it is tried again by itself`];
+    }
+    if (copy.copying === true) {
+        return ["ok", "copying the sandbox's own state here"];
+    }
+    return ["ok", copy.at === undefined ? "the sandbox's own state is copied here once its disk is quiet" : `the sandbox's own state copied here ${Math.max(0, Math.round((now - copy.at) / 60_000))} min ago`];
+};
+
+// What a sync pairing says of its files, as a list of things that can be wrong, each with how bad it is. A count is
 // printed only when it IS a count: `conflicts` is absent whenever Mutagen has none (protobuf JSON omits an empty
 // list), never a number to interpolate. A missing session is said and marked as a failure, never blanked.
 const fileSyncState = (pairing: DeviceReport["pairings"][number]): readonly (readonly [Tone, string] | undefined)[] => [
@@ -215,14 +230,7 @@ const fileSyncState = (pairing: DeviceReport["pairings"][number]): readonly (rea
     // clobbering.
     pairing.paused === true ? ["warn", "paused"] : pairing.mutagenStatus === undefined ? ["fail", "no file-sync session, this folder is not syncing"] : ["ok", pairing.mutagenStatus],
     pairing.conflicts === undefined || pairing.conflicts === 0 ? undefined : ["fail", plural(pairing.conflicts, "conflict")],
-    // The backup's own word, a failure when missing for the same reason as the line above: the value of this session
-    // is being there on the day the sandbox is not, and silent absence reads identically to healthy. A project folder
-    // has none to miss.
-    pairing.paused === true || reportedKind(pairing).project === true
-        ? undefined
-        : pairing.backupStatus === undefined
-          ? ["fail", "backup not running, this sandbox's own state is not being copied here"]
-          : ["ok", `backup ${pairing.backupStatus}`],
+    stateCopySaid(pairing.stateCopy, Date.now()),
     // Why it is paused, when the drive is the reason: the one pause the owner can end, by freeing room.
     pairing.lowDisk === undefined ? undefined : ["fail", lowDiskSaid(pairing.lowDisk)],
     ...(pairing.bridgeHolds ?? []).map((hold): readonly [Tone, string] => ["warn", bridgeHoldSaid(hold, Date.now())]),
@@ -439,10 +447,8 @@ const drawSync = (ui: Ui, report: DeviceReport): Footnote[] => {
 // all-or-nothing, so the raw listing (--verbose) asks only for the sessions that exist.
 const drawSessions = async (ui: Ui, mutagen: string, verbose: boolean): Promise<void> => {
     const syncing = (await readState()).pairings.filter((pairing) => pairing.mode === "sync");
-    // Both of a pairing's sessions: the workspace and the state backup that rides beside it. Listing only the first
-    // would report a healthy sync while the backup was not running at all.
-    const wanted = syncing.flatMap((pairing) => syncSessionNames(pairing));
-    const answered = syncing.length === 0 ? [] : existingSyncSessions(mutagen, wanted);
+    // The state copy's is listed where there is one and never missed: it exists only once a first copy was made.
+    const answered = syncing.length === 0 ? [] : existingSyncSessions(mutagen, syncing.flatMap((pairing) => syncSessionNames(pairing)));
     // A daemon that is not running is said as that, never started by asking (sync/mutagen-env.ts) and never read as
     // every session missing; Mutagen's own listings would only fail on it.
     if (answered === undefined) {
@@ -451,7 +457,7 @@ const drawSessions = async (ui: Ui, mutagen: string, verbose: boolean): Promise<
         return;
     }
     const live = new Set(answered);
-    const missing = syncing.filter((held) => !syncSessionNames(held).every((name) => live.has(name)));
+    const missing = syncing.filter((held) => !live.has(sessionName(pairingKey(held))));
     if (missing.length > 0) {
         ui.section("file sync");
         ui.items(
@@ -471,7 +477,7 @@ const drawSessions = async (ui: Ui, mutagen: string, verbose: boolean): Promise<
     ui.suspend();
     try {
         if (live.size > 0) {
-            runMutagen(mutagen, ["sync", "list", ...wanted.filter((name) => live.has(name))]);
+            runMutagen(mutagen, ["sync", "list", ...live]);
         }
         runMutagen(mutagen, ["forward", "list"]);
     } finally {

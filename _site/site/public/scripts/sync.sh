@@ -1,7 +1,7 @@
 #!/bin/sh
 # User-level Mutagen sync/port forwarding; bootstrap compatible intentic-machine, then hand over to sync setup and self-update.
 # Redeem /sync/<SANDBOX_HOST>/<CODE> or use legacy SANDBOX_URL/PAIR_TOKEN env inputs; SYNC_DIR selects the local folder.
-# SYNC_PROJECT marks an owner's project at SYNC_REMOTE_DIR, avoiding sandbox-state backups/git bridging; TAKEOVER replaces another device.
+# SYNC_PROJECT marks an owner's project at SYNC_REMOTE_DIR, with no copy of the sandbox's own state and no git bridge; TAKEOVER replaces another device.
 # AGENT_BIN overrides for dev; INTENTIC_AGENT_ONLY=1 installs without enrolling. sync uninstall stops sync; uninstall --purge removes the agent.
 set -eu
 

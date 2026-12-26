@@ -27,11 +27,11 @@ export const KIT_SANDBOXES: readonly DeviceSandboxRow[] = [
     { slug: `lab`, name: `lab`, running: false, image: `ghcr.io/intentic/sandbox:2.2.9`, tunnelRunning: false },
     { slug: `hold`, name: `hold`, running: true, image: `ghcr.io/intentic/sandbox:2.3.1`, tunnelRunning: true },
 ];
-// Healthy rows state both sync and backup explicitly; omitting one would misread as not backed up.
+// Healthy rows state their sync explicitly; omitting it would misread as not syncing.
 // Third row: mirroring off, no ports — an empty list also means a quiet sandbox, not a fault — and paused because the
 // laptop's drive is nearly full, with one repo whose git history stopped following: the two holds the device sets itself.
 export const KIT_PAIRINGS: readonly DeviceFolderRow[] = [
-    { sandboxId: `work-intentic-dev`, mode: `sync`, localDir: `/home/ada/intentic/work`, mutagenStatus: `watching`, backupStatus: `watching` },
+    { sandboxId: `work-intentic-dev`, mode: `sync`, localDir: `/home/ada/intentic/work`, mutagenStatus: `watching` },
     // The conflict shape this product actually produces, and the one it produces most: an agent moved package
     // directories in the sandbox, and each is held here by build output nothing syncs — beside one real disagreement,
     // since a folder carrying both is what makes the two sentences have to coexist.
@@ -52,7 +52,6 @@ export const KIT_PAIRINGS: readonly DeviceFolderRow[] = [
         mode: `sync`,
         localDir: `/home/ada/intentic/hold`,
         mutagenStatus: `watching`,
-        backupStatus: `watching`,
         mirroring: `off`,
         paused: true,
         lowDisk: { freeBytes: 3.1 * 1024 ** 3, totalBytes: 953 * 1024 ** 3 },

@@ -3,7 +3,6 @@ import { dirname, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import { parseJsonOr } from "@intentic/base/json";
-import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import type { DeviceConflict, DeviceConflictChange, DeviceConflictNature } from "@intentic/sandbox-contract/schemas/devices";
 import type { Log } from "@intentic/local-agent";
 import { adoptFolder } from "./project/adopt.js";
@@ -25,7 +24,7 @@ import {
     sweepDerivedResidue,
 } from "./ignores/residue.js";
 import { bridgeClones } from "./bridge/git-bridge.js";
-import { BACKUP_IGNORES, ignoresFor, mutagenSshPath, sanitizeId, sshTransportAnswers } from "./ssh.js";
+import { ignoresFor, mutagenSshPath, sanitizeId, sshTransportAnswers } from "./ssh.js";
 import { deviceSymlinks, type SymlinkMode } from "./symlinks.js";
 
 // How long one blocking Mutagen call may run before it is abandoned. Generous, since a loaded laptop's daemon can take
@@ -53,7 +52,7 @@ const OWNER_LABEL = "intentic-owner";
 const SANDBOX_LABEL = "intentic-sandbox";
 const KIND_LABEL = "intentic-kind";
 
-// The workspace (or project) sync, the state backup beside it, a port forward.
+// The workspace (or project) sync, the state copy beside it (changes/state-copy.ts), a port forward.
 export type SessionKind = "sync" | "state" | "forward";
 
 export interface SessionLabels {
@@ -88,17 +87,24 @@ export const ownershipOf = (labels: Readonly<Record<string, string>> | undefined
 // named `intentic-<sandbox>--<name>-<hash>`; none is made any more, and the orphan sweep ends one left behind.
 export const sessionName = (key: string): string => `${SESSION_PREFIX}${sanitizeId(key)}`;
 
-// The backup session's name, carrying the sandbox's state dir one-way. Hangs off the workspace session's name
-// rather than its own prefix, so prefix-based sweeps (oursIn, parseOrphanSyncNames) still find it.
-export const backupSessionName = (key: string): string => `${sessionName(key)}-state`;
+// The state copy's session, carrying the sandbox's state dir one-way (changes/state-copy.ts). Hangs off the workspace
+// session's name rather than its own prefix, so prefix-based sweeps (oursIn, parseOrphanSyncNames) still find it.
+export const stateSessionName = (key: string): string => `${sessionName(key)}-state`;
 
-// A pairing's sync sessions, workspace then backup; pause, resume, terminate and the orphan sweep all act on these names
-// together. A project pairing has the workspace session alone: its folder is the owner's project, and the backup would
-// write the sandbox's state into it. Naming a session that does not exist is not harmless either, since
+// Every session a pairing may have here, the workspace's first: what a pause and an end reach. The state copy's exists
+// only once a person turned it on for the sandbox, so a name of these is looked up before it is handed to Mutagen:
 // `sync terminate a b` fails whole on one unresolved name.
 export const syncSessionNames = (pairing: Pick<Pairing, "sandboxId" | "project">): readonly string[] => {
     const key = pairingKey(pairing);
-    return isProjectPairing(pairing) ? [sessionName(key)] : [sessionName(key), backupSessionName(key)];
+    return isProjectPairing(pairing) ? [sessionName(key)] : [sessionName(key), stateSessionName(key)];
+};
+
+// The sessions a pairing is to have, which the orphan sweep keeps. The state copy's only while the sandbox says it is
+// wanted, so the sweep is what ends one nobody asked for: an older agent's, which every workspace pairing had
+// (2026-12-26), one turned off, and one in a project's folder, which is its owner's own. Ending it removes no file.
+export const wantedSessionNames = (pairing: Pick<Pairing, "sandboxId" | "project" | "stateCopy">): readonly string[] => {
+    const key = pairingKey(pairing);
+    return pairing.stateCopy?.wanted === true && !isProjectPairing(pairing) ? [sessionName(key), stateSessionName(key)] : [sessionName(key)];
 };
 
 // One forward session per port, deterministically named so reconcile can target it without querying Mutagen's
@@ -324,21 +330,21 @@ export interface SyncSessionSpec {
     readonly localDir: string;
     readonly remote: SandboxEndpoint;
     readonly remoteDir: string;
-    // Two-way for the both-edited workspace; one-way replica for the backup, whose only writer is the sandbox; one-way
+    // Two-way for the both-edited workspace; one-way replica for the state copy, whose only writer is the sandbox; one-way
     // safe for a copy-first project (syncMode).
     readonly mode: SyncSessionMode;
     readonly ignores: readonly string[];
-    // Which end is alpha: Mutagen's one-way modes always propagate alpha→beta, so the backup must put the sandbox
+    // Which end is alpha: Mutagen's one-way modes always propagate alpha→beta, so the state copy must put the sandbox
     // first. Getting this backwards would not fail loudly, it would silently overwrite the sandbox's state with the
     // laptop's.
     readonly from: "local" | "sandbox";
     // Links are carried only where this device can create them (symlinks.ts). Where it cannot, they are left out
     // rather than failed on every cycle.
     readonly symlinks: SymlinkMode;
-    // Seconds between the sandbox side's own scans (SANDBOX_POLL_SECONDS, BACKUP_POLL_SECONDS). That side is only ever
-    // polled (SANDBOX_WATCH_MODE), so this is both how late a change made there arrives and how often one can cost this
-    // device a cycle.
-    readonly pollSeconds: number;
+    // Seconds between the sandbox side's own scans (SANDBOX_POLL_SECONDS). That side is only ever polled
+    // (SANDBOX_WATCH_MODE), so this is both how late a change made there arrives and how often one can cost this device a
+    // cycle. Absent where neither end is watched or polled, and a cycle runs only when one is asked for (the state copy).
+    readonly pollSeconds?: number;
     // Who made it, for which sandbox, as what (OWNER_LABEL). Absent from a spec built only to compare a session against,
     // and then not compared either; present on every spec the watcher converges.
     readonly labels?: SessionLabels | undefined;
@@ -370,22 +376,6 @@ export const sessionSpec = (pairing: Pairing & { readonly localDir: string }, sy
     ...(owner === undefined ? {} : { labels: sessionLabels(pairing.sandboxId, "sync", owner) }),
 });
 
-// Mirrors the sandbox's state dir into `<localDir>/.intentic`, one-way, sandbox first — the daemon is the only
-// writer. Halts rather than emptying beta when alpha's root disappears, so a mid-rebuild sandbox isn't read as a
-// deleted backup. Never for a project pairing (syncSessionNames says why).
-const backupSpec = (pairing: Pairing & { readonly localDir: string }, symlinks: SymlinkMode, owner?: string): SyncSessionSpec => ({
-    name: backupSessionName(pairingKey(pairing)),
-    localDir: join(pairing.localDir, STATE_DIR),
-    remote: pairingEndpoint(pairing),
-    remoteDir: `${WORKSPACE_ROOT}/${STATE_DIR}`,
-    mode: "one-way-replica",
-    ignores: BACKUP_IGNORES,
-    from: "sandbox",
-    symlinks,
-    pollSeconds: BACKUP_POLL_SECONDS,
-    ...(owner === undefined ? {} : { labels: sessionLabels(pairing.sandboxId, "state", owner) }),
-});
-
 // Seconds between the sandbox endpoint's own scans. Mutagen's default is 10, and that number is the whole latency of a
 // change made in the sandbox reaching the device: Mutagen's Linux agent has no recursive watcher, so the poll is what
 // notices. The device's own end is left at the default, since Windows and macOS watch recursively for real.
@@ -410,22 +400,15 @@ const sandboxPollSeconds = (pairing: Pick<Pairing, "changeSignalSince">): number
 // watches on the 50 paths that changed last, after the first change (an idle agent holds none, which is how it once
 // measured as unwatched), and rescans the whole tree on every write to one of them, at most 10 ms apart. A file written
 // all the time (a growing transcript, a log, a dev database) then drives a cycle per write here whatever the interval
-// says: measured, the state backup at a 60 s interval still ran 312 cycles in three minutes. Forced polling makes the
-// interval the bound it reads as, one change cycle per interval at most, at the price of a hot file's change waiting
+// says: measured over a sandbox's own state, a 60 s interval still ran 312 cycles in three minutes. Forced polling makes
+// the interval the bound it reads as, one change cycle per interval at most, at the price of a hot file's change waiting
 // for the next tick like any other.
 const SANDBOX_WATCH_MODE = "force-poll";
 
-// THE STATE BACKUP IS A COPY NOBODY WATCHES, so it is not polled like the workspace. While agents work, the state dir
-// changes every second (each conversation's transcript grows with every message), so every scan that finds a change is
-// a cycle, and each cycle re-reads every grown transcript whole on both ends (Mutagen's rsync) and writes it into
-// `<folder>/.intentic`. That folder sits inside the workspace session's root, whose watcher wakes on every write there,
-// ignored or not, and runs a whole workspace cycle of its own. Measured on Windows with three agents' worth of churn:
-// scanned every 2 s (and on every transcript write), the Mutagen daemon spent 30% of a core, 1.8 backup and 2.6
-// workspace cycles a second.
-// Ten minutes, not the minute it was until 2026-12-26: the state dir there had grown to 47,500 files and 15 GB, and each
-// minute stat every one of them and read about ten growing transcripts (86 MB) again from their first byte, 46 GB in 3.4
-// hours. What the longer wait risks is ten minutes of a copy that only matters once the sandbox's own disk is lost.
-const BACKUP_POLL_SECONDS = 600;
+// Neither end watched, polled or scanned but in a cycle that was asked for. Measured against Mutagen 0.18.1 by the
+// sandbox side's own file calls: none on being made, on a resume, on a reconnect or on a restart of the daemon, where a
+// forced poll scans on each of them, whatever its interval.
+const UNWATCHED_MODE = "no-watch";
 
 // What a session made without the flag polls at, and what protobuf JSON leaves out when it says nothing.
 const MUTAGEN_DEFAULT_POLL_SECONDS = 10;
@@ -435,9 +418,13 @@ const MUTAGEN_DEFAULT_POLL_SECONDS = 10;
 export const mutagenCreateArgs = (spec: SyncSessionSpec, paused: boolean): string[] => {
     const local = spec.localDir;
     const remote = mutagenUrl(spec.remote, spec.remoteDir);
-    // Which endpoint the SANDBOX is for this session, since the backup runs the other way round: polling the device
+    // Which endpoint the SANDBOX is for this session, since the state copy runs the other way round: polling the device
     // faster instead would cost a rescan of the laptop's disk and still leave the unwatched side on 10 seconds.
     const sandboxSide = spec.from === "local" ? "beta" : "alpha";
+    const watch =
+        spec.pollSeconds === undefined
+            ? ["--watch-mode", UNWATCHED_MODE]
+            : [`--watch-mode-${sandboxSide}`, SANDBOX_WATCH_MODE, `--watch-polling-interval-${sandboxSide}`, String(spec.pollSeconds)];
     return [
         "sync",
         "create",
@@ -452,10 +439,7 @@ export const mutagenCreateArgs = (spec: SyncSessionSpec, paused: boolean): strin
         spec.symlinks,
         ...(paused ? ["--paused"] : []),
         ...spec.ignores.flatMap((pattern) => ["--ignore", pattern]),
-        `--watch-mode-${sandboxSide}`,
-        SANDBOX_WATCH_MODE,
-        `--watch-polling-interval-${sandboxSide}`,
-        String(spec.pollSeconds),
+        ...watch,
         "--stage-mode-beta",
         "neighboring",
         // `from` decides which endpoint is alpha, since direction is endpoint order for a one-way session.
@@ -522,7 +506,7 @@ export interface LiveSession {
     readonly watch?: LiveWatch;
     // What tells one session from another under a shared name. Names are not unique; identifiers are.
     readonly identifier?: string;
-    // Both ends carry an optional host since a session may run either way (the backup's alpha is the sandbox);
+    // Both ends carry an optional host since a session may run either way (the state copy's alpha is the sandbox);
     // protobuf omits a local endpoint's host, so undefined means "this machine". `protocol` is `local`, `ssh` or
     // `docker` as Mutagen prints it; read with a fallback (liveProtocol), since nothing before this build compared it.
     readonly alpha: LiveEndpoint;
@@ -800,8 +784,8 @@ export const resumeSessions = async (mutagen: string, names: readonly string[]):
 };
 
 // Whether a live session joins the same two folders the spec does, in the same direction. Which endpoint should hold
-// what follows the spec's direction; a backup with reversed ends must never read as "close enough" — it would upload
-// instead of download. A remote dir that moved (a pairing set up again for another folder in the sandbox) is a
+// what follows the spec's direction; a state copy with reversed ends must never read as "close enough" — it would
+// upload instead of download. A remote dir that moved (a pairing set up again for another folder in the sandbox) is a
 // different pair of ends as much as a local one is, and so is the same folder reached another way: a session made over
 // ssh is replaced once its pairing reaches the sandbox through Docker, and the other way round.
 export const sameEnds = (session: Pick<LiveSession, "alpha" | "beta">, spec: SyncSessionSpec): boolean => {
@@ -833,17 +817,22 @@ const liveWatchMode = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, f
 const livePollSeconds = (session: Pick<LiveSession, "alpha" | "beta" | "watch">, from: SyncSessionSpec["from"]): number =>
     sandboxWatch(session, from)?.pollingInterval ?? session.watch?.pollingInterval ?? MUTAGEN_DEFAULT_POLL_SECONDS;
 
+// Whether a live session watches as the spec says: the sandbox's side on its forced poll, or neither side at all.
+const watchesAsSpec = (session: LiveSession, spec: SyncSessionSpec): boolean =>
+    spec.pollSeconds === undefined
+        ? liveWatchMode(session, "local") === UNWATCHED_MODE && liveWatchMode(session, "sandbox") === UNWATCHED_MODE
+        : liveWatchMode(session, spec.from) === SANDBOX_WATCH_MODE && livePollSeconds(session, spec.from) === spec.pollSeconds;
+
 // Whether the running session is what this build would create. Mutagen freezes config at `sync create` with no
 // edit verb, so a stale ignore list means a session that will never behave like this version says. The mode is part of
 // it: a project whose direction changed, or one an older agent created two-way, is recreated in the mode it now has.
-// So is how the sandbox side is scanned: a session an older agent made rescans on every write to a busy file, its
-// backup every two seconds besides, for as long as it runs.
+// So is how the sandbox side is scanned: a session an older agent made rescans on every write to a busy file for as long
+// as it runs.
 const sessionMatchesSpec = (session: LiveSession, spec: SyncSessionSpec): boolean => {
     return (
         sameEnds(session, spec) &&
         liveMode(session) === spec.mode &&
-        liveWatchMode(session, spec.from) === SANDBOX_WATCH_MODE &&
-        livePollSeconds(session, spec.from) === spec.pollSeconds &&
+        watchesAsSpec(session, spec) &&
         session.ignore.vcs !== true &&
         (session.ignore.paths ?? []).join("\n") === spec.ignores.join("\n") &&
         // A session made before the mode was pinned carries none, and that is portable. It must still match a portable
@@ -878,9 +867,10 @@ export const relabelBudget = (count: number): RelabelBudget => {
 
 // Converges the session to this build's spec: creates if missing, recreates if drifted, since recreating is the
 // only way to change ignores. Cheap when content already matches (a rescan, not a re-download); one made while the
-// pairing is held (holds.ts) is made paused. Answers whether both sessions now ARE the spec: false means something was
-// put off (a create that failed is thrown instead, a session waiting for its labels until a pass has room for it), and
-// the watcher tries again on its cadence rather than at its next start.
+// pairing is held (holds.ts) is made paused. Answers whether the session now IS the spec: false means something was put
+// off (a create that failed is thrown instead, a session waiting for its labels until a pass has room for it), and the
+// watcher tries again on its cadence rather than at its next start. The state copy's session is not this one's to make:
+// it is made as its first copy is (changes/state-copy.ts).
 export const ensureSyncSession = async (
     mutagen: string,
     pairing: Pairing,
@@ -902,16 +892,8 @@ export const ensureSyncSession = async (
         );
     }
     reportRepoIgnoreProblems(pairingKey(pairing), placed.localDir, isProjectPairing(pairing), log);
-    // Both sessions, converged in order, sequential since they share one ssh transport and daemon; workspace first
-    // since that's what the user is waiting on. An unreachable sandbox leaves both alone, never half-converged.
-    let converged = true;
-    const answers = transportAnswers(pairing);
-    const clones = bridgeClones(pairing);
-    for (const spec of sessionSpecs(placed, symlinks.mode, sessionOwner())) {
-        converged = (await convergeSession(mutagen, spec, { log, answers, relabels, held, clones })) && converged;
-    }
-    retireStrayBackup(mutagen, pairing, log);
-    return converged;
+    const spec = sessionSpec(placed, symlinks.mode, sessionOwner());
+    return await convergeSession(mutagen, spec, { log, answers: transportAnswers(pairing), relabels, held, clones: bridgeClones(pairing) });
 };
 
 // A folder that already held files when it was set up (config.ts `adoptFolder`) is made to agree with the sandbox's copy
@@ -943,30 +925,6 @@ const adoptBeforeFirstSession = async (mutagen: string, pairing: Pairing & { rea
     }
     await clearAdoptFolder(key);
     return true;
-};
-
-// What one pairing's sessions should be, in the order they are converged; labelled when an owner is given.
-export const sessionSpecs = (pairing: Pairing & { readonly localDir: string }, symlinks: SymlinkMode, owner?: string): readonly SyncSessionSpec[] =>
-    isProjectPairing(pairing)
-        ? [sessionSpec(pairing, symlinks, owner)]
-        : [sessionSpec(pairing, symlinks, owner), backupSpec(pairing, symlinks, owner)];
-
-// A state backup a project pairing should never have had, found and terminated: an older agent's, or one left from when
-// this sandbox was paired as a workspace. Surplus rather than a choice, since it writes the sandbox's state dir into the
-// owner's own project folder for as long as it runs.
-export const strayBackupSessions = (pairing: Pick<Pairing, "sandboxId" | "project">, live: readonly string[]): string[] =>
-    isProjectPairing(pairing) ? live.filter((name) => name === backupSessionName(pairingKey(pairing))) : [];
-
-const retireStrayBackup = (mutagen: string, pairing: Pairing, log: Log): void => {
-    const live = existingSyncSessions(mutagen, [backupSessionName(pairingKey(pairing))]);
-    const stray = live === undefined ? [] : strayBackupSessions(pairing, live);
-    if (stray.length === 0) {
-        return;
-    }
-    runProcessSync(mutagen, ["sync", "terminate", ...stray], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });
-    log(
-        `${pairingKey(pairing)}: its folder is a project of yours, which carries no copy of the sandbox's state; terminated the state backup that was writing one into it.`,
-    );
 };
 
 // Every session under one name except the oldest, by identifier. Mutagen lists sessions by creation time. Terminating
@@ -1009,7 +967,7 @@ export const convergePlan = (sessions: readonly LiveSession[], spec: SyncSession
 
 // Whether a replacement waits for a settled pair of roots and sweeps residue first (readyForReplacement): only a
 // two-way session replaced by another. Everything else is replaced as soon as the sandbox answers:
-// - The state backup runs one-way from the sandbox into its own state dir: nothing of this device's making is there.
+// - The state copy runs one-way from the sandbox into a folder of its own: nothing of this device's making is there.
 // - Into copy-first (one-way-safe): settling flushes the old two-way session, which carries the sandbox's latest
 //   changes, an agent's `rm -rf` among them, into the owner's folder one last time; that is what the new mode exists to
 //   stop. Its conflicts cost nothing, since the new session never writes to this device, and the sweep removes local
@@ -1107,7 +1065,7 @@ const remoteAnswer = async (command: string, args: readonly string[]): Promise<s
 // Whether the sandbox's side answers the way this pairing reaches it, asked before a session is torn down for a
 // replacement and, for a docker pairing, before any session is made: a container name outlives what runs under it, and
 // one that is no longer this sandbox (a removed sandbox, a new one on the same engine) must never receive the folder.
-const transportAnswers = (pairing: Pick<Pairing, "sandboxId" | "sandboxUrl" | "transport" | "container">): (() => Promise<boolean>) => {
+export const transportAnswers = (pairing: Pick<Pairing, "sandboxId" | "sandboxUrl" | "transport" | "container">): (() => Promise<boolean>) => {
     const endpoint = pairingEndpoint(pairing);
     return endpoint.kind === "docker"
         ? async () => await dockerEndpointAnswers(endpoint.container, pairing.sandboxUrl)
@@ -1121,7 +1079,7 @@ export const terminationTargets = (sessions: readonly Pick<LiveSession, "identif
         ? sessions.flatMap((session) => session.identifier ?? [])
         : [name];
 
-const convergeSession = async (
+export const convergeSession = async (
     mutagen: string,
     spec: SyncSessionSpec,
     {
@@ -1231,11 +1189,12 @@ export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, lo
 };
 
 // Sweeps file-sync and forward sessions no pairing claims any more, so an unpaired sandbox stops being dialled
-// and releases its ports. Must never fire merely because another sandbox was added. Acts only on this agent's own
-// sessions (OWNER_LABEL, or unlabelled under its prefix), never on one labelled with another owner, and on nothing at
-// all when Mutagen did not answer the listing: an unanswered listing is not an empty one. (2026-10-05) Run every few
-// passes rather than only at the watcher's start, setup and a revocation, so a leftover from any other path (a pairing
-// edited away, a crash between two writes) is gone within a minute instead of at the next restart.
+// and releases its ports, and a state copy nobody asked for ends (wantedSessionNames). Must never fire merely because
+// another sandbox was added. Acts only on this agent's own sessions (OWNER_LABEL, or unlabelled under its prefix), never
+// on one labelled with another owner, and on nothing at all when Mutagen did not answer the listing: an unanswered
+// listing is not an empty one. (2026-10-05) Run every few passes rather than only at the watcher's start, setup and a
+// revocation, so a leftover from any other path (a pairing edited away, a crash between two writes) is gone within a
+// minute instead of at the next restart.
 export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing[], log: Log, owner: string = sessionOwner()): void => {
     const listedSync = listSessionNames(mutagen, "sync");
     const sessions =
@@ -1243,15 +1202,22 @@ export const retireOrphanSessions = (mutagen: string, pairings: readonly Pairing
             ? []
             : parseOrphanSyncNames(
                   listedSync,
-                  pairings.flatMap((pairing) => syncSessionNames(pairing)),
+                  pairings.flatMap((pairing) => wantedSessionNames(pairing)),
                   owner,
               );
+    const stateNames = new Set(pairings.map((pairing) => stateSessionName(pairingKey(pairing))));
+    const copies = sessions.filter((name) => stateNames.has(name)).length;
     if (listedSync !== undefined && sessions.length > 0) {
         runProcessSync(mutagen, ["sync", "terminate", ...terminateTargetsIn(listedSync, sessions, SESSION_PREFIX, owner)], {
             timeoutMs: MUTAGEN_CALL_TIMEOUT_MS,
             quiet: true,
         });
-        log(`retired ${plural(sessions.length, "file-sync session")} belonging to sandboxes this machine no longer pairs.`);
+        if (copies > 0) {
+            log(`stopped copying the own state of ${plural(copies, "sandbox")}, which nobody has turned on there; what was copied before stays in its folder.`);
+        }
+        if (sessions.length > copies) {
+            log(`retired ${plural(sessions.length - copies, "file-sync session")} belonging to sandboxes this machine no longer pairs.`);
+        }
     }
     const listedForwards = listSessionNames(mutagen, "forward");
     const forwards =

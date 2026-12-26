@@ -14,6 +14,7 @@ import {
     startMutagenDaemon,
     syncSessionNames,
 } from "./mutagen.js";
+import { terminateSyncSessions } from "./retire.js";
 import { ownMutagenPath } from "./binary/mutagen-binary.js";
 import { moveOffSharedMutagen } from "./mutagen-move.js";
 import { pairingSshConfig, removeManagedSshConfig, writeManagedSshConfig } from "./ssh.js";
@@ -43,12 +44,11 @@ export const syncsAFolder = (pairing: Pairing): boolean => pairing.mode === "syn
 export const sandboxesLeft = (dropped: readonly Pairing[], remaining: readonly Pairing[]): ReadonlySet<string> =>
     new Set(dropped.map((pairing) => pairing.sandboxId).filter((id) => !remaining.some((held) => held.sandboxId === id)));
 
-// One dropped pairing's sessions, and its sandbox's forwards once none of its pairings stays. The pair goes together: a
-// surviving backup session would keep mirroring a sandbox this device has just unpaired, writing into a folder the
-// owner considers released.
+// One dropped pairing's sessions, and its sandbox's forwards once none of its pairings stays. The state copy's goes with
+// the workspace's: left behind, it would still be there to write into a folder the owner considers released.
 const endPairingSessions = async (mutagen: string, pairing: Pairing, sandboxGoes: boolean): Promise<void> => {
-    if (pairing.mode === "sync" && syncSessionNames(pairing).length > 0) {
-        await runProcess(mutagen, ["sync", "terminate", ...syncSessionNames(pairing)], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS });
+    if (pairing.mode === "sync") {
+        terminateSyncSessions(mutagen, syncSessionNames(pairing));
     }
     if (sandboxGoes) {
         await retirePairingMirror(mutagen, pairing.sandboxId);

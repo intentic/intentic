@@ -56,7 +56,7 @@ export interface RetireSeams {
 
 // Each session ended on its own when Mutagen did not say which exist: `sync terminate a b` fails whole on one name it
 // does not hold, and a listing that did not answer is no reason to leave a gone sandbox's session running.
-const terminateSyncSessions = (mutagen: string, names: readonly string[]): void => {
+export const terminateSyncSessions = (mutagen: string, names: readonly string[]): void => {
     const live = existingSyncSessions(mutagen, names);
     for (const batch of live === undefined ? names.map((name) => [name]) : live.length > 0 ? [live] : []) {
         runProcessSync(mutagen, ["sync", "terminate", ...batch], { timeoutMs: MUTAGEN_CALL_TIMEOUT_MS, quiet: true });

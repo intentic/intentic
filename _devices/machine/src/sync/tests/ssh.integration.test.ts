@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 
+import { stateCopySpec } from "../changes/state-copy.js";
 import type { Pairing } from "../config.js";
-import { convergePlan, type LiveSession, mutagenCreateArgs, sameEnds, sessionSpec, sessionSpecs, surplusSessions, type SyncSessionSpec } from "../mutagen.js";
-import { BACKUP_IGNORES, IGNORES, mutagenSshPath, pairingSshConfig, PROJECT_IGNORES, resolvedEndpoint, sshAlias, sshConfigBlock, stripManagedIncludes } from "../ssh.js";
+import { convergePlan, type LiveSession, mutagenCreateArgs, sameEnds, sessionSpec, surplusSessions, type SyncSessionSpec } from "../mutagen.js";
+import { IGNORES, mutagenSshPath, pairingSshConfig, PROJECT_IGNORES, resolvedEndpoint, sshAlias, sshConfigBlock, STATE_COPY_IGNORES, stripManagedIncludes } from "../ssh.js";
 import { syncSshPort } from "../tunnel.js";
 
 // Every sandbox's transport answers on 127.0.0.1: known_hosts keyed by anything but the literal alias (ssh expands no
@@ -85,7 +86,7 @@ test("resolvedEndpoint reads the HostName and Port out of `ssh -G`", () => {
     expect(resolvedEndpoint("host intentic-sync-x\nuser root\nhostname 127.0.0.1\nport 24567\n")).toEqual({ hostname: "127.0.0.1", port: 24567 });
 });
 
-const spec: SyncSessionSpec = {
+const spec: SyncSessionSpec & { readonly pollSeconds: number } = {
     name: "intentic-x",
     localDir: "/home/u/proj",
     remote: { kind: "ssh", alias: "intentic-sync-x" },
@@ -100,18 +101,17 @@ const spec: SyncSessionSpec = {
 // The same pairing on a Windows PC without Developer Mode, which cannot create a link (symlinks.ts).
 const linkless: SyncSessionSpec = { ...spec, symlinks: "ignore" };
 
-// The state backup; every assertion below tests one thing: this runs alpha→beta downhill, and a reversed pair
-// would silently overwrite the sandbox's live state with the laptop's.
-const backup: SyncSessionSpec = {
+// The copy of the sandbox's own state; every assertion below tests one thing: this runs alpha→beta downhill, and a
+// reversed pair would silently overwrite the sandbox's live state with the laptop's.
+const stateCopy: SyncSessionSpec = {
     name: "intentic-x-state",
     localDir: "/home/u/proj/.intentic",
     remote: { kind: "ssh", alias: "intentic-sync-x" },
     remoteDir: `${WORKSPACE_ROOT}/.intentic`,
     mode: "one-way-replica",
-    ignores: BACKUP_IGNORES,
+    ignores: STATE_COPY_IGNORES,
     from: "sandbox",
     symlinks: "portable",
-    pollSeconds: 600,
 };
 
 describe("mutagenCreateArgs", () => {
@@ -140,17 +140,19 @@ describe("mutagenCreateArgs", () => {
         }
     });
 
-    it("runs the state backup one-way from the SANDBOX, whose state the laptop's copy can never overwrite", () => {
-        const args = mutagenCreateArgs(backup, false);
+    it("runs the state copy one-way from the SANDBOX, whose state the laptop's copy can never overwrite, watching neither end", () => {
+        const args = mutagenCreateArgs(stateCopy, true);
         expect(args[args.indexOf("--sync-mode") + 1]).toBe("one-way-replica");
+        expect(args.filter((arg) => arg.includes("watch"))).toEqual(["--watch-mode", "no-watch"]);
+        expect(args).toContain("--paused");
         // Alpha is the source in a one-way session, and alpha is the first positional.
         expect(args.slice(-2)).toEqual([`intentic-sync-x:${WORKSPACE_ROOT}/.intentic`, "/home/u/proj/.intentic"]);
     });
 
     // Rebuildable bulk and credentials stay in the sandbox; everything a person wrote or that happened comes down, the
     // ownership records beside the control tokens included.
-    it("leaves credentials and rebuildable bulk out of the backup", () => {
-        expect([...BACKUP_IGNORES].toSorted()).toEqual([
+    it("leaves credentials and rebuildable bulk out of the state copy", () => {
+        expect([...STATE_COPY_IGNORES].toSorted()).toEqual([
             "!/records/artifacts/attachments",
             "/identity/control-tokens.json",
             "/local",
@@ -200,16 +202,17 @@ describe("convergePlan", () => {
         expect(convergePlan([{ ...matching, symlink: { mode: "ignore" } }], linkless)).toBe("keep");
     });
 
-    // The sandbox is alpha here, so its interval is read off that end: a backup an older agent made scans every 2 s.
-    it("replaces a backup that scans the sandbox at an older agent's interval", () => {
+    // One an older agent made scans the sandbox by itself, on its interval and on every reconnect.
+    it("replaces a state copy that watches or scans either end by itself", () => {
         const older = (watch: LiveSession["watch"]): LiveSession => ({
             mode: "one-way-replica",
             alpha: { host: "intentic-sync-x", path: `${WORKSPACE_ROOT}/.intentic`, ...(watch === undefined ? {} : { watch }) },
             beta: { path: "/home/u/proj/.intentic" },
-            ignore: { paths: [...BACKUP_IGNORES] },
+            ignore: { paths: [...STATE_COPY_IGNORES] },
         });
-        expect(convergePlan([older({ pollingInterval: 2 })], backup)).toBe("replace");
-        expect(convergePlan([older({ mode: "force-poll", pollingInterval: 600 })], backup)).toBe("keep");
+        expect(convergePlan([older({ mode: "force-poll", pollingInterval: 600 })], stateCopy)).toBe("replace");
+        expect(convergePlan([older({ mode: "no-watch" })], stateCopy)).toBe("replace");
+        expect(convergePlan([{ ...older(undefined), watch: { mode: "no-watch" } }], stateCopy)).toBe("keep");
     });
 
     // Mutagen's own watch settings for the whole session stand where an end carries none.
@@ -227,7 +230,7 @@ test("surplusSessions names every session but the first, and none it cannot tell
 });
 
 // A PROJECT PAIRING syncs the owner's own folder into its own folder under /work: none of the workspace root's
-// shields apply, no state backup rides beside it, and a moved remote folder is a new pair of ends.
+// shields apply, and a moved remote folder is a new pair of ends.
 describe("a project pairing's sessions", () => {
     const workspace: Pairing & { readonly localDir: string } = {
         sandboxUrl: "https://x.example.dev/",
@@ -258,10 +261,9 @@ describe("a project pairing's sessions", () => {
         expect(mutagenCreateArgs(projectSpec, false).slice(-2)).toEqual(["/home/u/code/my-app", "intentic-sync-x:/work/my-app"]);
     });
 
-    it("syncs a workspace pairing with /work and a state backup, and a project with neither", () => {
+    it("syncs a workspace pairing with /work, and the state copy from beside it", () => {
         expect(sessionSpec(workspace, "portable")).toEqual(spec);
-        expect(sessionSpecs(workspace, "portable").map((one) => one.name)).toEqual(["intentic-x", "intentic-x-state"]);
-        expect(sessionSpecs(project, "portable").map((one) => one.name)).toEqual(["intentic-x"]);
+        expect(stateCopySpec(workspace, "portable")).toEqual(stateCopy);
     });
 
     // Drift is what brings a session to a new remote folder, and it is a new pair of ends: the residue sweep before the

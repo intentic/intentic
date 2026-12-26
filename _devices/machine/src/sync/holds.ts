@@ -5,7 +5,7 @@ import type { DeviceSyncHold } from "@intentic/sandbox-contract/schemas/devices"
 import type { SwapRecord } from "../device/sandbox-rounds/swap-records.js";
 import { baseDir } from "../config.js";
 import { type Pairing, pairingKey, pairingSlugs, updateState } from "./config.js";
-import { type LiveSession, type PassListing, passListing, pauseSessions, readAllSessions, resumeSessions, syncSessionNames } from "./mutagen.js";
+import { type LiveSession, type PassListing, passListing, pauseSessions, readAllSessions, resumeSessions, sessionName, syncSessionNames } from "./mutagen.js";
 import { operationRunning } from "./project/project-transfer.js";
 
 /* WHETHER A PAIRING'S FILE SYNC RUNS IS ONE DECISION, READ OFF FACTS (2026-10-20). Eight things hold it still: the
@@ -60,6 +60,8 @@ export const HOLD_WORDS = {
 } as const satisfies Record<DeviceSyncHold, string>;
 
 // The sessions of a pairing that disagree with its holds, by name: running while held, or paused while nothing holds.
+// The state copy's rests paused between copies (changes/state-copy.ts), so its pause is never one to lift; one being made
+// as a hold begins is stopped by it.
 interface Disagreement {
     readonly held: boolean;
     readonly names: readonly string[];
@@ -67,7 +69,7 @@ interface Disagreement {
 
 const disagreeing = (pairing: Pairing, live: readonly LiveSession[], now: number): Disagreement => {
     const held = syncHeld(pairing, now);
-    const own = new Set(syncSessionNames(pairing));
+    const own = new Set(held ? syncSessionNames(pairing) : [sessionName(pairingKey(pairing))]);
     const names = live.flatMap((session) => (session.name !== undefined && own.has(session.name) && (session.paused === true) !== held ? [session.name] : []));
     return { held, names: [...new Set(names)] };
 };

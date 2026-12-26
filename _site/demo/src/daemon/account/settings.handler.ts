@@ -17,6 +17,7 @@ import {
 } from "./preferences";
 import { DEMO_SAVINGS } from "./settings";
 import { type Doors, okAfter } from "../doors";
+import { pushDomains } from "../machine/machineKit";
 import { demoModelRoles, demoOutwardActions, demoWornRoles } from "../extensions/declared";
 
 // What the visitor said about the getting-started checklist, for this page load: put away, steps passed over. Every
@@ -24,11 +25,20 @@ import { demoModelRoles, demoOutwardActions, demoWornRoles } from "../extensions
 // carry no beginner's ring; `?mode=fresh` is where the list is seen.
 let gettingStarted: GettingStarted = freshEdition ? {} : { hidden: true };
 
+const write = (settings: ReturnType<typeof currentSettings>): void => {
+    const copied = currentSettings().stateCopy;
+    writeSettings(settings);
+    // The computers hear of the copy on the change signal they hold open, and report back at once.
+    if (settings.stateCopy !== copied) {
+        pushDomains(`sync`);
+    }
+};
+
 export const settingsDoors = {
     // The sandbox's settings as this page load has written them (preferences.ts): a press sticks until a reload.
     get: currentSettings,
-    set: (settings) => okAfter(() => writeSettings(settings)),
-    patch: (fields) => okAfter(() => writeSettings({ ...currentSettings(), ...fields })),
+    set: (settings) => okAfter(() => write(settings)),
+    patch: (fields) => okAfter(() => write({ ...currentSettings(), ...fields })),
     adoptTimezone,
     audience: readAudience,
     setAudience: answerAudience,

@@ -8,6 +8,7 @@ import EnvironmentCard from "./EnvironmentCard.vue";
 import EnvironmentOverlayOutline from "./EnvironmentOverlayOutline.vue";
 import ExportCard from "../access/ExportCard.vue";
 import ImportCard from "../access/ImportCard.vue";
+import StateCopyCard from "./StateCopyCard.vue";
 import { useT } from "@intentic/ui/i18n";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
@@ -19,11 +20,11 @@ import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 //
 // One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is what the sandbox has and what waits
 // for a yes, and each engine's version with its update; Advanced adds the recipe itself, where each engine takes its
-// versions from and the way back, and moving the sandbox out or in. A link to the Publish row ("no repository to push
-// this work to") lands on the way out, so it opens Advanced for the visit.
+// versions from and the way back, the copy of its conversations a computer may keep, and moving the sandbox out or in. A
+// link to the Publish row ("no repository to push this work to") lands on the way out, so it opens Advanced for the visit.
 
 const t = useT();
-const detail = usePageDetail(`environment`, () => t(`sandbox.words.environment`), [`environment-export`, `environment-import`]);
+const detail = usePageDetail(`environment`, () => t(`sandbox.words.environment`), [`environment-state-copy`, `environment-export`, `environment-import`]);
 const { advanced, level } = detail;
 const route = useRoute();
 watch(
@@ -67,8 +68,9 @@ const empty = computed(() => !proposal.value && !pending.value && !applied.value
         <!-- The environment row sits below the overlay and separates installed from available states. -->
         <EnginesCard />
 
-        <!-- Out is drawn first: that's the one an owner reaches for while still holding this sandbox. -->
+        <!-- Of the two ways to move it, out is drawn first: that's the one an owner reaches for while still holding this sandbox. -->
         <template v-if="advanced">
+            <StateCopyCard />
             <ExportCard />
             <ImportCard />
         </template>

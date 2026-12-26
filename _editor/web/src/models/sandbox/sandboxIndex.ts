@@ -283,12 +283,19 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     // entry cannot name. The page's own words (sandbox.search.pages.models) find it.
 
     // Environment: the overlay card is the page itself (it shares the page's name and is drawn only once there is an
-    // overlay), so its cards here are the engines, then taking the sandbox out and bringing another's in.
+    // overlay), so its cards here are the engines, the copy a computer keeps, then taking the sandbox
+    // out and bringing another's in.
     {
         id: `environment-engines`,
         slug: `environment`,
         title: () => t(`sandbox.enginesCard.agentEngines`),
         terms: () => [t(`sandbox.search.environmentEngines`)],
+    },
+    {
+        id: `environment-state-copy`,
+        slug: `environment`,
+        title: () => t(`sandbox.stateCopyCard.group`),
+        terms: () => [t(`sandbox.stateCopyCard.what`), t(`sandbox.search.environmentStateCopy`)],
     },
     // Drawn from access/ (ExportCard.vue, ImportCard.vue), for everyone: an owner-only note stands in for the panel below
     // that.

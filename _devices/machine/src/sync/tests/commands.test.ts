@@ -187,7 +187,7 @@ describe("placementOf", () => {
         expect(() => placementOf({ remoteDir: "/work", project: true })).toThrow("--project needs --remote-dir /work/<name>");
     });
 
-    it("refuses a project folder without --project, which would bring the state backup and git bridge into it", () => {
+    it("refuses a project folder without --project, which would bring the git bridge into it", () => {
         expect(() => placementOf({ remoteDir: "/work/my-app", project: false })).toThrow(
             "--remote-dir /work/my-app is a project folder, so pass --project",
         );

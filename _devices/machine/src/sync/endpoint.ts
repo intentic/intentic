@@ -132,7 +132,7 @@ export const transportFor = async (
     }
     if (!isProjectPairing(placement)) {
         if (asked === "docker") {
-            throw new Error("--transport docker is for a project folder (--project): a workspace pairing's git bridge and state backup ride ssh.");
+            throw new Error("--transport docker is for a project folder (--project): a workspace pairing's git bridge and the copy of the sandbox's own state ride ssh.");
         }
         return {};
     }

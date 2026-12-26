@@ -19,6 +19,8 @@ Let your sandbox's agents work on your Windows or Linux PC: run commands, handle
 
 Open **Devices**, press **Add a device**, choose a folder and press **Enable desktop sync**. Run the command it gives you. The folder stays in step both ways, and the sandbox's ports appear on your `localhost`. An agent gets no other way into the computer, but what it changes or deletes in the folder changes on your side too.
 
+To keep the sandbox's conversations and settings there as well, open **Sandbox ▸ Environment ▸ Advanced** and turn on **Copy on your computer**. It copies one way, about every ten minutes, and waits while the sandbox's disk is busy.
+
 ## Good to know
 
 - Check the Access choice before adding: a new computer may open at **Full control**.

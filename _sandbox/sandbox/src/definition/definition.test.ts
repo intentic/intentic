@@ -3,7 +3,7 @@ import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability
 import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
 import { join } from "node:path";
 import { ownerGrantsDocument } from "../roles/owner-grants.js";
-import { DEFINITION_SOURCES, DEFINITION_WORKSPACE, definitionDiff, DefinitionFormatError, emitDefinitionToml, parseDefinitionToml, settingsDefinition, settingsDrift, unreadableDefinition } from "./definition.js";
+import { DEFINITION_SOURCES, DEFINITION_WORKSPACE, definedSettings, definitionDiff, DefinitionFormatError, emitDefinitionToml, parseDefinitionToml, settingsDefinition, settingsDrift, unreadableDefinition } from "./definition.js";
 import { deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 
 // Round-trip promises: emit then parse is byte-identical, emission is deterministic, and a bad document fails naming
@@ -128,6 +128,15 @@ test("a runner is handed the settings that differ from their defaults and nothin
     expect(settingsDrift({ ...bare, settings: { chatPages: false, documentSearch: true, offload } }, { ...bare, settings: {} })).toEqual([
         { subject: "Setting chatPages", detail: "This sandbox runs false; the runner has true." },
     ]);
+});
+
+// Copying a sandbox's own state onto its owner's computers is turned on for one sandbox by a person, so a file cannot.
+test("a definition neither says nor sets the copy of the sandbox's own state", async () => {
+    const services = { sandboxSettings: { get: async () => ({ chatPages: false, stateCopy: true }) } };
+    expect((await settingsDefinition(services as unknown as Parameters<typeof settingsDefinition>[0])).settings).toEqual({ chatPages: false });
+    const written: SandboxDefinition = { ...definition, settings: { chatPages: false, stateCopy: true } };
+    expect(definedSettings(written)).toEqual({ chatPages: false });
+    expect(definitionDiff({ ...definition, settings: { chatPages: false } }, written)).toEqual([]);
 });
 
 describe("a definition from an earlier release", () => {

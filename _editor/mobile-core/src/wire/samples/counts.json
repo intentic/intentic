@@ -378,7 +378,7 @@
     "ServedSettingsSchema": {
         "the owner at the editor": {
             "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "roleRouting": true,
-            "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic", "systemPrompt": "",
+            "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "stateCopy": false, "systemPromptMode": "intentic", "systemPrompt": "",
             "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
             "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer", "turnBreaks": {},
             "memoryPolicy": "resend", "memoryKillPolicy": "resume", "limitHandoff": "suggested",
@@ -410,7 +410,7 @@
         },
         "the owner on their way out": {
             "mode": "hands-off", "timezone": "UTC", "skills": ["lsp", "fileq"], "roleRouting": true, "chatPages": true,
-            "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic",
+            "documentSearch": true, "sleepWhenUnused": true, "stateCopy": false, "systemPromptMode": "intentic",
             "systemPrompt": "", "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "",
             "changelogRepos": [], "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer",
             "turnBreaks": {}, "memoryPolicy": "resend", "memoryKillPolicy": "resume", "limitHandoff": "suggested",

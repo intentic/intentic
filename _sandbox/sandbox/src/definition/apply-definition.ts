@@ -7,13 +7,12 @@ import type { DefinitionDiff, DefinitionExport, SandboxDefinition } from "@inten
 import type { NeedsAction } from "@intentic/sandbox-contract/policy/needs-action";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
-import { present } from "../opt.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { draftsDir } from "../environment/environment.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
-import { definitionDiff, deriveDefinition, emitDefinitionToml, parseDefinitionToml } from "./definition.js";
+import { definedSettings, definitionDiff, deriveDefinition, emitDefinitionToml, parseDefinitionToml } from "./definition.js";
 import { type AdoptionDocuments, adoptWorkspaceRemote, workspaceIsPristine, workspaceRemoteUrl } from "./workspace-repo.js";
 
 // Parser and apply loop for sandbox.toml, one of the arrival pipeline's four sources. Apply re-derives its checklist
@@ -81,7 +80,7 @@ export const definitionItems = async (services: Services, definition: SandboxDef
             ...(exists ? { reason: "a connection with this id already exists" } : {}),
         }));
     }
-    const settingsKeys = Object.keys(present(definition.settings)).toSorted();
+    const settingsKeys = Object.keys(definedSettings(definition)).toSorted();
     if (settingsKeys.length > 0) {
         items.push(row({
             id: "settings",
@@ -182,7 +181,7 @@ export const applyDefinitionItems = async (
                 await services.capabilities.upsert(capability);
                 touchedCapabilities = true;
             } else {
-                await services.sandboxSettings.patch(() => present(definition.settings));
+                await services.sandboxSettings.patch(() => definedSettings(definition));
             }
             applied.push({ id: item.id, group: item.group, label: item.label });
         } catch (error) {
@@ -202,7 +201,7 @@ export const applyDefinitionItems = async (
 // Replaces settings rather than merging beside them: a runner's parent is its whole authority, so keys it no longer
 // sets must revert to default via schema parsing. Returns the keys now holding non-default values.
 export const adoptDefinitionSettings = async (services: Services, definition: SandboxDefinition): Promise<string[]> => {
-    const given = present(definition.settings);
+    const given = definedSettings(definition);
     await services.sandboxSettings.set(SandboxSettingsSchema.parse(given));
     return Object.keys(given).toSorted();
 };

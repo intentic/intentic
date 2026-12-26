@@ -12,7 +12,8 @@ process.env["HOME"] = mkdtempSync(join(tmpdir(), "retire-"));
 process.env["USERPROFILE"] = process.env["HOME"];
 const home = process.env["HOME"];
 const { agentHome } = await import("@intentic/local-agent");
-const { readState, upsertPairing } = await import("../config.js");
+const { noteStateCopy, readState, upsertPairing } = await import("../config.js");
+const { retireOrphanSessions } = await import("../mutagen.js");
 const { retireSandbox, sandboxesNamed } = await import("../retire.js");
 const { checkContainers, checkKeptHere, sandboxAnswered, sandboxSaidGone } = await import("../gone-watch.js");
 const { distroAnswer, forgetSandbox, forgotInWords } = await import("../forget-command.js");
@@ -163,6 +164,30 @@ describe("retireSandbox", () => {
         expect(await mutagen.terminated()).toEqual([`intentic-${GONE}`, `intentic-${GONE}-state`, `intentic-fwd-${GONE}-5173`]);
     });
 
+    it("names no session Mutagen does not hold: one that is missing fails a terminate for all of them", async () => {
+        const mutagen = await fakeMutagen({ sync: `intentic-${GONE}` });
+        await retireSandbox(GONE, () => undefined, "forgotten", { mutagen: mutagen.path, unbridge: async () => 0 });
+        expect(await mutagen.terminated()).toEqual([`intentic-${GONE}`]);
+    });
+});
+
+// Every agent before 2026-12-26 copied each sandbox's own state here by itself. Nobody had asked for it, so the sweep a
+// new agent starts with ends those sessions, and keeps the one of a sandbox where a person turned it on.
+describe("the orphan sweep", () => {
+    it("ends the copy of a sandbox's own state where nobody turned it on, and touches neither its files nor its file sync", async () => {
+        const copied = join(workspace, ".intentic", "records", "x.jsonl");
+        await mkdir(join(workspace, ".intentic", "records"), { recursive: true });
+        await writeFile(copied, "{}");
+        await noteStateCopy(KEPT, { wanted: true });
+        const mutagen = await fakeMutagen({ sync: `intentic-${GONE} intentic-${GONE}-state intentic-${KEPT} intentic-${KEPT}-state` });
+        const said: string[] = [];
+
+        retireOrphanSessions(mutagen.path, (await readState()).pairings, (line) => said.push(line));
+
+        expect(await mutagen.terminated()).toEqual([`intentic-${GONE}-state`]);
+        expect(said).toEqual([expect.stringContaining("what was copied before stays in its folder")]);
+        expect(await readFile(copied, "utf8")).toBe("{}");
+    });
 });
 
 describe("sync forget", () => {

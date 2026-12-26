@@ -4,6 +4,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { homeDir, writeSecretFile } from "@intentic/local-agent";
 import type { PortSkipReason } from "@intentic/sandbox-contract/schemas/devices";
+import type { DeviceStateCopy } from "@intentic/sandbox-contract/sync/state-copy";
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import { projectDirNameOf } from "@intentic/sandbox-contract/ids/project-dir";
 import { sandboxIdFromUrl } from "@intentic/sandbox-contract/ids/hostnames";
@@ -74,7 +75,7 @@ export const isSandboxContainerName = (name: string | undefined): name is string
 
 // Pairing key sandboxId namespaces SSH, Mutagen and ports; enrollment syncToken authorizes ports, self-revoke and transport.
 // mirrored/skipped ports are reconcile baselines; ignoredPorts and includedPorts are durable user choice. autoHealOff controls cleanup of ignored build residue.
-// remoteDir defaults to /work; project pairings target /work/<name>, omit state/git backup and alone admit direction/container/deliver options.
+// remoteDir defaults to /work; project pairings target /work/<name>, omit the state copy and the git bridge and alone admit direction/container/deliver options.
 // Compute whether sync runs from observed holds (holds.ts), never a second running flag; pairingProblem enforces project/transport invariants.
 export interface Pairing {
     readonly sandboxUrl: string;
@@ -138,7 +139,15 @@ export interface Pairing {
     // pairing of it. While set, its sessions scan the sandbox only as a backstop (mutagen.ts sandboxPollSeconds); cleared
     // only by the sandbox answering that it has no such route, never by a failed ask, so a blip recreates nothing.
     readonly changeSignalSince?: number | undefined;
+    // (2026-12-26) The copy of the sandbox's own state kept in `localDir` (changes/state-copy.ts): what the sandbox last
+    // said of it, and the last copy made. Absent until it says anything, which is "not wanted"; written only from an
+    // answer of the sandbox, so one that cannot be reached for a while turns nothing off.
+    readonly stateCopy?: StateCopyRecord | undefined;
 }
+
+// The state copy as the pairing keeps it: the contract's own shape (DeviceStateCopySchema), less what is read off
+// Mutagen as it is asked.
+export type StateCopyRecord = Omit<DeviceStateCopy, "copying">;
 
 // Why the bridge stopped fetching one repo: git went quiet mid-fetch (`stalled`), the fetch was still moving at its
 // ceiling (`too-long`), the sandbox's copy is a shallow clone this folder's full history cannot take (`shallow`), or git
@@ -213,7 +222,7 @@ export const isProjectPairing = (pairing: Pick<Pairing, "project">): boolean => 
 // through the two-way session, what lands in this device's folder, so it is held to exactly two shapes: /work, or
 // one project folder directly under it. A project pairing must be the second (its ignore list no longer shields the
 // sandbox's state dir, which only /work holds), and the second is only ever a project's. A pairing reached through
-// Docker is held to two more: it is a project's (a workspace pairing's git bridge and state backup ride ssh), and the
+// Docker is held to two more: it is a project's (a workspace pairing's git bridge and state copy ride ssh), and the
 // container it names is a sandbox container, since that container is where the folder's files are written.
 const pairingProblem = (pairing: PlacementFields): string | undefined => dockerProblem(pairing) ?? remoteDirProblem(pairing);
 
@@ -522,6 +531,10 @@ export const setChangeSignal = async (sandboxId: string, pushes: boolean): Promi
     });
     return moved;
 };
+
+// What changed of a sandbox's state copy, kept beside the rest of its record; a failure given as undefined is over.
+export const noteStateCopy = async (sandboxId: string, change: Partial<StateCopyRecord>): Promise<void> =>
+    await updatePairing(sandboxId, (held) => ({ ...held, stateCopy: { wanted: false, ...held.stateCopy, ...change } }));
 
 // The sandbox's fate; undefined clears it (the sandbox answered again).
 export const setSandboxGone = async (

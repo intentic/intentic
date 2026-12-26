@@ -7,6 +7,7 @@ import { refuse } from "@intentic/contract-serve";
 import { audienceOfMode, DEFAULT_SANDBOX_MODE, followsOrigin, handsOffRules } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { deskEdition, demoQuiet } from "../../mode";
 import { DEMO_USER } from "../../platform";
+import { demoState } from "../../states";
 import { DEMO_REPO_CHECKS, DEMO_SAFETY_POLICY, DEMO_SETTINGS, DEMO_SYSTEM_PROMPT } from "./settings";
 import { STARTED_AT } from "../board/roster";
 
@@ -21,7 +22,9 @@ type Settings = SandboxHandlerOutput<`settings`, `get`>;
 // accessibility run (e2e accessibility/demo.spec.ts) reads a page in them: the words are the mode's, so the mode is
 // what it asks for. A switch made on the Overview lasts until a reload, like every other write here.
 const handsOffBefore = !deskEdition && window.localStorage.getItem(`ui-audience`) === `maker`;
-let settingsNow: Settings = deskEdition || handsOffBefore ? { ...DEMO_SETTINGS, mode: `hands-off` } : DEMO_SETTINGS;
+const copyAsked = demoState(`copy`);
+const recorded: Settings = { ...DEMO_SETTINGS, stateCopy: copyAsked !== undefined && copyAsked !== `older` };
+let settingsNow: Settings = deskEdition || handsOffBefore ? { ...recorded, mode: `hands-off` } : recorded;
 // Read as the daemon's settings store reads them (settings-store.ts asRun): hands-off, the rules that land and save stand.
 export const currentSettings = (): Settings =>
     settingsNow.mode === `hands-off`

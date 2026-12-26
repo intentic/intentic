@@ -214,9 +214,8 @@ export {
     portHolder,
     portNote,
     folderConflicts,
-    // A backup's word and its tint: said only when it is not running.
-    backupState,
-    backupTone,
+    // The copy of a sandbox's conversations and settings: said only when the last one did not finish.
+    stateCopyNews,
 } from "./components/sandbox/deviceDetail.js";
 // Runners among a machine's sandboxes: whether a row is one, and its "runner of <sandbox>" word.
 export { isRunnerRow, runnerLine } from "./components/sandbox/deviceRunner.js";

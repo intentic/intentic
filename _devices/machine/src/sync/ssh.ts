@@ -57,14 +57,14 @@ export const ignoresFor = (pairing: Pick<Pairing, "project" | "localDir">): read
 const BUILT_IN: ReadonlySet<string> = new Set(IGNORES);
 export const isBuiltInIgnore = (pattern: string): boolean => BUILT_IN.has(pattern);
 
-// The state dir's own one-way, sandbox-first backup, since the workspace session excludes it wholesale from
-// two-way sync. Patterns are anchored, not depth-matched; a group collapses to a folder only when wholly excluded.
+// What the copy of the state dir leaves out (changes/state-copy.ts); the workspace session excludes the dir wholesale.
+// Patterns are anchored, not depth-matched; a group collapses to a folder only when wholly excluded.
 const anchored = (path: string): string => {
     const tail = path.slice(`${STATE_DIR}/`.length).replace(/\/$/, "");
     return `/${tail.endsWith(".") ? `${tail}*` : tail}`;
 };
 
-// (2026-11-15) An excluded folder that holds a backed-up one (the artifacts and their attachments) is excluded child by
+// (2026-11-15) An excluded folder that holds a copied one (the artifacts and their attachments) is excluded child by
 // child and the kept one taken back: `/x/*` then `!/x/kept`. Mutagen never looks inside an ignored folder, so a `!` under
 // a bare `/x` would keep nothing. An excluded folder inside another one already is left to it.
 const isUnder = (path: string, folder: string): boolean => folder.endsWith("/") && path !== folder && path.startsWith(folder);
@@ -76,12 +76,12 @@ const excludedPatterns = (inGroup: readonly string[], excluded: readonly string[
         }
         const kept = inGroup.filter((inner) => isUnder(inner, path) && !excluded.includes(inner));
         if (kept.some((inner) => inner.slice(path.length).replace(/\/$/, "").includes("/"))) {
-            throw new Error(`backup ignores: ${path} keeps a folder more than one level down, which one \`!\` cannot take back`);
+            throw new Error(`state copy ignores: ${path} keeps a folder more than one level down, which one \`!\` cannot take back`);
         }
         return kept.length === 0 ? [anchored(path)] : [`${anchored(path)}/*`, ...kept.map((inner) => `!${anchored(inner)}`)];
     });
 
-export const BACKUP_IGNORES: readonly string[] = STATE_GROUPS.flatMap((group) => {
+export const STATE_COPY_IGNORES: readonly string[] = STATE_GROUPS.flatMap((group) => {
     const inGroup = stateGroupPaths(group);
     const excluded = inGroup.filter((path) => UNBACKED_STATE_PATHS.includes(path));
     if (excluded.length === 0) {

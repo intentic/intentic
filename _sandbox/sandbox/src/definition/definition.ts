@@ -204,17 +204,25 @@ const byName = ([left]: readonly [string, unknown], [right]: readonly [string, u
 
 const settingDefaults = (): Record<string, unknown> => SandboxSettingsSchema.parse({});
 
+// What a person turns on for the one sandbox in front of them, so no definition says it and none sets it: copying this
+// sandbox's own state onto their computers (hosts/sync/state-copy.ts).
+const OWN_SETTINGS: ReadonlySet<string> = new Set(["stateCopy"]);
+
+/** The settings a definition brings, less what only a person turns on here. */
+export const definedSettings = (definition: SandboxDefinition): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(present(definition.settings)).filter(([key]) => !OWN_SETTINGS.has(key)));
+
 // Only settings differing from schema defaults; an unmentioned flag keeps the target's own default.
 const settledSettings = (current: Record<string, unknown>): Record<string, unknown> => {
     const defaults = settingDefaults();
-    return Object.fromEntries(Object.entries(current).filter(([key, value]) => canon(value) !== canon(defaults[key])));
+    return Object.fromEntries(Object.entries(current).filter(([key, value]) => !OWN_SETTINGS.has(key) && canon(value) !== canon(defaults[key])));
 };
 
 // The settings two definitions disagree on, by key. Both sides are read through the schema's defaults, so a flag absent
 // on either runs the default and never reads as drift.
 const settingDifferences = (current: SandboxDefinition, other: SandboxDefinition): { key: string; here: unknown; there: unknown }[] => {
     const defaults = settingDefaults();
-    const [mine, theirs] = [{ ...defaults, ...present(current.settings) }, { ...defaults, ...present(other.settings) }] as Record<string, unknown>[];
+    const [mine, theirs] = [{ ...defaults, ...definedSettings(current) }, { ...defaults, ...definedSettings(other) }];
     return Object.keys({ ...mine, ...theirs })
         .toSorted()
         .map((key) => ({ key, here: mine?.[key], there: theirs?.[key] }))

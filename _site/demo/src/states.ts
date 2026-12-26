@@ -98,6 +98,12 @@ export const DEMO_STATES = {
         what: `where the first repository's backup stands`,
         at: `daemon/git/backup.ts`,
     },
+    copy: {
+        key: `intentic.demo.copy`,
+        values: [`made`, `copying`, `waiting`, `failed`, `older`],
+        what: `the copy of the conversations and settings a computer keeps, once turned on (mode full, which has a computer syncing the files)`,
+        at: `stateCopy.ts`,
+    },
     pace: {
         key: `intentic.demo.pace`,
         values: [`real`, `refuses`],

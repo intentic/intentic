@@ -1,5 +1,6 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { SyncChanges } from "@intentic/sandbox-contract/schemas/devices";
+import type { SyncStateCopy } from "@intentic/sandbox-contract/sync/state-copy";
 import type { Pairing } from "../config.js";
 import { flushTarget, followedSandboxes } from "./change-follow.js";
 import { passListing, type LiveSession } from "../mutagen.js";
@@ -74,7 +75,7 @@ describe("fetchSyncChanges", () => {
         const answer = await fetchSyncChanges("https://s.example/", "tok", { epoch: "r un", generation: 3 }, new AbortController().signal, fetchImpl);
         expect(answer).toEqual({ kind: "changes", changes: { epoch: "run", generation: 4 } });
         const [url, init] = fetchImpl.mock.calls[0] ?? [];
-        expect(url).toBe("https://s.example/system/sync/changes?after=3&epoch=r%20un");
+        expect(url).toBe("https://s.example/system/sync/changes?after=3&epoch=r%20un&copy=unsaid");
         expect(init?.headers).toEqual({ "x-intentic-sync": "tok" });
     });
 
@@ -88,44 +89,47 @@ describe("fetchSyncChanges", () => {
     });
 });
 
-describe("followSyncChanges", () => {
-    const changes = (generation: number, epoch = "run"): ChangesAnswer => ({ kind: "changes", changes: { epoch, generation } });
+const changes = (generation: number, epoch = "run"): ChangesAnswer => ({ kind: "changes", changes: { epoch, generation } });
 
-    // Drives the follow through a script of answers; it stops once the script runs out.
-    const follow = async (script: readonly (ChangesAnswer | Error)[]) => {
-        const abort = new AbortController();
-        const supported: boolean[] = [];
-        const waits: number[] = [];
-        const asked: (SyncChanges | undefined)[] = [];
-        const seen = { changed: 0, supported, waits, asked };
-        let index = 0;
-        const seams: FollowSeams = {
-            target: () => ({ base: "https://s.example", syncToken: "tok" }),
-            ask: async (_base, _token, last) => {
-                seen.asked.push(last);
-                const next = script[index];
-                index += 1;
-                if (next === undefined) {
-                    abort.abort();
-                    throw new Error("done");
-                }
-                if (next instanceof Error) {
-                    throw next;
-                }
-                return next;
-            },
-            changed: () => {
-                seen.changed += 1;
-            },
-            supported: (pushes) => seen.supported.push(pushes),
-            wait: async (ms) => {
-                seen.waits.push(ms);
-            },
-        };
-        await followSyncChanges(seams, abort.signal);
-        return seen;
+// Drives the follow through a script of answers; it stops once the script runs out.
+const follow = async (script: readonly (ChangesAnswer | Error)[]) => {
+    const abort = new AbortController();
+    const supported: boolean[] = [];
+    const waits: number[] = [];
+    const asked: (SyncChanges | undefined)[] = [];
+    const copies: (SyncStateCopy | "nothing" | "lost")[] = [];
+    const seen = { changed: 0, supported, waits, asked, copies };
+    let index = 0;
+    const seams: FollowSeams = {
+        target: () => ({ base: "https://s.example", syncToken: "tok" }),
+        ask: async (_base, _token, last) => {
+            seen.asked.push(last);
+            const next = script[index];
+            index += 1;
+            if (next === undefined) {
+                abort.abort();
+                throw new Error("done");
+            }
+            if (next instanceof Error) {
+                throw next;
+            }
+            return next;
+        },
+        changed: () => {
+            seen.changed += 1;
+        },
+        supported: (pushes) => seen.supported.push(pushes),
+        stateCopy: (said) => void seen.copies.push(said ?? "nothing"),
+        lost: () => void seen.copies.push("lost"),
+        wait: async (ms) => {
+            seen.waits.push(ms);
+        },
     };
+    await followSyncChanges(seams, abort.signal);
+    return seen;
+};
 
+describe("followSyncChanges", () => {
     it("flushes on the first answer, on every move, and not on a hold that ran out", async () => {
         const seen = await follow([changes(0), changes(0), changes(1), changes(3), changes(3)]);
         expect(seen.changed).toBe(3);
@@ -151,6 +155,20 @@ describe("followSyncChanges", () => {
         expect(seen.supported).toEqual([false, true]);
         expect(seen.waits).toEqual([10 * 60_000]);
         expect(seen.changed).toBe(1);
+    });
+});
+
+describe("what an answer says of the state copy", () => {
+    it("is handed on with every answer, and is no change of the workspace's files", async () => {
+        const said = (stateCopy: SyncStateCopy): ChangesAnswer => ({ kind: "changes", changes: { epoch: "run", generation: 1, stateCopy } });
+        const seen = await follow([said({ wanted: true }), said({ wanted: true, run: 5 }), said({ wanted: false })]);
+        expect(seen.copies.slice(0, 3)).toEqual([{ wanted: true }, { wanted: true, run: 5 }, { wanted: false }]);
+        expect(seen.changed).toBe(1);
+    });
+
+    it("is nothing from an older sandbox, and lost while one does not answer, which are two different things", async () => {
+        const seen = await follow([changes(0), new Error("reset"), { kind: "unsupported" }]);
+        expect(seen.copies.slice(0, 3)).toEqual(["nothing", "lost", "lost"]);
     });
 });
 

@@ -8,7 +8,7 @@ import { machineId } from "../machine-id.js";
 import { wslEnvironment } from "../environments/wsl.js";
 import { deliversByItself, isProjectPairing, mirrorHeartbeatPath, type Pairing, pairingKey, pairingSlugs, readState, type SyncState } from "./config.js";
 import { syncHolds } from "./holds.js";
-import { backupSessionName, type LiveEndpoint, type LiveSession, readAllSessions, sessionName, sessionsByName, sessionStateOf } from "./mutagen.js";
+import { type LiveEndpoint, type LiveSession, readAllSessions, sessionName, sessionsByName, sessionStateOf, stateSessionName } from "./mutagen.js";
 import { ensureMutagen } from "./binary/mutagen-binary.js";
 
 // Everything this agent knows about the device, in one shape fed to `status`, `status --json`, the mirror
@@ -54,6 +54,18 @@ const withHolds = (row: DevicePairing, pairing: Pairing, now: number): DevicePai
         row.bridgeHolds = [...pairing.bridgeHolds];
     }
     return row;
+};
+
+// The copy of the sandbox's own state (changes/state-copy.ts), said for every folder holding /work whether it is wanted
+// or not: a report without it is an older agent's, which copies whatever the sandbox says. Its session rests paused, so
+// one that is not is a copy being made.
+const stateCopyOf = (sessions: LiveSessions | undefined, pairing: Pairing): DevicePairing["stateCopy"] => {
+    if (pairing.mode !== "sync" || isProjectPairing(pairing)) {
+        return undefined;
+    }
+    const session = sessions?.get(stateSessionName(pairingKey(pairing)));
+    const copying = pairing.stateCopy?.wanted === true && session !== undefined && session.paused !== true;
+    return { wanted: false, ...pairing.stateCopy, ...(copying ? { copying } : {}) };
 };
 
 // The slug this machine's ic knows the pairing's sandbox by: the one it listed (`icSlug`), else the one its address
@@ -125,15 +137,12 @@ const pairingReport = (sessions: LiveSessions | undefined, pairing: Pairing, now
     // A mirror-only enrollment has no file sync to ask about; the absent status is a fact about the mode, not a
     // failed read.
     if (pairing.mode !== "sync" || sessions === undefined) {
-        return withHolds({ sandboxId: pairing.sandboxId, mode: pairing.mode, localDir: pairing.localDir, ...remote, ...kind, mirroring }, pairing, now);
+        return withHolds({ sandboxId: pairing.sandboxId, mode: pairing.mode, localDir: pairing.localDir, ...remote, ...kind, mirroring, stateCopy: stateCopyOf(sessions, pairing) }, pairing, now);
     }
     // A sync pairing with no session is carried as the absence of a status, not a word for it, so every reader
     // renders it the same way instead of inventing a default. sessionStateOf resolves Mutagen's omitted zero.
     const live = sessions.get(sessionName(pairingKey(pairing)));
     const session = sessionStateOf(live);
-    // The state backup reads the same way: no status means no session, so the sandbox is the only copy of its state. A
-    // project pairing has none by design, which the remote dir beside it says; its absence here is not a failure.
-    const backup = isProjectPairing(pairing) ? undefined : sessionStateOf(sessions.get(backupSessionName(pairingKey(pairing))));
     return withHolds(
         {
             sandboxId: pairing.sandboxId,
@@ -148,7 +157,7 @@ const pairingReport = (sessions: LiveSessions | undefined, pairing: Pairing, now
             // The stuck paths, not just a count: a number names nothing to look at.
             conflictedPaths: session.conflictedPaths,
             paused: session.paused,
-            backupStatus: backup?.status,
+            stateCopy: stateCopyOf(sessions, pairing),
         },
         pairing,
         now,

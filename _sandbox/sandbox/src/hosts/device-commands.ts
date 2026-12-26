@@ -283,7 +283,7 @@ export const DEVICE_COMMANDS: Readonly<Record<DeviceCommand, DeviceCommandSpec>>
         path: pairedFolder,
         requires: ["sandboxId", "port"],
     },
-    // Pausing sync also pauses the workspace's state backup, so it never writes into a folder mid-pause.
+    // Pausing sync holds back the copy of the sandbox's own state too, so nothing writes into a folder mid-pause.
     "sync-pause": {
         done: "File syncing is paused on that device. Its ports keep being mirrored.",
         line: ({ sandboxId }) => forSandbox("intentic-machine sync pause", sandboxId),
