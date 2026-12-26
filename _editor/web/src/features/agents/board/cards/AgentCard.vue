@@ -63,7 +63,7 @@ import { useCardStamps } from "../../../../models/fleet/board/useCardStamps";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import type { BoardSnippet } from "../useAgentFilter";
 import { leadingPark } from "@intentic/sandbox-contract/models/board/why";
 import { leftOpenCouldDo } from "@intentic/sandbox-contract/schemas/agents";
 import { useOriginSources } from "../../../../models/agent-status/originSources";
@@ -101,7 +101,7 @@ const props = defineProps<{
     selected?: boolean;
     still?: boolean;
     // Evidence for why the board's filter matched (MatchEvidence); absent when the hit was the title, marked there instead.
-    match?: MatchSnippet;
+    match?: BoardSnippet;
     // The filter named this card by its id, or a piece of it (idMatch.ts); whole, the card wears the found halo.
     idMatch?: IdMatch;
     // The board is a query's results, and this card one of them: a match, or kept only because a child riding under it is

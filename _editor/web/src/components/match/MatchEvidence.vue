@@ -14,7 +14,7 @@ import { markSegments } from "../../lib/markSegments";
 
 const props = defineProps<{
     idMatch?: IdMatch | undefined;
-    snippet?: MatchSnippet | undefined;
+    snippet?: (MatchSnippet & { readonly draft?: true }) | undefined;
     needle: string;
     matchCase: boolean;
     // How much of the line a row has the height for: two under a card, one in a list of rows.

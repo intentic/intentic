@@ -1,4 +1,4 @@
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import type { BoardSnippet } from "../../../features/agents/board/useAgentFilter";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { ComponentPublicInstance, InjectionKey, Ref } from "vue";
 import type { FleetAgent } from "../useAgents-fleet";
@@ -8,7 +8,7 @@ import type { TrayState } from "./childFold";
 // Why a filter kept a row of the tray (MatchEvidence); neither for one it kept by its title.
 export interface ChildFind {
     readonly idMatch?: IdMatch | undefined;
-    readonly snippet?: MatchSnippet | undefined;
+    readonly snippet?: BoardSnippet | undefined;
 }
 
 // What a card's tray of children reads from the board that draws it. Provided rather than passed as props, because the
@@ -32,7 +32,7 @@ export interface ChildRowsBoard {
     // Why the filter kept a child, said under its title as a card says it (MatchEvidence): what its id tier found (idMatch.ts)
     // or the line that was found. A surface that quotes no lines leaves `snippetOf` out.
     readonly idMatchOf: (child: FleetAgent) => IdMatch | undefined;
-    readonly snippetOf?: (child: FleetAgent) => MatchSnippet | undefined;
+    readonly snippetOf?: (child: FleetAgent) => BoardSnippet | undefined;
     // The card's own presses, answered for a row exactly as for a card (useCardFocus, useCardMenu); a surface with no
     // menu of its own for a card leaves the browser's.
     readonly open: (child: FleetAgent, event?: MouseEvent) => void;

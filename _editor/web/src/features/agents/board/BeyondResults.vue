@@ -3,7 +3,7 @@ import { Button, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, watch } from "vue";
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import type { BoardSnippet } from "./useAgentFilter";
 import { useAuth } from "../../../client/auth/useAuth";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
 import MatchEvidence from "../../../components/match/MatchEvidence.vue";
@@ -43,7 +43,7 @@ const props = defineProps<{
     narrow: boolean;
     needle: string;
     matchCase: boolean;
-    snippetOf: (agent: FleetAgent) => MatchSnippet | undefined;
+    snippetOf: (agent: FleetAgent) => BoardSnippet | undefined;
     idMatchOf: (agent: FleetAgent) => IdMatch | undefined;
     // The row whose chat is on screen is marked as the open one.
     ringed: (id: string) => boolean;

@@ -9,7 +9,7 @@ import { createApp, h } from "vue";
 
 import MatchLine from "./MatchLine.vue";
 
-const render = (props: { snippet: { text: string; speaker: `user` | `agent` }; needle?: string }): HTMLElement => {
+const render = (props: { snippet: { text: string; speaker: `user` | `agent`; draft?: true }; needle?: string }): HTMLElement => {
     const host = document.createElement(`div`);
     document.body.append(host);
     createApp({ render: () => h(MatchLine, props) }).mount(host);
@@ -17,8 +17,11 @@ const render = (props: { snippet: { text: string; speaker: `user` | `agent` }; n
 };
 
 describe(`<MatchLine>`, () => {
-    it(`names the side of the chat that said the line`, () => {
+    it(`names the side of the chat that said the line, or marks an unsent draft`, () => {
         expect(render({ snippet: { text: `fix the login bug`, speaker: `user` }, needle: `login` }).textContent).toBe(`You:fix the login bug`);
+        expect(render({ snippet: { text: `check the oauth redirect`, speaker: `user`, draft: true }, needle: `oauth` }).textContent).toBe(
+            `Draft:check the oauth redirect`,
+        );
         expect(render({ snippet: { text: `landAgent lives in laneDrop.ts`, speaker: `agent` }, needle: `land` }).textContent).toBe(
             `Agent:landAgent lives in laneDrop.ts`,
         );

@@ -1,4 +1,4 @@
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import type { BoardSnippet } from "../useAgentFilter";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { composingKey } from "@intentic/ui/keys";
 import { computed, type Ref } from "vue";
@@ -14,7 +14,7 @@ export interface BoardSearchHost extends FoundHost {
     readonly filter: FoundHost[`filter`] & {
         readonly active: Readonly<Ref<boolean>>;
         readonly matchCase: Readonly<Ref<boolean>>;
-        readonly snippetOf: (agent: FleetAgent) => MatchSnippet | undefined;
+        readonly snippetOf: (agent: FleetAgent) => BoardSnippet | undefined;
     };
     readonly lanes: FoundHost[`lanes`] & { readonly foundStep: (run: WorkflowRun) => FleetAgent | undefined };
     // What of the board can be scrolled (laneBox.scrollersIn).
@@ -32,7 +32,7 @@ export const useBoardSearch = (host: BoardSearchHost) => {
         // The filter as a row that marks its own words takes it (WorkflowRunCard, HeldWakeCard): nothing while there is no query.
         marked: computed(() => ({ query: filter.active.value ? filter.needle.value : ``, matchCase: filter.matchCase.value })),
         // The step of a run the query was found in, as its card quotes it.
-        stepOf: (run: WorkflowRun): { step?: string; stepMatch?: MatchSnippet } => {
+        stepOf: (run: WorkflowRun): { step?: string; stepMatch?: BoardSnippet } => {
             const by = lanes.foundStep(run);
             return by === undefined ? {} : { step: agentDisplayTitle(by), stepMatch: filter.snippetOf(by) };
         },

@@ -6252,6 +6252,7 @@
         },
         "matchLine": {
             "agent": "Agent:",
+            "draft": "Draft:",
             "more": "+{count} more",
             "you": "You:"
         },

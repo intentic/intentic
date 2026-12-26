@@ -57,6 +57,7 @@ import { computed, effectScope, type EffectScope, nextTick, ref, type Ref, unref
 import { Conversation } from "../../../models/conversations/session/conversation";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
+import { discardDraft, heldDrafts, writeDraft } from "../../../models/conversations/drafts/composerDrafts";
 import { useAgentFilter } from "./useAgentFilter";
 import { useAgents } from "../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
@@ -108,6 +109,9 @@ const matching = (): string[] => useAgents().fleet.value.filter((card) => filter
 beforeEach(() => {
     jest.useFakeTimers();
     resetSandboxScope();
+    for (const draft of heldDrafts.value) {
+        discardDraft(draft.conversationId);
+    }
     keys.length = 0;
     answers.agents = undefined;
     answers.sessions = undefined;
@@ -330,4 +334,71 @@ it(`counts a review of a conversation once, under the name it repeats, and by wh
     await type(`release`);
     await settle();
     expect(matching()).toEqual([`r1`]);
+});
+
+it(`matches unsent drafts on both draft cards and existing agents, without repeating a draft card's own preview`, async () => {
+    setAgents([agent(`a1`, { title: `fix the login bug` }), agent(`a2`, { title: `tidy the readme` })], 1);
+    const words = (text: string) => ({ text, attachments: [] });
+    // Closed draft card whose opening preview holds the first phrase and whose later text holds the second.
+    writeDraft(`d1`, words(`rewrite the onboarding flow for new workspaces today and mention oauth redirect URI handling in the notes`));
+    // Registered agent with unsent text sitting in its composer.
+    writeDraft(`a1`, words(`also check the webhook signature expiry`));
+    // Archived agent with a kept draft (BeyondResults doesn't show the draft preview as its title).
+    useAgents().archived.value = [fleetAgent(`old`, { title: `older work`, archivedAt: 2 })];
+    writeDraft(`old`, words(`revisit the oauth retry logic`));
+    await nextTick();
+
+    // Opening words are already shown as the draft card's title on the board: no duplicate snippet.
+    await type(`onboarding`);
+    expect(matching()).toEqual([`d1`]);
+    expect([filter.titled(cardOf(`d1`)), filter.snippetOf(cardOf(`d1`))]).toEqual([true, undefined]);
+
+    // Later words past the 48-char preview still match and quote as Draft.
+    await type(`oauth`);
+    expect(matching()).toEqual([`d1`]);
+    expect(filter.snippetOf(cardOf(`d1`))).toEqual({
+        text: `…new workspaces today and mention oauth redirect URI handling in the notes`,
+        speaker: `user`,
+        draft: true,
+    });
+    expect(filter.snippetOf(useAgents().archived.value[0]!)).toEqual({
+        text: `revisit the oauth retry logic`,
+        speaker: `user`,
+        draft: true,
+    });
+
+    // Updating the draft updates the match immediately without hitting the daemon.
+    await type(`webhook`);
+    expect(matching()).toEqual([`a1`]);
+    expect(filter.snippetOf(cardOf(`a1`))).toEqual({
+        text: `also check the webhook signature expiry`,
+        speaker: `user`,
+        draft: true,
+    });
+    writeDraft(`a1`, words(`also check something else`));
+    await nextTick();
+    expect(matching()).toEqual([]);
+
+    // A draft match beats an apart transcript match, while a together transcript match still leads.
+    openTab(`a1`, { role: `user`, text: `check the oauth flow for the header` });
+    writeDraft(`a1`, words(`check the oauth header`));
+    await type(`oauth header`);
+    expect(filter.snippetOf(cardOf(`a1`))).toEqual({ text: `check the oauth header`, speaker: `user`, draft: true });
+    openTab(`a1`, { role: `user`, text: `already sent oauth header` });
+    await nextTick();
+    expect(filter.snippetOf(cardOf(`a1`))).toEqual({ text: `already sent oauth header`, speaker: `user`, messages: 1 });
+
+    // Match case applies to drafts too, and a draft on another sandbox does not match this sandbox's card.
+    useChat().conversations.value = [placeholder()];
+    writeDraft(`a1`, words(`Check the OAuth header`));
+    receivePreferenceChange({ key: `ui-fleet-filter-case`, raw: `1` });
+    await type(`oauth`);
+    expect(matching()).toEqual([`d1`]);
+    await type(`OAuth`);
+    expect(matching()).toEqual([`a1`]);
+    filter.matchCase.value = false;
+
+    writeDraft(`a2`, words(`secret draft elsewhere`), { box: `sbx-2` });
+    await type(`elsewhere`);
+    expect(matching()).toEqual([]);
 });

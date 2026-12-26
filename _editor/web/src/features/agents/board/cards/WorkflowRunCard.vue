@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatAge, formatMoney, Icon, StatusBadge, toneWash, ui, useDevice } from "@intentic/ui";
-import { type MatchSnippet, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import type { BoardSnippet } from "../useAgentFilter";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { computed } from "vue";
 import { holdsTerm } from "../../../../models/fleet/board/holdsTerm";
@@ -38,7 +39,7 @@ const { run, dense, selected, fit = `full`, query = ``, matchCase = false, step,
     matchCase?: boolean;
     // The step whose conversation the words were found in, by its title, and the line they were found on.
     step?: string;
-    stepMatch?: MatchSnippet;
+    stepMatch?: BoardSnippet;
 }>();
 const emit = defineEmits<{ open: []; stop: []; graph: []; archive: []; restore: [] }>();
 
