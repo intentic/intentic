@@ -17,8 +17,9 @@ export function useRunItem(at: { readonly place: () => string; readonly item: ()
     const t = useT();
     const item = computed(at.item);
     const place = computed(at.place);
-    const inSandbox = computed(() => place.value === SANDBOX);
     const row = computed(() => item.value.row);
+    // Its program is the sandbox's: on the sandbox's lane, or on the lane of the computer it works on from here.
+    const inSandbox = computed(() => place.value === SANDBOX || row.value?.worksOn === place.value);
     const run = computed(() => item.value.run);
     const name = computed(() => row.value?.name ?? run.value?.name ?? item.value.key);
     // A program no run.json names is stopped and read by its run id; the daemon asks for a repository and a target to close a

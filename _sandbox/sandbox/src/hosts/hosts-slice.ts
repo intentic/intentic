@@ -14,6 +14,7 @@ import { type RedeemCodes, redeemCodes } from "../peers/redeem-codes.js";
 import { defineSlice } from "../seams/slice.js";
 import { createRunGrants, type RunGrants } from "./device-door.js";
 import { type SyncPairings, syncPairings } from "./enrollment/file-access.js";
+import { fileStandingKeys, type StandingKeys } from "./enrollment/standing-keys.js";
 import { createDeviceTunnels, type DeviceTunnels } from "./device-tunnels.js";
 import { callTool } from "./device-reports.js";
 import { createDeviceRuns, type DeviceRuns } from "./runs/device-runs.js";
@@ -58,6 +59,8 @@ export interface HostsSlice extends CameraParts {
     readonly syncPairings: SyncPairings;
     // The short codes a copy-paste command carries instead of a token (peers/redeem-codes.ts).
     readonly redeemCodes: RedeemCodes;
+    // What a computer connects with again after its system was installed anew (enrollment/standing-keys.ts).
+    readonly standingKeys: StandingKeys;
     // A device's own loopback ports, reached from the sandbox (`devices reach`, device-tunnels.ts).
     readonly deviceTunnels: DeviceTunnels;
     // What lets a run the owner started from the editor act on its one computer (device-door.ts).
@@ -116,6 +119,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
             ciDisks: ciDiskWatch({ config: { historyRoot }, logger, whole }),
             syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
             redeemCodes: redeemCodes(),
+            standingKeys: fileStandingKeys(historyRoot),
             deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),
             runGrants: createRunGrants(),
             runBuilds: createRunBuilds(),

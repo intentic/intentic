@@ -17,7 +17,19 @@ const DEVICE: PeerHandlerSpec<DeviceConfig> = {
     awayHint: DEVICE_AWAY_DETAIL,
     removal: "that machine's key is revoked and its link to this sandbox cut; nothing on the machine itself is deleted",
     added: (id) => `Added "${id}". Run the one-time command its entry is offering on that device, the agent can work on it from the next turn.`,
-    store: (ctx) => ctx.hosts,
+    // Its standing key goes first: left behind by a failure, a key would connect a computer to a card made later under
+    // this name.
+    store: ({ hosts, standingKeys }) => ({
+        enrolled: hosts.enrolled,
+        relabelCard: async (from, to) => {
+            await standingKeys.relabel(from, to);
+            return await hosts.relabelCard(from, to);
+        },
+        revokeCard: async (card) => {
+            await standingKeys.drop(card);
+            return await hosts.revokeCard(card);
+        },
+    }),
     hub: (ctx) => ctx.hostHub,
     // One card holds every OS install on the machine; the enrollment store knows which (each record names its card),
     // so removing or renaming the card takes all of them in one write, the key each syncs this sandbox's files with too.
@@ -53,5 +65,15 @@ export const refreshDeviceSkill = async (ctx: CapabilityCtx, connection: string)
         return false;
     }
     const capability = (await ctx.capabilities.list()).find((entry) => entry.kind === "device" && entry.id === card);
-    return capability?.kind === "device" ? await refreshPeerSkill(DEVICE, ctx, card, capability.config) : false;
+    if (capability?.kind !== "device") {
+        return false;
+    }
+    // (2026-12-25) A Windows PC installed anew as an Intentic OS box is still the owner's same card, with the switches they
+    // set: only what system it is follows the machine.
+    const onIntenticOs = ctx.hostHub.state(card).facts?.intenticOs !== undefined;
+    const config: DeviceConfig = onIntenticOs ? { ...capability.config, platform: "linux" } : capability.config;
+    if (config.platform !== capability.config.platform) {
+        await ctx.capabilities.upsert({ ...capability, config });
+    }
+    return await refreshPeerSkill(DEVICE, ctx, card, config);
 };

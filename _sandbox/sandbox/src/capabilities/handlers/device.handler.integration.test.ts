@@ -5,6 +5,7 @@ import { repoRoot } from "@intentic/constants/node";
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { stubEnv } from "@intentic/testing/bun";
 import { fileInstalls, grantFiles } from "../../hosts/enrollment/file-access.js";
+import { fileStandingKeys } from "../../hosts/enrollment/standing-keys.js";
 import { HOST_PEER } from "../../hosts/host-peer.js";
 import { createPeerHub, type PeerClient } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
@@ -33,6 +34,7 @@ const tempCtx = ({ root = mkdtempSync(join(tmpdir(), "host-cap-")), cards = [], 
         extensionsDir: EXTENSIONS_DIR,
         historyRoot: mkdtempSync(join(tmpdir(), "cap-history-")),
         hosts: { enrolled: async () => false },
+        standingKeys: fileStandingKeys(mkdtempSync(join(tmpdir(), "cap-history-"))),
         hostHub: { online: () => facts !== undefined, state: () => (facts === undefined ? { online: false } : { online: true, facts }) },
     } as unknown as CapabilityCtx;
     return { ctx, root };
@@ -100,6 +102,18 @@ describe("a device on Intentic OS", () => {
         // An apply while it is connected keeps the section.
         await drain(deviceHandler.apply(online, "my-laptop", box.config));
         expect(await readWorkspaceFile(skillPath(root))).toContain("Intentic OS box");
+    });
+
+    test("a Windows PC installed anew as one keeps its card, which says Linux from then on", async () => {
+        const { ctx, root } = tempCtx({ cards: [laptop] });
+        await drain(deviceHandler.apply(ctx, "my-laptop", laptop.config));
+        const stored: Capability[] = [];
+        const { ctx: online } = tempCtx({ root, cards: [laptop], facts: OS_FACTS });
+        const capabilities = { ...online.capabilities, upsert: async (card: Capability) => void stored.push(card) };
+
+        expect(await refreshDeviceSkill({ ...online, capabilities }, "my-laptop")).toBe(true);
+        expect(stored).toEqual([{ ...laptop, config: { ...laptop.config, platform: "linux" } }] as Capability[]);
+        expect(await readWorkspaceFile(skillPath(root))).toContain("ydotool");
     });
 });
 
@@ -187,4 +201,15 @@ test("removing a card revokes the desktop-sync keys of the computers it held, an
 
     expect((await fileInstalls({ hosts })).map(({ sync }) => sync.machine)).toEqual(["rogue"]);
     expect(readFileSync(join(home, ".ssh", "authorized_keys"), "utf8")).toBe("ssh-ed25519 AAAArogue rogue\n");
+});
+
+// (2026-12-25) What a computer connects with after its system was installed anew is the card's: it goes by the card's name
+// wherever that goes, and a card made later under an old name is not opened by it.
+test("a card's standing key follows its new name and goes with the card", async () => {
+    const { ctx } = await pairedMachine();
+    const key = await ctx.standingKeys.mint("rog");
+    await deviceHandler.rename.carry?.(ctx, "rog", "desk", laptop.config);
+    expect(await ctx.standingKeys.cardOf(key)).toBe("desk");
+    await deviceHandler.remove?.(ctx, "desk", laptop.config);
+    expect(await ctx.standingKeys.cardOf(key)).toBeUndefined();
 });

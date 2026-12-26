@@ -4,7 +4,7 @@ import { procedure } from "../protocol/route-meta.js";
 import { HostsListSchema } from "../schemas/hosts.js";
 import { PhonesListSchema, PhoneWakeRegistrationSchema } from "../schemas/phone.js";
 import { OkSchema } from "../schemas/shared.js";
-import { PeerPairingAnswerSchema } from "../schemas/short-codes.js";
+import { PeerPairingAnswerSchema, StandingKeySchema } from "../schemas/short-codes.js";
 import { WebExtsListSchema } from "../schemas/webext.js";
 
 // The machines paired with this sandbox, each kind behind a door of its own: computers (`hosts`), browsers (`webext`),
@@ -37,6 +37,17 @@ export const peersContract = {
         })
         .input(PairingFor("The computer's card, which has to exist already."))
         .output(PeerPairingAnswerSchema),
+    keepHost: peerPress
+        .route({
+            method: "POST",
+            path: "/system/hosts/standing-key",
+            inputStructure: "detailed",
+            summary: "Mint a standing key for a computer",
+            description:
+                "What an Intentic OS computer connects with by itself after its system was installed anew, saved as `intentic-enroll.json` on the install stick. It does not lapse and works each time that computer is not connected. Minting another ends the last one, and so does cutting the computer off.",
+        })
+        .input(PairingFor("The computer's card, which has to exist already."))
+        .output(StandingKeySchema),
     removeHost: peerPress
         .route({
             method: "DELETE",

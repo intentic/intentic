@@ -4,6 +4,7 @@ import { burnsAt, syncPairConsumedDocument } from "../peers/enrollment.js";
 import { filePeerStore } from "../peers/peer-store.js";
 import { redeemCodes } from "../peers/redeem-codes.js";
 import { syncPairings } from "./enrollment/file-access.js";
+import { fileStandingKeys } from "./enrollment/standing-keys.js";
 import { HOST_PEER } from "./host-peer.js";
 import { fileGpuPause } from "./gpu/gpu-pause.js";
 import type { HostsSlice } from "./hosts-slice.js";
@@ -16,6 +17,7 @@ export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
         // Real pairing table so mint and redeem share one implementation, following the test's own history root.
         syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
         redeemCodes: redeemCodes(),
+        standingKeys: fileStandingKeys(historyRoot),
         runBuilds: createRunBuilds(),
         // No connected device, which is what the daemon answers with no host card granted; every planned turn asks,
         // so every route running a turn needs it.

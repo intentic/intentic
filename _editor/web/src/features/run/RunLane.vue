@@ -39,12 +39,12 @@ const { mobile } = useDevice();
 const fold = computed(() => (mobile.value ? 3 : 8));
 const unfolded = ref(false);
 // Among every place, what waits for a computer that cannot take a run now is a count, not a column of disabled presses; by
-// itself or searched for, it is named.
+// itself or searched for, it is named. What works on that computer from here waits for nothing, so it keeps its row.
 const counted = computed(() => on === `all` && lane.value.block !== undefined);
-const idle = computed(() => (counted.value ? [] : lane.value.idle));
+const idle = computed(() => (counted.value ? lane.value.idle.filter(({ row }) => row?.worksOn !== undefined) : lane.value.idle));
 const shownIdle = computed(() => (on === `all` && showRepo && !unfolded.value && idle.value.length > fold.value + 1 ? idle.value.slice(0, fold.value) : idle.value));
 const hiddenIdle = computed(() => idle.value.length - shownIdle.value.length);
-const waiting = computed(() => (counted.value ? lane.value.idle.length : 0));
+const waiting = computed(() => lane.value.idle.length - idle.value.length);
 const elsewhere = computed(() => (on === `alone` ? lane.value.elsewhere : []));
 const empty = computed(() => lane.value.active.length + idle.value.length + waiting.value + place.dock.length === 0 && lane.value.listError === undefined);
 // With nothing of its own, a picked computer's card is the list of what it could run.

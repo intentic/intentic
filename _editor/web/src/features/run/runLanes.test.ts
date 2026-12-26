@@ -2,6 +2,7 @@ import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schem
 import { RunTargetsFileSchema } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
 import { hiddenActive, narrowLanes, type RunDevice, runLanesOf, runningCount } from "./runLanes";
+import { isQuiet } from "./runIndex";
 import { SANDBOX } from "./runRows";
 
 // The Apps view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
@@ -115,6 +116,21 @@ test(`a computer that cannot take a run keeps a lane while a target waits for it
         [`omen`, `switchOff`],
         [`rog`, `offline`],
     ]);
+});
+
+// (2026-12-25) A system installed on a computer from here: the computer's own agent is not there to be asked.
+test(`a command that works on a computer is that computer's row, startable while its agent is away`, () => {
+    const repos = [{ repo: `shop`, declared: declared(`shop`, [{ name: `system`, command: `./install.sh`, device: `jurek` }]), panel: undefined }];
+    const [only, ...rest] = runLanesOf(input({ repos, devices: [asleep(`jurek`)] }));
+    expect(rest).toEqual([]);
+    expect([only!.place, only!.block, keys(only!.idle)]).toEqual([`jurek`, `offline`, [`shop/system`]]);
+    expect(isQuiet({ lane: only!, dock: [] })).toBe(false);
+    expect(narrowLanes([only!], `shop`).map((lane) => lane.place)).toEqual([`jurek`]);
+    // While it runs here it is what runs there.
+    const live = appTargets(`shop`, [{ app: `system`, command: `./install.sh`, running: true, healthy: true, installed: true }]);
+    expect(runLanesOf(input({ repos, live, devices: [asleep(`jurek`)] }))[0]!.active.map((item) => [item.key, item.state])).toEqual([[`shop/system`, `running`]]);
+    // A computer this sandbox does not know has no lane, so the sandbox lists it.
+    expect(runLanesOf(input({ repos, devices: [] })).map((lane) => [lane.place, keys(lane.idle)])).toEqual([[SANDBOX, [`shop/system`]]]);
 });
 
 test(`what the sandbox serves that no file names is an app of its own on the sandbox's lane, kept to the scope`, () => {

@@ -1,7 +1,12 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { peersContract } from "@intentic/sandbox-contract/contracts/peers.contract";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
+import { testConfig } from "../env.config.testing.js";
 import { errorCode, routesClient } from "../harness/route-client.testing.js";
+import { fileStandingKeys } from "../hosts/enrollment/standing-keys.js";
 import { createPeersRoutes } from "./peers.routes.js";
 import { redeemCodes } from "./redeem-codes.js";
 
@@ -24,6 +29,8 @@ const peers = () => {
             ] as unknown as Awaited<ReturnType<Services["capabilities"]["list"]>>,
         }),
         redeemCodes: redeemCodes(),
+        config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl: "https://one.intentic.dev" } },
+        standingKeys: fileStandingKeys(mkdtempSync(join(tmpdir(), "peers-routes-"))),
         hosts: unstubbed<Services["hosts"]>("hosts", store("laptop")),
         hostHub: unstubbed<Services["hostHub"]>("hostHub", hub),
         webexts: unstubbed<Services["webexts"]>("webexts", store("brave")),
@@ -54,6 +61,16 @@ test("a pairing is minted only for a card there is; a runner's names what it bec
     expect(await errorCode(client.pairHost({ query: { id: "nobody" } }))).toBe("NOT_FOUND");
     expect(await errorCode(client.pairRunner({ query: { id: "" } }))).toBe("BAD_REQUEST");
     expect(await client.pairRunner({ query: { id: "omen" } })).toEqual({ token: "pair-token", expiresIn: 600 });
+});
+
+test("a computer's standing key answers the file its install medium carries, and cutting the computer off ends it", async () => {
+    const { services, client } = peers();
+    const kept = await client.keepHost({ query: { id: "laptop" } });
+    expect(kept).toEqual({ sandbox: "https://one.intentic.dev", key: expect.stringMatching(/^isk_.{40,}$/) });
+    expect(await services.standingKeys.cardOf(kept.key)).toBe("laptop");
+    expect(await errorCode(client.keepHost({ query: { id: "nobody" } }))).toBe("NOT_FOUND");
+    await client.removeHost({ id: "laptop" });
+    expect(await services.standingKeys.cardOf(kept.key)).toBeUndefined();
 });
 
 test("dropping a peer hangs up on it, and one never enrolled is a 404", async () => {

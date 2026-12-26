@@ -67,7 +67,18 @@ export const createPeersRoutes = (services: Services) => {
             const minted = await hosts.mint(context.headers, input.query.id);
             return { ...minted, code: services.redeemCodes.mint({ kind: "device", pairToken: minted.token }, minted.expiresIn) };
         }),
-        removeHost: os.removeHost.handler(({ input, context }) => hosts.revoke(context.headers, input.id)),
+        // The same gate and the same card as a pairing, checked by the mint itself, whose token nobody is told.
+        keepHost: os.keepHost.handler(async ({ input, context }) => {
+            const card = services.hosts.cardFor(input.query.id);
+            await hosts.mint(context.headers, card);
+            return { sandbox: services.config.sandbox.publicUrl, key: await services.standingKeys.mint(card) };
+        }),
+        removeHost: os.removeHost.handler(async ({ input, context }) => {
+            await ensureMaintainer(services, context.headers);
+            // Before the enrollment, whose absence is a 404: a computer that never connected may still hold a key.
+            await services.standingKeys.drop(input.id);
+            return await hosts.revoke(context.headers, input.id);
+        }),
         browsers: os.browsers.handler(async () => ({ browsers: await webextSummaries(services) })),
         pairBrowser: os.pairBrowser.handler(({ input, context }) => browsers.mint(context.headers, input.query.id)),
         removeBrowser: os.removeBrowser.handler(({ input, context }) => browsers.revoke(context.headers, input.id)),

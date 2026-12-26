@@ -1,0 +1,33 @@
+#!/usr/bin/busybox sh
+# Connects this machine to its owner's sandbox by itself, after an install from a stick that carried
+# `intentic-enroll.json`: {"sandbox": "https://...", "key": "isk_..."}. The sandbox's owner saves that file from the
+# computer's card there, and the installer (base/install.blood) copies it to the data. The key stays good for the next
+# install of this computer, so once it was used here it is not kept here.
+file=/var/lib/os/enroll.json
+# The installer brings the file last, and a machine whose stick had none has nothing to do.
+while [ ! -s $file ] && [ -e /run/os/installing ]; do sleep 1; done
+[ -s $file ] || exit 0
+of() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" $file | head -n 1; }
+sandbox=$(of sandbox) key=$(of key)
+case $sandbox in http://?* | https://?*) ;; *) key= ;; esac
+if [ -z "$key" ]; then
+    echo "$file does not name a sandbox and a key; put aside as $file.bad"
+    mv $file $file.bad
+    exit 0
+fi
+wait=5
+while :; do
+    until grep -q '"online":true' /run/os/network.json 2> /dev/null; do sleep 1; done
+    # As the owner, who the agent works for, and with the key in the environment: a command line is everybody's to read.
+    if SANDBOX_URL=$sandbox PAIR_TOKEN=$key INTENTIC_NO_PROMPT=1 su -s /bin/sh intentic -c \
+        'cd && umask 077 && export XDG_RUNTIME_DIR=/run/user/1000 TMPDIR=/var/tmp && set -o pipefail && curl -fsSL --max-time 60 https://intentic.dev/scripts/device.sh | sh'; then
+        rm -f $file
+        echo "connected to $sandbox"
+        exit 0
+    fi
+    # The network can be up before the sandbox is, and a sandbox that still sees the last install refuses this one for a
+    # minute. It does no harm to go on asking, less and less often.
+    echo "not connected yet; again in $wait s"
+    sleep $wait
+    wait=$((wait * 2)); [ $wait -le 600 ] || wait=600
+done

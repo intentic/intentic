@@ -1973,6 +1973,10 @@
             "pinnedAtUnnamed": "Épinglé sur {sha}, un commit auquel ce dépôt n'associe aucune branche ni version."
         },
         "hostConnectDialog": {
+            "couldNotSaveKeyFile": "Impossible d'enregistrer le fichier de clé.",
+            "keyFileNote": "Pour une clé USB d'installation d'Intentic OS : l'ordinateur se connecte ensuite seul après chaque installation.",
+            "keyFileSaved": "Copiez-le sur la clé USB, à côté de son dossier EFI. Les fichiers de clé précédents ne fonctionnent plus.",
+            "saveKeyFile": "Enregistrer le fichier de clé",
             "callsItself": "Cette machine se nomme",
             "codeInCommandWorks": "Cette fenêtre se met à jour d'elle-même quand l'appareil se connecte.",
             "connectThisComputer": "Connecter cet ordinateur",

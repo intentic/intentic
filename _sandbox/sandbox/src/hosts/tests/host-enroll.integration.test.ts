@@ -19,6 +19,7 @@ import { fileInstalls, grantFiles, noteInstall, syncPairings, verifySyncToken } 
 import type { HostGuardDeps } from "../host-guard-deps.js";
 import { HOST_PEER, type HostClient, hostConnections, hostPeerRoutes, hostSummaries } from "../host-peer.js";
 import { enrollKey } from "../enrollment/install-doors.js";
+import { fileStandingKeys } from "../enrollment/standing-keys.js";
 
 // (2026-10-20) A DEVICE PAIRING IS REDEEMED WITH THE MACHINE'S OWN ID, so its record is that computer's from its first
 // write. Before, the route took no body and the record held the card's derived id until the agent connected and answered
@@ -39,6 +40,7 @@ const world = () => {
         hosts,
         hostHub,
         syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
+        standingKeys: fileStandingKeys(historyRoot),
         config: { ...testConfig, historyRoot },
         // Nobody is the owner here: past a pairing, no door opens.
         auth: unstubbed<NonNullable<Services["auth"]>>("auth", { authorize: rejectForbidden, authorizeOwner: rejectForbidden }),
@@ -212,6 +214,48 @@ describe("an agent that sends its key", () => {
         const pair = await setup();
         expect((await at("/enroll", pair, { key: "ssh-ed25519 AAAA rog\nssh-rsa BBBB smuggled" })).status).toBe(400);
         expect((await at("/enroll", pair, { key: KEY })).status).toBe(200);
+    });
+});
+
+// A COMPUTER WHOSE SYSTEM IS INSTALLED ANEW EVERY TIME (standing-keys.ts): its disk forgot the token and the machine id.
+describe("a standing key", () => {
+    const KEY = "ssh-ed25519 AAAArog ROG";
+    const online = (services: Services, id: string) => jest.spyOn(services.hostHub, "online").mockImplementation((asked) => asked === id);
+
+    it("connects the same card after each new install, and the last install's token stops working", async () => {
+        const { hosts, services, at } = world();
+        const key = await services.standingKeys.mint("rog");
+        const install = async (machineId: string) => HostEnrollmentAnswerSchema.parse(await (await at("/enroll", key, { key: KEY, machineId })).json());
+        const first = await install("m-rog-first-install");
+        const second = await install("m-rog-second-install");
+
+        expect([first.id, second.id, second.mode]).toEqual(["rog", "rog", undefined]);
+        expect((await hosts.list()).map(({ id, machineId }) => [id, machineId])).toEqual([["rog", "m-rog-second-install"]]);
+        expect([(await hosts.verify(first.token)).kind, (await hosts.verify(second.token)).kind]).toEqual(["unknown", "enrolled"]);
+        // The device door is all it opens, whatever key the agent sent.
+        expect(await fileInstalls(services)).toEqual([]);
+    });
+
+    it("does not push out a computer that is connected", async () => {
+        const { hosts, services, at } = world();
+        const key = await services.standingKeys.mint("rog");
+        const { token } = HostEnrollmentAnswerSchema.parse(await (await at("/enroll", key, ON_ROG)).json());
+        online(services, "rog");
+
+        expect((await at("/enroll", key, { machineId: "m-somebody-else" })).status).toBe(409);
+        expect((await hosts.verify(token)).kind).toBe("enrolled");
+    });
+
+    it("ends with the next one minted, follows its card's new name, and goes when the card does", async () => {
+        const { services, at } = world();
+        const last = await services.standingKeys.mint("rog");
+        const key = await services.standingKeys.mint("rog");
+        expect((await at("/enroll", last, ON_ROG)).status).toBe(401);
+
+        await services.standingKeys.relabel("rog", "gaming");
+        expect(HostEnrollmentAnswerSchema.parse(await (await at("/enroll", key, ON_ROG)).json()).id).toBe("gaming");
+        await services.standingKeys.drop("gaming");
+        expect((await at("/enroll", key, ON_ROG)).status).toBe(401);
     });
 });
 

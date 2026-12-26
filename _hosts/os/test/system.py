@@ -9,6 +9,7 @@ import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, t
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import person
+from door import KEY, Door
 from vm import VM, WRAP, blank, inside
 
 CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
@@ -356,6 +357,39 @@ def test_programs():
         vm.until("! pgrep -f '[s]leep 4711'", 10)
         vm.os("off")
         vm.ended()
+
+
+def test_enroll():
+    """A stick that says which sandbox the machine belongs to: installed from it, the machine connects by itself, for good."""
+    folder = work / "enroll"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    door, stick = Door(), folder / "stick.img"
+    shutil.copyfile(images / "one" / "disk.img", stick)
+    subprocess.run(["mcopy", "-i", f"{stick}@@1M", str(door.file(folder / "enroll.json")), "::/intentic-enroll.json"], check=True, env=os.environ | {"MTOOLS_SKIP_CHECK": "1"})
+    disk = blank(folder / "disk.img", 24)
+    with VM(folder, [("~stick", stick, "usb"), ("main", disk, "nvme")]) as vm:
+        vm.ready()
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        began = time.time()
+        install(vm, "/dev/nvme0n1")
+        try:
+            vm.until("os services | grep -q '\"name\":\"enroll\",\"state\":\"done\"'", 240, 1)
+        except RuntimeError:
+            raise RuntimeError(vm.run("cat /var/log/os/enroll.log /run/os/enroll.log 2> /dev/null; ls -la /var/lib/os; os services", check=False)) from None
+        note("install to a connected machine", time.time() - began)
+        [refused, taken] = door.asked
+        assert refused[:2] == taken[:2] == ("/system/hosts/enroll", KEY) and taken[2]["machineId"], door.asked
+        assert not vm.run("ls /var/lib/os/enroll.json* 2> /dev/null || true") and "isk_" not in vm.run("cat /var/log/os/*.log; dmesg")
+        # The agent belongs to the owner's programs from here on, not to the service that brought it.
+        vm.until("ps -o user,args | grep -q '^intentic .*[i]ntentic-machine run'", 40)
+        vm.os("restart")
+        vm.restarted()
+        started(vm)
+        assert door.rings(60) and len(door.asked) == 2, "it did not come back by itself"
+        vm.os("off")
+        vm.ended()
+    stick.unlink()
 
 
 def test_cut():

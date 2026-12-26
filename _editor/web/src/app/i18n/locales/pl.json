@@ -1969,6 +1969,10 @@
             "pinnedAtUnnamed": "Przypięte do {sha}, commita, dla którego to repozytorium nie wskazuje żadnej gałęzi ani wydania."
         },
         "hostConnectDialog": {
+            "couldNotSaveKeyFile": "Nie udało się zapisać pliku klucza.",
+            "keyFileNote": "Na pendrive instalacyjny Intentic OS: komputer sam się połączy po każdej instalacji.",
+            "keyFileSaved": "Skopiuj go na pendrive, obok folderu EFI. Wcześniejsze pliki klucza przestają działać.",
+            "saveKeyFile": "Zapisz plik klucza",
             "callsItself": "Ta maszyna nazywa siebie",
             "codeInCommandWorks": "To okno odświeży się samo, gdy urządzenie się połączy.",
             "connectThisComputer": "Połącz ten komputer",

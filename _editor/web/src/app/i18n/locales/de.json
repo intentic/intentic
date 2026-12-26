@@ -1973,6 +1973,10 @@
             "pinnedAtUnnamed": "Fixiert auf {sha}, einen Commit, für den dieses Repository keinen Branch und kein Release nennt."
         },
         "hostConnectDialog": {
+            "couldNotSaveKeyFile": "Die Schlüsseldatei konnte nicht gespeichert werden.",
+            "keyFileNote": "Für einen Intentic-OS-Installationsstick: Der Rechner verbindet sich dann nach jeder Installation von selbst.",
+            "keyFileSaved": "Kopiere sie auf den Stick, neben seinen EFI-Ordner. Frühere Schlüsseldateien gelten nicht mehr.",
+            "saveKeyFile": "Schlüsseldatei speichern",
             "callsItself": "Dieser Rechner nennt sich",
             "codeInCommandWorks": "Dieses Fenster aktualisiert sich von selbst, sobald sich das Gerät verbindet.",
             "connectThisComputer": "Diesen Computer verbinden",

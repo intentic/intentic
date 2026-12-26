@@ -99,10 +99,10 @@ export const viewOf = (places: readonly RunPlace[], scope: RunScope, query: stri
 export const countOf = (places: readonly RunPlace[]): number => places.reduce((sum, place) => sum + tallyOf(place).count, 0);
 
 // A computer with nothing to press beside the others: one line among those like it, rather than a card saying so. What
-// waits for one that takes no run now is a count on that line. One whose list could not be read is not one of them, since
-// what runs there is unknown.
+// waits for one that takes no run now is a count on that line, unless it runs from here and can be pressed all the same.
+// One whose list could not be read is not one of them, since what runs there is unknown.
 export const isQuiet = ({ lane, dock }: RunPlace): boolean =>
     lane.place !== SANDBOX &&
     lane.active.length + dock.length === 0 &&
-    (lane.idle.length === 0 || lane.block !== undefined) &&
+    (lane.block === undefined ? lane.idle.length === 0 : lane.idle.every(({ row }) => row?.worksOn === undefined)) &&
     lane.listError === undefined;

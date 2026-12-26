@@ -12,6 +12,7 @@ import os, pathlib, re, shutil, subprocess, sys, threading, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from door import KEY, Door
 from vm import VM, blank
 
 work, images, rescue = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]).resolve()
@@ -113,8 +114,15 @@ def part_strangers(pc):
 
 def part_install(pc):
     """And with its number it is: through the image's own installer, from the stick, and started from the disk."""
+    door = Door()
+    metal("enroll", door.file(work / "enroll.json"))
     said = metal("install", images / "one", "--erase", SERIAL)
     assert "2026.12.1.0 is on the disk" in said and "everything that was checked works" in said, said
+    # It was told which sandbox it belongs to, and the stick that stays in it does not say so any more.
+    assert "it connected itself to its sandbox" in said and door.asked[-1][1] == KEY, said
+    metal("sh", "mkdir -p /tmp/b; mount -t vfat -o ro /dev/sda2 /tmp/b; "
+          "ls /tmp/b; ! ls /tmp/b/intentic-enroll.json 2> /dev/null; r=$?; umount /tmp/b; exit $r")
+    (work / "metal/vm/enroll.json").unlink()
 
 
 def part_update(pc):

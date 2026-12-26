@@ -36,7 +36,7 @@ const pressOf = (row: RunRow) => (row.sandboxId === undefined ? undefined : oper
 // The newest refused press on a sandbox row on the lanes, with what an agent would be asked about a refused start.
 const newestRefusal = (lanes: readonly RunLane[]): { readonly text: string; readonly fix: AgentFix | undefined } | undefined => {
     const refused = lanes
-        .flatMap((lane) => (lane.place === SANDBOX ? [...lane.active, ...lane.idle] : []))
+        .flatMap((lane) => [...lane.active, ...lane.idle])
         .flatMap((item) => {
             const run = item.row === undefined ? undefined : pressOf(item.row);
             return run?.state === `failed` && run.failure !== undefined && item.row !== undefined

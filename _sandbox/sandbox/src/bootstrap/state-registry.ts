@@ -78,6 +78,7 @@ import { computersAwayDocument } from "../hosts/away/away-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
 import { ciDisksDocument } from "../hosts/ci-disk/ci-disk-store.js";
 import { foldSyncEnrollmentsStep, syncEnrollmentsDocument } from "../hosts/enrollment/older-sync-file.js";
+import { hostStandingKeysDocument } from "../hosts/enrollment/standing-keys.js";
 import { gpuPauseDocument, gpuPauseStep } from "../hosts/gpu/gpu-pause.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
@@ -252,10 +253,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
+    extensionUpdatePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -271,6 +272,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     watchingSessionDocument,
     ciDisksDocument,
     syncEnrollmentsDocument,
+    hostStandingKeysDocument,
     gpuPauseDocument,
     hostSetupSeededDocument,
     connectionHubDocument,
@@ -317,10 +319,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityDomainsDocument,
     sandboxIdentityDocument,
     s2sOutboxDocument,
+    s2sThreadsDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,

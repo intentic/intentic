@@ -133,6 +133,8 @@ priv fn settle(disk: str, root: Slice, keys: Keys) needs { Kernel } fails { std.
     let until = now_ms() + 5000
     while (read_text(DATA_KNOWN) ?? "") != "yes" && now_ms() < until { sleep_ms(5) }
     keep_keys(partition_node(name, 4), keys, kernel.view_of())?
+    // Without it the machine is as good, and is connected by hand.
+    fetch_enrollment(from.node) catch { std.os.Errno { code } => warn("install", "the stick's intentic-enroll.json could not be copied: ${errno_text(code)}") }
     move_root(device_number(slot))?
     // Every block is read back through the check: a disk that wrote something else than it was told says so
     // now, with the stick still in.

@@ -41,6 +41,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "host-enrollments.json", portability: "identity" },
     { path: "host-pair-consumed.json", portability: "identity" },
     { path: "host-setup-seeded.json", portability: "carry" },
+    { path: "host-standing-keys.json", portability: "identity" },
     { path: "identity/access-profiles.json", portability: "identity", note: "Write the access profiles again on the target's Access page; services and roster rows pointing at them reach nothing until then." },
     { path: "identity/access-requests.json", portability: "identity", note: "People ask for access again from where they were refused." },
     { path: "identity/account-connectors.json", portability: "identity", note: "People connect their own AI accounts again on the target, which records them as theirs." },

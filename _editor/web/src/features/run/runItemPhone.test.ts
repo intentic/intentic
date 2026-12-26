@@ -20,6 +20,7 @@ const ROW: RunRow = {
     sandbox: undefined,
     computers: true,
     device: undefined,
+    worksOn: undefined,
     isolated: false,
     command: `pnpm dev`,
     build: `pnpm build`,

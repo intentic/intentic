@@ -13,7 +13,12 @@ import { namedSandboxRpc } from "../../../../testing/sandboxRpcFake";
 // The composable reads only the sandbox's address and a minted pairing token (and, for the roster read, that the sandbox is
 // answering); everything else in the command is built here.
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ daemonUrl: ref(`https://sandbox-abc.intentic.dev`), reachable: ref(true) }) }));
-const rpc = jest.fn(async (procedure: string) => (procedure === `peers.pairHost` ? { token: `pair-token`, expiresIn: 600 } : { hosts: [] }));
+const KEPT = { sandbox: `https://sandbox-abc.intentic.dev`, key: `isk_standing` };
+const rpc = jest.fn(async (procedure: string) =>
+    procedure === `peers.pairHost` ? { token: `pair-token`, expiresIn: 600 } : procedure === `peers.keepHost` ? KEPT : { hosts: [] },
+);
+const saved: { blob: Blob; name: string }[] = [];
+jest.doMock(`../../../../lib/files/saveBlob`, () => ({ saveBlob: (blob: Blob, name: string) => void saved.push({ blob, name }) }));
 // allow(editor-module-mock): the dialog pairs and reads its roster through the plain client of the sandbox on screen; only the daemon stands in.
 jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: namedSandboxRpc(rpc) }));
 jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ rename: { mutateAsync: jest.fn() } }) }));
@@ -119,6 +124,23 @@ describe(`in the desktop app`, () => {
         expect(opened).toEqual([`intentic://device-pair?url=https%3A%2F%2Fsandbox-abc.intentic.dev&pair=pair-token`]);
         await waitFor(() => expect(document.body.textContent).toContain(`Connecting this computer`));
     });
+});
+
+// A computer installed anew forgets its connection, so the stick it is installed from carries one that lasts.
+it(`saves the key file an Intentic OS stick carries, and only when asked`, async () => {
+    open(`jurek`);
+    await waitFor(() => expect(pill(`Save key file`)).toBeInstanceOf(HTMLButtonElement));
+    expect(rpc.mock.calls.some(([procedure]) => procedure === `peers.keepHost`)).toBe(false);
+    pill(`Save key file`).click();
+    await waitFor(() => expect(document.body.textContent).toContain(`Copy it onto the stick`));
+    expect(saved.map(({ name }) => name)).toEqual([`intentic-enroll.json`]);
+    expect(JSON.parse(await saved[0]!.blob.text())).toEqual(KEPT);
+});
+
+it(`offers a Windows computer no key file`, async () => {
+    mountHere(HostConnectDialog, { ...PANEL, platform: `windows`, visible: true, inline: true, id: `rog` }, host);
+    await waitFor(() => expect(document.body.textContent).toContain(`pair-token`));
+    expect(document.body.textContent).not.toContain(`Save key file`);
 });
 
 // Under its machine's row, the panel exists only while the pairing does: it mints as it appears and forgets as it goes,

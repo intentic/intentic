@@ -803,6 +803,12 @@
       "since": "v1.312.0"
     }
   ],
+  "history:host-standing-keys.json": [
+    {
+      "type": "{ keys: { card: string; createdAt: string; hash: string }[] }",
+      "since": "unreleased"
+    }
+  ],
   "history:identity/access-profiles.json": [
     {
       "type": "{ agents?: \"off\" | \"chat\" | \"run\" | \"home\"; aiAccounts?: string[]; areas?: string[]; assistants?: string[]; brief?: string; credentials?: { capabilities: string[]; secrets: string[] }; edit?: \"all\" | string[]; id: string; label?: string; lands?: boolean; tools?: { browser?: boolean; code?: boolean; delegate?: boolean; files?: \"none\" | \"read\" | \"write\"; sandbox?: boolean; shell?: boolean; web?: boolean } }",

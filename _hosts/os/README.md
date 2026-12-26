@@ -31,7 +31,13 @@ test/system.py work images            # every test, or name some: stick keys upd
 
 [metal/metal.py](metal/metal.py) installs an image on a test PC over the network, checks it, and tries updates, as often as you like. The PC keeps a USB stick with a small NixOS rescue that the firmware always starts first. The rescue starts Intentic OS once, so a crash, hang or power cut ends in the rescue again. `--help` has the first-time steps.
 
+The `os-jurek` app of the Run targets updates such a PC from the checkout ([metal/run.py](metal/run.py)); `run.py <pc> --fresh` reinstalls it.
+
 Installing erases the PC's disk. `test/rehearse.py` runs all of it against a virtual PC; run it before changing anything in `metal/`.
+
+## Connected to a sandbox from the start
+
+**Save key file** on a Linux computer's card in a sandbox saves `intentic-enroll.json`. Beside `EFI` on the install stick, it makes the machine connect to that sandbox by itself after every install ([enroll](image/root/usr/lib/os/enroll)). `metal.py enroll <file>` keeps it for a test PC.
 
 ## Key files
 

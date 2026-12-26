@@ -1973,6 +1973,10 @@
             "pinnedAtUnnamed": "Pinned at {sha}, a commit this repository names no branch or release for."
         },
         "hostConnectDialog": {
+            "couldNotSaveKeyFile": "Could not save the key file.",
+            "keyFileNote": "For an Intentic OS install stick: the computer then connects by itself after every install.",
+            "keyFileSaved": "Copy it onto the stick, beside its EFI folder. Earlier key files stop working.",
+            "saveKeyFile": "Save key file",
             "callsItself": "This machine calls itself",
             "codeInCommandWorks": "This window updates by itself when the device connects.",
             "connectThisComputer": "Connect this computer",

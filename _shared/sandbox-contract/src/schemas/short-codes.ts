@@ -33,6 +33,14 @@ export type PairingAnswer = z.infer<typeof PairingAnswerSchema>;
 export const PeerPairingAnswerSchema = PairingAnswerSchema.partial({ code: true, expiresIn: true });
 export type PeerPairingAnswer = z.infer<typeof PeerPairingAnswerSchema>;
 
+// POST /system/hosts/standing-key, and the file an install medium carries word for word (`intentic-enroll.json`), which
+// Intentic OS reads: _hosts/os/image/root/usr/lib/os/enroll.
+export const StandingKeySchema = z.object({
+    sandbox: z.string().describe("The sandbox the computer connects to: its public address."),
+    key: z.string().describe("The key, which works until another is minted or the computer is cut off."),
+});
+export type StandingKey = z.infer<typeof StandingKeySchema>;
+
 // POST /system/sync/pair: the pairing with the mode the daemon granted, which may be less than the one asked for (a
 // member's "sync" comes back "mirror"), and the code that stands for it.
 export const SyncPairAnswerSchema = PeerPairingAnswerSchema.extend({ mode: z.enum(["sync", "mirror"]).optional() });

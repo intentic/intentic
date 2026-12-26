@@ -73,6 +73,17 @@ pub fn fetch_kernel(node: str, label: str, to: str) needs { Kernel } fails { std
     save_file(to, bytes.view_of(), 0o600)?
 }
 
+/// What the stick carries to connect this machine to its owner's sandbox, for /usr/lib/os/enroll. Most carry nothing.
+pub fn fetch_enrollment(node: str) needs { Kernel } fails { std.os.Errno } {
+    open_boot(node)?
+    defer close_boot()
+    let own = "$BOOT_AT/intentic-enroll.json"
+    if !exists(own) { return () }
+    let bytes = read_file(own)?
+    save_file("/var/lib/os/enroll.json", bytes.view_of(), 0o600)?
+    say("install", "the stick says which sandbox this machine belongs to")
+}
+
 priv fn boot_path(label: str) -> str { kernel_file(label).replace("\\", "/") }
 
 /// Names a slot after the image now in it, in both copies of the disk's table. The kernel's own list is

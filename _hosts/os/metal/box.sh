@@ -86,6 +86,13 @@ put-kernel)
   got=$(sha256sum < /run/boot/EFI/BOOT/BOOTX64.EFI | cut -d' ' -f1); umount /run/boot
   [ "$got" = "$2" ] || die "the kernel on the stick is damaged"
   ;;
+# What connects the machine to its owner's sandbox (../image/root/usr/lib/os/enroll), beside the kernel and from standard
+# input. It is there for the length of an install: the stick is not encrypted, and it stays in the PC.
+put-enroll|drop-enroll)
+  p=$(part "$(stick_disk)" 2); mkdir -p /run/boot; mount -t vfat -o umask=077 "$p" /run/boot
+  if [ "$1" = put-enroll ]; then cat > /run/boot/intentic-enroll.json; else rm -f /run/boot/intentic-enroll.json; fi
+  umount /run/boot; settle
+  ;;
 put-root)
   s=$(stick_disk); p=$(part "$s" 3)
   zstd -dc | dd of="$p" bs=4M iflag=fullblock oflag=direct conv=notrunc status=none 2> /dev/null || die "the root does not fit on the stick, or the stick broke"

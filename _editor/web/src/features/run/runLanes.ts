@@ -140,11 +140,12 @@ const undeclaredApps = (live: readonly PreviewTarget[], every: readonly Declared
         });
 };
 
-const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[]): RunLane => {
+// A row whose program is the sandbox's own, on the sandbox's lane or on that of the computer it works on.
+const sandboxItem = ({ repo, row }: Declared): RunItem => ({ key: `${repo}/${row.key}`, repo, row, run: undefined, terminal: undefined, state: sandboxState(row) });
+
+const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[], known: ReadonlySet<string>): RunLane => {
     const items = [
-        ...rows
-            .filter(({ row }) => runsAt(row, SANDBOX))
-            .map(({ repo, row }): RunItem => ({ key: `${repo}/${row.key}`, repo, row, run: undefined, terminal: undefined, state: sandboxState(row) })),
+        ...rows.filter(({ row }) => runsAt(row, SANDBOX) && (row.worksOn === undefined || !known.has(row.worksOn))).map(sandboxItem),
         ...strangers,
     ];
     return {
@@ -192,6 +193,8 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
         })
         .filter((item) => input.inScope(item.repo));
     const idle = items.filter((item) => item.state === `idle`);
+    // What works on this computer from here needs nothing of its agent: it is ready whatever blocks the lane.
+    const worksHere = scoped.filter(({ row }) => row.worksOn === device.id).map(sandboxItem);
     // On a computer that cannot take a run, only what names it waits for it: the rest can run elsewhere.
     const waitsHere = (item: RunItem): boolean =>
         item.row !== undefined && (block === undefined ? placedOn(item.row, device.id, known) : item.row.device === device.id);
@@ -199,8 +202,8 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
         place: device.id,
         device,
         block,
-        active: [...items.filter((item) => item.state !== `idle`), ...strangers].toSorted(byState),
-        idle: idle.filter(waitsHere),
+        active: [...[...worksHere, ...items].filter((item) => item.state !== `idle`), ...strangers].toSorted(byState),
+        idle: [...worksHere.filter((item) => item.state === `idle`), ...idle.filter(waitsHere)],
         elsewhere: block === undefined ? idle.filter((item) => !waitsHere(item)) : [],
         runnable: targets,
         listError: list?.error,
@@ -213,6 +216,7 @@ export const runLanesOf = (input: RunLaneInput): RunLane[] => {
     const sandbox = sandboxLane(
         scoped,
         undeclaredApps(input.live, every).filter((item) => input.inScope(item.repo)),
+        new Set(input.devices.map((device) => device.id)),
     );
     const computers = input.devices
         .map((device) => computerLane(device, scoped, every, input))
@@ -221,7 +225,7 @@ export const runLanesOf = (input: RunLaneInput): RunLane[] => {
         // waits for it by name: its card, not this view, is where it is set up.
         .filter(
             (lane) =>
-                lane.active.length > 0 || (lane.block === undefined ? lane.runnable.length > 0 : lane.idle.length > 0) || input.docked?.has(lane.place) === true,
+                lane.active.length + lane.idle.length > 0 || (lane.block === undefined && lane.runnable.length > 0) || input.docked?.has(lane.place) === true,
         )
         // Those that can take a run first, then those refusing until a switch is turned, then those asleep; by name within.
         .toSorted((left, right) => READINESS[left.block ?? `ready`] - READINESS[right.block ?? `ready`] || left.place.localeCompare(right.place));
@@ -259,7 +263,7 @@ export const narrowLanes = (lanes: readonly RunLane[], repo: string | undefined,
         .map((lane) => narrowLane(lane, repo))
         .filter(
             (lane) =>
-                lane.active.length > 0 || docked?.has(lane.place) === true || (lane.place === SANDBOX ? lane.idle.length > 0 : lane.runnable.length > 0),
+                lane.active.length > 0 || docked?.has(lane.place) === true || lane.idle.length > 0 || lane.runnable.length > 0,
         );
 };
 

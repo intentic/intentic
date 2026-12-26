@@ -12,6 +12,8 @@ import RunCommand from "../../../../components/RunCommand.vue";
 import { cleanName } from "../../../../models/capabilities/form";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { useT } from "@intentic/ui/i18n";
+import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { saveBlob } from "../../../../lib/files/saveBlob";
 import PairingFrame from "../PairingFrame.vue";
 
 // Connect-this-device dialog for a host-kind capability: a tab can't install anything on another machine, so this
@@ -155,6 +157,22 @@ const pairHere = (): void => {
     pairedHereWith.value = token;
     openDesktopLink(desktopDevicePairLink(url, token));
 };
+// AN INTENTIC OS COMPUTER CONNECTS BY ITSELF from a file on the stick it is installed from, after every install. Each file
+// saved replaces the key in the last one, so it is asked for and never minted by opening the panel.
+const keyFile = ref<`saving` | `saved`>();
+const keyFileError = ref<NoticeModel>();
+const saveKeyFile = async (): Promise<void> => {
+    keyFile.value = `saving`;
+    keyFileError.value = undefined;
+    try {
+        const kept = await sandboxRpc.peers.keepHost({ query: { id: props.id } });
+        saveBlob(new Blob([`${JSON.stringify(kept)}\n`], { type: `application/json` }), `intentic-enroll.json`);
+        keyFile.value = `saved`;
+    } catch (caught) {
+        keyFile.value = undefined;
+        keyFileError.value = noticeFrom(caught, t(`capabilities.hostConnectDialog.couldNotSaveKeyFile`));
+    }
+};
 const shell = computed(() => (props.platform === `windows` || fromPowerShell.value ? `PowerShell` : t(`capabilities.hostConnectDialog.aTerminal`)));
 
 pairWhileOpen(props, peers, {
@@ -167,6 +185,8 @@ pairWhileOpen(props, peers, {
         }
         renamedTo.value = undefined;
         renameError.value = undefined;
+        keyFile.value = undefined;
+        keyFileError.value = undefined;
         await mint();
     },
 });
@@ -256,6 +276,24 @@ pairWhileOpen(props, peers, {
                     {{ t(`capabilities.hostConnectDialog.codeInCommandWorks`) }}
                 </p>
             </template>
+
+            <div v-if="platform === `linux`" class="flex flex-col gap-2">
+                <Notice v-if="keyFileError" :of="keyFileError" />
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                        tier="boring"
+                        size="small"
+                        :label="t(`capabilities.hostConnectDialog.saveKeyFile`)"
+                        :loading="keyFile === `saving`"
+                        @click="saveKeyFile"
+                    >
+                        <template #icon><Icon name="download" /></template>
+                    </Button>
+                    <span class="text-2xs text-subtle">{{
+                        keyFile === `saved` ? t(`capabilities.hostConnectDialog.keyFileSaved`) : t(`capabilities.hostConnectDialog.keyFileNote`)
+                    }}</span>
+                </div>
+            </div>
 
             <!-- What connecting grants, as the dialog's closing footnote: on its own ground, not boxed as a second card. -->
             <p class="text-2xs text-muted">

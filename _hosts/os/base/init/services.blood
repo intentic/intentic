@@ -62,6 +62,8 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         Service { name: "memory", run: .Own(.Memory), need: .Nothing, once: true }
         Service { name: "verdict", run: .Own(.Verdict), need: .Data, once: true }
         Service { name: "programs", run: .Own(.Programs), need: .Data }
+        // Connects it to its owner's sandbox after an install, when the stick said to which.
+        Service { name: "enroll", run: .Foreign { path: "/usr/bin/busybox", args: ["sh", "/usr/lib/os/enroll"] }, need: .Data, once: true }
         Service { name: "watchdog", run: .Own(.Watchdog), need: .Nothing, once: true }
     ]
     // On a desktop it only installs: once there is data, the screen is the session's.

@@ -7,6 +7,8 @@
     setup                     the first contact: lays the stick out, checks the way back, says what the PC is made of
     install <image>           erases the disk and installs the image the way its own stick would, then starts and checks it
         --erase SERIAL        needed when the disk holds anything that is not Intentic OS
+    enroll <file>             connects the PC to a sandbox by itself, now and after every install: `intentic-enroll.json`,
+                              which "Save key file" on the computer's card there saves
     update <image>            puts a newer image in the spare slot, tries it, and says which of the two runs in the end
     check                     what a system that works must show; the system on the disk has to be up
     start                     starts the system on the disk once and waits for it
@@ -56,6 +58,7 @@ class Pc:
         self.file = self.folder / "pc.json"
         self.facts = json.loads(self.file.read_text()) if self.file.exists() else {}
         self.key, self.known = self.folder / "key", self.folder / "known_hosts"
+        self.enroll = self.folder / "enroll.json"
 
     def save(self, **facts):
         self.facts |= facts
@@ -289,6 +292,37 @@ def cmd_setup(pc, a):
         say(f"now put the serial number of the disk to erase into {pc.file}, as `disk`")
 
 
+def cmd_enroll(pc, a):
+    said = json.loads(pathlib.Path(a.file).read_text())
+    if not (str(said.get("sandbox", "")).startswith(("https://", "http://")) and said.get("key")):
+        raise Wrong(f"{a.file} is not a key file: it names a `sandbox` and a `key`")
+    pc.save()
+    pc.enroll.touch(0o600)
+    pc.enroll.chmod(0o600)
+    pc.enroll.write_text(json.dumps({"sandbox": said["sandbox"], "key": said["key"]}) + "\n")
+    say(f"every install from now on connects the PC to {said['sandbox']}")
+    who = pc.who() or (pc.find() and pc.who())
+    if who and who[0] == "target":
+        enrolled(pc, hand_over=True)
+
+
+def enrolled(pc, hand_over=False):
+    """Sees the system on the disk connect itself, with what an install brought or with what it is handed now."""
+    if pc.run("test -x /usr/lib/os/enroll && echo yes || true") != "yes":
+        say("the system on the disk is from before one could connect itself: `update` it, and run this again")
+        return
+    if hand_over:
+        pc.run("umask 077; cat > /var/lib/os/enroll.json; setsid /usr/lib/os/enroll > /var/log/os/enroll.log 2>&1 < /dev/null &", pc.enroll.read_bytes())
+    until = time.time() + 300
+    while pc.run("ls /var/lib/os/enroll.json 2> /dev/null || true"):
+        if time.time() > until:
+            raise Wrong("the PC works, and did not connect to its sandbox yet. It goes on trying: " + pc.run("tail -n 5 /var/log/os/enroll.log", check=False))
+        time.sleep(3)
+    if pc.run("ls /var/lib/os/enroll.json.bad 2> /dev/null || true"):
+        raise Wrong("the PC could not read its key file")
+    say("it connected itself to its sandbox")
+
+
 def cmd_install(pc, a):
     folder, offer, kernel, root, part = image(a.image)
     version = offer["release"]["version"]
@@ -303,6 +337,8 @@ def cmd_install(pc, a):
     pc.box("no-use")
     pc.box("put-kernel", kernel, send=(folder / "kernel.efi").read_bytes(), timeout=600)
     send(pc, folder / "root.img", f"bash /run/rescue/box.sh put-root {root[0]} {part} {root[1]}")
+    if pc.enroll.exists():
+        pc.box("put-enroll", send=pc.enroll.read_bytes())
     pc.box("hide-disk", d)
     pc.box("job", 900, send=f"""
 set -e
@@ -321,6 +357,7 @@ os status
     say(pc.box("go", "stick", f"installing {version}"))
     if not pc.wait(1500, start[1], "rescue"):
         pc.need("rescue")
+    pc.box("drop-enroll")
     last = report(pc)
     if not last or text(last / "code") != "0":
         raise Wrong(f"{version} was not installed" + (": " + text(last / "log.txt")[-600:] if last else ""))
@@ -331,6 +368,8 @@ os status
     say(f"{version} is on the disk")
     cmd_start(pc, a)
     cmd_check(pc, a)
+    if pc.enroll.exists():
+        enrolled(pc)
 
 
 def cmd_start(pc, a, quiet=False):
@@ -367,6 +406,9 @@ def hold(pc, start):
 def cmd_update(pc, a):
     folder, offer, kernel, root, _ = image(a.image)
     version = offer["release"]["version"]
+    if (pc.who() or (pc.find() and pc.who()) or [""])[0] == "rescue":
+        say("starting the system on the disk, which is what gets the update")
+        cmd_start(pc, a)
     who = pc.need("target")
     status = json.loads(pc.run("os status"))["Status"]
     before = status["release"]["version"]
@@ -540,6 +582,7 @@ def main():
     c = s.add_parser("stick"); c.add_argument("folder"); c.add_argument("--rescue")
     c = s.add_parser("setup"); c.add_argument("--host")
     c = s.add_parser("install"); c.add_argument("image"); c.add_argument("--erase", default="")
+    c = s.add_parser("enroll"); c.add_argument("file")
     c = s.add_parser("update"); c.add_argument("image")
     c = s.add_parser("sh"); c.add_argument("-t", action="store_true"); c.add_argument("words", nargs=argparse.REMAINDER)
     c = s.add_parser("rescue"); c.add_argument("--new")

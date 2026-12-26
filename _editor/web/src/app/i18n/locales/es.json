@@ -1973,6 +1973,10 @@
             "pinnedAtUnnamed": "Fijado en {sha}, un commit para el que este repositorio no tiene rama ni versión."
         },
         "hostConnectDialog": {
+            "couldNotSaveKeyFile": "No se pudo guardar el archivo de clave.",
+            "keyFileNote": "Para una memoria de instalación de Intentic OS: el equipo se conecta solo después de cada instalación.",
+            "keyFileSaved": "Cópialo en la memoria, junto a su carpeta EFI. Los archivos de clave anteriores dejan de funcionar.",
+            "saveKeyFile": "Guardar archivo de clave",
             "callsItself": "Esta máquina se llama a sí misma",
             "codeInCommandWorks": "Esta ventana se actualiza sola cuando el dispositivo se conecta.",
             "connectThisComputer": "Conectar este equipo",

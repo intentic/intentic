@@ -18,7 +18,7 @@ import { syncFileProblem } from "./older-sync-file.js";
    pairing the handler checks itself. */
 
 type Files = Pick<FileGrant, "key" | "mode">;
-type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "syncPairings">;
+type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "standingKeys" | "syncPairings">;
 
 // Facts about a computer and one public key.
 const SAID_BYTES = 256 * 1024;
@@ -65,8 +65,17 @@ const filesGranted = async (services: Doors, pair: string, files: Files): Promis
 // Connect the device door alone, and Enable sync the files alone, which an agent asks for by sending its key.
 export const enrollInstall = async (c: Context<AppEnv>, services: Doors, expired: string): Promise<Response> => {
     const { hosts, syncPairings, logger } = services;
-    const pair = c.req.header("x-intentic-pair") ?? "";
+    const presented = c.req.header("x-intentic-pair") ?? "";
     const { key, ...said } = await saidBy(c);
+    // A standing key is not spent: it becomes a pairing for its card, here and now, and that is what is redeemed.
+    const card = await services.standingKeys.cardOf(presented);
+    if (card !== undefined && services.hostHub.online(card)) {
+        return c.json({ error: `"${card}" is connected already: its standing key is for when it is not` }, 409);
+    }
+    const pair = card === undefined ? presented : hosts.mintPairing(card).token;
+    if (card !== undefined) {
+        logger.info({ card }, "hosts: a computer connects with its standing key");
+    }
     const mode = key === undefined ? undefined : syncPairings.modeFor(pair, key.trim());
     const files = key === undefined || mode === undefined ? undefined : { key: key.trim(), mode };
     const refused = files === undefined ? undefined : await refusal(c, services, files, said);
