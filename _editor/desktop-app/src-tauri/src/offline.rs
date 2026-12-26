@@ -472,11 +472,7 @@ mod tests {
             "PAGE is http://tauri.localhost; a window with useHttpsScheme serves the bundle on https"
         );
         assert!(
-            std::path::Path::new(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../offline.html"
-            ))
-            .exists(),
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../offline.html")).exists(),
             "the page this sends a window to ships in the bundle"
         );
     }
