@@ -13,6 +13,11 @@
 .chat-gutter-host {
     content-visibility: visible;
 }
+/* A ROW HOLDING A PAGE IS LAID OUT HOWEVER FAR OFF IT IS. Skipped, the page's frame has no size to draw at, so the page
+   could not be ready before the reader reached it (pageAhead.ts), and the row stood at the guessed height until then. */
+.chat-page-host {
+    content-visibility: visible;
+}
 /* The prompt stays on screen for as long as its answer does: it pins to the top of the transcript while the turn scrolls beneath it. */
 .chat-prompt {
     position: sticky;

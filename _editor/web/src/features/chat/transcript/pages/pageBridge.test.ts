@@ -8,8 +8,9 @@ import { initializeResult, readPageAsk, themeMessage } from "./pageBridge";
 const rpc = (method: string, params: unknown, id?: string | number) => ({ jsonrpc: `2.0`, method, params, ...(id === undefined ? {} : { id }) });
 
 describe(`readPageAsk`, () => {
-    it(`reads the notices that carry only their name: the handshake's end, and a player that failed`, () => {
+    it(`reads the notices that carry only their name: the handshake's end, a page that finished loading, and a player that failed`, () => {
         expect(readPageAsk(rpc(PAGE_BRIDGE.initialized, {}))).toEqual({ kind: `initialized` });
+        expect(readPageAsk(rpc(PAGE_BRIDGE.loaded, {}))).toEqual({ kind: `loaded` });
         expect(readPageAsk(rpc(PAGE_BRIDGE.mediaError, {}))).toEqual({ kind: `mediaError` });
         expect(readPageAsk(rpc(`intentic/unknown`, {}))).toBeUndefined();
     });

@@ -57,6 +57,9 @@ export const PAGE_BRIDGE = {
     // A video or audio element of the page's own failed to load: the chat checks whether the page's media ticket is
     // still good, since the sealed frame cannot see why a load failed and the chat can.
     mediaError: `intentic/media-error`,
+    // The page has finished loading. Said even by one with no height to report (a blank page), so the chat knows there is
+    // nothing more to wait for.
+    loaded: `intentic/page-loaded`,
     // The pointer rests on one of the page's pictures that is drawn smaller than it is: the chat floats it bigger beside
     // the page, the way it does a turn's own screenshots. Said again with no picture once the pointer leaves it.
     pictureLook: `intentic/picture-look`,
@@ -274,7 +277,7 @@ document.addEventListener("pointerover",function(e){if(e.pointerType==="touch")r
 document.addEventListener("pointerout",function(e){if(e.target&&e.target.tagName==="IMG")look(null);},true);
 window.addEventListener("scroll",function(){look(null);},true);
 document.addEventListener("click",function(e){var t=e.target;if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var p=larger(t);if(!p||!opens(t))return;var all=[],seen={},at=-1,list=document.images,has=Object.prototype.hasOwnProperty;for(var i=0;i<list.length;i++){var mine=list[i]===t,q=mine?p:larger(list[i]);if(!q)continue;var k=has.call(seen,q.src)?seen[q.src]:-1;if(k<0){if(all.length>=${PAGE_PICTURES_MAX}){if(at>=0)break;if(!mine)continue;all.pop();}k=seen[q.src]=all.length;all.push({src:q.src,alt:q.alt});}if(mine)at=k;}look(null);post({jsonrpc:"2.0",method:${JSON.stringify(PAGE_BRIDGE.pictureOpen)},params:{pictures:all,index:at}});});
-if(framed){var h=-1,z=function(){var r=document.documentElement,b=document.body,v=Math.ceil(Math.max(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height,b?b.getBoundingClientRect().bottom:0));if(v===h||v<=0)return;h=v;post({jsonrpc:"2.0",method:${JSON.stringify(PAGE_BRIDGE.sizeChanged)},params:{height:v}});};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body);z();});}window.addEventListener("load",z);setTimeout(z,50);}
+if(framed){var h=-1,z=function(){var r=document.documentElement,b=document.body,v=Math.ceil(Math.max(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height,b?b.getBoundingClientRect().bottom:0));if(v===h||v<=0)return;h=v;post({jsonrpc:"2.0",method:${JSON.stringify(PAGE_BRIDGE.sizeChanged)},params:{height:v}});};if(window.ResizeObserver){var o=new ResizeObserver(z);o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body);z();});}window.addEventListener("load",function(){z();post({jsonrpc:"2.0",method:${JSON.stringify(PAGE_BRIDGE.loaded)},params:{}});});setTimeout(z,50);}
 window.intentic={
 submit:function(value){return request(${JSON.stringify(PAGE_BRIDGE.submit)},{value:value===undefined?null:JSON.parse(JSON.stringify(value))});},
 send:function(text){return request(${JSON.stringify(PAGE_BRIDGE.message)},{role:"user",content:[{type:"text",text:String(text)}]});},
@@ -297,17 +300,20 @@ export const pageHead = (theme: PageTheme, options: { readonly canvas?: boolean 
 // A sandboxed frame has an opaque origin, so it often runs in a process of its own and learns its size a beat after its
 // document starts: through parse, DOMContentLoaded and load it is 0×0, and a page that measures itself as it loads (a
 // chart sizing its SVG from clientWidth) draws into nothing and stays that way. Knowing its width is not enough either:
-// until the frame's first rendering pass, innerWidth can already say 720 while every box still measures 0 (Chromium
-// did so in about half of a few dozen runs, in-process frames included). So this shell holds the page until the frame
-// has rendered at a width (its first resize, or the first animation frame that finds one), then writes it into itself,
-// so the page's first script already sees the size it is drawn at. Only for a frame that runs scripts: in one that does
-// not, the shell would be all there is. The chat's frame and the file viewer draw a page through it, and the daemon's
-// check lays one out through it, so all three see the same start.
+// innerWidth can already say 720 while every box still measures 0, on the very resize that says so (54 of 72 frames
+// opened together, 2026-12-26). So this shell holds the page until a box in it measures a width, then writes the page
+// into itself, and the page's first script already sees the size it is drawn at. It looks on each resize and animation
+// frame, and on a timer as well: Chromium gives neither to a frame of another origin that is off the screen, and the
+// chat draws its pages before the reader reaches them. Never at once, since a document cannot be opened again from the
+// script it is still parsing. Only for a frame that runs scripts: in one that does not, the shell would be all there is.
+// The chat's frame and the file viewer draw a page through it, and the daemon's check lays one out through it, so all
+// three see the same start.
 export const sizedFirst = (html: string): string =>
-    `<!DOCTYPE html><script>(function(){var page=${JSON.stringify(html).replace(/</g, `\\u003c`)},done=false;` +
-    `function go(){if(done||window.innerWidth===0)return;done=true;removeEventListener("resize",go);` +
+    `<!DOCTYPE html><script>(function(){var page=${JSON.stringify(html).replace(/</g, `\\u003c`)},done=false,wait=4;` +
+    `function go(){if(done||document.documentElement.getBoundingClientRect().width===0)return;done=true;removeEventListener("resize",go);` +
     `document.open();document.write(page);document.close();}addEventListener("resize",go);` +
-    `function frame(){if(!done){go();if(!done)requestAnimationFrame(frame);}}requestAnimationFrame(frame);})()</script>`;
+    `function frame(){if(!done){go();if(!done)requestAnimationFrame(frame);}}requestAnimationFrame(frame);` +
+    `function look(){if(!done){go();if(!done)setTimeout(look,wait=Math.min(250,wait*2));}}setTimeout(look,wait);})()</script>`;
 
 // Where in a document its head's contents begin: just inside `<head>`, else a head made for it. Only the opening of the
 // document is scanned, and a comment or script holding something tag-shaped there is skipped over.

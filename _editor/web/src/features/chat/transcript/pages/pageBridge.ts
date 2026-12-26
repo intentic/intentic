@@ -23,6 +23,8 @@ export type PageAsk =
     | { readonly kind: "message"; readonly id: string | number; readonly text: string }
     // An uncaught error in the page's own scripts, for the agent that showed it and the reader's line under it.
     | { readonly kind: "error"; readonly message: string }
+    // The page finished loading, whether or not it had a height to say.
+    | { readonly kind: "loaded" }
     // One of the page's own players failed to load its video or audio.
     | { readonly kind: "mediaError" }
     // An `ask_page` page's answer, as JSON text, or a refusal when it is too large to be one.
@@ -103,6 +105,7 @@ const bare = (ask: PageAsk): z.ZodType<PageAsk> => z.unknown().transform(() => a
 const NOTICES: ReadonlyMap<string, z.ZodType<PageAsk>> = new Map<string, z.ZodType<PageAsk>>([
     [PAGE_BRIDGE.initialized, bare({ kind: `initialized` })],
     [PAGE_BRIDGE.mediaError, bare({ kind: `mediaError` })],
+    [PAGE_BRIDGE.loaded, bare({ kind: `loaded` })],
     [PAGE_BRIDGE.pictureLook, z.unknown().transform((params): PageAsk => ({ kind: `pictureLook`, picture: PictureLookSchema.safeParse(params).data }))],
     [PAGE_BRIDGE.pictureOpen, PictureOpenSchema.transform((open): PageAsk => ({ kind: `pictureOpen`, ...open }))],
 ]);

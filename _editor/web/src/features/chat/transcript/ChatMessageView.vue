@@ -388,6 +388,8 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
             // in a bubble. It hangs in the gutter, OUTSIDE this row's box, and .chat-message paint-contains the
             // row — see .chat-gutter-host in chat.css for what that did to it.
             'chat-gutter-host': message.role === 'user' && errand === undefined,
+            // Laid out however far off, so the page in it is drawn at its size before the reader gets there (chat.css).
+            'chat-page-host': message.page !== undefined || message.pageAsk !== undefined,
             // Everything the user's side sent — typed or on their behalf — hangs off the same edge.
             'items-end': message.role === 'user',
             'chat-prompt-open': expanded,

@@ -15,8 +15,8 @@ const chromium = requires(playwright !== undefined && existsSync(playwright.chro
 });
 
 // Where the chat stands while the page loads: a stretch of transcript above the frame, the frame, and more below. The
-// frame's top edge shows, since Chromium draws no frame of another origin that is off the screen, and a page in the chat
-// waits for its frame's first drawing (sizedFirst): 2000 px down, a busy machine left it waiting for good (2026-12-22).
+// frame's top edge shows, since Chromium gives a frame of another origin that is off the screen no animation frames, and
+// a smooth scroll in it would never run.
 const ABOVE = 500;
 const TALL = `<div style="height:1500px">top</div><input id="x"><div id="t">target</div><div style="height:1500px"></div>`;
 

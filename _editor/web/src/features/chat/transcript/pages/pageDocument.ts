@@ -29,7 +29,8 @@ const readShared = (path: string): Promise<Blob> => sandboxBlob(`/workspace/raw?
 // A stored page never changes, so its text is kept for the window's life; a few dozen at most.
 const sources = new BoundedMap<string, Promise<string>>(48);
 
-const pageSource = (path: string): Promise<string> => {
+/** The stored text of the page at `path`, read once and kept. */
+export const readPageSource = (path: string): Promise<string> => {
     const held = sources.get(path);
     if (held !== undefined) {
         // Written again, so the pages still being read are the last to go.
@@ -51,7 +52,7 @@ export const heldDocument = (path: string): TypedDocument | undefined => documen
 
 /** The parts of the page at `path`; undefined for one with parts this app does not know, which has a plain copy to show. */
 export const readPageParts = async (path: string): Promise<TypedDocument | undefined> => {
-    const document = readDocument(await pageSource(path));
+    const document = readDocument(await readPageSource(path));
     if (document !== undefined) {
         documents.set(path, document);
     }
@@ -59,7 +60,7 @@ export const readPageParts = async (path: string): Promise<TypedDocument | undef
 };
 
 /** The app filed with the page at `path`; undefined for one that is none. Read each time: its module is most of the file. */
-export const readPageApp = async (path: string): Promise<FiledApp | undefined> => readApp(await pageSource(path));
+export const readPageApp = async (path: string): Promise<FiledApp | undefined> => readApp(await readPageSource(path));
 
 // What a file beside the page reads as: everything was carried in when the page was shown, so this reaches only a page
 // built from a file (`source`), whose own relative links still name files beside it.
@@ -154,7 +155,7 @@ const mediaAddresses = async (path: string, count: number): Promise<readonly str
 // streams video or audio has its references swapped for their addresses, and its seal opens `media-src` to exactly
 // those addresses and nothing else.
 export const buildPageDocument = async (page: Page, theme: PageTheme): Promise<{ readonly html: string; readonly app?: McpAppData }> => {
-    const source = await pageSource(page.path);
+    const source = await readPageSource(page.path);
     const addresses = await mediaAddresses(page.path, readPageMedia(source)?.files.length ?? 0);
     const built = await buildPreviewDocument(source, page.source ?? page.path, loadAsset, pageHead(theme) + BLEED_CSS, sealedPagePolicy(addresses));
     const html = addresses.length === 0 ? built.html : placePageMedia(built.html, addresses.length, (index) => addresses[index] ?? ``);

@@ -22,8 +22,9 @@ import { useChatSurface } from "../../../../models/conversations/tools/chatToolS
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
 import { setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { usePageAhead } from "./pageAhead";
 import { initializeResult, type PageAsk, pageRefusal, pageResult, readPageAsk, themeMessage, toolInputMessage, toolResultMessage } from "./pageBridge";
-import { buildPageDocument, mediaFailed, PAGE_BLEED } from "./pageDocument";
+import { buildPageDocument, mediaFailed, PAGE_BLEED, readPageSource } from "./pageDocument";
 import { usePageTheme } from "./pageTheme";
 import { usePageFocus } from "./usePageFocus";
 import { usePagePictures } from "./usePagePictures";
@@ -31,11 +32,11 @@ import PictureQuickLook from "../attachments/PictureQuickLook.vue";
 import PictureViewer from "../attachments/PictureViewer.vue";
 
 // One page the agent showed, drawn in the chat: its stored file, sealed (no network, an opaque origin, no reach into
-// this window), wearing the chat's live theme, at the height the page says it needs. Mounted only once it nears the
-// screen, so a chat full of charts costs what is on screen. Every ask the page makes comes through readPageAsk and is
-// acted on here only when it is this frame's own and the reader has just pressed something in it: a page's script on
-// its own can open nothing, send nothing and answer nothing. Its pictures are looked at and opened the way a turn's own
-// screenshots are (usePagePictures).
+// this window), wearing the chat's live theme, at the height the page says it needs. Drawn before the reader reaches it,
+// the few nearest at a time (pageAhead.ts), so a chat full of charts does not cost all of them. Every ask the page makes
+// comes through readPageAsk and is acted on here only when it is this frame's own and the reader has just pressed
+// something in it: a page's script on its own can open nothing, send nothing and answer nothing. Its pictures are looked
+// at and opened the way a turn's own screenshots are (usePagePictures).
 
 const t = useT();
 
@@ -78,10 +79,20 @@ const bleed = { left: `-${PAGE_BLEED}px`, width: `calc(100% + ${2 * PAGE_BLEED}p
 const box = useTemplateRef<HTMLElement>(`box`);
 const frame = useTemplateRef<HTMLIFrameElement>(`frame`);
 const { shown, take, viewing, at, pictures, drawn, download } = usePagePictures(frame);
-const near = ref(false);
 const srcdoc = ref<string>();
 const failed = ref(false);
-const loaded = ref(false);
+// The page itself is laid out in the frame, which starts on a shell that writes it (sizedFirst): the frame's own load is
+// the shell's first, with nothing in it to show yet.
+const isDrawn = ref(false);
+// Not an MCP server's app before the reader is near: starting one may call its server.
+const { due, settle } = usePageAhead(box, {
+    ahead: () => !props.fill && props.page.app === undefined,
+    read: () => readPageSource(props.page.path),
+});
+const laidOut = (): void => {
+    isDrawn.value = true;
+    settle();
+};
 // An MCP server's app: the call it shows, handed over once the app says it is ready (or shortly after it introduces
 // itself, for an app that never says so), and only once.
 let app: McpAppData | undefined;
@@ -120,31 +131,12 @@ const report = async (path: string): Promise<void> => {
     }
 };
 
-// Mounted once it comes within a screen or so, and kept: scrolling past must not reload a page someone is using.
-let sight: IntersectionObserver | undefined;
-onMounted(() => {
-    if (typeof IntersectionObserver === `undefined` || box.value === null) {
-        near.value = true;
-        return;
-    }
-    sight = new IntersectionObserver(
-        (entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) {
-                near.value = true;
-                sight?.disconnect();
-            }
-        },
-        { rootMargin: `800px 0px` },
-    );
-    sight.observe(box.value);
-});
-
 // Built once per page, in the theme of the moment; later theme changes are posted to it rather than rebuilding it,
 // which would throw away whatever the reader had done on it.
 watch(
-    [near, () => props.page.path],
-    async ([isNear], _previous, onCleanup) => {
-        if (!isNear) {
+    [due, () => props.page.path],
+    async ([isDue], _previous, onCleanup) => {
+        if (!isDue) {
             return;
         }
         let current = true;
@@ -152,7 +144,7 @@ watch(
             current = false;
         });
         failed.value = false;
-        loaded.value = false;
+        isDrawn.value = false;
         reported.value = undefined;
         clearTimeout(reportTimer);
         reportTimer = undefined;
@@ -168,6 +160,7 @@ watch(
         } catch {
             if (current) {
                 failed.value = true;
+                settle();
             }
         }
     },
@@ -179,10 +172,7 @@ const post = (message: unknown): void => {
 };
 watch(theme, (next) => post(themeMessage(next)));
 
-const onLoad = (): void => {
-    loaded.value = true;
-    post(themeMessage(theme.value));
-};
+const onLoad = (): void => post(themeMessage(theme.value));
 
 // The reader is in this frame and has just pressed something: the bar every ask with an effect has to clear. A page's
 // script may not take the keyboard either (usePageFocus.ts).
@@ -217,6 +207,7 @@ const callTool = async (id: string | number, name: string, args: Record<string, 
 // own press (a tab, an accordion) is what they are reading: the chat holds it where it stands, as it does a fold they
 // open, rather than following its newest line down past it.
 const resized = (next: number): void => {
+    laidOut();
     if (!props.fill) {
         lastHeights.set(props.page.path, next);
     }
@@ -239,6 +230,9 @@ const act = async (ask: PageAsk): Promise<void> => {
     switch (ask.kind) {
         case `size`:
             resized(Math.ceil(ask.height));
+            return;
+        case `loaded`:
+            laidOut();
             return;
         case `error`:
             fault(ask.message);
@@ -321,7 +315,6 @@ onMounted(() => {
     window.addEventListener(`message`, onMessage);
 });
 onBeforeUnmount(() => {
-    sight?.disconnect();
     clearTimeout(handOverTimer);
     clearTimeout(reportTimer);
     window.removeEventListener(`message`, onMessage);
@@ -339,11 +332,20 @@ onBeforeUnmount(() => {
             sandbox="allow-scripts allow-forms"
             referrerpolicy="no-referrer"
             class="absolute top-0 block h-full max-w-none border-0 transition-opacity duration-150"
-            :class="loaded ? `opacity-100` : `opacity-0`"
-            :style="{ ...bleed, colorScheme: loaded ? theme.appearance : `light` }"
+            :class="isDrawn ? `opacity-100` : `opacity-0`"
+            :style="{ ...bleed, colorScheme: isDrawn ? theme.appearance : `light` }"
             @load="onLoad"
         />
         <p v-else-if="failed" class="flex size-full items-center justify-center text-2xs text-subtle">{{ t(`chat.chatPages.unavailable`) }}</p>
+        <!-- A page reached before it is drawn holds its place as one faint surface, which the page then fades in over. -->
+        <Transition leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0">
+            <span
+                v-if="!isDrawn && !failed"
+                class="skeleton pointer-events-none absolute inset-0 rounded-xl [--ui-skeleton-ink:color-mix(in_oklab,var(--color-content)_5%,transparent)]"
+                aria-hidden="true"
+                data-page-waiting
+            />
+        </Transition>
         <PictureQuickLook :src="shown?.picture.src" :alt="shown?.picture.alt ?? ``" :box="shown?.box" />
         <!-- Mounted only while open, so a page nobody opened a picture of holds no viewer. -->
         <PictureViewer
