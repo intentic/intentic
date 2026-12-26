@@ -16,6 +16,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OS, REPO = HERE.parent, HERE.parents[2]
 HOME = pathlib.Path("/work/.intentic/local/metal")
 METAL = pathlib.Path(os.environ.get("METAL") or (HOME if HOME.parent.is_dir() else pathlib.Path.home() / ".config/intentic-metal"))
+PROGRESS = METAL / f"progress-{os.getpid()}"  # what metal.py says of a long copy
 NIX = "/nix/var/nix/profiles/intentic-nix/bin"
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -54,7 +55,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         going = "works" in state or "waits" in state and "failed" not in state
-        lines = "".join(f"<li class={s}><b>{html.escape(name)}</b> <span>{s}{took(i)}</span></li>" for i, ((name, _), s) in enumerate(zip(steps, state)))
+        lines = "".join(f"<li class={s}><b>{html.escape(name)}</b> <span>{s}{html.escape(took(i))}</span></li>" for i, ((name, _), s) in enumerate(zip(steps, state)))
         body = f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">{'<meta http-equiv=refresh content=3>' if going else ''}
 <title>Intentic OS on {html.escape(a.pc)}</title>
 <style>body{{font:15px/1.6 system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark}}ol{{padding-left:1.2rem}}b{{font-weight:500}}
@@ -68,13 +69,17 @@ span{{opacity:.6}}.failed span{{color:#d33;opacity:1}}.waits{{opacity:.5}}</styl
 
 
 def took(i):
-    return f", {int(time.time() - began[i]) // 60} min" if state[i] == "works" else ""
+    if state[i] != "works":
+        return ""
+    far = PROGRESS.read_text() if PROGRESS.exists() else ""
+    return f", {int(time.time() - began[i]) // 60} min" + (f": {far}" if far else "")
 
 
 def stop(*_):
     # The whole group: a build has children of its own. The PC minds nothing of it, and what runs there goes on.
     if running and running.poll() is None:
         os.killpg(running.pid, signal.SIGTERM)
+    PROGRESS.unlink(missing_ok=True)
     os._exit(130)
 
 
@@ -84,7 +89,7 @@ if port := os.environ.get("PORT"):
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", int(port)), Page).serve_forever, daemon=True).start()
 METAL.mkdir(parents=True, exist_ok=True)
 path = os.environ["PATH"] if shutil.which("nix-build") else f"{NIX}:{os.environ['PATH']}"
-env = os.environ | {"REPO": str(REPO), "OS": str(OS), "METAL": str(METAL), "PATH": path}
+env = os.environ | {"REPO": str(REPO), "OS": str(OS), "METAL": str(METAL), "METAL_PROGRESS": str(PROGRESS), "PATH": path}
 env.pop("PORT", None)
 if not shutil.which("nix-build", path=path):
     sys.exit("the image is built with Nix, and it is not here: https://nixos.org/download")
@@ -93,6 +98,7 @@ for i, (name, command) in enumerate(steps):
     began[i], state[i] = time.time(), "works"
     running = subprocess.Popen(command, cwd=REPO, env=env, start_new_session=True)
     state[i] = "done" if running.wait() == 0 else "failed"
+    PROGRESS.unlink(missing_ok=True)
     if state[i] == "failed":
         print(f"\n== failed: {name}", flush=True)
         break

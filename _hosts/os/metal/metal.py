@@ -229,6 +229,42 @@ def send(pc, file, command):
         raise Wrong((r.stderr + r.stdout).decode(errors="replace").strip() or f"sending {file} broke off")
 
 
+def progress(words):
+    """How far a long step is, for the page of run.py, which names the file."""
+    if to := os.environ.get("METAL_PROGRESS"):
+        pathlib.Path(to).write_text(words)
+
+
+SLOW = 100 << 10
+
+
+def follow(pc, sending, f, size, every=5, window=60, limit=7200):
+    """Watches a file go out until its sender ends. A Wi-Fi can fall to a packet a second without breaking off, and stays
+    so until it is joined again (seen on jurek), so a minute at next to nothing has the PC do that."""
+    at = lambda: os.lseek(f.fileno(), 0, os.SEEK_CUR)  # the sender reads through this same place in the file
+    began = time.time()
+    seen = [(began, at())]
+    while sending.poll() is None and time.time() - began < limit:
+        try:
+            sending.wait(every)
+        except subprocess.TimeoutExpired:
+            pass
+        now, sent = time.time(), at()
+        seen = [s for s in seen if now - s[0] <= window + every] + [(now, sent)]
+        past = now - seen[0][0]
+        speed = (sent - seen[0][1]) / past
+        left = f", about {(size - sent) / speed / 60:.0f} min left" if speed > SLOW else ""
+        progress(f"{sent >> 20} of {size >> 20} MB, {speed / (1 << 20):.1f} MB/s{left}")
+        if past >= window and speed < SLOW and sent < size:
+            say(f"only {speed / 1024:.0f} KB/s: having the PC join its Wi-Fi again")
+            # Its init starts the key exchange again two seconds later. On a cable there is none, and nothing happens.
+            try:
+                pc.run("p=$(pidof wpa_supplicant) && { setsid sh -c \"sleep 1; kill $p\" > /dev/null 2>&1 < /dev/null & } || true", check=False)
+            except Wrong:
+                pass
+            seen = [(time.time(), at())]
+
+
 def carry(pc, file, to):
     """A large file onto the PC. A Wi-Fi breaks off now and then, so what has arrived counts, also the next time this is run."""
     size, whole, tries = file.stat().st_size, 1 << 20, 10
@@ -250,7 +286,14 @@ def carry(pc, file, to):
         with open(file, "rb") as f:
             f.seek(have)
             # Written to its own place, so that what an earlier try still had under way does no harm.
-            subprocess.run([*pc.ssh(), f"dd of={to} ibs=64k obs={whole} seek={have // whole} conv=notrunc"], stdin=f, capture_output=True, timeout=7200)
+            sending = subprocess.Popen([*pc.ssh(), f"dd of={to} ibs=64k obs={whole} seek={have // whole} conv=notrunc"], stdin=f,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                follow(pc, sending, f, size)
+            finally:
+                sending.kill()
+                sending.wait()
+                progress("")
 
 
 def report(pc):
