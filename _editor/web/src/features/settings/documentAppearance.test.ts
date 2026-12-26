@@ -17,6 +17,16 @@ const boot = async (): Promise<void> => {
     installDocumentAppearance();
 };
 
+// A storage event arrives after the other window has updated the shared preferences.
+const changeElsewhere = (key: string, raw: string | null): void => {
+    if (raw === null) {
+        localStorage.removeItem(key);
+    } else {
+        localStorage.setItem(key, raw);
+    }
+    receivePreferenceChange({ key, raw });
+};
+
 beforeEach(() => {
     localStorage.clear();
     root().removeAttribute(`data-skin`);
@@ -43,7 +53,10 @@ describe(`installDocumentAppearance`, () => {
         [`ui-text-size`, `large`, `data-text-size`],
     ])(`makes %s, set to %s in another window, land here`, async (key, raw, attribute) => {
         await boot();
-        receivePreferenceChange({ key, raw });
+        if (key === `ui-color-scheme`) {
+            changeElsewhere(key, `light`);
+        }
+        changeElsewhere(key, raw);
 
         expect(root().getAttribute(attribute)).toBe(raw);
     });
@@ -53,19 +66,29 @@ describe(`installDocumentAppearance`, () => {
     it(`drops a skin back to none when Light is chosen`, async () => {
         localStorage.setItem(`ui-skin`, `sanctum`);
         await boot();
-        receivePreferenceChange({ key: `ui-color-scheme`, raw: `light` });
-        receivePreferenceChange({ key: `ui-skin`, raw: `none` });
+        changeElsewhere(`ui-color-scheme`, `light`);
+        changeElsewhere(`ui-skin`, `none`);
 
         expect(root().hasAttribute(`data-skin`)).toBe(false);
     });
 
-    // Cleared is not "off": the skin goes back to following the scheme, and sanctum is what the dark one wears.
-    it(`hands a cleared skin back to the scheme rather than switching it off`, async () => {
-        localStorage.setItem(`ui-skin`, `none`);
+    it(`follows the stored dark scheme when another window clears the skin`, async () => {
+        localStorage.setItem(`ui-skin`, `silver`);
         await boot();
-        receivePreferenceChange({ key: `ui-color-scheme`, raw: `dark` });
-        receivePreferenceChange({ key: `ui-skin`, raw: null });
+        changeElsewhere(`ui-color-scheme`, `dark`);
+        changeElsewhere(`ui-skin`, null);
 
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
+    });
+
+    it(`returns to Sunset when another window clears both preferences`, async () => {
+        await boot();
+        changeElsewhere(`ui-color-scheme`, `light`);
+        changeElsewhere(`ui-skin`, `none`);
+        localStorage.clear();
+        receivePreferenceChange({ key: null, raw: null });
+
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
+        expect(root().getAttribute(`data-mode`)).toBe(`dark`);
     });
 });
