@@ -55,13 +55,13 @@ const ShellMobile = defineAsyncComponent(() => loadChunk(loadShellMobile));
 const loadAddSandboxDialog = () => import(`../features/setup/add/AddSandboxDialog.vue`);
 // Home's new sandbox's run (features/home/newSandbox/newSandbox.ts), which puts its dialog up.
 const loadNewSandboxHost = () => import(`../features/home/newSandbox/NewSandboxHost.vue`);
-const AddSandboxDialog = defineAsyncComponent(loadAddSandboxDialog);
+const AddSandboxDialog = defineAsyncComponent(() => loadChunk(loadAddSandboxDialog));
 // The window's one Remove sandbox dialog (models/sandbox/removal/removeSandbox.ts): fetched on the first ask, then kept mounted,
 // so a removal's run and its closing fade outlive the page that asked, which removing the sandbox on screen takes away.
-const RemoveSandboxHost = defineAsyncComponent(() => import(`../features/sandbox/gates/removal/RemoveSandboxHost.vue`));
-const NewSandboxHost = defineAsyncComponent(loadNewSandboxHost);
+const RemoveSandboxHost = defineAsyncComponent(() => loadChunk(() => import(`../features/sandbox/gates/removal/RemoveSandboxHost.vue`)));
+const NewSandboxHost = defineAsyncComponent(() => loadChunk(loadNewSandboxHost));
 // The window's one Share dialog (models/share-links/shareLinkAsk.ts), fetched on the first Share pressed anywhere.
-const ShareLinkHost = defineAsyncComponent(() => import(`../features/share-links/ShareLinkHost.vue`));
+const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../features/share-links/ShareLinkHost.vue`)));
 
 const { mobile } = useDevice();
 // The chrome is the screen the desktop app's workspace face is first seen with: its rail and its columns, drawn by a

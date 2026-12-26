@@ -1,0 +1,183 @@
+// EVERY STATE THE DEMO CAN BE ASKED FOR IN ITS ADDRESS, `?mode=full&backup=hook`: named once here, with what it may be, so a
+// page can say what it does not know and `preview demo --states` can list them (scripts/pictures.mjs reads this file as
+// it is, so it imports nothing). Until 2026-12-26 each lived beside its fixture with a reader of its own, thirteen copies
+// of the same dozen lines, and a misspelt value drew the ordinary page without a word.
+//
+// What each value serves is written where it is served, in `at`. A state is taken out of the address, which a visitor may
+// share without meaning it, and kept for the tab, so a reload shows it still; any value not listed ends it.
+
+interface DemoState {
+    /** Where the tab keeps it. */
+    readonly key: string;
+    /** What it may be; for one that takes words of the caller's, what those are. */
+    readonly values: readonly string[] | { readonly any: string };
+    readonly what: string;
+    readonly at: string;
+    /** For this page load alone: left in the address and not kept. */
+    readonly once?: true;
+}
+
+export const DEMO_STATES = {
+    mode: {
+        key: `intentic.demo.mode`,
+        values: [`minimal`, `default`, `full`, `busy`, `showcase`, `home`, `hero`, `desk`, `fresh`, `first`, `welcome`],
+        what: `how much the recording holds; minimal unless asked, full has every agent and extension`,
+        at: `mode.ts`,
+    },
+    as: {
+        key: `intentic.demo.tier`,
+        values: [`owner`, `maintainer`, `collaborator`, `viewer`, `guest`, `home`],
+        what: `whose access the page is read with`,
+        at: `mode.ts`,
+    },
+    ai: {
+        key: `intentic.demo.aiAccounts`,
+        values: { any: `account keys, comma-separated, like codex:chatgpt-ada or gemini; all lifts it` },
+        what: `the AI accounts a reader below the owner is held to`,
+        at: `mode.ts`,
+    },
+    manages: {
+        key: `intentic.demo.manages`,
+        values: { any: `people, secrets, privacy, ownAccounts, comma-separated` },
+        what: `the parts of the sandbox a reader below Full access runs`,
+        at: `mode.ts`,
+    },
+    models: { key: `intentic.demo.models`, values: [`none`], what: `nothing connected that a chat could run on`, at: `mode.ts` },
+    seats: { key: `intentic.demo.seats`, values: [`off`], what: `an organisation has turned Claude Code off`, at: `mode.ts` },
+    move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },
+    outage: {
+        key: `intentic.demo.outage`,
+        values: [`busy`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`, `others-asleep`],
+        what: `the sandbox does not answer, and why`,
+        at: `outage.ts`,
+    },
+    reads: {
+        key: `intentic.demo.reads`,
+        values: [`slow`, `stalled`, `failing`],
+        what: `how every read answers: a region's wait and its failure`,
+        at: `reads.ts`,
+    },
+    readsMatch: {
+        key: `intentic.demo.readsMatch`,
+        values: { any: `text in the read's path` },
+        what: `holds reads= to the reads whose path has this text`,
+        at: `reads.ts`,
+    },
+    checkout: {
+        key: `intentic.demo.checkout`,
+        values: [`idle`, `restart`, `rebuild`, `drift`, `building`, `image`, `swap`, `held`, `done`, `failed`],
+        what: `a sandbox built from its checkout, and its rebuild`,
+        at: `daemon/checkout/rebuild.ts`,
+    },
+    release: {
+        key: `intentic.demo.release`,
+        values: [`offered`, `downloading`, `staged`],
+        what: `a newer release waiting for this sandbox`,
+        at: `daemon/machine/release.ts`,
+    },
+    backup: {
+        key: `intentic.demo.backup`,
+        values: [
+            `backed-up`,
+            `waiting`,
+            `sending`,
+            `not-published`,
+            `no-remote`,
+            `pull-request`,
+            `fixing`,
+            `remote-ahead`,
+            `remote-clash`,
+            `hook`,
+            `auth`,
+            `protected`,
+            `too-large`,
+            `secret`,
+            `unreachable`,
+            `other`,
+        ],
+        what: `where the first repository's backup stands`,
+        at: `daemon/git/backup.ts`,
+    },
+    pace: {
+        key: `intentic.demo.pace`,
+        values: [`real`, `refuses`],
+        what: `lands and commits take a working sandbox's time, or git refuses the commit`,
+        at: `daemon/git/pace.ts`,
+    },
+    shareLinks: {
+        key: `intentic.demo.shareLinks`,
+        values: [`no-platform`, `not-offered`, `unreachable`],
+        what: `the platform keeps no shared link for this sandbox`,
+        at: `daemon/extensions/share-links.ts`,
+    },
+    seal: {
+        key: `intentic.demo.sealHouse`,
+        values: [`locked`, `two`],
+        what: `private conversations as an organisation fixed them (mode full or busy)`,
+        at: `daemon/seal/sealWorld.ts`,
+    },
+    run: {
+        key: `intentic.demo.run`,
+        values: [`live`, `at-once`],
+        what: `a scripted chat run at its own pace, or played at once to where it waits for a person (pictures ask for this)`,
+        at: `turn.ts`,
+    },
+    alert: {
+        key: ``,
+        values: [`now`, `soon`, `two`, `rich`, `chat`, `fails`, `missed`],
+        what: `an alert raised 2.5 s into the visit`,
+        at: `daemon/alerts/alerts.handler.ts`,
+        once: true,
+    },
+} as const satisfies Record<string, DemoState>;
+
+type StateName = keyof typeof DEMO_STATES;
+type ValueOf<Name extends StateName> = (typeof DEMO_STATES)[Name][`values`] extends readonly (infer Value extends string)[] ? Value : string;
+
+// What a state is ended with where its other value is worth a word: `?models=any`, `?seats=on`, `?move=lands`, `?ai=all`.
+const ENDS: ReadonlySet<string> = new Set([``, `none`, `any`, `on`, `lands`, `all`]);
+
+const taken = new Map<StateName, string | undefined>();
+
+const take = (name: StateName): string | undefined => {
+    const state: DemoState = DEMO_STATES[name];
+    const url = new URL(window.location.href);
+    const asked = url.searchParams.get(name);
+    const { values } = state;
+    const known = (value: string | null): string | undefined => {
+        if (value === null || ENDS.has(value)) {
+            return undefined;
+        }
+        return `any` in values ? value : values.find((each) => each === value);
+    };
+    const value = known(asked);
+    if (asked !== null && value === undefined && !ENDS.has(asked)) {
+        console.warn(`[demo] ${name} has no "${asked}"; it has ${`any` in values ? values.any : values.join(`, `)}`);
+    }
+    if (state.once === true) {
+        return value;
+    }
+    if (asked === null) {
+        return known(window.sessionStorage.getItem(state.key));
+    }
+    url.searchParams.delete(name);
+    window.history.replaceState(window.history.state, ``, url);
+    if (value === undefined) {
+        window.sessionStorage.removeItem(state.key);
+    } else {
+        window.sessionStorage.setItem(state.key, value);
+    }
+    return value;
+};
+
+/** What this page load was asked for under `name`: from the address, else what the tab kept; undefined when nothing. */
+export const demoState = <Name extends StateName>(name: Name): ValueOf<Name> | undefined => {
+    if (!taken.has(name)) {
+        taken.set(name, take(name));
+    }
+    // SAFETY: `take` answers one of the state's own listed values, or any text where it takes any.
+    return taken.get(name) as ValueOf<Name> | undefined;
+};
+
+/** Ends a state the visitor has acted their way out of, for the next load of this tab. */
+export const endDemoState = (name: StateName): void => window.sessionStorage.removeItem(DEMO_STATES[name].key);

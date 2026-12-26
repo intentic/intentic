@@ -15,12 +15,15 @@ import { dirname, join } from "node:path";
 const USAGE = `preview — this conversation's own dev preview, kept across its turns
 
   preview demo            start this conversation's demo (the editor on its fixture), or find it running; prints its address
+  preview demo <page>...  pictures of those pages, light and dark, desktop and phone, on one sheet, with console errors,
+                          cut-off words and what sticks out; steps, parts and sizes: preview demo --help
+  preview demo --states   the states a page's query can ask the demo for (mode=full, backup=hook, reads=failing, ...)
   preview demo --stop     stop it
   preview demo --list     every running preview, and why this conversation's last one stopped (also: preview --list)
 
 Each conversation's preview is its own origin, http://<conversation>.demo.localhost:<port>/demo/, so its sign-in and look
-stay its own. At most 3 run at once (starting a 4th stops the least recently used) and one unused for 10 minutes stops by
-itself; the next start says why.`;
+stay its own. At most 3 are awake at once (a 4th puts the least recently used to sleep), and one unused for 10 minutes goes
+to sleep; opening its address, or any of these commands, starts it again.`;
 
 // Where each app's script sits in its repository, and the repository it belongs to.
 const APPS = { demo: join("_site", "demo", "scripts", "dev.mjs") };
@@ -60,9 +63,5 @@ if (!Object.hasOwn(APPS, target)) {
     process.stdout.write(`preview: no app called ${target}; the one there is: ${Object.keys(APPS).join(", ")}.\n\n${USAGE}\n`);
     process.exit(2);
 }
-const unknown = rest.filter((flag) => flag !== "--stop" && flag !== "--list");
-if (unknown.length > 0) {
-    process.stdout.write(`preview: unknown option ${unknown.join(" ")}\n\n${USAGE}\n`);
-    process.exit(2);
-}
+// The script reads its own arguments, so a checkout's newer ones are not refused by an older image's command.
 run(target, rest);

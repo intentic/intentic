@@ -27,6 +27,7 @@ import { warmPull } from "./device-reports.js";
 import { installRules, noteInstall } from "./enrollment/file-access.js";
 import { revokeSuperseded } from "./host-dedupe.js";
 import { enrollInstall } from "./enrollment/install-doors.js";
+import { phoneLeaseGate } from "./android/phone-lease-gate.js";
 import { hostCallGate } from "./host-call-gate.js";
 import { hostCallRoute } from "./host-call-route.js";
 import { DEVICE_CALL_CEILING_MS, deviceCallDeadline } from "../peers/device-call-deadline.js";
@@ -248,7 +249,8 @@ export const hostPeerRoutes = (services: Services, guards: HostGuardDeps) =>
         // The owner's safety policy, applied here since the bridge is the last thing to see a call while someone can
         // still be asked (host-call-gate.ts). The machine's own scopes remain the floor; a refusal here only stops what
         // the machine might otherwise have run.
-        beforeCall: hostCallGate(services, guards),
+        // Then a call that uses a phone attached to the computer takes its turn at it (android/phone-lease-gate.ts).
+        beforeCall: phoneLeaseGate(services, hostCallGate(services, guards)),
         // Each call waited on for its own deadline plus the device's answer, not the hub's ceiling (device-call-deadline.ts).
         deadline: deviceCallDeadline,
     });

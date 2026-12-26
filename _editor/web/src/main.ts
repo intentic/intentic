@@ -1,7 +1,7 @@
 // In production every lazy view's CSS is extracted into the initial stylesheet; this virtual module gives dev the same
 // stable style set before the app mounts.
 import { installDevStyles } from "virtual:intentic-dev-styles";
-import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, recoverStaleChunk } from "@intentic/ui";
+import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, loadChunk, recoverStaleChunk } from "@intentic/ui";
 import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -79,7 +79,7 @@ provideBuiltinViews(coreViews);
 // The same for the hubs' search: what it searches names both hubs and their models, which sit above the search itself.
 provideHubSources(useHubSearchSources);
 // The hosted rebuild step, drawn also on an environment need's chat card, which may not import the sandbox feature.
-provideHostedRebuildStep(defineAsyncComponent(() => import("./features/sandbox/environment/rebuild/HostedRebuild.vue")));
+provideHostedRebuildStep(defineAsyncComponent(() => loadChunk(() => import("./features/sandbox/environment/rebuild/HostedRebuild.vue"))));
 
 // Called first: a startup crash after this wipes stored state and reloads once, not needing 'clear site data'.
 installSelfHeal();

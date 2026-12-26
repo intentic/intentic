@@ -11,13 +11,14 @@ import { walkDirs } from "../../../workspace/layout/dir-walk.js";
 import { cargoTagged } from "./build-outputs.js";
 import { linksAcross, localPackages, profilesOf, type SeedOutcome, seedTarget, warmSeedsRoot } from "./warm-seed.js";
 
-// WHICH BUILD A NEW CHECKOUT STARTS FROM (2026-11-19). warm-seed.ts copies one target into another; this picks, for each
-// Cargo workspace of a new checkout, the target to copy: the checkout the caller names first (a spawned child's parent,
-// the conversation asking for a base), else whichever of the main checkout and the other conversations' checkouts built
-// that workspace with the same Cargo.lock, one it can link from before one it must copy, most recently. Runs behind the agent's start, one seed at a time across the
-// daemon (each reads a source's whole target, and a fan-out's children all read their parent's), bounded by COPY_CAP,
-// the history volume's floor and SEED_DEADLINE_MS. A seeded target is part of the checkout, so it goes with it: removal,
-// retirement and the build-output sweeps take it like one the checkout built.
+// WHICH BUILD A NEW CHECKOUT STARTS FROM (2026-11-19). warm-seed.ts copies one target into another; this picks, for a
+// Cargo workspace of a new checkout (each one a conversation touches, warm-touched.ts; every one of a base's), the
+// target to copy: the checkout the caller names first (a spawned child's parent, the conversation asking for a base),
+// else whichever of the main checkout and the other conversations' checkouts built that workspace with the same
+// Cargo.lock, one it can link from before one it must copy, most recently. Runs behind the agent, one seed at a time
+// across the daemon (each reads a source's whole target, and a fan-out's children all read their parent's), bounded by
+// COPY_CAP, the history volume's floor and SEED_DEADLINE_MS. A seeded target is part of the checkout, so it goes with
+// it: removal, retirement and the build-output sweeps take it like one the checkout built.
 
 // The most one seed copies rather than links: about what one Rust checkout's build output was priced at
 // (build-output-estimate.ts), since linking from a checkout on the same mount copies little and a source on another
@@ -46,6 +47,8 @@ export interface WarmCheckoutDeps {
 export interface WarmRequest {
     // What the new checkout holds, repo by repo, and where each stands on disk.
     readonly checkouts: readonly { readonly repo: string; readonly dir: string }[];
+    // The one Cargo workspace to seed, by its repo and its folder there; every one the checkout holds when absent.
+    readonly only?: { readonly repo: string; readonly rel: string };
     // The conversation whose checkouts are the first choice of source, if any.
     readonly preferred: string | undefined;
     // Conversations never read as a source: the new checkout's own.
@@ -154,20 +157,21 @@ const sweepStaging = async (root: string, now: number): Promise<void> => {
 const queue = keyedLock<string>();
 
 interface RepoSeed {
-    // The new checkout of one repo.
+    // The new checkout of one repo, and the folders of it to seed.
     readonly dir: string;
+    readonly rels: readonly string[];
     readonly candidates: { readonly preferred: Candidate | undefined; readonly rest: readonly Candidate[] };
     // Every repo the new checkout holds, and where each stands.
     readonly repos: readonly string[];
     readonly ownDirs: readonly string[];
 }
 
-// Every workspace of one repo's new checkout seeded from its lender, one after another.
+// The asked workspaces of one repo's new checkout seeded from its lender, one after another.
 const seedRepo = async (deps: WarmCheckoutDeps, request: RepoSeed, deadline: number): Promise<SeedOutcome[]> => {
     const git = deps.git ?? defaultGit;
     const space = deps.space ?? (() => readHistorySpace(deps.historyRoot));
     const outcomes: SeedOutcome[] = [];
-    for (const rel of await cargoDirsOf(request.dir)) {
+    for (const rel of request.rels) {
         const target = rel === "" ? "target" : `${rel}/target`;
         if ((await lstat(join(request.dir, target)).catch(undefinedIfMissing)) !== undefined) {
             continue;
@@ -201,8 +205,8 @@ const seedRepo = async (deps: WarmCheckoutDeps, request: RepoSeed, deadline: num
 };
 
 /**
- * Seeds every Cargo target a new checkout lacks from the best lender, and answers what it did per target. Queued behind
- * any seed already running; never throws.
+ * Seeds the Cargo targets a new checkout lacks (`only` one of them, or all) from the best lender, and answers what it
+ * did per target. Queued behind any seed already running; never throws.
  */
 export const warmCheckout = (deps: WarmCheckoutDeps, request: WarmRequest): Promise<SeedOutcome[]> =>
     queue("seed", async () => {
@@ -212,11 +216,15 @@ export const warmCheckout = (deps: WarmCheckoutDeps, request: WarmRequest): Prom
             const siblings = await siblingsOf(deps, [...request.exclude, ...(request.preferred === undefined ? [] : [request.preferred])]);
             const outcomes: SeedOutcome[] = [];
             for (const { repo, dir } of request.checkouts) {
+                if (request.only !== undefined && request.only.repo !== repo) {
+                    continue;
+                }
+                const rels = request.only === undefined ? await cargoDirsOf(dir) : [request.only.rel];
                 const preferred = request.preferred === undefined ? undefined : { owner: request.preferred, dir: deps.worktreeDir(request.preferred, repo) };
                 const rest = [undefined, ...siblings].map((owner) => ({ owner, dir: dirOf(deps, owner, repo) }));
                 const repos = request.checkouts.map((checkout) => checkout.repo);
                 const ownDirs = request.checkouts.map((checkout) => checkout.dir);
-                outcomes.push(...(await seedRepo(deps, { dir, candidates: { preferred, rest }, repos, ownDirs }, deadline)));
+                outcomes.push(...(await seedRepo(deps, { dir, rels, candidates: { preferred, rest }, repos, ownDirs }, deadline)));
             }
             for (const outcome of outcomes) {
                 deps.logger.info({ checkout: request.label, ...outcome }, outcome.state === "seeded" ? "warm builds: seeded a new checkout's Cargo target" : "warm builds: left a Cargo target cold");

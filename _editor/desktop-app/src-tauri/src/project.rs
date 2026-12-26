@@ -27,7 +27,7 @@ const COUNT_LIMIT: u64 = 60_000;
 /// What a project folder's sync leaves on this computer, at any depth (`PROJECT_IGNORES` in
 /// `_devices/machine/src/sync/ssh.ts`, which is what the sync actually does): skipped by the count as they are by
 /// the sync. Held to that list by `project-ignores.fixture.json`, which both sides' tests read.
-const NOT_SYNCED: [&str; 36] = [
+const NOT_SYNCED: [&str; 37] = [
     "node_modules",
     "dist",
     ".turbo",
@@ -48,6 +48,7 @@ const NOT_SYNCED: [&str; 36] = [
     ".git",
     ".pnpm-store",
     ".image-out",
+    ".blood",
     "**/.intentic/cache",
     "**/.intentic/local",
     "**/target/debug",

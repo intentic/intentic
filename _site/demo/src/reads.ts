@@ -1,4 +1,5 @@
 import { VITALS_PATH } from "@intentic/sandbox-contract/protocol/vitals";
+import { demoState, type DEMO_STATES } from "./states";
 import { type DemoHandler, json } from "./transport";
 
 // HOW THE DAEMON'S READS ANSWER this page load, from `?reads=`, sticky per tab like the mode and the outage: the way to
@@ -12,33 +13,13 @@ import { type DemoHandler, json } from "./transport";
 // A read is a GET on the daemon. The event stream, the vitals probe and the health check are never touched: they are
 // how the app knows the sandbox is up at all, which is the outage's to act out (outage.ts), not this.
 
-const READS = [`slow`, `stalled`, `failing`] as const;
-type DemoReads = (typeof READS)[number];
+type DemoReads = (typeof DEMO_STATES.reads.values)[number];
 
-const STORAGE_KEY = `intentic.demo.reads`;
-const MATCH_KEY = `intentic.demo.readsMatch`;
 const SLOW_MS = 7_000;
 
-const sticky = <T extends string>(param: string, key: string, accept: (value: string) => T | undefined): T | undefined => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(param);
-    if (asked !== null) {
-        url.searchParams.delete(param);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `none` || asked === ``) {
-            window.sessionStorage.removeItem(key);
-        }
-    }
-    const value = accept(asked ?? window.sessionStorage.getItem(key) ?? ``);
-    if (value !== undefined) {
-        window.sessionStorage.setItem(key, value);
-    }
-    return value;
-};
-
 /** How this page load's reads answer, resolved once before boot; undefined for reads that answer at once. */
-const demoReads = sticky(`reads`, STORAGE_KEY, (value) => READS.find((candidate) => candidate === value));
-const readsMatch = sticky(`readsMatch`, MATCH_KEY, (value) => (value === `` || value === `none` ? undefined : value));
+const demoReads: DemoReads | undefined = demoState(`reads`);
+const readsMatch = demoState(`readsMatch`);
 
 const UNTOUCHED = [`/events`, `/health`, VITALS_PATH];
 

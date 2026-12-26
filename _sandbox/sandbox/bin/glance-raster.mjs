@@ -182,6 +182,39 @@ export const cellOrigin = (grid, index) => ({
     y: GAP + Math.floor(index / grid.cols) * (grid.cellH + (grid.labelH ?? 0) + GAP),
 });
 
+// Pictures of different shapes laid in rows at one scale, so a phone beside a desktop reads at the size it has there:
+// the largest scale (1 at most) whose rows fit the budget, a new row where the next picture would pass the side.
+export const fitRows = (sizes, { labelH = LABEL_H, budget = BUDGET } = {}) => {
+    const pack = (scale) => {
+        const cells = [];
+        let x = GAP;
+        let y = GAP;
+        let rowH = 0;
+        let width = 0;
+        for (const size of sizes) {
+            const cellW = Math.max(1, Math.round(size.width * scale));
+            const cellH = Math.max(1, Math.round(size.height * scale));
+            if (x > GAP && x + cellW + GAP > budget.maxSide) {
+                y += rowH + labelH + GAP;
+                x = GAP;
+                rowH = 0;
+            }
+            cells.push({ x, y, width: cellW, height: cellH });
+            x += cellW + GAP;
+            rowH = Math.max(rowH, cellH);
+            width = Math.max(width, x);
+        }
+        return { cells, scale, width, height: y + rowH + labelH + GAP };
+    };
+    for (let scale = 1; scale > 0.05; scale -= 0.01) {
+        const packed = pack(scale);
+        if (fits(packed, budget)) {
+            return packed;
+        }
+    }
+    return pack(0.05);
+};
+
 export const median = (values) => {
     const sorted = [...values].sort((a, b) => a - b);
     return sorted.length === 0 ? 1 : sorted[Math.floor(sorted.length / 2)];

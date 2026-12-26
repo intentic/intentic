@@ -20,6 +20,7 @@ import { startAnchor, type TurnPlacement } from "../../conversations/worktrees/i
 import { withSetupRetry } from "../../workload/namespace-holder.js";
 import { retryNote, setupNotes, type SetupRefusal, type SetupSink, withSetupRefusal } from "./placement/setup-refusal.js";
 import { fencedRefusal } from "./placement/fence-refusal.js";
+import { warmTouchedCrates } from "../../conversations/worktrees/build-outputs/warm-touched.js";
 import { startDomainAnchor } from "../../conversations/worktrees/domain-anchor.js";
 import { authRootOf } from "../../state-paths.js";
 import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
@@ -229,7 +230,7 @@ const placementOf = (
         services,
         { input, conversationId: id, snapshot, signal, reach },
         {
-            compose: (base, targets) => ensureComposedWorktree(services, input, id, base, entersNamespace(input), { fromParent: true, warm: true, targets }),
+            compose: (base, targets) => ensureComposedWorktree(services, input, id, base, entersNamespace(input), { fromParent: true, targets }),
             // A runner's main lines are its parent's: what differs in its copy is its own daemon's, and committed there the
             // rebase would carry it into the conversation's branch, and home with it.
             versionMain: async (repos) => (services.runnerParent.current === undefined ? versionMainTree(services, repos) : []),
@@ -953,6 +954,8 @@ async function* runPreparedTurn(
     const run = liveRunOf(services.conversations, input.conversationId);
     // Tees every frame past the activity sniffer: an extension's outward command (`whatsapp send`) is only visible here.
     const sniffer = createOutboundSniffer(services, turnId, await sniffedCommands(services));
+    // A checkout of its own is given a Cargo workspace's build once the turn touches that workspace.
+    const warmCrates = worktree === undefined ? undefined : warmTouchedCrates(services, worktree.id);
     const record = turnActivity(services, { input, provider, turnId, attribution, sessionId: () => frames.readings().sessionId });
     const state: TurnState = {
         input,
@@ -997,6 +1000,7 @@ async function* runPreparedTurn(
             const event = keptWarmOf(services, input.conversationId, raw.kind === "error" ? codedFailure(raw) : raw);
             fingerprint = event.kind === "init" ? (event.prompt ?? fingerprint) : fingerprint;
             sniffer.observe(event);
+            warmCrates?.(event);
             settleAnswered(services, provider, account, request.spec.model, frames.note(event));
             recordFrame(services, event, { provider, account, record });
             yield event.kind === "error"

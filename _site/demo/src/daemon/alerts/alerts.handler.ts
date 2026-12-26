@@ -1,6 +1,7 @@
 import { type Alert, isOpenAlert } from "@intentic/sandbox-contract/schemas/alerts";
 import { refuse } from "@intentic/contract-serve";
 import type { Doors } from "../doors";
+import { demoState } from "../../states";
 import { listeners } from "../board/roster";
 import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from "./scripts";
 
@@ -14,11 +15,7 @@ import { chatAlert, type DemoAlert, launchAlert, priceAlert, richAlert } from ".
 //   missed  three whose time ran out before the visit, for what a reader who was away finds
 // No other visit raises one: an interruption nobody asked for is no way to meet the product.
 
-type Script = `now` | `soon` | `two` | `rich` | `chat` | `fails` | `missed`;
-const SCRIPTS: readonly Script[] = [`now`, `soon`, `two`, `rich`, `chat`, `fails`, `missed`];
-
-const asked = new URL(window.location.href).searchParams.get(`alert`);
-const script = SCRIPTS.find((candidate) => candidate === asked);
+const script = demoState(`alert`);
 
 const RAISED_AFTER_MS = 2_500;
 const CARRIED_OUT_AFTER_MS = 2_500;

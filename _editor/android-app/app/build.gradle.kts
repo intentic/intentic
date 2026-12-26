@@ -27,6 +27,10 @@ val googleClientId: String = property(
         ?: error("no GOOGLE_CLIENT_ID in _tools/constants/src/index.ts"),
 )
 
+// The app's screens drawn on this computer with no phone or emulator (scripts/screens.mjs, src/screens): asked for with
+// -Pintentic.screens=<what to draw, a JSON file>, and otherwise no part of any build or test.
+val screens: String? = providers.gradleProperty("intentic.screens").orNull
+
 android {
     namespace = "dev.intentic.app"
     compileSdk = 37
@@ -152,6 +156,8 @@ android {
         unitTests {
             // The tests reach android.util.Log through the event hub; a stub returning nothing keeps them on the JVM.
             isReturnDefaultValues = true
+            // The screens need the app's own resources and manifest, which every other test does without.
+            isIncludeAndroidResources = screens != null
         }
     }
 }
@@ -181,9 +187,8 @@ val core: File = rootProject.projectDir.resolve("../mobile-core").canonicalFile
 
 val repository: File = core.resolve("../..").canonicalFile
 
-val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
-    outputDir.set(layout.buildDirectory.dir("core/phone"))
-    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+// What a build of the Blood core reads.
+fun bloodSources(task: CoreLibrary) = with(task) {
     inputs.files(
         listOf(core, repository.resolve("_shared/awslc"), repository.resolve("_shared/fetch"), repository.resolve("_shared/jsonx")).map { folder ->
             fileTree(folder) { include("**/*.blood", "**/*.c", "**/*.h", "**/*.sh", "assets/**") }
@@ -191,6 +196,12 @@ val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(repository.resolve("_tools/blood")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(repository.resolve("workspace.blood"), repository.resolve("package.lock")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
+    outputDir.set(layout.buildDirectory.dir("core/phone"))
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+    bloodSources(this)
     workingDir = repository
     executable = "bash"
     argumentProviders.add(CommandLineArgumentProvider {
@@ -208,6 +219,20 @@ val emulatorCore = tasks.register<CoreLibrary>("emulatorCore") {
     executable = "cargo"
     argumentProviders.add(CommandLineArgumentProvider {
         listOf("ndk", "-t", "x86_64", "-P", "26", "-o", outputDir.get().asFile.path, "build", "--release", "--lib")
+    })
+}
+
+// The core for this computer, the same Blood a phone runs, which the screens load as a phone loads its own.
+val hostCore = tasks.register<CoreLibrary>("hostCore") {
+    outputDir.set(layout.buildDirectory.dir("core/host"))
+    ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
+    bloodSources(this)
+    workingDir = repository
+    executable = "bash"
+    argumentProviders.add(CommandLineArgumentProvider {
+        val library = outputDir.get().file(System.mapLibraryName("intentic_mobile")).asFile.path
+        val machine = if (System.getProperty("os.arch") == "aarch64") "linux-arm64" else "linux-x64"
+        listOf("_tools/blood/build.sh", machine, "_editor/mobile-core", library, "--emit", "cdylib")
     })
 }
 
@@ -243,6 +268,43 @@ abstract class ShortcutsXml : DefaultTask() {
     fun write() {
         val xml = outputDir.get().asFile.resolve("xml").apply { mkdirs() }
         xml.resolve("shortcuts.xml").writeText(template.get().asFile.readText().replace("\${applicationId}", applicationId.get()))
+    }
+}
+
+if (screens != null) {
+    // Android itself for the JVM, resolved here like any dependency rather than fetched by Robolectric as it runs.
+    val android = configurations.create("screensAndroid") { isTransitive = false }
+    dependencies {
+        testImplementation("org.robolectric:robolectric:4.18.1")
+        // Android 16, the app's targetSdk: the version in Robolectric's DefaultSdkProvider.
+        android("org.robolectric:android-all-instrumented:16-robolectric-13921718-2-i7")
+    }
+    androidComponents.onVariants(androidComponents.selector().withName("directDebug")) { variant ->
+        variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory("src/screens/kotlin") }
+    }
+    tasks.withType<Test>().configureEach {
+        dependsOn(hostCore)
+        val library = layout.buildDirectory.dir("core/host")
+        val sdk = files(android)
+        filter.includeTestsMatching("dev.intentic.app.screens.Screens")
+        outputs.upToDateWhen { false }
+        maxHeapSize = "2g"
+        // Too short a run for the second compiler and a parallel collector to pay for themselves: a third less processor time.
+        jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+        // Said on the console, where scripts/screens.mjs finds it.
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.useRealDrawTraversals", "true")
+        systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+        // A window stands where it asks to, a sheet at the foot, rather than at the top left.
+        systemProperty("robolectric.windowManager.useRequestedSize", "true")
+        // A window with a shadow is drawn by its own renderer that shadow's width off to the left; by a plain one, in place.
+        systemProperty("robolectric.useEmbeddedViewRoot", "false")
+        systemProperty("intentic.screens", screens)
+        doFirst {
+            systemProperty("robolectric.dependency.dir", sdk.singleFile.parent)
+            systemProperty("java.library.path", library.get().asFile.path)
+        }
     }
 }
 

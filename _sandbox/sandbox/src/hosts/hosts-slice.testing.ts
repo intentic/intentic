@@ -7,8 +7,10 @@ import { syncPairings } from "./enrollment/file-access.js";
 import { fileStandingKeys } from "./enrollment/standing-keys.js";
 import { HOST_PEER } from "./host-peer.js";
 import { fileGpuPause } from "./gpu/gpu-pause.js";
+import { createPhoneLeases } from "./android/phone-leases.js";
 import type { HostsSlice } from "./hosts-slice.js";
 import { createRunBuilds } from "./runs/run-builds.js";
+import { realTimer } from "./sensor-sessions.js";
 
 // The hosts slice as route suites stand it up (harness/route-services.testing.ts). Not part of the build.
 
@@ -33,4 +35,6 @@ export const hostsSliceFake = ({ historyRoot }: SliceFakeContext) =>
         computersAway: unstubbed<HostsSlice["computersAway"]>("computersAway", { away: () => undefined }),
         // No tunnel is open, which the ports list asks on every read.
         deviceTunnels: unstubbed<HostsSlice["deviceTunnels"]>("deviceTunnels", { ports: () => new Set<number>(), list: () => [] }),
+        // The real leases: the devices door and a computer's own socket both ask them of a call that uses a phone.
+        phoneLeases: createPhoneLeases({ now: Date.now, timer: realTimer }),
     }) satisfies Partial<HostsSlice>;

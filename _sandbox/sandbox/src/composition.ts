@@ -611,6 +611,8 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const reaper = createReaper({ conversations, agents, events, logger, whole });
     // A settled turn's outside-content taint drops with the turn; the registry must be told when that moment is.
     events.subscribe("run.settled", (settled) => clearTurnTaint(settled.conversationId));
+    // So do the phones it held, which the next agent in line gets at once (hosts/android/phone-leases.ts).
+    events.subscribe("run.settled", (settled) => whole().phoneLeases.release(settled.conversationId));
     const capabilitiesParts = createCapabilitiesSlice({
         config,
         logger,

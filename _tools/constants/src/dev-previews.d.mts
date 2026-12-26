@@ -12,6 +12,8 @@ export interface PreviewRecord {
     readonly log: string;
     readonly startedAt: number;
     readonly lastActiveAt: number;
+    /** Its server is gone and its address held by a small listener, which starts it again when the page is opened. */
+    readonly asleep?: true;
 }
 
 export interface EndedNote {
@@ -24,6 +26,8 @@ export const RECORD_ENV: string;
 export const PREVIEW_PORTS: { readonly first: number; readonly last: number };
 export const PREVIEW_CAP: number;
 export const PREVIEW_IDLE_MS: number;
+export const PREVIEW_ASLEEP_MS: number;
+export const SLEEP_SIGNAL: "SIGUSR2";
 export const TOUCH_EVERY_MS: number;
 
 export function previewsDir(env?: Readonly<Record<string, string | undefined>>): string;
@@ -46,6 +50,12 @@ export function clearEnded(dir: string, conversation: string, label: string): vo
 export function overCap(records: readonly PreviewRecord[], cap?: number): PreviewRecord[];
 export function idleRecords(records: readonly PreviewRecord[], now?: number, idleMs?: number): PreviewRecord[];
 export function stopPreview(
+    dir: string,
+    record: PreviewRecord,
+    reason: string,
+    options?: { readonly graceMs?: number; readonly procRoot?: string },
+): Promise<void>;
+export function sleepPreview(
     dir: string,
     record: PreviewRecord,
     reason: string,

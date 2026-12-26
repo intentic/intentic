@@ -36,6 +36,11 @@ import {
     describeElement,
     findAdb,
     focusedWindow,
+    FRONT_AWAITED,
+    FRONT_READ,
+    frontApp,
+    guardedInput,
+    isPackageName,
     formOf,
     inputTextCommand,
     isWatchAppList,
@@ -149,6 +154,8 @@ const clip = (text: string): ReturnType<typeof clipText> => clipText(text, MAX_O
 interface PhoneView {
     readonly frames: FrameLog;
     elements: ReadonlyMap<string, PhoneElement> | undefined;
+    // The app that was in front when it was last shown its screen: what its coordinates and refs were read off.
+    front: string | undefined;
     form: { readonly of: string; readonly form: AndroidForm } | undefined;
 }
 
@@ -198,7 +205,7 @@ const listDevices = async (run: AdbRunner): Promise<AndroidDevice[]> => {
 const viewOf = (context: AndroidContext, serial: string): PhoneView => {
     let view = context.views.get(serial);
     if (view === undefined) {
-        view = { frames: new FrameLog(), elements: undefined, form: undefined };
+        view = { frames: new FrameLog(), elements: undefined, front: undefined, form: undefined };
         context.views.set(serial, view);
     }
     return view;
@@ -253,6 +260,9 @@ const screencap = async ({ run, device }: Phone): Promise<Buffer> => {
     return output.stdout;
 };
 
+// The app in front now. Undefined where the phone does not say, and its screen is then shown and acted on without knowing.
+const frontOf = async (phone: Phone, read = FRONT_READ): Promise<string | undefined> => frontApp(await shellOn(phone, read).catch(() => ""));
+
 // The screen shrunk as the desktop's are, with the digest that tells two screenshots apart.
 const shrunkScreencap = async (phone: Phone) => {
     const pixels = decodePng(await screencap(phone));
@@ -273,7 +283,8 @@ const settleScreen = async (context: AndroidContext, phone: Phone): Promise<void
 // The screen as it is now, shrunk as the desktop's are and recorded as the phone's newest frame, unless it is
 // pixel-for-pixel the frame before.
 const capture = async (phone: Phone): Promise<PhoneShot> => {
-    const { pixels, shown, digest } = await shrunkScreencap(phone);
+    const [{ pixels, shown, digest }, front] = await Promise.all([shrunkScreencap(phone), frontOf(phone)]);
+    phone.view.front = front;
     const { frame, unchanged } = phone.view.frames.record(
         { x: 0, y: 0, width: pixels.width, height: pixels.height },
         shown.width,
@@ -293,7 +304,7 @@ const shotContent = (shot: PhoneShot, { device, view }: Phone): unknown[] => {
         {
             type: "text",
             text:
-                `Phone screenshot ${id}: ${frame.width}×${frame.height}, the whole screen of ${named(device)}${shrunk}. ` +
+                `Phone screenshot ${id}: ${frame.width}×${frame.height}, the whole screen of ${named(device)}${shrunk}${view.front === undefined ? "" : `, with ${view.front} in front`}. ` +
                 `Coordinates you give android_act are pixels in this image; pass frame "${id}" with them so a tap is never read off an older one.`,
         },
         { type: "image", data: shot.png.toString("base64"), mimeType: "image/png" },
@@ -397,7 +408,9 @@ const listElements = async (
 ) => {
     assertScope(scopes, "screen");
     const phone = await phoneOf(context, input.serial);
+    // One after the other: uiautomator's dump holds the phone's screen while it reads it.
     const hierarchy = await dump(phone);
+    phone.view.front = await frontOf(phone);
     const { elements, total } = phoneElements(hierarchy, input.query);
     phone.view.elements = new Map(elements.map((element) => [element.ref, element]));
     const wanted = input.query?.trim() ?? "";
@@ -438,6 +451,8 @@ interface AndroidActInput {
     readonly direction?: ScrollDirection | undefined;
     readonly amount?: number | undefined;
     readonly ms?: number | undefined;
+    // The app that must be in front for the action to be sent.
+    readonly app?: string | undefined;
 }
 
 // What one action sends to the phone's shell, and the words that say it was done. `home` asks for the watch's second
@@ -643,8 +658,36 @@ const keyboardInput = (input: AndroidActInput, scopes: DeviceScopes): PhoneInput
     return NAVIGATION.get(input.action);
 };
 
+const assertPackage = (app: string | undefined): void => {
+    if (app !== undefined && !isPackageName(app)) {
+        throw new AndroidError(`"${app}" is not an Android package name, like com.example.app.`);
+    }
+};
+
+// The two that lead out of any app, and so are sent whatever is in front.
+const LEAVES: ReadonlySet<AndroidAction> = new Set(["home", "recents"]);
+
+// INPUT GOES TO THE APP IT WAS MEANT FOR (2026-12-26). adb sends a tap to whatever is on the screen: a script that had left
+// the app under test went on tapping in the owner's others. So an action is sent only while the app in front is the one
+// the caller names, or, when it names none, the one it was last shown; another in front means its coordinates, its refs
+// and what it was about to type are about a screen that is gone.
+const assertInFront = async (phone: Phone, input: AndroidActInput): Promise<void> => {
+    const meant = input.app ?? phone.view.front;
+    if (meant === undefined || LEAVES.has(input.action)) {
+        return;
+    }
+    const front = await frontOf(phone, FRONT_AWAITED);
+    if (front === meant || (front === undefined && input.app === undefined)) {
+        return;
+    }
+    const now = front === undefined ? `${named(phone.device)} does not say which app is in front` : `${front} is in front on ${named(phone.device)}`;
+    const instead = input.app === undefined ? `${meant} was when its screen was last shown to you` : `not ${meant}`;
+    throw new AndroidError(`Nothing was sent: ${now}, ${instead}. Take android_screenshot to see what is there.`);
+};
+
 const act = async (context: AndroidContext, input: AndroidActInput, scopes: DeviceScopes): Promise<ToolResult> => {
     assertScope(scopes, "control");
+    assertPackage(input.app);
     const keyboard = keyboardInput(input, scopes);
     const phone = await phoneOf(context, input.serial);
     const watch = (await formOfPhone(phone)) === "watch";
@@ -653,6 +696,7 @@ const act = async (context: AndroidContext, input: AndroidActInput, scopes: Devi
         keyboard ??
         (input.action === "scroll" ? await scrollInput(phone, input) : pointerInput(phone, input));
     await context.deps.indicator().control(calling.getStore());
+    await assertInFront(phone, input);
     const answered = await shellOn(phone, `${watch ? WAKE_IF_DIM : ""}${sent.command}`, INPUT_MS);
     if (sent.home === true) {
         await homeToWatchFace(context, phone);
@@ -663,12 +707,17 @@ const act = async (context: AndroidContext, input: AndroidActInput, scopes: Devi
 
 // --- the shell, installs and the log ---------------------------------------------------------------------------------------
 
-const runShell = async (
-    context: AndroidContext,
-    input: { readonly serial?: string | undefined; readonly command: string; readonly timeoutMs?: number | undefined },
-    scopes: DeviceScopes,
-): Promise<string> => {
+interface AndroidShellInput {
+    readonly serial?: string | undefined;
+    readonly command: string;
+    readonly timeoutMs?: number | undefined;
+    // The app every `input` in the command is held to.
+    readonly app?: string | undefined;
+}
+
+const runShell = async (context: AndroidContext, input: AndroidShellInput, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "shell");
+    assertPackage(input.app);
     // Read before the phone is looked for, so a destructive command is refused for what it does. The shared classifier
     // and the phone's own list can both name a recursive delete; it is said once.
     const labels = [
@@ -686,7 +735,10 @@ const runShell = async (
     assertNoLockoutCommand(input.command);
     const { run, device } = await phoneOf(context, input.serial);
     const timeout = Math.min(input.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS, MAX_SHELL_TIMEOUT_MS);
-    const output = await run(["-s", device.serial, "shell", input.command], timeout);
+    const output = await run(
+        ["-s", device.serial, "shell", input.app === undefined ? input.command : guardedInput(input.command, input.app)],
+        timeout,
+    );
     const result = {
         exitCode: output.timedOut ? null : output.code,
         stdout: clip(output.stdout.toString("utf8")),
@@ -739,9 +791,7 @@ interface LogcatInput {
 
 // A package and a tag reach logcat's argv and the phone's shell, so each is held to what the name can be.
 const assertLogFilters = ({ package: app, tag }: LogcatInput): void => {
-    if (app !== undefined && !/^[A-Za-z]\w*(?:\.[A-Za-z_]\w*)*$/.test(app)) {
-        throw new AndroidError(`"${app}" is not an Android package name, like com.example.app.`);
-    }
+    assertPackage(app);
     if (tag !== undefined && !/^[\w.$/-]+$/.test(tag)) {
         throw new AndroidError(`"${tag}" is not a log tag logcat can filter by: letters, digits and . _ $ / - only.`);
     }
@@ -868,10 +918,7 @@ export interface Android {
         scopes: DeviceScopes,
     ) => Promise<string>;
     readonly act: (input: AndroidActInput, scopes: DeviceScopes) => Promise<ToolResult>;
-    readonly shell: (
-        input: { readonly serial?: string | undefined; readonly command: string; readonly timeoutMs?: number | undefined },
-        scopes: DeviceScopes,
-    ) => Promise<string>;
+    readonly shell: (input: AndroidShellInput, scopes: DeviceScopes) => Promise<string>;
     readonly install: (input: { readonly serial?: string | undefined; readonly path: string }, scopes: DeviceScopes) => Promise<string>;
     readonly logcat: (input: LogcatInput, scopes: DeviceScopes) => Promise<string>;
 }

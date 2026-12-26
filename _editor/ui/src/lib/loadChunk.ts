@@ -231,6 +231,13 @@ export const recoverStaleChunkChecked = async (target: string = here(), error?: 
     return recoverStaleChunk(target);
 };
 
+// Lazy code asked for by something on screen and not here yet. Nothing need be drawn for it (an async component with no
+// loading state draws nothing), so whoever must know the page is still arriving asks here (web's shell/agentPage.ts).
+let loading = 0;
+
+/** How many lazy chunks are on their way. */
+export const chunksLoading = (): number => loading;
+
 /**
  * Loads a lazy chunk. A dead one reloads the page once onto `target` (where the reader is, by default) and the promise
  * then never settles: the page is being replaced, so the caller keeps showing what it showed while loading instead of
@@ -240,6 +247,7 @@ export const recoverStaleChunkChecked = async (target: string = here(), error?: 
  * of the tab: a later call is what retries.
  */
 export const loadChunk = async <T>(load: () => Promise<T>, target?: string): Promise<T> => {
+    loading += 1;
     try {
         return await load();
     } catch (error) {
@@ -263,6 +271,8 @@ export const loadChunk = async <T>(load: () => Promise<T>, target?: string): Pro
             return new Promise<T>(() => undefined);
         }
         throw error;
+    } finally {
+        loading -= 1;
     }
 };
 

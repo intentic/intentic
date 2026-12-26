@@ -1,28 +1,15 @@
+import { demoState } from "../../states";
 import { pushRuntime } from "../runtimePush";
 import { viewKey } from "./gitView";
 
 // HOW LONG GIT TAKES. The demo's lands, reads and commits are over as they are pressed, which leaves nothing to look at
 // between two states: the wait for a land, a message still being written, a queued commit going, the read after a commit.
 //
-// `?pace=real` (kept in `sessionStorage['intentic.demo.pace']`, `?pace=none` clears it) takes a working sandbox's time
+// `?pace=real` takes a working sandbox's time
 // for each, so the Changes panel can be watched from a land to its commit. `?pace=refuses` does the same and has git
 // refuse the commit, as a pre-commit hook would.
 
-const STORAGE_KEY = `intentic.demo.pace`;
-const PACES = [`real`, `refuses`] as const;
-
-const takeAsked = (): (typeof PACES)[number] | undefined => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`pace`);
-    if (asked !== null) {
-        url.searchParams.delete(`pace`);
-        window.history.replaceState(window.history.state, ``, url);
-        window.sessionStorage.setItem(STORAGE_KEY, asked);
-    }
-    const kept = window.sessionStorage.getItem(STORAGE_KEY);
-    return PACES.find((pace) => pace === kept);
-};
-const pace = takeAsked();
+const pace = demoState(`pace`);
 
 /** Whether git takes its time on this page. */
 export const paced = pace !== undefined;

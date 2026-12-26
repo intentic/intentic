@@ -1,6 +1,6 @@
 <!-- Whole window for a popped-out panel of one sandbox (`/s/<sandbox>/floating/chat`, `…/terminal`, `…/browsers`). -->
 <script setup lang="ts">
-import { useDevice } from "@intentic/ui";
+import { loadChunk, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, defineAsyncComponent, onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -27,7 +27,7 @@ import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
 
 // The window's one Share dialog, as the shell draws it in the main window: a popped-out chat's pages, file chips and menus
 // ask it too, and this window has no shell around it.
-const ShareLinkHost = defineAsyncComponent(() => import(`../../features/share-links/ShareLinkHost.vue`));
+const ShareLinkHost = defineAsyncComponent(() => loadChunk(() => import(`../../features/share-links/ShareLinkHost.vue`)));
 
 const route = useRoute();
 const layout = useLayout();

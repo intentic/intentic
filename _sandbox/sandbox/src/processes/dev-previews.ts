@@ -7,7 +7,7 @@ import {
     type PreviewRecord,
     readRecords,
     recordName,
-    stopPreview,
+    sleepPreview,
 } from "@intentic/constants/dev-previews";
 import type { Logger } from "pino";
 import { anyConnected } from "../ports/established.js";
@@ -22,7 +22,7 @@ import { anyConnected } from "../ports/established.js";
 //   the server and what it started outlive the turn, exactly as a kept background job does under its pane.
 // - BACKSTOP: a server whose own idle stop never fired (a wedged event loop, a timer that never ran) is stopped once it
 //   is OVERDUE_MS past the idle bound with nobody connected to its port, and the cap is held even if a start raced
-//   another past it. Both note the reason beside the record first, so the conversation's next start says why.
+//   another past it. Both put it to sleep, its address kept, and end one that will not or that slept its time out.
 // The daemon starting servers itself was weighed and left: it has no way into a conversation's mount namespace between
 // turns, and within a turn the turn's own shell is already there.
 
@@ -42,7 +42,7 @@ interface PreviewKeeperDeps {
 }
 
 interface PreviewKeeper {
-    // Stops the overdue and the over-cap, then answers the live previews' pids, named for the log as the reaper's
+    // Puts the overdue and the over-cap to sleep, then answers the live previews' pids, named for the log as the reaper's
     // pane map names its panes.
     readonly holders: () => Promise<ReadonlyMap<number, string>>;
 }
@@ -51,36 +51,37 @@ export const createPreviewKeeper = (deps: PreviewKeeperDeps): PreviewKeeper => {
     const dir = deps.dir ?? previewsDir();
     const now = deps.now ?? Date.now;
     const connected = deps.connected ?? ((ports: readonly number[]) => anyConnected(ports));
-    const stop = deps.stop ?? stopPreview;
+    const stop = deps.stop ?? sleepPreview;
     let sweptAt = Number.NEGATIVE_INFINITY;
     let held: ReadonlyMap<number, string> = new Map();
 
-    const stopNoted = async (record: PreviewRecord, reason: string): Promise<boolean> => {
+    const sleepNoted = async (record: PreviewRecord, reason: string): Promise<boolean> => {
         try {
             await stop(dir, record, reason);
-            deps.logger.info({ conversation: record.conversation, label: record.label, port: record.port, reason }, "previews: stopped a dev preview");
+            deps.logger.info({ conversation: record.conversation, label: record.label, port: record.port, reason }, "previews: put a dev preview to sleep");
             return true;
         } catch (error) {
-            deps.logger.warn({ err: error, conversation: record.conversation }, "previews: a dev preview could not be stopped");
+            deps.logger.warn({ err: error, conversation: record.conversation }, "previews: a dev preview could not be put to sleep");
             return false;
         }
     };
 
     const sweep = async (): Promise<readonly PreviewRecord[]> => {
         const records = readRecords(dir, deps.procRoot);
-        const stopped = new Set<PreviewRecord>();
+        const slept = new Set<PreviewRecord>();
         for (const record of idleRecords(records, now(), PREVIEW_IDLE_MS + OVERDUE_MS)) {
-            if (!(await connected([record.port])) && (await stopNoted(record, `idle: unused for over ${String(PREVIEW_IDLE_MS / 60_000)} minutes, and its own idle stop had not ended it`))) {
-                stopped.add(record);
+            if (!(await connected([record.port])) && (await sleepNoted(record, `idle: unused for over ${String(PREVIEW_IDLE_MS / 60_000)} minutes, and its own idle stop had not ended it`))) {
+                slept.add(record);
             }
         }
         // overCap names what to stop for one more to fit; here nothing is starting, so the bound is one higher.
-        for (const record of overCap(records.filter((one) => !stopped.has(one)), PREVIEW_CAP + 1)) {
-            if (await stopNoted(record, `cap: more than ${String(PREVIEW_CAP)} were running, and this one was used least recently`)) {
-                stopped.add(record);
+        for (const record of overCap(records.filter((one) => !slept.has(one)), PREVIEW_CAP + 1)) {
+            if (await sleepNoted(record, `cap: more than ${String(PREVIEW_CAP)} were running, and this one was used least recently`)) {
+                slept.add(record);
             }
         }
-        return records.filter((record) => !stopped.has(record));
+        // One put to sleep is still a process to shield, under the same pid; one that was ended has no record left.
+        return slept.size === 0 ? records : readRecords(dir, deps.procRoot);
     };
 
     return {

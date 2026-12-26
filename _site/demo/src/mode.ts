@@ -7,12 +7,13 @@ import {
     RELEASE_NOTES_AGENT_ID,
     REVIEW_AGENT_ID,
 } from "./fixture/fleet";
+import { demoState, type DEMO_STATES } from "./states";
 
 // Three levels of how full the recording is, picked by `?mode=` (no on-screen switcher; minimal is the default). Mainly two knobs, which agents the
 // roster carries and which extensions are on, plus teammate presence and open chats. Applied where served (daemon.ts,
 // sandbox.ts), not by rewriting the fixtures.
 
-export type DemoModeId = `minimal` | `default` | `full` | `busy` | `showcase` | `home` | `hero` | `desk` | `fresh` | `first` | `welcome`;
+export type DemoModeId = (typeof DEMO_STATES.mode.values)[number];
 
 export interface DemoMode {
     readonly id: DemoModeId;
@@ -143,26 +144,8 @@ const WELCOME: DemoMode = { ...FIRST, id: `welcome`, signedOut: true };
 
 const DEMO_MODES: readonly DemoMode[] = [MINIMAL, DEFAULT, FULL, BUSY, SHOWCASE, HOME, HERO, DESK, FRESH, FIRST, WELCOME];
 
-// Session storage: per tab, surviving a reload but not a new visit.
-const STORAGE_KEY = `intentic.demo.mode`;
-
-const resolve = (): DemoMode => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`mode`);
-    if (asked !== null) {
-        // Taken out of the address, which the visitor may share or bookmark without meaning the mode.
-        url.searchParams.delete(`mode`);
-        window.history.replaceState(window.history.state, ``, url);
-    }
-    const mode = DEMO_MODES.find((candidate) => candidate.id === (asked ?? window.sessionStorage.getItem(STORAGE_KEY)));
-    if (mode !== undefined) {
-        window.sessionStorage.setItem(STORAGE_KEY, mode.id);
-    }
-    return mode ?? MINIMAL;
-};
-
 /** State this page load serves, resolved once before boot; every fixture reads it. */
-export const demoMode = resolve();
+export const demoMode = DEMO_MODES.find((mode) => mode.id === demoState(`mode`)) ?? MINIMAL;
 
 // WHICH TIER IS READING, from `?as=`, sticky per tab like the mode above it. Not a fullness and not an audience: a
 // grant, which changes what the shell draws at all. A desk is a different app — two rail seats, no hub, no files —
@@ -171,26 +154,10 @@ export const demoMode = resolve();
 //
 // `?as=home` is a guest with a home conversation and nothing else (members.ts `agents: "home"`), whose pages are the
 // master view and the phone they carry.
-const TIER_KEY = `intentic.demo.tier`;
-const READERS = [`owner`, `maintainer`, `collaborator`, `viewer`, `guest`, `home`] as const;
-type DemoReader = (typeof READERS)[number];
+type DemoReader = (typeof DEMO_STATES.as.values)[number];
 export type DemoTier = Exclude<DemoReader, `home`>;
 
-const resolveReader = (): DemoReader => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`as`);
-    if (asked !== null) {
-        url.searchParams.delete(`as`);
-        window.history.replaceState(window.history.state, ``, url);
-    }
-    const reader = READERS.find((candidate) => candidate === (asked ?? window.sessionStorage.getItem(TIER_KEY)));
-    if (reader !== undefined) {
-        window.sessionStorage.setItem(TIER_KEY, reader);
-    }
-    return reader ?? `owner`;
-};
-
-const demoReader = resolveReader();
+const demoReader: DemoReader = demoState(`as`) ?? `owner`;
 
 /** Whether the reader is a guest with a home and nothing else. */
 export const demoHomeOnly = demoReader === `home`;
@@ -201,52 +168,21 @@ export const demoTier: DemoTier = demoReader === `home` ? `guest` : demoReader;
 // WHICH AI ACCOUNTS THE READER IS HELD TO, from `?ai=` (comma-separated keys as Access ▸ People writes them:
 // `codex:chatgpt-ada`, or `gemini` for every account of a provider), sticky per tab like the tier above. `?ai=all` lifts
 // it. Read only below the owner, as the daemon reads a roster row: the owner's own turns run on every account.
-const AI_KEY = `intentic.demo.aiAccounts`;
-
-const resolveAiAccounts = (): readonly string[] | undefined => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`ai`);
-    if (asked !== null) {
-        url.searchParams.delete(`ai`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `all`) {
-            window.sessionStorage.removeItem(AI_KEY);
-        } else {
-            window.sessionStorage.setItem(AI_KEY, asked);
-        }
-    }
-    const held = window.sessionStorage.getItem(AI_KEY);
-    return held === null ? undefined : held.split(`,`).map((key) => key.trim()).filter((key) => key !== ``);
-};
+const listed = (asked: string): string[] => asked.split(`,`).map((each) => each.trim()).filter((each) => each !== ``);
+const aiAsked = demoState(`ai`);
 
 /** The AI accounts the demo's reader may run on; undefined is every one. */
-export const demoAiAccounts = resolveAiAccounts();
+export const demoAiAccounts: readonly string[] | undefined = aiAsked === undefined ? undefined : listed(aiAsked);
 
 // WHICH PARTS OF THE SANDBOX THE READER WAS GIVEN, from `?manages=` (comma-separated rights as Access ▸ People hands them
 // out: `people`, `secrets`, `privacy`, `ownAccounts`), sticky per tab like the tier. `?manages=none` takes them back.
 // Read only below Full access, as the daemon reads a roster row: the owner and Full access run every part.
-const MANAGES_KEY = `intentic.demo.manages`;
 const RIGHTS = [`people`, `secrets`, `privacy`, `ownAccounts`] as const;
 export type DemoRight = (typeof RIGHTS)[number];
-
-const resolveManages = (): readonly DemoRight[] => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`manages`);
-    if (asked !== null) {
-        url.searchParams.delete(`manages`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `none`) {
-            window.sessionStorage.removeItem(MANAGES_KEY);
-        } else {
-            window.sessionStorage.setItem(MANAGES_KEY, asked);
-        }
-    }
-    const held = window.sessionStorage.getItem(MANAGES_KEY)?.split(`,`).map((right) => right.trim()) ?? [];
-    return RIGHTS.filter((right) => held.includes(right));
-};
+const managesAsked = listed(demoState(`manages`) ?? ``);
 
 /** The parts of the sandbox the demo's reader runs besides their own work, below Full access. */
-export const demoManages = resolveManages();
+export const demoManages: readonly DemoRight[] = RIGHTS.filter((right) => managesAsked.includes(right));
 
 /** Whether this page load is the desk recording: the one switch every fixture seam reads. */
 export const deskEdition = demoMode.id === `desk`;
@@ -266,50 +202,16 @@ export const signedOut = demoMode.signedOut === true;
 // chat's account notice, its disabled Send and Home's in-place Models (`@intentic/web` lib/routes/homeDetour.ts) are
 // designed and checked against, which the fresh mode shows only on its first day. `?models=any` ends it.
 
-const MODELS_KEY = `intentic.demo.models`;
-
-const resolveModels = (): boolean => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`models`);
-    if (asked !== null) {
-        url.searchParams.delete(`models`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `none`) {
-            window.sessionStorage.setItem(MODELS_KEY, `none`);
-        } else {
-            window.sessionStorage.removeItem(MODELS_KEY);
-        }
-    }
-    return window.sessionStorage.getItem(MODELS_KEY) === `none`;
-};
-
 /** Whether this page load's sandbox has nothing a chat can run on, resolved once before boot. */
-export const noModels = resolveModels();
+export const noModels = demoState(`models`) === `none`;
 
 // WHETHER AN ORGANIZATION HAS TURNED OFF CLAUDE CODE for every Claude account here, from `?seats=`, sticky per tab like
 // the models above: `?seats=off` is the wall no account of the provider gets past, which only a person can fix (the
 // chat's access card, `@intentic/web` models/conversations/endings/accessWall.ts, and the account rows' "Off" line).
 // No mode shows it, since every Claude chat on the page then stops. `?seats=on` ends it.
 
-const SEATS_KEY = `intentic.demo.seats`;
-
-const resolveSeats = (): boolean => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`seats`);
-    if (asked !== null) {
-        url.searchParams.delete(`seats`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `off`) {
-            window.sessionStorage.setItem(SEATS_KEY, `off`);
-        } else {
-            window.sessionStorage.removeItem(SEATS_KEY);
-        }
-    }
-    return window.sessionStorage.getItem(SEATS_KEY) === `off`;
-};
-
 /** Whether every Claude account on this page load is turned off by its organization, resolved once before boot. */
-export const seatsOff = resolveSeats();
+export const seatsOff = demoState(`seats`) === `off`;
 
 // Which extensions start on, with one override a mode never writes: the marketing shots harness pins it so a
 // board screenshot can carry this mode's agents AND an empty rail. The two are one knob otherwise — every enabled
@@ -371,22 +273,5 @@ export const demoQuiet = (keeping?: QuietKeep): boolean => quiet.on && (keeping 
 // failed move does, so the page's plain "back on" receipt can be looked at (daemon/moves/sandboxMoves.handler.ts).
 // `?move=lands` ends it.
 
-const MOVE_KEY = `intentic.demo.move`;
-
-const resolveMove = (): boolean => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`move`);
-    if (asked !== null) {
-        url.searchParams.delete(`move`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `fails`) {
-            window.sessionStorage.setItem(MOVE_KEY, `fails`);
-        } else {
-            window.sessionStorage.removeItem(MOVE_KEY);
-        }
-    }
-    return window.sessionStorage.getItem(MOVE_KEY) === `fails`;
-};
-
 /** Whether this page load's move of its own sandbox fails after the handover, resolved once before boot. */
-export const selfMoveFails = resolveMove();
+export const selfMoveFails = demoState(`move`) === `fails`;

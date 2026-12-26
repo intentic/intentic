@@ -1,3 +1,4 @@
+import { connectedEngines } from "../agent/providers/provider-engines.js";
 import { startEngineWatch } from "../engines/engines.js";
 import { startExtensionUpdateWatch } from "../extensions/extension-updates.js";
 import { startAutoUpdate } from "./update-when-quiet.js";
@@ -55,6 +56,6 @@ export const startVersionWatches = (phase: BootPhase): void => {
     shutdown.push(() => extensionUpdateWatch?.stop());
 
     // Runs only where this daemon owns the container.
-    const engineWatch = startEngineWatch(services, role);
+    const engineWatch = startEngineWatch(services, role, () => connectedEngines(services));
     shutdown.push(() => engineWatch.stop());
 };

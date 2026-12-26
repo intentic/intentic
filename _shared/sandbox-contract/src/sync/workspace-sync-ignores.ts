@@ -75,6 +75,9 @@ export const IGNORES: readonly string[] = [
     "**/target/release",
     "**/target/*/debug",
     "**/target/*/release",
+    // Blood's build output, for Cargo's reasons: 4,000 of the workspace's 30,000 entries and 516 MB on 2026-12-26, 357 MB
+    // of it rewritten that day by builds in the sandbox and shipped to the owner's computer, which cannot run any of it.
+    ".blood",
     // Every other profile's (a custom `--profile fast` lands in `target/fast`) caches, natively and under a triple:
     // the incremental state, fingerprints, compiled dependencies, build-script output and examples. Measured on the
     // owner's shinobi workspace, 2026-11: `target/fast` alone was 1.2-1.9 GB of these, carried both ways on every

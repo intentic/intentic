@@ -182,7 +182,39 @@ export const formOf = (characteristics: string): AndroidForm => {
 
 // The window in front, from `dumpsys window`'s mCurrentFocus line: "com.google.android.wearable.sysui/
 // com.google.android.clockwork.sysui.experiences.globallauncher.AllAppsLauncherActivity". Undefined when no line says.
-export const focusedWindow = (dumpsysWindow: string): string | undefined => /mCurrentFocus=Window\{\S+ \S+ ([^}\s]+)\}/.exec(dumpsysWindow)?.[1];
+export const focusedWindow = (dumpsysWindow: string): string | undefined => /mCurrentFocus=Window\{\S+ \S+ ([^}]+)\}/.exec(dumpsysWindow)?.[1];
+
+// What `dumpsys window` is asked for: the window in front, and the app it belongs to. Between two screens nothing has the
+// focus, so before input is sent it is waited for, up to 2 s.
+export const FRONT_READ = "dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp='";
+export const FRONT_AWAITED = `for _ in 1 2 3 4 5 6 7 8 9 10; do front="$(${FRONT_READ})"; case "$front" in *mCurrentFocus=Window*) break ;; esac; sleep 0.2; done; echo "$front"`;
+
+// The app in front, by its package, from FRONT_READ's lines. A menu's window is named after nothing ("PopupWindow:1f2e"),
+// so it is its app's; the shade, the keyguard, a "not responding" dialog and their like belong to no app and are called by
+// their window's name. Undefined while nothing has the focus.
+export const frontApp = (dumpsysWindow: string): string | undefined => {
+    const window = focusedWindow(dumpsysWindow);
+    if (window?.startsWith("PopupWindow:") === true) {
+        return /mFocusedApp=\S*ActivityRecord\{\S+ \S+ ([^\s/]+)\//.exec(dumpsysWindow)?.[1];
+    }
+    return window?.split("/")[0];
+};
+
+// A package name, which is also what may stand in a command for the phone's shell unquoted.
+export const isPackageName = (name: string): boolean => /^[A-Za-z]\w*(?:\.[A-Za-z_]\w*)+$/.test(name);
+
+// `command` with every `input` it runs held to `app`: each one looks at what is in front first, and where that is not
+// `app` it is not sent and the script ends there, with NOT_IN_FRONT as its exit code. The same reading as frontApp's.
+export const NOT_IN_FRONT = 90;
+export const guardedInput = (command: string, app: string): string =>
+    [
+        `input() { front_now="$(${FRONT_AWAITED})"`,
+        `front_window="$(echo "$front_now" | grep -m1 mCurrentFocus=Window | sed 's/.*=Window{[^ ]* [^ ]* //; s/}.*//')"`,
+        `case "$front_window" in ${app}/*) command input "$@"; return ;; PopupWindow:*) case "$front_now" in *mFocusedApp=*" ${app}/"*) command input "$@"; return ;; esac ;; esac`,
+        `echo "Not sent: input $*. \${front_window:-nothing} is in front, not ${app}. The script ended there." >&2`,
+        `exit ${NOT_IN_FRONT}; }`,
+        command,
+    ].join("; ");
 
 // Wear OS's app list, which Home opens from the watch face: Home pressed there goes back to the watch face, so going
 // home on a watch is pressing Home once more when this is what came to the front. Its recent apps live beside it in the

@@ -1,6 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
-import { useTheme } from "@intentic/ui/theme";
-import { isRef, nextTick } from "vue";
+import { isRef } from "vue";
 import { buildId } from "../app/buildEpoch";
 import { perfSpans, perfTable, resetPerf } from "../app/perf/perf";
 import type { RenderTrace } from "../app/perf/renderTrace";
@@ -8,13 +7,14 @@ import { readContractFreshness, uncompiledRoutes } from "../client/sandbox/contr
 import { daemonReady } from "../client/sandbox/useDaemonBoot";
 import { additiveRoutes, driftedRoutes, driftScope, missingRoutes, unknownDaemonRoutes } from "../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../client/sandbox/useSandbox";
-import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "../skins/themeRow";
+import { THEME_ROW } from "../skins/themeRow";
 import { queryClient } from "../lib/queryPersistence";
 import { navigation } from "../workbench/navigation/navigation";
-import { useSkin } from "../skins/useSkin";
 import { commandLabel, commands, executeCommand } from "../workbench/commands/useCommands";
 import { effectiveKeybinding } from "../workbench/commands/useKeymap";
 import { controlTools } from "./agentControlTools";
+import { installAgentPage, pageSettled, wearLook } from "./agentPage";
+import { pageFacts } from "./agentPageFacts";
 
 // THE EDITOR, AS TOOLS AN AGENT CAN CALL. Dev servers only: main.ts installs this under import.meta.env.DEV, so a
 // production build and the public demo carry none of it. WebMCP lets a page register functions for agents through
@@ -80,10 +80,13 @@ const stateTool: WebMcpTool = {
     name: `editor_state`,
     description:
         `What the editor believes right now: its route, its connection to the active sandbox, whether the sandbox and this ` +
-        `app disagree about the contract between them, and every data request currently failing with its error.`,
+        `app disagree about the contract between them, every data request currently failing with its error, and, once the ` +
+        `page has settled (or with what it still waits for), what its layout cut off, pushed out of the window or left ` +
+        `without a name.`,
     inputSchema: NO_INPUT,
     annotations: { readOnlyHint: true },
     execute: async () => {
+        const drawn = await pageSettled();
         const { activeSandboxId, active, connection, reachable } = useSandbox();
         // Asked only when something disagrees, as the app itself does: it costs the dev server a contract load.
         if (driftedRoutes.value.length > 0) {
@@ -120,41 +123,19 @@ const stateTool: WebMcpTool = {
                     failures: query.state.fetchFailureCount,
                     at: new Date(query.state.errorUpdatedAt).toISOString(),
                 })),
+            page: { ...drawn, ...pageFacts() },
         };
     },
 };
 
-const lookTool = (): WebMcpTool => {
-    const { choice: schemeChoice, set: setScheme } = useTheme();
-    const { skin, choice: skinChoice, setSkin } = useSkin();
-    return {
-        name: `editor_look`,
-        description:
-            `Read or set the editor's look, as the Appearance setting does: system, light, dark (the sanctum skin), silver or sunset. Applies live, ` +
-            `no reload. Answers the look worn and the attributes and canvas colour it resolved to, which are the truth to ` +
-            `check a screenshot against. Omit look to only read it.`,
-        inputSchema: { type: `object`, properties: { look: { type: `string`, enum: THEME_ROW } } },
-        execute: async (input) => {
-            const look = stringArg(input, `look`);
-            if (look !== undefined) {
-                if (!THEME_ROW.includes(look as ThemeRow)) {
-                    throw new Error(`look is one of ${THEME_ROW.join(`, `)}`);
-                }
-                const pair = themeRowLook(look as ThemeRow);
-                // The skin first, as the Appearance row does: pinning a skin drags the scheme dark with it.
-                setSkin(pair.skin);
-                setScheme(pair.scheme);
-                await nextTick();
-            }
-            const root = document.documentElement;
-            return {
-                look: themeRowValue(schemeChoice.value, skinChoice.value, skin.value),
-                mode: root.getAttribute(`data-mode`),
-                skin: root.getAttribute(`data-skin`),
-                canvas: getComputedStyle(root).getPropertyValue(`--color-canvas`).trim(),
-            };
-        },
-    };
+const lookTool: WebMcpTool = {
+    name: `editor_look`,
+    description:
+        `Read or set the editor's look, as the Appearance setting does: ${THEME_ROW.join(`, `)}. Applies live, no reload, and ` +
+        `answers once the page has settled in it: the look worn and the attributes and canvas colour it resolved to, which ` +
+        `are the truth to check a screenshot against. Omit look to only read it.`,
+    inputSchema: { type: `object`, properties: { look: { type: `string`, enum: THEME_ROW } } },
+    execute: async (input) => wearLook(stringArg(input, `look`)),
 };
 
 const commandTool: WebMcpTool = {
@@ -266,16 +247,13 @@ const answeringErrors = (tool: WebMcpTool): WebMcpTool => ({
 
 /** Registers the editor's agent tools on a page that has WebMCP; does nothing on one that doesn't. */
 export const installAgentDevTools = (render: RenderTrace): void => {
+    // Before the check: the page's own handle is for any browser, WebMCP or not.
+    installAgentPage();
     const context = modelContext();
     if (context === undefined) {
         return;
     }
-    // The route's components resolve before the router is ready; one tick more and they are drawn.
-    const settled = async (): Promise<void> => {
-        await navigation().isReady();
-        await nextTick();
-    };
-    for (const tool of [buildTool, stateTool, lookTool(), commandTool, perfTool, renderTool(render), ...controlTools(settled)].map(answeringErrors)) {
+    for (const tool of [buildTool, stateTool, lookTool, commandTool, perfTool, renderTool(render), ...controlTools()].map(answeringErrors)) {
         // A refused registration costs that one tool, not the page.
         void (async () => await context.registerTool(tool))().catch((error: unknown) => console.warn(`[webmcp] ${tool.name}: ${errorMessage(error)}`));
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { loadChunk } from "@intentic/ui";
 import { defineAsyncComponent } from "vue";
 import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
 import ExtensionsBrowseOutline from "./ExtensionsBrowseOutline.vue";
@@ -10,7 +11,7 @@ import ExtensionsInstalledOutline from "./ExtensionsInstalledOutline.vue";
 const ExtensionsInstalled = lazySection(`ExtensionsInstalled`, () => import("./ExtensionsInstalled.vue"), ExtensionsInstalledOutline);
 const ExtensionsBrowse = lazySection(`ExtensionsBrowse`, () => import("./ExtensionsBrowse.vue"), ExtensionsBrowseOutline);
 // Opened by a verb, so fetched when first opened rather than with the frame.
-const NewExtensionDialog = defineAsyncComponent(() => import("./NewExtensionDialog.vue"));
+const NewExtensionDialog = defineAsyncComponent(() => loadChunk(() => import("./NewExtensionDialog.vue")));
 </script>
 
 <script setup lang="ts">

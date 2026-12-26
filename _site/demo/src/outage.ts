@@ -2,6 +2,7 @@ import type { HostReport, SandboxHosted } from "@intentic/api-contract";
 import { EDGE_VERDICT_HEADER } from "@intentic/sandbox-contract/protocol/edge-verdict";
 import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
 import { VITALS_PATH } from "@intentic/sandbox-contract/protocol/vitals";
+import { demoState, type DEMO_STATES } from "./states";
 import { type DemoHandler, json } from "./transport";
 
 // WHICH OUTAGE this page load acts out, from `?outage=`, sticky per tab like the mode: the way to look at the
@@ -22,30 +23,10 @@ import { type DemoHandler, json } from "./transport";
 //   others-asleep  this sandbox answers and every other one on the rail sleeps (world/sleepers.ts): pick one to watch its
 //               whole wake. With `?mode=home` they are tiles on the rail, the first on a computer, the second in our cloud.
 
-const OUTAGES = [`busy`, `restarting`, `down`, `fixing`, `needs-you`, `fixed`, `hosted`, `asleep`, `hosted-asleep`, `others-asleep`] as const;
-export type DemoOutage = (typeof OUTAGES)[number];
-
-const STORAGE_KEY = `intentic.demo.outage`;
-
-const resolve = (): DemoOutage | undefined => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`outage`);
-    if (asked !== null) {
-        url.searchParams.delete(`outage`);
-        window.history.replaceState(window.history.state, ``, url);
-        if (asked === `none`) {
-            window.sessionStorage.removeItem(STORAGE_KEY);
-        }
-    }
-    const outage = OUTAGES.find((candidate) => candidate === (asked ?? window.sessionStorage.getItem(STORAGE_KEY)));
-    if (outage !== undefined) {
-        window.sessionStorage.setItem(STORAGE_KEY, outage);
-    }
-    return outage;
-};
+export type DemoOutage = (typeof DEMO_STATES.outage.values)[number];
 
 /** The outage this page load acts out, resolved once before boot; undefined for a sandbox that answers. */
-export const demoOutage = resolve();
+export const demoOutage: DemoOutage | undefined = demoState(`outage`);
 
 const REPORTED_AT = new Date().toISOString();
 

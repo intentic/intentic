@@ -29,6 +29,10 @@ export const PREVIEW_PORTS = Object.freeze({ first: 47150, last: 47199 });
 // and idle most of it, were 9-13 GiB of a 21 GiB sandbox on 2026-10-26.
 export const PREVIEW_CAP = 3;
 export const PREVIEW_IDLE_MS = 10 * 60_000;
+// How long a preview that gave up its server keeps its address, asleep: a listener of a few megabytes on the same port,
+// which starts the server again when the page is opened (_site/demo/scripts/dev.mjs). 72 of the 366 conversations that
+// had a preview met it gone ("connection refused"), 26 s and a restart by hand each time (12 to 26 December 2026).
+export const PREVIEW_ASLEEP_MS = 2 * 60 * 60_000;
 // How often a running server refreshes its record's lastActiveAt while it is used.
 export const TOUCH_EVERY_MS = 30_000;
 // How long a signalled preview gets to exit before SIGKILL.
@@ -133,6 +137,7 @@ export const parseRecord = (text) => {
         log: String(raw.log ?? ""),
         startedAt: Number(raw.startedAt),
         lastActiveAt: Number(raw.lastActiveAt ?? raw.startedAt),
+        ...(raw.asleep === true && { asleep: true }),
     };
     return RECORD_RULES.every((holds) => holds(record)) ? record : undefined;
 };
@@ -262,12 +267,16 @@ export const endedNote = (dir, conversation, label) => {
 
 export const clearEnded = (dir, conversation, label) => rmSync(endedPath(dir, conversation, label), { force: true });
 
-// Which previews to stop so that one more fits under `cap`: the least recently used first.
-export const overCap = (records, cap = PREVIEW_CAP) =>
-    records.toSorted((a, b) => a.lastActiveAt - b.lastActiveAt).slice(0, Math.max(0, records.length - cap + 1));
+// Which previews to stop so that one more fits under `cap`: the least recently used first. One asleep has no server to
+// count.
+export const overCap = (records, cap = PREVIEW_CAP) => {
+    const awake = records.filter((record) => record.asleep !== true);
+    return awake.toSorted((a, b) => a.lastActiveAt - b.lastActiveAt).slice(0, Math.max(0, awake.length - cap + 1));
+};
 
-// Which previews have gone unused past the idle bound, judged by their record alone.
-export const idleRecords = (records, now = Date.now(), idleMs = PREVIEW_IDLE_MS) => records.filter((record) => now - record.lastActiveAt >= idleMs);
+// Which previews have gone unused past the idle bound, judged by their record alone; one asleep has its own on top.
+export const idleRecords = (records, now = Date.now(), idleMs = PREVIEW_IDLE_MS) =>
+    records.filter((record) => now - record.lastActiveAt >= idleMs + (record.asleep === true ? PREVIEW_ASLEEP_MS : 0));
 
 const signalGroup = (pid, signal) => {
     try {
@@ -300,6 +309,35 @@ export const stopPreview = async (dir, record, reason, { graceMs = TERM_GRACE_MS
         }
     }
     retire(dir, record);
+};
+
+// The signal a preview's server gives its place up on; one without a handler for it ends, as it would on SIGTERM.
+export const SLEEP_SIGNAL = "SIGUSR2";
+// How long it gets to: it closes its server and starts Node over, seconds each on a loaded machine.
+const SLEEP_GRACE_MS = 15_000;
+
+// Puts a preview to sleep: its server goes and its address stays (PREVIEW_ASLEEP_MS). One already asleep, or that does
+// not do it within the grace, is stopped.
+export const sleepPreview = async (dir, record, reason, { graceMs = SLEEP_GRACE_MS, procRoot = "/proc" } = {}) => {
+    const slept = () => readRecords(dir, procRoot).some((each) => each.pid === record.pid && each.asleep === true);
+    if (record.asleep !== true) {
+        noteStop(dir, record, reason);
+        try {
+            process.kill(record.pid, SLEEP_SIGNAL);
+        } catch {
+            // already gone, which stopPreview below tidies up after.
+        }
+        const deadline = Date.now() + graceMs;
+        while (recordIsLive(record, procRoot) && Date.now() < deadline) {
+            if (slept()) {
+                // It has not ended, so there is no ending to tell its conversation of; its log has the reason.
+                clearEnded(dir, record.conversation, record.label);
+                return;
+            }
+            await delay(100);
+        }
+    }
+    await stopPreview(dir, record, reason, { procRoot });
 };
 
 // Whether a port is free to listen on at 127.0.0.1, by trying it.

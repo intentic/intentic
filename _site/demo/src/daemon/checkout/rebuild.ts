@@ -12,6 +12,7 @@ import {
     type DeviceCommandResult,
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { CheckoutFreshness, EnvironmentLocalImage } from "@intentic/sandbox-contract/schemas/environment";
+import { demoState, type DEMO_STATES } from "../../states";
 import { DEMO_SANDBOX } from "../../world/account";
 
 // A SANDBOX BUILT FROM ITS CHECKOUT, and the rebuild of it a developer starts from the Sandbox overview's "Built from your
@@ -32,29 +33,10 @@ import { DEMO_SANDBOX } from "../../world/account";
 // `-cancel`) as the machine would, in the format dev-rebuild-log.ts in the sandbox contract reads. Its "swap" restarts
 // nothing: the demo's daemon stays up, and the build ends at exit 0 half a minute after the gate let it through.
 
-const STATES = [`idle`, `restart`, `rebuild`, `drift`, `building`, `image`, `swap`, `held`, `done`, `failed`] as const;
-export type CheckoutState = (typeof STATES)[number];
-const STORAGE_KEY = `intentic.demo.checkout`;
-
-const takeAsked = (): void => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`checkout`);
-    if (asked === null) {
-        return;
-    }
-    url.searchParams.delete(`checkout`);
-    window.history.replaceState(window.history.state, ``, url);
-    const state = STATES.find((candidate) => candidate === asked);
-    if (state === undefined) {
-        window.sessionStorage.removeItem(STORAGE_KEY);
-    } else {
-        window.sessionStorage.setItem(STORAGE_KEY, state);
-    }
-};
-takeAsked();
+export type CheckoutState = (typeof DEMO_STATES.checkout.values)[number];
 
 /** The checkout state this page load serves, resolved once before boot; undefined for a sandbox on a published image. */
-const demoCheckout: CheckoutState | undefined = STATES.find((state) => state === window.sessionStorage.getItem(STORAGE_KEY));
+const demoCheckout: CheckoutState | undefined = demoState(`checkout`);
 
 // The slug the devices fixture lists the page's own container under (fixture/devices.ts `SANDBOXES`), so the PC's
 // distro is the door holding the checkout (`hostHoldingPath`: the slug matches and the path is under its home).

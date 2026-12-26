@@ -6,10 +6,11 @@
 // - FROM AN AGENT'S TURN (INTENTIC_TURN_OWNER names its conversation): a MANAGED PREVIEW, one per conversation. A second
 //   start finds the first and prints its address; a new one starts in the background, writes its record
 //   (@intentic/constants/dev-previews), prints its address once it answers, and the command returns. The server
-//   outlives the command and the turn, keeps its record current while it is used, and stops by itself after 10 minutes
-//   with no request and no open page (vite.config.ts, previewKeeper). At most three run at once across the sandbox:
-//   starting a fourth stops the least recently used, and whoever owned that one is told why on their next start.
-//   `--stop` stops this conversation's; `--list` lists every one.
+//   outlives the command and the turn, keeps its record current while it is used, and goes to sleep after 10 minutes with
+//   no request and no open page (vite.config.ts, previewKeeper): its address stays, held by this script (`asleep`), and
+//   opening the page starts the server again. At most three are awake at once across the sandbox: starting a fourth puts
+//   the least recently used to sleep. `--stop` stops this conversation's; `--list` lists every one.
+//   With pages named, it answers with pictures of them instead (pictures.mjs).
 //
 // Why (2026-10-26): five to seven conversations each ran a demo server of their own at 1.5-1.9 GB, up for the whole
 // turn and idle most of it, on one 21 GB sandbox; and the skill's `pkill -f vite`, run by one, stopped all of them.
@@ -23,25 +24,29 @@
 // on that port.
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, readFileSync } from "node:fs";
-import { get } from "node:http";
-import { join } from "node:path";
+import { createServer, get } from "node:http";
+import { dirname, join } from "node:path";
 import { getHeapStatistics } from "node:v8";
 import {
     clearEnded,
     endedNote,
     freePreviewPort,
     hostLabel,
+    noteStop,
     OWNER_ENV,
     openPreviewLog,
     overCap,
+    parseRecord,
     pidNamespaceOf,
     preferredPort,
+    PREVIEW_ASLEEP_MS,
     PREVIEW_CAP,
     PREVIEW_IDLE_MS,
     previewsDir,
     readRecords,
     RECORD_ENV,
     recordPath,
+    sleepPreview,
     startTicksOf,
     stopPreview,
     touchRecord,
@@ -60,11 +65,13 @@ const NOT_CONVERSATIONS = new Set(["daemon", "one-shot"]);
 // How long a cold start may take to answer: the first start of a new optimizer cache bundles monaco, mermaid and
 // shiki, and one waiting on another's priming waits for that too (vite.shared.ts).
 const READY_MS = 6 * 60_000;
-const USAGE = `pnpm -C _site/demo dev [--stop | --list]   (in an agent's turn; \`preview demo\` is the same)
+const USAGE = `pnpm -C _site/demo dev [<page>... | --stop | --list | --states]   (in an agent's turn; \`preview demo\` is the same)
 
-  (no flag)  this conversation's demo preview: started, or found already running; prints its address
+  (nothing)  this conversation's demo preview: started, or found already running; prints its address
+  <page>...  pictures of those pages and what is wrong with them: see below
   --stop     stop this conversation's preview
   --list     every running preview, and why this conversation's last one stopped
+  --states   every state a page's query can ask the demo for
 
 Outside a turn, or with INTENTIC_PREVIEW_DIRECT=1, it runs Vite in the foreground and passes arguments to it.`;
 
@@ -140,7 +147,8 @@ const tail = (path, lines = 20) => {
 const address = (record) => {
     say(`Demo preview for ${record.conversation}: ${record.url}`);
     say(`  curl and anything that cannot resolve *.localhost: http://127.0.0.1:${String(record.port)}/demo/ (another origin, same server)`);
-    say(`  It keeps running across this conversation's turns and stops by itself after ${String(PREVIEW_IDLE_MS / 60_000)} minutes with no request and no open page.`);
+    say(`  It keeps running across this conversation's turns. After ${String(PREVIEW_IDLE_MS / 60_000)} minutes unused its server stops, and opening the address starts it again.`);
+    say(`  Pictures of a page, light and dark, desktop and phone, with what is wrong on it: preview demo <page>. More: preview demo --help.`);
     say(`  Log: ${record.log}. Stop it: preview demo --stop (or pnpm -C _site/demo dev --stop).`);
 };
 
@@ -152,29 +160,54 @@ const reportEnded = (dir, owner) => {
     }
 };
 
-const start = async (owner) => {
+const recordOf = (owner) => readRecords(previewsDir()).find((record) => record.conversation === owner && record.label === LABEL);
+
+// This conversation's preview, answering: the one it has, else one started here; undefined, with why already said, when
+// it could not be started. One asleep is started from this shell rather than woken: this turn's own mounts and
+// dependencies are the ones to serve.
+const running = async (owner) => {
     const dir = previewsDir();
-    const records = readRecords(dir);
-    const mine = records.find((record) => record.conversation === owner && record.label === LABEL);
-    if (mine !== undefined) {
+    const mine = recordOf(owner);
+    if (mine !== undefined && mine.asleep !== true) {
         touchRecord(recordPath(dir, owner, LABEL));
-        say("Already running.");
-        address(mine);
-        return 0;
+        return (await answering(mine.port, () => startTicksOf(mine.pid) === mine.startTicks)) ? mine : undefined;
+    }
+    if (mine !== undefined) {
+        await stopPreview(dir, mine, `started again by ${owner}`);
+        clearEnded(dir, owner, LABEL);
     }
     reportEnded(dir, owner);
-    const synced = syncExtensions();
-    if (synced !== 0) {
-        return synced;
+    return launch(owner);
+};
+
+// Whether the server answers before it exits or READY_MS is up. The answer is remembered: asked again after the loop, a
+// server busy with its first pages missed the second one on a loaded machine and was stopped as one that never came up
+// (2026-12-23).
+const answering = async (port, alive) => {
+    const deadline = Date.now() + READY_MS;
+    let answered = await answers(port);
+    while (!answered && alive() && Date.now() < deadline) {
+        await delay(250);
+        answered = await answers(port);
     }
+    return answered && alive();
+};
+
+// A new server for this conversation, past the cap by putting the least recently used to sleep.
+const launch = async (owner) => {
+    const dir = previewsDir();
+    if (syncExtensions() !== 0) {
+        return undefined;
+    }
+    const records = readRecords(dir).filter((record) => record.conversation !== owner || record.label !== LABEL);
     for (const victim of overCap(records)) {
-        say(`Stopping ${victim.conversation}'s demo preview, the least recently used, to keep ${String(PREVIEW_CAP)} running at most.`);
-        await stopPreview(dir, victim, `cap: ${owner} started one while ${String(PREVIEW_CAP)} were running, and this one was used least recently`);
+        say(`Putting ${victim.conversation}'s demo preview to sleep, the least recently used, to keep ${String(PREVIEW_CAP)} awake at most.`);
+        await sleepPreview(dir, victim, `cap: ${owner} started one while ${String(PREVIEW_CAP)} were awake, and this one was used least recently`);
     }
     const port = await freePreviewPort(new Set(records.map((record) => record.port)), preferredPort(owner));
     if (port === undefined) {
         say("demo: every preview port (47150-47199) is taken; `preview demo --list` shows what holds them.");
-        return 1;
+        return undefined;
     }
     const { path: log, fd: out } = openPreviewLog(dir, owner, LABEL);
     const path = recordPath(dir, owner, LABEL);
@@ -188,7 +221,7 @@ const start = async (owner) => {
     });
     closeSync(out);
     child.unref();
-    const running = () => child.exitCode === null && child.signalCode === null;
+    const alive = () => child.exitCode === null && child.signalCode === null;
     const pid = child.pid ?? 0;
     const record = {
         v: 1,
@@ -206,26 +239,98 @@ const start = async (owner) => {
     };
     writeRecord(dir, record);
     say(`Starting the demo preview on port ${String(port)} (a cold optimizer cache takes a minute or two)…`);
-    const deadline = Date.now() + READY_MS;
-    // Asked once per round and remembered: asked again after the loop, a server busy with its first pages missed the second
-    // answer on a loaded machine and was stopped as one that never came up (2026-12-23).
-    let answered = await answers(port);
-    while (!answered && running() && Date.now() < deadline) {
-        await delay(500);
-        answered = await answers(port);
-    }
-    if (!running() || !answered) {
-        const exited = !running();
+    const answered = await answering(port, alive);
+    if (!answered) {
+        const exited = !alive();
         say(exited ? "demo: the server exited before it answered. Its log:" : "demo: the server did not answer in time. Its log so far:");
         say(tail(log));
         if (!exited) {
             await stopPreview(dir, record, "it did not answer within six minutes of starting");
             clearEnded(dir, owner, LABEL);
         }
+        return undefined;
+    }
+    return record;
+};
+
+const start = async (owner) => {
+    if (recordOf(owner) !== undefined) {
+        say("Already running.");
+    }
+    const record = await running(owner);
+    if (record === undefined) {
         return 1;
     }
     address(record);
     return 0;
+};
+
+// `preview demo <page>...`: pictures of the pages, the preview started first when it is not up (pictures.mjs, loaded only
+// here: it brings a browser driver).
+const shoot = async (owner, args) => {
+    const { pictures, PicturesError } = await import("./pictures.mjs");
+    const base = async () => {
+        const record = await running(owner);
+        if (record === undefined) {
+            throw new PicturesError("the preview did not start");
+        }
+        return record.url;
+    };
+    try {
+        return await pictures(args, { owner, base, say });
+    } catch (error) {
+        if (error instanceof PicturesError || error.code?.startsWith?.("ERR_PARSE_ARGS")) {
+            say(`preview demo: ${error.message}`);
+            return 2;
+        }
+        throw error;
+    }
+};
+
+// Whether a request is someone opening a page, and not the sandbox's port probe or a page left open calling its server.
+const opensPage = (request) => request.method === "GET" && request.url?.startsWith("/demo") === true && request.headers.accept?.includes("text/html") === true;
+
+// A PREVIEW ASLEEP: what a server turns itself into (vite.config.ts), under the pid its record names. It holds the port,
+// and on the first page opened starts a server there, keeps that request waiting until it answers, and sends it on.
+const asleep = (path, reason) => {
+    const record = parseRecord(readFileSync(path, "utf8"));
+    if (record === undefined) {
+        process.exit(0);
+    }
+    writeRecord(dirname(path), { ...record, asleep: true });
+    say(`Asleep: ${reason}`);
+    const waiting = [];
+    const wake = async () => {
+        server.close();
+        const fresh = await launch(record.conversation);
+        for (const { request, response } of waiting) {
+            if (fresh === undefined) {
+                response.writeHead(502, { "content-type": "text/plain" });
+                response.end(`The preview did not start again. Its log:\n${tail(record.log)}`);
+            } else {
+                response.writeHead(307, { location: fresh.port === record.port ? request.url : new URL(request.url, fresh.url).href, connection: "close" });
+                response.end();
+            }
+        }
+        setTimeout(() => process.exit(0), 1_000);
+    };
+    const server = createServer((request, response) => {
+        if (!opensPage(request)) {
+            response.writeHead(503, { connection: "close" });
+            response.end();
+            return;
+        }
+        waiting.push({ request, response });
+        if (waiting.length === 1) {
+            void wake();
+        }
+    });
+    server.requestTimeout = 0;
+    server.listen({ host: "127.0.0.1", port: record.port });
+    setTimeout(() => {
+        noteStop(dirname(path), record, `unused for ${String((PREVIEW_IDLE_MS + PREVIEW_ASLEEP_MS) / 60_000)} minutes`);
+        process.exit(0);
+    }, PREVIEW_ASLEEP_MS);
 };
 
 const stop = async (owner) => {
@@ -250,9 +355,9 @@ const list = (owner) => {
     }
     for (const record of records) {
         const yours = record.conversation === owner ? "  (this conversation)" : "";
-        say(`${record.label}  ${record.conversation}  ${record.url}  started ${ago(record.startedAt)}, last used ${ago(record.lastActiveAt)}${yours}`);
+        say(`${record.label}  ${record.conversation}  ${record.url}  started ${ago(record.startedAt)}, last used ${ago(record.lastActiveAt)}${record.asleep === true ? ", asleep: opening it starts it again" : ""}${yours}`);
     }
-    say(`At most ${String(PREVIEW_CAP)} run at once; one unused for ${String(PREVIEW_IDLE_MS / 60_000)} minutes stops by itself.`);
+    say(`At most ${String(PREVIEW_CAP)} are awake at once; one unused for ${String(PREVIEW_IDLE_MS / 60_000)} minutes goes to sleep.`);
     if (owner !== undefined) {
         reportEnded(dir, owner);
     }
@@ -262,6 +367,11 @@ const list = (owner) => {
 const main = async () => {
     const args = process.argv.slice(2);
     const owner = process.env[OWNER_ENV];
+    const [flag, reason] = args;
+    if (flag === "--asleep") {
+        asleep(process.env[RECORD_ENV], reason);
+        return;
+    }
     // A run that is handed a PORT is the sandbox running the repository's `demo` target (.intentic/run.json): Vite in the
     // foreground of its terminal, on that port, behind the preview proxy (vite.config.ts, allowedHosts), never a managed
     // preview.
@@ -280,21 +390,26 @@ const main = async () => {
         return;
     }
     if (args.includes("--help") || args.includes("-h")) {
-        say(USAGE);
+        say(`${USAGE}\n\n${(await import("./pictures.mjs")).PICTURES_USAGE}`);
         process.exit(0);
     }
     if (args.includes("--stop")) {
         process.exit(await stop(owner));
     }
-    if (args.length > 0) {
-        say(
-            `demo: in an agent's turn the demo runs as this conversation's managed preview, on a port of its own; ${args.join(" ")} is not taken here.\n`,
-        );
-        say(USAGE);
-        process.exit(2);
+    if (args.includes("--states")) {
+        say((await import("./pictures.mjs")).statesText());
+        process.exit(0);
     }
     if (!existsSync(VITE[0])) {
         say(`demo: ${VITE[0]} is missing: install the workspace's dependencies first.`);
+        process.exit(2);
+    }
+    if (args.some((arg) => !arg.startsWith("-"))) {
+        process.exit(await shoot(owner, args));
+    }
+    if (args.length > 0) {
+        say(`demo: in an agent's turn the demo runs as this conversation's managed preview, on a port of its own; ${args.join(" ")} is not taken without a page.\n`);
+        say(USAGE);
         process.exit(2);
     }
     process.exit(await start(owner));

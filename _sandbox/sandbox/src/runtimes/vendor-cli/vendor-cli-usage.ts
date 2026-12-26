@@ -14,6 +14,9 @@ import { cliAgentId, cliBinary, cliMissing, type CliUsage, type VendorCli } from
 
 // Past the CLI's own 15 s wait on its vendor, so a slow answer is refused in the CLI's words before it is given up on here.
 const READ_TIMEOUT_MS = 20_000;
+// Every read starts the CLI, a 200 MB program the kernel reads back in from disk once memory has run short: at the
+// service's own 60-second freshness Grok Build was started again and again, 80 to 170 MB of disk a time (2026-12-26).
+const BACKGROUND_FLOOR_MS = 5 * 60_000;
 // The longest a refusal can be and still be printed beside a meter; past it, only the CLI's one-line message is.
 const REASON_MAX_CHARS = 120;
 
@@ -63,6 +66,7 @@ export const cliHeadroom = ({ cli, store, connections, probeDir }: CliHeadroomDe
                 key: account.id,
                 provider: cli.provider,
                 whole: true,
+                minAgeMs: BACKGROUND_FLOOR_MS,
                 read: async () => {
                     const binary = await cliBinary(cli);
                     if (binary === undefined) {

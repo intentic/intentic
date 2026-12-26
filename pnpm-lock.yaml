@@ -3838,6 +3838,9 @@ importers:
       mermaid:
         specifier: 'catalog:'
         version: 12.2.0(patch_hash=6645b10c52d8866d36d8aa67deaf582dc7de2f7b1e98adf9d3503455d8d04ead)
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.64.1
       shiki:
         specifier: 'catalog:'
         version: 4.5.0

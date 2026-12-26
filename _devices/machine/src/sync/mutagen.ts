@@ -395,9 +395,13 @@ const SANDBOX_POLL_SECONDS = 2;
 // signal (changes/sync-changes.ts) asks for a cycle itself when a path the session carries changes, and the scan is then only for
 // what the signal cannot see: a change while the follow was reconnecting, or one in a folder the daemon's watcher prunes
 // and this session carries (`.yarn`, the Python tools' caches). Measured on rog, the 2-second scan of ~18k entries was
-// 3.6% of a core for the synchronizer in the sandbox all day; at this interval an idle sandbox scans twice a minute.
+// 3.6% of a core for the synchronizer in the sandbox all day.
+// Five minutes, not the 30 seconds it was until 2026-12-26: a scan is one stat per entry, cheap from memory and a disk
+// read each once memory runs short. On the owner's busy sandbox the two sessions' agents made 18% of all its disk reads
+// (44.5 of 251 million in 26 hours) while carrying next to nothing, and every agent's small command waited behind them.
+// A reconnected follow asks for a cycle itself (sync-changes.ts movedSince), so only the pruned folders wait this long.
 // Changing it recreates a session through the drift check below, from a settled state like any other rule.
-export const SIGNALLED_POLL_SECONDS = 30;
+export const SIGNALLED_POLL_SECONDS = 300;
 
 const sandboxPollSeconds = (pairing: Pick<Pairing, "changeSignalSince">): number =>
     pairing.changeSignalSince === undefined ? SANDBOX_POLL_SECONDS : SIGNALLED_POLL_SECONDS;
@@ -417,8 +421,11 @@ const SANDBOX_WATCH_MODE = "force-poll";
 // `<folder>/.intentic`. That folder sits inside the workspace session's root, whose watcher wakes on every write there,
 // ignored or not, and runs a whole workspace cycle of its own. Measured on Windows with three agents' worth of churn:
 // scanned every 2 s (and on every transcript write), the Mutagen daemon spent 30% of a core, 1.8 backup and 2.6
-// workspace cycles a second. A backup a minute behind loses nothing a backup is for.
-const BACKUP_POLL_SECONDS = 60;
+// workspace cycles a second.
+// Ten minutes, not the minute it was until 2026-12-26: the state dir there had grown to 47,500 files and 15 GB, and each
+// minute stat every one of them and read about ten growing transcripts (86 MB) again from their first byte, 46 GB in 3.4
+// hours. What the longer wait risks is ten minutes of a copy that only matters once the sandbox's own disk is lost.
+const BACKUP_POLL_SECONDS = 600;
 
 // What a session made without the flag polls at, and what protobuf JSON leaves out when it says nothing.
 const MUTAGEN_DEFAULT_POLL_SECONDS = 10;

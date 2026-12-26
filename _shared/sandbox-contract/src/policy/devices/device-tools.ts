@@ -224,14 +224,14 @@ export const DEVICE_TOOLS = {
         provenance: "outside",
         program: typedText("text", "type"),
         deadline: "quick",
-        shows: ["serial", "action", "element", "coordinate", "frame", "to", { argument: "text", inAction: "key" }, "direction", "amount", "ms"],
+        shows: ["serial", "action", "element", "coordinate", "frame", "to", { argument: "text", inAction: "key" }, "direction", "amount", "ms", "app"],
     },
     android_shell: {
         effect: "destructive",
         provenance: "outside",
         program: phoneShellCommand,
         deadline: { defaultMs: 60_000, maxMs: 10 * 60_000, ends: "command" },
-        shows: ["serial", "command", "timeoutMs"],
+        shows: ["serial", "command", "timeoutMs", "app"],
     },
     // Replaces the installed version, which nothing here can put back. A failure ends with adb's own tail.
     android_install: {

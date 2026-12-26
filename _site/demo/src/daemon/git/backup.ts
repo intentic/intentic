@@ -1,40 +1,20 @@
 import type { BackupProblem, BackupProblemKind, BackupStatus, RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
 import { REPOS } from "../../fixture/workspace";
+import { demoState, type DEMO_STATES } from "../../states";
 import { pushRuntime } from "../runtimePush";
 
 // Whether the work is backed up (`git.backup`), acted out per tab. Without a scenario the sandbox backs up by hand (the
 // demo is hands-on) and nothing is waiting, so nothing about it is said.
 //
-// `?backup=<scenario>` (kept in `sessionStorage['intentic.demo.backup']`, `?backup=none` clears it) serves a sandbox that
+// `?backup=<scenario>` (states.ts) serves a sandbox that
 // backs up by itself, with its first repository in that state: `backed-up`, `waiting`, `sending`, `not-published`,
 // `no-remote`, `pull-request`, `fixing`, or a problem kind (`remote-ahead`, `remote-clash`, `hook`, `auth`, `protected`,
 // `too-large`, `secret`, `unreachable`, `other`). The other repositories have no remote, so the line reads as one
 // project's. Back up now sends for a moment, then answers backed up; letting a secret go does the same.
 
-const STORAGE_KEY = `intentic.demo.backup`;
-const PROBLEMS = [`remote-ahead`, `remote-clash`, `hook`, `auth`, `protected`, `too-large`, `secret`, `unreachable`, `other`] as const satisfies readonly BackupProblemKind[];
-const STATES = [`backed-up`, `waiting`, `sending`, `not-published`, `no-remote`, `pull-request`, `fixing`] as const;
-type Scenario = (typeof PROBLEMS)[number] | (typeof STATES)[number];
-const SCENARIOS: readonly Scenario[] = [...STATES, ...PROBLEMS];
-
-const takeAsked = (): void => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`backup`);
-    if (asked === null) {
-        return;
-    }
-    url.searchParams.delete(`backup`);
-    window.history.replaceState(window.history.state, ``, url);
-    const scenario = SCENARIOS.find((candidate) => candidate === asked);
-    if (scenario === undefined) {
-        window.sessionStorage.removeItem(STORAGE_KEY);
-    } else {
-        window.sessionStorage.setItem(STORAGE_KEY, scenario);
-    }
-};
-takeAsked();
-
-const scenario = (): Scenario | undefined => SCENARIOS.find((candidate) => candidate === window.sessionStorage.getItem(STORAGE_KEY));
+const scenario = demoState(`backup`);
+type Scenario = (typeof DEMO_STATES.backup.values)[number];
+type Problem = Extract<Scenario, BackupProblemKind>;
 
 const HEAD = `4f1c2a9e7b3d5f60812a4c6e8b0d2f4a6c8e0b1d`;
 const MINUTE = 60_000;
@@ -94,9 +74,9 @@ const PROBLEM_WORDS = {
         command: PUSH,
         output: `error: RPC failed; HTTP 500 curl 22 The requested URL returned error: 500\nfatal: the remote end hung up unexpectedly`,
     },
-} satisfies Readonly<Record<(typeof PROBLEMS)[number], Said>>;
+} satisfies Readonly<Record<Problem, Said>>;
 
-const problemOf = (kind: (typeof PROBLEMS)[number]): BackupProblem => ({
+const problemOf = (kind: Problem): BackupProblem => ({
     kind,
     ...(PROBLEM_WORDS[kind] satisfies Said),
     since: Date.now() - 12 * MINUTE,
@@ -134,7 +114,7 @@ let sent: { readonly until: number } | undefined;
 const SEND_MS = 2_500;
 
 export const backupStatus = (): BackupStatus => {
-    const now = scenario();
+    const now = scenario;
     const [first, ...rest] = REPOS;
     if (first === undefined) {
         return { automatic: now !== undefined, repos: [] };

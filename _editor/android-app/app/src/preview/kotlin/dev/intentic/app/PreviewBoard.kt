@@ -124,6 +124,7 @@ class PreviewBoard : Activity() {
         unconnected = intent.getBooleanExtra("unconnected", false)
         opened = intent.getIntExtra("rows", 0)
         Catalog.providers = models()
+        drafts.clear()
         Calls.preview = ::answer
         // After the core's first word, which would otherwise come after the fixture and sign it out.
         if (AppState.snapshot.session != null) {

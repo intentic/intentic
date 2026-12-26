@@ -353,6 +353,10 @@ const copyOne = async (request: SeedTargetRequest, profile: string, staging: str
     return true;
 };
 
+const stands = async (path: string): Promise<boolean> => (await lstat(path).catch(undefinedIfMissing)) !== undefined;
+
+const builtFirst = ({ rel, source }: SeedTargetRequest): SeedOutcome => ({ rel, state: "skipped", from: source, reason: "the checkout built its own target first" });
+
 // Moves a finished staging target into place, only onto nothing: a target the checkout's own build made meanwhile is
 // the one it keeps.
 const placeTarget = async (request: SeedTargetRequest, staging: string, done: Copied): Promise<SeedOutcome> => {
@@ -360,8 +364,8 @@ const placeTarget = async (request: SeedTargetRequest, staging: string, done: Co
     for (const name of TARGET_FILES) {
         await copyFile(join(source, name), join(staging, name)).catch(undefinedIfMissing);
     }
-    if ((await lstat(dest).catch(undefinedIfMissing)) !== undefined) {
-        return { rel, state: "skipped", from: source, reason: "the checkout built its own target first" };
+    if (await stands(dest)) {
+        return builtFirst(request);
     }
     await rename(staging, dest);
     const outcome: SeedOutcome = { rel, state: "seeded", from: source, profiles: done.profiles, linkedBytes: done.linkedBytes, copiedBytes: done.copiedBytes };
@@ -379,6 +383,10 @@ export const seedTarget = async (request: SeedTargetRequest): Promise<SeedOutcom
     try {
         await mkdir(staging, { recursive: true });
         for (const profile of await profilesOf(request.source)) {
+            // A build that started here meanwhile keeps the target it is making, so nothing more is copied for it.
+            if (await stands(request.dest)) {
+                return builtFirst(request);
+            }
             if (!(await copyOne(request, profile, staging, scratch, done))) {
                 break;
             }

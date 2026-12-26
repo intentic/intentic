@@ -1,11 +1,12 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeAdb, fakeIndicatorDeps, phonePng, SETTINGS_DUMP, uiDump, uiNode, grantWith } from "../device-testing.js";
 import { createIndicator } from "../indicator.js";
 import { ScopeError, SWITCH_LABELS } from "../policy.js";
-import { adbMissing, NO_DEVICE } from "./android-parse.js";
+import { adbMissing, FRONT_AWAITED, FRONT_READ, guardedInput, NO_DEVICE, NOT_IN_FRONT } from "./android-parse.js";
 import { type AdbOutput, adbRunner, createAndroid, scrollSwipe } from "./android.js";
 
 /* The Android tools driven against a fake adb that answers by argv, so every rule is checked without a phone: which
@@ -21,6 +22,8 @@ interface Harness {
     readonly calls: string[];
     // The grey the phone's screen is; change it and the next screenshot differs.
     shade: number;
+    // The app in front, or "" for a phone that does not say.
+    front: string;
     devices: string;
 }
 
@@ -51,6 +54,9 @@ const harness = (
         if (joined.endsWith("shell wm size")) {
             return { stdout: Buffer.from("Physical size: 1080x2400\n") };
         }
+        if (joined.includes(FRONT_READ)) {
+            return { stdout: Buffer.from(state.front === "" ? "" : `  mCurrentFocus=Window{5ba44b4 u0 ${state.front}/.MainActivity}\n`) };
+        }
         return undefined;
     });
     const indicator = createIndicator(fakeIndicatorDeps({ paused: options.paused ?? false }).deps);
@@ -58,6 +64,7 @@ const harness = (
         android: createAndroid({ adb: () => adb.run, platform: "linux", indicator: () => indicator, settle: async () => {} }),
         calls: adb.calls,
         shade: 40,
+        front: "",
         devices: ONE_PHONE,
     };
     holder.set("phone", phone);
@@ -67,8 +74,8 @@ const harness = (
 // What the first action on a device reads once, to know whether it is a watch.
 const FORM_READ = "shell getprop ro.build.characteristics";
 
-// What was sent to the phone itself: every call but the device listing and that one look at what kind it is.
-const sent = (phone: Harness): string[] => phone.calls.filter((call) => call !== "devices -l" && !call.endsWith(FORM_READ));
+// What was sent to the phone itself: every call but the device listing and the looks at what kind it is and what is in front.
+const sent = (phone: Harness): string[] => phone.calls.filter((call) => call !== "devices -l" && !call.endsWith(FORM_READ) && !call.endsWith(FRONT_READ) && !call.endsWith(FRONT_AWAITED));
 
 // Each block of a tool's answer as text, an image as "<image>".
 const texts = (result: Record<string, unknown>): string[] => {
@@ -196,6 +203,43 @@ test("an action that changed the screen answers with the new screenshot", async 
     const before = phone.calls.length;
     expect(texts(await phone.android.act({ action: "recents" }, grantWith("agent", { screen: "off" })))).toHaveLength(1);
     expect(phone.calls.slice(before)).toEqual(["devices -l", `-s ${SERIAL} shell input keyevent KEYCODE_APP_SWITCH`]);
+});
+
+test("an action is sent only while the app it is for is in front", async () => {
+    const phone = harness();
+    phone.front = "dev.example.app";
+    expect(texts(await phone.android.screenshot(undefined, grantWith("agent")))[0]).toContain("with dev.example.app in front. Coordinates");
+    // The app shown is the one meant, unless another is named.
+    await phone.android.act({ action: "tap", coordinate: [327, 728] }, grantWith("agent"));
+    phone.front = "com.bank.app";
+    const before = sent(phone).length;
+    await expect(phone.android.act({ action: "tap", coordinate: [327, 728] }, grantWith("agent"))).rejects.toThrow(
+        /^Nothing was sent: com\.bank\.app is in front on R58M12ABCDE \(SM G991B\), dev\.example\.app was when its screen was last shown to you\. Take android_screenshot/,
+    );
+    await expect(phone.android.act({ action: "type", text: "hello" }, grantWith("agent"))).rejects.toThrow(/^Nothing was sent: /);
+    expect(sent(phone)).toHaveLength(before);
+    // Home leads out of any app, and the screenshot it answers with is what the next action is read off.
+    await phone.android.act({ action: "home" }, grantWith("agent"));
+    await phone.android.act({ action: "back" }, grantWith("agent"));
+    expect(sent(phone).filter((call) => call.includes(" input "))).toEqual([
+        `-s ${SERIAL} shell input tap 540 1200`,
+        `-s ${SERIAL} shell input keyevent KEYCODE_HOME`,
+        `-s ${SERIAL} shell input keyevent KEYCODE_BACK`,
+    ]);
+    // Named, it is held to that app whatever was last shown, and a phone that does not say what is in front is not that app.
+    await expect(phone.android.act({ action: "back", app: "dev.example.app" }, grantWith("agent"))).rejects.toThrow(/com\.bank\.app is in front on .*, not dev\.example\.app/);
+    phone.front = "";
+    await expect(phone.android.act({ action: "back", app: "dev.example.app" }, grantWith("agent"))).rejects.toThrow(/does not say which app is in front, not dev/);
+    await expect(phone.android.act({ action: "back", app: "dev.example;reboot" }, grantWith("agent"))).rejects.toThrow(/is not an Android package name/);
+});
+
+test("a shell command is held to an app only when it names one", async () => {
+    const phone = harness();
+    await phone.android.shell({ command: "input tap 1 2" }, grantWith("agent"));
+    expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input tap 1 2`);
+    await phone.android.shell({ command: "input tap 1 2", app: "dev.example.app" }, grantWith("agent"));
+    expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell ${guardedInput("input tap 1 2", "dev.example.app")}`);
+    await expect(phone.android.shell({ command: "ls", app: "nope" }, grantWith("agent"))).rejects.toThrow(/"nope" is not an Android package name/);
 });
 
 test("the screen's elements are listed with refs, placed in screenshot pixels, and a ref is tapped at its centre", async () => {
@@ -470,4 +514,53 @@ test("the runner hands back the exit code, stdout's bytes untouched, and stderr"
     const script = "process.stdout.write(Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0xff])); process.stderr.write('warn'); process.exit(3)";
     const output = await adbRunner(process.execPath)(["-e", script], 20_000);
     expect(output).toEqual({ code: 3, stdout: Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0xff]), stderr: "warn", timedOut: false });
+});
+
+// `dumpsys window`'s two lines, as Android 16 prints them.
+const windows = (window: string, app = "dev.example.app/.MainActivity"): string =>
+    `  mFocusedApp=ActivityRecord{8a1b2c u0 ${app} t812}\n  mCurrentFocus=${window === "null" ? "null" : `Window{5ba44b4 u0 ${window}}`}\n`;
+
+test("each input of a guarded script looks at what is in front first, and the script ends at the first that would miss", () => {
+    const folder = mkdtempSync(join(tmpdir(), "guarded-input-"));
+    try {
+        const log = join(folder, "sent");
+        const front = join(folder, "front");
+        const command = (name: string, body: string): void => {
+            writeFileSync(join(folder, name), `#!/bin/sh\n${body}\n`);
+            chmodSync(join(folder, name), 0o755);
+        };
+        command("dumpsys", `cat "${front}"`);
+        // The wait for a window to have the focus, passed over.
+        command("sleep", ":");
+        command("input", `echo "$*" >> "${log}"`);
+        // Opens another app, as a tap on a link does.
+        command("leave", `cat "${front}.other" > "${front}"`);
+        writeFileSync(`${front}.other`, windows("com.bank.app/.Pay", "com.bank.app/.Pay"));
+        const run = (script: string, window: string) => {
+            writeFileSync(log, "");
+            writeFileSync(front, windows(window));
+            const ran = spawnSync("sh", ["-c", guardedInput(script, "dev.example.app")], {
+                encoding: "utf8",
+                env: { ...process.env, PATH: `${folder}:${process.env["PATH"] ?? ""}` },
+            });
+            return { code: ran.status, out: ran.stdout, error: ran.stderr, sent: readFileSync(log, "utf8") };
+        };
+        const ours = "dev.example.app/.MainActivity";
+        expect(run("input tap 1 2; input text 'a b'; echo done", ours)).toEqual({ code: 0, out: "done\n", error: "", sent: "tap 1 2\ntext a b\n" });
+        expect(run("input keyevent 4", "PopupWindow:1f2e3d").sent).toBe("keyevent 4\n");
+        expect(run("input tap 1 2; leave; input tap 3 4; echo done", ours)).toEqual({
+            code: NOT_IN_FRONT,
+            out: "",
+            error: "Not sent: input tap 3 4. com.bank.app/.Pay is in front, not dev.example.app. The script ended there.\n",
+            sent: "tap 1 2\n",
+        });
+        // One whose name only starts the same is another app.
+        expect(run("input tap 1 2", "dev.example.app.debug/.MainActivity")).toMatchObject({ code: NOT_IN_FRONT, sent: "" });
+        expect(run("input tap 1 2", "Application Not Responding: dev.example.app")).toMatchObject({ code: NOT_IN_FRONT, sent: "" });
+        expect(run("input tap 1 2", "null")).toMatchObject({ code: NOT_IN_FRONT, error: expect.stringContaining("nothing is in front"), sent: "" });
+        // A script that sends no input is left as it is.
+        expect(run("echo hello", "null")).toMatchObject({ code: 0, out: "hello\n" });
+    } finally {
+        rmSync(folder, { recursive: true, force: true });
+    }
 });

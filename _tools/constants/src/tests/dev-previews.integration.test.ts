@@ -15,10 +15,12 @@ import {
     parseRecord,
     pidNamespaceOf,
     preferredPort,
+    PREVIEW_ASLEEP_MS,
     PREVIEW_PORTS,
     type PreviewRecord,
     readRecords,
     recordPath,
+    sleepPreview,
     startTicksOf,
     stopPreview,
     touchRecord,
@@ -137,6 +139,59 @@ test("one start over the cap stops the least recently used, and idle is measured
     expect(names(idleRecords(three, 10 + 600_000, 600_000))).toEqual(["b"]);
 });
 
+test("one asleep takes no place under the cap, and its idle bound is the longer one", () => {
+    const asleep = record({ conversation: "z", lastActiveAt: 1, asleep: true });
+    const three = [asleep, record({ conversation: "a", lastActiveAt: 30 }), record({ conversation: "b", lastActiveAt: 10 })];
+    expect(overCap(three, 3)).toEqual([]);
+    expect(overCap(three, 2).map((one) => one.conversation)).toEqual(["b"]);
+    expect(idleRecords([asleep], 1 + 600_000, 600_000)).toEqual([]);
+    expect(idleRecords([asleep], 1 + 600_000 + PREVIEW_ASLEEP_MS, 600_000)).toEqual([asleep]);
+});
+
+// A server that sleeps as vite.config.ts's does: on the signal it writes itself down as asleep, under the same pid.
+const SLEEPER = `
+    const { readFileSync, writeFileSync } = require("node:fs");
+    process.on("SIGUSR2", () => {
+        const path = process.env.RECORD;
+        writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), asleep: true }));
+    });
+    process.on("SIGTERM", () => process.exit(0));
+    console.log("up");
+    setInterval(() => undefined, 1_000);
+`;
+
+// Printed once it runs, so its /proc environ is already its own and not the one forked from this process.
+const running = async (command: string, args: readonly string[]) => {
+    const env = { ...process.env, INTENTIC_TURN_OWNER: "brave-maple-ilnz", RECORD: recordPath(dir, "brave-maple-ilnz", "demo") };
+    const child = spawn(command, args, { detached: true, stdio: ["ignore", "pipe", "ignore"], env });
+    const exited = once(child, "exit");
+    await once(child.stdout, "data");
+    const pid = child.pid ?? 0;
+    const live = record({ pid, startTicks: startTicksOf(pid) ?? "", pidNamespace: pidNamespaceOf() });
+    writeRecord(dir, live);
+    return { live, exited };
+};
+
+test("one put to sleep keeps its process and its address, with nothing to tell of an ending; put to sleep again, it is stopped", async () => {
+    const { live, exited } = await running(process.execPath, ["-e", SLEEPER]);
+    await sleepPreview(dir, live, "over the cap");
+    expect(readRecords(dir)).toEqual([{ ...live, asleep: true }]);
+    expect(endedNote(dir, "brave-maple-ilnz", "demo")).toBeUndefined();
+
+    await sleepPreview(dir, { ...live, asleep: true }, "slept its time out");
+    expect(await exited).toEqual([0, null]);
+    expect(readRecords(dir)).toEqual([]);
+    expect(endedNote(dir, "brave-maple-ilnz", "demo")?.reason).toBe("slept its time out");
+});
+
+test("one that knows no sleep ends, and its reason stays", async () => {
+    const { live, exited } = await running("sh", ["-c", "echo up; exec sleep 60"]);
+    await sleepPreview(dir, live, "over the cap");
+    expect(await exited).toEqual([null, "SIGUSR2"]);
+    expect(readRecords(dir)).toEqual([]);
+    expect(endedNote(dir, "brave-maple-ilnz", "demo")?.reason).toBe("over the cap");
+});
+
 test("a conversation asks for one port in the range, and a taken or busy one is passed over, wrapping at the end", async () => {
     const { first, last } = PREVIEW_PORTS;
     const port = preferredPort("brave-maple-ilnz");
@@ -146,14 +201,8 @@ test("a conversation asks for one port in the range, and a taken or busy one is 
 });
 
 test("stopping one signals its process group and leaves the reason", async () => {
-    // Printed once the shell runs, so its /proc environ is already its own and not the one forked from this process.
-    const child = spawn("sh", ["-c", "echo up; exec sleep 60"], { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, INTENTIC_TURN_OWNER: "brave-maple-ilnz" } });
-    const exited = once(child, "exit");
-    await once(child.stdout, "data");
-    const pid = child.pid ?? 0;
-    expect(ownerOf(pid)).toBe("brave-maple-ilnz");
-    const live = record({ pid, startTicks: startTicksOf(pid) ?? "", pidNamespace: pidNamespaceOf() });
-    writeRecord(dir, live);
+    const { live, exited } = await running("sh", ["-c", "echo up; exec sleep 60"]);
+    expect(ownerOf(live.pid)).toBe("brave-maple-ilnz");
     expect(readRecords(dir)).toEqual([live]);
     await stopPreview(dir, live, "over the cap");
     expect(await exited).toEqual([null, "SIGTERM"]);

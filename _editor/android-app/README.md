@@ -17,7 +17,11 @@ Phone access for agents comes from the library in [_devices/android](../../_devi
 
 ## Commands
 
+`screens.mjs` draws a screen with no phone: both schemes, a small phone with larger text, and sideways, as one labelled picture. Web pages stay blank there, and the keyboard and notifications are missing.
+
 ```sh
+node _editor/android-app/scripts/screens.mjs board 'conversation --es state running'   # --list says what there is
+node _editor/android-app/scripts/screens.mjs board --then 'tap New agent' --then 'type Fix the login' --looks light,dark
 bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
 bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembleDirectRelease
 node _editor/android-app/scripts/theme.mjs      # also strings.mjs, glyphs.mjs, icons.mjs; --check fails when stale

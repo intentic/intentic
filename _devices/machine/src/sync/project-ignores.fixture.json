@@ -20,6 +20,7 @@
         ".git",
         ".pnpm-store",
         ".image-out",
+        ".blood",
         "**/.intentic/cache",
         "**/.intentic/local",
         "**/target/debug",

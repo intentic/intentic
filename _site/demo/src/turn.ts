@@ -8,6 +8,7 @@ import { CHECKOUT_LIB_AFTER, CHECKOUT_LIB_BEFORE, CHECKOUT_ROUTE } from "./fixtu
 import { PRICING_SHOT_PATH } from "./fixture/browserShots";
 import { demoMode, demoQuiet } from "./mode";
 import { runIdOf } from "./fixture/chats/chatFacts";
+import { demoState } from "./states";
 import type { StreamSink } from "@intentic/contract-serve";
 
 // `/agent/attach`: rows on the head, then every patch and fact as it lands, folded by the same function the daemon uses
@@ -24,6 +25,9 @@ export interface Beat {
     /** What the turn does instead of the rest of its script, for a reply that asks for something else; undefined goes on. */
     readonly instead?: (reply: AgentReply | undefined) => readonly Beat[] | undefined;
 }
+
+// Two pictures of a run being written are of two moments: `?run=at-once` plays it straight to where it next waits for a person.
+const atOnce = demoState(`run`) === `at-once`;
 
 const TODOS = [
     `Read the pricing page and the current checkout stub`,
@@ -454,7 +458,7 @@ const play = async (beats: readonly Beat[], publish: (event: AgentEvent) => void
     for (let beat = queue[0]; beat !== undefined; beat = queue[0]) {
         queue = queue.slice(1);
         // a recorded stream is sequential by definition
-        await wait(beat.after, signal);
+        await wait(atOnce ? 0 : beat.after, signal);
         if (signal.stopped) {
             return false;
         }

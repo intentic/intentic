@@ -32,6 +32,7 @@ import { createListeningSessions, type ListeningSessions } from "./audio/listeni
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
+import { createPhoneLeases, type PhoneLeases } from "./android/phone-leases.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
 import { fileAwayStore } from "./away/away-store.js";
 import { fileCiDiskStore } from "./ci-disk/ci-disk-store.js";
@@ -39,6 +40,7 @@ import { type CiDiskWatch, ciDiskBeats, createCiDiskWatch } from "./ci-disk/ci-d
 import { tellCiDisk } from "./ci-disk/tell-ci-disk.js";
 import { fileGpuPause, type GpuPause } from "./gpu/gpu-pause.js";
 import { tellComputerAway } from "./away/tell-away.js";
+import { realTimer } from "./sensor-sessions.js";
 
 // The owner's computers: the device door, its hub and reach, and desktop sync's pairings; their sound and,
 // through CameraParts (`camera`, `watching`, `cameraSnapshots`), their cameras.
@@ -50,6 +52,8 @@ export interface HostsSlice extends CameraParts {
     readonly computersAway: ComputerAway;
     // Which of them host CI runners on a disk nothing keeps, told to the owner while there is still room (ci-disk/).
     readonly ciDisks: CiDiskWatch;
+    // Whose turn it is at each Android phone attached to them (android/phone-leases.ts); a turn's end gives its phones back.
+    readonly phoneLeases: PhoneLeases;
     // Why GPU work here is paused after a GPU reset on the computer running this sandbox (gpu/gpu-pause.ts).
     readonly gpuPause: GpuPause;
     // Which of those computers a turn may act on, and which one runs this sandbox: composed here rather than reached
@@ -104,6 +108,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
             // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
             hostReach: (granted) => hostDeviceReach(whole(), granted),
             gpuPause: fileGpuPause(historyRoot),
+            phoneLeases: createPhoneLeases({ now: Date.now, timer: realTimer }),
             hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
             computersAway: createComputerAway({
                 store: fileAwayStore(historyRoot),

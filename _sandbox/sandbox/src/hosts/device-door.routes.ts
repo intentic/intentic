@@ -8,6 +8,7 @@ import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { callTool } from "./device-reports.js";
 import type { HostClient } from "./host-peer.js";
+import { phoneLeaseGate } from "./android/phone-lease-gate.js";
 import { hostCallGate } from "./host-call-gate.js";
 import type { PeerCallGate } from "../peers/peer-routes.js";
 import { hostGuardsOf } from "../peers/peer-doors.routes.js";
@@ -244,7 +245,7 @@ export const createDeviceDoorRoutes = (services: DeviceDoorServices, gate: PeerC
 
 // The rest of the `devices` command, and a device's end of a `devices reach` tunnel, redeeming its one-time ticket.
 export const deviceDoorRawRoutes = defineRawRoutes((services: Services) => {
-    const deviceDoor = createDeviceDoorRoutes(services, hostCallGate(services, hostGuardsOf(services)));
+    const deviceDoor = createDeviceDoorRoutes(services, phoneLeaseGate(services, hostCallGate(services, hostGuardsOf(services))));
     return {
         "POST /devices/{name}/apps": deviceDoor.start,
         "POST /devices/{name}/tunnels": deviceDoor.openTunnel,

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { loadChunk } from "@intentic/ui";
 import { type Component, defineAsyncComponent } from "vue";
 import { lazySection } from "../../workbench/hub/lazySection";
 // Access, Extensions and Activity are drawn as they are: their tabs are their frame, the same whatever they read, so they stand
@@ -42,7 +43,7 @@ const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/
 const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"), ModelsOutline);
 // The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
 // the Extensions and Access sections in the feature graph, so the hub hands it down (models/jobs/agentRunJobs.ts).
-const AgentRunJobs = defineAsyncComponent(() => import("./agent-settings/jobs/AgentRunJobs.vue"));
+const AgentRunJobs = defineAsyncComponent(() => loadChunk(() => import("./agent-settings/jobs/AgentRunJobs.vue")));
 
 // The lazy sections by slug, for the warm-up alone: the template's chain is what draws them. Access, Extensions, Activity,
 // Usage, Data protection and Agent warm their own parts once drawn.

@@ -388,6 +388,7 @@ export {
     type ChunkReloadDecision,
     installChunkRecovery,
     isStaleChunkError,
+    chunksLoading,
     loadChunk,
     recoverStaleChunk,
     recoverStaleChunkChecked,

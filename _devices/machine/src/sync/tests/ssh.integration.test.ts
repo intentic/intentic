@@ -111,7 +111,7 @@ const backup: SyncSessionSpec = {
     ignores: BACKUP_IGNORES,
     from: "sandbox",
     symlinks: "portable",
-    pollSeconds: 60,
+    pollSeconds: 600,
 };
 
 describe("mutagenCreateArgs", () => {
@@ -209,7 +209,7 @@ describe("convergePlan", () => {
             ignore: { paths: [...BACKUP_IGNORES] },
         });
         expect(convergePlan([older({ pollingInterval: 2 })], backup)).toBe("replace");
-        expect(convergePlan([older({ mode: "force-poll", pollingInterval: 60 })], backup)).toBe("keep");
+        expect(convergePlan([older({ mode: "force-poll", pollingInterval: 600 })], backup)).toBe("keep");
     });
 
     // Mutagen's own watch settings for the whole session stand where an end carries none.

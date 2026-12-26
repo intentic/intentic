@@ -18,7 +18,7 @@ export interface ChangeFollow {
 }
 
 // The workspace session a sandbox's signal flushes, unless something holds it. The state backup is left to its own
-// minute, as it always was.
+// interval (mutagen.ts BACKUP_POLL_SECONDS), as it always was.
 export const flushTarget = (pairing: Pairing, now: number): string | undefined =>
     pairing.mode === "sync" && pairing.localDir !== undefined && !syncHeld(pairing, now) ? sessionName(pairingKey(pairing)) : undefined;
 

@@ -8,7 +8,9 @@ import {
     findAdb,
     focusedWindow,
     formOf,
+    frontApp,
     inputTextCommand,
+    isPackageName,
     isWatchAppList,
     keyEventFor,
     NO_DEVICE,
@@ -196,4 +198,25 @@ test("the window in front, and whether it is a watch's app list that Home would 
     expect(isWatchAppList(front(`${launcher}.RecentsActivity`))).toBe(false);
     expect(focusedWindow("  mCurrentFocus=null\n")).toBeUndefined();
     expect(isWatchAppList(undefined)).toBe(false);
+});
+
+// `dumpsys window`'s two lines, as Android 16 prints them.
+const windows = (window: string, app = "dev.example.app/.MainActivity"): string =>
+    `  mFocusedApp=ActivityRecord{8a1b2c u0 ${app} t812}\n  mCurrentFocus=${window === "null" ? "null" : `Window{5ba44b4 u0 ${window}}`}\n`;
+
+test("the app in front is the window's own, a menu's is its app's, and the shade is no app", () => {
+    expect(frontApp(windows("dev.example.app/dev.example.app.MainActivity"))).toBe("dev.example.app");
+    expect(frontApp(windows("PopupWindow:1f2e3d"))).toBe("dev.example.app");
+    expect(frontApp(windows("NotificationShade"))).toBe("NotificationShade");
+    // Its title is words, and it lies over the app all the same (seen on Android 12, 2026-12-26).
+    expect(frontApp(windows("Application Not Responding: com.android.systemui"))).toBe("Application Not Responding: com.android.systemui");
+    expect(frontApp(windows("null"))).toBeUndefined();
+    // Another display's line comes first at times, with nothing on it.
+    expect(frontApp(`${windows("null")}${windows("dev.example.app/.MainActivity")}`)).toBe("dev.example.app");
+    expect(frontApp("")).toBeUndefined();
+});
+
+test("a package name is one Android could install, which no shell reads as anything else", () => {
+    expect(["com.example.app", "dev.intentic.app.debug", "a.b_1"].map(isPackageName)).toEqual([true, true, true]);
+    expect(["app", "", "com.example;reboot", "com.example.*", "com..app", "com.1app", "a.b\n"].filter(isPackageName)).toEqual([]);
 });

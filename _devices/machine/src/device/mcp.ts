@@ -94,6 +94,9 @@ const phoneSerial = required
     .optional()
     .describe("The phone's serial from android_devices. Default: the only one attached; refused when several are, so pass it then.");
 
+// The app a phone's input is for, on the two tools that send any.
+const phoneApp = (what: string) => required.optional().describe(`The package of the app ${what}, like com.example.app.`);
+
 // The tool list. Descriptions carry the judgement calls the schema cannot: writes are off by default, there is
 // no delete, one big command beats ten small ones over a link like this.
 // What app_status and app_logs take to wait rather than be called in a loop (2026-10-20): each ends on its event, a
@@ -297,7 +300,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "android_screenshot",
         description:
-            "Capture the attached Android phone's screen, as an image with an id (phone-…), shrunk to fit what you can read. Coordinates you send to android_act are read in the newest phone screenshot, never in a desktop screenshot, and the two never stand in for each other. An app that blocks screenshots (banking, DRM video) shows as black. Requires the 'See the screen' permission.",
+            "Capture the attached Android phone's screen, as an image with an id (phone-…), shrunk to fit what you can read, and say which app is in front. Coordinates you send to android_act are read in the newest phone screenshot, never in a desktop screenshot, and the two never stand in for each other. An app that blocks screenshots (banking, DRM video) shows as black. Requires the 'See the screen' permission.",
         input: z.object({ serial: phoneSerial }),
         run: async ({ serial }, scopes) => await android.screenshot(serial, scopes),
     }),
@@ -314,7 +317,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     deviceTool({
         name: "android_act",
         description:
-            "Touch the attached Android phone through adb: tap, long_press or swipe at an element ref from android_ui_elements (`element`) or at [x, y] in the newest phone screenshot (`coordinate`, with its id as `frame`); type text into the focused field; press a key (an Android key code like ENTER, BACK, VOLUME_UP, or its number); back, home and recents; scroll a list (`direction`, `amount` swipes, at an element or the middle of the screen). `type` carries printable ASCII only (a newline presses Enter); other characters are refused by name. Keys that turn the screen off or lock the phone (POWER, SLEEP) are refused: nothing here can unlock it again. Typing a command that would delete needs the 'Run destructive commands' switch, as on the desktop. On a Wear OS watch, scroll up or down turns the crown (at an element or coordinate it swipes there), home always ends on the watch face, recents presses the side button, and a screen that has dimmed is woken first. Every action answers with a fresh phone screenshot, or says the screen did not change. Requires the 'Use the mouse and keyboard' permission.",
+            "Touch the attached Android phone through adb: tap, long_press or swipe at an element ref from android_ui_elements (`element`) or at [x, y] in the newest phone screenshot (`coordinate`, with its id as `frame`); type text into the focused field; press a key (an Android key code like ENTER, BACK, VOLUME_UP, or its number); back, home and recents; scroll a list (`direction`, `amount` swipes, at an element or the middle of the screen). `type` carries printable ASCII only (a newline presses Enter); other characters are refused by name. Keys that turn the screen off or lock the phone (POWER, SLEEP) are refused: nothing here can unlock it again. Typing a command that would delete needs the 'Run destructive commands' switch, as on the desktop. On a Wear OS watch, scroll up or down turns the crown (at an element or coordinate it swipes there), home always ends on the watch face, recents presses the side button, and a screen that has dimmed is woken first. An action is refused, and nothing sent, when the app in front is not `app`, or without it not the one that was in front in your latest screenshot or element list; home and recents are always sent. Every action answers with a fresh phone screenshot, or says the screen did not change. Requires the 'Use the mouse and keyboard' permission.",
         input: z.object({
             serial: phoneSerial,
             action: z.enum(["tap", "long_press", "swipe", "type", "key", "back", "home", "recents", "scroll"]),
@@ -329,6 +332,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
             text: z.string().optional().describe('The text to type, or the key to press: "ENTER", "BACK", "VOLUME_UP", "TAB", "66".'),
             direction: z.enum(["up", "down", "left", "right"]).optional().describe("Which way to scroll the content. Default down."),
             amount: z.int().positive().max(10).optional().describe("How many swipes to scroll by. Default 1."),
+            app: phoneApp("this action is for"),
             ms: z.int().positive().max(10_000).optional().describe("How long a swipe or long_press lasts, in milliseconds. Default 300 and 800."),
         }),
         run: async (input, scopes) => await android.act(input, scopes),
@@ -340,6 +344,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
         input: z.object({
             serial: phoneSerial,
             command: required.describe("The command line, as the phone's sh reads it."),
+            app: phoneApp("the command's `input` taps, swipes and keys are for: each looks at what is in front first, and with another app there it is not sent and the script ends"),
             timeoutMs: z
                 .int()
                 .positive()
@@ -347,7 +352,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
                 .default(DEFAULT_ANDROID_TIMEOUT_MS)
                 .describe(`How long to wait before stopping it. Default ${DEFAULT_ANDROID_TIMEOUT_MS}, maximum ${MAX_ANDROID_TIMEOUT_MS}.`),
         }),
-        run: async ({ serial, command, timeoutMs }, scopes) => textResult(await android.shell({ serial, command, timeoutMs }, scopes)),
+        run: async ({ serial, command, app, timeoutMs }, scopes) => textResult(await android.shell({ serial, command, app, timeoutMs }, scopes)),
     }),
     deviceTool({
         name: "android_install",

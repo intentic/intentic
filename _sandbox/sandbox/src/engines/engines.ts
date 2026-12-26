@@ -1,12 +1,13 @@
 import type { EngineChannel, EngineId, EngineRow, EnginesView } from "@intentic/sandbox-contract/schemas/engines";
 import { ENGINE_IDS } from "@intentic/sandbox-contract/schemas/engines";
 import { errorMessage } from "@intentic/base/errors";
+import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import type { Logger } from "pino";
 import { opt } from "../opt.js";
 import type { BootRole } from "../agent/providers/provider-module.js";
 import { refreshClaudeSdk } from "./claude-sdk.js";
-import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
 import { blessedEntry, blessedList, blessedListReadAt, blessedListSource, lowestSatisfying, targetVersion } from "./engine-channel.js";
 import { ENGINE_DESCRIPTORS, engineDescriptor } from "./engine-descriptors.js";
 import { type EngineInstallOutcome, installEngine, isEngineInstalling } from "./engine-install.js";
@@ -25,7 +26,7 @@ import {
 // The verbs the card and daily check share:
 // - view: what each engine runs, its channel's target, and the way back.
 // - converge: installs what the channel asks for when that isn't already running; the daily check is this, over every
-//   engine.
+//   engine something here can use (WantedEngines).
 // - update: converges one engine now, or installs an owner-named version to get past a floor the blessed list has not
 //   caught up with.
 // - update all: update, over every engine with one on offer, in turn, as the daemon's own work.
@@ -328,15 +329,22 @@ const CHECK_INTERVAL_MS = 24 * 60 * 60_000;
 // Delayed past boot so an engine check does not race the boot path's own network work and slow it.
 const INITIAL_DELAY_MS = 90_000;
 
-const checkAll = async (host: EngineHost): Promise<void> => {
-    const channels = await readEngineChannels(host.workspace.root);
+// The engines something connected here can run, which are the only ones the check keeps current. It kept all nine until
+// 2026-12-26: a new sandbox with no account connected fetched 2.3 GB of them 90 seconds after boot, and one test sandbox
+// doing so was a third of everything written to the owner's disk in those minutes. The rest arrive when they are
+// connected: a vendor's own at Connect (engine-install.ts ensureEngineBinary), the image's at the check that follows.
+export type WantedEngines = () => Promise<ReadonlySet<EngineId>>;
+
+// Converges every wanted engine and each one the owner set a channel for; answers how many of them were wanted.
+export const checkEngines = async (host: EngineHost, wanted: WantedEngines, install: EngineInstaller = installEngine): Promise<number> => {
+    const [channels, inUse] = await Promise.all([readEngineChannels(host.workspace.root), wanted()]);
     for (const descriptor of ENGINE_DESCRIPTORS) {
-        const channel = channels[descriptor.id] ?? DEFAULT_CHANNEL;
-        if (channel.kind === "image") {
+        const chosen = channels[descriptor.id];
+        if ((chosen ?? DEFAULT_CHANNEL).kind === "image" || (chosen === undefined && !inUse.has(descriptor.id))) {
             continue;
         }
         try {
-            const applied = await convergeEngine(host, descriptor.id, installEngine);
+            const applied = await convergeEngine(host, descriptor.id, install);
             if (applied !== undefined) {
                 host.logger.info({ engine: descriptor.id, version: applied.version }, "engine updated by the daily check");
             }
@@ -346,26 +354,49 @@ const checkAll = async (host: EngineHost): Promise<void> => {
         }
     }
     lastCheckedAt = new Date().toISOString();
+    return inUse.size;
 };
 
-// One pass shortly after boot, then daily, unref'd and best-effort. The check runs only on the container's owning
-// daemon, avoiding a two-daemon download race; the boot log runs on both, since each process answers for its own
-// version.
-export const startEngineWatch = (host: EngineHost, role: BootRole): { stop: () => void } => {
+// What a first connection is announced on: an account's file written (account-files.ts), a card added.
+const CONNECTED_ON: readonly RuntimeDomain[] = ["needs-you", "capabilities"];
+
+// One pass shortly after boot, then daily, unref'd and best-effort; while nothing here wants an engine, also when
+// something may have been connected, so the first account's engines are brought current then and not a day later. The
+// check runs only on the container's owning daemon, avoiding a two-daemon download race; the boot log runs on both,
+// since each process answers for its own version.
+export const startEngineWatch = (host: EngineHost, role: BootRole, wanted: WantedEngines): { stop: () => void } => {
     void refreshClaudeSdk()
         .then((status) => host.logger.info({ ...status }, "claude engine"))
         .catch((error: unknown) => host.logger.warn({ err: error }, "claude engine: could not resolve at boot"));
     if (!role.container) {
         return { stop: () => undefined };
     }
-    const check = (): void => void checkAll(host).catch((error: unknown) => host.logger.warn({ err: error }, "engine check could not run"));
+    let checking = false;
+    // Whether the last check found nothing to keep current.
+    let idle = false;
+    const check = (): void => {
+        if (checking) {
+            return;
+        }
+        checking = true;
+        checkEngines(host, wanted)
+            .then((count) => {
+                idle = count === 0;
+            })
+            .catch((error: unknown) => host.logger.warn({ err: error }, "engine check could not run"))
+            .finally(() => {
+                checking = false;
+            });
+    };
     const initial = setTimeout(check, INITIAL_DELAY_MS);
     initial.unref();
     // allow(product-polling): a daily update check against the engines' registry, which pushes nothing; a wall-clock schedule.
     const timer = setInterval(check, CHECK_INTERVAL_MS);
     timer.unref();
+    const unsubscribe = onRuntimeChange((domains) => (idle && domains.some((domain) => CONNECTED_ON.includes(domain)) ? check() : undefined));
     return {
         stop: () => {
+            unsubscribe();
             clearTimeout(initial);
             clearInterval(timer);
         },

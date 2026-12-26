@@ -19,15 +19,15 @@ import { pickTurns } from "@intentic/sandbox-contract/share/turns";
 import { transcriptFor } from "../../fixture/transcripts";
 import { workspaceTree } from "../../fixture/workspace";
 import { demoQuiet, deskEdition, freshEdition } from "../../mode";
+import { demoState } from "../../states";
 
 // Shared links: a file, folder or conversation copied, sealed, to Intentic's platform, so its link opens while the
 // sandbox is off, or kept by the sandbox itself and served from its own address while it runs. Listed here by id, so a new link is in the next list, a stopped one is gone, and a change of who may open
 // it shows at once. The platform's own answers (usage, views, who opened an invite link) are made up once, at the seed.
 //
-// `sessionStorage['intentic.demo.shareLinks']` acts out a sandbox whose platform keeps no link for it: `no-platform` (set up without
-// Intentic's platform), `not-offered` (a platform that keeps no shares) or `unreachable` (the platform does not answer
-// now, and the links already made stay listed). Read on every call, so setting it from the console shows on the next list;
-// `?shareLinks=` sets it from the address.
+// `?shareLinks=` acts out a sandbox whose platform keeps no link for it: `no-platform` (set up without Intentic's
+// platform), `not-offered` (a platform that keeps no shares) or `unreachable` (the platform does not answer now, and the
+// links already made stay listed).
 
 const ORIGIN = { platform: `https://share.intentic.dev`, sandbox: `https://public-h3k9w2-demo.intentic.run` } satisfies Record<ShareLinkKeeper, string>;
 const MINUTE = 60_000;
@@ -39,32 +39,8 @@ const MB = 1_000_000;
 const PLATFORM_MS = 700;
 const platformPause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, PLATFORM_MS));
 
-const STORAGE_KEY = `intentic.demo.shareLinks`;
-const UNAVAILABLE = [`no-platform`, `not-offered`, `unreachable`] as const satisfies readonly ShareLinksUnavailable[];
-
-// `?shareLinks=<reason>` sets the key for the tab and `?shareLinks=none` clears it, the way `?outage=` sticks (outage.ts).
-const takeAsked = (): void => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`shareLinks`);
-    if (asked === null) {
-        return;
-    }
-    url.searchParams.delete(`shareLinks`);
-    window.history.replaceState(window.history.state, ``, url);
-    const reason = UNAVAILABLE.find((candidate) => candidate === asked);
-    if (reason === undefined) {
-        window.sessionStorage.removeItem(STORAGE_KEY);
-    } else {
-        window.sessionStorage.setItem(STORAGE_KEY, reason);
-    }
-};
-takeAsked();
-
-// Only the three reasons count: any other value in the key is a platform that keeps links.
-const unavailable = (): ShareLinksUnavailable | undefined => {
-    const asked = window.sessionStorage.getItem(STORAGE_KEY);
-    return UNAVAILABLE.find((reason) => reason === asked);
-};
+// Only the reasons a platform gives: with none asked, links are kept.
+const unavailable: ShareLinksUnavailable | undefined = demoState(`shareLinks`);
 
 const WHY_NOT = {
     "no-platform": { sentence: `This sandbox is not connected to Intentic's platform, so it cannot make shared links.`, status: 409 },
@@ -75,7 +51,7 @@ const WHY_NOT = {
 // Every change to a link the platform keeps goes through it: refused, in words, when this page load acts out a sandbox
 // without one.
 const needPlatform = (): void => {
-    const reason = unavailable();
+    const reason = unavailable;
     if (reason !== undefined) {
         refuse(WHY_NOT[reason].sentence, WHY_NOT[reason].status);
     }
@@ -256,7 +232,7 @@ const replace = (next: ShareLink): ShareLink => {
 };
 
 export const shareLinksList = (): ShareLinksList => {
-    const reason = unavailable();
+    const reason = unavailable;
     const now = Date.now();
     const listed = linksNow()
         .filter((link) => link.keptBy === `sandbox` || reason === undefined || reason === `unreachable`)

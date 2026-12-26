@@ -8,6 +8,7 @@ import {
     type DeviceSandboxGroup,
     groupSummary,
     Icon,
+    loadChunk,
     PageHeader,
     type ResourcesForm,
     Row,
@@ -83,8 +84,8 @@ import { useMoveTo } from "../placement/useMoveTo";
 // that part's own screen, and the way back comes back to the computer where it was left.
 
 // Sound and cameras are opened far less than they are passed: each loads, with the live sessions it names, when pressed.
-const DeviceSound = defineAsyncComponent(() => import(`./sound/DeviceSound.vue`));
-const DeviceCamera = defineAsyncComponent(() => import(`./camera/DeviceCamera.vue`));
+const DeviceSound = defineAsyncComponent(() => loadChunk(() => import(`./sound/DeviceSound.vue`)));
+const DeviceCamera = defineAsyncComponent(() => loadChunk(() => import(`./camera/DeviceCamera.vue`)));
 
 const t = useT();
 const route = useRoute();

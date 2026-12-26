@@ -1,4 +1,5 @@
 import type { Info } from "@intentic/sandbox-contract/schemas/system";
+import { demoState, type DEMO_STATES, endDemoState } from "../../states";
 import { pushDomains } from "./machineKit";
 
 // A NEWER RELEASE WAITING FOR THIS SANDBOX, from `?release=`, sticky per tab like `?outage=` (outage.ts); `?release=none`
@@ -9,35 +10,18 @@ import { pushDomains } from "./machineKit";
 // With an environment change approved as well (`?mode=full`, then Approve on Sandbox ▸ Environment), both wait for the one
 // restart (the contract's one-swap.ts). An update or a rebuild pressed here takes it, as the machine's would.
 
-const STATES = [`offered`, `downloading`, `staged`] as const;
-type ReleaseState = (typeof STATES)[number];
-const STORAGE_KEY = `intentic.demo.release`;
+type ReleaseState = (typeof DEMO_STATES.release.values)[number];
 
 const INSTALLED = `1.469.2`;
 const LATEST = `1.470.0`;
 const DOWNLOAD_MS = 45_000;
-
-const resolve = (): ReleaseState | undefined => {
-    const url = new URL(window.location.href);
-    const asked = url.searchParams.get(`release`);
-    if (asked !== null) {
-        url.searchParams.delete(`release`);
-        window.history.replaceState(window.history.state, ``, url);
-        window.sessionStorage.removeItem(STORAGE_KEY);
-    }
-    const state = STATES.find((candidate) => candidate === (asked ?? window.sessionStorage.getItem(STORAGE_KEY)));
-    if (state !== undefined) {
-        window.sessionStorage.setItem(STORAGE_KEY, state);
-    }
-    return state;
-};
 
 interface Release {
     state: ReleaseState | undefined;
     // When the download began; meaningful only while downloading.
     readonly startedAt: number;
 }
-const release: Release = { state: resolve(), startedAt: Date.now() - 20_000 };
+const release: Release = { state: demoState(`release`), startedAt: Date.now() - 20_000 };
 
 const NOTES = [
     `An approved environment change goes in with the next update, in one restart.`,
@@ -78,7 +62,7 @@ export const releaseStaged = (): boolean => release.state === `staged`;
 export const releaseLanded = (): void => {
     if (release.state !== undefined) {
         release.state = undefined;
-        window.sessionStorage.removeItem(STORAGE_KEY);
+        endDemoState(`release`);
         pushDomains(`update`);
     }
 };

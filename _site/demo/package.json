@@ -24,6 +24,7 @@
         "@shikijs/themes": "catalog:",
         "@vue-flow/core": "catalog:",
         "mermaid": "catalog:",
+        "playwright-core": "catalog:",
         "shiki": "catalog:",
         "typescript": "catalog:typescript6",
         "vite": "catalog:",

@@ -4,6 +4,8 @@ import { type AgentControl, armAgentControls, type ControlAction, type ControlCh
 import { nextTick } from "vue";
 import { z } from "zod";
 import type { WebMcpTool } from "./agentDevTools";
+import { folded, givenName, holdsWords, labelledByText, onScreen, spaced } from "./agentNames";
+import { pageSettled } from "./agentPage";
 
 // THE KIT'S CONTROLS AS TWO TOOLS: one lists what is on screen, one works it. What @intentic/ui's pickers, segmented
 // strips, dialogs and disclosure rows register (composables/agentControls.ts) is read here, named the way a screen reader
@@ -13,58 +15,13 @@ import type { WebMcpTool } from "./agentDevTools";
 // Bounds one answer: a settings page holds a few dozen controls, a model picker a hundred choices.
 const CONTROL_LIMIT = 60;
 const CHOICE_LIMIT = 30;
-// How far up from a control its name is looked for in a row's title: a row's control sits a few wrappers deep.
-const ROW_TITLE_DEPTH = 8;
-
-const spaced = (text: string | null | undefined): string => (text ?? ``).replace(/\s+/gu, ` `).trim();
-
-// Case, accents and spacing folded away, so "theme" finds "Theme" and "cafe" finds "Café".
-const folded = (text: string): string =>
-    spaced(text)
-        .normalize(`NFD`)
-        .replace(/\p{Mn}/gu, ``)
-        .toLowerCase();
-
-const labelledByText = (element: Element): string => {
-    const ids = element.getAttribute(`aria-labelledby`)?.split(/\s+/u) ?? [];
-    return spaced(ids.map((id) => element.ownerDocument.getElementById(id)?.textContent ?? ``).join(` `));
-};
-
-const labelsText = (element: Element): string =>
-    `labels` in element && element.labels instanceof NodeList ? spaced(Array.from(element.labels, (label) => label.textContent).join(` `)) : ``;
-
-// A control drawn in a <Row>'s trailing cluster is named by that row's title, the one `[data-row-title]` in the nearest
-// wrapper holding any; a wrapper holding several is a group of rows, and naming by it would be a guess.
-const rowTitleText = (element: Element): string => {
-    let at: Element | null = element;
-    for (let depth = 0; at !== null && depth < ROW_TITLE_DEPTH; depth += 1, at = at.parentElement) {
-        const titles = at.querySelectorAll(`[data-row-title]`);
-        if (titles.length > 1) {
-            return ``;
-        }
-        const [title] = titles;
-        if (title !== undefined) {
-            return spaced(title.textContent);
-        }
-    }
-    return ``;
-};
-
 const nameOf = (control: AgentControl, element: Element | undefined): string => {
     const stated = spaced(control.label?.());
     if (stated !== `` || element === undefined) {
         return stated;
     }
-    for (const name of [spaced(element.getAttribute(`aria-label`)), labelledByText(element), labelsText(element), rowTitleText(element)]) {
-        if (name !== ``) {
-            return name;
-        }
-    }
-    return ``;
+    return givenName(element);
 };
-
-const onScreen = (element: Element | undefined): boolean =>
-    element !== undefined && element.isConnected && element.getClientRects().length > 0 && element.closest(`[inert], [aria-hidden="true"]`) === null;
 
 // The open dialog a control is drawn in, by its title: what tells a dialog's "Theme" from the page's behind it.
 const dialogOf = (element: Element | undefined): string => {
@@ -170,10 +127,9 @@ const resolve = (registry: ReadonlyMap<string, AgentControl>, asked: string): Lo
         return byRef;
     }
     const wanted = folded(asked);
-    const words = new RegExp(`(^|[^\\p{L}\\p{N}])${wanted.replace(/[.*+?^${}()|[\]\\]/gu, `\\$&`)}($|[^\\p{L}\\p{N}])`, `u`);
     for (const pool of [everything.filter((located) => located.visible), everything.filter((located) => !located.visible)]) {
         const whole = pool.filter((located) => folded(located.name) === wanted);
-        const found = whole.length > 0 ? whole : pool.filter((located) => words.test(folded(located.name)));
+        const found = whole.length > 0 ? whole : pool.filter((located) => holdsWords(folded(located.name), wanted));
         const [only, second] = found;
         if (only !== undefined && second === undefined) {
             return only;
@@ -297,36 +253,9 @@ export const actOnControls = async (
     return { ok: true, steps: done };
 };
 
-// A view draws its sections as their chunks and data arrive, after the router calls the navigation done: a call made
-// straight after navigating read an empty page. So the controls on screen are counted until two counts agree.
-const STEADY_POLL_MS = 150;
-const STEADY_CAP_MS = 2_000;
-
-const steady = async (registry: ReadonlyMap<string, AgentControl>): Promise<void> => {
-    const deadline = Date.now() + STEADY_CAP_MS;
-    const count = (): number => locate(registry).filter((located) => located.visible).length;
-    let before = count();
-    // allow(product-polling): dev-only agent controls: a view drawing its chunks has no done event, so its controls are counted until two counts agree, within STEADY_CAP_MS
-    while (Date.now() < deadline) {
-        await sleep(STEADY_POLL_MS);
-        const now = count();
-        if (now === before && now > 0) {
-            return;
-        }
-        before = now;
-    }
-};
-
-/**
- * The two tools, over the record the dev build armed before the app mounted (main.ts). `settled` resolves once the
- * router has finished the navigation under way; the controls are then given time to finish drawing.
- */
-export const controlTools = (settled: () => Promise<void>): WebMcpTool[] => {
+/** The two tools, over the record the dev build armed before the app mounted (main.ts), read once the page has settled. */
+export const controlTools = (): WebMcpTool[] => {
     const registry = armAgentControls();
-    const ready = async (): Promise<void> => {
-        await settled();
-        await steady(registry);
-    };
     return [
         {
             name: `editor_controls`,
@@ -346,7 +275,7 @@ export const controlTools = (settled: () => Promise<void>): WebMcpTool[] => {
             },
             annotations: { readOnlyHint: true },
             execute: async (input) => {
-                await ready();
+                await pageSettled();
                 return readControls(registry, input);
             },
         },
@@ -376,7 +305,7 @@ export const controlTools = (settled: () => Promise<void>): WebMcpTool[] => {
                 required: [`steps`],
             },
             execute: async (input) => {
-                await ready();
+                await pageSettled();
                 return actOnControls(registry, input);
             },
         },

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { noteStop, parseRecord, PREVIEW_IDLE_MS, RECORD_ENV, TOUCH_EVERY_MS, touchRecord } from "@intentic/constants/dev-previews";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseRecord, PREVIEW_IDLE_MS, RECORD_ENV, SLEEP_SIGNAL, stopReason, TOUCH_EVERY_MS, touchRecord } from "@intentic/constants/dev-previews";
 import { packageRoot, repoRoot } from "@intentic/constants/node";
 import { defineConfig, type Plugin } from "vite";
 import { MONACO_WORKER, buildStamp, shared, sharedCacheConfig } from "../../_editor/web/vite.shared.ts";
@@ -65,12 +66,15 @@ const elementWorker = (): Plugin => {
 
 // SERVE ONLY, and only for a managed preview (scripts/dev.mjs names its record in INTENTIC_PREVIEW_RECORD): keeps the
 // record's lastActiveAt current while the server is used, and stops the server once it has gone PREVIEW_IDLE_MS with no
-// request for the app and no page holding its HMR socket. The reason is noted beside the record first, so the conversation's next
-// start says why its preview is gone. The daemon's keeper stops one whose own timer never fired
-// (_sandbox/sandbox/src/processes/dev-previews.ts).
+// request for the app and no page holding its HMR socket. Stopping is going to sleep: this same process becomes the small
+// listener that keeps the address and starts the server again when the page is opened (scripts/dev.mjs, `asleep`), so its
+// record and what shields it by pid stay true. Another conversation's start past the cap asks for the same by
+// SLEEP_SIGNAL. The daemon's keeper stops one whose own timer never fired (_sandbox/sandbox/src/processes/dev-previews.ts).
 // Cap how long an idle HMR WebSocket with zero HTTP requests or file edits can keep a ~1.2 GB preview server alive:
 // an agent's headless Chromium tab that finished taking screenshots often leaves `/@vite/client` connected forever.
 const HMR_IDLE_CAP_MS = 30 * 60_000;
+// How long a server going to sleep has to close before it sleeps regardless.
+const CLOSE_MS = 2_000;
 
 const previewKeeper = (): Plugin => ({
     name: `demo-preview-keeper`,
@@ -80,6 +84,22 @@ const previewKeeper = (): Plugin => ({
         if (path === undefined || path === ``) {
             return;
         }
+        const sleep = async (reason: string): Promise<void> => {
+            // Closed first, so what the server holds for others is let go: this process lives on, and with it anything
+            // held by its pid (the optimizer cache's priming lock, vite.shared.ts).
+            await Promise.race([server.close(), delay(CLOSE_MS)]);
+            process.execve?.(
+                process.execPath,
+                [process.execPath, `--max-semi-space-size=1`, `--optimize-for-size`, here(`scripts/dev.mjs`), `--asleep`, reason],
+                process.env,
+            );
+            // A Node without execve cannot sleep in place: the server ends, as it always did.
+            process.exit(0);
+        };
+        process.on(SLEEP_SIGNAL, () => {
+            const record = parseRecord(readFileSync(path, `utf8`));
+            void sleep((record === undefined ? undefined : stopReason(dirname(path), record)) ?? `asked to`);
+        });
         let usedAt = Date.now();
         let lastActiveRequestOrEditAt = usedAt;
         let touchedAt = 0;
@@ -113,20 +133,11 @@ const previewKeeper = (): Plugin => ({
                 return;
             }
             clearInterval(tick);
-            let record;
-            try {
-                record = parseRecord(readFileSync(path, `utf8`));
-            } catch {
-                // allow(silent-catch): a record already removed was stopped by someone else; this server goes either way.
-            }
-            if (record !== undefined) {
-                const reason =
-                    server.ws.clients.size > 0
-                        ? `idle: open page with no requests or edits for ${String((HMR_IDLE_CAP_MS + PREVIEW_IDLE_MS) / 60_000)} minutes`
-                        : `idle: no request and no open page for ${String(PREVIEW_IDLE_MS / 60_000)} minutes`;
-                noteStop(dirname(path), record, reason);
-            }
-            void server.close().finally(() => process.exit(0));
+            void sleep(
+                server.ws.clients.size > 0
+                    ? `idle: open page with no requests or edits for ${String((HMR_IDLE_CAP_MS + PREVIEW_IDLE_MS) / 60_000)} minutes`
+                    : `idle: no request and no open page for ${String(PREVIEW_IDLE_MS / 60_000)} minutes`,
+            );
         }, TOUCH_EVERY_MS);
         tick.unref();
     },

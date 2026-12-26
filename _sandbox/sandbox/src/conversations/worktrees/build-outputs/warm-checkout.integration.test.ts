@@ -2,8 +2,12 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unstubbed } from "@intentic/testing";
 import type { Logger } from "pino";
+import type { Services } from "../../../composition.js";
+import { cargoTagged } from "./build-outputs.js";
 import { cargoDirsOf, type WarmCheckoutDeps, warmCheckout } from "./warm-checkout.js";
+import { warmTouchedCrates } from "./warm-touched.js";
 
 // Which build a new checkout's Cargo target is seeded from (warm-checkout.ts): the preferred conversation's when it
 // built, else the main checkout's or another conversation's with the same Cargo.lock, newest first; never one git would
@@ -98,6 +102,45 @@ test("a target git would stage is never seeded, and one the checkout has is left
     await writeFile(join(f.dest, ".gitignore"), "target\n");
     await put(join(f.dest, "target", "own"), "own");
     expect(await warmCheckout(f.deps, { checkouts: [{ repo: "root", dir: f.dest }], preferred: undefined, exclude: ["new"], label: "new" })).toEqual([]);
+});
+
+test("a caller that names one workspace gets that one seeded and no other", async () => {
+    const f = await fixture();
+    await builtCheckout(f.main, "lock-1", 1_000, "main");
+    await builtCheckout(join(f.main, "tools"), "lock-1", 1_000, "main-tools");
+    await put(join(f.dest, "tools", "Cargo.toml"), '[package]\nname = "tools"\n');
+    const outcomes = await warmCheckout(f.deps, {
+        checkouts: [{ repo: "root", dir: f.dest }],
+        only: { repo: "root", rel: "tools" },
+        preferred: undefined,
+        exclude: ["new"],
+        label: "new",
+    });
+    expect(outcomes).toMatchObject([{ rel: "tools/target", state: "seeded", from: join(f.main, "tools", "target") }]);
+    expect(await cargoTagged(join(f.dest, "target"))).toBe(false);
+});
+
+test("a conversation's checkout is seeded from its parent's by the first call that touches the workspace, not before", async () => {
+    const f = await fixture();
+    await builtCheckout(join(f.worktreesRoot, "parent", "tools"), "lock-1", 1_000, "parent");
+    await put(join(f.dest, "tools", "Cargo.toml"), '[package]\nname = "tools"\n');
+    const seeded = Promise.withResolvers<unknown>();
+    const warm = warmTouchedCrates(
+        {
+            agents: unstubbed<Services["agents"]>("agents", {
+                entry: () => ({ placement: { kind: "worktree", parent: "parent", repos: [{ repo: "root" }] } }) as unknown as ReturnType<Services["agents"]["entry"]>,
+            }),
+            agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { mainDir: () => f.main, worktreeDir: (id) => join(f.worktreesRoot, id) }),
+            config: unstubbed<Services["config"]>("config", { historyRoot: f.deps.historyRoot }),
+            logger: unstubbed<Services["logger"]>("logger", { info: seeded.resolve, warn: seeded.reject }),
+        },
+        "new",
+    );
+    const ran = (target: string): void => warm({ kind: "tool_call", id: target, name: "Bash", category: "execute", status: "in_progress", target });
+    ran("ls tools && cat README.md");
+    ran("sed -n 1,40p tools/src/main.rs");
+    expect(await seeded.promise).toMatchObject({ checkout: "new", rel: "tools/target", state: "seeded", from: join(f.worktreesRoot, "parent", "tools", "target") });
+    expect(await cargoTagged(join(f.dest, "tools", "target"))).toBe(true);
 });
 
 test("every folder holding a Cargo.toml is a candidate, never one inside a target", async () => {

@@ -4,6 +4,7 @@ import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { API_MAIN_FIXER_ID, CONFLICT_AGENT_ID, HELD_AGENT_ID, LATENCY_AGENT_ID, REVIEW_AGENT_ID, WEB_MAIN_FIXER_ID } from "../../fixture/fleet";
 import { demoMode, demoTier } from "../../mode";
 import { DEMO_SANDBOX, DEMO_USER } from "../../platform";
+import { demoState } from "../../states";
 
 // PRIVATE CONVERSATIONS AS THE DEMO'S DAEMON KEEPS THEM (sandbox-contract schemas/seal.ts; the daemon's auth/seal-scope.ts):
 // each conversation's seal, the house rule, and every summary framed for the one person the demo is: Ada, at the tier
@@ -21,16 +22,8 @@ const MAX: SealPerson = { email: `max@acme.dev`, name: `Max Weber` };
 
 const sealedFleet = demoMode.id === `full` || demoMode.id === `busy`;
 
-// `?seal=locked` serves the house as an organisation fixed it, `?seal=two` with its two-person rule; kept per tab.
-const HOUSE_KEY = `intentic.demo.sealHouse`;
-const houseAsked = (): string | null => {
-    const asked = new URL(window.location.href).searchParams.get(`seal`);
-    if (asked !== null) {
-        window.sessionStorage.setItem(HOUSE_KEY, asked);
-    }
-    return window.sessionStorage.getItem(HOUSE_KEY);
-};
-const houseFlag = houseAsked();
+// `?seal=locked` serves the house as an organisation fixed it, `?seal=two` with its two-person rule (states.ts).
+const houseFlag = demoState(`seal`);
 
 // The house as this daemon holds it: the rule, the reader's own default, and the two facts an organisation decides.
 interface DemoHouse {

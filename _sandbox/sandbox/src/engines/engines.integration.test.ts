@@ -6,7 +6,7 @@ import { forgetUpstream } from "./engine-channel.js";
 import { engineDescriptor } from "./engine-descriptors.js";
 import { forgetEngineResolution, noteEngineServing, onEngineCarryOver } from "./engine-resolve.js";
 import { activateVersion, engineVersionDir, readEngineState } from "./engine-store.js";
-import { type EngineHost, type EngineInstaller, enginesView, revertEngine, updateAllEngines, updateEngine } from "./engines.js";
+import { checkEngines, type EngineHost, type EngineInstaller, enginesView, revertEngine, setChannel, updateAllEngines, updateEngine } from "./engines.js";
 
 // Pins when the lifecycle installs something and when it deliberately does not, with the download itself faked.
 
@@ -195,4 +195,19 @@ test("a floor is resolved to the lowest published version that clears it", async
     const install = installer();
     await updateEngine(host(workspace), "opencode", { floor: "2.2.0" }, install);
     expect(install.calls).toEqual(["2.2.0"]);
+});
+
+// The check fetched all nine engines on every sandbox, 2.3 GB on one with nothing connected (engines.ts WantedEngines).
+test("the check brings a wanted engine to its channel, and one the owner set a channel for, and fetches no other", async () => {
+    const install = installer();
+    bless({ "opencode-v2": { blessed: "9.9.9" }, muse: { blessed: "9.9.9" } });
+    expect(await checkEngines(host(workspace), async () => new Set(), install)).toBe(0);
+    expect(install.calls).toEqual([]);
+
+    expect(await checkEngines(host(workspace), async () => new Set(["opencode"] as const), install)).toBe(1);
+    expect(install.calls).toEqual(["9.9.9"]);
+
+    await setChannel(host(workspace), "opencode", { kind: "pinned", version: "9.9.8" });
+    await checkEngines(host(workspace), async () => new Set(), install);
+    expect(install.calls).toEqual(["9.9.9", "9.9.8"]);
 });
