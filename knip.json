@@ -188,7 +188,8 @@
             "entry": ["src/main.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_agent-tools/lsp": {
-            "entry": ["src/cli.ts", "src/**/*.test.{ts,mts,mjs}"]
+            // The Vue scripts are started by their path, by the checker (src/checker.ts).
+            "entry": ["src/cli.ts", "src/vue/{mapper,place}.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_site/site": {
             "entry": ["astro.config.mjs", "src/pages/**/*.{astro,ts}", "worker.ts", "scripts/*.mjs"],

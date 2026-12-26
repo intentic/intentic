@@ -17,12 +17,14 @@ test("a file with no tsconfig above it has no answer at all", async () => {
 });
 
 test("files from several projects are grouped, checked apart, and answered together, one project's refusal beside another's verdict", async () => {
-    const files = Object.entries({ one: '{"compilerOptions":{"strict":true,"noEmit":true}}', two: '{"extends":"./missing.json"}' }).map(([name, tsconfig]) => {
-        mkdirSync(join(dir, name));
-        writeFileSync(join(dir, name, "tsconfig.json"), tsconfig);
-        writeFileSync(join(dir, name, "a.ts"), 'export const n: number = "nope";\n');
-        return join(dir, name, "a.ts");
-    });
+    const files = Object.entries({ one: '{"compilerOptions":{"strict":true,"noEmit":true}}', two: '{"extends":"./missing.json"}' }).map(
+        ([name, tsconfig]) => {
+            mkdirSync(join(dir, name));
+            writeFileSync(join(dir, name, "tsconfig.json"), tsconfig);
+            writeFileSync(join(dir, name, "a.ts"), 'export const n: number = "nope";\n');
+            return join(dir, name, "a.ts");
+        },
+    );
     expect(await diagnose({ files })).toMatchObject({ diagnostics: [{ file: files[0], code: 2322 }], unavailable: [{ file: files[1] }] });
 });
 
@@ -37,15 +39,16 @@ test("a burst of asks about one project shares one trailing run, each answered f
             if (runs === 1) {
                 throw new Error("the turn's namespace is gone");
             }
-            return { command: "/bin/sh", args: ["-c", `echo '${files[2]}(1,1): error TS2322: broken'; exit 1`] };
+            // What the checker prints: its errors, then every file it read.
+            return { command: "/bin/sh", args: ["-c", `echo '${files[2]}(1,1): error TS2322: broken'; printf '%s\\n' ${files.join(" ")}; exit 1`] };
         },
     };
     const [first, ...pooled] = await Promise.allSettled(files.map((file) => diagnose({ files: [file], placement })));
     expect(first).toMatchObject({ status: "rejected", reason: { message: "the turn's namespace is gone" } });
     expect(pooled).toMatchObject([
-        { value: { diagnostics: [] } },
-        { value: { diagnostics: [{ file: files[2] }] } },
-        { value: { diagnostics: [] } },
+        { value: { diagnostics: [], elsewhere: [{ file: files[2] }], unavailable: [] } },
+        { value: { diagnostics: [{ file: files[2] }], elsewhere: [], unavailable: [] } },
+        { value: { diagnostics: [], elsewhere: [{ file: files[2] }], unavailable: [] } },
     ]);
     expect(runs).toBe(2);
     expect(await diagnose({ files: [files[2]!], placement })).toMatchObject({ diagnostics: [{ file: files[2] }] });

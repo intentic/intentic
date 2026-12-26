@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { sandboxRequestFor } from "@intentic/sandbox-contract";
 import { BaseAskSchema, type BaseEnsured, BaseEnsuredSchema } from "@intentic/sandbox-contract/schemas/bases";
+import { requires } from "@intentic/testing/requires";
 
 // The `base` command against the contract and a stub daemon: what it asks (the route the contract declares, a body its
 // input schema takes), where it runs the command, and the exit codes a script reads: the command's own, and 125 when
@@ -148,6 +149,46 @@ test("a folder that did not exist at the base's commit is said, not silently swa
 test("a command that cannot be started exits 127, as a shell's would", async () => {
     answer = () => ({ status: 200, body: ensured({ created: false }) });
     expect((await run(["run", "no-such-program-anywhere"])).code).toBe(127);
+});
+
+const namespace = requires(
+    spawnSync("unshare", ["--mount", "--propagation", "private", "sh", "-c", 'mount -t tmpfs none "$0"', tmpdir()], { timeout: 10_000 }).status === 0,
+    "CAP_SYS_ADMIN (unshare --mount)",
+    // CI's verify-machine job runs it, in a privileged container (checks.yml).
+    { lane: "machine" },
+);
+
+// 2026-12-26: 43 of 108 `base run` test commands in two weeks of transcripts met a base with no node_modules.
+test.skipIf(!namespace.runs)(namespace.title("a command in a JavaScript base finds the checkout's install over the base's own sources, and changes neither"), async () => {
+    answer = () => ({ status: 200, body: ensured({ created: false }) });
+    const files = (dir: string, says: string): void => {
+        writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+        for (const name of ["app", "lib"]) {
+            mkdirSync(join(dir, name), { recursive: true });
+            writeFileSync(join(dir, name, "package.json"), JSON.stringify({ name, type: "module", main: "index.js" }));
+        }
+        writeFileSync(join(dir, "lib", "index.js"), `export const says = "${says}";\n`);
+        writeFileSync(join(dir, "app", "index.js"), 'import { says } from "lib";\nimport { dep } from "dep";\nconsole.log(says, dep);\n');
+    };
+    files(checkout, "after");
+    files(base, "before");
+    // The install, as pnpm lays it out: a dependency, and a relative link to a package of the workspace.
+    const install = join(checkout, "app", "node_modules");
+    mkdirSync(join(install, "dep"), { recursive: true });
+    writeFileSync(join(install, "dep", "package.json"), JSON.stringify({ name: "dep", type: "module", main: "index.js" }));
+    writeFileSync(join(install, "dep", "index.js"), 'export const dep = "installed";\n');
+    symlinkSync("../../lib", join(install, "lib"));
+
+    const result = await run(["run", "sh", "-c", "node index.js && touch node_modules/written && ls node_modules"], join(checkout, "app"));
+
+    expect({ code: result.code, stdout: result.stdout }).toEqual({ code: 0, stdout: "before installed\ndep\nlib\nwritten\n" });
+    expect(result.stderr).toContain("base: node_modules and dist there are this checkout's, for this command alone");
+    expect({ here: readdirSync(install).toSorted(), there: readdirSync(join(base, "app", "node_modules")) }).toEqual({ here: ["dep", "lib"], there: [] });
+    // An install is the base's own to keep, and once it has one that is what a command finds.
+    expect((await run(["run", "pnpm", "install", "--help"], join(checkout, "app"))).stderr).not.toContain("this checkout's");
+    mkdirSync(join(base, "node_modules"));
+    writeFileSync(join(base, "node_modules", ".modules.yaml"), "");
+    expect((await run(["run", "ls", "node_modules"], join(checkout, "app"))).stdout).toBe("");
 });
 
 test("drop --all and ls speak their routes", async () => {

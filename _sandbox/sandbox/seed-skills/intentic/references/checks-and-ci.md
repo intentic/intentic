@@ -34,11 +34,11 @@ queue with everyone's for memory and slots (`heavy-commands.md`).
 **Is a failing test yours?** A failed test run (cargo test or nextest and bun test, with vitest, jest, pytest and go
 test best-effort) ends with a digest: each failing test with its first error line, the counts, and per failure `also
 fails at main@<sha> (seen <when>)`, `new: passes at main@<sha>` or `new: not seen failing at main@<sha>`. A run on a
-clean tree at a main commit is that commit's baseline: your first run in a fresh worktree, before any edit, is one, and
-so is `base run <command>`. Where none is recorded the digest says which command makes one. Read the digest instead of
-grepping the run or running main yourself. The full output stays retrievable with `retrieve-output`. `agents ci` lists
-what those baselines saw fail beside CI's failures. cargo's output comes errors first, each repeated warning folded to
-one line.
+clean tree at a main commit is that commit's baseline, unless its command line also writes files or runs elsewhere: your
+first run in a fresh worktree, before any edit, is one, and so is `base run <command>`. Where none is recorded the
+digest says which command makes one. Read the digest instead of grepping the run or running main yourself. The full
+output stays retrievable with `retrieve-output`. `agents ci` lists what those baselines saw fail beside CI's failures.
+cargo's output comes errors first, each repeated warning folded to one line.
 
 ## The sandbox's own type check
 

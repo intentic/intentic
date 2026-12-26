@@ -2,23 +2,19 @@
 import { resolve } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { changedFiles } from "./changed.js";
-import { checkProject, findTsconfig, type RunLimits } from "./checker.js";
-import { diagnose } from "./client.js";
+import { checkLoose, checkProject, type RunLimits } from "./checker.js";
+import { diagnoseFiles, diagnoseFrom } from "./diag.js";
+import { projectsOf } from "./project.js";
 import { QUEUED_RUN_TIMEOUT_MS, sandboxQueue } from "./queue.js";
 import { rename } from "./rename.js";
-import type { Diagnostic } from "./report.js";
-import { diagnoseVueGroup, splitByVuePackage } from "./vue-diag.js";
-import { vuePackageOf } from "./vue-project.js";
 
-// lsp: TypeScript rename and diagnostics for the agent, over the native compiler; nothing stays resident.
+// lsp: TypeScript rename and diagnostics for the agent; nothing stays resident.
 //   lsp rename <file> <symbol> <newName> rename a declared symbol across its TS project
-//   lsp diag <file...> print diagnostics for the given files (`diagnostics` is the same verb)
-//   lsp diag --changed  the same for every file changed since the branch left main, untracked ones included
-//   lsp diag --from <package dir> <file...>  files of other packages, checked through that Vue package's own files
-//                       that import them
+//   lsp diag <file...> check the projects these files are in and print what is wrong, in them and in the rest of the
+//                       project (`diagnostics` is the same verb)
+//   lsp diag --changed  the same for every file changed since the branch left main, untracked and deleted ones included
+//   lsp diag --from <package dir> <file...>  files of other packages, checked through that package's own project
 //   lsp --help | -h | help the usage, exit 0
-// A file of a Vue package (one whose typecheck is vue-tsc) is checked by that package's own vue-tsc over the files the
-// change touches and their direct importers (vue-diag.ts); every other file by the native compiler, over its project.
 // The agent-CLI contract (@intentic/agent-cli's run.ts): everything, errors included, goes to stdout, because an agent
 // drops stderr and would read a refusal as an empty answer. Exit 0 is an answer ("no diagnostics" included), 2 is
 // anything else: a usage error, an unloadable project, an internal failure. There is no "found nothing" 1.
@@ -46,10 +42,10 @@ const runRename = async (args: readonly string[]): Promise<number> => {
     }
     const path = resolve(file);
     // A rename on a half-loaded program could silently rename a subset of usages; refuse first, like diag.
-    const report = await checkProject(findTsconfig(path), [path], undefined, asked());
-    const [unavailable] = report.unavailable;
-    if (unavailable !== undefined) {
-        say(`lsp: rename unavailable, the project cannot be loaded well enough to find every usage: ${unavailable.reason}\n`);
+    const [project] = projectsOf(path);
+    const check = project === undefined ? await checkLoose([path], { limits: asked() }) : await checkProject(project, { limits: asked() });
+    if ("failure" in check) {
+        say(`lsp: rename unavailable, the project cannot be loaded well enough to find every usage: ${check.failure}\n`);
         return 2;
     }
     const result = await rename(path, symbol, newName);
@@ -61,57 +57,28 @@ const runRename = async (args: readonly string[]): Promise<number> => {
     return 0;
 };
 
-const printDiagnostics = (diagnostics: readonly Diagnostic[]): number => {
-    if (diagnostics.length === 0) {
-        process.stdout.write("no diagnostics\n");
-        return 0;
-    }
-    process.stdout.write(`${diagnostics.map((d) => `${d.file}:${d.line}:${d.column}: ${d.category} TS${d.code}: ${d.message}`).join("\n")}\n`);
-    return 0;
-};
+const sayLine = (line: string): void => say(`${line}\n`);
 
-// The native compiler's answer for files outside any Vue package, as `lsp diag` has always given it.
-const diagnosePlain = async (paths: readonly string[]): Promise<number> => {
-    const limits = asked();
-    const report = await diagnose({ files: paths, limits });
-    if (report === undefined) {
-        // No tsconfig above any of these files: check each alone against the compiler's defaults.
-        const alone = await Promise.all(paths.map((path) => checkProject(undefined, [path], undefined, limits)));
-        const [refused] = alone.flatMap((r) => r.unavailable);
-        if (refused !== undefined) {
-            say(`lsp: diagnostics unavailable: ${refused.reason}\n`);
-            return 2;
-        }
-        return printDiagnostics(alone.flatMap((r) => r.diagnostics));
-    }
-    const [unavailable] = report.unavailable;
-    if (unavailable !== undefined) {
-        say(`lsp: diagnostics unavailable, the project cannot be loaded well enough to answer: ${unavailable.reason}\n`);
-        return 2;
-    }
-    return printDiagnostics(report.diagnostics);
-};
+// What `--changed` checks: code and the files that configure it, not documents or assets.
+const CHECKED = /\.([cm]?[jt]sx?|vue)$|(^|\/)(package\.json|tsconfig[^/]*\.json)$/u;
 
-// What `--changed` hands each kind of checker: code and the files that configure it, not documents or assets.
-const CODE = /\.([cm]?[jt]sx?|vue)$/u;
-const CONFIGURES = /(^|\/)(package\.json|tsconfig[^/]*\.json)$/u;
-
-// `--from <dir>`: every file, wherever it lives, is checked as the Vue package at <dir> sees it.
+// `--from <dir>`: every file, wherever it lives, is checked as the package at <dir> sees it.
 const runFrom = async (dir: string | undefined, files: readonly string[]): Promise<number> => {
-    const pkg = dir === undefined ? undefined : vuePackageOf(resolve(dir, "package.json"));
-    if (pkg === undefined || files.length === 0) {
-        say(`lsp: diag --from needs a Vue package's directory and at least one <file>\n${USAGE}\n`);
+    const refused = dir === undefined || files.length === 0 ? undefined : await diagnoseFrom(dir, files, asked(), sayLine);
+    if (refused === undefined) {
+        say(`lsp: diag --from needs the directory of a package with a tsconfig and at least one <file>\n${USAGE}\n`);
         return 2;
     }
-    const report = await diagnoseVueGroup({ pkg, files: files.map((file) => resolve(file)) });
-    say(`${report.lines.join("\n")}\n`);
-    return report.refused ? 2 : 0;
+    return refused ? 2 : 0;
 };
 
 const runDiag = async (args: readonly string[]): Promise<number> => {
     const from = args.indexOf("--from");
     if (from !== -1) {
-        return await runFrom(args[from + 1], args.filter((_, index) => index !== from && index !== from + 1));
+        return await runFrom(
+            args[from + 1],
+            args.filter((_, index) => index !== from && index !== from + 1),
+        );
     }
     const changed = args.includes("--changed");
     const named = args.filter((arg) => arg !== "--changed").map((arg) => resolve(arg));
@@ -126,26 +93,11 @@ const runDiag = async (args: readonly string[]): Promise<number> => {
             say(`lsp: diag --changed: ${found.failure}\n`);
             return 2;
         }
-        const relevant = found.files.filter((file) => CODE.test(file) || CONFIGURES.test(file));
+        const relevant = found.files.filter((file) => CHECKED.test(file));
         say(`lsp: ${String(relevant.length)} changed file(s) to check since ${found.baseName}\n`);
         paths = [...new Set([...named, ...relevant])];
-        if (paths.length === 0) {
-            return 0;
-        }
     }
-    const { vue, rest } = splitByVuePackage(paths);
-    let code = 0;
-    // One package at a time: each is a compiler run the heavy-command queue meters, and the machine is shared.
-    for (const group of vue) {
-        const report = await diagnoseVueGroup(group);
-        say(`${report.lines.join("\n")}\n`);
-        code = Math.max(code, report.refused ? 2 : 0);
-    }
-    const plain = changed ? rest.filter((file) => CODE.test(file) && !file.endsWith(".vue")) : rest;
-    if (plain.length > 0) {
-        code = Math.max(code, await diagnosePlain(plain));
-    }
-    return code;
+    return (await diagnoseFiles(paths, asked(), sayLine)) ? 2 : 0;
 };
 
 const main = async (argv: readonly string[]): Promise<number> => {

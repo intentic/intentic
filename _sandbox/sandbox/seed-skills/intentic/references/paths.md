@@ -63,6 +63,7 @@ checkout with its own `node_modules`. Instead:
 - **Before and after.** `base run <command>` runs a command in a read-only checkout of where your work started
   (`--at main` or `--at <commit>` for another), at the folder matching yours, exiting with its code (125: no base).
   `base path` prints the folder. It is shared per commit with its builds warm and never touches your own checkout: no
-  `git archive`, no reverted tree, no copied binary. Never edit a base. A JavaScript base has no `node_modules`:
-  `base run pnpm install --offline` first. `base --help`.
+  `git archive`, no reverted tree, no copied binary. Never edit a base. A JavaScript command there sees
+  your checkout's `node_modules` and `dist`; for dependencies that differ, `base run pnpm install --offline` gives the
+  base its own. `base --help`.
 - **Python** has only the standard library, PyYAML and Pillow: `uv run --with <package> python …` for more.

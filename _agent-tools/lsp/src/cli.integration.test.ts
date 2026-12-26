@@ -11,7 +11,7 @@ test.each([
     [["refactor"], 2, "lsp: unknown command: refactor"],
     [["rename", "a.ts"], 2, "lsp: rename needs <file> <symbol> <newName>"],
     [["diagnostics"], 2, "lsp: diag needs at least one <file>"],
-    [["diag", "--from", "/", "a.ts"], 2, "lsp: diag --from needs a Vue package's directory and at least one <file>"],
+    [["diag", "--from", "/", "a.ts"], 2, "lsp: diag --from needs the directory of a package with a tsconfig and at least one <file>"],
 ])("lsp %p exits %d and says why on stdout", (argv, code, said) => {
     const run = spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8" });
     expect({ code: run.status, said: run.stdout.split("\n")[0], stderr: run.stderr }).toEqual({ code, said, stderr: "" });

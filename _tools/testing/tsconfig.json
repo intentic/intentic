@@ -2,6 +2,8 @@
 {
     "compilerOptions": {
         "types": ["node", "bun"],
+        /* `bin/suites.mjs` loads these files under node, which takes an import only with its extension. */
+        "allowImportingTsExtensions": true,
         "noEmit": true,
         "rootDir": "./src",
         "tsBuildInfoFile": "./.cache/tsbuildinfo",

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeThrowawayHome, removeThrowawayHome } from "./throwaway-home.js";
+import { makeThrowawayHome, removeThrowawayHome, transpilerCache } from "./throwaway-home.js";
 
 test("the throwaway home shares the real ~/.cache through a link, and removing it leaves the real one whole", () => {
     // A stand-in for the real home, so the test never touches the machine's own ~/.cache.
@@ -26,4 +26,10 @@ test("the throwaway home shares the real ~/.cache through a link, and removing i
     } finally {
         rmSync(real, { recursive: true, force: true });
     }
+});
+
+test("bun's transpiler cache is the real home's, wherever the caller's environment puts it", () => {
+    expect(transpilerCache({}, "/home/me")).toBe(join("/home/me", ".bun", "install", "cache", "@t@"));
+    expect(transpilerCache({ BUN_INSTALL: "/opt/bun" }, "/home/me")).toBe(join("/opt/bun", "install", "cache", "@t@"));
+    expect(transpilerCache({ BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", BUN_INSTALL: "/opt/bun" }, "/home/me")).toBe("0");
 });

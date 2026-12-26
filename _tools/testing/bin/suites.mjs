@@ -4,12 +4,15 @@
 // machine's time. Both read the package's own bunfig.toml (preload, ignore patterns) from the working directory.
 // `*.eval.test.*` files spend real model allowance: neither run sees them, and only `suites --manual <filter>` runs them.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { join } from "node:path";
+import { discoverTests } from "../src/suites/discover.ts";
 import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
 import { inShard, shardOf } from "../src/suites/shard.ts";
-import { makeThrowawayHome, removeThrowawayHome } from "../src/throwaway-home.ts";
+import { makeThrowawayHome, removeThrowawayHome, transpilerCache } from "../src/throwaway-home.ts";
 import { timingArgs } from "../src/timings.ts";
+import { askFree } from "../../constants/src/memory-room.mjs";
 import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STOOD_DOWN_FILE, SUITE_TIMEOUTS } from "../../constants/src/test-suites.mjs";
 import { junitFile, SOURCE_CONDITION } from "../../scripts/verify/failure-units.mjs";
 import { staleDist } from "../../scripts/build/dist-staleness.mjs";
@@ -49,7 +52,10 @@ const sized = async (files) => {
         return { workers: own, release: () => {} };
     }
     if (pool === undefined) {
-        return { workers: String(standaloneWorkers()), release: () => {} };
+        // One file is one worker's work, so what is free is asked only where there is a choice, and over the daemon's
+        // socket from here: `standaloneWorkers()` on its own starts a node to ask it.
+        const workers = files > 1 ? standaloneWorkers((await askFree()).freeBytes ?? freemem()) : 1;
+        return { workers: String(workers), release: () => {} };
     }
     const wanted = wantedWorkers(files, maxWorkers());
     const perWorker = slotsPerWorker(workerGib * GIB, SLOT_BYTES);
@@ -129,13 +135,14 @@ const workerGib = Number(args.map((arg) => WORKER_GIB.exec(arg)?.[1]).find((gib)
 const flags = args.filter((arg) => !["--watch", "--unit", "--manual", "--"].includes(arg) && arg.startsWith("-") && !WORKER_GIB.test(arg));
 // bun matches a positional filter as a substring of the file's path, which it spells without a leading "./".
 const filters = args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^\.\//u, ""));
-// A path in forward slashes on Windows, where globSync answers `src\a.test.ts` and a filter typed `src/a.test.ts` matched
-// nothing; elsewhere a backslash is an ordinary character of a name.
+// A filter in forward slashes on Windows, as the discovered paths are spelled everywhere; elsewhere a backslash is an
+// ordinary character of a name.
 const slashed = (path) => (process.platform === "win32" ? path.replaceAll("\\", "/") : path);
 
 // bun ORs positional filters, so a path filter beside the integration markers would still run every integration
 // file; with filters, the files are chosen here and each run is handed only its own kind, as explicit paths.
-const TEST_FILES = "**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+let everyFile;
+const discovered = () => (everyFile ??= discoverTests(IGNORES));
 // One part of a whole run (SUITES_SHARD, ../src/suites/shard.ts). A filter names its files itself, so it is never cut
 // down: the gate re-runs a failed file by name on the runner whose part it was (quarantine.mjs).
 const shard = shardOf(process.env.SUITES_SHARD);
@@ -144,13 +151,9 @@ const chosen = (() => {
         return undefined;
     }
     const wanted = filters.map((filter) => slashed(filter).replace(/^\.\//u, ""));
-    const discovered = globSync(TEST_FILES, { exclude: IGNORES });
-    const files =
-        filters.length === 0
-            ? discovered.filter((file) => inShard(slashed(file), shard))
-            : discovered.filter((file) => wanted.some((filter) => slashed(file).includes(filter)));
+    const files = discovered().filter((file) => (filters.length === 0 ? inShard(file, shard) : wanted.some((filter) => file.includes(filter))));
     if (filters.length === 0) {
-        process.stderr.write(`suites: part ${String(shard.index)} of ${String(shard.count)}: ${String(files.length)} of ${String(discovered.length)} test files\n`);
+        process.stderr.write(`suites: part ${String(shard.index)} of ${String(shard.count)}: ${String(files.length)} of ${String(discovered().length)} test files\n`);
     } else if (files.length === 0) {
         process.stderr.write(`suites: no test file's path contains ${filters.map((filter) => `"${filter}"`).join(" or ")}\n`);
         process.exit(1);
@@ -167,7 +170,8 @@ const chosen = (() => {
 
 // Set by a gate that reads failures back as units (failure-units.mjs); each run then also writes a JUnit report there.
 const junitDir = process.env.SUITES_JUNIT_DIR;
-const packageName = JSON.parse(readFileSync("package.json", "utf8")).name;
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+const packageName = manifest.name;
 if (junitDir !== undefined && junitDir !== "") {
     mkdirSync(junitDir, { recursive: true });
 }
@@ -208,7 +212,7 @@ const reportStoodDown = () => {
 // would discover.
 const filesFor = (integration) =>
     chosen === undefined
-        ? globSync(TEST_FILES, { exclude: IGNORES }).filter((file) => !MANUAL_NAME.test(file) && INTEGRATION_NAME.test(file) === integration)
+        ? discovered().filter((file) => !MANUAL_NAME.test(file) && INTEGRATION_NAME.test(file) === integration)
         : integration
           ? chosen.integration
           : chosen.unit;
@@ -220,28 +224,53 @@ const watchStalls = process.env.CI === "true" && !watch;
 // Off a terminal (an agent's command, a redirected log) bun's output is read the same way, without ending anything, so a
 // run that fails with no failing test can be said why (explainExit). A terminal keeps bun's own colours.
 const readOutput = watchStalls || (!watch && !process.stdout.isTTY);
+// What a run printed is kept for what a failed one says of the base commit, but for a run so long that keeping it costs
+// more than that is worth.
+const KEPT_LINES = 200_000;
+
+const SILENT = { write: () => true };
+
+// CI's hosts outlive their runs and nothing there prunes bun's cache, so a run on CI keeps one to itself.
+const CACHE_ENV = process.env.CI === "true" ? {} : { BUN_RUNTIME_TRANSPILER_CACHE_PATH: transpilerCache() };
 
 // `--isolate`: a fresh module registry per file, so a `jest.mock` one suite installs never reaches the next.
 // Every bun process of the run is held under a memory ceiling (memory-ceiling.mjs): one that passes it is a test
 // holding memory it never gives back, and the run is killed there rather than left to swap the machine to a halt.
 // `files` are the ones the run will see, whose count sizes its workers; a watch passes none and runs bun's default.
 // `timeoutMs` is the run's per-test timeout, which tells the stall watch how long a silent test may still be running.
-const run = async (extra, selection, files, timeoutMs, kind) => {
+// `there` is a run of the base commit's files rather than this checkout's: the command that lays them out (`wrap`), and
+// how long it may take. It prints nothing: what it said is the caller's to read. Answers with bun's verdict, the lines it
+// printed (undefined where they were not kept) and the files that threw outside any test.
+const run = async (extra, selection, files, timeoutMs, kind, there) => {
     // A throwaway home per run, sharing only ~/.cache (throwaway-home.ts says why, and why a junction on Windows).
     const home = makeThrowawayHome(undefined, (line) => process.stderr.write(`suites: ${line}\n`), runTmp);
     const { workers, release } = files === undefined ? { workers: undefined, release: () => {} } : await sized(files.length);
     const parallel = workers === undefined ? [] : [`--parallel=${workers}`];
-    const timings = kind === "watch" ? [] : timingArgs(process.env.TEST_TIMINGS_DIR, packageName, kind);
+    const timings = kind === "watch" || there !== undefined ? [] : timingArgs(process.env.TEST_TIMINGS_DIR, packageName, kind);
+    const [program, ...before] = [...(there?.wrap ?? []), BUN];
+    let kept = [];
     try {
         const child = spawn(
-            BUN,
-            ["test", `--conditions=${SOURCE_CONDITION}`, "--isolate", "--pass-with-no-tests", ...timings, ...flags, ...parallel, ...extra, ...selection],
+            program,
+            [...before, "test", `--conditions=${SOURCE_CONDITION}`, "--isolate", "--pass-with-no-tests", ...timings, ...flags, ...parallel, ...extra, ...selection],
             {
                 stdio: readOutput ? ["inherit", "pipe", "pipe"] : "inherit",
-                env: { ...process.env, ...tmpEnv(runTmp), HOME: home, USERPROFILE: home, [STOOD_DOWN_FILE]: stoodDown },
+                env: { ...process.env, ...CACHE_ENV, ...tmpEnv(runTmp), HOME: home, USERPROFILE: home, [STOOD_DOWN_FILE]: stoodDown },
             },
         );
-        const stalls = readOutput ? watchProgress(child, { expected: files ?? [], timeoutMs, judge: watchStalls && files !== undefined }) : undefined;
+        const stalls = readOutput
+            ? watchProgress(child, {
+                  expected: files ?? [],
+                  timeoutMs,
+                  judge: watchStalls && files !== undefined,
+                  seen: (line) => {
+                      kept = kept === undefined || kept.length === KEPT_LINES ? undefined : kept;
+                      kept?.push(line);
+                  },
+                  out: there === undefined ? process.stdout : SILENT,
+                  err: there === undefined ? process.stderr : SILENT,
+              })
+            : undefined;
         const ceiling = ceilingBytes();
         let killed = false;
         const stop = watchMemory(child, {
@@ -257,7 +286,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
         });
         // A stopped run stops its tests too: bun's workers sit in process groups of their own, which nothing that
         // ends this process by group would reach.
-        const forward = (signal) => {
+        const end = (signal) => {
             for (const pid of processTree(child.pid ?? -1).toReversed()) {
                 try {
                     process.kill(pid, signal);
@@ -265,8 +294,12 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
                     // a process already gone is what the signal was for
                 }
             }
+        };
+        const forward = (signal) => {
+            end(signal);
             process.exit(128 + (signal === "SIGINT" ? 2 : 15));
         };
+        const limit = there === undefined ? undefined : setTimeout(() => end("SIGKILL"), there.limitMs);
         process.once("SIGTERM", forward);
         process.once("SIGINT", forward);
         const closed = new Promise((resolve) => child.on("close", resolve));
@@ -277,26 +310,28 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
         // Output piped through the watch is all read once its streams close, which follows the exit, unless a process
         // the run left behind holds them open: then a second is all it is waited for.
         await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 1_000).unref())]);
+        clearTimeout(limit);
         const exited = exit.code ?? (exit.signal === null ? 1 : 128);
         // A run the stall watch ended keeps the verdict it read off bun's output, not the kill's exit code.
         const decided = stalls?.();
         const status = decided?.status ?? exited;
         const peak = stop();
-        if (peak !== undefined) {
+        if (peak !== undefined && there === undefined) {
             // The ceiling is per process; the whole tree's peak is what the machine felt, which is what a bench measures.
             const tree = peak.total > peak.held ? ` (${formatSize(peak.total)} across all its processes at once)` : "";
             process.stderr.write(
                 `suites: the largest bun process of this run peaked at ${formatSize(peak.held)} of the ${formatGiB(ceiling)} ceiling${tree}\n`,
             );
         }
-        if (decided === undefined && status !== 0) {
+        if (decided === undefined && status !== 0 && there === undefined) {
             for (const line of explainExit({ ...exit, progress: stalls?.progress, killed })) {
                 process.stderr.write(`${line}\n`);
             }
         }
         process.off("SIGTERM", forward);
         process.off("SIGINT", forward);
-        return status;
+        const threw = [...new Set((stalls?.progress.between ?? []).flatMap(({ file }) => (file === undefined ? [] : [file])))];
+        return { status, lines: stalls === undefined ? undefined : kept, threw };
     } finally {
         release();
         removeThrowawayHome(home);
@@ -324,7 +359,7 @@ if (manual) {
         process.stderr.write("suites: --manual runs the *.eval.test.* files its filters name, and these name none (and it does not --watch)\n");
         process.exit(1);
     }
-    const status = await run(
+    const { status } = await run(
         [`--timeout=${MANUAL_TIMEOUT_MS}`, ...report("eval"), ...ignoreArgs(IGNORES)],
         chosen.manual,
         chosen.manual,
@@ -337,31 +372,64 @@ if (manual) {
 
 if (watch) {
     // One run: a watch never exits, so the second run would never start; the larger budget keeps a slow suite alive.
-    const status = await run(["--watch", `--timeout=${INTEGRATION_TIMEOUT_MS}`, ...ignoreArgs([...IGNORES, ...MANUAL_GLOBS])], filters, undefined, INTEGRATION_TIMEOUT_MS, "watch");
+    const { status } = await run(["--watch", `--timeout=${INTEGRATION_TIMEOUT_MS}`, ...ignoreArgs([...IGNORES, ...MANUAL_GLOBS])], filters, undefined, INTEGRATION_TIMEOUT_MS, "watch");
     reportStoodDown();
     process.exit(status);
 }
 
+// The two kinds this runs, each with its budget and what its run leaves to the other.
+const KINDS = {
+    unit: { timeoutMs: UNIT_TIMEOUT_MS, ignores: [...IGNORES, ...INTEGRATION_GLOBS, ...MANUAL_GLOBS] },
+    integration: { timeoutMs: INTEGRATION_TIMEOUT_MS, ignores: [...IGNORES, ...MANUAL_GLOBS] },
+};
+const argsOf = ({ timeoutMs, ignores }) => [`--timeout=${timeoutMs}`, ...ignoreArgs(ignores)];
+
 // A kind the filters chose no file of is not run at all: an empty explicit list would mean "everything" to bun.
+const NOT_RUN = { status: 0, lines: [], threw: [] };
 const unit =
-    chosen?.unit.length === 0
-        ? 0
-        : await run(
-              [`--timeout=${UNIT_TIMEOUT_MS}`, ...report("unit"), ...ignoreArgs([...IGNORES, ...INTEGRATION_GLOBS, ...MANUAL_GLOBS])],
-              chosen?.unit ?? [],
-              filesFor(false),
-              UNIT_TIMEOUT_MS,
-              "unit",
-          );
+    chosen?.unit.length === 0 ? NOT_RUN : await run([...argsOf(KINDS.unit), ...report("unit")], chosen?.unit ?? [], filesFor(false), UNIT_TIMEOUT_MS, "unit");
 const integration =
     unitOnly || chosen?.integration.length === 0
-        ? 0
-        : await run(
-              [`--timeout=${INTEGRATION_TIMEOUT_MS}`, ...report("integration"), ...ignoreArgs([...IGNORES, ...MANUAL_GLOBS])],
-              chosen?.integration ?? INTEGRATION_FILTERS,
-              filesFor(true),
-              INTEGRATION_TIMEOUT_MS,
-              "integration",
-          );
+        ? NOT_RUN
+        : await run([...argsOf(KINDS.integration), ...report("integration")], chosen?.integration ?? INTEGRATION_FILTERS, filesFor(true), INTEGRATION_TIMEOUT_MS, "integration");
 reportStoodDown();
-process.exit(unit === 0 && integration === 0 ? 0 : 1);
+
+// The failing files as the base commit has them, run as they were here, one kind after the other.
+const runThere = async (files, wrap, limitMs) => {
+    const until = Date.now() + limitMs;
+    const said = { lines: [], threw: [] };
+    for (const [kind, budget] of Object.entries(KINDS)) {
+        const own = files.filter((file) => INTEGRATION_NAME.test(file) === (kind === "integration"));
+        const left = until - Date.now();
+        if (own.length > 0 && left > 0) {
+            const { lines, threw } = await run(argsOf(budget), own.map((file) => `./${file}`), own, budget.timeoutMs, kind, { wrap, limitMs: left });
+            said.lines.push(...(lines ?? []));
+            said.threw.push(...threw);
+        }
+    }
+    return said;
+};
+
+// What a failed run says of the commit this work started from (../src/suites/base-verdict.ts). Not on CI, whose gate
+// compares with the base its own way (quarantine.mjs), nor on a terminal, whose output is not read. SUITES_BASE=0 turns
+// it off.
+const failed = [unit, integration].filter(({ status }) => status !== 0);
+if (failed.length > 0 && process.env.CI !== "true" && process.env.SUITES_BASE !== "0" && failed.every(({ lines }) => lines !== undefined)) {
+    try {
+        const { baseVerdict } = await import("../src/suites/base-verdict.ts");
+        const logs = process.env.INTENTIC_TERMINAL_LOGS_DIR ?? "";
+        const lines = await baseVerdict({
+            runs: failed,
+            cwd: process.cwd(),
+            tmp: runTmp,
+            recordDir: logs === "" || process.env.INTENTIC_TEST_OUTCOMES === "0" ? undefined : join(logs, "..", "test-outcomes"),
+            by: process.env.INTENTIC_TURN_OWNER,
+            setup: manifest.scripts?.pretest,
+            runThere,
+        });
+        process.stderr.write(lines.map((line) => `${line}\n`).join(""));
+    } catch (error) {
+        process.stderr.write(`suites: could not look at the base commit (${error instanceof Error ? error.message : String(error)})\n`);
+    }
+}
+process.exit(unit.status === 0 && integration.status === 0 ? 0 : 1);

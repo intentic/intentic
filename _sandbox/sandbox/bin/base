@@ -17,10 +17,10 @@
 // (git bisect run's convention). Every other verb exits 0, or 2 with the reason on stdout, where agents read.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { constants } from "node:os";
-import { join, relative } from "node:path";
+import { constants, tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 
 // Overridable only so a suite can stand the command up against a stub daemon.
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
@@ -49,9 +49,11 @@ resolves here (a sha, HEAD~3, a tag).
 
 A base is shared by every conversation at that commit, so never edit it: it is restored to its commit each time one
 is handed out. Its Cargo targets are seeded from a build that already ran (yours first), so a first build there
-compiles the workspace's own crates and reuses its dependencies. A JavaScript base has no node_modules of its own:
-run its install there first (base run pnpm install --offline). Builds run where the base stands, so a "before"
-binary keeps working as long as the base does: one nobody asks for in a day is removed.
+compiles the workspace's own crates and reuses its dependencies. A JavaScript base has no node_modules of its own, so
+a command run in one sees your checkout's node_modules and dist folders there; what it writes into them is its own and
+goes with it. Dependencies that differ between the two need the base's own install (base run pnpm install --offline),
+which every later command there then uses. Builds run where the base stands, so a "before" binary keeps working as
+long as the base does: one nobody asks for in a day is removed.
 
 Before and after, one command each:
   base run cargo test -p engine        # at the fork point
@@ -175,7 +177,7 @@ const ensure = async (at, code) => {
     if (!existsSync(dir)) {
         die(`${where.rel} does not exist at ${base.commit.slice(0, 12)}: there is no earlier version of this folder. Run from one that existed then.`, code);
     }
-    return { base, dir };
+    return { base, dir, top: where.top };
 };
 
 const warmNote = (base) =>
@@ -186,14 +188,79 @@ const describe = (base, verb) => {
     return lines.join("\n");
 };
 
+// THE INSTALL IS THE CHECKOUT'S (2026-12-26). A base is tracked files alone, so a JavaScript command found no
+// node_modules in it: 43 of 108 `base run` test commands in two weeks of transcripts stopped there, and the installs that
+// followed took up to three minutes. For one command, each node_modules and dist folder git ignores in the checkout is
+// laid over its place in the base, in a mount namespace of that command's own: the base's sources with the checkout's
+// install. Its links between packages are relative, so they lead to the base's packages. Writes go to memory and end with
+// the command, which is why an install is run without them.
+const SHOWN = new Set(["node_modules", "dist"]);
+const INSTALLS = /^(?:i|install|ci|add|remove|rm|update|up|import|rebuild|dedupe|prune)$/;
+const PACKAGE_MANAGERS = new Set(["pnpm", "npm", "yarn", "bun"]);
+
+const installs = ([command = "", ...args]) => PACKAGE_MANAGERS.has(basename(command)) && args.some((arg) => INSTALLS.test(arg));
+
+const filled = (dir) => {
+    try {
+        return readdirSync(dir).length > 0;
+    } catch {
+        // a folder that is not there holds nothing
+        return false;
+    }
+};
+
+// The checkout's folders to show, by their path in it: none where the base has an install of its own.
+const shownFolders = (top, base) => {
+    if (process.platform !== "linux" || filled(join(base, "node_modules"))) {
+        return [];
+    }
+    const listed = spawnSync("git", ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"], { cwd: top, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return (listed.stdout ?? "")
+        .split("\0")
+        .filter((path) => path.endsWith("/"))
+        .map((path) => path.slice(0, -1))
+        .filter((path) => SHOWN.has(basename(path)) && existsSync(join(base, dirname(path))) && !filled(join(base, path)));
+};
+
+// A field of an fstab line, which splits at blanks, and an overlay's option, which splits at commas and colons.
+const field = (text) => text.replaceAll(/[\\\s]/g, (character) => `\\${character.charCodeAt(0).toString(8).padStart(3, "0")}`);
+const layer = (path) => path.replaceAll(/[\\,:]/g, "\\$&");
+
+// The command that runs another with those folders in place, and the scratch directory to remove after it.
+const showing = (top, base, folders) => {
+    const scratch = mkdtempSync(join(tmpdir(), "base-run-"));
+    const ram = join(scratch, "ram");
+    mkdirSync(ram);
+    const table = folders.map((path, index) => {
+        const [upper, work] = ["upper", "work"].map((name) => join(ram, String(index), name));
+        mkdirSync(join(base, path), { recursive: true });
+        return { made: [upper, work], line: `base ${field(join(base, path))} overlay ${field(`lowerdir=${layer(join(top, path))},upperdir=${layer(upper)},workdir=${layer(work)}`)} 0 0` };
+    });
+    writeFileSync(join(scratch, "fstab"), `${table.map(({ line }) => line).join("\n")}\n`);
+    writeFileSync(join(scratch, "made"), table.flatMap(({ made }) => made.map((dir) => `${dir}\0`)).join(""));
+    // The command starts whatever the mounts said: without them it says what it is missing itself.
+    const script = [
+        `cd "$1" && shift 1 && scratch=$1 && shift 1`,
+        `{ mount -t tmpfs -o mode=700 base "$scratch/ram" && xargs -0 mkdir -p < "$scratch/made" && mount -a --fstab "$scratch/fstab"; } || echo "base: could not show this checkout's node_modules and dist there" >&2`,
+        `cd "$PWD" && exec "$@"`,
+    ].join("\n");
+    return { scratch, wrap: (dir) => ["unshare", "--mount", "--propagation", "private", "sh", "-c", script, "base", dir, scratch] };
+};
+
 const run = async (args) => {
     const { flags, rest } = parse(args, NO_BASE);
     if (rest.length === 0) {
         die(`run needs a command\n\n${USAGE}`, NO_BASE);
     }
-    const { base, dir } = await ensure(flags.at, NO_BASE);
+    const { base, dir, top } = await ensure(flags.at, NO_BASE);
     process.stderr.write(`${describe(base, base.created ? "made" : "in")}\n`);
-    const [command, ...commandArgs] = rest;
+    const folders = installs(rest) ? [] : shownFolders(top, base.path);
+    const shown = folders.length === 0 ? undefined : showing(top, base.path, folders);
+    if (shown !== undefined) {
+        process.stderr.write("base: node_modules and dist there are this checkout's, for this command alone\n");
+        process.on("exit", () => rmSync(shown.scratch, { recursive: true, force: true }));
+    }
+    const [command, ...commandArgs] = [...(shown?.wrap(dir) ?? []), ...rest];
     const child = spawn(command, commandArgs, { cwd: dir, stdio: "inherit", env: { ...process.env, INTENTIC_BASE: base.path, INTENTIC_BASE_COMMIT: base.commit } });
     // The command owns the terminal: an interrupt reaches it from there, and this waits for its answer. A signal sent
     // to this process alone is passed on.

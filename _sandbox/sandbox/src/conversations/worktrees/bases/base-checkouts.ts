@@ -35,7 +35,8 @@ import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 //   restored to its commit, so a stray edit lasts until the next ask.
 // - Builds write into it (its own `target/`), which is what keeps a "before" binary's embedded paths alive as long as
 //   the base is. Nothing is mirrored in from the main checkout: an install run there would write through a link into the
-//   main checkout's node_modules, so a JavaScript base gets its own install (`base run pnpm install --offline`).
+//   main checkout's node_modules. A command run there sees the asking checkout's node_modules and dist through mounts of
+//   its own (bin/base); `base run pnpm install --offline` gives the base an install of its own.
 
 export const basesRoot = (historyRoot: string): string => join(historyRoot, "bases");
 

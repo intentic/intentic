@@ -7,8 +7,9 @@
 // check already knows what is stale; this builds just that (emit-declarations takes the packages), once, and answers
 // with what it did, so the run that follows reads a current dist. A rebuild that fails leaves the old warning to say it.
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { REBUILD, staleDist, staleDistWarning } from "./dist-staleness.mjs";
+import { markBuilt, REBUILD, staleDist, staleDistWarning } from "./dist-staleness.mjs";
 import { root } from "../../checks/lib/repo.mjs";
 
 // Generous for the whole set (p90 41 s in agents' worktrees); a scoped one is usually seconds.
@@ -31,6 +32,9 @@ export const rebuildStale = (stale) => {
             const said = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(-3).join(" | ");
             return { ok: false, seconds: Math.round((Date.now() - started) / 1000), failed: `${command}${said === "" ? "" : `: ${said}`}` };
         }
+    }
+    for (const { dir } of stale) {
+        markBuilt(join(root, dir), started);
     }
     return { ok: true, seconds: Math.round((Date.now() - started) / 1000) };
 };

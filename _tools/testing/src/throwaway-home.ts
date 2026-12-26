@@ -27,6 +27,14 @@ export const makeThrowawayHome = (realHome: string = homedir(), note: (line: str
     return home;
 };
 
+/**
+ * Where bun keeps the sources it has transpiled, by a hash of each: the caller's own, as a bare `bun test` finds it under
+ * the real home. With the throwaway one bun met an empty cache on every run and transpiled each large dependency again,
+ * half to three quarters of a CPU second a test process (web and sandbox suites, December 2026).
+ */
+export const transpilerCache = (env: NodeJS.ProcessEnv = process.env, realHome: string = homedir()): string =>
+    env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] ?? join(env["BUN_INSTALL"] ?? join(realHome, ".bun"), "install", "cache", "@t@");
+
 // The link goes first, on its own: removing a link (a junction included) removes the link and never what it points at,
 // and the recursive removal after it then finds no way into the real ~/.cache, whatever it would do on meeting a link.
 export const removeThrowawayHome = (home: string): void => {

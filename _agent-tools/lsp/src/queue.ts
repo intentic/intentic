@@ -1,31 +1,25 @@
 import { accessSync, constants } from "node:fs";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import type { QueuedRun } from "./checker.js";
+import { isObject, type JsonObject } from "./json-object.js";
 
-// THE SANDBOX'S HEAVY-COMMAND QUEUE FOR A CHECK SOMEONE ASKED FOR (2026-12-08). The native compiler over a large project
-// is as heavy as anything an agent runs: on `_sandbox/sandbox` that day it took 13-16 s and 5.6-6.8 GiB resident. The
-// heavy-command table (@intentic/constants heavy-rules.cjs) catches node programs and the wrapped native ones (pnpm, bun,
-// cargo) as they start; this binary, spawned by its path, is neither, so `lsp diag` ran it unqueued into whatever memory
-// was free, under the post-edit hook's 30 s limit, and from 2026-11-24 to 12-08 that refused it in 9 conversations with
-// "the checker did not answer within 30s" while the host was short of memory. So the CLI starts it behind queue-run,
-// as heavy-slot.mjs does for a script the table cannot name: the memory gate first (the daemon prices a run at what the
-// same check took last time), then a slot in a lane of its own, so it never waits behind a build.
+// The sandbox's heavy-command queue, for a check someone asked for. The heavy-command table (@intentic/constants
+// heavy-rules.cjs) catches commands as a shell or node starts them; a checker spawned by its path is neither, so the CLI
+// starts it behind queue-run itself, as heavy-slot.mjs does for a script the table cannot name: the memory gate first
+// (the daemon prices a run at what the same check took last time), then a slot in a lane of its own, so it never waits
+// behind a build. Unqueued, checks started into whatever memory was free and were refused at their time limit in 9
+// conversations between 2026-11-24 and 12-08.
 
-// A lane of its own, two at once: the table's `vue-typecheck-changed`, a Vue package's changed-files check, has the same
-// shape for the same kind of work.
+// A lane of its own, two at once.
 const POOL = "lsp-diag";
 const LIMIT = 2;
 // The table's shipped settings (heavy-rules.cjs), for a spec that leaves one out.
 const SHIPPED = { waitSeconds: 900, memoryGateSeconds: 120, maxHoldSeconds: 1800 };
 
 /** How long a run the queue holds may take, its waits included: up to the table's 900 s for a slot and, short of memory,
- *  as long again at the gate's floor, then the run itself. It ends a hang, it does not cap honest work: vue-check.ts gives
- *  its queued runs the same 30 minutes. */
+ *  as long again at the gate's floor, then the run itself. It ends a hang, it does not cap honest work. */
 export const QUEUED_RUN_TIMEOUT_MS = 30 * 60_000;
 
-type JsonObject = { readonly [key: string]: JsonValue };
-
-const isObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 const isSeconds = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isPath = (value: JsonValue | undefined): value is string => typeof value === "string" && value !== "";
 

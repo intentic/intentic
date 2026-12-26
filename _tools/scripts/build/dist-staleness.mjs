@@ -8,7 +8,7 @@
 // packages one package reads, its workspace dependencies all the way down), and says the command that rebuilds them.
 // Exits 1 when something is stale, 0 otherwise.
 import { spawnSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync, utimesSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { packages, root, SKIP_DIRS, TEST_FILE } from "../../checks/lib/repo.mjs";
@@ -19,8 +19,10 @@ const OWN_BUILD = new Map([["_shared/extension-ui", "pnpm --filter @intentic/ext
 // A package a type checker reads from dist: its exports (or `types`) name declarations there. One whose dist is a bundle
 // with no declarations (a widget built by vite) types nothing for its dependents, so its age misleads no one.
 const readsDeclarations = (pkg) => /"\.\/dist\/[^"]+\.d\.[cm]?ts"/u.test(JSON.stringify([pkg.exports, pkg.types, pkg.typings]));
-// What compiles into dist: a test file never does.
+// What compiles into dist: a test file never does, nor a hand-written declaration (constants types its .mjs files with
+// `.d.mts` ones), which stayed newer than the dist whatever was rebuilt.
 const SOURCE = /\.(?:[cm]?ts|tsx|vue)$/u;
+const DECLARATION = /\.d\.[cm]?ts$/u;
 
 // The newest file under `dir` that `wanted` accepts, as `{ path, mtimeMs }`, or undefined for none (or no directory).
 const newest = (dir, wanted) => {
@@ -45,7 +47,7 @@ const newest = (dir, wanted) => {
     return found;
 };
 
-const isSource = (name) => SOURCE.test(name) && !TEST_FILE.test(name) && !name.endsWith(".d.ts");
+const isSource = (name) => SOURCE.test(name) && !TEST_FILE.test(name) && !DECLARATION.test(name);
 
 // The workspace packages `start` reads, its own dependencies and theirs, by manifest; `start` itself included.
 export const dependencyClosure = (start, all) => {
@@ -76,6 +78,18 @@ const changedSince = (dir, since) => {
         return true;
     }
     return log.stdout.trim() !== "" || status.stdout.trim() !== "";
+};
+
+/** Dates a dist just rebuilt to when its rebuild began. The compiler leaves a file whose text came out the same alone, so
+ *  a change that emits nothing new kept the package stale, and every run after it rebuilt it again: up to nine times in
+ *  one conversation, December 2026. The file dated is one no compiler reads. */
+export const markBuilt = (dir, startedMs) => {
+    const dist = join(dir, "dist");
+    const built = newest(dist, () => true);
+    const file = newest(dist, (name) => !DECLARATION.test(name)) ?? built;
+    if (file !== undefined && built.mtimeMs < startedMs) {
+        utimesSync(file.path, startedMs / 1000, startedMs / 1000);
+    }
 };
 
 /** The packages read from dist whose dist is missing or older than a source file, each with why. `forPackage` (a

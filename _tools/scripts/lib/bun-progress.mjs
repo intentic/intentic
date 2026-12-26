@@ -160,10 +160,15 @@ export const watchProgress = (
         err = process.stderr,
         // false only reads the output, for a run whose stalls nobody ends (off CI): what it read still explains a failure.
         judge = true,
+        // Handed every line as it is read, its colours removed.
+        seen,
     },
 ) => {
     const progress = createProgress(expected);
-    const onLine = (line) => observe(progress, line);
+    const onLine = (line) => {
+        observe(progress, line);
+        seen?.(line.replace(ANSI, "").trimEnd());
+    };
     lines(child.stdout, out, onLine);
     lines(child.stderr, err, onLine);
     let decided;

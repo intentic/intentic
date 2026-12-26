@@ -7,8 +7,9 @@
 //
 // One file per run, never a shared file rewritten: concurrent filters across a sandbox's conversations each write their
 // own, by rename, so a reader never meets half of one. The name carries what a lookup needs before opening anything:
-// `<sha12>-<b|w>-<base36 ms>-<random>.json`, `b` for a baseline. Bounded by count and age, work runs pruned before
-// baselines. Node builtins only, like every module the filter loads.
+// `<sha12>-<c|w>-<base36 ms>-<random>.json`, `c` for a baseline. Bounded by count and age, work runs pruned before
+// baselines. Until 2026-12-26 a baseline was `b`, and most of those were of trees that were not their commit's
+// (test-digest.mjs RUNNERS), so a `b` is read as a work run and goes with them. Node builtins only, like every module the filter loads.
 
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -27,7 +28,7 @@ const KEEP_FAILURES = 200;
 const COMMAND_MAX = 300;
 // Baseline files a lookup or a listing opens at most, newest first.
 const READ_MAX = 200;
-const NAME = /^([0-9a-f]{12})-([bw])-([0-9a-z]+)-[0-9a-f]+\.json$/;
+const NAME = /^([0-9a-f]{12})-([bcw])-([0-9a-z]+)-[0-9a-f]+\.json$/;
 
 // The short hash a passing test is kept under.
 const passKey = (id) => createHash("sha1").update(id).digest("hex").slice(0, 8);
@@ -37,7 +38,7 @@ export const passedIn = (run, id) => ` ${run.passed} `.includes(` ${passKey(id)}
 
 const entryOf = (name) => {
     const match = NAME.exec(name);
-    return match === null ? undefined : { name, sha12: match[1], baseline: match[2] === "b", at: Number.parseInt(match[3], 36) };
+    return match === null ? undefined : { name, sha12: match[1], baseline: match[2] === "c", at: Number.parseInt(match[3], 36) };
 };
 
 // Every run file's name, parsed, newest first; none when the directory is not there.
@@ -133,7 +134,7 @@ const readRun = (dir, entry) => {
 export const recordRun = (dir, run, now = Date.now(), keep = KEEP) => {
     try {
         mkdirSync(dir, { recursive: true });
-        const name = `${run.sha.slice(0, 12)}-${run.baseline ? "b" : "w"}-${now.toString(36)}-${randomBytes(4).toString("hex")}.json`;
+        const name = `${run.sha.slice(0, 12)}-${run.baseline ? "c" : "w"}-${now.toString(36)}-${randomBytes(4).toString("hex")}.json`;
         const passes = run.tests.filter((test) => test.outcome === "pass").slice(0, KEEP_PASSES);
         const body = {
             v: 1,

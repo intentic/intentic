@@ -65,6 +65,43 @@ const SHELL_ONLY = new Set(["time", "exec", "command"]);
 
 const programName = (word) => word?.value.split("/").at(-1) ?? "";
 
+// What a baseline may be read from. A run is filed as its commit's only where the line shows it ran that commit's
+// files: the tree is looked at once the command is over, and a line that edits a file, runs the tests and puts the file
+// back ends on a clean tree. 2026-12-26: of the 216 baselines the record held, most came from lines this could not
+// read, filed under the folder they started in, whose own repository was clean while the tests ran in one nested in it;
+// others from a deliberate break, or from tests run in a container. Their failures were then said to be main's.
+const RUNNERS = new Set(["suites", "bun", "bunx", "pnpm", "pnpx", "npm", "npx", "yarn", "cargo", "vitest", "jest", "pytest", "py.test", "tox", "nox", "go", "deno", "make", "just"]);
+// Programs that start the one after their own options, in place of the shell.
+const STARTERS = new Set(["timeout", "time", "exec", "command", "env", "nice"]);
+// What may stand beside the test command: it prints, reads or waits, and leaves the tree as it is.
+const LEAVE_TREE = new Set(["cd", "export", "echo", "printf", "cat", "grep", "egrep", "rg", "ls", "head", "tail", "wc", "sort", "uniq", "cut", "date", "uptime", "free", "ps", "pgrep", "sleep", "true", "false", ":", "set", "pwd", "which", "jq"]);
+// Options that move a runner to another folder than the one the line stands in.
+const ELSEWHERE = /^(?:--manifest-path|--dir|--cwd|--prefix|--directory|-C)(?:=|$)/;
+// What a redirection may write without touching a checkout: a descriptor, a device or the temp directory.
+const OUTSIDE = /^(?:\d+$|-$|\/dev\/|\/tmp\/)/;
+
+// The program a stage runs, past its assignments and whatever only starts it.
+const programOf = (stage) => {
+    let index = stage.findIndex((word) => !ASSIGNMENT.test(word.raw));
+    while (index !== -1 && STARTERS.has(programName(stage[index]))) {
+        index = stage.findIndex((word, at) => at > index && !ASSIGNMENT.test(word.raw) && !/^(?:-|\d)/.test(word.raw));
+    }
+    return index === -1 ? "" : programName(stage[index]);
+};
+
+// Whether a stage writes a file a checkout may hold.
+const writesFile = (stage) =>
+    stage.some((word, index) => {
+        const mark = REDIRECT.exec(word.raw)?.[0];
+        return mark !== undefined && mark.includes(">") && !OUTSIDE.test(word.raw.slice(mark.length) || (stage[index + 1]?.raw ?? ""));
+    });
+
+// Whether a line shows that its one test command ran the files of the folder it stood in, as they were.
+const showsItsTree = (commands, run) =>
+    RUNNERS.has(programOf(run.stage)) &&
+    !run.stage.some((word) => ELSEWHERE.test(word.raw)) &&
+    commands.every(({ stages }) => stages.every((stage) => !writesFile(stage) && (stage === run.stage || LEAVE_TREE.has(programOf(stage)))));
+
 // Whether a pipeline stage runs tests: a runner among its unquoted words, run by a program that does not only print or
 // edit.
 const runsTests = (stage) => {
@@ -87,20 +124,21 @@ const cdTarget = (words, dir, previous) => {
     return resolve(dir, target.raw.startsWith("~") ? target.value.replace(/^~(?=\/|$)/, homedir()) : target.value);
 };
 
-// `base run [--at <commit>] [--] <command>`: the commit `--at` named (undefined for the fork point); undefined for a
-// stage `base` does not run.
+// `base run [--at <commit>] [--] <command>`: the commit `--at` named (undefined for the fork point), and how many words
+// stand before the command; undefined for a stage `base` does not run.
 const baseRunOf = (words) => {
     const start = words.findIndex((word) => !ASSIGNMENT.test(word.raw));
     if (programName(words[start]) !== "base" || words[start + 1]?.value !== "run") {
         return undefined;
     }
     let at;
-    for (let index = start + 2; index < words.length && words[index].value.startsWith("--at"); index += 1) {
+    let index = start + 2;
+    for (; index < words.length && words[index].value.startsWith("--at"); index += 1) {
         const flag = words[index].value;
         at = flag === "--at" ? words[index + 1]?.value : flag.slice("--at=".length);
         index += flag === "--at" ? 1 : 0;
     }
-    return { at };
+    return { at, words: words[index]?.value === "--" ? index + 1 : index };
 };
 
 // A test stage as a command of its own: its words without their redirections or the shell's own `time` and `exec`, its
@@ -125,8 +163,8 @@ const aloneOf = (stage, exported) => {
  * directory every `cd` before it leads to, whether `base run` ran it (and at what `--at` named), and its stage alone,
  * without what is piped after it or its redirections (`alone`). `alone` is absent where two commands run tests or the
  * runner reads a pipe, and `mixed` says two ran in different places (`base run cargo test; cargo test`), whose output
- * no one record can hold. Undefined where the line cannot be split safely or no runner is in plain sight in it; the
- * caller then follows only its leading `cd`s.
+ * no one record can hold. `plain` says the line shows whose files the tests read (showsItsTree). Undefined where the line
+ * cannot be split safely or no runner is in plain sight in it; the caller then follows only its leading `cd`s.
  */
 const testRunOf = (command, cwd) => {
     const commands = shellCommands(command);
@@ -163,14 +201,15 @@ const testRunOf = (command, cwd) => {
     const base = baseRunOf(run.stage);
     const mixed = runs.some((other) => other.dir !== run.dir || (baseRunOf(other.stage) === undefined) !== (base === undefined));
     const alone = runs.length === 1 && run.first && base === undefined ? aloneOf(run.stage, run.exported) : undefined;
-    return { dir: existsSync(run.dir) ? run.dir : cwd, base, alone, mixed };
+    const plain = existsSync(run.dir) && (base === undefined ? runs.length === 1 && showsItsTree(commands, run) : RUNNERS.has(programOf(run.stage.slice(base.words))));
+    return { dir: existsSync(run.dir) ? run.dir : cwd, base, alone, mixed, plain };
 };
 
 // A line `testRunOf` cannot read: its leading `cd`s, `base run` only at the front of what follows them, and no command
 // named to record a baseline with.
 const leadingRunOf = (command, cwd) => {
     const { dir, rest } = leadingCds(command, cwd);
-    return { dir, base: BASE_RUN.test(rest) ? { at: undefined } : undefined, alone: undefined, mixed: false };
+    return { dir, base: BASE_RUN.test(rest) ? { at: undefined } : undefined, alone: undefined, mixed: false, plain: false };
 };
 
 const shellWord = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
@@ -221,20 +260,41 @@ const mainRefOf = (top) => {
 const treeHash = (top, status) => createHash("sha1").update(git(top, ["diff", "HEAD", "--no-ext-diff", "--binary"]) ?? "").update(status).digest("hex").slice(0, 12);
 
 /**
- * Where a command ran, as git sees it: the checkout, its repository's name, HEAD, whether the tree is clean (else a
- * hash of its changes), the main line and the fork point from it, and whether HEAD is on that line. Undefined outside
- * a repository or when git does not answer.
+ * Where a folder stands, as git sees it: the checkout, its repository's name, HEAD, the main line and the fork point
+ * from it. Undefined outside a repository or when git does not answer.
  */
-const treeState = (cwd) => {
+export const placeOf = (cwd) => {
     const head = git(cwd, ["rev-parse", "--show-toplevel", "--git-common-dir", "HEAD"])?.trim().split("\n");
-    const status = head?.length === 3 ? git(head[0], ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) : undefined;
-    if (head === undefined || status === undefined) {
+    if (head?.length !== 3) {
         return undefined;
     }
     const [top = "", common = "", sha = ""] = head;
     const mainRef = mainRefOf(top);
     const fork = mainRef === undefined ? undefined : git(top, ["merge-base", "HEAD", mainRef])?.trim();
-    return { top, repo: repoName(resolve(cwd, common), top), sha, clean: status === "", tree: status === "" ? "clean" : treeHash(top, status), mainRef, fork, onMain: fork === sha };
+    return { top, repo: repoName(resolve(cwd, common), top), sha, mainRef, fork };
+};
+
+// The place a command ran, with whether its tree is clean (else a hash of its changes) and whether HEAD is on the main
+// line.
+const treeState = (cwd) => {
+    const place = placeOf(cwd);
+    const status = place === undefined ? undefined : git(place.top, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
+    if (place === undefined || status === undefined) {
+        return undefined;
+    }
+    return { ...place, clean: status === "", tree: status === "" ? "clean" : treeHash(place.top, status), onMain: place.fork === place.sha };
+};
+
+// Whether the tests that ran are files of the repository at `top`: every file they name is one git tracks there, or,
+// for a runner that names none, the folder they ran in holds some. A repository nested in this one, or shown in its
+// place from the main tree, is ignored here, so its tests' files are not.
+const testsAreOf = (top, dir, tests) => {
+    const files = [...new Set(tests.flatMap((test) => (test.file === undefined ? [] : [test.file])))];
+    if (files.length === 0) {
+        return (git(dir, ["ls-files", "-z", "--", "."]) ?? "") !== "";
+    }
+    const tracked = new Set((git(top, ["ls-files", "-z", "--", ...files]) ?? "").split("\0"));
+    return files.every((file) => tracked.has(file));
 };
 
 // A test file as the repository names it, wherever the runner printed it from: the nearest directory from `cwd` up to
@@ -255,7 +315,7 @@ const repoFile = (file, cwd, top) => {
 };
 
 /** A test's id across runs: `crate name` for Rust, `file > name` for a JS runner, the runner's own node id otherwise. */
-const testId = (test) => {
+export const testId = (test) => {
     if (test.suite !== undefined) {
         return `${test.suite} ${test.name}`;
     }
@@ -263,7 +323,7 @@ const testId = (test) => {
 };
 
 // The recorded baseline that stands for the fork point: its own, else the nearest recorded main commit within reach.
-const baselineFor = (dir, top, fork) => {
+export const baselineFor = (dir, top, fork) => {
     const exact = baselinesAt(dir, fork);
     if (exact.length > 0) {
         return { sha: fork, runs: exact, ahead: 0, behind: 0 };
@@ -280,7 +340,7 @@ const baselineFor = (dir, top, fork) => {
     return runs.length === 0 ? undefined : { sha, runs, ahead: best.ahead, behind: best.behind };
 };
 
-const ago = (ms) => {
+export const seenAgo = (ms) => {
     const minutes = Math.max(0, Math.round(ms / 60_000));
     if (minutes < 60) {
         return `${minutes}m ago`;
@@ -289,11 +349,11 @@ const ago = (ms) => {
     return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 };
 
-const mainAt = (sha) => `main@${sha.slice(0, SHORT_SHA)}`;
+export const mainAt = (sha) => `main@${sha.slice(0, SHORT_SHA)}`;
 
 // A baseline run's failure is this test's: the same id, or the same name where either side ran without its suite or
 // file (a run piped through grep loses the line that names them).
-const sameTest = (failure, test) => failure.id === test.id || failure.id === test.name || (test.id === test.name && failure.name === test.name);
+export const sameTest = (failure, test) => failure.id === test.id || failure.id === test.name || (test.id === test.name && failure.name === test.name);
 
 // When a "new" failure names the load it ran at: this run's load per core at or above LOADED, and at least LOAD_RATIO
 // times that of the baseline run that passed the test at the highest load. Below either, the two runs are close enough
@@ -308,7 +368,7 @@ const loadText = (load) => `${load.one.toFixed(1)}/${load.cores}`;
 // The machine's load as a run ends: the 1-minute load average over the cores it is shared by. A container reads the
 // host's load average, so the count is the host's (os.cpus), not the container's share. Undefined where there is no
 // load average (Windows reports zeros).
-const machineLoad = () => {
+export const machineLoad = () => {
     const [one = Number.NaN] = loadavg();
     const cores = cpus().length;
     return process.platform === "win32" || !Number.isFinite(one) || cores === 0 ? undefined : { one: Math.round(one * 100) / 100, cores };
@@ -334,7 +394,7 @@ const verdictOf = (test, known, load, now) => {
     const passes = known.runs.filter((run) => passedIn(run, test.id));
     if (failedThere !== undefined) {
         const flaky = passes.length > 0 ? "; it passed there too, so flaky" : "";
-        return { rank: 2, kind: "main", label: `also fails at ${at} (seen ${ago(now - failedThere.at)}${flaky})` };
+        return { rank: 2, kind: "main", label: `also fails at ${at} (seen ${seenAgo(now - failedThere.at)}${flaky})` };
     }
     if (passes.length === 0) {
         return { rank: 1, kind: "unrun", label: `not run at ${at}: no recorded run there includes it` };
@@ -444,6 +504,10 @@ const runPlace = (base, cwd) => {
     return { ...tree, sha, clean: true, tree: "clean", onMain };
 };
 
+// `suites` says itself which failures also happen at the base (@intentic/testing base-verdict.ts), having run there what
+// the record lacked, so the digest of its output does not say it again.
+const SAID_BY_RUNNER = /^suites: (?:at \S+@[0-9a-f]{9}, where|this checkout is )/;
+
 /**
  * One test command's digest, and its run recorded under `dir`: "" when the command runs no tests, its output names
  * none, or it failed none. `lines` is the output cleaned of ANSI; `narrowed` says a pipeline stage may have dropped some
@@ -464,7 +528,7 @@ export const testDigest = (lines, { command, cwd, dir, by, narrowed = false, now
         return { ...named, id: testId(named) };
     });
     const ranAt = load ?? machineLoad();
-    const recordedBaseline = where !== undefined && where.clean && where.onMain;
+    const recordedBaseline = where !== undefined && where.clean && where.onMain && run.plain && (run.base !== undefined || testsAreOf(where.top, run.dir, tests));
     if (dir !== undefined && where !== undefined) {
         const partial = narrowed || !parsed.summarized;
         recordRun(dir, { ...where, baseline: recordedBaseline, command, by, runners: parsed.runners, partial, counts: parsed.counts, tests, load: ranAt }, now);
@@ -473,6 +537,7 @@ export const testDigest = (lines, { command, cwd, dir, by, narrowed = false, now
     if (failures.length === 0 && parsed.counts.failed === 0) {
         return "";
     }
-    const known = recordedBaseline || dir === undefined || where?.fork === undefined ? undefined : baselineFor(dir, where.top, where.fork);
-    return render({ parsed, failures, where, known, recordedBaseline, recording: dir !== undefined, run, cwd, hasBase, load: ranAt, now });
+    const said = lines.some((line) => SAID_BY_RUNNER.test(line));
+    const known = said || recordedBaseline || dir === undefined || where?.fork === undefined ? undefined : baselineFor(dir, where.top, where.fork);
+    return render({ parsed, failures, where, known, recordedBaseline, recording: dir !== undefined && !said, run, cwd, hasBase, load: ranAt, now });
 };

@@ -80,7 +80,7 @@ test("a run on a clean tree at main is recorded as that commit's baseline, and s
             "✗ game scenery::a: scenery::a broke (src/lib.rs:7:5)",
         ].join("\n"),
     );
-    expect(readdirSync(record).filter((name) => name.includes("-b-"))).toHaveLength(1);
+    expect(readdirSync(record).filter((name) => name.includes("-c-"))).toHaveLength(1);
     expect(mainBaselines(record)).toEqual([
         {
             repo: "game",
@@ -235,10 +235,52 @@ test("`base run` from a worktree with changes is recorded at the fork point, as 
     for (const command of ["cd crates && base run cargo test", "sed -i 's/a/b/' lib.rs && RUST_LOG=1 base run cargo test 2>&1 | tail"]) {
         expect(testDigest(failing, { command, cwd: work, dir: record, now: T0 })).toContain(`ran on a clean tree at main@${short(main)}: recorded as its baseline`);
     }
-    expect(readdirSync(record).filter((name) => name.startsWith(`${main.slice(0, 12)}-b-`))).toHaveLength(3);
+    expect(readdirSync(record).filter((name) => name.startsWith(`${main.slice(0, 12)}-c-`))).toHaveLength(3);
     // A line that ran the tests both at the base and here holds two runs' output: neither record can have it.
     testDigest(failing, { command: "base run cargo test; cargo test", cwd: work, dir: record, now: T0 });
     expect(readdirSync(record)).toHaveLength(3);
+});
+
+const bunRun = (file: string, title: string): string[] =>
+    ["bun test v1.5.0 (9749a871a)", "", `${file}:`, "error: expect(received).toBe(expected)", `(fail) ${title} [1.00ms]`, "", " 0 pass", " 1 fail", "Ran 1 test across 1 file. [9.00ms]"];
+
+// 2026-12-26: agents were told of their own broken trees that "these fail at main itself".
+test("a run is a commit's baseline only where the line shows it tested that commit's files as they were", () => {
+    const { repo, record } = repository();
+    writeFileSync(join(repo, "a.test.ts"), "");
+    writeFileSync(join(repo, ".gitignore"), "nested/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "a test, and a folder with a repository of its own");
+    mkdirSync(join(repo, "nested"));
+    writeFileSync(join(repo, "nested", "b.test.ts"), "");
+    const isBaseline = (command: string, lines: string[]): boolean => testDigest(lines, { command, cwd: repo, dir: record, now: T0, load: CALM }).includes("recorded as its baseline");
+    const own = bunRun("a.test.ts", "adds");
+    expect(isBaseline("timeout 100 bun test a.test.ts 2>&1 | tail -40", own)).toBe(true);
+    expect(isBaseline("uptime; TZ=UTC bun test a.test.ts > /tmp/out.txt 2>&1; tail /tmp/out.txt", own)).toBe(true);
+    for (const line of [
+        // It may have changed a file for the run and put it back: the tree is only looked at afterwards.
+        "cp a.ts /tmp/a.ts && sed -i s/1/2/ a.ts && bun test a.test.ts; cp /tmp/a.ts a.ts",
+        "echo 'export {}' > a.ts; bun test a.test.ts; git checkout a.ts",
+        // Not split into commands, so not known to have run here.
+        "for i in 1 2; do bun test a.test.ts; done",
+        // Tests of another tree: a container's, another folder's.
+        "docker exec rig bun test a.test.ts",
+        "pnpm --dir /elsewhere test a.test.ts",
+    ]) {
+        expect({ line, baseline: isBaseline(line, own) }).toEqual({ line, baseline: false });
+    }
+    // A file of the nested repository, which this one's clean tree says nothing of, and one that is nowhere here.
+    expect(isBaseline("cd nested && bun test b.test.ts", bunRun("b.test.ts", "adds"))).toBe(false);
+    expect(isBaseline("bun test src/c.test.ts", bunRun("src/c.test.ts", "adds"))).toBe(false);
+});
+
+test("a run that says itself what fails at the base is not told so again", () => {
+    const { repo, record } = repository();
+    const work = worktree(repo, "eel");
+    const lines = [...bunRun("a.test.ts", "adds"), "suites: at main@012345678, where this work started (run there now, 1.2 s):", "  also fails there: a.test.ts > adds"];
+    expect(testDigest(lines, { command: "suites a.test.ts", cwd: work, dir: record, now: T0, hasBase: true })).toBe(
+        ["--- tests: 1 failed, 0 passed (bun)", "✗ a.test.ts > adds: error: expect(received).toBe(expected)"].join("\n"),
+    );
 });
 
 test("a baseline a few commits from the fork point stands in for it, and says how far", () => {
@@ -293,7 +335,7 @@ test("past its bounds the record drops the oldest work runs first, and keeps bas
     const order = [true, false, true, false, false];
     order.forEach((baseline, index) => recordRun(record, run(baseline), T0 + index * MINUTE, keep));
     const kept = readdirSync(record).map((name) => name.split("-")[1]);
-    expect(kept.toSorted()).toEqual(["b", "b", "w"]);
+    expect(kept.toSorted()).toEqual(["c", "c", "w"]);
     // The work run kept is the newest one.
     expect(readdirSync(record).filter((name) => name.includes("-w-"))).toEqual([expect.stringContaining(`-w-${(T0 + 4 * MINUTE).toString(36)}-`)]);
 });

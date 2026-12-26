@@ -17,7 +17,7 @@ description: Rename a TypeScript/JavaScript symbol across the project, or read c
 
 # lsp: TypeScript rename & diagnostics
 
-The \`lsp\` CLI (on PATH) drives the native TypeScript compiler. Prefer it over hand-editing imports or eyeballing types: it updates every usage and reports real compiler errors.
+The \`lsp\` CLI (on PATH) renames through the native TypeScript compiler and checks with \`bun check\`: it updates every usage and reports real compiler errors.
 
 ## Rename a symbol (updates every usage)
 \`lsp rename <file> <symbolName> <newName>\`
@@ -28,17 +28,19 @@ The \`lsp\` CLI (on PATH) drives the native TypeScript compiler. Prefer it over 
 
 ## Check files for errors
 \`lsp diag <file...>\`
-- Prints syntactic + semantic diagnostics as \`path:line:col: error TS<code>: message\`; "no diagnostics" means the file type-checks. Faster than a full build for confirming an edit is sound, run it after edits to verify you updated all usages.
+- Checks the whole TypeScript project each file belongs to, Vue packages included, and prints every error as \`path:line:col: error TS<code>: message\`: first the ones in the files you named, then, under "in files you did not name", the ones in the rest of the project (the first 30, then a count). A change breaks the files that import it there; an error that was in the project before the change is listed there too.
+- One line per project ends the answer: how many files were checked, how many errors, and the seconds it took, any wait in the queue included. "no errors" means the whole project type-checks.
+- A \`.d.ts\`, a tsconfig, a \`package.json\` or a deleted file can be named like any other. A package with several typecheck projects is checked in each that compiles the file; a file none of them compiles is named as not checked.
+- A Vue package is read with its own \`@vue/language-core\`, so the errors and their places are the ones its \`vue-tsc\` reports. \`_editor/web\` takes about 30 seconds and 1.3 GB; \`_sandbox/sandbox\` about 17 seconds the first time and 3 after a change, in 0.8 GB. Behind other heavy commands a run waits its turn and says so on stderr.
+- A syntax error stops the checker before it looks at types; the answer says so.
 
 \`lsp diag --changed\`
-- The same for every file your branch changed since it left \`main\`, uncommitted and untracked files included, grouped by package. Run it before you finish instead of a package's full typecheck.
+- The same for every file your branch changed since it left \`main\`, uncommitted, untracked and deleted files included.
 
-## Vue packages (the editor, its kit, the extensions, the demo)
-A file of a package whose typecheck is \`vue-tsc\` (\`.vue\` and \`.ts\` alike) is checked by that package's own \`vue-tsc\` over the files you changed and the files that import them directly, not the whole package. In \`_editor/web\` that is 5-55 seconds and 1-4 GB on an idle machine, where the full \`vue-tsc\` takes 7-10 minutes and 6.8 GB. Only two run at once across the sandbox, so behind other conversations' checks, or short of memory, the same scoped check has taken 10-30 minutes: start it in the background, once, after your last edit, not after each one.
-- It ends with one line per package: \`vue-tsc checked N changed files and M direct importers ...: K errors\`. Errors in those files are yours. "More errors in files they import, outside the change" is a count only: usually a stale \`dist\` of a library, or main's own.
-- It does NOT check a \`.d.ts\`, a tsconfig, a \`package.json\`, or a file more than 300 of the package's files import at some depth (a store, a client, a shared composable): for those it says "not checked here", names the command (\`pnpm --filter <package> typecheck\`) and exits 2. Leave it to CI then, which typechecks every package on push: do not run the full check unless you were asked to. The same holds when the scoped check times out or reports \`diagnostics unavailable\`: say it was not checked, and rely on the tests you ran. Do not run \`_site/demo\`'s typecheck unless you changed \`_site/demo\` itself: it compiles the whole editor too.
+\`lsp diag --from <package dir> <file...>\`
+- Files of other packages, checked through the project of the package at \`<package dir>\`, which imports them.
 
-Both verbs refuse rather than guess: when a file's tsconfig or type foundations cannot be loaded (say the dependencies are not installed where the checker runs), they print an \`unavailable\` message and exit 2 instead of answering from a half-loaded project. Treat that as "not checked", use the package's own typecheck or tests, never as a verdict on the code.
+Both verbs refuse rather than guess: when a file's tsconfig or type foundations cannot be loaded (say the dependencies are not installed where the checker runs), they print an \`unavailable\` message and exit 2 instead of answering from a half-loaded project. That is "not checked", not a verdict on the code.
 
 Notes: TypeScript/JavaScript and Vue only. Pass workspace paths.
 `;

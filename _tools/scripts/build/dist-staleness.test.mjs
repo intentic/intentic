@@ -1,11 +1,11 @@
 // Pins what counts as a stale dist (dist-staleness.mjs): a package a compiler reads declarations of from dist, whose
 // dist is missing or older than a source file git says changed, among the packages the asked-for one reads.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { REBUILD, staleDist, staleDistWarning } from "./dist-staleness.mjs";
+import { markBuilt, REBUILD, staleDist, staleDistWarning } from "./dist-staleness.mjs";
 
 const DAY = 86_400;
 const NOW = Math.floor(Date.now() / 1000);
@@ -54,4 +54,25 @@ test("asked for one package, only what it reads is checked, its dependencies' de
     ];
     assert.deepEqual(staleDist({ all, forPackage: "@intentic/app", changed: () => true }).map(({ name }) => name), ["@intentic/leaf"]);
     assert.deepEqual(staleDist({ all, forPackage: all[0]?.dir, changed: () => true }).map(({ name }) => name), ["@intentic/leaf"]);
+});
+
+test("a hand-written declaration is no source of the dist, whichever kind of module it types", () => {
+    const root = mkdtempSync(join(tmpdir(), "dist-staleness-"));
+    const all = [fakePackage(root, "@intentic/typed", { "src/a.ts": 3, "dist/index.d.ts": 2, "src/b.d.mts": 0, "src/c.d.cts": 0, "src/d.d.ts": 0 })];
+    assert.deepEqual(staleDist({ all, changed: () => true }), []);
+});
+
+test("a rebuild that wrote nothing new leaves the dist current, until its source changes again", () => {
+    const root = mkdtempSync(join(tmpdir(), "dist-staleness-"));
+    const all = [fakePackage(root, "@intentic/same", { "src/a.ts": 1, "dist/index.d.ts": 3, "dist/index.js": 3 })];
+    const dir = all[0]?.dir ?? "";
+    const names = () => staleDist({ all, changed: () => true }).map(({ name }) => name);
+    assert.deepEqual(names(), ["@intentic/same"]);
+    const declared = statSync(join(dir, "dist/index.d.ts")).mtimeMs;
+    markBuilt(dir, NOW * 1000);
+    assert.deepEqual(names(), []);
+    // The declarations keep their date, which tells the packages that read them whether to compile again.
+    assert.equal(statSync(join(dir, "dist/index.d.ts")).mtimeMs, declared);
+    utimesSync(join(dir, "src/a.ts"), NOW + 1, NOW + 1);
+    assert.deepEqual(names(), ["@intentic/same"]);
 });

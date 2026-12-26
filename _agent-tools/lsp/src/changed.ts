@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 // What `lsp diag --changed` checks: the files that differ between the working tree and where the branch left the main
-// line, plus the untracked ones, as absolute paths. The working tree, not HEAD, so what is not committed yet counts.
+// line, plus the untracked ones, as absolute paths. The working tree, not HEAD, so what is not committed yet counts; the
+// deleted ones too, since what imported them is broken.
 
 // The lines a branch is read as leaving, in order; the first one that exists answers.
 const MAIN_LINES = ["main", "origin/main", "origin/HEAD", "master", "origin/master"];
@@ -37,11 +37,11 @@ export const changedFiles = (cwd: string): Changed | { readonly failure: string 
         }
     }
     base ??= { sha: "HEAD", name: "HEAD (no main line to measure from)" };
-    const diff = git(root, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", base.sha]);
+    const diff = git(root, ["diff", "--name-only", "-z", "--no-renames", base.sha]);
     if (diff === undefined) {
         return { failure: `git diff against ${base.sha} failed` };
     }
     const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
-    const files = [...new Set([...pathsOf(diff), ...pathsOf(untracked)])].map((path) => resolve(root, path)).filter((path) => existsSync(path));
+    const files = [...new Set([...pathsOf(diff), ...pathsOf(untracked)])].map((path) => resolve(root, path));
     return { baseName: base.name, files: files.toSorted() };
 };

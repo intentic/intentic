@@ -12,11 +12,13 @@ Test support every package shares: the `suites` runner behind each `test` script
 - A test that needs something from the machine uses `requires`: it skips locally and fails on CI.
 - A costly suite uses `e2eTier`: it runs only when switched on with its credentials.
 - With jsdom, spy on document methods through `Document.prototype`.
+- A failed run off a terminal ends with whether each failing test also fails where your work forked from main. It is read from the sandbox's record of test runs, or found out there and then when that takes seconds. `SUITES_BASE=0` turns it off.
 - `suites` rebuilds a stale `dist` before testing. `INTENTIC_DIST_REBUILD=0` only reports it. See [how packages see each other](../scripts/README.md#how-packages-see-each-other).
 
 ## Key files
 
 - [bin/suites.mjs](bin/suites.mjs): the runner.
+- [src/suites/base-verdict.ts](src/suites/base-verdict.ts): what a failed run says of the base commit.
 - [src/index.ts](src/index.ts): `unstubbed`, a fake that names what you forgot.
 - [src/requires.ts](src/requires.ts): machine requirements.
 - [src/e2e.ts](src/e2e.ts): gated suites.

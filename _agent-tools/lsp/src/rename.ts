@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { escapeRegExp } from "@intentic/base/escape";
-import { findTsconfig } from "./checker.js";
+import { findTsconfig } from "./project.js";
 import { LspSession } from "./lsp-rpc.js";
 import { compilerExePath } from "./compiler.js";
 
