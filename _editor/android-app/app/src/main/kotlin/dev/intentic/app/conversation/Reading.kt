@@ -26,7 +26,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import dev.intentic.app.R
 import dev.intentic.app.ui.Plate
-import dev.intentic.app.ui.RoomLight
 import dev.intentic.app.ui.Shadow
 import dev.intentic.app.ui.Lift
 import dev.intentic.app.ui.Ui
@@ -392,18 +391,16 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
 }
 
 /**
- * The window's own ground under a strip that covers the rows (the status bar's, the pinned prompt's): by day the plain
- * canvas, by night Sanctum's room light, drawn where the window has it, so the strip has no seam with the ground around.
+ * The window's own ground under a strip that covers the rows (the status bar's, the pinned prompt's): plain, or Sanctum's
+ * room light, drawn where the window has it, so the strip has no seam with the ground around.
  */
 class GroundSlice(ui: Ui, private val view: View) : Drawable() {
-    private val light: Drawable = if (ui.night) RoomLight(ui.context, ui.color(R.color.canvas), ui.color(R.color.room_light), ui.color(R.color.room_light_far))
-    else ColorDrawable(ui.color(R.color.canvas))
-    private val night = ui.night
+    private val light: Drawable = ui.room(R.color.chat_ground)
     private val at = IntArray(2)
     private val window = ui.context.resources.displayMetrics
 
     override fun draw(canvas: Canvas) {
-        if (!night) {
+        if (light is ColorDrawable) {
             light.bounds = bounds
             light.draw(canvas)
             return

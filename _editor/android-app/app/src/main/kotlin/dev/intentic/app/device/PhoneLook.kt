@@ -3,10 +3,12 @@ package dev.intentic.app.device
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
@@ -26,6 +28,8 @@ object PhoneLook : Look {
     override val night: Boolean? get() = Looks.night
 
     override val made: Int get() = Looks.generation
+
+    override fun dress(activity: ContextThemeWrapper, base: Configuration) = Looks.apply(activity, base)
 
     override fun ground(activity: Activity) = Ui(activity).ground(activity)
 

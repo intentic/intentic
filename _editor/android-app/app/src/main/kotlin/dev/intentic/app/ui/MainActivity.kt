@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import dev.intentic.app.BuildConfig
+import dev.intentic.app.R
 import dev.intentic.app.auth.BrowserSignIn
 import dev.intentic.app.auth.SignInView
 import dev.intentic.app.conversation.ConversationActivity
@@ -123,7 +124,10 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         root = FrameLayout(this).apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) }
         Ui(this).ground(this)
         setContentView(root)
-        frame.post { drawn = true }
+        frame.post {
+            drawn = true
+            Looks.starting(this)
+        }
         holdStartingWindow()
         // A share that waited for a sign-in, kept across the activity being made again.
         savedInstanceState?.let { state ->
@@ -265,6 +269,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         saved = null
         val shown = assistant ?: AssistantShell(this, this, ::signOut, was).also {
             assistant = it
+            Ui(this).ground(this, R.color.chat_ground)
             show(it)
             it.front(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         }
@@ -283,8 +288,10 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     }
 
     private fun closeAssistant() {
-        assistant?.close(done = true)
+        val gone = assistant ?: return
+        gone.close(done = true)
         assistant = null
+        Ui(this).ground(this)
     }
 
     override fun onResume() {

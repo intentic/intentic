@@ -56,7 +56,8 @@ sealed interface NoSandbox {
 class NoSandboxView(context: Context, private val place: (path: String, title: String) -> Unit, private val account: () -> Unit) : SwipeRefreshLayout(context) {
     private val ui = Ui(context)
     private val title = ui.title("").apply { gravity = Gravity.CENTER }
-    private val line = ui.text(context.getString(R.string.home_first_run_line), Ui.Type.LEAD, R.color.muted).apply {
+    private val line = ui.text(context.getString(R.string.home_first_run_line), Ui.Type.LEAD).apply {
+        ui.onGround(this)
         gravity = Gravity.CENTER
         breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
     }
@@ -71,6 +72,7 @@ class NoSandboxView(context: Context, private val place: (path: String, title: S
     private var network: ConnectivityManager.NetworkCallback? = null
 
     init {
+        background = ui.dusk(this)
         setColorSchemeColors(ui.color(R.color.accent))
         setProgressBackgroundColorSchemeColor(ui.color(R.color.overlay))
         setOnRefreshListener(::ask)

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import dev.intentic.app.R
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.push.InFront
 import dev.intentic.app.state.AppState
@@ -44,7 +45,7 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
         val ui = Ui(this)
         val shown = ConversationScreen(this, ui, opening, this, place = Place.of(savedInstanceState)).also { screen = it }
         if (savedInstanceState == null) intent.getStringExtra(EXTRA_COMPOSE)?.let(shown::offer)
-        ui.ground(this)
+        ui.ground(this, R.color.chat_ground)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
             addView(shown.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

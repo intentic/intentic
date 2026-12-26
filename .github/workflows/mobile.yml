@@ -20,9 +20,11 @@ on:
       - "_devices/android/control/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
-      # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
+      # The faces' colours (android-app scripts/lib/faces.mjs) and the dark looks, Sanctum and Sunset.
       - "_editor/ui/src/styles/primeng.css"
       - "_editor/web/src/skins/sanctum.css"
+      - "_editor/web/src/skins/sunset.css"
+      - "_editor/web/src/skins/wallpapers.css"
       - "_editor/web/src/styles.css"
       - "_editor/web/src/features/chat/panel/chat.css"
       - "_editor/ui/src/icons/**"
@@ -42,9 +44,11 @@ on:
       - "_devices/android/control/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
-      # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
+      # The faces' colours (android-app scripts/lib/faces.mjs) and the dark looks, Sanctum and Sunset.
       - "_editor/ui/src/styles/primeng.css"
       - "_editor/web/src/skins/sanctum.css"
+      - "_editor/web/src/skins/sunset.css"
+      - "_editor/web/src/skins/wallpapers.css"
       - "_editor/web/src/styles.css"
       - "_editor/web/src/features/chat/panel/chat.css"
       - "_editor/ui/src/icons/**"

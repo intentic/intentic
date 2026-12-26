@@ -27,6 +27,7 @@ import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.WhenAway
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
 import dev.intentic.app.web.WebHost
@@ -72,15 +73,13 @@ class Shell(
     // In the board's place while no sandbox is open.
     private var none: NoSandboxView? = null
     private val dock = Dock(ui, ::select, write = { newAgent(false) }, dictate = { newAgent(true) })
+    private val canvasFoot = fade(ui.color(R.color.canvas))
+    private val pictureFoot = if (Looks.dusk(activity)) fade(ui.color(R.color.dusk_low)) else canvasFoot
     // The scroll's edge (redesign of the foot): the screens fade into the canvas from the dock's top to the window's
     // foot, so a card meets the glass and the system's buttons softly. As tall as what the dock keeps; once it slides
-    // away, only the system's bars stay faded.
+    // away, only the system's bars stay faded. Over Sunset's picture they fade into the picture's own foot.
     private val foot = View(activity).apply {
-        val canvas = ui.color(R.color.canvas)
-        background = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            FOOT_FADE.map { androidx.core.graphics.ColorUtils.setAlphaComponent(canvas, (it * 255).toInt()) }.toIntArray(),
-        )
+        background = canvasFoot
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     // What the dock keeps of the window's foot: a page stops above it, a native screen pads its end by it.
@@ -234,12 +233,19 @@ class Shell(
         watch()
     }
 
+    private fun fade(into: Int) = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        FOOT_FADE.map { androidx.core.graphics.ColorUtils.setAlphaComponent(into, (it * 255).toInt()) }.toIntArray(),
+    )
+
     // Agents' own screen: the board, or what stands in its place with no sandbox open.
     private fun shownBoard() {
         val here = place == null && tab == Tab.AGENTS
         val empty = snapshot.open == null
         board.visibility = if (here && !empty) VISIBLE else INVISIBLE
         none?.visibility = if (here && empty) VISIBLE else INVISIBLE
+        val under = if (here) pictureFoot else canvasFoot
+        if (foot.background !== under) foot.background = under
         asks()
     }
 

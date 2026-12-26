@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
 class Ui(val context: Context) {
     private val density = context.resources.displayMetrics.density
 
-    /** Whether this context wears the night look (Sanctum): dark colours, and every weight one step lighter. */
+    /** Whether this context wears a night look (Sanctum or Sunset): dark colours, and every weight one step lighter. */
     val night: Boolean = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /**
@@ -472,12 +472,27 @@ class Ui(val context: Context) {
     }
 
     /**
-     * Lays [activity]'s ground: by night Sanctum's room light (the canvas with gold from the top left), drawn once as
-     * the window's background; by day the plain canvas the theme already gives it. Called before its content is set;
-     * nothing over it paints the canvas again.
+     * Lays [activity]'s ground, [colour] (the canvas; a conversation's is `chat_ground`), drawn once as the window's
+     * background; by day it is the plain canvas the theme already gives it. Called before its content is set; nothing over
+     * it paints the ground again.
      */
-    fun ground(activity: Activity) {
-        if (night) activity.window.setBackgroundDrawable(RoomLight(context, color(R.color.canvas), color(R.color.room_light), color(R.color.room_light_far)))
+    fun ground(activity: Activity, @ColorRes colour: Int = R.color.canvas) {
+        if (night) activity.window.setBackgroundDrawable(room(colour))
+    }
+
+    /** The ground itself: Sanctum's has the room's light on it (gold from the top left); by day, and in Sunset, it is plain. */
+    fun room(@ColorRes colour: Int): Drawable =
+        if (Color.alpha(color(R.color.room_light)) == 0) ColorDrawable(color(colour))
+        else RoomLight(context, color(colour), color(R.color.room_light), color(R.color.room_light_far))
+
+    /** Sunset's picture for [host], a screen as large as the window; null in every other look. */
+    fun dusk(host: View): Dusk? = if (Looks.dusk(context)) Dusk(this, host) else null
+
+    /** Words standing on the board's ground itself, not on a card: under Sunset a step up in ink, with a halo of the night. */
+    fun onGround(words: TextView, @ColorRes ink: Int = R.color.lane) {
+        words.setTextColor(color(ink))
+        val halo = color(R.color.lane_halo)
+        if (Color.alpha(halo) > 0) words.setShadowLayer(px(HALO), 0f, px(1f), halo)
     }
 
     /** A card waiting on the reader (the dock's ask, the mock's `.deck`): its warm fill, 18 round, inside a faint accent ring. */
@@ -553,6 +568,8 @@ class Ui(val context: Context) {
         const val COMPOSER_RADIUS = 22f
         const val ASK_RADIUS = 18f
         const val SHEET_RADIUS = 24f
+        /** How far the halo of words on a picture spreads. */
+        const val HALO = 3f
         /** A pill's plate, and the room over and under it that makes its target a finger's. */
         const val PILL = 28
         const val PILL_SLACK = 10

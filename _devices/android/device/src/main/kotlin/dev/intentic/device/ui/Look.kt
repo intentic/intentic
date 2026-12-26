@@ -3,6 +3,7 @@ package dev.intentic.device.ui
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -12,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -61,6 +63,9 @@ interface Look {
 
     /** Moves on when the app's look changes: a screen drawn before that is made again as it is next shown. */
     val made: Int get() = 0
+
+    /** What else [activity] wears over the phone's own configuration [base]: called before anything reads its resources. */
+    fun dress(activity: ContextThemeWrapper, base: Configuration) = Unit
 
     /** What lies behind a screen, where it is more than the theme's background. */
     fun ground(activity: Activity) = Unit

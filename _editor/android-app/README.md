@@ -13,7 +13,8 @@ Phone access for agents comes from the library in [_devices/android](../../_devi
 - Keep `android_status` on `draft` until the app is first published. Play refuses anything else.
 - A new foreground service type needs its declaration in Play Console before release.
 - The session secret is wrapped by the Keystore and never backed up, so a restored phone opens signed out.
-- Colours, strings, glyphs and icons are generated from the web. Never edit the outputs.
+- Colours, strings, glyphs, icons and Sunset's pictures are generated from the web. Never edit the outputs.
+- Sunset, the default look, has its own colours in `values-mcc998-night`. The other dark looks share `values-night`.
 
 ## Commands
 
@@ -25,6 +26,7 @@ node _editor/android-app/scripts/screens.mjs board --then 'tap New agent' --then
 bash _editor/android-app/scripts/gradle.sh :app:testPlayDebugUnitTest :app:testDirectDebugUnitTest
 bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembleDirectRelease
 node _editor/android-app/scripts/theme.mjs      # also strings.mjs, glyphs.mjs, icons.mjs; --check fails when stale
+pnpm --filter @intentic/web wallpaper:art dusk      # Sunset's pictures
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard   # debug build: the board from a fixture
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewFirst --es state none   # the first run: signin, ended, none, unfinished, unread
@@ -37,5 +39,7 @@ bash _editor/android-app/scripts/gradle.sh :app:generateBaselineProfile
 - [app/src/main/kotlin/dev/intentic/app/core/Core.kt](app/src/main/kotlin/dev/intentic/app/core/Core.kt): the bridge to the core.
 - [app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt](app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt): where the app starts.
 - [app/src/main/kotlin/dev/intentic/app/ui/Ui.kt](app/src/main/kotlin/dev/intentic/app/ui/Ui.kt): the view builder.
+- [app/src/main/kotlin/dev/intentic/app/ui/Looks.kt](app/src/main/kotlin/dev/intentic/app/ui/Looks.kt): the look the app wears.
+- [app/src/main/kotlin/dev/intentic/app/ui/Dusk.kt](app/src/main/kotlin/dev/intentic/app/ui/Dusk.kt): Sunset's picture behind the board.
 - [app/build.gradle.kts](app/build.gradle.kts): builds, flavors and signing.
 - [STORE-LISTING.md](STORE-LISTING.md): the Play listing and declarations.

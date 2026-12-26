@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.children
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -38,6 +39,7 @@ import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestSearchAgentsInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.Pool
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
 import dev.intentic.app.web.WebActivity
@@ -115,7 +117,10 @@ class BoardView(
 
     private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, mine -> filtered(query, mine) }
     private val banner = LinkBanner(activity, ui, asksOnly = true).apply { padForBars(top = false, bottom = false) }
-    private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
+    private val emptyText = ui.body("").apply {
+        gravity = Gravity.CENTER
+        ui.onGround(this)
+    }
     private val empty = ui.column(emptyText).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(ui.dp(32), ui.dp(32), ui.dp(32), ui.dp(32))
@@ -165,6 +170,13 @@ class BoardView(
     }
     private val hideReceipt = Runnable { showReceipt(false) }
 
+    // Sunset's picture under everything here, and its light, looked for once the cards stand still.
+    private val dusk = ui.dusk(this)
+    private val lighting = Runnable {
+        val window = rootView
+        if (isShown && window.height > 0) dusk?.light(Pool.between(plates(), window.width.toFloat(), window.height.toFloat()))
+    }
+
     /** Told as the list is drawn at another place, by how far it was scrolled (0 for rows laid out anew): the dock's. */
     var scrolled: (dy: Int) -> Unit = {}
 
@@ -186,6 +198,7 @@ class BoardView(
 
     init {
         orientation = VERTICAL
+        background = dusk
         addView(header)
         addView(banner)
         // The receipts float just above the dock.
@@ -210,8 +223,26 @@ class BoardView(
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
                 scrolled(dy)
+                if (dusk != null) lightSoon()
             }
         })
+        if (dusk != null) list.addOnLayoutChangeListener { _, _, top, _, foot, _, _, _, _ ->
+            lightSoon()
+            // The words of an empty board stand in the picture's dark sky, over its horizon.
+            empty.translationY = (top - foot) * SKY
+        }
+    }
+
+    private fun lightSoon() {
+        main.removeCallbacks(lighting)
+        main.postDelayed(lighting, LIGHT_SETTLE_MS)
+    }
+
+    // Where the cards stand, from the window's top: what hides the picture.
+    private fun plates(): List<Pair<Float, Float>> {
+        val at = IntArray(2)
+        list.getLocationInWindow(at)
+        return list.children.filter { it is AgentCard }.map { (at[1] + it.top).toFloat() to (at[1] + it.bottom).toFloat() }.toList()
     }
 
     /** The dock keeps [footprint] px of the window's foot: the list's end is padded so its last card clears it. */
@@ -724,6 +755,7 @@ class BoardView(
         main.removeCallbacks(search)
         main.removeCallbacks(hideReceipt)
         main.removeCallbacks(sayLink)
+        main.removeCallbacks(lighting)
         back.remove()
         super.onDetachedFromWindow()
     }
@@ -814,6 +846,10 @@ class BoardView(
         /** How far from the top a press on Agents jumps before it scrolls the rest. */
         const val NEAR_TOP = 12
         const val SEARCH_PAUSE = 150L
+        /** Cards arrive, fold and slide for a moment before they stand where they will: the light waits that long. */
+        const val LIGHT_SETTLE_MS = 600L
+        /** How far over the middle of the board, of its height, an empty one's words stand on Sunset's picture. */
+        const val SKY = 0.16f
         const val RECEIPT = 4_000L
         const val RECEIPT_WITH_UNDO = 8_000L
         /** How long a card's answer waits, its Undo along the foot, before it goes. */

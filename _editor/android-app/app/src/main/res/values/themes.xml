@@ -18,6 +18,22 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:alertDialogTheme">@style/Theme.Intentic.Dialog</item>
+        <!-- The first start's, from Android 12 on: the default look's. Every one after wears the look last worn (below). -->
+        <item name="android:windowSplashScreenBackground">@color/start_sunset</item>
+    </style>
+
+    <!-- The window Android draws before the app's first frame, by the look the app last wore (ui/Looks.kt `starting`). -->
+    <style name="Starting" parent="Base.Intentic">
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
+    <style name="Starting.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/start_light</item>
+    </style>
+    <style name="Starting.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/start_dark</item>
+    </style>
+    <style name="Starting.Sunset" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/start_sunset</item>
     </style>
 
     <!-- A question over a screen (sign out, land, discard, rename): the sheets' face, rounded, with the app's own type.

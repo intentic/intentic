@@ -118,7 +118,8 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
  * the open archive's its Close. Without a press it is the mock's `.lane`, as tall as its words; with one, 48 dp.
  */
 class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
-    private val label = ui.text("", Ui.Type.LABEL, R.color.muted).apply {
+    private val label = ui.text("", Ui.Type.LABEL).apply {
+        ui.onGround(this)
         ViewCompat.setAccessibilityHeading(this, true)
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
@@ -199,7 +200,7 @@ class ElsewhereLine(private val ui: Ui) : TextView(ui.context) {
 
     init {
         ui.style(this, Ui.Type.META)
-        setTextColor(ui.color(R.color.muted))
+        ui.onGround(this)
         gravity = android.view.Gravity.CENTER_VERTICAL
         // The mock's line sits close under its heading; a finger's 48 dp is its target all the same, its words in its
         // upper half, so the card under it comes as close as the mock's.

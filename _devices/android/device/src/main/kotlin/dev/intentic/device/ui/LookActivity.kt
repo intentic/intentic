@@ -15,6 +15,7 @@ abstract class LookActivity : AppCompatActivity() {
     override fun attachBaseContext(base: Context) {
         Graph.host.look.night?.let { delegate.localNightMode = if (it) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO }
         super.attachBaseContext(base)
+        Graph.host.look.dress(this, base.resources.configuration)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

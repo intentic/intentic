@@ -50,7 +50,7 @@ test(`a value the generator cannot read stops it with the property's name`, () =
 
 test(`a skin restates the dark scheme's roles and nothing of the light one`, () => {
     const skin = { name: `stone`, css: `[data-skin|="stone"] { --stone-gold: #c9a05c; --role-line: rgba(201, 160, 92, 0.1); } :root[data-skin|="stone"] { --role-content: var(--stone-gold); } .p-button { --role-content: #fff; }` };
-    const { light, dark } = roleColours(PRIMITIVES, SEMANTIC, skin);
+    const { light, dark } = roleColours(PRIMITIVES, SEMANTIC, { dark: [skin] });
     assert.deepEqual(light, [
         [`content`, `#FFFFFFFF`],
         [`line`, `#80FFFFFF`],
@@ -58,6 +58,20 @@ test(`a skin restates the dark scheme's roles and nothing of the light one`, () 
     assert.deepEqual(dark, [
         [`content`, `#FFC9A05C`],
         [`line`, `#1AC9A05C`],
+    ]);
+});
+
+test(`a skin cut from another wears that one's roles, then its own, and leaves the look it was cut from alone`, () => {
+    const stone = { name: `stone`, css: `[data-skin|="stone"] { --role-content: var(--stone-ink); --stone-ink: #c9a05c; --role-line: #111; }` };
+    const dusk = { name: `stone-dusk`, css: `[data-skin="stone-dusk"] { --stone-ink: #171c29; } [data-skin="stone-dusk"] .card { --role-line: #fff; }` };
+    const { dark, sunset } = roleColours(PRIMITIVES, SEMANTIC, { dark: [stone], sunset: [stone, dusk] });
+    assert.deepEqual(dark, [
+        [`content`, `#FFC9A05C`],
+        [`line`, `#FF111111`],
+    ]);
+    assert.deepEqual(sunset, [
+        [`content`, `#FF171C29`],
+        [`line`, `#FF111111`],
     ]);
 });
 

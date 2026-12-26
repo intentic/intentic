@@ -2,9 +2,10 @@
 // reader's bubble, a waiting card, the picked plate, the scrim and the room's light (ui/Ui.kt draws them).
 // Each is read from the web's own CSS: a custom property, or a property of the rule that paints that thing (a button
 // tier's plate is only ever written in its rule), so `theme.mjs --check` fails the day the web repaints one. The few the
-// web draws no colour for are constants here, each saying where its number comes from. Sanctum is the dark scheme.
+// web draws no colour for are constants here, each saying where its number comes from. Sanctum is the dark look, and
+// Sunset is Sanctum cut in slate: the same rules over its own materials (_editor/web skins/sunset.css), and its own card.
 import { TRANSPARENT } from "./colour.mjs";
-import { evaluate, rule, shadows, stops } from "./css.mjs";
+import { evaluate, layers, rule, shadows, stops } from "./css.mjs";
 
 // The kit's button tiers (_editor/ui primeng.css), in the selectors it writes them with.
 const KIT_TONE = `.p-button:where(:not(.p-button-secondary, .p-button-info, .p-button-contrast, .p-button-text, .p-button-outlined, .p-button-link))`;
@@ -20,6 +21,13 @@ const SKIN_BORING_TONE = `[data-skin|="sanctum"] .p-button-secondary:where(:not(
 const SKIN_BORING = `[data-skin|="sanctum"] .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
 const SKIN_SUCCESS = `[data-skin|="sanctum"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link))`;
 const SKIN_CARD = `[data-skin|="sanctum"] .session-card`;
+// Sunset's card, which is its panes' slate whatever stands behind it.
+const SUNSET_CARD = `[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .session-card`;
+// The picture behind Sunset's board (skins/sunset.css), the scrim every night picture is worn under (skins/wallpapers.css)
+// and the ink of a lane's words, which stand on it.
+const SUNSET_PICTURE = `[data-skin="sanctum-sunset"][data-wallpaper="sunset"]`;
+const NIGHT_PICTURE = `[data-wallpaper][data-mode="dark"]`;
+const SUNSET_WORDS = `[data-skin="sanctum-sunset"][data-wallpaper] .agents-board .lane-words`;
 const SKIN_PROMPT = `[data-skin|="sanctum"] .chat-surface`;
 // The web's own surfaces (_editor/web styles.css, chat.css).
 const BOARD_CARD = `.agents-board .session-card, .ground-canvas .session-card`;
@@ -28,8 +36,8 @@ const WAITING = `.chat-dock-row[data-dock-tone="ask"]`;
 const RUNG = `.composer-effort-seg::before`;
 
 /**
- * `[resourceName, colour]` pairs per scheme, `{ light, dark }`, in the order below. `sheets` holds the CSS texts (kit,
- * skin, web, chat); `values` the root's custom properties per scheme (roles.mjs `schemes`).
+ * `[resourceName, colour]` pairs per look, `{ light, dark, sunset }`, in the order below. `sheets` holds the CSS texts
+ * (kit, skin, sunset, wallpapers, web, chat); `values` the root's custom properties per look (roles.mjs `schemes`).
  */
 export const faceColours = (sheets, values) => {
     const look = (scheme) => {
@@ -57,26 +65,30 @@ export const faceColours = (sheets, values) => {
                 return pick(shadows(value, within), at).colour;
             },
             stop: (text, at) => pick(stops(text, lookup()), at).colour,
+            // A stop of a light a look may have none of.
+            glow: (name, at) => (root.get(name) === `none` ? TRANSPARENT : pick(stops(`var(${name})`, lookup()), at).colour),
             ruleStop: (css, selector, name, at) => {
                 const { value, lookup: within } = prop(css, selector, name);
                 return pick(stops(value, within), at).colour;
             },
         };
     };
-    const { kit, skin, web, chat } = sheets;
+    const { kit, skin, sunset, wallpapers, web, chat } = sheets;
     const day = look(`light`);
-    const night = look(`dark`);
-    // The board's card ground (`.agents-board .session-card`): its 145° paint from the high stop to the low one.
-    const card = (s, stop) => s.colour(of(web, BOARD_CARD, stop));
-    const faces = [
+    // Where each night look's card is painted: its 145° paint from the high stop to the low one, and its ledge.
+    const cards = {
+        dark: (name) => (name === `--card-ledge` ? of(skin, SKIN_CARD, name) : of(web, BOARD_CARD, name)),
+        sunset: (name) => of(sunset, SUNSET_CARD, name),
+    };
+    const facesOf = (night, card, chatGround, picture) => [
         // A CARD on the board, painted at 145° from its high stop to its low one, with a lit lip along its top. By night the
-        // web's board paint (`.agents-board .session-card`) in Sanctum's stone, and Sanctum's ledge. By day the approved
+        // web's board paint (`.agents-board .session-card`) in Sanctum's stone and Sanctum's ledge, or Sunset's slate. By day the approved
         // mock's: the room's light on the card, near white at its top left, where the web's board paint greys the top
         // stop toward the ink (#f3efec, a hair off the #f5ede7 canvas, so the card's lit corner melted into the room).
         // Its lip is the kit's.
-        [`card_face_top`, day.colour(`#fffcfa`), card(night, `--session-card-fill-hi`)],
-        [`card_face_bottom`, day.colour(`#faf4ef`), card(night, `--session-card-fill-lo`)],
-        [`card_lip`, day.shadow(`var(--ui-lip)`, 0), night.shadow(of(skin, SKIN_CARD, `--card-ledge`), 0)],
+        [`card_face_top`, day.colour(`#fffcfa`), night.colour(card(`--session-card-fill-hi`))],
+        [`card_face_bottom`, day.colour(`#faf4ef`), night.colour(card(`--session-card-fill-lo`))],
+        [`card_lip`, day.shadow(`var(--ui-lip)`, 0), night.shadow(card(`--card-ledge`), 0)],
         // THE ACCENT TIER: by day the primary tint with the accent's ink, its edge the tone at a fifth; by night limestone.
         // A sheen falls down its top and a shade sits at its foot (the plate's gradient), and a lip lights its top edge.
         [`button_accent`, day.rule(kit, KIT_ACCENT_DAY, `--ui-button-wash`), night.rule(skin, SKIN_ACCENT, `background-color`)],
@@ -115,17 +127,24 @@ export const faceColours = (sheets, values) => {
         [`lip`, day.shadow(`var(--ui-lip)`, 0), night.shadow(`var(--ui-lip)`, 0)],
         [`face_sheen`, day.stop(`var(--ui-face)`, 0), night.stop(`var(--ui-face)`, 0)],
         [`scrim`, day.colour(`var(--ui-scrim)`), night.colour(`var(--ui-scrim)`)],
-        // THE ROOM'S LIGHT, gold from the window's top left, under everything by night. By day the room is the plain
-        // canvas (the web lights its cards, not its ground, and the approved mock's light phone is flat).
-        [`room_light`, TRANSPARENT, night.stop(`var(--ui-room-light)`, 0)],
-        [`room_light_far`, TRANSPARENT, night.stop(`var(--ui-room-light)`, 1)],
+        // THE ROOM'S LIGHT, gold from the window's top left, under everything in Sanctum's night. By day the room is the
+        // plain canvas (the web lights its cards, not its ground, and the approved mock's light phone is flat), and so it
+        // is in Sunset, which has no lamp (`--ui-room-light: none`).
+        [`room_light`, TRANSPARENT, night.glow(`--ui-room-light`, 0)],
+        [`room_light_far`, TRANSPARENT, night.glow(`--ui-room-light`, 1)],
+        // A CONVERSATION'S GROUND: the canvas, and in Sunset the card's own slate, as the web's chat panel stands on.
+        [`chat_ground`, day.colour(`var(--color-canvas)`), night.colour(chatGround)],
         ...shellFaces(day, night),
         ...rungFaces(day, night, chat),
         ...codeFaces(day, night, chat),
+        ...(picture ? sunsetFaces(day, night, sunset, wallpapers) : plainFaces(day, night)),
     ];
+    const dark = facesOf(look(`dark`), cards.dark, `var(--color-canvas)`, false);
+    const dusk = facesOf(look(`sunset`), cards.sunset, `var(--color-card)`, true);
     return {
-        light: faces.map(([name, light]) => [name, light]),
-        dark: faces.map(([name, , dark]) => [name, dark]),
+        light: dark.map(([name, light]) => [name, light]),
+        dark: dark.map(([name, , night]) => [name, night]),
+        sunset: dusk.map(([name, , night]) => [name, night]),
     };
 };
 
@@ -136,6 +155,35 @@ const rungFaces = (day, night, chat) => [
     [`effort_rung`, day.colour(`var(--color-primary-500)`), night.colour(`var(--color-primary-500)`)],
     [`effort_rung_off`, day.rule(chat, RUNG, `background-color`), night.rule(chat, RUNG, `background-color`)],
 ];
+
+// THE BOARD'S GROUND (ui/Dusk.kt): under Sunset the web's own picture, and what lies round it: the ground it shows before
+// it is read, top to bottom, the veil over it, the well under the header, the close at its edges, the ink of the words
+// that stand on it and their halo. Any other look has the plain ground, where a lane's words are muted.
+const SUNSET_ONLY = [`dusk_high`, `dusk_middle`, `dusk_low`, `dusk_veil`, `dusk_scrim`, `dusk_scrim_middle`, `dusk_edge`, `lane_halo`];
+
+const plainFaces = (day, night) => [
+    [`lane`, day.colour(`var(--color-muted)`), night.colour(`var(--color-muted)`)],
+    ...SUNSET_ONLY.map((name) => [name, TRANSPARENT, TRANSPARENT]),
+];
+
+const sunsetFaces = (day, night, sunset, wallpapers) => {
+    const ground = of(sunset, SUNSET_PICTURE, `--wallpaper-ground`);
+    const [well, edges] = layers(of(wallpapers, NIGHT_PICTURE, `--wallpaper-scrim`));
+    const drawn = [
+        night.stop(ground, 0),
+        night.stop(ground, 1),
+        night.stop(ground, 2),
+        night.colour(of(sunset, SUNSET_PICTURE, `--wallpaper-veil`)),
+        night.stop(well, 0),
+        night.stop(well, 1),
+        night.stop(edges, -1),
+        night.shadow(of(wallpapers, NIGHT_PICTURE, `--wallpaper-ink-shadow`), 0),
+    ];
+    return [
+        [`lane`, day.colour(`var(--color-muted)`), night.colour(of(sunset, SUNSET_WORDS, `--color-muted`))],
+        ...SUNSET_ONLY.map((name, at) => [name, TRANSPARENT, drawn[at]]),
+    ];
+};
 
 // Redesign area 8 (code blocks): the colours a code token is drawn in by its role (the core's SYNTAX_*), each
 // `[name, day, night]`. A block stands on the web's well (the `terminal` role, the mock's `--well`) inside its subtle
@@ -157,15 +205,15 @@ const shellFaces = (day, night) => [
     // card's own colour laid over what scrolls under it, which shows through blurred (API 31+); its hairline, darker than
     // the old bar's since it now stands on content; and the lit lip along its top, the kit's `inset 0 1px 0`.
     [`dock`, day.colour(`color-mix(in srgb, var(--color-card) 64%, transparent)`), night.colour(`color-mix(in srgb, var(--color-card) 74%, transparent)`)],
-    [`dock_edge`, day.colour(`rgba(74, 56, 30, 0.12)`), night.colour(`rgba(255, 240, 210, 0.09)`)],
-    [`dock_lip`, day.colour(`rgba(255, 255, 255, 0.9)`), night.colour(`rgba(255, 246, 228, 0.1)`)],
+    [`dock_edge`, day.colour(`rgba(74, 56, 30, 0.12)`), night.colour(`rgb(var(--sanctum-hairline) / 0.09)`)],
+    [`dock_lip`, day.colour(`rgba(255, 255, 255, 0.9)`), night.shadow(`var(--ui-lip-bright)`, 0)],
     // A TILE'S COUNT: the fill's plate with its ink by day; by night the mock's pale gold (`--badge`), which the
     // stone's gold fill read too dark against, with limestone's ink.
     [`badge`, day.colour(`var(--color-primary-fill)`), night.colour(`#dcc48f`)],
     [`badge_content`, day.colour(`var(--color-fill-content)`), night.colour(`#1d160e`)],
-    // A SANDBOX'S LOGO with no picture: its letter on white by day, gold on a lifted stone by night (the mock's
+    // A SANDBOX'S LOGO with no picture: its letter on white by day, gold on the look's lifted stone by night (the mock's
     // `--logo-bg` and `--logo-ink`).
-    [`logo`, day.colour(`#ffffff`), night.colour(`#2c2722`)],
+    [`logo`, day.colour(`#ffffff`), night.colour(`var(--sanctum-basalt-sunk)`)],
     [`logo_content`, day.colour(`var(--color-content)`), night.colour(`var(--color-link)`)],
 ];
 

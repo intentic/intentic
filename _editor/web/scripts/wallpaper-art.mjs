@@ -1,6 +1,8 @@
 // Encodes every wallpaper master in src/assets/wallpaper/ into the AVIF rungs the board loads from
 // public/assets/wallpaper/ (`pnpm --filter @intentic/web wallpaper:art`). The output is committed. A master is one
 // `<name>-<dark|light>.png` per scheme; 10-bit so the soft skies don't band under the scrims drawn over them.
+// The Android app draws Sunset's picture itself, behind its own board, and gets both cuts of it here as WebP: AVIF opens
+// only from Android 12 on.
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -8,6 +10,7 @@ import sharp from "sharp";
 const here = import.meta.dirname;
 const MASTERS = join(here, `../src/assets/wallpaper`);
 const OUT_DIR = join(here, `../public/assets/wallpaper`);
+const PHONE_DIR = join(here, `../../android-app/app/src/main/res/drawable-nodpi`);
 
 // A GROUND is a master blurred past recognition and half drained of colour: the Silver skin's room (skins/silver.css),
 // which its panes are tinted over. Small on purpose, since the blur leaves nothing a larger rung would add.
@@ -23,8 +26,8 @@ const CUTS = new Map([
     [
         `dusk-dark`,
         [
-            { name: `dusk-lit`, retouch: lowerHorizon },
-            { name: `dusk-rest`, retouch: restDusk },
+            { name: `dusk-lit`, retouch: lowerHorizon, phone: `dusk_lit` },
+            { name: `dusk-rest`, retouch: restDusk, phone: `dusk_rest` },
         ],
     ],
 ]);
@@ -115,6 +118,17 @@ async function encodeRungs(name, open) {
     }
 }
 
+/** The Android app's copy of a cut, as wide as the web's top rung: a resource, so its name takes no hyphen. */
+async function encodePhone(name, open) {
+    const buffer = await open()
+        .resize(1600, 900, { fit: `cover`, position: `centre`, kernel: `lanczos3` })
+        .webp({ quality: 92, effort: 6, smartSubsample: true })
+        .toBuffer();
+    const file = join(PHONE_DIR, `${name}.webp`);
+    await writeFile(file, buffer);
+    console.log(`${file}  1600×900  ${(buffer.length / 1024).toFixed(1)} KB`);
+}
+
 // 16:9, which wallpapers.css covers from; the board is never wider than the window, so 1600 is the top rung.
 const RUNGS = [
     { width: 900, quality: 56 },
@@ -122,6 +136,7 @@ const RUNGS = [
 ];
 
 await mkdir(OUT_DIR, { recursive: true });
+await mkdir(PHONE_DIR, { recursive: true });
 
 // `wallpaper:art dusk` encodes the masters of that name alone, so the others' files are not written again byte for byte new.
 const only = process.argv[2] ?? ``;
@@ -132,7 +147,11 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
         await encodeRungs(name, () => sharp(join(MASTERS, master)));
     }
     for (const cut of CUTS.get(name) ?? []) {
-        await encodeRungs(cut.name, await retouched(join(MASTERS, master), cut.retouch));
+        const open = await retouched(join(MASTERS, master), cut.retouch);
+        await encodeRungs(cut.name, open);
+        if (cut.phone !== undefined) {
+            await encodePhone(cut.phone, open);
+        }
     }
     // The Settings nameplate keeps the peak on the right, clear of the sandbox name.
     if (name === `dusk-dark`) {
