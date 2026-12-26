@@ -39,12 +39,14 @@ const identityOf = (keys = keysOf(`dev`), facts: Partial<typeof DEV> = {}, prev?
 
 // A consent names the account it is for, the session's email in another spelling; a withdrawal names none.
 const statementOf = (act: S2sListingAct, keys = keysOf(`dev`), facts: { sandbox?: string; platform?: string; account?: string } = {}): S2sListingStatement => {
+    // One reading for both dates: ten minutes is the most a statement may hold, and a second reading a tick later is past it.
+    const issuedAt = Date.now();
     const input: ListingStatementInput = {
         act,
         sandbox: facts.sandbox ?? DEV.sandbox,
         platform: facts.platform ?? PLATFORM,
-        issuedAt: Date.now(),
-        validUntil: Date.now() + 10 * MINUTE,
+        issuedAt,
+        validUntil: issuedAt + 10 * MINUTE,
     };
     if (act === `consent`) {
         input.account = facts.account ?? `owner@example.com`;

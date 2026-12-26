@@ -38,6 +38,10 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 # The app's own pages once, for both builds — `tauri build` would otherwise re-run vue-tsc and vite per pass over
 # bytes the first pass already produced, which is the same saving build-desktop.sh makes for the same reason.
 bash "$ROOT/_tools/scripts/desktop/stage-desktop-scripts.sh"
+# Its workspace dependencies first, as build-desktop.sh does and for its reason: they are read from dist/, and this runner's
+# is whatever its last job left. Without @intentic/browser's the pages do not build at all (nightly 51927016070).
+echo "==> building the app's workspace dependencies"
+(cd "$ROOT" && pnpm turbo run build --filter='@intentic/desktop-app^...')
 echo "==> building the app's own pages"
 pnpm --filter @intentic/desktop-app build
 # The ic CLI both AppImages carry beside the app, once: the drill is about the app replacing itself, and which ic
