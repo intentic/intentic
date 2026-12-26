@@ -10,7 +10,7 @@ import {
     sizedFirst,
 } from "@intentic/sandbox-contract/text/pages";
 import { PAGE_MAX_HEIGHT } from "@intentic/sandbox-contract/events/requests";
-import { withPageBrowser } from "./page-browser.js";
+import { offBlank, withPageBrowser } from "./page-browser.js";
 
 // The agent's look at its own page before anyone else's: the page laid out in the sandbox's own headless Chromium the
 // way the chat draws it, sealed and themed, inside a sandboxed frame across a column of the chat's width, written in
@@ -164,7 +164,7 @@ const laidOut = async (browser: Browser, html: string, { width, appearance, cap 
     // Offline as well as sealed: a page reaching for the network is caught here as it would fail in the chat.
     const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, colorScheme: appearance, offline: true });
     try {
-        const page = await context.newPage();
+        const page = await offBlank(await context.newPage());
         const messages: PageMessage[] = [];
         const errors: string[] = [];
         let dropped = 0;

@@ -13,7 +13,7 @@ import { readRegularFile } from "../../../store/plain-files/regular-file.js";
 import { pool } from "../../../workspace/files/dir-reads.js";
 import { encodedPicture } from "../../../workspace/files/workspace-thumbnail.js";
 import { carryPage } from "../page-assets.js";
-import { withPageBrowser } from "../page-browser.js";
+import { offBlank, withPageBrowser } from "../page-browser.js";
 
 // A web page file as a picture of its first screen, for the tile the chat shows it by: a page is recognised by how it
 // looks, and most are called `index.html`. Drawn as the file viewer opens it (sealed, offline, in the chat's colours
@@ -95,7 +95,7 @@ const shoot = async (browser: Browser, html: string, appearance: PageAppearance)
         offline: true,
     });
     try {
-        const page = await context.newPage();
+        const page = await offBlank(await context.newPage());
         page.setDefaultTimeout(LOAD_TIMEOUT_MS);
         await page.setContent(hostDocument(sizedFirst(sealed(html)), appearance), { waitUntil: "load" });
         for (const wait of [SETTLE_MS, BLANK_SETTLE_MS]) {

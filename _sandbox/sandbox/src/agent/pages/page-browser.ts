@@ -1,5 +1,5 @@
 import { access } from "node:fs/promises";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 
 // The sandbox's own headless Chromium, shared by everything the daemon lays a page out for: the check of a page an agent
 // is about to show (page-check.ts) and the picture of a page it left (picture/page-picture.ts).
@@ -63,6 +63,15 @@ const slot = async (): Promise<() => void> => {
         queue.shift()?.();
         keepWarm();
     };
+};
+
+/**
+ * The tab, on an empty page rather than on about:blank. There a page in a sandboxed `srcdoc` frame, which is how pages are
+ * laid out, ends the whole browser from Chromium 158 on (`has_site_` in site_instance_impl.cc; 159.0.8154, 2026-12-26).
+ */
+export const offBlank = async (tab: Page): Promise<Page> => {
+    await tab.goto("data:text/html,");
+    return tab;
 };
 
 /** Runs `use` with the browser once it is its turn; `use` is handed undefined where this sandbox has none. */

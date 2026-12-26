@@ -1,0 +1,99 @@
+# One kind of computer's half of browser-chrome.yml: that Chromium's `chrome`, compiled in parts, as browser-engine.yml
+# compiles the engine and for its reasons. Each part goes on from the artifact `state-<name>-<arch>` the one before it left,
+# in this run or in one that failed, and leaves the browser as the artifact `<name>-<arch>`.
+name: Browser chrome (build)
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+      chromium:
+        type: string
+        required: true
+      arch:
+        description: linux64 or linux-arm64
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    # One after another, and a part that fails stops the rest. A part that finds the browser already packaged does nothing.
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    # ARM's is compiled on x64 too: Chromium's compiler comes for no other Linux.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: read
+    env:
+      ENGINE_WORK: /mnt/engine
+      ENGINE_STATE: ${{ github.workspace }}/engine-state
+      ENGINE_OUT: ${{ github.workspace }}/engine-out
+      NAME: ${{ inputs.name }}
+      CHROMIUM: ${{ inputs.chromium }}
+      ARCH: ${{ inputs.arch }}
+      MADE: ${{ inputs.name }}-${{ inputs.arch }}
+    steps:
+      - name: How far the parts before this one came
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.expired | not) | .name')"
+          # Only this repository's own: what is unpacked from it is run.
+          left="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=state-$MADE" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty')"
+          at=nothing
+          if [ -n "$left" ]; then at=started; fi
+          if grep -qxF "$MADE" <<< "$names"; then at=finished; fi
+          printf '%s\n' "at=$at" "left=$left" >> "$GITHUB_OUTPUT"
+      - if: steps.before.outputs.at != 'finished'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.before.outputs.at != 'finished'
+        run: _editor/browser-engine/scripts/build.sh machine
+      - if: steps.before.outputs.at == 'nothing'
+        run: _editor/browser-engine/scripts/chrome.sh fetch
+      - if: steps.before.outputs.at == 'started'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: state-${{ env.MADE }}
+          path: ${{ env.ENGINE_STATE }}
+          run-id: ${{ steps.before.outputs.left }}
+          github-token: ${{ github.token }}
+      - if: steps.before.outputs.at == 'started'
+        run: _editor/browser-engine/scripts/build.sh restore
+      - if: steps.before.outputs.at != 'finished'
+        id: compile
+        run: _editor/browser-engine/scripts/chrome.sh compile
+      - if: steps.compile.outputs.status == 'running'
+        run: _editor/browser-engine/scripts/build.sh save
+      # Not the retrying action, for the reason browser-engine.yml gives.
+      - if: steps.compile.outputs.status == 'running'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: state-${{ env.MADE }}
+          path: ${{ env.ENGINE_STATE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
+      - if: steps.compile.outputs.status == 'finished'
+        run: _editor/browser-engine/scripts/chrome.sh package
+      - if: steps.compile.outputs.status == 'finished'
+        uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: ${{ env.MADE }}
+          path: ${{ env.ENGINE_OUT }}
+          if-no-files-found: error
+          retention-days: 90

@@ -1,4 +1,4 @@
-import { resolveTarget, servedVersion } from "./target.js";
+import { chromeName, resolveTarget, servedVersion } from "./target.js";
 
 const COMPATIBILITY = `{\n  'chromium_checkout': 'refs/tags/156.0.8078.149',\n  'depot_tools_checkout': '132599ebbd8d'\n}\n`;
 
@@ -22,4 +22,10 @@ test("a build's name changes with the CEF commit and our patches, and with nothi
     expect(base).toMatch(/^browser-engine-156\.0\.8078\.159-[0-9a-f]{8}-linux64$/);
     expect(name("ee5e2fa6", ["patch"])).toBe(base);
     expect(new Set([base, name("aaaaaaaa", ["patch"]), name("ee5e2fa6", ["other"])]).size).toBe(3);
+});
+
+test("the sandbox's browser is named after the same Chromium and its own recipe", () => {
+    const base = chromeName("156.0.8078.159", "recipe");
+    expect(base).toMatch(/^chrome-156\.0\.8078\.159-[0-9a-f]{8}$/);
+    expect(chromeName("156.0.8078.159", "another")).not.toBe(base);
 });

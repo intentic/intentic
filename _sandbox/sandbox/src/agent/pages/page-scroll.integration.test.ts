@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { requires } from "@intentic/testing/requires";
 import { PAGE_FALLBACK_THEMES, publishedPage, sealedPage, sizedFirst, standalonePage } from "@intentic/sandbox-contract/text/pages";
 import type { Browser, Frame, Page } from "playwright";
+import { offBlank } from "./page-browser.js";
 
 /* A page's scripted scrolling, in a real Chromium, inside a sandboxed frame across a chat that scrolls: what the page
    scrolls into view or focuses as it loads moves the scrollers inside it and its own viewport, never the chat around it
@@ -45,7 +46,7 @@ describe.skipIf(!chromium.runs)(chromium.title("a page's scripted scrolling stay
     });
 
     const open = async (frameDocument: string, frameHeight = 3400): Promise<{ page: Page; frame: Frame; chat: () => Promise<number> }> => {
-        const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+        const page = await offBlank(await browser.newPage({ viewport: { width: 800, height: 600 } }));
         await page.setContent(chatAround(frameDocument, frameHeight));
         const frame = await (await page.waitForSelector(`iframe`)).contentFrame();
         if (frame === null) {

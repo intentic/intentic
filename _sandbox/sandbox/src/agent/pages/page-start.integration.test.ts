@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { requires } from "@intentic/testing/requires";
 import { PAGE_FALLBACK_THEMES, sealedPage, sizedFirst } from "@intentic/sandbox-contract/text/pages";
 import type { Browser } from "playwright";
+import { offBlank } from "./page-browser.js";
 
 /* How a page starts, in a real Chromium: its first script finds itself at the width it is drawn at, on the screen or
    thousands of pixels off it, since the chat draws its pages before the reader reaches them (the editor's pageAhead.ts).
@@ -35,7 +36,7 @@ describe.skipIf(!chromium.runs)(chromium.title("a page starts at the size it is 
         ["on the screen", 0],
         ["far above what the chat shows", 8000],
     ])("%s", async (_where, below) => {
-        const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+        const page = await offBlank(await browser.newPage({ viewport: { width: 800, height: 600 } }));
         await page.setContent(
             `<!doctype html><body style="margin:0"><div id="chat" style="height:600px;overflow-y:auto"><div id="pages"></div><div style="height:${below}px"></div></div>`,
         );

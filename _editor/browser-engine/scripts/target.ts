@@ -1,6 +1,7 @@
-// WHICH ENGINE INTENTIC BROWSER SHOULD BE ON. Chrome's extended channel stays on one major version for eight weeks at a
-// time and gets every security fix, so it is what we follow (engine.json). CEF keeps a branch per Chromium build number;
-// its newest commit is what we build, on the Chromium that Chrome serves rather than the one CEF last tested.
+// WHICH ENGINE INTENTIC BROWSER SHOULD BE ON, and a sandbox's browser with it. Chrome's extended channel stays on one major
+// version for eight weeks at a time and gets every security fix, so it is what we follow (engine.json). CEF keeps a branch
+// per Chromium build number; its newest commit is what we build, on the Chromium that Chrome serves rather than the one CEF
+// last tested.
 //
 // Node's builtins and no imports from the workspace: the build's machine runs this file with nothing installed.
 import { createHash } from "node:crypto";
@@ -84,6 +85,11 @@ export const resolveTarget = (chromium: string, cefCommit: string, compatibility
     };
 };
 
+// The browser a sandbox has is the same Chromium without CEF, and all else that decides what it is stands in chrome.sh. An
+// archive for each kind of computer goes by this name.
+export const chromeName = (chromium: string, recipe: string): string =>
+    `chrome-${chromium}-${createHash("sha256").update(recipe).digest("hex").slice(0, 8)}`;
+
 const read = async (url: string): Promise<Response> => {
     const token = process.env["GH_TOKEN"];
     const authorization: Record<string, string> =
@@ -116,7 +122,9 @@ const main = async (): Promise<void> => {
     const compatibility = await (await read(`https://raw.githubusercontent.com/chromiumembedded/cef/${sha}/CHROMIUM_BUILD_COMPATIBILITY.txt`)).text();
     const target = resolveTarget(chromium, sha, compatibility, readRecipe());
 
-    const lines = Object.entries(target).map(([key, value]) => `${key}=${value}`);
+    const chrome = chromeName(chromium, readFileSync(join(import.meta.dirname, "chrome.sh"), "utf8"));
+
+    const lines = Object.entries({ ...target, chrome }).map(([key, value]) => `${key}=${value}`);
     console.log(lines.join("\n"));
     const output = process.env["GITHUB_OUTPUT"];
     if (output !== undefined) {
