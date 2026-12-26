@@ -1,3 +1,4 @@
+import { codeLangForPath } from "@intentic/code-read";
 import type { GitChange, GitDiffSide } from "@intentic/sandbox-contract/schemas/git/git";
 
 // A Changes row as the panel selects and acts on it, apart from ReviewPanel.vue so the pure parts are tested alone.
@@ -21,3 +22,17 @@ export const workspacePath = (row: Row): string => (row.repo === `root` ? row.pa
 // takes it back), and a conflict has only its resolution to offer.
 export const stopsTracking = (side: GitDiffSide, change: Pick<GitChange, "repository" | "status">): boolean =>
     change.repository === `embedded` && change.status !== `deleted` && side !== `conflicted`;
+
+/** What most of the changes are written in: the grammar the first diff opened will most likely ask for. */
+export const commonestLang = (
+    repos: readonly { readonly [Side in "staged" | "unstaged"]: readonly Pick<GitChange, "path">[] }[],
+): string | undefined => {
+    const counts = new Map<string, number>();
+    for (const { path } of repos.flatMap((repo) => [...repo.staged, ...repo.unstaged])) {
+        const lang = codeLangForPath(path);
+        if (lang !== undefined) {
+            counts.set(lang, (counts.get(lang) ?? 0) + 1);
+        }
+    }
+    return [...counts].toSorted(([, one], [, other]) => other - one)[0]?.[0];
+};

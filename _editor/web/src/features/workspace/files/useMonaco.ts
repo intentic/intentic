@@ -55,6 +55,7 @@ const patchEditorSurface = (core: NonNullable<ShikiCore>): void => {
 };
 
 let ready: Promise<typeof Monaco> | undefined;
+let standing = false;
 let bridge: ShikiToMonaco | undefined;
 // Grammars already registered and bridged; re-opening the same language is a no-op.
 const bridged = new Set<string>();
@@ -92,6 +93,7 @@ const init = async (): Promise<typeof Monaco> => {
     // Reruns the bridge (not setTheme) on a scheme change, so the background is re-resolved and rebaked.
     const { scheme } = useTheme();
     watch(scheme, () => applyBridge(monaco, core));
+    standing = true;
     return monaco;
 };
 
@@ -200,16 +202,19 @@ export const closeDiffEditor = (editor: Monaco.editor.IStandaloneDiffEditor): vo
     held?.modified.dispose();
 };
 
+/** Whether an editor in this language would stand coloured without waiting for Monaco or a grammar. */
+const isWarm = (lang: string | undefined): boolean => standing && (lang === undefined || bridged.has(lang));
+
 export function useMonaco() {
-    return { ensureMonaco, ensureLanguage };
+    return { ensureMonaco, ensureLanguage, isWarm };
 }
 
 /**
- * Starts loading Monaco once the reader reaches into a workspace page's files (a pointer over them, focus in them), so
- * the first file opened isn't cold. A page never loads it on mount: the window often opens on one and never opens a
- * file, and Monaco loaded unused held its script twice, 7.5 MB as a V8 string and 10.5 MB in the browser's script cache,
- * before its compiled code and its own state (2026-11-21). A pointer that passes over the page, or a file opened, loads
- * it all the same.
+ * Starts loading Monaco once the reader reaches into a workspace page's files (a pointer over them, focus in them; on a
+ * phone, the rest after a touch), so the first file opened isn't cold. A page never loads it on mount: the window often
+ * opens on one and never opens a file, and Monaco loaded unused held its script twice, 7.5 MB as a V8 string and 10.5 MB
+ * in the browser's script cache, before its compiled code and its own state (2026-11-21). A pointer that passes over the
+ * page, or a file opened, loads it all the same.
  */
 export const warmMonaco = (): void => void ensureMonaco();
 

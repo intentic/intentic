@@ -12,13 +12,12 @@ import {
     type PageLink,
     type PageName,
     parseAppPath,
-    SANDBOX_SEGMENT,
     sandboxOfSegment,
     sandboxSegment,
     topPath,
     type TopPageName,
 } from "@intentic/sandbox-contract/app-routes";
-import { type Ref, shallowRef } from "vue";
+import { computed, type Ref, shallowRef } from "vue";
 import { reloadOnHotUpdate } from "../../app/hotReload";
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 import { localFace } from "../../app/environments/local";
@@ -140,6 +139,19 @@ const inFolderWindow = (link: PageLink): string | undefined => {
     return link.page === `workspace` ? localPath(`files`, link.params, link) : undefined;
 };
 
+// What a link is written from of the route on screen: its frame and its sandbox, which stand still from page to page. Read
+// off the route itself, every address made in a computed was made again on every navigation, with all that computed holds
+// besides: a rail's tiles with their badges and the Inbox's whole list behind one of them (~70ms of each tap on a slow
+// phone, before the page tapped for was drawn).
+const frameHere = computed(() => {
+    const route = currentRoute();
+    return route === undefined ? undefined : frameOf(route);
+});
+const sandboxHere = computed(() => {
+    const route = currentRoute();
+    return route === undefined ? undefined : routeSandbox(route);
+});
+
 /**
  * A link's address in the frame and the sandbox of a route (the current one unless another is named): inside it, or in
  * Home's frame when that is where the route stands, so a link to any page of the same sandbox keeps the reader where
@@ -147,13 +159,13 @@ const inFolderWindow = (link: PageLink): string | undefined => {
  * no sandbox known at all, a sandbox's page has nowhere to be shown, and Home is the answer. In a desktop window on a
  * folder, the two pages it has are at its own addresses.
  */
-export const here = (link: PageLink, route: RouteRead | undefined = currentRoute()): string => {
+export const here = (link: PageLink, route?: RouteRead): string => {
     const folderWindows = inFolderWindow(link);
     if (folderWindows !== undefined) {
         return folderWindows;
     }
-    const frame = route === undefined ? undefined : frameOf(route);
-    const sandbox = (route === undefined ? undefined : routeSandbox(route)) ?? activeSandboxId.value;
+    const frame = route === undefined ? frameHere.value : frameOf(route);
+    const sandbox = (route === undefined ? sandboxHere.value : routeSandbox(route)) ?? activeSandboxId.value;
     if (!isSandboxPage(link.page)) {
         return frame === `inside` && sandbox !== undefined ? toInside(sandbox, link) : homePath(undefined, link);
     }
@@ -164,8 +176,8 @@ export const here = (link: PageLink, route: RouteRead | undefined = currentRoute
 };
 
 /** A link's address in the frame of a route (the current one unless another is named), of another sandbox named. */
-export const hereIn = (sandbox: string, link: PageLink, route: RouteRead | undefined = currentRoute()): string =>
-    !isSandboxPage(link.page) || route === undefined || frameOf(route) !== `home` ? toInside(sandbox, link) : toHome(sandbox, link);
+export const hereIn = (sandbox: string, link: PageLink, route?: RouteRead): string =>
+    isSandboxPage(link.page) && (route === undefined ? frameHere.value : frameOf(route)) === `home` ? toHome(sandbox, link) : toInside(sandbox, link);
 
 /** A link's address inside a sandbox, named by its id; the sandbox's own landing with no page. */
 export const toInside = (sandbox: string, link?: PageLink): string => insidePath(segmentOf(sandbox), link);
@@ -178,15 +190,6 @@ export const toHome = (sandbox?: string, link?: PageLink): string => homePath(sa
 
 /** A floating window's address: one panel of one sandbox, named by its id. */
 export const toFloating = (sandbox: string, panel: FloatingPanel): string => floatingPath(segmentOf(sandbox), panel);
-
-/** A computer's screen in a window of its own, of one sandbox (ScreenWindow.vue), its sandbox as an address writes it. */
-export const screenWindowPath = (segment: string): string => `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/screen`;
-
-/** An app's window on a sandbox's desktop, or that desktop, with nothing around it (AppWindow.vue). */
-export const appWindowPath = (segment: string, query: Readonly<Record<string, string>> = {}): string => {
-    const asked = new URLSearchParams(query).toString();
-    return `/${SANDBOX_SEGMENT}/${encodeURIComponent(segment)}/floating/app${asked === `` ? `` : `?${asked}`}`;
-};
 
 /** A page that is no sandbox's: `/login`, `/invite/<token>`. */
 export const toTop = (name: TopPageName, params?: Readonly<Record<string, string | undefined>>, query?: LinkQuery): string =>

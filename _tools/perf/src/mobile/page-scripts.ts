@@ -97,6 +97,8 @@ export function observePerformance(): void {
         const classes = [...node.classList].slice(0, 4).join(`.`);
         return `${node.localName}${node.id === `` ? `` : `#${node.id}`}${classes === `` ? `` : `.${classes}`}`;
     };
+    // The browser keeps 250 resources by itself, fewer than the editor's own scripts.
+    performance.setResourceTimingBufferSize(5_000);
     const record: Gathering = { paints: [], lcp: [], longTasks: [], shifts: [], events: [], frames: [] };
     window.perfMobile = record;
     const observe = <Entry extends PerformanceEntry>(

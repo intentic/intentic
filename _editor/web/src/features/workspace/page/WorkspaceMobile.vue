@@ -25,9 +25,10 @@ import { useRoute, useRouter } from "vue-router";
 import { type SidebarPanel, useLayout } from "../../../workbench/window/useLayout";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
 import { useChangesChip, useChangesTab } from "./sidebarParts";
+import { commonestLang } from "../changes/changeRows";
 import { useDiffStat } from "../changes/useDiffStat";
 import { useChanges } from "../../../models/changes/useChanges";
-import { warmMonaco } from "../files/useMonaco";
+import { useMonaco } from "../files/useMonaco";
 import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useExplorerSearch } from "../search/useExplorerSearch";
 import { matchToggles } from "../../../models/workspace/search/useSearchOptions";
@@ -58,6 +59,7 @@ import PhoneCrumbs from "./mobile/PhoneCrumbs.vue";
 import { phoneFileActions } from "./mobile/phoneFileActions";
 import PhoneFileRow from "./mobile/PhoneFileRow.vue";
 import PhoneFileSheet from "./mobile/PhoneFileSheet.vue";
+import PhoneFolderRows from "./mobile/PhoneFolderRows.vue";
 import { useKeptPlace } from "./mobile/useKeptPlace";
 import { nearFolder, usePhoneFind } from "./mobile/usePhoneFind";
 import { withProvisionalEntries } from "../../../models/workspace/files/provisionalEntries";
@@ -208,8 +210,23 @@ const diff = useLoaded(() => ({
 // Presence: announces which file this tab has open.
 watch(openPath, (path) => reportOpenPath(path), { immediate: true });
 onBeforeUnmount(() => reportOpenPath(undefined));
-// Loads Monaco (+ Shiki bridge) at the first touch in the files rather than up front (useMonaco.ts warmMonaco).
-onMounted(() => rootEl.value?.addEventListener(`pointerover`, warmMonaco, { once: true }));
+// Loads Monaco (+ Shiki bridge) once the reader has reached into the files and rests, rather than up front (useMonaco.ts
+// warmMonaco) or at the touch: it holds a phone's page for half a second, just as what was touched is drawn. Not over an
+// open file, which asks for it itself where it needs it.
+const { ensureMonaco, ensureLanguage } = useMonaco();
+const REST_MS = 1_000;
+let resting: ReturnType<typeof setTimeout> | undefined;
+const warmAtRest = (): void => {
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+        if (openPath.value === undefined) {
+            const lang = segment.value === `changes` ? commonestLang(changes.repos.value) : undefined;
+            void ensureMonaco().then((monaco) => ensureLanguage(monaco, lang));
+        }
+    }, REST_MS);
+};
+onMounted(() => rootEl.value?.addEventListener(`pointerdown`, warmAtRest, { passive: true }));
+onBeforeUnmount(() => clearTimeout(resting));
 
 const openMeta = computed(() => entry(openPath.value));
 
@@ -238,6 +255,8 @@ const segment = computed<SidebarPanel>({
         void router.replace({ query: { ...route.query, panel: value === `files` ? undefined : value } });
     },
 });
+// The changes are a list of diffs to open, so the page need not be touched first.
+watch(segment, (shown) => shown === `changes` && warmAtRest(), { immediate: true });
 const changesChip = useChangesChip(changes);
 const changesTab = useChangesTab(() => segment.value === `changes`);
 const segmentOptions = computed(() => [
@@ -325,8 +344,9 @@ const optionsOn = computed(
 // Each folder's list, and each search's, is come back to where it was left.
 const list = ref<InstanceType<typeof PullToRefresh>>();
 const matches = ref<InstanceType<typeof WorkspaceSearchResults>>();
+const listEl = computed(() => (list.value?.$el instanceof HTMLElement ? list.value.$el : undefined));
 const { onScroll: onListScroll, forget: forgetPlace } = useKeptPlace({
-    scroller: () => (contentMode.value ? matches.value?.scroller : list.value?.$el instanceof HTMLElement ? list.value.$el : undefined),
+    scroller: () => (contentMode.value ? matches.value?.scroller : listEl.value),
     place: () => (finding.value ? `${searchScope.value}:${filter.value}` : `dir:${dir.value}`),
     ready: () => (contentMode.value ? searchGroups.value.length : finding.value ? found.value.length : listing.value.length) > 0,
 });
@@ -804,14 +824,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     </p>
                 </div>
                 <div v-else class="pb-24">
-                    <PhoneFileRow
-                        v-for="node in listing"
-                        :key="node.path"
-                        :node="node"
-                        :arriving="arrivingOf(node.path)"
-                        @open="openEntry(node)"
-                        @more="(from) => openSheet(node, from)"
-                    />
+                    <PhoneFolderRows :nodes="listing" :scroller="listEl" :arriving-of="arrivingOf" @open="openEntry" @more="openSheet" />
                     <p v-if="dirLoading && listing.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
                         {{ t(`ui.status.loading`) }}
                     </p>

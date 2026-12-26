@@ -1,12 +1,13 @@
 <!-- One row inside a <RowGroup> or <NavRail>: `#lead`, title + description, a `#meta` cluster of facts, and a `#control` cluster of actions. -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onUpdated, ref, useSlots, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, onUpdated, ref, useSlots, watch } from "vue";
 import { FACE_SIZES } from "../brand/roleFace.js";
 import type { IconName } from "../../icons/iconSets.js";
 import Icon from "../primitives/Icon.vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { vTooltip } from "../../lib/tooltip.js";
 import {
+    lastIndents,
     ROW_DESCRIPTION_TOUCH,
     ROW_TIERS as TIERS,
     ROW_TITLE_TOUCH,
@@ -117,9 +118,12 @@ const place = computed(() => (mobile.value ? controls : undefined));
 // line of controls, align under the title without double-mounting `#lead` (which would duplicate SVGs, avatars, and CDN brand fetches).
 const headerEl = ref<HTMLElement>();
 const headlineEl = ref<HTMLElement>();
-const indentPx = ref(0);
 const aligns = (): boolean =>
     (indent && slots[`below`] !== undefined) || (place.value === `under` && (slots[`meta`] !== undefined || slots[`control`] !== undefined));
+// Drawn first at what the last row of its shape measured, since a list's rows line up: from 0, every row of a list is
+// drawn twice and the page laid out again between the two.
+const alike = computed(() => [tier.value, lead, icon !== undefined, slots[`lead`] !== undefined, mobile.value].join(`,`));
+const indentPx = ref(aligns() ? (lastIndents.get(alike.value) ?? 0) : 0);
 const measureIndent = (): void => {
     const header = headerEl.value;
     const headline = headlineEl.value;
@@ -128,11 +132,23 @@ const measureIndent = (): void => {
         return;
     }
     const hRect = header.getBoundingClientRect();
+    // Not laid out: the observer says when it is.
+    if (hRect.width === 0) {
+        return;
+    }
     const tRect = headline.getBoundingClientRect();
     const rtl = getComputedStyle(header).direction === `rtl`;
     indentPx.value = Math.max(0, Math.round(rtl ? hRect.right - tRect.right : tRect.left - hRect.left));
+    lastIndents.set(alike.value, indentPx.value);
 };
 let indentObserver: ResizeObserver | undefined;
+const observeIndent = (): void => {
+    if (headerEl.value !== undefined && headlineEl.value !== undefined && typeof ResizeObserver !== `undefined`) {
+        indentObserver = new ResizeObserver(measureIndent);
+        indentObserver.observe(headerEl.value);
+        indentObserver.observe(headlineEl.value);
+    }
+};
 const syncIndentObserver = (): void => {
     indentObserver?.disconnect();
     indentObserver = undefined;
@@ -141,16 +157,16 @@ const syncIndentObserver = (): void => {
         return;
     }
     measureIndent();
-    if (headerEl.value !== undefined && headlineEl.value !== undefined && typeof ResizeObserver !== `undefined`) {
-        indentObserver = new ResizeObserver(measureIndent);
-        indentObserver.observe(headerEl.value);
-        indentObserver.observe(headlineEl.value);
-    }
+    observeIndent();
 };
+// Once there is something to measure, or what stands under the title keeps to the row's edge until the row is next drawn,
+// and jumps in from it then. Drawn at an indent already known, it is checked by the observer, whose first word comes with
+// the layout and ahead of the paint.
+onMounted(() => (aligns() && lastIndents.has(alike.value) ? observeIndent() : syncIndentObserver()));
 watch(
     () => [indent, place.value, tier.value, lead, icon] as const,
     syncIndentObserver,
-    { flush: `post`, immediate: true },
+    { flush: `post` },
 );
 onUpdated(() => {
     if (aligns()) {

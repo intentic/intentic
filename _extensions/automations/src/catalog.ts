@@ -4,6 +4,7 @@ import type { IconName } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import { sharedRead } from "./sharedRead";
 import base from "./locales/en.json";
 
 // What can wake an agent here, and what to start from, in one read from the daemon: it merges what it emits itself with
@@ -99,7 +100,8 @@ const NO_SOURCES: readonly TriggerSource[] = [];
 const NO_TEMPLATES: readonly AutomationTemplate[] = [];
 
 // Read once, not polled: installing, switching or updating a pack restarts the extension host and re-runs this anyway.
-export function useCatalog() {
+// Shared by the page with its rows (sharedRead.ts).
+const catalog = sharedRead(`catalog`, () => {
     const api = host();
     const { query, error } = api.sandbox.query({
         queryKey: api.sandbox.readKey(`automations.catalog`),
@@ -113,7 +115,8 @@ export function useCatalog() {
         watchKinds: computed<readonly WatchKind[]>(() => watchKindsOf(query.data.value)),
         error,
     };
-}
+});
+export const shareCatalog = catalog.share;
 
 /** Just the watch kinds, from the same cached read: what a row, a check's section and the condition's fields draw from. */
-export const useWatchKinds = () => useCatalog().watchKinds;
+export const useWatchKinds = () => catalog.use().watchKinds;

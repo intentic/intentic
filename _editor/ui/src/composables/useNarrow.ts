@@ -26,9 +26,13 @@ export function useNarrow(element: Readonly<Ref<HTMLElement | undefined>>, at: n
     // Unmeasured reads as wide, and the element is measured the moment it arrives rather than on the observer's
     // first callback: that callback can land a frame after the first paint, and on a phone that frame drew the /agents
     // header in its wide layout and then folded it, shifting every card below it (0.41 of the page's measured CLS).
-    const narrow = ref(false);
-    let width = Number.POSITIVE_INFINITY;
+    // In a window under the line there is nothing to measure: no pane is wider than its window, so on a phone the answer
+    // is known before there is an element. Measured anyway, every screen drew its wide layout, had the browser lay the
+    // half-built page out in the middle of the press (100-140ms on a slow phone), and then drew itself again narrow.
     const { scale } = useTextSize();
+    const inNarrowWindow = (): boolean => globalThis.innerWidth < at * rootFontSize(scale.value);
+    const narrow = ref(inNarrowWindow());
+    let width = narrow.value ? globalThis.innerWidth : Number.POSITIVE_INFINITY;
     const verdict = (): boolean => width < (narrow.value ? at + NARROW_HYSTERESIS_REM : at) * rootFontSize(scale.value);
     const judge = (): void => {
         narrow.value = verdict();
@@ -58,7 +62,7 @@ export function useNarrow(element: Readonly<Ref<HTMLElement | undefined>>, at: n
         (el) => {
             unobserve();
             // No element (Vue sets a template ref to null once its element unmounts), or no ResizeObserver (a
-            // component-test DOM): nothing measures, so the unmeasured default stands.
+            // component-test DOM): nothing measures, so the answer the window gave stands.
             if (!(el instanceof Element) || typeof ResizeObserver === `undefined`) {
                 return;
             }
@@ -72,6 +76,12 @@ export function useNarrow(element: Readonly<Ref<HTMLElement | undefined>>, at: n
                 }
             });
             observer.observe(el);
+            // A pane popped out into a window of its own is not under this one's width.
+            if (el.ownerDocument === document && inNarrowWindow()) {
+                width = globalThis.innerWidth;
+                judge();
+                return;
+            }
             // The content box, as the observer reports it; an element not laid out yet (0 wide) waits for the observer.
             const style = getComputedStyle(el);
             const measured = el.getBoundingClientRect().width - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);

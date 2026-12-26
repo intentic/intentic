@@ -9,6 +9,7 @@ import { providerAccounts, translatorAccounts } from "../../providers/providerAc
 import { accountFacts, accountState, flappingOf, routedAccountFacts } from "../../providers/usage/usageStatus";
 import { daemonPlacement } from "../../providers/capacity/daemonPlacement";
 import { type ServingAccount, servingAccount } from "./servingAccount";
+import { computed, type ComputedRef } from "vue";
 
 /* WHERE A TURN ON ONE PICK RUNS, AND WHAT THAT ACCOUNT'S ALLOWANCE SAYS: the one reading behind the composer's Send and
    every press that starts an agent (a Fix button, a refactor, a new chat's opening words). Each used to answer it its own
@@ -112,21 +113,37 @@ export const spentUntilOf = (state: AccountState | undefined, now: number): numb
     return at === undefined || at * 1_000 <= now ? undefined : at * 1_000;
 };
 
+interface RunPick {
+    readonly provider: string;
+    readonly model: string;
+    readonly account?: string | undefined;
+    readonly harness?: string | undefined;
+}
+
+// ONE READING OF A PICK FOR EVERY BUTTON THAT NAMES IT. A list of findings has a run button on each row, nearly all on one
+// pick, and each worked the accounts and their readings out for itself: 150 rows, 150 times over, again on every change.
+// allow(module-state): derived from the account lists alone, made again when they move; as many as the picks buttons name.
+const servingOf = new Map<string, ComputedRef<AccountState | undefined>>();
+const pickState = (pick: RunPick): AccountState | undefined => {
+    const key = JSON.stringify([pick.provider, pick.model, pick.account, pick.harness]);
+    const held = servingOf.get(key);
+    if (held !== undefined) {
+        return held.value;
+    }
+    const target: RunTarget = {
+        provider: pick.provider,
+        // A loop this build does not name is judged as the provider's own: its accounts are the ones that would pay.
+        harness: AgentHarnessSchema.catch(`native`).parse(pick.harness ?? `native`),
+        model: pick.model,
+        account: pick.account,
+    };
+    const made = computed(() => runServing(target).state);
+    servingOf.set(key, made);
+    return made.value;
+};
+
 /**
  * When a run started now on a run button's pick would start by itself (epoch ms), its allowance spent until then; undefined
  * when it goes now.
  */
-export const runSpentUntil = (
-    pick: { readonly provider: string; readonly model: string; readonly account?: string | undefined; readonly harness?: string | undefined },
-    now: number,
-): number | undefined =>
-    spentUntilOf(
-        runServing({
-            provider: pick.provider,
-            // A loop this build does not name is judged as the provider's own: its accounts are the ones that would pay.
-            harness: AgentHarnessSchema.catch(`native`).parse(pick.harness ?? `native`),
-            model: pick.model,
-            account: pick.account,
-        }).state,
-        now,
-    );
+export const runSpentUntil = (pick: RunPick, now: number): number | undefined => spentUntilOf(pickState(pick), now);

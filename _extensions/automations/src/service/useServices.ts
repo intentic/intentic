@@ -2,9 +2,11 @@ import { computed } from "vue";
 import type { PickerOption } from "@intentic/extension-ui";
 import { host } from "../host";
 import { t } from "../i18n.js";
+import { sharedRead } from "../sharedRead";
 import { serviceSummary } from "./serviceSummary";
 
-export const useServices = () => {
+// Shared by the page with its rows (sharedRead.ts).
+export const { share: shareServices, use: useServices } = sharedRead(`services`, () => {
     const { query } = host().sandbox.query({
         queryKey: host().sandbox.readKey(`services.list`),
         queryFn: async () => {
@@ -34,4 +36,4 @@ export const useServices = () => {
         ...(selected !== `` && !services.value.some((service) => service.id === selected) ? [{ value: selected, label: selected, description: summary(selected), disabled: true }] : []),
     ];
     return { available, label, summary, options };
-};
+});

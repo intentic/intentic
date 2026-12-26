@@ -128,6 +128,21 @@ describe(`the route's readers`, () => {
         expect(link.value).toBe(homePath(BOX, page.workspace()));
     });
 
+    it(`make a computed's links once for a sandbox and a frame, not on every page the reader opens`, async () => {
+        await router.push(`/s/${BOX}/agents`);
+        let made = 0;
+        const link = computed(() => {
+            made += 1;
+            return here(page.workspace());
+        });
+        expect(link.value).toBe(insidePath(BOX, page.workspace()));
+        await router.push(`/s/${BOX}/workspace`);
+        expect(link.value).toBe(insidePath(BOX, page.workspace()));
+        expect(made).toBe(1);
+        await router.push(`/home/${BOX}/workspace`);
+        expect(link.value).toBe(homePath(BOX, page.workspace()));
+    });
+
     it(`make a link of another sandbox in the same frame`, async () => {
         await router.push(homePath(BOX, page.agents()));
         expect(hereIn(`other`, page.workspace())).toBe(homePath(`other`, page.workspace()));

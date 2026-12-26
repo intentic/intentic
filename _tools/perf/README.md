@@ -6,7 +6,7 @@ Performance checks that count work instead of timing it, and two timed labs for 
 | --- | --- |
 | `perf:instr` | CPU instructions of hot code, under Valgrind |
 | `perf:browser` | renders, layouts and DOM changes per interaction in the demo |
-| `perf:mobile` | load and input delay on a slowed phone |
+| `perf:mobile` | load and input delay on a slowed phone, and with `--app` every view the Android app opens |
 | `perf:chat` | a very long conversation |
 
 ## Rules
@@ -23,7 +23,7 @@ Performance checks that count work instead of timing it, and two timed labs for 
 ```sh
 pnpm perf:instr      # --only <name>, --runs 3
 pnpm perf:browser
-pnpm perf:mobile     # --only, --runs, --cpu, --rows, --replay, --profile, --dist
+pnpm perf:mobile     # --app, --only, --runs, --cpu, --rows, --latency, --settle, --crowded, --replay, --profile, --dist
 pnpm perf:chat       # --rows, --phone, --stream-ms, --profile, --dist
 gh workflow run perf-record.yml -f track=browser   # instr, browser or both
 ```
@@ -35,4 +35,6 @@ gh workflow run perf-record.yml -f track=browser   # instr, browser or both
 - [src/browser/scenarios.ts](src/browser/scenarios.ts): the counted interactions.
 - [src/instr/scenarios](src/instr/scenarios): one file per instruction scenario.
 - [src/mobile/mobile-scenarios.ts](src/mobile/mobile-scenarios.ts): the phone lab.
+- [src/mobile/app-views.ts](src/mobile/app-views.ts): the views the Android app opens, each timed from the app's ask.
+- [src/mobile/crowd.ts](src/mobile/crowd.ts): the long lists `--crowded` gives them.
 - [src/chat/chat-scenarios.ts](src/chat/chat-scenarios.ts): the chat lab.

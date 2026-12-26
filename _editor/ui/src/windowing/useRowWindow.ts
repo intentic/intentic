@@ -60,7 +60,8 @@ export function useRowWindow(scroller: Readonly<Ref<HTMLElement | undefined>>, m
     let observer: ResizeObserver | undefined;
     const attach = (el: HTMLElement | undefined): void => {
         observer?.disconnect();
-        if (el === undefined) {
+        // Null, not undefined, once an element that was there is gone: Vue's own word in a template ref.
+        if (!(el instanceof Element)) {
             return;
         }
         // Read once here as well as observing: the first callback lands a frame late, and a viewport of zero until then
@@ -169,9 +170,10 @@ export function useUniformRows(
                 measure();
                 if (holder !== before) {
                     observer?.disconnect();
-                    observer = holder === undefined ? undefined : new ResizeObserver(measure);
-                    if (holder !== undefined) {
-                        observer?.observe(holder);
+                    // Null once the list has left the page, as when a file is opened over it.
+                    if (holder instanceof Element) {
+                        observer = new ResizeObserver(measure);
+                        observer.observe(holder);
                     }
                 }
             },

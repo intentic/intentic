@@ -2,6 +2,7 @@ import type { Directive } from "vue";
 import { emptyImprint } from "./imprintModel.js";
 import { readImprint, rendersNothing } from "./skeletonImprint.js";
 import { holdsImprint, rememberImprint, skeletonScope } from "./skeletonStore.js";
+import { readStyledAttributes } from "./styledAttributes.js";
 
 // `v-skeleton-source="name"` on the element a loading placeholder stands in for: once that element has settled (no
 // resize and no change inside it for a moment, then idle time), what it shows is taken as `name`'s imprint in the
@@ -22,6 +23,8 @@ const SETTLE_MS = 500;
 const IDLE_TIMEOUT_MS = 2_000;
 // The time each walk of one settled page may take: the second only when the first ran out.
 const WALK_BUDGETS_MS = [24, 48] as const;
+// The most one idle moment gives the page's stylesheets, which the first walk of all reads (styledAttributes.ts).
+const SHEETS_BUDGET_MS = 8;
 
 interface Source {
     name: string | undefined;
@@ -78,6 +81,10 @@ const capture = (element: Element, source: Source, scope: string, walk = 0): voi
     }
     const held = holdsImprint(scope, name);
     if (held && (waitingInside(element) || filtering(element))) {
+        return;
+    }
+    if (!readStyledAttributes(SHEETS_BUDGET_MS)) {
+        whenIdle(source, () => capture(element, source, scope, walk));
         return;
     }
     const taken = readImprint(element, { from: source.end ? `end` : `top`, budgetMs: WALK_BUDGETS_MS[walk] });

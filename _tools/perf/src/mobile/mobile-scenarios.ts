@@ -16,6 +16,12 @@ export interface RunOptions {
     readonly copies: number;
     /** Profile the measured action, for attribution. */
     readonly profile: boolean;
+    /** How far the sandbox is from the app's page, in milliseconds to an answer. */
+    readonly latency: number;
+    /** How long the app's page stands loaded before a view is asked of it, in milliseconds. */
+    readonly settle: number;
+    /** Whether the app's page is given lists the length of a workspace in daily use (crowd.ts). */
+    readonly crowded: boolean;
 }
 
 export interface Measured {

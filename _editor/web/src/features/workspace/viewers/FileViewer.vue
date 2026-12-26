@@ -134,6 +134,7 @@ const liveFile = useLiveFile(
 const live = liveFile.live;
 // A conversation's copy is watched by the daemon only while someone is reading in it (checkoutChanged).
 useFollowCheckout(() => [path], () => viewScope.value);
+const { mobile } = useDevice();
 // Warms Monaco + grammar alongside the fetch, so CodeView paints coloured immediately, no flash.
 const { ensureMonaco, ensureLanguage } = useMonaco();
 
@@ -452,9 +453,13 @@ watch(
 
         if (resolution.kind === `code` || resolution.kind === `markdown`) {
             loading.value = true;
-            // Warms Monaco/grammar alongside the fetch; markdown's Source toggle is the same editor, grammar and all.
             const textKind = resolution.kind;
-            void ensureMonaco().then((monaco) => ensureLanguage(monaco, resolution.lang));
+            // Warms Monaco/grammar alongside the fetch; markdown's Source toggle is the same editor, grammar and all. Not on
+            // a phone, where either holds the page for half a second at a time, just as the file is drawn: its text comes
+            // first there (FirstLines.vue), and a document read as a document needs no editor.
+            if (!mobile.value) {
+                void ensureMonaco().then((monaco) => ensureLanguage(monaco, resolution.lang));
+            }
             readText(currentPath).then((window) => {
                 const content = window.content;
                 if (!isLatest()) {
@@ -586,7 +591,6 @@ const editorView = ref<InstanceType<typeof CodeView>>();
 // Markdown surface, same reason: its Save must fold the open paragraph back in first, so only it can do that.
 const markdownView = ref<InstanceType<typeof MarkdownViewer>>();
 // Mobile is read-only: touch editing is error-prone, and chat is the edit path there.
-const { mobile } = useDevice();
 
 // Whether this surface can put a caret in the file, scope aside; split from `canEdit` since one decides the
 // editable state, the other whether its absence needs explaining.

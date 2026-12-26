@@ -1,11 +1,12 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Automation, AutomationSummary, SenderSeen, WatchSource } from "@intentic/sandbox-contract/schemas/automations";
-import { asZone, UTC, type Zone } from "@intentic/sandbox-contract/time";
+import { asZone, localZone, UTC, type Zone } from "@intentic/sandbox-contract/time";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
-import { computed, type ComputedRef, type Ref } from "vue";
+import { computed, type Ref } from "vue";
 import { automationsAttention, automationsQuery } from "./attention";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import { sharedRead } from "./sharedRead";
 
 // Who has written to a listener source, admitted or not, for the sender rules picker: offered by name, stored by id.
 // Fetched only while a form on that source is open, and re-read on open rather than pushed: the daemon writes this on
@@ -108,9 +109,9 @@ export function useAssistants(enabled: Ref<boolean>) {
  * their own machine and diverge for everyone else — a colleague opening the workspace from another country, a phone in
  * an airport — and it is the daemon's answer that decides when anything actually fires.
  * UTC while the settings read is in flight, which is also the daemon's own fallback, so the screen never briefly shows
- * a zone nothing would fire in.
+ * a zone nothing would fire in. Shared by the page with its rows (sharedRead.ts).
  */
-export function useSandboxZone(): ComputedRef<Zone> {
+export const { share: shareSandboxZone, use: useSandboxZone } = sharedRead(`sandbox zone`, () => {
     const api = host();
     const { query } = api.sandbox.query({
         // The sandbox settings' own entry, which the daemon's settings push refreshes when the zone is changed.
@@ -119,7 +120,19 @@ export function useSandboxZone(): ComputedRef<Zone> {
         select: (settings): string => settings.timezone ?? ``,
     });
     return computed<Zone>(() => asZone(query.data.value) ?? UTC);
-}
+});
+
+/** The reader's own clock, which each ask works out anew (half a millisecond): read once for a page's rows. */
+export const { share: shareReaderZone, use: useReaderZone } = sharedRead(`reader zone`, () => ({ zone: localZone() }));
+
+/**
+ * What to call the conversation or the person an automation wakes, for the rows that name one: each list is read only while
+ * its switch is on, the page's when any of its automations names one and a lone row's when that row does.
+ */
+export const { share: shareTargetNames, use: useTargetNames } = sharedRead(`target names`, (conversation: Ref<boolean>, assistant: Ref<boolean>) => ({
+    titleOf: useConversations(conversation).titleOf,
+    assistantOf: useAssistants(assistant).assistantOf,
+}));
 
 export function useAutomations() {
     const api = host();

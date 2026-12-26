@@ -45,8 +45,10 @@ const readSelector = (selector: string, into: Reading[`tested`]): void => {
     }
 };
 
-const readRules = (rules: CSSRuleList, into: Reading): void => {
+// A breath between rules, for a reading taken in slices.
+function* readRules(rules: CSSRuleList, into: Reading): Generator<void, void> {
     for (const rule of rules) {
+        yield;
         if (`selectorText` in rule && typeof rule.selectorText === `string`) {
             readSelector(rule.selectorText, into.tested);
         }
@@ -58,35 +60,69 @@ const readRules = (rules: CSSRuleList, into: Reading): void => {
         }
         // A media, layer or support block, or a rule with others nested in it.
         if (`cssRules` in rule && rule.cssRules instanceof CSSRuleList && rule.cssRules.length > 0) {
-            readRules(rule.cssRules, into);
+            yield* readRules(rule.cssRules, into);
         }
     }
-};
+}
 
 // Each sheet is read once, and again only when rules were added to it; the union is made again only when a sheet was.
-const read = new WeakMap<CSSStyleSheet, { readonly rules: number; readonly names: StyledAttributes }>();
+interface SheetReading {
+    readonly rules: number;
+    readonly names: Reading;
+    /** What is left of it to read; undefined once it is whole. */
+    rest: Generator<void, void> | undefined;
+}
+const read = new WeakMap<CSSStyleSheet, SheetReading>();
 let union: { readonly key: readonly StyledAttributes[]; readonly names: StyledAttributes } | undefined;
 
-const namesOf = (sheet: CSSStyleSheet): StyledAttributes | undefined => {
+const readingOf = (sheet: CSSStyleSheet): SheetReading | undefined => {
     try {
         const rules = sheet.cssRules;
         const known = read.get(sheet);
         if (known !== undefined && known.rules === rules.length) {
-            return known.names;
+            return known;
         }
         const names: Reading = { tested: new Map(), quoted: new Set() };
-        readRules(rules, names);
-        read.set(sheet, { rules: rules.length, names });
-        return names;
+        const reading: SheetReading = { rules: rules.length, names, rest: readRules(rules, names) };
+        read.set(sheet, reading);
+        return reading;
     } catch {
         // allow(silent-catch): another origin's sheet cannot be read, and none of the app's own rules are in one.
         return undefined;
     }
 };
 
-/** What the page's stylesheets test for and quote now. Cheap after the first call, which walks every rule once. */
+// Reads on until the sheet is whole or `until` says to stop; whether it is whole.
+const readOn = (reading: SheetReading, until: () => boolean): boolean => {
+    while (reading.rest !== undefined) {
+        if (until()) {
+            return false;
+        }
+        if (reading.rest.next().done === true) {
+            reading.rest = undefined;
+        }
+    }
+    return true;
+};
+
+const readings = (): SheetReading[] => [...document.styleSheets].map(readingOf).filter((reading) => reading !== undefined);
+
+// THE FIRST READING IS THOUSANDS OF RULES. In one go it was the longest thing a screen did after it was drawn (190-230ms
+// on a slow phone, on the first press that landed there), and outside the budget the walk after it keeps. So whoever can
+// wait reads it a slice at a time.
+/** Reads what of the page's stylesheets is not read yet, for `budgetMs` at the most; whether that was all of it. */
+export const readStyledAttributes = (budgetMs: number): boolean => {
+    const end = performance.now() + budgetMs;
+    const until = (): boolean => performance.now() >= end;
+    return readings().every((reading) => readOn(reading, until));
+};
+
+/** What the page's stylesheets test for and quote now. Cheap once read (`readStyledAttributes`), else it reads the rest here. */
 export const styledAttributes = (): StyledAttributes => {
-    const key = [...document.styleSheets].map(namesOf).filter((names) => names !== undefined);
+    const key = readings().map((reading) => {
+        readOn(reading, () => false);
+        return reading.names;
+    });
     if (union !== undefined && union.key.length === key.length && union.key.every((names, index) => names === key[index])) {
         return union.names;
     }

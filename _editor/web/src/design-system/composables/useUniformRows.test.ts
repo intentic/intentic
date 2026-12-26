@@ -71,3 +71,28 @@ it(`brings a row far down into the DOM, held where it stands in the whole list`,
     expect(drawn()[0]).toBe(0);
     expect(document.querySelector(`.scroller`)!.scrollTop).toBe(0);
 });
+
+// A file opened over a phone's folder takes the list off the page, and Vue leaves null in its refs: watched as an element,
+// that ended the whole page.
+it(`lets a list leave the page and draws it again when it is back`, async () => {
+    const watched: unknown[] = [];
+    const before = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+        observe = (target: unknown): void => void watched.push(target);
+        unobserve = (): void => undefined;
+        disconnect = (): void => undefined;
+    };
+    try {
+        const { count } = mount();
+        count.value = 5000;
+        await waitFor(() => holder().style.height === `${5000 * ROW}px`);
+        count.value = 0;
+        await nextTick();
+        expect(document.querySelector(`ul`)).toBeNull();
+        count.value = 5000;
+        await waitFor(() => drawn().length >= VIEW / ROW);
+        expect(watched.filter((target) => !(target instanceof Element))).toEqual([]);
+    } finally {
+        globalThis.ResizeObserver = before;
+    }
+});

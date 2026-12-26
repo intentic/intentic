@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { AutomationRun, AutomationSummary, AutomationTemplate, Trigger } from "@intentic/sandbox-contract/schemas/automations";
-import { localZone } from "@intentic/sandbox-contract/time";
 import {
     DisclosureRow,
     formatDateTime,
@@ -18,7 +17,7 @@ import AutomationDetail from "./detail/AutomationDetail.vue";
 import { scheduleBadge } from "./detail/scheduleWords";
 import AutomationEditor from "./AutomationEditor.vue";
 import RunStrip from "./RunStrip.vue";
-import { useAssistants, useConversations, useSandboxZone } from "./useAutomations";
+import { useReaderZone, useSandboxZone, useTargetNames } from "./useAutomations";
 import { isWatch, sourceLabel, watchLine } from "./watch";
 import { useServices } from "./service/useServices";
 import { useRoleReach } from "./role/useRoleReach";
@@ -81,7 +80,7 @@ const triggerLabel = computed<string>(() => {
     if (fires.kind === `schedule`) {
         // The reader's own zone is what decides whether the badge names one: "Daily 20:43" is only unambiguous to
         // somebody on the clock it means, and this row is the surface that told everyone else the wrong hour.
-        return scheduleBadge(fires, localZone(), sandboxZone.value);
+        return scheduleBadge(fires, readerZone.zone, sandboxZone.value);
     }
     // The moment itself, in the reader's own clock, since that is the clock they picked it on.
     if (fires.kind === `once`) {
@@ -153,10 +152,12 @@ const checkedAt = computed<number | undefined>(() => props.automation.watch?.che
 
 // What a passing check sets off, the page's second axis (axes/axesWords.ts), said on the row only when it is not the
 // default new agent: the conversation it continues, by its title, a person's assistant, the owner's phone, an extension's
-// handler. The conversations and the people are each read only for a row that names one.
+// handler. The conversations and the people are each read only where a row names one.
 const target = computed(() => props.automation.target);
-const { titleOf } = useConversations(computed(() => target.value?.kind === `conversation`));
-const { assistantOf } = useAssistants(computed(() => target.value?.kind === `assistant`));
+const { titleOf, assistantOf } = useTargetNames(
+    computed(() => target.value?.kind === `conversation`),
+    computed(() => target.value?.kind === `assistant`),
+);
 const targetPhrase = computed<string | undefined>(() =>
     target.value === undefined || target.value.kind === `agent` ? undefined : runsWords(target.value, titleOf, assistantOf),
 );
@@ -165,6 +166,7 @@ const targetPhrase = computed<string | undefined>(() =>
 // place there of its own, mounted only while open, so it loads fresh each time.
 const editing = ref(false);
 const sandboxZone = useSandboxZone();
+const readerZone = useReaderZone();
 
 const openSettings = (): void => {
     editing.value = true;

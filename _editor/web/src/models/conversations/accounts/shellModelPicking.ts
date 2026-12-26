@@ -2,7 +2,7 @@ import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/sch
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { sendableEffort } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentRunAllowance, AgentRunChoice, ModelPicking } from "@intentic/ui";
-import { effectScope } from "vue";
+import { computed, type ComputedRef, effectScope } from "vue";
 import { effortLabelOf } from "../../providers/effortScale";
 import { type RoleModel, useRoleModel } from "../../providers/roleModel";
 import { requestModelPick } from "./hostModelPicker";
@@ -64,7 +64,7 @@ const roleModel = (role: string): RoleModel => {
 // its own, so the open chat's model says nothing about it. A surface that sends this along with its press (Pipelines'
 // Fix) gets it run by a sandbox with no pin. Effort follows the pin's own thinking via sendableEffort
 // (turn-resume.ts): a Max pin with thinking off reads as High, not Max.
-export const agentRunChoice = (role: string): AgentRunChoice => {
+const standingChoice = (role: string): AgentRunChoice => {
     const head = roleModel(role).choice.value;
 /* THE CHAT FLOOR CONTRIBUTES ITS MODEL AND NOTHING ELSE. */
     if (head === undefined) {
@@ -80,6 +80,15 @@ export const agentRunChoice = (role: string): AgentRunChoice => {
         thinking: head.thinking,
         fast: head.fast,
     });
+};
+
+// Worked out once for a job, not by each of the run buttons a list has on its rows.
+// allow(module-state): derived from the sandbox's settings and catalogs, made again when they move; one for each job.
+const choices = new Map<string, ComputedRef<AgentRunChoice>>();
+export const agentRunChoice = (role: string): AgentRunChoice => {
+    const held = choices.get(role) ?? computed(() => standingChoice(role));
+    choices.set(role, held);
+    return held.value;
 };
 
 /**

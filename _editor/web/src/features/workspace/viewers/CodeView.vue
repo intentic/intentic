@@ -19,6 +19,8 @@ import { bindEditorKey, editorType, useMonaco, watchEditorType } from "../files/
 import type { LineJump } from "../../../models/workspace/tabs/workspaceTabs";
 import { glides, owedJump, restingTop, spendJump, type Spot, spotOf, untilReaderMoves } from "./landing";
 import DiffSkeleton from "./DiffSkeleton.vue";
+import FirstLines from "./FirstLines.vue";
+import { afterPaint } from "../../../lib/afterPaint";
 
 // Single Monaco editor for both read-only preview and (with `editable`) editing, coloured by Shiki; no lang or
 // over the highlight cap opens as plaintext. `hideComments` removes (not folds) comments, keeping the file's own
@@ -34,7 +36,7 @@ const { code, lang, scrollToLine, editable, path, hideComments } = defineProps<{
 }>();
 const emit = defineEmits<{ change: [value: string]; save: [value: string] }>();
 
-const { ensureMonaco, ensureLanguage } = useMonaco();
+const { ensureMonaco, ensureLanguage, isWarm } = useMonaco();
 const editorSelection = useEditorSelection();
 
 // Position indicator by pointer. A mouse gets the minimap, its slider shown always since the scrollbar is off (size 0
@@ -67,6 +69,12 @@ const slowToOpen = useLoadingReveal(
     computed(() => editor.value === undefined),
     computed(() => path ?? ``),
 );
+// What stands here until the editor does: the file's own words (FirstLines.vue), where the editor would open on them, which
+// is not at a place asked for or left earlier, nor with the comments out. Under a finger at once and before anything else,
+// the editor next and its colours last, since each holds a phone's page for half a second or more; at a desk in the
+// placeholder's stead, so a file that opens at once still opens coloured.
+const words = !isWarm(lang) && scrollToLine === undefined && !(path !== undefined && viewStates.has(path)) && (editable === true || hideComments !== true);
+const wordsFirst = words && coarse.value;
 let monaco: typeof Monaco | undefined;
 let model: Monaco.editor.ITextModel | undefined;
 // Grammar Monaco loaded; undefined on a failed chunk, so editor and stripper share one plaintext fallback.
@@ -274,9 +282,27 @@ const revealEnd = (): void => {
 // The toolbar Save button (FileViewer) saves through this too, so both triggers normalize identically.
 defineExpose({ save: doSave, append: appendText, revealEnd });
 
+// The grammar, for a file whose editor stood before it.
+const colour = async (m: typeof Monaco): Promise<void> => {
+    await afterPaint();
+    const id = await ensureLanguage(m, lang);
+    if (disposed || model === undefined || id === undefined) {
+        return;
+    }
+    modelLang = id;
+    m.editor.setModelLanguage(model, id);
+    // Asked for while there was no grammar to tell a comment by.
+    if (hideComments === true) {
+        void render(code);
+    }
+};
+
 onMounted(async () => {
+    if (wordsFirst) {
+        await afterPaint();
+    }
     const m = await ensureMonaco();
-    modelLang = await ensureLanguage(m, lang);
+    modelLang = wordsFirst ? undefined : await ensureLanguage(m, lang);
     if (disposed || host.value === undefined) {
         return; // unmounted (fast file-switch) while Monaco/grammar loaded
     }
@@ -379,6 +405,9 @@ onMounted(async () => {
     if (jump !== undefined) {
         land(jump, false);
     }
+    if (wordsFirst) {
+        void colour(m);
+    }
 });
 
 // Later jumps land on the live editor, once the file is already open (the mount path above covers opening
@@ -465,7 +494,10 @@ onBeforeUnmount(() => {
     <div class="relative h-full w-full bg-canvas" data-window-no-drag>
         <!-- Monaco keeps its old width during a seam drag; clip it until followHostSize catches up. -->
         <div ref="host" class="absolute inset-0 overflow-hidden"></div>
-        <!-- The session's first file waits for the editor itself, after its text has arrived: said as the lines it will be. -->
-        <DiffSkeleton v-if="editor === undefined && slowToOpen" single class="absolute inset-0" />
+        <!-- The session's first file waits for the editor itself, after its text has arrived. -->
+        <template v-if="editor === undefined">
+            <FirstLines v-if="words && (wordsFirst || slowToOpen)" :code="code" :touch="coarse" class="absolute inset-0" />
+            <DiffSkeleton v-else-if="slowToOpen" single class="absolute inset-0" />
+        </template>
     </div>
 </template>

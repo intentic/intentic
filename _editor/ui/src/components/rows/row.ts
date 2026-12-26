@@ -205,3 +205,7 @@ export const useRowFlushInline = (): boolean => inject(ROW_FLUSH_INLINE, false);
 // `ROW_WASH_BLEED_FULL` is for a box that also sets `w-full`, whose 100% would otherwise fall short on the right.
 export const ROW_WASH_BLEED = `-mx-2.5 px-2.5 rounded-lg`;
 export const ROW_WASH_BLEED_FULL = `-mx-2.5 !px-2.5 rounded-lg !w-[calc(100%+1.25rem)]`;
+
+// allow(module-state): how far in the last row of each shape started its title, which the next one of that shape is drawn
+// at before it is measured itself (Row.vue); about the window's own layout and not a sandbox. As many entries as shapes.
+export const lastIndents = new Map<string, number>();

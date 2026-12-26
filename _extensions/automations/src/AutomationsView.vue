@@ -25,8 +25,10 @@ import AutomationDraft from "./draft/AutomationDraft.vue";
 import AutomationRail, { type RailShelf } from "./shelves/AutomationRail.vue";
 import AutomationRow from "./AutomationRow.vue";
 import { host } from "./host";
-import { availableTemplates, glyph, useCatalog, withAvailability } from "./catalog";
-import { openVisitorChatInstall, useAutomations } from "./useAutomations";
+import { availableTemplates, glyph, shareCatalog, withAvailability } from "./catalog";
+import { shareRoleList } from "./role/useRoleReach";
+import { shareServices } from "./service/useServices";
+import { openVisitorChatInstall, shareReaderZone, shareSandboxZone, shareTargetNames, useAutomations } from "./useAutomations";
 import { gistOf, isFailing } from "./shelves/grouping";
 import { useShelves } from "./shelves/useShelves";
 import StandingRow from "./standing/StandingRow.vue";
@@ -50,7 +52,17 @@ const { standing, stop: stopStanding, ending, open: openStanding } = useStanding
 const { blocks, mayChange: mayChangeBlocks, keep: keepBlock, lift: liftBlock } = useBlocks();
 // A list that never answered says so in its own place; up here, only one whose last answer still stands.
 const listError = computed(() => (loaded.value.state === `ready` ? loaded.value.refreshError : undefined));
-const { sources, templates, error: catalogError } = useCatalog();
+const { sources, templates, error: catalogError } = shareCatalog();
+// What each row reads besides, read once here for all of them (sharedRead.ts).
+shareServices();
+shareRoleList();
+shareSandboxZone();
+shareReaderZone();
+const wakes = (kind: string): boolean => automations.value.some((automation) => automation.target?.kind === kind);
+shareTargetNames(
+    computed(() => wakes(`conversation`)),
+    computed(() => wakes(`assistant`)),
+);
 // Resolved once here and handed down, so the row, draft and shelves all read the one answer.
 const listenerSources = computed(() => withAvailability(sources.value, host().workspace.capabilities()));
 const offered = computed(() => availableTemplates(templates.value, host().workspace.capabilities()));

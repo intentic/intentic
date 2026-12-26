@@ -13,6 +13,7 @@ import {
     ContextMenu,
     EmptyState,
     formatElapsed,
+    ListFill,
     Notice,
     type NoticeModel,
     PullToRefresh,
@@ -397,6 +398,13 @@ const sectionViews = computed<ReadonlyMap<string, SectionView>>(() => {
     return views;
 });
 const viewOf = (repo: string, side: GitDiffSide): SectionView => sectionViews.value.get(JSON.stringify([repo, side])) ?? EMPTY_MODULE_VIEW;
+
+// What a file's row and a module's heading add to the list's height (px), and so a module whole on average: what the rows
+// not drawn yet hold open for themselves (ListFill).
+const HEADING_PX = 28;
+const rowPitch = computed(() => (mobile.value ? 44 : 24));
+const bucketPitch = ({ buckets }: SectionView): number =>
+    HEADING_PX + (rowPitch.value * buckets.reduce((rows, bucket) => rows + bucket.rows.length, 0)) / Math.max(1, buckets.length);
 
 // A 270px sidebar has no room for labelled secondary buttons; only the primary action spends width on a word.
 const ICON_BUTTON = ui.iconButton(`disabled:opacity-40`);
@@ -1654,100 +1662,106 @@ defineExpose({
                             </template>
                         </SectionHeader>
 
-                        <template v-for="bucket in viewOf(group.repo, section.side).buckets" :key="`${group.repo}/${section.side}/${bucket.key}`">
-                            <!-- Each module label is shown once for its row group. -->
-                            <div v-if="moduleRow(group, section.side)" class="flex items-center pt-2" :class="moduleIndent(group)">
-                                <ModuleLabel :name="bucket.name" :packaged="bucket.packaged" />
-                            </div>
-                            <template v-for="change in bucket.rows" :key="`${group.repo}/${section.side}/${change.path}`">
-                                <!-- The kit's one pick: ink on the row's name, no fill, and nothing added under the pointer. -->
-                                <div
-                                    class="ui-row-select group/file flex items-stretch gap-1 rounded pr-1"
-                                    :data-row="rowKey({ repo: group.repo, side: section.side, path: change.path })"
-                                    @contextmenu="openRowMenu($event, { repo: group.repo, side: section.side, path: change.path }, change)"
-                                    :class="{ 'ui-row-select-on': isSelected({ repo: group.repo, side: section.side, path: change.path }) }"
-                                >
-                                    <!-- No indent guide or origin rail down the left: the status mark sits under its heading's first letter, and
-                                         the origin chips below carry which agent touched the file. -->
-                                    <button
-                                        type="button"
-                                        class="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left max-md:min-h-11"
-                                        :class="rowIndent(group, section.side)"
-                                        v-longpress="
-                                            mobile
-                                                ? (event: PointerEvent) =>
-                                                      holdRow(event, group, { repo: group.repo, side: section.side, path: change.path }, change)
-                                                : undefined
-                                        "
-                                        @click="clickRow({ repo: group.repo, side: section.side, path: change.path }, change, $event)"
-                                        @dblclick="openDiff(group.repo, section.side, change, 'keep')"
-                                    >
-                                        <!-- One step under its heading: the letter's slot starts where the heading's label does. -->
-                                        <span :class="LEAD"><ChangeStatusMark :status="change.status" /></span>
-                                        <!-- How a changed file is named, shared with the agent review's own rows — see ChangeRowName. -->
-                                        <ChangeRowName
-                                            :path="change.path"
-                                            :label="changeLabel(group.repo, change)"
-                                            :named="viewOf(group.repo, section.side).named"
-                                        />
-                                        <ChangeRowTags :change="change" :scratch="group.scratch ?? []" />
-                                        <!-- Provider chips show before the file name when the panel has room. -->
-                                        <span
-                                            v-if="showRowOrigins(group, change)"
-                                            class="flex shrink-0 items-center gap-0.5"
-                                            @mouseenter="showOrigins($event, originsOf(group, change))"
-                                            @mouseleave="hoverCard?.hide()"
-                                        >
-                                            <span
-                                                v-if="wide && originsOf(group, change).length === 1"
-                                                class="max-w-24 truncate text-2xs"
-                                                :class="originHue(originsOf(group, change)[0]!).text"
-                                            >
-                                                {{ originLabel(originsOf(group, change)[0]!) }}
-                                            </span>
-                                            <span
-                                                v-for="id in originsOf(group, change).slice(0, 2)"
-                                                :key="id"
-                                                class="flex h-3.5 w-3.5 items-center justify-center rounded-full"
-                                                :class="originHue(id).chip"
-                                            >
-                                                <ProviderLogo v-if="originProvider(id)" :provider="originProvider(id)!" class="text-[0.55rem]" />
-                                                <Icon v-else name="sparkles" class="text-[0.55rem]" />
-                                            </span>
-                                            <span v-if="originsOf(group, change).length > 2" class="text-2xs text-subtle">
-                                                +{{ originsOf(group, change).length - 2 }}
-                                            </span>
-                                        </span>
-                                        <!-- The `of` value scales the badge against the largest addition. -->
-                                        <ReviewStat :code="change.code" :additions="change.additions" :deletions="change.deletions" :of="heaviest" />
-                                    </button>
-                                    <!-- Index verbs stay quieter than file names so repeated rows read as texture. -->
-                                    <button
-                                        v-if="canShip"
-                                        type="button"
-                                        :class="rowGlyph(`subtle`, `self-center`)"
-                                        :disabled="changes.actionBusy.value"
-                                        v-action="() => rowVerb(group.repo, section.side, change).run()"
-                                        v-tooltip.top="rowVerb(group.repo, section.side, change).label"
-                                        :aria-label="`${rowVerb(group.repo, section.side, change).label}: ${change.path}`"
-                                    >
-                                        <Icon :name="rowVerb(group.repo, section.side, change).icon" :class="GLYPH_ICON" />
-                                    </button>
-                                    <!-- None on an embedded repository's row, which no discard reaches: its own glyph is the way out. -->
-                                    <button
-                                        v-if="!mobile && canShip && !stopsTracking(section.side, change)"
-                                        type="button"
-                                        :class="rowGlyph(`muted`, `self-center opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100`)"
-                                        :disabled="changes.actionBusy.value || discardingIn(group.repo)"
-                                        @click="askDiscardRow({ repo: group.repo, side: section.side, path: change.path }, change)"
-                                        v-tooltip.top="t(`ui.action.discard`)"
-                                        :aria-label="t(`workspace.reviewPanel.discard2`, { path: change.path })"
-                                    >
-                                        <Icon name="trash" class="text-2xs" />
-                                    </button>
+                        <!-- Hundreds of files open on a screenful of rows, the rest drawn behind them: many small modules held back
+                             whole, one large one by its own rows. -->
+                        <ListFill :pitch="bucketPitch(viewOf(group.repo, section.side))">
+                            <template v-for="bucket in viewOf(group.repo, section.side).buckets" :key="`${group.repo}/${section.side}/${bucket.key}`">
+                                <!-- Each module label is shown once for its row group. -->
+                                <div v-if="moduleRow(group, section.side)" class="flex items-center pt-2" :class="moduleIndent(group)">
+                                    <ModuleLabel :name="bucket.name" :packaged="bucket.packaged" />
                                 </div>
+                                <ListFill :pitch="rowPitch">
+                                    <template v-for="change in bucket.rows" :key="`${group.repo}/${section.side}/${change.path}`">
+                                        <!-- The kit's one pick: ink on the row's name, no fill, and nothing added under the pointer. -->
+                                        <div
+                                            class="ui-row-select group/file flex items-stretch gap-1 rounded pr-1"
+                                            :data-row="rowKey({ repo: group.repo, side: section.side, path: change.path })"
+                                            @contextmenu="openRowMenu($event, { repo: group.repo, side: section.side, path: change.path }, change)"
+                                            :class="{ 'ui-row-select-on': isSelected({ repo: group.repo, side: section.side, path: change.path }) }"
+                                        >
+                                            <!-- No indent guide or origin rail down the left: the status mark sits under its heading's first letter, and
+                                                 the origin chips below carry which agent touched the file. -->
+                                            <button
+                                                type="button"
+                                                class="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left max-md:min-h-11"
+                                                :class="rowIndent(group, section.side)"
+                                                v-longpress="
+                                                    mobile
+                                                        ? (event: PointerEvent) =>
+                                                              holdRow(event, group, { repo: group.repo, side: section.side, path: change.path }, change)
+                                                        : undefined
+                                                "
+                                                @click="clickRow({ repo: group.repo, side: section.side, path: change.path }, change, $event)"
+                                                @dblclick="openDiff(group.repo, section.side, change, 'keep')"
+                                            >
+                                                <!-- One step under its heading: the letter's slot starts where the heading's label does. -->
+                                                <span :class="LEAD"><ChangeStatusMark :status="change.status" /></span>
+                                                <!-- How a changed file is named, shared with the agent review's own rows — see ChangeRowName. -->
+                                                <ChangeRowName
+                                                    :path="change.path"
+                                                    :label="changeLabel(group.repo, change)"
+                                                    :named="viewOf(group.repo, section.side).named"
+                                                />
+                                                <ChangeRowTags :change="change" :scratch="group.scratch ?? []" />
+                                                <!-- Provider chips show before the file name when the panel has room. -->
+                                                <span
+                                                    v-if="showRowOrigins(group, change)"
+                                                    class="flex shrink-0 items-center gap-0.5"
+                                                    @mouseenter="showOrigins($event, originsOf(group, change))"
+                                                    @mouseleave="hoverCard?.hide()"
+                                                >
+                                                    <span
+                                                        v-if="wide && originsOf(group, change).length === 1"
+                                                        class="max-w-24 truncate text-2xs"
+                                                        :class="originHue(originsOf(group, change)[0]!).text"
+                                                    >
+                                                        {{ originLabel(originsOf(group, change)[0]!) }}
+                                                    </span>
+                                                    <span
+                                                        v-for="id in originsOf(group, change).slice(0, 2)"
+                                                        :key="id"
+                                                        class="flex h-3.5 w-3.5 items-center justify-center rounded-full"
+                                                        :class="originHue(id).chip"
+                                                    >
+                                                        <ProviderLogo v-if="originProvider(id)" :provider="originProvider(id)!" class="text-[0.55rem]" />
+                                                        <Icon v-else name="sparkles" class="text-[0.55rem]" />
+                                                    </span>
+                                                    <span v-if="originsOf(group, change).length > 2" class="text-2xs text-subtle">
+                                                        +{{ originsOf(group, change).length - 2 }}
+                                                    </span>
+                                                </span>
+                                                <!-- The `of` value scales the badge against the largest addition. -->
+                                                <ReviewStat :code="change.code" :additions="change.additions" :deletions="change.deletions" :of="heaviest" />
+                                            </button>
+                                            <!-- Index verbs stay quieter than file names so repeated rows read as texture. -->
+                                            <button
+                                                v-if="canShip"
+                                                type="button"
+                                                :class="rowGlyph(`subtle`, `self-center`)"
+                                                :disabled="changes.actionBusy.value"
+                                                v-action="() => rowVerb(group.repo, section.side, change).run()"
+                                                v-tooltip.top="rowVerb(group.repo, section.side, change).label"
+                                                :aria-label="`${rowVerb(group.repo, section.side, change).label}: ${change.path}`"
+                                            >
+                                                <Icon :name="rowVerb(group.repo, section.side, change).icon" :class="GLYPH_ICON" />
+                                            </button>
+                                            <!-- None on an embedded repository's row, which no discard reaches: its own glyph is the way out. -->
+                                            <button
+                                                v-if="!mobile && canShip && !stopsTracking(section.side, change)"
+                                                type="button"
+                                                :class="rowGlyph(`muted`, `self-center opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100`)"
+                                                :disabled="changes.actionBusy.value || discardingIn(group.repo)"
+                                                @click="askDiscardRow({ repo: group.repo, side: section.side, path: change.path }, change)"
+                                                v-tooltip.top="t(`ui.action.discard`)"
+                                                :aria-label="t(`workspace.reviewPanel.discard2`, { path: change.path })"
+                                            >
+                                                <Icon name="trash" class="text-2xs" />
+                                            </button>
+                                        </div>
+                                    </template>
+                                </ListFill>
                             </template>
-                        </template>
+                        </ListFill>
                     </template>
                     <!-- The daemon's per-repo cap, said plainly so the list doesn't read as complete when it isn't. -->
                     <p v-if="truncatedRecordable(group) > 0" class="py-1 pl-5 pr-2 text-2xs text-subtle">

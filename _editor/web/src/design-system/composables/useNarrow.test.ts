@@ -6,22 +6,29 @@ import { createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const mountAt = async (width: number) => {
     let narrow!: ReturnType<typeof useNarrow>;
+    const drawn: boolean[] = [];
+    let measures = 0;
     const app = createApp(
         defineComponent({
             setup() {
                 const element = ref<HTMLElement | undefined>(undefined);
                 narrow = useNarrow(element, 48);
-                return () =>
-                    h(`div`, {
+                return () => {
+                    drawn.push(narrow.value);
+                    return h(`div`, {
                         ref: (el: unknown) => {
                             const box = el instanceof HTMLElement ? el : undefined;
                             if (box !== undefined) {
                                 // SAFETY: useNarrow reads only `width` off the box it measures.
-                                box.getBoundingClientRect = () => ({ width }) as DOMRect;
+                                box.getBoundingClientRect = () => {
+                                    measures += 1;
+                                    return { width } as DOMRect;
+                                };
                             }
                             element.value = box;
                         },
                     });
+                };
             },
         }),
     );
@@ -29,8 +36,36 @@ const mountAt = async (width: number) => {
     document.body.append(host);
     app.mount(host);
     await nextTick();
-    return { narrow, done: () => app.unmount() };
+    return { narrow, drawn, measures: () => measures, done: () => app.unmount() };
 };
+
+const inWindow = async (width: number, run: () => Promise<void>): Promise<void> => {
+    const before = globalThis.innerWidth;
+    Object.defineProperty(globalThis, `innerWidth`, { value: width, configurable: true, writable: true });
+    try {
+        await run();
+    } finally {
+        Object.defineProperty(globalThis, `innerWidth`, { value: before, configurable: true, writable: true });
+    }
+};
+
+it(`draws narrow from the first render in a window under the line, without having the page laid out to learn it`, () =>
+    inWindow(412, async () => {
+        const pane = await mountAt(412);
+        expect(pane.drawn).toEqual([true]);
+        expect(pane.measures()).toBe(0);
+        pane.done();
+    }));
+
+it(`measures the pane where the window has room for it`, () =>
+    inWindow(1_400, async () => {
+        const beside = await mountAt(500);
+        expect(beside.narrow.value).toBe(true);
+        beside.done();
+        const whole = await mountAt(1_300);
+        expect(whole.drawn).toEqual([false]);
+        whole.done();
+    }));
 
 it(`folds on the next frame when the observer says the pane crossed the line, never inside the observer's callback`, async () => {
     // Folding inside the callback resized what was observed in the same frame, and the browser gave up on the rest of
