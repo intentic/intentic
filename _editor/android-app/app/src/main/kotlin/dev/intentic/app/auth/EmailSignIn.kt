@@ -50,7 +50,7 @@ class EmailSignIn(private val ui: Ui, private val stage: EmailStage) {
     private val address = ui.field(context.getString(R.string.auth_email_sign_in_address_placeholder), EMAIL).apply {
         id = View.generateViewId()
         setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS)
-        imeOptions = EditorInfo.IME_ACTION_SEND
+        imeOptions = EditorInfo.IME_ACTION_SEND or Ui.IN_PLACE
         setOnEditorActionListener { _, _, _ -> sendCode().let { true } }
     }
     private val code = ui.field("", InputType.TYPE_CLASS_NUMBER).apply {
@@ -58,7 +58,7 @@ class EmailSignIn(private val ui: Ui, private val stage: EmailStage) {
         // Both, so a code read off the mail notification or an SMS-style suggestion strip can fill it.
         setAutofillHints("emailOTPCode", "smsOTPCode")
         filters = arrayOf(DIGITS, InputFilter.LengthFilter(CODE_LENGTH))
-        imeOptions = EditorInfo.IME_ACTION_DONE
+        imeOptions = EditorInfo.IME_ACTION_DONE or Ui.IN_PLACE
         setOnEditorActionListener { _, _, _ -> signIn().let { true } }
         typeface = ui.face(R.font.jetbrains_mono, 400)
         // The digits spaced like the code in the email.
@@ -91,6 +91,9 @@ class EmailSignIn(private val ui: Ui, private val stage: EmailStage) {
         ui.spaced(again, top = 4),
         different,
     ).apply { visibility = View.GONE }
+
+    /** The press that goes on with what is typed in this step's field, below it. */
+    val onward: View get() = if (entering) signInButton else send
 
     /** The field the digits go in, for the heading over it, which names it. */
     val digits: Int get() = code.id

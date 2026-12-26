@@ -6,7 +6,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -36,6 +35,7 @@ import dev.intentic.app.core.RequestStopFamilyInner
 import dev.intentic.app.core.RequestStopWatchingInner
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.askTitle
 
 /**
  * What the session's ⋮ opens: its whole title (the bar cuts it short) with a pen to rename it, the reactions, then what
@@ -65,7 +65,7 @@ class SessionSheet(
         sheet.heading(named ?: activity.getString(R.string.agents_agent_status_untitled_agent), if (!drives) null else {
             ui.iconButton(R.drawable.ic_msg_edit, activity.getString(R.string.ui_action_rename)) {
                 sheet.dismiss()
-                rename(named.orEmpty())
+                askTitle(activity, named.orEmpty()) { send(Request.Rename(RequestRenameInner(agent, it))) }
             }
         })
         sheet.add(reactions(facts, sheet))
@@ -248,30 +248,6 @@ class SessionSheet(
             .show()
     }
 
-    private fun rename(title: String) {
-        val field = ui.field(activity.getString(R.string.agents_words_agent_title)).apply {
-            setText(title)
-            setSelection(text.length)
-            filters = arrayOf(InputFilter.LengthFilter(TITLE_MAX))
-        }
-        val frame = android.widget.FrameLayout(activity).apply {
-            setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0)
-            addView(field)
-        }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.ui_action_rename)
-            .setView(frame)
-            .setPositiveButton(R.string.ui_action_save) { _, _ ->
-                val named = field.text.toString().trim()
-                if (named.isNotEmpty() && named != title) send(Request.Rename(RequestRenameInner(agent, named)))
-            }
-            .setNegativeButton(R.string.ui_action_cancel, null)
-            .create()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        dialog.show()
-        field.requestFocus()
-    }
-
     private fun confirmDiscard(files: Int) {
         val lead = activity.getString(R.string.views_vocabulary_delete_agents_branch_worktree)
         val tail = activity.getString(R.string.views_vocabulary_conversations_isolated_history_go)
@@ -311,7 +287,6 @@ class SessionSheet(
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
 
     private companion object {
-        const val TITLE_MAX = 80
         val STANDING = listOf("👍", "👎")
         val PICKS = listOf("🎉", "❤️", "🚀", "👀", "😄", "🙏", "✅", "🔥")
         val NOTIFY = listOf(

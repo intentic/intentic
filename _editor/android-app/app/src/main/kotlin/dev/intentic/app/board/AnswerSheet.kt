@@ -114,7 +114,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         setPadding(ui.dp(16), 0, ui.dp(4), 0)
     }
     private val pager = Pager()
-    private val body = LowColumn(ui, writing = { it.findFocus() is EditText }) { head.visibility = if (it) View.GONE else View.VISIBLE }.apply {
+    private val body = LowColumn(ui, writing = LowColumn.IN_A_FIELD) { head.visibility = if (it) View.GONE else View.VISIBLE }.apply {
         addView(ui.handle())
         addView(head)
         addView(pager, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))

@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import dev.intentic.app.R
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 
@@ -25,10 +26,11 @@ import dev.intentic.app.ui.Ui
 class PickSheet(private val activity: Activity, private val ui: Ui, title: CharSequence) {
     private val dialog = Dialog(activity)
     private val list = ui.column()
-    private val top = ui.column(ui.handle(), ui.text(title, Ui.Type.HEADER).apply {
+    private val name = ui.text(title, Ui.Type.HEADER).apply {
         setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
         ViewCompat.setAccessibilityHeading(this, true)
-    })
+    }
+    private val top = ui.column(ui.handle(), name)
     private var search: EditText? = null
     private var filler: (PickSheet) -> Unit = {}
 
@@ -72,11 +74,14 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
     }
 
     fun show() {
-        val frame = ui.column(top, ScrollView(activity).apply {
-            isFillViewport = false
-            addView(list.apply { setPadding(0, 0, 0, ui.dp(24)) })
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        }).apply {
+        // Searched on a phone held sideways, its name gives its line to what is found.
+        val frame = LowColumn(ui, writing = LowColumn.IN_A_FIELD) { name.visibility = if (it) View.GONE else View.VISIBLE }.apply {
+            addView(this@PickSheet.top)
+            addView(ScrollView(activity).apply {
+                isFillViewport = false
+                addView(list.apply { setPadding(0, 0, 0, ui.dp(24)) })
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            })
             background = ui.sheetFace()
         }
         // A long model list scrolls inside the sheet, under its title and search. (2026-12-25) Held to a share of the

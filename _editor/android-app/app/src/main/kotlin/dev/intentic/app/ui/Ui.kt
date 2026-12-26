@@ -493,6 +493,7 @@ class Ui(val context: Context) {
         EditText(context).apply {
             this.hint = hint
             inputType = type
+            imeOptions = IN_PLACE
             style(this, Type.LEAD)
             setTextColor(color(R.color.content))
             setHintTextColor(color(R.color.subtle))

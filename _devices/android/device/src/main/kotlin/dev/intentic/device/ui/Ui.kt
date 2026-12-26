@@ -254,7 +254,7 @@ class Ui(private val context: Context, private val compact: Boolean = false) {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         content.clipChildren = false
         content.clipToPadding = false
-        val scroll = ScrollView(activity).apply {
+        val scroll = FieldScroll(activity).apply {
             clipToPadding = false
             isVerticalScrollBarEnabled = false
             addView(content)

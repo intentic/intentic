@@ -5,12 +5,12 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
-import android.text.InputFilter
 import android.view.Gravity
 import android.widget.GridLayout
 import android.widget.Toast
 import dev.intentic.app.R
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.askTitle
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
@@ -118,32 +118,10 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
             .show()
     }
 
-    private fun rename(card: BoardCard) {
-        val ui = dev.intentic.app.ui.Ui(activity)
-        val field = ui.field(activity.getString(R.string.agents_words_agent_title)).apply {
-            setText(card.title.orEmpty())
-            filters = arrayOf(InputFilter.LengthFilter(MAX_TITLE))
-            setSelection(text.length)
+    private fun rename(card: BoardCard) =
+        askTitle(activity, card.title.orEmpty()) { title ->
+            Calls.send(Request.Rename(RequestRenameInner(agent = card.id, title = title))) { outcome -> failed(outcome)?.let { host.say(it) } }
         }
-        val frame = android.widget.FrameLayout(activity).apply {
-            setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0)
-            addView(field)
-        }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.ui_action_rename)
-            .setView(frame)
-            .setNegativeButton(R.string.ui_action_cancel, null)
-            .setPositiveButton(R.string.ui_action_save) { _, _ ->
-                val title = field.text.toString().trim()
-                if (title.isNotEmpty() && title != card.title) {
-                    Calls.send(Request.Rename(RequestRenameInner(agent = card.id, title = title))) { outcome -> failed(outcome)?.let { host.say(it) } }
-                }
-            }
-            .create()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        dialog.show()
-        field.requestFocus()
-    }
 
     // The web's picker grid (`reactions.ts` PICKER_EMOJI): the vocabulary, since nothing here takes a typed emoji.
     private fun react(card: BoardCard) {
@@ -215,7 +193,6 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
     private fun failed(outcome: Outcome): String? = (outcome as? Outcome.Failed)?.content?.message
 
     private companion object {
-        const val MAX_TITLE = 80
         val PICKER = listOf(
             "👍", "👎", "❤️", "🎉", "🚀", "👀", "🔥", "✅", "❌", "⚠️", "🛑", "🚧", "🤔", "💡", "🐛", "🧪",
             "🧹", "🔒", "📦", "📈", "📉", "⏳", "⏱️", "💸", "💯", "🙏", "🙌", "👏", "🤝", "💪", "👌", "🤞",

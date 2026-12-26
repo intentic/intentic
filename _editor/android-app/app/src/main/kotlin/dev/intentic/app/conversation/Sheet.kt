@@ -20,6 +20,7 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import dev.intentic.app.R
+import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.SheetFrame
 import dev.intentic.app.ui.Ui
 
@@ -35,6 +36,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
     private val dialog = Dialog(activity)
     private val top: LinearLayout = ui.column(ui.handle())
     val list: LinearLayout = ui.column().apply { setPadding(0, 0, 0, ui.dp(24)) }
+    private var named: View? = null
 
     init {
         heading?.let(::heading)
@@ -46,12 +48,12 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
             setPadding(ui.dp(20), ui.dp(12), if (end == null) ui.dp(20) else ui.dp(8), ui.dp(8))
             ViewCompat.setAccessibilityHeading(this, true)
         }
-        if (end == null) {
-            top.addView(name)
-            return
+        val head = if (end == null) name else {
+            name.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            ui.row(name, end).apply { setPadding(0, 0, ui.dp(8), 0) }
         }
-        name.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        top.addView(ui.row(name, end).apply { setPadding(0, 0, ui.dp(8), 0) })
+        named = head
+        top.addView(head)
     }
 
     /** A view that stays over the rows as they scroll. */
@@ -166,7 +168,12 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
 
     fun show() {
         val rows = ScrollView(activity).apply { addView(list) }
-        val whole = ui.column(top, rows).apply { background = ui.sheetFace() }
+        // Searched on a phone held sideways, its name gives its line to what is found.
+        val whole = LowColumn(ui, writing = LowColumn.IN_A_FIELD) { named?.visibility = if (it) View.GONE else View.VISIBLE }.apply {
+            addView(this@Sheet.top)
+            addView(rows)
+            background = ui.sheetFace()
+        }
         rows.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (searched) 0 else LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         dialog.setContentView(SheetFrame(activity, TALLEST, fills = searched, shut = dialog::dismiss).apply {
             addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, if (searched) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT))

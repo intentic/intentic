@@ -2,6 +2,7 @@ package dev.intentic.app.ui
 
 import android.annotation.SuppressLint
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 
 /**
@@ -10,8 +11,8 @@ import android.widget.LinearLayout
  * answers no longer all stand one over the other. What is not needed for writing gives its place up until the keyboard goes.
  */
 @SuppressLint("ViewConstructor")
-class LowColumn(ui: Ui, private val writing: (View) -> Boolean, private val low: (Boolean) -> Unit) : LinearLayout(ui.context) {
-    private val least = ui.dp(LEAST)
+class LowColumn(ui: Ui, private val writing: (View) -> Boolean, least: Int = LEAST, private val low: (Boolean) -> Unit) : LinearLayout(ui.context) {
+    private val least = ui.dp(least)
 
     init {
         orientation = VERTICAL
@@ -26,5 +27,8 @@ class LowColumn(ui: Ui, private val writing: (View) -> Boolean, private val low:
     companion object {
         /** A bar, a few lines of words and a box over its presses, in dp: a phone held upright has more left over any keyboard. */
         const val LEAST = 280
+
+        /** The person has the caret in a field somewhere in it. */
+        val IN_A_FIELD: (View) -> Boolean = { it.findFocus() is EditText }
     }
 }

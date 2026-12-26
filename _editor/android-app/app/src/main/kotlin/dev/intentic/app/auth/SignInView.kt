@@ -14,7 +14,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -30,6 +29,7 @@ import dev.intentic.app.core.RequestSignInWithGoogleInner
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.offline
 import dev.intentic.app.ui.padForBars
+import dev.intentic.device.ui.FieldScroll
 
 /**
  * The signed-out screen, with the web login's three ways in: Google's own sheet, an emailed code, and the browser. Once
@@ -37,7 +37,7 @@ import dev.intentic.app.ui.padForBars
  * core's Session event, not this screen, is what moves the app on to the board. [lapsed] is whose session ended without
  * their asking: the screen says so, with their address filled in.
  */
-class SignInView(private val activity: ComponentActivity, private val browser: BrowserSignIn, private val lapsed: String? = null) : ScrollView(activity) {
+class SignInView(private val activity: ComponentActivity, private val browser: BrowserSignIn, private val lapsed: String? = null) : FieldScroll(activity) {
     private val ui = Ui(activity)
     private val title = ui.title("")
     private val lead = ui.lead("")
@@ -119,6 +119,8 @@ class SignInView(private val activity: ComponentActivity, private val browser: B
         email.close()
         super.onDetachedFromWindow()
     }
+
+    override fun under(field: EditText): View = email.onward
 
     // The heading and what stands under it: the ways in, or the code mailed ([sent] says to whom).
     private fun entered(sent: String?) {

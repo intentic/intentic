@@ -360,7 +360,6 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
 
     private fun field(question: CardQuestion, changed: () -> Unit): EditText =
         ui.field(context.getString(R.string.chat_chat_question_card_type_answer), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
-            imeOptions = Ui.IN_PLACE
             isSingleLine = false
             maxLines = 4
             setText(typed[question.question].orEmpty())
