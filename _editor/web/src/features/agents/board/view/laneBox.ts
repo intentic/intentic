@@ -26,10 +26,12 @@ const BLEED_PX = 8;
 // mask only hides the band, and as a stacking context the masked box then sat over the unraised header and took every
 // press on the fold and Clear that fell in it, invisibly. A clipped-out band takes no pointer.
 // A bar may float its 14px over the first card while the band is open (as far as the header leaves it: boardGrid.ts
-// `barPin`). Once it is shut the bar stops under the head's fade (CardHoverBar's `--card-bar-pin`, measured from inside
-// the box's top padding), or it would dissolve with the card it belongs to.
+// `barPin`). Once it is shut the bar stops at the clip's top, where the card's top stood before the scroll (BAR_PIN), or
+// it would dissolve with the card it belongs to. Sticky's top is measured from inside the box's top padding, so zero is
+// that edge; the stacked board's header offset would drop the bar into the card.
 // Only the first card is ever near enough the top for the open band to matter, so it alone is handed the band: the pin is
 // inherited, and switching it on the box restyled every card in the lane on the frame a scroll began.
+const BAR_PIN = `[--card-bar-pin:0px]`;
 const OPEN_BAND = `[&_:is([data-fold-unit],[data-fit-unit]):first-child]:[--card-bar-pin:var(--card-bar-band)]`;
 const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)] [--fade-head-at:1rem]`;
 // WHAT RUNS ON DISSOLVES AT BOTH ENDS, under the title and above the corner, rather than being sliced at the box's edge,
@@ -104,7 +106,7 @@ export const LANE_BOX = `flex min-h-0 flex-1 flex-col`;
 // How a box that scrolls is drawn: `scrolled` once it is off its top. What is left of a wheel at its end is not handed to
 // the page behind, which has nothing to scroll.
 export const scrollBox = (scrolled: boolean): string =>
-    `${LANE_BOX} overflow-y-auto overscroll-contain ${BLEED} ${SCROLL_CLEAR} ${ENDS_FADE} ${scrolled ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}`;
+    `${LANE_BOX} overflow-y-auto overscroll-contain ${BLEED} ${SCROLL_CLEAR} ${ENDS_FADE} ${BAR_PIN} ${scrolled ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}`;
 
 // The scrolling box's reach to the right (BLEED). Plain lengths on the box and not variables on the lane: a variable is
 // handed down, so writing one styled every card of the lane again.
