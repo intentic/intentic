@@ -41,6 +41,29 @@ rule=$best/$turn
 . "$best/$turn.sh"
 "#;
 
+/// Writes a program that is about to be run, from a process of its own. Were it open for writing in this one, a program
+/// another test starts at that moment would hold it open too until it is running, and Linux runs no file that somebody
+/// has open for writing ("Text file busy"): now and then a call would find no docker.
+#[cfg(unix)]
+fn write_program(program: &Path, text: &str) {
+    use std::io::Write;
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(program)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("a shell to write the scripted docker");
+    let mut stdin = writer.stdin.take().expect("the shell's input");
+    stdin.write_all(text.as_bytes()).unwrap();
+    drop(stdin);
+    assert!(writer.wait().unwrap().success(), "{program:?} not written");
+}
+
+#[cfg(not(unix))]
+fn write_program(program: &Path, text: &str) {
+    std::fs::write(program, text).unwrap();
+}
+
 /// One answer.
 #[derive(Clone)]
 pub enum Reply {
@@ -67,13 +90,7 @@ impl Docker {
             std::fs::create_dir_all(docker.root().join(folder)).unwrap();
         }
         let script = SCRIPT.replace("@root@", &docker.root().to_string_lossy());
-        let program = docker.program();
-        std::fs::write(&program, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        write_program(&docker.program(), &script);
         docker.said("--version", "Docker version 29.0.0, build scripted");
         docker
     }
