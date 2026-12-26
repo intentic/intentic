@@ -24,9 +24,12 @@ export const useOrgPolicyDraft = (org: () => OrgDetail) => {
     const dirty = computed(() => JSON.stringify(controls) !== JSON.stringify(controlsOf(base.value)));
     const rules = computed(() => {
         const { profiles, ceiling, phoneRules, draft, pins, membersOnly } = controls;
+        // Rules this page has no control for (private conversations) are saved as they stand, never dropped by a save.
+        const { sections: _s, preset: _p, membersOnly: _m, profiles: _r, ceiling: _c, phoneRules: _h, ...kept } = base.value.policy;
         const sections: OrgPolicyRules[`sections`] = Object.fromEntries(draft.filter((row) => row.mode !== `open`).map((row) => [row.section, row.mode]));
         const preset = pins.filter((row) => row.pinned).map((row) => row.group);
         return {
+            ...copy(kept),
             ...(profiles !== undefined && { profiles }),
             ...(ceiling !== undefined && { ceiling }),
             ...(phoneRules.length > 0 && { phoneRules: [...phoneRules] }),

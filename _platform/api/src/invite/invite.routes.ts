@@ -6,7 +6,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { requireRosterManager, requireUser } from "../guards.js";
-import { refuseWhenOrgHolds } from "../org/org-policy.js";
+import { refuseOutsider, refuseWhenOrgHolds } from "../org/org-policy.js";
 import { inviteLink, sendInviteEmail } from "./email.js";
 import { INVITE_TTL_MS, inviteAcceptDecision, inviteStatus, rightsOnRow, storedGrant, toInviteRecord } from "./invites.js";
 
@@ -89,6 +89,7 @@ export const inviteRoutes = {
         if (row?.acceptedAt) {
             throw new ORPCError(`CONFLICT`, { message: `${email} already has access to this sandbox.` });
         }
+        await refuseOutsider(context.prisma, sandbox, email);
         refuse({ tier: input.tier, manages: input.manages });
         const manages = rightsOnRow(input.tier, input.manages ?? before?.manages ?? []);
         const link = freshLink();
@@ -111,6 +112,7 @@ export const inviteRoutes = {
         if (row.acceptedAt) {
             throw new ORPCError(`CONFLICT`, { message: `${email} has already accepted.` });
         }
+        await refuseOutsider(context.prisma, sandbox, email);
         refuse({ tier: before.tier });
         const link = freshLink();
         await context.prisma.sandboxMember.update({ where: { id: row.id }, data: link });

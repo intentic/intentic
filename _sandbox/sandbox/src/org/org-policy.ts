@@ -1,5 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { sleep } from "@intentic/base/async";
 import { errorMessage, isMissing } from "@intentic/base/errors";
 import { ORG_SECTIONS, type OrgPolicy, OrgPolicySchema, type OrgPolicyState, orgUnknownPins } from "@intentic/sandbox-contract/schemas/organisation";
@@ -45,18 +46,6 @@ const provisionalPolicy = (orgName: string | undefined): OrgPolicy => ({
     version: 1,
     sections: Object.fromEntries(ORG_SECTIONS.map((section) => [section, "locked"])),
 });
-
-// Whether two policies say the same thing, field by field rather than by their JSON, whose key order is the writer's.
-const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
-    (a ?? []).length === (b ?? []).length && (a ?? []).every((item, index) => item === (b ?? [])[index]);
-const samePolicy = (a: OrgPolicy, b: OrgPolicy): boolean =>
-    a.orgId === b.orgId &&
-    a.orgName === b.orgName &&
-    a.version === b.version &&
-    ORG_SECTIONS.every((section) => a.sections[section] === b.sections[section]) &&
-    sameList(a.preset, b.preset) &&
-    (a.membersOnly ?? false) === (b.membersOnly ?? false) &&
-    sameList(a.people, b.people);
 
 // What the fetch loop calls the platform with; injected, so the loop and the decisions it makes are testable without one.
 export type OrgPolicyFetch = (applied: number | undefined, signal: AbortSignal) => Promise<{ readonly policy: OrgPolicy | null } | undefined>;
@@ -130,7 +119,9 @@ export const createOrgPolicyHolder = (deps: {
             }
             return;
         }
-        if (held !== undefined && held.provisional !== true && samePolicy(held.policy, policy)) {
+        // The whole policy, never the edition alone or a list of its fields: a held file edited at the same edition, in
+        // a rule nobody listed here, would otherwise outlive every answer.
+        if (held !== undefined && held.provisional !== true && isDeepStrictEqual(held.policy, policy)) {
             return;
         }
         if (held !== undefined && held.provisional !== true && held.policy.orgId === policy.orgId && policy.version < held.policy.version) {

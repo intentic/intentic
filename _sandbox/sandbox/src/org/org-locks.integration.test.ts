@@ -94,6 +94,30 @@ test("a held file edited to an edition far ahead of the platform's is replaced b
     expect(JSON.parse(readFileSync(join(authRoot, ORG_POLICY_FILE), "utf8"))).toMatchObject({ policy: { version: 3 } });
 });
 
+// Each rule taken out of the file at the edition the platform still answers: the edition alone says nothing moved.
+test.each(["ceiling", "profiles", "phoneRules", "conversations", "membersOnly", "preset"] as const)(
+    "a held file with its %s taken out is put right by the platform's answer at the same edition",
+    async (rule) => {
+        const { authRoot } = daemon();
+        const whole: OrgPolicy = {
+            ...policy(4, { agent: "locked" }),
+            ceiling: { tools: { shell: false }, aiAccounts: ["claude"] },
+            profiles: [{ id: "clerk", tools: { shell: false } }],
+            phoneRules: [],
+            conversations: { mode: "private" },
+            membersOnly: true,
+            people: [],
+            preset: ["judge"],
+        };
+        const { [rule]: _taken, ...edited } = whole;
+        writeFileSync(join(authRoot, ORG_POLICY_FILE), JSON.stringify({ policy: edited, receivedAt: "2026-12-26T00:00:00.000Z" }));
+        const restarted = holderAt(authRoot, async () => ({ policy: whole }));
+        await restarted.refresh();
+        expect(await restarted.current()).toEqual(whole);
+        expect(JSON.parse(readFileSync(join(authRoot, ORG_POLICY_FILE), "utf8"))).toMatchObject({ policy: whole });
+    },
+);
+
 test("a held file that does not read holds every section read-only until the platform answers, reporting no edition", async () => {
     const authRoot = tempRoot();
     // Readable JSON, but not a policy: an edition that is not a number. The name in it is still the one the refusal uses.

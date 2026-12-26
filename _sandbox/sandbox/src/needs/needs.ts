@@ -58,6 +58,9 @@ export interface NeedsDeps {
     // (2026-12-02) Whether the owner's guardrails say yes to this need without a card: it is raised and drawn as any need is, then carried out as a person's yes would be and
     // recorded as the guardrails' (`approveUnasked`). Absent: never.
     readonly approvesUnasked?: (need: Need) => boolean;
+    // Why nobody here may say yes to a need of this kind: the sandbox's organisation holds the section that yes would
+    // change (org-locks.ts `orgNeedRefusal`). A no is always open. Absent: nothing is held.
+    readonly heldFrom?: (kind: Need["subject"]["kind"]) => Promise<string | undefined>;
     // (2026-12-02) What outside content the conversation's live turn has taken in (guard/turn-taint.ts): stamped on a need
     // that turn raises or asks for again, so the guardrails never answer it without a card later, from a turn that took
     // in nothing (unasked.ts). Absent: nothing is stamped.
@@ -416,6 +419,11 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (resolved.kind === "refused") {
             return { state: "refused", code: resolved.code, message: resolved.message };
         }
+        // No card is put up that nobody here could approve, and the guardrails do not approve it either.
+        const holder = await deps.heldFrom?.(resolved.subject.kind);
+        if (holder !== undefined) {
+            return { state: "refused", code: "org_held", message: `Nothing was asked: ${holder}. Tell the person what you need and why, so they can pass it on, and carry on without it where you can.` };
+        }
         const earlier = await raisedBefore(deps, conversationId, resolved.subject);
         if (earlier?.status === "declined") {
             return answered(earlier);
@@ -445,11 +453,22 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         return need;
     };
 
+    // A card raised before the organisation took the section.
+    const refuseHeld = async (need: Need): Promise<void> => {
+        const held = await deps.heldFrom?.(need.subject.kind);
+        if (held !== undefined) {
+            throw new NeedRefusal("forbidden", held);
+        }
+    };
+
     const answer = async (id: string, reply: NeedAnswer, by: Answerer): Promise<Need> => {
         const asked = await waiting(id);
         const refusedBy = await deps.kinds[asked.subject.kind].mayAnswer?.(asked, by);
         if (refusedBy !== undefined) {
             throw new NeedRefusal("forbidden", refusedBy);
+        }
+        if (reply.kind !== "decline") {
+            await refuseHeld(asked);
         }
         if (answering.has(id)) {
             throw new NeedRefusal("closed", `That need is already answered: ${asked.title}.`);
@@ -523,6 +542,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             if (need.subject.kind !== "secret") {
                 throw new NeedRefusal("invalid", "Only a secret need takes a value.");
             }
+            await refuseHeld(need);
             return passes.holdOut(id, async () => {
                 const met = await deps.provideSecret(need, value, given);
                 return settle(id, "met", met.result, by, met);

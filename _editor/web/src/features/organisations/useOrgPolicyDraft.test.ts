@@ -22,6 +22,8 @@ const FULL = {
     profiles: [{ id: `clerk`, tools: { shell: false } }],
     ceiling: { aiAccounts: [`claude`] },
     phoneRules: [RULE],
+    // No control on the page shows this one; every save still carries it.
+    conversations: { mode: `private` as const, twoPerson: true },
 };
 
 it(`follows every rule of a newer policy, and their removal, while the controls are clean`, async () => {

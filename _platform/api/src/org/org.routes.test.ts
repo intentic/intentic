@@ -10,7 +10,7 @@ import { decryptSecret } from "../crypto.js";
 import { memoryDb, memoryTable } from "../memory-db.testing.js";
 import { testConfig, testIngressConfig } from "../testing.js";
 import { orgComputerHttpRoutes } from "./install-keys.js";
-import { orgPolicyForToken, refuseWhenOrgHolds, rulesOf } from "./org-policy.js";
+import { orgPolicyForToken, refuseOutsider, refuseWhenOrgHolds, rulesOf } from "./org-policy.js";
 import { orgRoutes } from "./org.routes.js";
 
 /* THE ORGANISATION CONSOLE'S ROUTES over rows in memory: who may do what, editions that cannot undo each other, and what a
@@ -325,6 +325,7 @@ describe(`the stored rules`, () => {
         [`nothing`, null, { sections: {} }],
         [`an unknown mode and section`, { sections: { secrets: `sealed`, agent: `open`, telepathy: `hidden` } }, { sections: { secrets: `locked`, agent: `open` } }],
         [`unknown preset groups`, { preset: [`judge`, `telepathy`, `privacy`, 7], membersOnly: true }, { sections: {}, preset: [`privacy`, `judge`], membersOnly: true }],
+        [`the rule on private conversations`, { conversations: { mode: `private`, twoPerson: true } }, { sections: {}, conversations: { mode: `private`, twoPerson: true } }],
         [`what is not of its kind`, { preset: `privacy`, membersOnly: `yes`, profiles: `bad`, ceiling: { tools: { shell: `no` } }, phoneRules: `all` }, { sections: {} }],
         [
             `unreadable entries among readable ones`,
@@ -341,5 +342,15 @@ describe(`the stored rules`, () => {
         await expect(refuseWhenOrgHolds(prisma, { orgId }, `access`)).rejects.toMatchObject({ code: `FORBIDDEN` });
         await expect(refuseWhenOrgHolds(prisma, { orgId }, `secrets`)).resolves.toBeUndefined();
         await expect(refuseWhenOrgHolds(prisma, { orgId: null }, `access`)).resolves.toBeUndefined();
+    });
+
+    it(`refuse an invitation to someone outside an organisation that keeps its sandboxes to its people`, async () => {
+        const { prisma, save, add, orgId } = await started();
+        await add(CLERK);
+        await expect(refuseOutsider(prisma, { orgId }, `stranger@x.test`)).resolves.toBeUndefined();
+        await save({ sections: {}, membersOnly: true });
+        await expect(refuseOutsider(prisma, { orgId }, `stranger@x.test`)).rejects.toMatchObject({ code: `FORBIDDEN` });
+        await expect(refuseOutsider(prisma, { orgId }, CLERK)).resolves.toBeUndefined();
+        await expect(refuseOutsider(prisma, { orgId: null }, `stranger@x.test`)).resolves.toBeUndefined();
     });
 });

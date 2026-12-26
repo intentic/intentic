@@ -1,7 +1,7 @@
 import { RAW_ROUTE_LIST } from "../../protocol/raw/raw-routes.js";
 import { SANDBOX_ROUTES, sandboxRouteFor } from "../../index.js";
-import { type OrgPolicy, OrgPolicySchema, orgPinnedGroups, orgUnknownPins } from "../../schemas/organisation.js";
-import { ORG_BOUND_ROUTES, ORG_SECTION_ROUTES, orgLockRefusal, orgSectionOfRoute } from "../org-locks.js";
+import { ORG_SECTIONS, type OrgPolicy, OrgPolicySchema, type OrgSection, orgPinnedGroups, orgUnknownPins } from "../../schemas/organisation.js";
+import { ORG_BOUND_ROUTES, ORG_SECTION_ROUTES, orgLockRefusal, orgNeedRefusal, orgSectionOfRoute } from "../org-locks.js";
 
 const policy = (sections: OrgPolicy["sections"]): OrgPolicy => ({ orgId: "org-1", orgName: "Urząd Gminy", version: 3, sections });
 
@@ -27,6 +27,31 @@ describe("org locks", () => {
         const refused = orgLockRefusal(policy({ agent: "locked" }), "settings.set");
         expect(refused).toMatchObject({ reason: "org-locked", section: "agent", org: "Urząd Gminy" });
         expect(orgLockRefusal(policy({ agent: "locked" }), "secrets.set")).toBeUndefined();
+    });
+
+    it("covers the other ways to make the change a section's page makes", () => {
+        const twins: Partial<Record<OrgSection, readonly string[]>> = {
+            models: ["translator.connect", "translator.complete", "translator.disconnect", "arrivals.applyKeys"],
+            agent: ["skills.switch", "settings.adoptRepoChecks", "privacy.applyProposal"],
+            secrets: ["secrets.importValue", "secrets.regenerate", "secrets.setPrograms", "needs.provideSecret", "capabilities.mcpSignIn", "capabilities.deviceSignIn"],
+            access: ["controlTokens.mint"],
+        };
+        for (const section of ORG_SECTIONS) {
+            for (const route of twins[section] ?? []) {
+                expect({ route, section: orgLockRefusal(policy({ [section]: "locked" }), route)?.section }).toEqual({ route, section });
+            }
+        }
+        // A person's own name on their commits is no setting of the sandbox, and taking a token back only closes a door.
+        expect(orgLockRefusal(policy({ agent: "locked" }), "settings.setCommitIdentity")).toBeUndefined();
+        expect(orgLockRefusal(policy({ access: "locked" }), "controlTokens.revoke")).toBeUndefined();
+    });
+
+    it("holds the needs whose yes changes a section, and only while it is held", () => {
+        expect(orgNeedRefusal(policy({ environment: "locked" }), "environment")).toMatchObject({ section: "environment", org: "Urząd Gminy" });
+        expect(orgNeedRefusal(policy({ secrets: "hidden" }), "secret")).toMatchObject({ section: "secrets" });
+        expect(orgNeedRefusal(policy({ environment: "locked" }), "automation")).toBeUndefined();
+        expect(orgNeedRefusal(policy({}), "environment")).toBeUndefined();
+        expect(orgNeedRefusal(undefined, "environment")).toBeUndefined();
     });
 
     it("keeps reveals open while locked and refuses them once hidden", () => {

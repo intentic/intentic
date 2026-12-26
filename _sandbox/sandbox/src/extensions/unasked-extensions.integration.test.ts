@@ -75,3 +75,14 @@ test("an extension the owner took back stays waiting through Comfort's next sett
 
     expect(await pendingIds(svc)).toEqual(["acme.toolbox"]);
 });
+
+test("under Comfort nothing is approved while the sandbox's organisation holds Extensions, and is once it lets go", async () => {
+    const svc = await comfortWith(TOOLBOX);
+    const held = { orgId: "org-1", orgName: "Acme", version: 1, sections: { extensions: "locked" as const } };
+    const orgPolicy = { ...svc.orgPolicy, current: async () => held };
+    await settlePendingExtensions({ ...svc, orgPolicy }, NO_TURNS);
+    expect(await pendingIds(svc)).toEqual(["acme.toolbox"]);
+
+    await settlePendingExtensions(svc, NO_TURNS);
+    expect(await pendingIds(svc)).toEqual([]);
+});

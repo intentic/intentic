@@ -1,3 +1,4 @@
+import type { NeedKind } from "../schemas/needs.js";
 import { ORG_SECTIONS, type OrgPolicy, type OrgSection, orgSectionMode } from "../schemas/organisation.js";
 
 // WHICH DAEMON ROUTES AN ORGANISATION'S LOCK COVERS, and the refusal the daemon's middleware hands a request to one of
@@ -17,14 +18,29 @@ interface SectionRoutes {
 }
 
 export const ORG_SECTION_ROUTES = {
-    models: { changes: ["accounts.start", "accounts.complete", "accounts.rename", "accounts.disconnect"] },
+    models: {
+        changes: [
+            "accounts.start",
+            "accounts.complete",
+            "accounts.rename",
+            "accounts.disconnect",
+            // The other subscriptions' sign-ins, and the keys read off a computer, are AI accounts as much as Claude's.
+            "translator.connect",
+            "translator.complete",
+            "translator.disconnect",
+            "arrivals.applyKeys",
+        ],
+    },
     agent: {
         // `privacy.learn` stays open: teaching the shield more values only ever adds protection.
         changes: [
             "settings.set",
             "settings.patch",
             "settings.setAgentDomain",
+            // Commands a repository declares, run at the end of every turn.
+            "settings.adoptRepoChecks",
             "privacy.setPolicy",
+            "privacy.applyProposal",
             "privacy.forget",
             "safety.setPolicy",
             // What the agent stops for (guardrails.contract.ts): an organisation that holds the agent's settings holds it.
@@ -36,6 +52,7 @@ export const ORG_SECTION_ROUTES = {
             "guardrails.setItem",
             "guardrails.clearItem",
             "skills.save",
+            "skills.switch",
             "skills.remove",
         ],
         reveals: ["privacy.reveal"],
@@ -62,10 +79,15 @@ export const ORG_SECTION_ROUTES = {
         changes: [
             "secrets.set",
             "secrets.generate",
+            "secrets.importValue",
+            "secrets.regenerate",
+            // The value an agent's card asked for is stored like one typed into the page.
+            "needs.provideSecret",
             "secrets.remove",
             "secrets.setGate",
             "secrets.removeGate",
             "secrets.setHosts",
+            "secrets.setPrograms",
             "secrets.setPolicy",
             "capabilities.add",
             "capabilities.remove",
@@ -74,6 +96,8 @@ export const ORG_SECTION_ROUTES = {
             "capabilities.sshKey",
             "capabilities.certificateRequest",
             "capabilities.login",
+            "capabilities.mcpSignIn",
+            "capabilities.deviceSignIn",
         ],
         reveals: ["secrets.reveal"],
     },
@@ -105,6 +129,8 @@ export const ORG_SECTION_ROUTES = {
             "services.save",
             "services.remove",
             "seal.setHouse",
+            // A token is a way in that outlives whoever minted it. Revoking one stays open: it only ever closes a door.
+            "controlTokens.mint",
         ],
     },
     areas: { changes: ["areas.save", "areas.remove"] },
@@ -160,14 +186,28 @@ export const orgLockRefusal = (policy: OrgPolicy | undefined, routeName: string 
     }
     const mode = orgSectionMode(policy, covered.section);
     const refused = covered.kind === "bound" || (covered.kind === "change" ? mode !== "open" : mode === "hidden");
-    return refused
-        ? {
-              error: `${policy.orgName} manages this part of the sandbox (${covered.section}); ask your organisation's admin to change it`,
-              reason: "org-locked",
-              section: covered.section,
-              org: policy.orgName,
-          }
-        : undefined;
+    return refused ? lockedBy(policy, covered.section) : undefined;
+};
+
+const lockedBy = (policy: OrgPolicy, section: OrgSection): OrgLockRefusal => ({
+    error: `${policy.orgName} manages this part of the sandbox (${section}); ask your organisation's admin to change it`,
+    reason: "org-locked",
+    section,
+    org: policy.orgName,
+});
+
+// The refusal for a change the daemon makes itself rather than on a request, which no route lock sees: an agent's card
+// being approved, or the guardrails' yes that needs no card.
+export const orgSectionRefusal = (policy: OrgPolicy | undefined, section: OrgSection): OrgLockRefusal | undefined =>
+    policy !== undefined && orgSectionMode(policy, section) !== "open" ? lockedBy(policy, section) : undefined;
+
+// The needs whose yes is itself a change to a section. Every other kind is met by a route of its own (a connection's
+// form) or changes nothing an organisation holds.
+export const ORG_NEED_SECTIONS: Readonly<Partial<Record<NeedKind, OrgSection>>> = { environment: "environment", secret: "secrets" };
+
+export const orgNeedRefusal = (policy: OrgPolicy | undefined, kind: NeedKind): OrgLockRefusal | undefined => {
+    const section = ORG_NEED_SECTIONS[kind];
+    return section === undefined ? undefined : orgSectionRefusal(policy, section);
 };
 
 // A write refused because it would undo an organisation's pinned settings (schemas/organisation.ts `preset`): the

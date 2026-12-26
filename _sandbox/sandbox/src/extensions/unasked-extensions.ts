@@ -1,4 +1,5 @@
 import type { ExtensionManifest } from "@intentic/extension-manifest";
+import { orgSectionRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { type ExtensionHold, extensionHolds, holdExtensions } from "../capabilities/extension-inventory/extension-approvals.js";
 import { extensionInventory, type PendingExtension } from "../capabilities/extension-inventory/installed-extensions.js";
@@ -54,7 +55,9 @@ const NO_LIVE_TURNS: LiveTurns = () => [];
  * `liveTurns` reads none when left out, which only a suite with no turns does: the daemon's callers always pass it.
  */
 export const settlePendingExtensions = async (services: Services, liveTurns: LiveTurns = NO_LIVE_TURNS): Promise<void> => {
-    if (services.guardrails.rule("capabilities.extensions").rule !== "allow") {
+    // An organisation that holds Extensions has taken that yes from the owner's guardrails as from the owner.
+    const held = orgSectionRefusal(await services.orgPolicy.current(), "extensions") !== undefined;
+    if (held || services.guardrails.rule("capabilities.extensions").rule !== "allow") {
         await stopPendingExtensionProcesses(services);
         return;
     }
@@ -95,9 +98,11 @@ const settle = (services: Services, liveTurns: LiveTurns): void => {
     );
 };
 
-/** Settles pending extensions now and on every change to the owner's guardrails; answers the unsubscribe. */
+/** Settles pending extensions now and on every change to the owner's guardrails or the organisation's policy; answers the unsubscribe. */
 export const startUnaskedExtensions = (services: Services, liveTurns: LiveTurns): (() => void) => {
     // Once the first read of the owner's document has landed, so a Secure sandbox is never read as Comfort at boot.
-    void services.guardrails.resolve("capabilities.extensions").then(() => settle(services, liveTurns), () => undefined);
-    return services.guardrails.onSet(() => settle(services, liveTurns));
+    const settleRead = (): Promise<void> => services.guardrails.resolve("capabilities.extensions").then(() => settle(services, liveTurns), () => undefined);
+    // The policy's listener is called at once with the one held, which is the settle at boot.
+    const stops = [services.guardrails.onSet(() => settle(services, liveTurns)), services.orgPolicy.onChange(settleRead)];
+    return () => stops.forEach((stop) => stop());
 };

@@ -8,14 +8,19 @@
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { inject, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
+import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
 import { registerMark } from "../../../tour/tourMarks";
 import { ACCOUNT_NUDGE, PLANS_OFFERED } from "../../accounts/accountNudge";
 
 const t = useT();
+
+// Where the organisation holds the AI accounts, none can be connected here: who does it is said instead of offering it.
+const { policy, modeOf } = useOrgPolicy();
+const heldBy = computed(() => (modeOf(`models`) === `open` ? undefined : policy.value?.orgName));
 
 // The plans offered by name, as the site names them; a reader with another one is a press away from the full list.
 const OFFERED = [`claude`, `codex`, `gemini`, `grok`] as const;
@@ -35,7 +40,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="m-auto flex w-full max-w-sm flex-col items-center gap-4 px-2 text-center" data-first-plans>
+    <div v-if="heldBy !== undefined" class="m-auto flex w-full max-w-sm flex-col gap-1 px-2 text-center" data-first-plans-held>
+        <h2 class="text-base font-semibold text-content">{{ t(`common.access.title.org`, { org: heldBy, place: t(`shared.models`) }) }}</h2>
+        <p class="text-xs text-muted">{{ t(`common.access.line.org`) }}</p>
+    </div>
+    <div v-else class="m-auto flex w-full max-w-sm flex-col items-center gap-4 px-2 text-center" data-first-plans>
         <div class="flex flex-col gap-1">
             <h2 class="text-base font-semibold text-content">{{ t(`chat.firstPlans.title`) }}</h2>
             <p class="text-xs text-muted">{{ t(`chat.firstPlans.line`) }}</p>

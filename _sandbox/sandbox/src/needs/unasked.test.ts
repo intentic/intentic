@@ -53,6 +53,7 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
     const done: string[] = [];
     const notified: Need[] = [];
     const woken: string[] = [];
+    const org: { held: string | undefined } = { held: undefined };
     const world: World = { standing: "pending", agentsMd: "# Rules\n", rebuild: "The rebuild starts once no agent is mid-turn." };
     const service = await guardrailsFake(guardrails);
     const kinds: NeedKinds = {
@@ -131,13 +132,14 @@ const harness = async (guardrails: Partial<Guardrails>, live = false) => {
         },
         continueWhenMet: async () => true,
         provideSecret: async () => ({ result: "", use: [] }),
+        heldFrom: async (kind) => (kind === "environment" ? org.held : undefined),
         onTurnEnded: () => () => undefined,
         ...(live ? guardrailsNeedSeams(() => service) : { approvesUnasked: (need: Need) => approvesUnasked(service, need, false) }),
         pollMs: 60_000,
         newId: () => `need-${(next += 1)}`,
     });
     const ask = (kind: keyof typeof ASKS) => needs.ask({ raise: { ask: ASKS[kind], wait: 0 }, conversationId: "conv-1", signal: new AbortController().signal });
-    return { needs, store, ask, done, notified, woken, world, service };
+    return { needs, store, ask, done, notified, woken, world, service, org };
 };
 
 describe("proposals under the guardrails", () => {
@@ -174,6 +176,24 @@ describe("proposals under the guardrails", () => {
         expect(await store.get("need-1")).toMatchObject({ status: "met", byGuardrails: true, told: "turn" });
         expect(woken).toHaveLength(1);
         expect(woken[0]).toContain("Need met");
+    });
+
+    // An organisation holding the image has taken that yes from the owner, so from the owner's guardrails and the card too.
+    it("neither approves nor puts up a card for what the sandbox's organisation holds, and says who to ask", async () => {
+        const { ask, org, store, done, notified } = await harness({ posture: "comfort" });
+        org.held = "Acme manages this part of the sandbox";
+        expect(await ask("environment")).toMatchObject({ state: "refused", code: "org_held", message: expect.stringContaining("Acme manages this part") });
+        expect([done, notified, await store.all()]).toEqual([[], [], []]);
+        expect((await ask("automation")).state).toBe("met");
+    });
+
+    it("refuses a person's yes to a card raised before the organisation took the section, and still takes their no", async () => {
+        const { ask, needs, org, done } = await harness({ posture: "secure" });
+        await ask("environment");
+        org.held = "Acme manages this part of the sandbox";
+        await expect(needs.answer("need-1", { kind: "approve" }, { email: "ada@acme.dev" })).rejects.toMatchObject({ code: "forbidden", message: org.held });
+        expect(done).toEqual([]);
+        expect(await needs.answer("need-1", { kind: "decline" }, { email: "ada@acme.dev" })).toMatchObject({ status: "declined" });
     });
 
     it("puts every proposal on its card under Secure, and changes nothing until a person answers", async () => {

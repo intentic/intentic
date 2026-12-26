@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { type ExtensionManifest, ExtensionManifestSchema, extensionIdOf } from "@intentic/extension-manifest";
+import { orgSectionRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import { powersDigest } from "../capabilities/extension-inventory/extension-approvals.js";
 import { type ExtensionHost, extensionInventory, type PendingExtension } from "../capabilities/extension-inventory/installed-extensions.js";
@@ -78,8 +79,11 @@ const turnedOnLine = (extension: PendingExtension, title: string | undefined): s
 };
 
 // What the Activity row says when a land carried an extension nobody approved by pressing Land.
-const waitingLine = (extension: PendingExtension, title: string | undefined): string => {
+const waitingLine = (extension: PendingExtension, title: string | undefined, heldBy: string | undefined): string => {
     const by = title === undefined ? "This work" : `"${title}"`;
+    if (heldBy !== undefined) {
+        return `${by} landed, but the extension ${extension.id} it carried is not on: ${heldBy} manages this sandbox's extensions.`;
+    }
     return `${by} landed without the owner or a maintainer pressing Land, so the extension ${extension.id} it carried is not on: it waits for Approve under Sandbox ▸ Extensions.`;
 };
 
@@ -101,12 +105,13 @@ export const approveLandedExtensions = async (services: Services, event: Workspa
         return [];
     }
     const carried = await carriedExtensions(services, { from, tip }, git);
-    const approved = event.pressed === true;
+    const held = orgSectionRefusal(await services.orgPolicy.current(), "extensions");
+    const approved = event.pressed === true && held === undefined;
     if (approved) {
         await approveAndConverge(services, carried);
     }
     for (const extension of carried) {
-        const content = approved ? turnedOnLine(extension, event.title) : waitingLine(extension, event.title);
+        const content = approved ? turnedOnLine(extension, event.title) : waitingLine(extension, event.title, held?.org);
         await services.activity
             .append({ direction: "system", type: approved ? "extension.landed_on" : "extension.landed_waiting", content, conversationId: event.agentId })
             .catch((error: Error) => services.logger.warn({ err: error, id: extension.id }, "landed extensions: the activity row could not be written"));

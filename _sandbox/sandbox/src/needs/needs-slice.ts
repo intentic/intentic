@@ -7,6 +7,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
+import { orgNeedRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
 import { gateCardOf, settledCardFrames } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
@@ -464,6 +465,7 @@ const createNeedsSlice = ({ workspaceRoot, historyRoot, logger, whole }: NeedsSl
         },
         continueWhenMet: async () => (await whole().sandboxSettings.get()).continueWhenNeedMet,
         ...guardrailsNeedSeams(() => whole().guardrails),
+        heldFrom: async (kind) => orgNeedRefusal(await whole().orgPolicy.current(), kind)?.error,
         provideSecret: (need, value, given) => secret.provide(need, value, given),
         onTurnEnded: (listener) => whole().events.subscribe("run.settled", ({ conversationId }) => listener(conversationId)),
         beginCheckPass: sites.begin,

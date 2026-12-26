@@ -17,12 +17,17 @@ import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrai
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import PostureChoice from "../../../../parts/sandbox/PostureChoice.vue";
 import PostureHint from "../hints/PostureHint.vue";
+import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
 import OverviewSettingRow from "../row/OverviewSettingRow.vue";
 import OverviewValue from "../row/OverviewValue.vue";
 
 const t = useT();
 const guardrails = useGuardrails();
-const { document, canSet, saving, refusal, served } = guardrails;
+const { document, saving, refusal, served } = guardrails;
+// An organisation that holds the agent's settings holds how careful it is: the row is then read by everyone.
+const { policy, modeOf } = useOrgPolicy();
+const heldBy = computed(() => (modeOf(`guardrails`) === `open` ? undefined : policy.value?.orgName));
+const canSet = computed(() => guardrails.canSet.value && heldBy.value === undefined);
 
 const posture = computed(() => document.value?.posture);
 const advanced = usePageAdvanced();
@@ -60,8 +65,9 @@ const save = async (): Promise<void> => {
             data-overview-posture
             @click="open = canSet"
         >
-            <template v-if="differing > 0" #aside>
-                <RouterLink :to="toGuardrails" class="truncate transition-colors hover:text-content hover:underline" data-overview-posture-exceptions>
+            <template v-if="heldBy !== undefined || differing > 0" #aside>
+                <template v-if="heldBy !== undefined">{{ t(`common.access.short.org`, { org: heldBy }) }}</template>
+                <RouterLink v-else :to="toGuardrails" class="truncate transition-colors hover:text-content hover:underline" data-overview-posture-exceptions>
                     {{ t(`sandbox.guardrails.exceptions.count`, { count: differing }, differing) }}
                 </RouterLink>
             </template>

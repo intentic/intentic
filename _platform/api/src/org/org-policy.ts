@@ -2,6 +2,7 @@ import { AccessProfileSchema } from "@intentic/sandbox-contract/schemas/access-p
 import {
     ORG_SECTIONS,
     OrgCeilingSchema,
+    OrgConversationsSchema,
     type OrgPolicy,
     type OrgPolicyRules,
     type OrgSection,
@@ -10,6 +11,7 @@ import {
     orgPersonPreimage,
     orgSectionMode,
 } from "@intentic/sandbox-contract/schemas/organisation";
+import { orgMembersOnlyRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { PRESET_GROUPS, PresetGroupSchema } from "@intentic/sandbox-contract/schemas/compliance";
 import { PhoneRuleSchema } from "@intentic/sandbox-contract/schemas/phone-rules";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
@@ -34,6 +36,7 @@ const StoredRulesSchema = z
         membersOnly: z.unknown().optional(),
         profiles: z.array(z.unknown()).optional().catch(undefined),
         ceiling: z.unknown().optional(),
+        conversations: z.unknown().optional(),
         phoneRules: z.array(z.unknown()).optional().catch(undefined),
     })
     .catch({ sections: {} });
@@ -47,7 +50,7 @@ const readable = <T>(schema: z.ZodType<T>, entries: readonly unknown[], max: num
         .slice(0, max);
 
 export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
-    const { sections, preset, membersOnly, profiles, ceiling, phoneRules } = StoredRulesSchema.parse(stored);
+    const { sections, preset, membersOnly, profiles, ceiling, conversations, phoneRules } = StoredRulesSchema.parse(stored);
     const read: Partial<Record<OrgSection, OrgSectionMode>> = {};
     for (const section of ORG_SECTIONS) {
         const mode = sections[section];
@@ -69,6 +72,10 @@ export const rulesOf = (stored: Prisma.JsonValue): OrgPolicyRules => {
     const parsedCeiling = OrgCeilingSchema.safeParse(ceiling);
     if (parsedCeiling.success) {
         rules.ceiling = parsedCeiling.data;
+    }
+    const parsedConversations = OrgConversationsSchema.safeParse(conversations);
+    if (parsedConversations.success) {
+        rules.conversations = parsedConversations.data;
     }
     if (phoneRules !== undefined) {
         rules.phoneRules = readable(PhoneRuleSchema, phoneRules, 20);
@@ -146,5 +153,21 @@ export const refuseWhenOrgHolds = async (prisma: PrismaClient, sandbox: { readon
     const org = await prisma.organisation.findUnique({ where: { id: sandbox.orgId }, select: { name: true, policy: true } });
     if (org !== null && orgSectionMode(rulesOf(org.policy), section) !== `open`) {
         throw new ORPCError(`FORBIDDEN`, { message: `${org.name} manages who may use this sandbox; ask your organisation's admin.` });
+    }
+};
+
+// Refuses an invitation the sandbox's daemon would not honour: its organisation keeps its sandboxes to its own people.
+// Said here as well, or the person is sent a link that lets them in nowhere.
+export const refuseOutsider = async (prisma: PrismaClient, sandbox: { readonly orgId: string | null }, email: string): Promise<void> => {
+    if (sandbox.orgId === null) {
+        return;
+    }
+    const org = await prisma.organisation.findUnique({ where: { id: sandbox.orgId }, select: { name: true, policy: true } });
+    if (org === null || rulesOf(org.policy).membersOnly !== true) {
+        return;
+    }
+    const seat = await prisma.orgMember.findUnique({ where: { orgId_email: { orgId: sandbox.orgId, email } }, select: { role: true } });
+    if (seat === null) {
+        throw new ORPCError(`FORBIDDEN`, { message: orgMembersOnlyRefusal({ orgName: org.name }).error });
     }
 };

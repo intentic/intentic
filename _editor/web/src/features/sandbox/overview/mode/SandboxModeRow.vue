@@ -13,11 +13,16 @@ import { modeSwitchLines, useSandboxMode } from "../../../../models/sandbox/mode
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import ModeChoice from "../../../../parts/sandbox/ModeChoice.vue";
 import ModeHint from "../hints/ModeHint.vue";
+import { useOrgPolicy } from "../../../organisations/useOrgPolicy";
 import OverviewSettingRow from "../row/OverviewSettingRow.vue";
 import OverviewValue from "../row/OverviewValue.vue";
 
 const t = useT();
 const { canShip } = useTier();
+// The mode is one of the agent's settings: where the organisation holds those, the row is read by everyone.
+const { policy, modeOf } = useOrgPolicy();
+const heldBy = computed(() => (modeOf(`agent`) === `open` ? undefined : policy.value?.orgName));
+const canChange = computed(() => canShip.value && heldBy.value === undefined);
 const { mode, settings, switchTo, saving, refusal } = useSandboxMode();
 
 const advanced = usePageAdvanced();
@@ -57,11 +62,13 @@ const save = async (): Promise<void> => {
             ref="value"
             :text="answer.name"
             :gloss="advanced ? undefined : answer.line"
-            :mark="canShip ? `pencil` : undefined"
+            :mark="canChange ? `pencil` : undefined"
             :verb="t(`sandbox.sandboxOverview.change`)"
-            @click="open = canShip"
-        />
-        <template v-if="canShip">
+            @click="open = canChange"
+        >
+            <template v-if="heldBy !== undefined" #aside>{{ t(`common.access.short.org`, { org: heldBy }) }}</template>
+        </OverviewValue>
+        <template v-if="canChange">
             <!-- The question heads the panel on both: the sheet's title on a phone, the panel's first line on a desktop. -->
             <ResponsiveOverlay
                 v-model="open"
