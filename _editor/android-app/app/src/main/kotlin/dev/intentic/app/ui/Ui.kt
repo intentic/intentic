@@ -408,18 +408,13 @@ class Ui(val context: Context) {
             shadow = Shadow.of(context, Lift.RAISED, radius, night),
         )
 
-    /** The floating New agent: the accent's plate made opaque over the canvas it floats on, round, and lifted high. */
-    fun floatFace(): Plate {
-        val canvas = color(R.color.canvas)
-        val base = ColorUtils.compositeColors(color(R.color.button_accent), canvas)
-        return Plate(
-            corners = FloatArray(4) { px(FLOAT_RADIUS) },
-            colors = intArrayOf(ColorUtils.compositeColors(color(R.color.button_accent_sheen), base), base, base),
-            stops = floatArrayOf(0f, 0.55f, 1f),
-            lip = color(R.color.button_accent_lip),
-            hair = px(1f),
-            shadow = Shadow.of(context, Lift.FLOAT, FLOAT_RADIUS, night),
-        )
+    /** A worded choice's ground in a sheet: a plate [PILL] tall, fully round in the strong rule, in the middle of a 48dp target. */
+    fun pillFace(): Drawable {
+        val plate = GradientDrawable().apply {
+            cornerRadius = px(PILL / 2f)
+            setStroke(dp(1), color(R.color.line_strong))
+        }
+        return press(plate, PILL / 2f, insetY = PILL_SLACK)
     }
 
     /** A bottom sheet's face: the overlay, its top corners 24 round. */
@@ -558,6 +553,8 @@ class Ui(val context: Context) {
         const val COMPOSER_RADIUS = 22f
         const val ASK_RADIUS = 18f
         const val SHEET_RADIUS = 24f
-        const val FLOAT_RADIUS = 26f
+        /** A pill's plate, and the room over and under it that makes its target a finger's. */
+        const val PILL = 28
+        const val PILL_SLACK = 10
     }
 }

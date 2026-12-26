@@ -112,8 +112,13 @@ const props = defineProps<{
     // overflow and hands-free voice. The model and its effort stay, since they decide how the agent answers, and a
     // control set away from its default still rides the row, since it changes what Send does.
     strip?: boolean;
-    // What an empty box asks for, in place of the composer's own invitation: Home's room (the `room` slot).
+    // What an empty box asks for, in place of the composer's own invitation: Home's room (the `room` slot), and the phone
+    // board's line, which asked it already (`sheet`).
     invite?: string;
+    // This pane is a new agent's composer unrolled over the phone's board (BoardAsk.vue): alone as the scratch pad is, and
+    // with everything a first message chooses, which the pad leaves to the chat (whose work it opens on, where it runs, the
+    // settings, hands-free voice).
+    sheet?: boolean;
 }>();
 // HOME'S ROOM (features/home/room/HomeRoom.vue) is this pane with something else where the messages stand: its own list of
 // what the person asked for, a line at the head of the box and one under it. The chat is the same, down to the draft and
@@ -124,10 +129,13 @@ const slots = defineSlots<{
     foot?: (line: { readonly block: string | undefined }) => unknown;
 }>();
 const inRoom = computed(() => slots.room !== undefined);
-const withheldTurns = computed(() => props.strip === true || inRoom.value);
 // Working in a pane focuses it (a click, or the caret arriving via Tab or a closed picker); the × ends the column.
 // `talk`, from the room: an ask is wanted where it was made, which is the conversation's own page.
 const emit = defineEmits<{ focus: []; close: []; talk: [] }>();
+
+// The composer without its conversation, on either surface that draws it so.
+const alone = computed(() => props.strip === true || props.sheet === true);
+const withheldTurns = computed(() => alone.value || inRoom.value);
 
 // The prop as a ref, for the view and composables that follow this pane from one chat to the next.
 const chat = computed(() => props.conversation);
@@ -199,7 +207,7 @@ const { pin } = usePaneScroll({
     scroller,
     content,
     conversationId: () => props.conversation.conversationId,
-    bare: () => props.strip,
+    bare: () => alone.value,
     messageCount: () => messages.value.length,
     streaming,
     grow,
@@ -528,6 +536,8 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
     send: composerSend,
 });
 const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
+// The line this composer unrolled from has a mic of its own, whose press is this one's.
+defineExpose({ listen: toggleVoice });
 </script>
 
 <!-- Everything the panel's chat list is not; carries the @container so composer density keys off this pane's own share of the width, not the panel's. -->
@@ -565,7 +575,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <!-- The gap below the composer is the footer's own padding, inside the scroller: a margin outside it cut the composer's shadow off flat at the card's
              edge. On a desktop it runs 8px on under the status bar (ChatPaneStatus's `-mt-2`), since the shadow reaches ~22px down. -->
         <!-- `.chat-scroller` is the IntersectionObserver root each prompt uses to tell if it's pinned. Never a flex column growing inside another, whose layout Chromium cannot reuse: one key typed laid out all 214 rows of a long chat again (2026-12-22). -->
-        <div ref="scroller" data-opens-at-end :class="['chat-scroller flex-1', strip ? 'overflow-visible' : inRoom ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto']">
+        <div ref="scroller" data-opens-at-end :class="['chat-scroller flex-1', alone ? 'overflow-visible' : inRoom ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto']">
             <div ref="content" class="flex min-w-0 flex-col" :class="inRoom ? 'h-full' : 'min-h-full'">
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
                 <ChatPaneTurns v-if="!withheldTurns">
@@ -581,7 +591,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                     ref="footer"
                     data-lane-floor
                     class="chat-footer sticky bottom-0 z-10 mx-auto flex w-full max-w-[calc(var(--chat-measure,48rem)+3rem)] flex-col gap-2"
-                    :class="strip ? 'chat-footer-strip' : ['px-2', inRoom ? 'pt-0' : 'pt-3', mobile ? 'pb-2' : connected ? 'pb-5' : 'pb-3']"
+                    :class="alone ? 'chat-footer-strip' : ['px-2', inRoom ? 'pt-0' : 'pt-3', mobile ? 'pb-2' : connected ? 'pb-5' : 'pb-3']"
                 >
                     <!-- The composer stands whatever this chat can send with (no model: ChatPaneNotices), unless the reader cannot drive. -->
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
@@ -623,7 +633,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->
                             <template #fleet><ChatFleetSuggestion v-if="composing && !strip" :conversation="conversation" @placed="flash(`placement`)" /></template>
                             <!-- What the runtime's extensions show while the turn runs: a status line each, gone when it ends (ChatAgentStatus). -->
-                            <template #status><ChatAgentStatus v-if="!strip && !subagentOf" /></template>
+                            <template #status><ChatAgentStatus v-if="!alone && !subagentOf" /></template>
                         </ComposerStrips>
                         <!-- A spawned subagent's chat: the bar in the composer's place, whose each press is the parent's, a stop, or the continue that undoes one. -->
                         <ChatSubagentBar
@@ -643,8 +653,8 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             <!-- The whole box changes standing when the agent's voice is armed (.composer-voice); being in this mode by accident is the one mistake worth painting. -->
                             <form
                                 ref="composerForm"
-                                class="ui-field-shell composer-frame relative flex flex-col rounded-2xl border-line-strong bg-overlay shadow-lg"
-                                :class="{ 'composer-voice': voiceAgent }"
+                                class="relative flex flex-col"
+                                :class="[sheet ? `` : `ui-field-shell composer-frame rounded-2xl border-line-strong bg-overlay shadow-lg`, { 'composer-voice': voiceAgent }]"
                                 @submit.prevent="submit()"
                             >
                                 <!-- The getting-started mark for the first agent, on the composer that sends it; the board's slot outranks it when both are on screen. -->
@@ -823,6 +833,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                         <button
                                             v-if="!strip && voiceOffered"
                                             type="button"
+                                            data-composer-mic
                                             class="composer-ghost h-8 w-8 shrink-0 max-md:h-11 max-md:w-10"
                                             :class="{ 'composer-active': voiceOn, 'composer-yields': staged && !voiceOn }"
                                             :disabled="voice.unsupported !== undefined || (!reachable && !voiceOn)"

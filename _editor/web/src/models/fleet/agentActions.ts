@@ -67,12 +67,13 @@ const openingBooking = (conversation: Conversation): TurnBooking | undefined => 
 // proposes its plan first as every turn on the shared tree does (startingMode). `box` opens it in another of the reader's
 // sandboxes instead (a redirect card sending a message where it was meant to go), where this one's open project means nothing.
 // `id` is the conversation it opens, for a session whose id says what it is about (startFix). `caret: false` leaves the
-// caret where the reader has it, for a prompt that was spoken rather than typed.
+// caret where the reader has it, for a prompt that was spoken rather than typed. `inPlace`: the surface that pressed draws
+// the composer itself (the phone board's line, BoardAsk.vue), so a phone stays where it is.
 export const startAgent = (
     prompt?: string,
     actsAs?: string,
     run?: AgentRunChoice,
-    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string; readonly id?: string; readonly caret?: boolean },
+    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string; readonly id?: string; readonly caret?: boolean; readonly inPlace?: boolean },
 ): string => {
     const conversation = draftConversation(opening?.id);
     if (opening?.box !== undefined) {
@@ -107,7 +108,11 @@ export const startAgent = (
         revealConversation(conversation);
         return conversation.conversationId;
     }
-    showComposer(conversation);
+    if (opening?.inPlace === true) {
+        summonComposer(conversation);
+    } else {
+        showComposer(conversation);
+    }
     if (fitted === undefined) {
         return conversation.conversationId;
     }
@@ -181,9 +186,13 @@ export const composeAbout = (id: string, words: string): void => {
     showComposer(conversation);
 };
 
+/** This chat in every window with the caret in its composer, and no page turned to for it. */
+export const summonComposer = (conversation: Conversation): void =>
+    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
+
 /** Shows this chat in every window with the caret in its composer: the draft waits there for the reader's Send. */
 export const showComposer = (conversation: Conversation): void => {
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
+    summonComposer(conversation);
     revealConversation(conversation);
 };
 

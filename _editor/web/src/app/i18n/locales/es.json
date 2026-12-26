@@ -5232,6 +5232,7 @@
             "acts": "Actúa como",
             "inChat": "en este chat",
             "newAgent": "Agente nuevo",
+            "newAgentAsk": "¿Qué debe hacer un agente nuevo?",
             "newChat": "Chat nuevo",
             "closeChat": "Cerrar el chat",
             "searchChats": "Buscar chats",
@@ -16301,6 +16302,7 @@
             "agentOnPhone": "Agente en este teléfono"
         },
         "mobileRail": {
+            "showTabs": "Mostrar las pestañas",
             "unpin": "Quitar {label} de la barra",
             "pinNote": "Una sección fijada se queda en la barra. Las demás aparecen en ella mientras te necesitan."
         },

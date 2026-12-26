@@ -5232,6 +5232,7 @@
             "acts": "Acts as",
             "inChat": "in this chat",
             "newAgent": "New agent",
+            "newAgentAsk": "What should a new agent do?",
             "newChat": "New chat",
             "closeChat": "Close chat",
             "searchChats": "Search chats",
@@ -16301,6 +16302,7 @@
             "agentOnPhone": "Agent on this phone"
         },
         "mobileRail": {
+            "showTabs": "Show the tabs",
             "unpin": "Take {label} off the rail",
             "pinNote": "A pinned section stays on the rail. The others come onto it while they need you."
         },

@@ -36,6 +36,7 @@ import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
 import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.shell.AssistantShell
+import dev.intentic.app.shell.Seed
 import dev.intentic.app.shell.Shell
 import dev.intentic.app.shell.SignOut
 import dev.intentic.app.state.AppState
@@ -447,8 +448,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     // The one place a card opens: its conversation, native.
     private fun openAgent(card: BoardCard) = startActivity(ConversationActivity.intent(this, card.id))
 
-    // The board's "New agent": the sheet over the board (redesign area 6).
-    private fun newAgent() = sheet().open()
+    // The dock's line: the sheet grows out of it (redesign area 6), and listens at once when its mic was pressed.
+    private fun newAgent(dictate: Boolean) = sheet().open(Ask(dictate = dictate))
 
     // --- Redesign area 6: the New agent sheet (NewAgentSheet.Host) ----------------------------------------------------
 
@@ -476,6 +477,12 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     }
 
     override fun cardTop(): Int? = shell?.cardTop()
+
+    override fun seed(): Seed? = shell?.seed()
+
+    override fun drafted(words: String) {
+        shell?.drafted(words)
+    }
 
     override fun goBack() {
         moveTaskToBack(true)

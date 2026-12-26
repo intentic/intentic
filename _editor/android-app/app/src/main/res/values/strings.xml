@@ -73,6 +73,8 @@
     <string name="chat_composer_intent_hint_steer">Steer turn</string>
     <string name="chat_composer_intent_stop_turn">Stop turn</string>
     <string name="chat_words_new_agent">New agent</string>
+    <string name="chat_words_new_agent_ask">What should a new agent do?</string>
+    <string name="shell_mobile_rail_show_tabs">Show the tabs</string>
     <string name="ui_action_approve">Approve</string>
     <string name="sandbox_environment_card_reject">Reject</string>
     <string name="chat_chat_message_view_allow_once">Allow once</string>

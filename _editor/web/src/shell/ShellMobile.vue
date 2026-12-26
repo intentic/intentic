@@ -117,7 +117,7 @@ useKeybindings();
 
 <template>
     <!-- The foot of the screen keeps clear of the home indicator: a chat's composer
-         and the board's floating press both sit there. Not while the keyboard is up, which covers that strip. -->
+         and the board's line for a new agent both sit there. Not while the keyboard is up, which covers that strip. -->
     <div
         class="flex h-dvh flex-col overflow-hidden bg-canvas text-content"
         :class="{ 'pb-[env(safe-area-inset-bottom)]': !keyboardOpen }"
@@ -148,7 +148,7 @@ useKeybindings();
                         </SandboxGate>
                     </div>
                 </div>
-                <!-- Under the board, not over it: the board's floating New agent rises with the bar. Kept mounted while away,
+                <!-- Under the board, not over it: the board's line for a new agent rises with the bar. Kept mounted while away,
                      so its counts are already read when it comes up. -->
                 <div
                     v-if="onBoard && !inApp && sandboxBar"

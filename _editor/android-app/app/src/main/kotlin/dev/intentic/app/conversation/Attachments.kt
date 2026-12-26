@@ -102,6 +102,7 @@ class Attachments(
 
     val paths: List<String> get() = staged.mapNotNull { it.path }
     val any: Boolean get() = staged.isNotEmpty()
+    val first: String? get() = staged.firstOrNull()?.name
     val uploading: Boolean get() = staged.any { it.uploading }
     val failed: Boolean get() = staged.any { it.failed != null }
 

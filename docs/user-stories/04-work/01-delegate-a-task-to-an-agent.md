@@ -10,6 +10,7 @@ From then on the card is the thing I watch. It works on its own branch in its ow
 
 - [ ] The Agents board shows the three lanes Attention, Active and Finished, and a New agent action
 - [ ] Pressing New agent opens an empty conversation with the caret already in its composer, without a page reload
+- [ ] On a phone that action is a line at the foot of the board: pressing it unrolls the composer over the board, and words closed without sending stay readable in the line
 - [ ] Sending the first message puts that conversation on the board as its own card, in the Active lane while its turn runs
 - [ ] The card names a branch of its own (`agent/…`), not the branch the workspace is on
 - [ ] The card's title becomes a short name derived from the task instead of staying "New agent"

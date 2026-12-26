@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -44,15 +45,16 @@ import dev.intentic.app.web.sandboxOfSegment
  * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. In a contact's
  * conversation the dock steps aside, as an agent's has none. Back on a tab steps
  * back through its page, to the tab's own first page, then returns to Agents (or to where the tab was opened from); on
- * Agents it is the system's, which leaves the app. Leaving a tab or a
- * place is shown as the predictive back gesture runs.
+ * Agents it folds the dock's tabs where they stand open over the line, else it is the system's, which leaves the app.
+ * Leaving a tab or a place is shown as the predictive back gesture runs.
  */
 @SuppressLint("ViewConstructor")
 class Shell(
     private val activity: ComponentActivity,
     private val screen: WebScreen,
     openAgent: (BoardCard) -> Unit,
-    newAgent: () -> Unit,
+    // A new agent asked for in the dock's line, by voice when its mic was pressed.
+    newAgent: (dictate: Boolean) -> Unit,
     private val signOut: () -> Unit,
     // Redesign area 6: the New agent sheet, built as the first of the pieces made once the board is up.
     private val prepareNewAgent: () -> Unit = {},
@@ -65,11 +67,11 @@ class Shell(
     private val places by lazy(LazyThreadSafetyMode.NONE) { AccountPlaces(activity, ::openPlace, signOut) }
     private val accountSheet by lazy(LazyThreadSafetyMode.NONE) { AccountSheet(activity, places) }
     private var awaySheet: AwaySheet? = null
-    private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showAway)
+    private val board = BoardView(activity, openAgent, ::showSandboxes, ::showAccount, ::showAway)
     private var more: MoreView? = null
     // In the board's place while no sandbox is open.
     private var none: NoSandboxView? = null
-    private val dock = Dock(ui, ::select)
+    private val dock = Dock(ui, ::select, write = { newAgent(false) }, dictate = { newAgent(true) })
     // The scroll's edge (redesign of the foot): the screens fade into the canvas from the dock's top to the window's
     // foot, so a card meets the glass and the system's buttons softly. As tall as what the dock keeps; once it slides
     // away, only the system's bars stay faded.
@@ -136,12 +138,14 @@ class Shell(
     private val back: OnBackPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             settle()
+            // The tabs opened over the board's line are what is open there: folded again, and the board stays.
+            if (dock.opened) return dock.fold()
             if ((place != null || tab.web) && canGoBack) WebHost.back { stepped -> if (!stepped) leave() } else leave()
         }
 
         // The pane that is leaving follows the finger a little, and fades, while the gesture says it would leave.
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            if (!leaving()) return
+            if (dock.opened || !leaving()) return
             val pane = if (place != null || tab.web) webPane else more ?: return
             val side = if (backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
             pane.translationX = side * backEvent.progress * ui.px(PEEK)
@@ -166,11 +170,12 @@ class Shell(
                 foot.layoutParams = foot.layoutParams.apply { height = kept }
             }
             foot.translationY = away * (kept - floor)
-            board.dock(kept, floor)
-            board.docked(away)
+            board.dock(kept)
         }
-        board.scrolled = dock::scrolled
-        dock.picked(tab)
+        dock.turned = ::backOn
+        board.scrolled = dock::passed
+        board.asksChanged = ::asks
+        dock.picked(tab, board = true)
         dock.frosted(true)
         // The web pane under the status bar and inside the sides; the dock under it takes the foot.
         ViewCompat.setOnApplyWindowInsetsListener(webPane) { _, insets ->
@@ -235,6 +240,14 @@ class Shell(
         val empty = snapshot.open == null
         board.visibility = if (here && !empty) VISIBLE else INVISIBLE
         none?.visibility = if (here && empty) VISIBLE else INVISIBLE
+        asks()
+    }
+
+    // A new agent can be asked for from every screen the dock stands under, past what the board itself is busy with.
+    private fun asks() = dock.asks(snapshot.open != null && (place != null || tab != Tab.AGENTS || board.asks))
+
+    private fun backOn() {
+        back.isEnabled = place != null || tab != Tab.AGENTS || dock.opened
     }
 
     private fun noneView(): NoSandboxView =
@@ -419,13 +432,13 @@ class Shell(
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
         tellMore()
         if (place == null && tab.web) showSpot(spots[tab] ?: rootOf(tab))
-        dock.picked(tileFor(tab, over = place != null))
+        dock.picked(tileFor(tab, over = place != null), board = place == null && tab == Tab.AGENTS)
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
         dock.frosted(!web)
         dock.reveal()
         stepAside()
         padWeb()
-        back.isEnabled = place != null || tab != Tab.AGENTS
+        backOn()
         watch()
     }
 
@@ -512,7 +525,7 @@ class Shell(
      */
     private fun prepare() {
         val pieces = ArrayDeque<() -> Unit>()
-        // The New agent sheet first: the board's own press, and what a share or a shortcut opens.
+        // The New agent sheet first: what the dock's line grows into, and what a share or a shortcut opens.
         pieces.add(prepareNewAgent)
         pieces.add { sandboxSheet.prepare(snapshot) }
         pieces.add { accountSheet.prepare(email()) }
@@ -538,10 +551,10 @@ class Shell(
 
     // --- Redesign area 6: the New agent sheet over the shell -----------------------------------------------------------
 
-    /** The New agent sheet came up or went: the board's button hides under it, and the WebView waits until it is down. */
+    /** The New agent sheet came up over the dock, or went: the WebView waits until it is down. */
     fun sheetShown(up: Boolean) {
         sheetUp = up
-        board.newAgentShown(!up)
+        dock.under = up
         if (!up && webOwed) {
             webOwed = false
             post { Looper.myQueue().addIdleHandler { warmWeb().let { false } } }
@@ -555,6 +568,18 @@ class Shell(
     }
 
     fun say(text: String) = board.say(text, null)
+
+    /** Where the New agent sheet grows out of; null with no line on screen for it. */
+    fun seed(): Seed? = dock.seed()
+
+    /** What the New agent sheet holds unsent, which the line shows while it is down. */
+    fun drafted(words: String) = dock.said(words)
+
+    // A press anywhere but on the dock folds the tabs open over the board's line, and is still that press.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && event.y < dock.y + dock.height - footprint) dock.fold()
+        return super.dispatchTouchEvent(event)
+    }
 
     /** Where the board's Active lane begins on the screen, for the sheet to close into. */
     fun cardTop(): Int? = board.activeTop()

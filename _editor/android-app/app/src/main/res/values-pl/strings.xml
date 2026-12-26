@@ -75,6 +75,8 @@
     <string name="chat_composer_intent_hint_steer">Pokieruj turą</string>
     <string name="chat_composer_intent_stop_turn">Zatrzymaj turę</string>
     <string name="chat_words_new_agent">Nowy agent</string>
+    <string name="chat_words_new_agent_ask">Co ma zrobić nowy agent?</string>
+    <string name="shell_mobile_rail_show_tabs">Pokaż karty</string>
     <string name="ui_action_approve">Zatwierdź</string>
     <string name="sandbox_environment_card_reject">Odrzuć</string>
     <string name="chat_chat_message_view_allow_once">Zezwól raz</string>

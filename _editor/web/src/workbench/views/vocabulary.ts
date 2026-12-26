@@ -82,6 +82,8 @@ export interface Vocabulary {
     // The board and the cards on it: what a developer calls agents and a maker calls assistants and conversations.
     readonly agents: string;
     readonly newAgent: string;
+    // What the phone board's line asks before anything is written in it (BoardAsk.vue).
+    readonly newAgentAsk: string;
     // What a card or a tab is called before its first message has named it.
     readonly draftTitle: string;
     readonly renameAgent: string;
@@ -150,6 +152,7 @@ const developer = (): Vocabulary => ({
     publicTooltip: t(`views.vocabulary.servedOnOpenInternet`),
     agents: t(`shared.agents`),
     newAgent: t(`chat.words.newAgent`),
+    newAgentAsk: t(`chat.words.newAgentAsk`),
     draftTitle: t(`agents.agentStatus.newAgent`),
     renameAgent: t(`agents.agentCard.renameAgent`),
     archiveAgent: t(`agents.agentCard.archiveAgent`),
@@ -217,6 +220,7 @@ const maker = (): Vocabulary => ({
     publicTooltip: t(`views.vocabulary.anyoneLinkOpenWhat`),
     agents: t(`views.plain.assistants`),
     newAgent: t(`views.plain.newConversation`),
+    newAgentAsk: t(`chat.composerIntent.plain.placeholderIdle`),
     draftTitle: t(`views.plain.newConversation`),
     renameAgent: t(`views.plain.renameConversation`),
     archiveAgent: t(`views.plain.archiveConversation`),

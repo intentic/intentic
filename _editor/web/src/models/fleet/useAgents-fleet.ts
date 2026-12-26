@@ -17,6 +17,7 @@ import {
 } from "../agent-status/agentStatus-standing";
 import { unreadSince } from "../agent-status/answeredAt";
 import { draftFacts, type DraftFacts, draftReactions, sandboxKeepsDrafts } from "../conversations/drafts/composerDrafts";
+import { lineDraftId } from "../conversations/drafts/lineDraft";
 import { type TabFacts, unasked } from "../conversations/tabs/tabFacts";
 import { rememberedProviderFor } from "../conversations/run/turnDefaults";
 import { useChat } from "../conversations/run/useChat";
@@ -253,17 +254,17 @@ export const fleet = computed<FleetAgent[]>(() => {
     // Draft = unregistered tab; `rows` stops an id the registry already rendered from rendering twice, unless the
     // conversation is leaving with the message this tab took back (leavesWithItsMessage), when the tab's draft stands
     // for it instead of the row. Excludes an empty placeholder tab (`unasked`); it joins the board itself once anything
-    // happens in it.
+    // happens in it. So does the draft a phone board's own line is showing (lineDraft.ts).
     const rows = new Map(registry.value.map((agent) => [agent.id, agent] as const));
     const leaving = new Set(strip.tabs.filter((tab) => leavesWithItsMessage(tab, rows.get(tab.id))).map((tab) => tab.id));
     const drafts = strip.tabs
-        .filter((tab) => (leaving.has(tab.id) || (!tab.registered && !rows.has(tab.id))) && !unasked(tab))
+        .filter((tab) => (leaving.has(tab.id) || (!tab.registered && !rows.has(tab.id))) && !unasked(tab) && tab.id !== lineDraftId.value)
         .map((tab): FleetAgent => endedHere(wearing(draftCard(tab, unsent.get(tab.id)), marks.get(tab.id)), tab));
     // An archived agent stays off the board whatever its composer held; the words wait with it (withKeptWords).
     const archivedIds = new Set(archived.value.map((agent) => agent.id));
     // Drafts with nothing else to draw them: no roster row, archive entry, or open tab.
     const setAside = [...draftFacts.value]
-        .filter(([id]) => !live.has(id) && !rows.has(id) && !archivedIds.has(id))
+        .filter(([id]) => !live.has(id) && !rows.has(id) && !archivedIds.has(id) && id !== lineDraftId.value)
         .map(([id, draft]): FleetAgent => wearing(closedCard(id, draft), marks.get(id)));
     const built = [
         ...registry.value.flatMap((agent): FleetAgent[] => {

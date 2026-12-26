@@ -79,6 +79,8 @@ ui.action.send
 chat.composerIntent.hintSteer
 chat.composerIntent.stopTurn
 chat.words.newAgent
+chat.words.newAgentAsk
+shell.mobileRail.showTabs
 ui.action.approve
 sandbox.environmentCard.reject
 chat.chatMessageView.allowOnce

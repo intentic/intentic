@@ -74,6 +74,8 @@
     <string name="chat_composer_intent_hint_steer">Guiar el turno</string>
     <string name="chat_composer_intent_stop_turn">Detener turno</string>
     <string name="chat_words_new_agent">Agente nuevo</string>
+    <string name="chat_words_new_agent_ask">¿Qué debe hacer un agente nuevo?</string>
+    <string name="shell_mobile_rail_show_tabs">Mostrar las pestañas</string>
     <string name="ui_action_approve">Aprobar</string>
     <string name="sandbox_environment_card_reject">Rechazar</string>
     <string name="chat_chat_message_view_allow_once">Permitir una vez</string>

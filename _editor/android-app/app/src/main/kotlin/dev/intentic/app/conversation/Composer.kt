@@ -18,6 +18,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -68,8 +69,8 @@ import dev.intentic.app.ui.Ui
  *
  * The one composer for every place a message is written ([Form]): the conversation's, on its tray at the screen's
  * foot; the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
- * `.att` rows, and a first message's choices (who reads it, how its work lands, any other set) are worded pills over
- * the row rather than glyphs in it; and the assistant-only shell's, the conversation's without its picks: the sandbox
+ * `.att` rows, and a first message's choices (who reads it, how its work lands, any other set) are worded pills the
+ * sheet holds over the words ([labels]) rather than glyphs in the row; and the assistant-only shell's, the conversation's without its picks: the sandbox
  * chooses there what runs, how hard and where, and refuses this access anything else (`ChatPane.vue`, for a guest).
  */
 @SuppressLint("ViewConstructor")
@@ -139,19 +140,26 @@ class Composer(
         setHintTextColor(ui.color(R.color.subtle))
         background = null
         // The sheet's words sit straight on it (the mock's `.ctext.big`, 2 in from the sides); the tray's are inset.
-        if (sheet) setPadding(ui.dp(2), ui.dp(2), ui.dp(2), 0) else setPadding(ui.dp(17), ui.dp(13), ui.dp(17), ui.dp(4))
+        if (sheet) {
+            // From the top, one line in the middle of its height: in large type the question takes two, and what is
+            // written then starts where the question did.
+            gravity = Gravity.TOP
+            setPadding(ui.dp(2), ((ui.dp(48) - lineHeight) / 2).coerceAtLeast(ui.dp(2)), ui.dp(2), 0)
+        } else {
+            setPadding(ui.dp(17), ui.dp(13), ui.dp(17), ui.dp(4))
+        }
     }
     private val pills = ui.row()
-    // The sheet's worded pills over the row (the mock's `.pills`), wrapped in a scroller so they never break the row.
-    private val labels = ui.row()
+
+    /** The sheet's worded pills (the mock's `.pills`), which it places over the words, after where the agent goes. */
+    val labels: LinearLayout = ui.row()
     // The row's presses are the mock's 42dp squares, and the target of each is a finger's 48 all the same, as far as the presses
     // beside it leave room: up into the room over the row and down into the room under it, and sideways into the gap
     // before it, or into the empty room at the row's ends. More, between two others, stays 44 wide, and so does Attach
     // after a conversation's choices (AccessibilityTest names both).
     private val short = ui.dp(TARGET) - ui.dp(TOOL)
     private val gap = ui.dp(TOOL_GAP)
-    // The sheet's pills reach down to 2dp over the row.
-    private val above = if (sheet) ui.dp(SHEET_GAP - PILL_SLACK) else short / 2
+    private val above = short / 2
     private fun reach(left: Int = gap, right: Int = 0) = Rect(left, above, right, short - above)
 
     /** How far the row's targets reach under what it shows, px: room its holder already leaves there, in the sheet. */
@@ -279,18 +287,15 @@ class Composer(
         go.setOnLongClickListener { bookable.also { if (it) menus.later(::book) } }
         go.isLongClickable = false
         if (sheet) {
-            // The sheet is the face (the mock's `.sheet.compose`): its files, the words, the pills and the row, 12 apart.
+            // The sheet is the face (the mock's `.sheet.compose`): its files, the words and the row, 12 apart.
             // Its row's targets run on past the words at either side, inside the line that holds them both.
             val near = ui.dp(SHEET_FLUSH) + modelReach.left
             val far = ui.dp(SHEET_FLUSH) + endReach.right
             line = ui.column().apply {
                 setPadding(near, 0, far, 0)
+                // The row stands in that room, its Send plate too. (2026-12-26) The plate was cut off at the words' edge.
+                clipToPadding = false
                 addView(input, gapped(0))
-                addView(HorizontalScrollView(activity).apply {
-                    isHorizontalScrollBarEnabled = false
-                    // The pills are 28 tall inside 48dp targets: the rows round them keep the mock's 12dp rhythm.
-                    addView(labels)
-                }, gapped(SHEET_GAP - PILL_SLACK).apply { bottomMargin = -ui.dp(PILL_SLACK) })
                 addView(toolbar, gapped(SHEET_GAP).apply {
                     topMargin -= above
                     marginStart = -near
@@ -340,8 +345,20 @@ class Composer(
         }
     }
 
-    /** Called as the words or the files change, for a card that says whether they go with its answer. */
+    /** Called as the words or the files change, for a card that says whether they go with its answer, or a line that shows them. */
     var written: (() -> Unit)? = null
+
+    /** What waits here unsent, in one line's worth: the words, or the first file's name where there are none. */
+    val unsent: String get() = draft.ifBlank { attachments.first.orEmpty() }
+
+    /** The box, for a sheet that grows out of the line its words stood in. */
+    val box: EditText get() = input
+
+    /** The press at the row's end, the mic of an empty box, where that line had its own. */
+    val corner: View get() = go
+
+    /** The rest of what shows, from the first to come into sight as the sheet grows to the last. */
+    val rest: List<View> get() = listOf(notice, queued, attachments.strip, modelPress, rungs, attach, more, beside).filter { it.visibility == View.VISIBLE }
 
     // The words or the files: Send follows at once, the draft once typing pauses.
     private fun changed() {
@@ -556,7 +573,9 @@ class Composer(
     /** The keyboard down and the caret out of the box: the sheet closing. The draft is kept at once. */
     fun leave() {
         owed = null
-        WindowCompat.getInsetsController(activity.window, input).hide(WindowInsetsCompat.Type.ime())
+        // Asked of the keyboard's own service: the window's insets controller drops a hide while the keyboard it asked for is
+        // still on its way, which then came up over the board with no box to type in, and put the dock away.
+        activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
         input.clearFocus()
         popover.hide()
         main.removeCallbacks(keep)
@@ -651,8 +670,8 @@ class Composer(
     }
 
     /**
-     * Next to no height left ([LowColumn]): the words and their presses stand on one line, two lines of words at most, and the
-     * sheet's pills wait, so that what is written, and what it answers, stay in sight over the keyboard.
+     * Next to no height left ([LowColumn]): the words and their presses stand on one line, two lines of words at most, so
+     * that what is written, and what it answers, stay in sight over the keyboard.
      */
     fun low(on: Boolean) {
         if (on == low) return
@@ -660,7 +679,6 @@ class Composer(
         line.orientation = if (on) HORIZONTAL else VERTICAL
         line.gravity = if (on) Gravity.CENTER_VERTICAL else Gravity.TOP
         input.maxLines = if (on) LOW_LINES else LINES
-        for (index in 0 until line.childCount) line.getChildAt(index).let { if (it !== input && it !== toolbar) it.visibility = if (on) View.GONE else View.VISIBLE }
         (toolbar.layoutParams as LayoutParams).apply {
             width = if (on) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT
             if (sheet) {
@@ -697,7 +715,7 @@ class Composer(
     /** Where the next agent runs, when a runner is picked rather than the sandbox itself. */
     val runsOn: String? get() = if (picks.set(Control.PLACEMENT)) menus.value(Control.PLACEMENT) else null
 
-    /** Called with every redraw of the choices, for the sheet's head, which shows where it runs. */
+    /** Called with every redraw of the choices, for the sheet, which shows where it runs. */
     var choicesChanged: (() -> Unit)? = null
 
     // A command answered here, said under the words rather than sent.
@@ -796,7 +814,7 @@ class Composer(
     }
 
     // The sheet's pills (the mock's `.pills`): before the first message, who reads it and how its work lands, worded,
-    // then any other choice set for it; where it runs is the sheet's head. Made again only when what they say changed.
+    // then any other choice set for it; where it runs is the sheet's own, before them. Made again only when what they say changed.
     private fun drawPills() {
         val unconnected = Catalog.unconnected
         val house = seal?.takeIf { opening && it.offered }
@@ -825,8 +843,7 @@ class Composer(
         }
     }
 
-    // One pill: its glyph at 13dp, 5 before its words at 12.1 in the muted ink, 10 in from the sides, on a 28dp plate
-    // fully round in the strong rule, inside a 48dp target; 6 between pills.
+    // One pill: its glyph at 13dp, 5 before its words at 12.1 in the muted ink, 10 in from the sides; 6 between pills.
     private fun pill(glyph: Int, said: String, label: String, ink: Int = R.color.muted, onClick: () -> Unit): View =
         ui.text(said, Ui.Type.META, ink).apply {
             val size = ui.dp(PILL_GLYPH)
@@ -834,13 +851,9 @@ class Composer(
             compoundDrawablePadding = ui.dp(5)
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
-            minHeight = ui.dp(PILL + 2 * PILL_SLACK)
+            minHeight = ui.dp(TARGET)
             setPadding(ui.dp(10), 0, ui.dp(10), 0)
-            val plate = GradientDrawable().apply {
-                cornerRadius = ui.px(PILL / 2f)
-                setStroke(ui.dp(1), ui.color(R.color.line_strong))
-            }
-            background = ui.press(plate, PILL / 2f, insetY = PILL_SLACK)
+            background = ui.pillFace()
             contentDescription = label
             isClickable = true
             isFocusable = true
@@ -888,6 +901,8 @@ class Composer(
         val provider = Catalog.provider(menus.current().first)?.label
         val hint = override ?: when {
             assistant -> words(R.string.chat_words_ask_anything)
+            // The words of the line it grew out of, which it stands in the place of.
+            sheet -> words(R.string.chat_words_new_agent_ask)
             Catalog.unconnected -> words(R.string.chat_composer_intent_unconnected_placeholder)
             opening && picks.auto || provider == null -> words(R.string.chat_words_ask_anything)
             turn == true -> words(R.string.chat_composer_intent_placeholder_steer, provider)
@@ -1253,10 +1268,7 @@ class Composer(
         /** How far the box grows, in lines, before its words scroll; and where it has little height ([low]). */
         const val LINES = 6
         const val LOW_LINES = 2
-        /** A pill's plate, its glyph, and the room above and below it that makes its target a finger's. */
-        const val PILL = 28
         const val PILL_GLYPH = 13
-        const val PILL_SLACK = 10
         /** How long the box waits after a keystroke before keeping the draft. */
         const val DRAFT_DELAY = 400L
         const val SEARCH_DELAY = 150L

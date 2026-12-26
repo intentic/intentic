@@ -57,7 +57,6 @@ import dev.intentic.app.web.WebActivity
 class BoardView(
     private val activity: Activity,
     private val openCard: (BoardCard) -> Unit,
-    private val newAgent: () -> Unit,
     private val sandboxes: () -> Unit,
     account: () -> Unit,
     moonPressed: (dev.intentic.app.core.WhenAway) -> Unit,
@@ -124,9 +123,9 @@ class BoardView(
     private val list = RecyclerView(activity).apply {
         layoutManager = LinearLayoutManager(activity)
         adapter = cards
-        // The cards run on under the dock's glass; the list's end is padded by the dock and New agent ([dock]).
+        // The cards run on under the dock's glass; the list's end is padded by it ([dock]).
         clipToPadding = false
-        setPadding(0, ui.dp(4), 0, ui.dp(FAB_ROOM))
+        setPadding(0, ui.dp(4), 0, ui.dp(LAST_GAP))
         // A word from the board rebinds its cards in place; the default animator would cross-fade each of them.
         itemAnimator = null
         // A card's face casts its drop below and beside it (Ui.cardFace), past its own bounds.
@@ -142,9 +141,6 @@ class BoardView(
             Calls.send(Request.RefreshSandboxes) { isRefreshing = false }
         }
     }
-    // The web phone board's floating "New agent", over the list's bottom end ([NewAgentPress]).
-    private val start = NewAgentPress(ui) { newAgent() }
-    private var newAgentUp = false
     // A receipt along the foot (the web's notification lane): what a press did, with its Undo.
     private val receiptText = ui.text("", Ui.Type.ITEM).apply {
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -169,11 +165,16 @@ class BoardView(
     }
     private val hideReceipt = Runnable { showReceipt(false) }
 
-    /** Told each scroll of the list, by how far (positive toward its end) and whether it stands at either end: the dock's. */
-    var scrolled: (dy: Int, atStart: Boolean, atEnd: Boolean) -> Unit = { _, _, _ -> }
-    // What the dock keeps of the foot, and what is left of it once the dock slides away (the system's bars).
+    /** Told as the list is drawn at another place, by how far it was scrolled (0 for rows laid out anew): the dock's. */
+    var scrolled: (dy: Int) -> Unit = {}
+
+    /** A new agent can be asked for over the board: a sandbox is open, and nothing else is being done here (a search, the archive). */
+    val asks: Boolean get() = snapshot.open != null && !header.searching && !archiveOpen
+
+    /** Told as [asks] may have changed: the dock's too, whose line asks. */
+    var asksChanged: () -> Unit = {}
+    // What the dock keeps of the window's foot.
     private var footprint = 0
-    private var floor = 0
     private val search = Runnable { searchDaemon() }
     private val ticking = Runnable { tick() }
     // Back shuts the archive, then puts the search away, before it leaves the board; only while the board shows.
@@ -187,18 +188,15 @@ class BoardView(
         orientation = VERTICAL
         addView(header)
         addView(banner)
-        // New agent and the receipts float just above the dock, and follow it down as it slides away.
+        // The receipts float just above the dock.
         val above = FrameLayout(activity).apply {
-            // The receipt and New agent cast their drops past their bounds.
+            // A receipt casts its drop past its bounds.
             clipChildren = false
             clipToPadding = false
             addView(receipt, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(FAB_GAP))
+                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(RECEIPT_GAP))
             })
-            addView(start, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(ui.dp(FAB_SIDE), ui.dp(16), ui.dp(FAB_SIDE), ui.dp(FAB_GAP))
-            })
-            // The layer itself takes no touch: only its receipt and button do.
+            // The layer itself takes no touch: only its receipt does.
             isClickable = false
         }
         addView(FrameLayout(activity).apply {
@@ -211,33 +209,18 @@ class BoardView(
         ItemTouchHelper(Swipe()).attachToRecyclerView(list)
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
-                val atStart = !view.canScrollVertically(-1)
-                scrolled(dy, atStart, !view.canScrollVertically(1))
-                foot()
+                scrolled(dy)
             }
         })
     }
 
-    /**
-     * The dock keeps [footprint] px of the window's foot, over [floor] px of the system's own bars: the list's end is
-     * padded so its last card clears the dock and New agent, which stand above it.
-     */
-    fun dock(footprint: Int, floor: Int) {
-        if (footprint == this.footprint && floor == this.floor) return
+    /** The dock keeps [footprint] px of the window's foot: the list's end is padded so its last card clears it. */
+    fun dock(footprint: Int) {
+        if (footprint == this.footprint) return
         this.footprint = footprint
-        this.floor = floor
-        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, footprint + ui.dp(FAB_ROOM))
-        (start.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_GAP)
-        (receipt.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_GAP)
-        start.requestLayout()
+        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, footprint + ui.dp(LAST_GAP))
+        (receipt.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(RECEIPT_GAP)
         receipt.requestLayout()
-    }
-
-    /** The dock slid [away] of its way off (0 to 1): New agent and the receipt drop with it, to just above the bars. */
-    fun docked(away: Float) {
-        val drop = away * (footprint + ui.dp(FAB_GAP) - floor - ui.dp(FAB_FLOOR)).coerceAtLeast(0)
-        start.translationY = drop
-        receipt.translationY = drop
     }
 
     /** Back to the board's first card, as a press on the picked Agents tab asks. */
@@ -328,8 +311,6 @@ class BoardView(
                 list.scrollToPosition(0)
             }
             revealOwed()
-            // What was drawn may have ended the list's scroll, with none said.
-            list.post(::foot)
         }
         header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || header.searching))
         backOn()
@@ -342,7 +323,7 @@ class BoardView(
         val words = if (drawn) null else emptyWords(asking)
         empty.visibility = if (words == null) View.GONE else View.VISIBLE
         emptyText.text = words.orEmpty()
-        foot()
+        asksChanged()
         scheduleTick()
     }
 
@@ -496,7 +477,6 @@ class BoardView(
 
     private fun showReceipt(on: Boolean) {
         receipt.visibility = if (on) View.VISIBLE else View.GONE
-        foot()
     }
 
     private fun receipt(text: String, undo: (() -> Unit)?, shown: Long) {
@@ -792,28 +772,9 @@ class BoardView(
         }
     }
 
-    // --- Redesign area 6: the New agent sheet over the board -----------------------------------------------------------
+    // --- Redesign area 6: the card a new agent's first message put here -----------------------------------------------
 
     private var revealing: String? = null
-
-    /** The board's New agent shown, or hidden while the sheet is up over it. */
-    fun newAgentShown(shown: Boolean) {
-        newAgentUp = !shown
-        foot()
-    }
-
-    // The foot's two things on one row. New agent is there while it can start one and nothing else is being done here (a
-    // search, the archive, its own sheet), in words while the list stands at its start; scrolled, or beside a receipt,
-    // it is its plus alone and covers a card's corner rather than its answers.
-    private fun foot() {
-        val shown = snapshot.open != null && !header.searching && !archiveOpen && !newAgentUp
-        start.show(shown, wide = !list.canScrollVertically(-1) && receipt.visibility != View.VISIBLE)
-        val margins = receipt.layoutParams as FrameLayout.LayoutParams
-        val end = ui.dp(if (shown) FAB_SIDE + NewAgentPress.SIDE + FAB_BESIDE else 12)
-        if (margins.marginEnd == end) return
-        margins.marginEnd = end
-        receipt.requestLayout()
-    }
 
     /** [agent]'s card brought into view, its lane's title over it, once the list holds it (now, or as it comes). */
     fun reveal(agent: String) {
@@ -846,15 +807,10 @@ class BoardView(
     private companion object {
         /** How long a link may take before the bar says it is not up. */
         const val LINK_GRACE = 1_200L
-        /** Between the dock's top and New agent's foot. */
-        const val FAB_GAP = 12
-        /** Under New agent while the dock is away, over the system's bars. */
-        const val FAB_FLOOR = 16
-        /** New agent's height and the gaps either side of it: room the list's end keeps over the dock. */
-        const val FAB_ROOM = 76
-        /** New agent's own margin at the screen's end, and the gap between it and a receipt. */
-        const val FAB_SIDE = 16
-        const val FAB_BESIDE = 10
+        /** Between the dock's top and a receipt over it. */
+        const val RECEIPT_GAP = 12
+        /** Between the last card and the dock, with the list at its end. */
+        const val LAST_GAP = 12
         /** How far from the top a press on Agents jumps before it scrolls the rest. */
         const val NEAR_TOP = 12
         const val SEARCH_PAUSE = 150L

@@ -73,6 +73,8 @@
     <string name="chat_composer_intent_hint_steer">Zug lenken</string>
     <string name="chat_composer_intent_stop_turn">Zug stoppen</string>
     <string name="chat_words_new_agent">Neuer Agent</string>
+    <string name="chat_words_new_agent_ask">Was soll ein neuer Agent tun?</string>
+    <string name="shell_mobile_rail_show_tabs">Tabs anzeigen</string>
     <string name="ui_action_approve">Genehmigen</string>
     <string name="sandbox_environment_card_reject">Ablehnen</string>
     <string name="chat_chat_message_view_allow_once">Einmal erlauben</string>

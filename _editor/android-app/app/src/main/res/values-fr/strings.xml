@@ -74,6 +74,8 @@
     <string name="chat_composer_intent_hint_steer">Orienter le tour</string>
     <string name="chat_composer_intent_stop_turn">Arrêter le tour</string>
     <string name="chat_words_new_agent">Nouvel agent</string>
+    <string name="chat_words_new_agent_ask">Que doit faire un nouvel agent ?</string>
+    <string name="shell_mobile_rail_show_tabs">Afficher les onglets</string>
     <string name="ui_action_approve">Approuver</string>
     <string name="sandbox_environment_card_reject">Refuser</string>
     <string name="chat_chat_message_view_allow_once">Autoriser une fois</string>

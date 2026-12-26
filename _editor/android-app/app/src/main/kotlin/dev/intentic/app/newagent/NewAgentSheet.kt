@@ -14,6 +14,7 @@ import android.view.ViewConfiguration
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.activity.BackEventCompat
@@ -34,6 +35,7 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestSendInner
+import dev.intentic.app.shell.Seed
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
@@ -41,28 +43,36 @@ import dev.intentic.app.ui.LowColumn
 import dev.intentic.app.ui.Ui
 
 /**
- * New agent, a sheet over the board (redesign area 6, the approved mock's "New agent, over the board"): a plain scrim
- * over the board, which stays drawn and laid out under it, and the sheet up from the foot: its grabber; "New agent" and
- * where it goes (the open sandbox's logo and name, and where in it it runs, with a chevron that picks either); then
- * the [Composer] the conversation uses, in its sheet form. It is built once the board's first frame is up, while the
- * main thread is idle, and kept: opening it is a visibility and two RenderThread animations, with the caret in the box
- * and the keyboard coming up, which carries the sheet with it frame by frame (`WindowInsetsAnimation`).
+ * New agent, a sheet over the board (redesign area 6): the dock's one-line composer unrolled. It grows out of that line
+ * and goes back into it ([Unroll]), over a plain scrim on the board, which stays drawn and laid out under it: its
+ * grabber, then pills for where the agent goes (the open sandbox's logo and name, and where in it it runs) and the
+ * choices its first message carries, then the [Composer] the conversation uses, in its sheet form. With no line on
+ * screen (a share the app opened for) it slides in from the foot. It is built once the board's first frame is up, while
+ * the main thread is idle, and kept: opening it lays nothing out, with the caret in the box and the keyboard coming up,
+ * which carries the sheet with it frame by frame (`WindowInsetsAnimation`).
  *
  * Send closes it at once into the conversation's card, which the core puts at the top of Active the moment the message
  * is handed to it; the board brings the card into view. A refused send opens the sheet again with the words and files
  * back in it. Back, a tap on the scrim, or the sheet pulled down closes it; what was written stays as the core's draft,
- * as a conversation's does, and files stay staged.
+ * as a conversation's does, is read in the line, and files stay staged.
  *
- * Opened by another app's share, its title is a press: the same words and files can go to a conversation there already
- * is ([ChatsSheet]) rather than a new agent, and Back goes to the app they came from. A fork's first message has its own
- * box ([Composer.fork]) and says over it which conversation it carries, until it is sent or its × lets that go.
+ * Opened by another app's share, who gets it is a pill of its own: the same words and files can go to a conversation
+ * there already is ([ChatsSheet]) rather than a new agent, and Back goes to the app they came from. A fork's first
+ * message has its own box ([Composer.fork]) and says over it which conversation it carries, until it is sent or its ×
+ * lets that go.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class NewAgentSheet(private val activity: ComponentActivity, private val host: Host) : FrameLayout(activity) {
     /** What the sheet asks of the screen it lies over. */
     interface Host {
-        /** The sheet came up ([up]) or is gone: the board's own New agent hides under it while it is up. */
+        /** The sheet came up ([up]) or is gone. */
         fun sheetShown(up: Boolean)
+
+        /** The line it grows out of and goes back into, where one is on screen: else it slides in from the foot. */
+        fun seed(): Seed?
+
+        /** What is written here and not sent, for that line to show while the sheet is down. */
+        fun drafted(words: String)
 
         /** Brings [agent]'s card on the board into view. */
         fun reveal(agent: String)
@@ -80,6 +90,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private val ui = Ui(activity)
     private val composer = Composer(activity, ui, ::send, {}, Composer.Form.SHEET)
 
+    private val name = activity.getString(R.string.chat_words_new_agent)
+
     private val scrim = View(activity).apply {
         setBackgroundColor(ui.color(R.color.scrim))
         alpha = 0f
@@ -87,43 +99,26 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         setOnClickListener { close() }
     }
 
-    // The head: "New agent" on the left; where it goes on the right (the mock's `.where`: a 20dp logo, the name in the
-    // muted ink, a 12dp chevron, 6 apart), one press inside a finger's target.
-    private val title = ui.text(activity.getString(R.string.chat_words_new_agent), Ui.Type.HEADER).apply {
-        ViewCompat.setAccessibilityHeading(this, true)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    // A share may be for a conversation there already is: then the title is a press too, with the same chevron.
-    private val whoChevron = chevron()
-    private val who = ui.row(title, whoChevron).apply {
-        minimumHeight = ui.dp(TARGET)
-        background = ui.press(null, 12f)
-        // Its words stand on the sheet's edge, its press a little past them.
-        setPadding(ui.dp(WHO_PAD), 0, ui.dp(WHO_PAD), 0)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = -ui.dp(WHO_PAD) }
-        setOnClickListener { pickWho() }
-    }
-    private val logo = sandboxLogo(ui, "", size = LOGO).apply {
-        // The mock's `.sbx-logo.xs`: an 11 px letter on the 20 px tile.
-        ui.style(this, Ui.Type(LETTER, 600, 1f))
-        (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(WHERE_GAP)
-    }
+    // Where it goes, the first of the pills over the words: the open sandbox's logo and name, and where in it it runs.
+    private val logo = sandboxLogo(ui, "", size = LOGO).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(PILL_GAP) }
     private val whereName = ui.text("", Ui.Type.META, R.color.muted).apply {
         maxLines = 1
         maxWidth = ui.dp(WHERE_WIDTH)
         ellipsize = TextUtils.TruncateAt.END
     }
-    private val where = ui.row(logo, whereName, chevron()).apply {
-        minimumHeight = ui.dp(TARGET)
-        setPadding(ui.dp(8), 0, ui.dp(4), 0)
-        background = ui.press(null, 12f)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { pickWhere() }
+    private val where = pill(::pickWhere, logo, whereName, chevron()).apply {
+        // The logo sits close in the round of its end.
+        setPadding(ui.dp(LOGO_PAD), 0, ui.dp(PILL_PAD), 0)
         for (index in 0 until childCount) getChildAt(index).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val head = ui.row(who, View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }, where)
+    // A share may be for a conversation there already is: who gets it is a pill of its own then, before where.
+    private val who = pill(::pickWho, ui.text(name, Ui.Type.META, R.color.muted), chevron())
+    private val pills = HorizontalScrollView(activity).apply {
+        isHorizontalScrollBarEnabled = false
+        clipToPadding = false
+        setPadding(ui.dp(SIDE), 0, ui.dp(SIDE), 0)
+        addView(ui.row(who, where, composer.labels))
+    }
 
     // The conversation a fork carries into this agent, over its words as a staged file is, with the × that lets it go.
     private val forkName = ui.text("", Ui.Type.ITEM).apply {
@@ -145,26 +140,30 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         },
     ).apply { visibility = View.GONE }
 
-    // The sheet (the mock's `.sheet.compose`): the overlay, 24 round at the top, 8 16 26 inside, its children 12 apart.
-    private val card = ui.column(
-        ui.handle().apply {
-            (layoutParams as LinearLayout.LayoutParams).apply {
-                topMargin = 0
-                bottomMargin = 0
-            }
-        },
-        head,
-        forkLine,
-        composer,
-    ).apply {
+    private val handle = ui.handle().apply {
+        (layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = 0
+            bottomMargin = 0
+        }
+    }
+
+    // The sheet (the mock's `.sheet.compose`): the overlay, 24 round at the top, 8 16 26 inside: the pills, the words and
+    // the composer's row of presses.
+    private val card = ui.column(handle, forkLine, pills, composer).apply {
         background = ui.sheetFace()
         setPadding(ui.dp(SIDE), ui.dp(TOP), ui.dp(SIDE), ui.dp(FOOT))
         isClickable = true
-        ViewCompat.setAccessibilityPaneTitle(this, title.text)
+        ViewCompat.setAccessibilityPaneTitle(this, name)
         clipChildren = false
         clipToPadding = false
-        // The head is a whole target tall; the rows round it are set back so its words keep the mock's rhythm.
-        (head.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(HEAD_TOP)
+        // The pills are 28 tall in targets of 48, which reach under the grabber and over the words. Scrolled, they run to
+        // the sheet's own sides.
+        pills.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = ui.dp(PILLS_TOP)
+            bottomMargin = ui.dp(PILLS_FOOT)
+            marginStart = -ui.dp(SIDE)
+            marginEnd = -ui.dp(SIDE)
+        }
         // The targets of the composer's row reach into the sheet's own room at its sides and under it.
         composer.setPadding(ui.dp(SIDE), 0, ui.dp(SIDE), 0)
         composer.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -197,18 +196,19 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
 
+    // The sheet out of the dock's line and back into it.
+    private val unroll = Unroll(ui, card, composer.box, composer.corner) { listOf(handle, forkLine, pills).filter { it.visibility == View.VISIBLE } + composer.rest }
+
     /** Whether the sheet is up. */
     var showing = false
         private set
 
     private var fork: ForkOf? = null
-    // Opened by another app's share: Back is that app, and the title picks who gets it.
+    // Opened by another app's share: Back is that app, and the first pill picks who gets it.
     private var shared = false
         set(value) {
             field = value
-            whoChevron.visibility = if (value) View.VISIBLE else View.GONE
-            who.isClickable = value
-            who.isFocusable = value
+            who.visibility = if (value) View.VISIBLE else View.GONE
         }
     private var shownSandbox: String? = AppState.snapshot.open
     private var live = AppState.snapshot.link is LinkState.Live
@@ -240,8 +240,10 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         visibility = INVISIBLE
         clipChildren = false
         addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(unroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(lifter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         composer.choicesChanged = ::drawWhere
+        composer.written = { if (!showing) host.drafted(composer.unsent) }
         shared = false
         card.setOnTouchListener(Pull())
         drawWhere()
@@ -296,7 +298,10 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         super.onDetachedFromWindow()
     }
 
-    /** Up over the board with [ask]'s words and files added, the caret in the box and the keyboard coming up. */
+    /**
+     * Up over the board with [ask]'s words and files added, the caret in the box and the keyboard coming up: out of the
+     * dock's line where that is on screen, else from the foot.
+     */
     fun open(ask: Ask = Ask(), animate: Boolean = true) {
         ask.fork?.let { fork(it, ask.words) }
         if (ask.shared) shared = true
@@ -308,11 +313,18 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             host.sheetShown(true)
             removeCallbacks(over)
             card.animate().cancel()
+            unroll.stop()
             card.scaleX = 1f
             card.scaleY = 1f
             card.alpha = 1f
             scrim.animate().cancel()
-            if (animate) {
+            // A sheet not laid out yet has nothing to grow into.
+            val seed = if (animate && card.height > 0) host.seed() else null
+            if (seed != null) {
+                card.translationY = 0f
+                unroll.open(seed)
+                scrim.animate().alpha(1f).setDuration(OPEN_MS).start()
+            } else if (animate) {
                 card.translationY = (card.height.takeIf { it > 0 } ?: ui.dp(GUESS)).toFloat()
                 card.animate().translationY(0f).setDuration(OPEN_MS).setInterpolator(DecelerateInterpolator(2f)).start()
                 scrim.animate().alpha(1f).setDuration(OPEN_MS).start()
@@ -335,7 +347,15 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         // One with something written stays as it is, to come back to. With nothing written there is only the fork itself to
         // lose, and the next New agent is nobody's fork.
         if (fork != null && composer.blank) forkOver(keep = false)
-        card.animate().translationY(card.height.toFloat()).setDuration(CLOSE_MS).setInterpolator(AccelerateInterpolator()).withEndAction(::gone).start()
+        host.drafted(composer.unsent)
+        card.animate().cancel()
+        val seed = host.seed()
+        if (seed != null) {
+            unroll.close(seed, ::gone)
+        } else {
+            unroll.stop()
+            card.animate().translationY(card.height.toFloat()).setDuration(CLOSE_MS).setInterpolator(AccelerateInterpolator()).withEndAction(::gone).start()
+        }
         scrim.animate().alpha(0f).setDuration(CLOSE_MS).start()
     }
 
@@ -386,6 +406,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         shared = false
         back.isEnabled = false
         composer.leave()
+        host.drafted(composer.unsent)
+        unroll.stop()
         val at = IntArray(2).also(card::getLocationOnScreen)[1]
         val target = host.cardTop() ?: (at - card.height)
         card.pivotX = card.width / 2f
@@ -518,12 +540,14 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         if (on == low) return
         low = on
         composer.low(on)
+        pills.visibility = if (on) View.GONE else View.VISIBLE
         pad()
     }
 
     // The sheet over the keyboard: lifted by what the keyboard covers above the navigation bar the sheet already pads.
     private fun lift(insets: WindowInsetsCompat) {
         lifter.translationY = -covered(insets).toFloat()
+        unroll.moved()
     }
 
     private fun covered(insets: WindowInsetsCompat): Int {
@@ -532,11 +556,22 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         return (ime - nav).coerceAtLeast(0)
     }
 
+    // A choice worded over the words, as the composer's own are ([Composer.labels]).
+    private fun pill(act: () -> Unit, vararg parts: View) = ui.row(*parts).apply {
+        minimumHeight = ui.dp(TARGET)
+        setPadding(ui.dp(PILL_PAD), 0, ui.dp(PILL_PAD), 0)
+        background = ui.pillFace()
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { act() }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(PILL_GAP) }
+    }
+
     private fun chevron() = ImageView(activity).apply {
         setImageDrawable(ui.icon(R.drawable.ic_chevron_down, R.color.muted))
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        layoutParams = LinearLayout.LayoutParams(ui.dp(CHEVRON), ui.dp(CHEVRON)).apply { marginStart = ui.dp(WHERE_GAP) }
+        layoutParams = LinearLayout.LayoutParams(ui.dp(CHEVRON), ui.dp(CHEVRON)).apply { marginStart = ui.dp(PILL_GAP) }
     }
 
     // The sheet pulled down by its head or any bare part of it, as its grabber promises: it follows the finger, and let go
@@ -560,6 +595,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
                     if (!pulling && by > slop) {
                         pulling = true
                         card.animate().cancel()
+                        unroll.stop()
                     }
                     if (pulling) {
                         val down = (by - slop).coerceAtLeast(0f)
@@ -598,7 +634,6 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         const val SHARED = "shared"
         const val CHOSEN = "chosen"
         const val FORK_WORDS = "forkWords"
-        const val WHO_PAD = 8
         const val FORK_GLYPH = 18
         /** How fast, in dp a second, a short pull closes the sheet. */
         const val FLICK = 800f
@@ -607,13 +642,16 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         const val TOP = 8
         const val FOOT = 26
         const val LOW_FOOT = 8
-        /** The grabber's 2 under it and the 12 gap, less what the head's target adds above its words. */
-        const val HEAD_TOP = 0
         const val TARGET = 48
-        const val LOGO = 20
-        const val LETTER = 11f
+        /** The pills' plates 8 under the grabber and 14 over the words, less what their targets reach past them. */
+        const val PILLS_TOP = 8 - Ui.PILL_SLACK
+        const val PILLS_FOOT = 12 - Ui.PILL_SLACK
+        /** In a pill's sides, and between what it holds and the next one. */
+        const val PILL_PAD = 10
+        const val PILL_GAP = 6
+        const val LOGO = 18
+        const val LOGO_PAD = 5
         const val CHEVRON = 12
-        const val WHERE_GAP = 6
         const val WHERE_WIDTH = 180
         /** A height to slide up from before the sheet was ever laid out. */
         const val GUESS = 360

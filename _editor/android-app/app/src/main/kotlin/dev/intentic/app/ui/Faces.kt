@@ -319,11 +319,6 @@ enum class Lift(val day: Array<Drop>, val night: Array<Drop>) {
         arrayOf(Drop(0f, 1f, 3f, 0f, 0x144A381E), Drop(0f, 10f, 30f, -6f, 0x2E4A381E)),
         arrayOf(Drop(0f, 1f, 2f, 0f, 0x80060402.toInt()), Drop(0f, 12f, 32f, -8f, 0xB3060402.toInt())),
     ),
-    /** The floating New agent: the mock's `--fab-shadow`. */
-    FLOAT(
-        arrayOf(Drop(0f, 2f, 4f, 0f, 0x1F783C0A), Drop(0f, 14f, 28f, -12f, 0x59783C0A)),
-        arrayOf(Drop(0f, 2f, 4f, 0f, 0x80060402.toInt()), Drop(0f, 16f, 30f, -12f, 0xCC060402.toInt())),
-    ),
 }
 
 /**

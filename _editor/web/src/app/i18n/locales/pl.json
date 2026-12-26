@@ -5176,6 +5176,7 @@
             "acts": "Działa jako",
             "inChat": "w tym czacie",
             "newAgent": "Nowy agent",
+            "newAgentAsk": "Co ma zrobić nowy agent?",
             "newChat": "Nowy czat",
             "closeChat": "Zamknij czat",
             "searchChats": "Szukaj czatów",
@@ -15346,6 +15347,7 @@
             "agentOnPhone": "Agent na tym telefonie"
         },
         "mobileRail": {
+            "showTabs": "Pokaż karty",
             "unpin": "Zdejmij {label} z paska",
             "pinNote": "Przypięta sekcja zostaje na pasku. Pozostałe pojawiają się na nim, gdy czegoś od ciebie potrzebują."
         },

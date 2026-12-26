@@ -5232,6 +5232,7 @@
             "acts": "Agit en tant que",
             "inChat": "dans ce chat",
             "newAgent": "Nouvel agent",
+            "newAgentAsk": "Que doit faire un nouvel agent ?",
             "newChat": "Nouveau chat",
             "closeChat": "Fermer le chat",
             "searchChats": "Rechercher des chats",
@@ -16301,6 +16302,7 @@
             "agentOnPhone": "Agent sur ce téléphone"
         },
         "mobileRail": {
+            "showTabs": "Afficher les onglets",
             "unpin": "Retirer {label} de la barre",
             "pinNote": "Une section épinglée reste sur la barre. Les autres y apparaissent tant qu’elles ont besoin de vous."
         },

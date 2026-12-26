@@ -3,7 +3,6 @@ import {
     Button,
     ConfirmDialog,
     ContextMenu,
-    FloatingAction,
     ProjectChip,
     SwipeRow,
     toneWash,
@@ -59,6 +58,7 @@ import LaneCards from "./LaneCards.vue";
 import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
+import BoardAsk from "./ask/BoardAsk.vue";
 import BoardLight from "./BoardLight.vue";
 import BoardPeek from "./peek/BoardPeek.vue";
 import BoardOwnerScope from "./BoardOwnerScope.vue";
@@ -99,7 +99,7 @@ const router = useRouter();
 const { mobile, coarse } = useDevice();
 // The geek metrics are the desktop's: its shell reads them once (ShellDesktop.vue) for this board's header and its cards
 // (liveMetrics.ts), undefined while they are off. A phone reads none, whatever Settings says: its board has no foot to
-// spare from the floating New agent.
+// spare from the line a new agent is asked in.
 const liveMetrics = inject(LIVE_METRICS_KEY, undefined);
 const agents = useAgents();
 const { archived, archiveLoading, archiveFailure, archive, restore } = agents;
@@ -436,7 +436,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                 <!-- "I'm leaving", for whoever does not want agents to wait out the minutes first: a bare moon at rest, lit
                      once pressed (BoardAway.vue). On a phone it holds this corner alone. -->
                 <BoardAway v-if="!sliver" />
-                <!-- A phone floats it over the board instead (below), where the thumb is and the filters get the row. Beside an
+                <!-- A phone asks for it in a line over the board's foot instead (below), where the thumb is and the filters get the row. Beside an
                      open chat it is the chat header's + instead, the same press a column away; folded into its bookmark or
                      in a window of its own, the chat has no + on this page, and this one comes back. -->
                 <Button tier="boring" v-if="!mobile && starts && !chatOnScreen" size="small" thumb class="shrink-0" @click="startAgent()">
@@ -456,7 +456,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
             <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-8`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
             <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="GRID_INSET[fit]"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
-            <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the floating New agent. -->
+            <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the line over its foot (BoardAsk.vue). -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
             <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
                 <section
@@ -803,11 +803,11 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                 {{ hint }}
             </p>
         </div>
-        <!-- The board's one creating press on a phone: over the board's corner rather than in its header, where it spent a
-             thumb-high row the filters needed and sat furthest from the thumb. The page scrolls under it: its seat is a line of
+        <!-- Where a new agent is asked for on a phone: over the board's foot rather than in its header, where a press for it spent
+             a thumb-high row the filters needed and sat furthest from the thumb. The page scrolls under it: its seat is a line of
              no height held at the foot of what is on screen. Not under a query, whose results it would cover. -->
         <div v-if="mobile && starts && !filtering" class="sticky bottom-0 z-20 mt-auto h-0 shrink-0">
-            <FloatingAction icon="plus" labelled :label="words.newAgent" @click="startAgent()" />
+            <BoardAsk @sent="revealCard" />
         </div>
         <!-- One hover for every card on it, beside the one the pointer rests on. A phone has no pointer to rest. -->
         <BoardPeek v-if="!mobile" :board="boardEl" :held="dragging" />

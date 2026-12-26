@@ -51,6 +51,7 @@ import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/auto
 import { nextTick, ref } from "vue";
 import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 import { discardDraft, heldDrafts, markDraft, writeDraft } from "../conversations/drafts/composerDrafts";
+import { holdInLine, lineAsk, lineDrawn } from "../conversations/drafts/lineDraft";
 import { previewOf } from "../conversations/panel/useChat-strip";
 import { Conversation } from "../conversations/session/conversation";
 import type { Strip, TabFacts } from "../conversations/tabs/tabFacts";
@@ -413,6 +414,18 @@ describe("draft cards", () => {
         expect(previewOf(`set-aside`)).toBe(`fix the login redirect`);
         openTab(`set-aside`, { draft: `fix the login redirect` });
         expect(lanes.value.active).toMatchObject([{ id: `set-aside`, open: true }]);
+    });
+
+    // A phone's board shows what is unsent in the line over its foot, and the same words stood on a card above it too.
+    it("leaves the draft a board's own line shows to the line, while the line is on screen", () => {
+        const conversation = openTab(`asked`, { draft: `fix the login redirect` });
+        holdInLine(conversation);
+        expect(active()).toEqual([`asked`]);
+        lineDrawn(true);
+        expect([active(), lineAsk.value?.conversationId]).toEqual([[], `asked`]);
+        conversation.registered.value = true;
+        expect(lineAsk.value).toBeUndefined();
+        lineDrawn(false);
     });
 
     it("puts the reader's marks on a draft's card, open or closed", async () => {

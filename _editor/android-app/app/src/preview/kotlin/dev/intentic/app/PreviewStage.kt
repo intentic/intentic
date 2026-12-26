@@ -25,7 +25,8 @@ import java.util.Locale
 /**
  * Debug builds only: what a phone's own settings and hands would do to a screen, for this app alone and with no setting
  * changed. Every Preview activity takes `--ef font 2.0` (the size of text), `--ez rtl true` (the layout from the right),
- * `--es theme light` (or `dark`) and `--es turn landscape` (or `portrait`), and the screens it opens wear them.
+ * `--es lang de` (the language), `--es theme light` (or `dark`) and `--es turn landscape` (or `portrait`), and the
+ * screens it opens wear them.
  *
  * To an app already open: `adb shell am broadcast -p dev.intentic.app.debug -a dev.intentic.app.STAGE --es turn landscape`
  * turns the screen in front, and `--es link lost` (or `live`) says the open sandbox's link so.
@@ -58,8 +59,10 @@ internal object PreviewStage : Application.ActivityLifecycleCallbacks {
         }
         val font = intent.getFloatExtra("font", 1f)
         val rtl = intent.getBooleanExtra("rtl", false)
-        val worn = if (font == 1f && !rtl) null else Configuration().apply {
+        val lang = intent.getStringExtra("lang")
+        val worn = if (font == 1f && !rtl && lang == null) null else Configuration().apply {
             fontScale = font
+            if (lang != null) setLocale(Locale.forLanguageTag(lang))
             if (rtl) setLayoutDirection(Locale.forLanguageTag("ar"))
         }
         val dressed = Looks.generation
