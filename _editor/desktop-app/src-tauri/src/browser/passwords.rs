@@ -270,8 +270,7 @@ impl Drop for Messenger {
 }
 
 impl Messenger {
-    fn start(program: &Path) -> std::io::Result<Self> {
-        let mut command = Command::new(program);
+    fn start(mut command: Command) -> std::io::Result<Self> {
         command
             .arg("native-host")
             .stdin(Stdio::piped())
@@ -358,7 +357,8 @@ async fn ask(app: &AppHandle, request: Value, patience: Duration) -> Result<Valu
         .map(|home| program(&home))
         .filter(|program| program.is_file())
         .ok_or(NONE_HERE)?;
-    let start = || Messenger::start(&program).map_err(|error| format!("{SILENT} {error}"));
+    let start =
+        || Messenger::start(Command::new(&program)).map_err(|error| format!("{SILENT} {error}"));
     if patience > PATIENCE {
         let mut own = start()?;
         let heard = own
@@ -555,25 +555,31 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn each_answer_reaches_who_asked_and_an_end_reaches_everybody() {
-        use std::os::unix::fs::PermissionsExt;
-        let folder =
-            std::env::temp_dir().join(format!("intentic-messenger-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let program = folder.join("keyring");
-        // Two messages read, answered in the other order; then gone.
-        std::fs::write(
-            &program,
-            "#!/usr/bin/env python3\nimport sys,struct,json\ni,o=sys.stdin.buffer,sys.stdout.buffer\nr=lambda:json.loads(i.read(struct.unpack('=I',i.read(4))[0]))\na,b=r(),r()\nfor m in (b,a):\n  t=json.dumps({'id':m['id'],'said':m['type']}).encode();o.write(struct.pack('=I',len(t))+t)\no.flush()\nr()\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let mut messenger = Messenger::start(&program).unwrap();
+        // Run the fixture inline so a concurrent fork cannot hold its executable open for writing.
+        let mut command = Command::new("python3");
+        command.arg("-c").arg(
+            r#"
+import json, struct, sys
+i, o = sys.stdin.buffer, sys.stdout.buffer
+
+def read():
+    size, = struct.unpack("=I", i.read(4))
+    return json.loads(i.read(size))
+
+a, b = read(), read()
+for message in (b, a):
+    reply = json.dumps({"id": message["id"], "said": message["type"]}).encode()
+    o.write(struct.pack("=I", len(reply)) + reply)
+o.flush()
+read()
+"#,
+        );
+        let mut messenger = Messenger::start(command).unwrap();
         let one = messenger.say(json!({ "type": "one" })).unwrap();
         let two = messenger.say(json!({ "type": "two" })).unwrap();
         assert_eq!(one.await.unwrap()["said"], "one");
         assert_eq!(two.await.unwrap()["said"], "two");
         let three = messenger.say(json!({ "type": "three" })).unwrap();
         assert_eq!(heard_in(three, PATIENCE).await, Err(SILENT.to_string()));
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 }
