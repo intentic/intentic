@@ -955,29 +955,29 @@
             "startedBy": "Started by “{title}”; opens it"
         },
         "promptCache": {
-            "cacheCold": "Full price: cache expired",
+            "cacheCold": "Cache cold",
             "cached": "Cached",
-            "coldIn": "Time left",
+            "coldIn": "Cold in",
+            "cooling": "Cache cooling",
+            "keptWarm": "Kept warm",
             "lastReadLabel": "Last read",
             "refreshes": "Refreshes",
             "tokens": "{tokens} tokens",
             "until": "Until",
-            "warmUntil": "Cheap until {time}",
-            "coldSince": "Full price since {time}",
-            "coldFor": "Cheap for {time}",
+            "warmUntil": "Warm until {time}",
+            "coldSince": "Cold since {time}",
+            "coldFor": "Cold in {time}",
+            "why": "Why",
             "endedShort": {
                 "allowance": "Account limit",
                 "changed": "Prompt changed",
-                "cold": "Expired",
+                "cold": "Went cold",
                 "failed": "Refresh failed"
             },
-            "coolingShort": "Cheap for",
-            "nextCheap": "Next message: cheap",
-            "nextFull": "Next message: full-price",
+            "coolingShort": "Cooling",
             "since": "Since",
-            "dropped": "Cache dropped",
-            "resends": "Sends again",
-            "keepLonger": "Click to keep it cheap"
+            "resends": "Re-reads",
+            "keepLonger": "Click to keep warm"
         },
         "reviewGroupCheck": {
             "group": "Group",
@@ -1017,28 +1017,28 @@
             "stopWorkflowRun": "Stop this chain of steps"
         },
         "keepWarm": {
-            "title": "Next message",
+            "title": "Prompt cache",
             "hours": "{hours} h",
-            "stop": "Stop keeping it cheap",
-            "turnRunning": "Cheap while the turn runs",
+            "stop": "Stop keeping warm",
+            "turnRunning": "Warm while the turn runs",
             "noCache": "Nothing cached yet",
             "notKeepable": "Needs a new Claude subscription turn",
             "dateChanged": "New day, new cache",
             "explainer": {
-                "label": "What the next message costs",
-                "title": "A cached chat costs a tenth",
+                "label": "How keeping warm works",
+                "title": "A warm chat uses less of your limit",
                 "nextMessage": "Next message",
                 "refresh": "One refresh, every {minutes} min",
                 "endsEarly": "Ends early",
                 "newMessage": "New message",
                 "limit": "{percent}% of limit"
             },
-            "arming": "Keeping a chat's next message cheap",
-            "stopping": "Letting a chat's cache expire",
-            "stopped": "Stopped refreshing the chat's cache",
-            "couldntKeep": "Couldn't keep this chat's cache.",
-            "couldntStop": "Couldn't stop refreshing this chat's cache.",
-            "keepIt": "Keep it cheap"
+            "arming": "Keeping a chat's cache warm",
+            "stopping": "Letting a chat's cache go cold",
+            "stopped": "Stopped keeping the chat's cache warm",
+            "couldntKeep": "Couldn't keep this chat's cache warm.",
+            "couldntStop": "Couldn't stop keeping this chat's cache warm.",
+            "keepIt": "Keep warm"
         },
         "stamps": {
             "heading": "Checks",
@@ -4136,8 +4136,8 @@
                 "rebaseBlocked": "Couldn't update the draft in {repos}; accepting it may need a fix.",
                 "homeLanded": "Accepted into your files and saved as a version."
             },
-            "keptWarm": "Read {tokens} tokens from cache, kept for {span} ({refreshes} refresh). | Read {tokens} tokens from cache, kept for {span} ({refreshes} refreshes).",
-            "keptCold": "Sent {tokens} tokens again at full price: the prompt changed, so the cache kept for {span} went unused.",
+            "keptWarm": "Picked up warm: {tokens} tokens from cache, kept {span} ({refreshes} refresh). | Picked up warm: {tokens} tokens from cache, kept {span} ({refreshes} refreshes).",
+            "keptCold": "Picked up cold after {span} kept warm: {tokens} tokens resent, the prompt changed.",
             "contextTrim": "Sent thin for the {window} window",
             "contextTrimOmitted": "Sent thin for the {window} window, without {omitted}",
             "contextTrimBase": "; base prompt shortened",
@@ -4504,9 +4504,9 @@
             "context": "Context",
             "contextUsed": "Used",
             "contextWindow": "Window",
-            "keptWarm": "Kept cache unused",
-            "cacheKept": "Cache kept until {time}",
-            "keptUnread": "Your next message starts a fresh session or runs on another model, so it won't read this cache. Open to stop refreshing it."
+            "keptWarm": "Kept warm, unused",
+            "cacheKept": "Warm · {time}",
+            "keptUnread": "Your next message starts a fresh session or runs on another model, so it won't read this cache. Open to stop keeping it warm."
         },
         "homeDoor": {
             "talkingTo": "Talking to",

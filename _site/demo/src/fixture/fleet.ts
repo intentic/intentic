@@ -1067,7 +1067,7 @@ export const busyFinished = (now: number): AgentSummary[] => [
             ],
         },
     },
-    // Its hold stopped at the account's limit and the cache ran out ten minutes later: the next message costs full price.
+    // Its hold stopped at the account's limit and the cache went cold ten minutes later.
     {
         ...busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
         contextTokens: 184_000,

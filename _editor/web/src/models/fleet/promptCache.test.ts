@@ -144,7 +144,7 @@ it.each([
     [`the limit stopped it, the cache has run out since`, `allowance`, 65, NOW - 5 * MINUTE],
     [`a refresh failed, the cache has run out since`, `failed`, 65, NOW - 5 * MINUTE],
     [`the prompt changed, whatever is left of the cache`, `changed`, 55, NOW - 3 * MINUTE],
-] as const)("says since when the next message costs full price: %s", (_case, reason, minutes, since) => {
+] as const)("says since when the cache is cold: %s", (_case, reason, minutes, since) => {
     const ended = { at: reason === `changed` ? NOW - 3 * MINUTE : NOW - (minutes - 50) * MINUTE, reason };
     const held = agent({ keepWarm: { since: NOW - 4 * HOUR, until: NOW + HOUR, refreshes: 1, ended }, ...cached(minutes, HOUR) });
     expect(coldHold(held, NOW)?.at).toBe(since);

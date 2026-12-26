@@ -10,8 +10,8 @@ import { t } from "@intentic/ui/i18n";
 // (AgentSummary.promptCache) only for providers whose cache lifetime it could ground in a measurement or a documented
 // rule, so no deadline means nobody knows, never that the cache is cold.
 //
-// "Warm" and "cold" are this code's words. A reader is told what they mean for them: the next message is cheap, or costs
-// full price (2026-12-26: "Cold since 18:02" under a "Keep warm" tooltip told the owner nothing).
+// Said to a reader as warm, cooling and cold, never as a price: "Full price since 18:02" read as Intentic charging for the
+// message (2026-12-27). A mark's hover and the panel its press opens name the same state; what can be done is its note.
 
 // How much of a cache's life is left when it becomes worth mentioning. A fraction rather than a fixed lead: a minute is
 // the whole of a five-minute entry and nothing of an hour's.
@@ -50,7 +50,7 @@ const endedEarly = (agent: CacheStanding): HoldEnd | undefined => {
 };
 
 /**
- * Since when the next message costs full price, for a hold that stopped early; undefined while the cache still answers.
+ * Since when the cache is cold, for a hold that stopped early; undefined while the cache still answers.
  * A hold stopped by the account's limit or by a failed refresh leaves the entry to live out its clock, so it is cold from
  * then and not from the stop; one whose prompt changed, or whose entry was found gone, is cold from the stop.
  */
@@ -175,9 +175,9 @@ export interface WarmMark {
     readonly cold: boolean;
 }
 
-/** Why the next message costs full price, and what it sends again: the same facts on a hover and in the panel a press opens. */
+/** Why the cache is cold, and what the next message re-reads: the same facts on a hover and in the panel a press opens. */
 export const coldRows = (agent: CacheStanding, cold: HoldEnd): { readonly label: string; readonly value: string }[] => [
-    { label: t(`agents.promptCache.dropped`), value: [t(`agents.promptCache.endedShort.${cold.reason}`), cold.detail].filter(Boolean).join(` · `) },
+    { label: t(`agents.promptCache.why`), value: [t(`agents.promptCache.endedShort.${cold.reason}`), cold.detail].filter(Boolean).join(` · `) },
     { label: t(`agents.promptCache.resends`), value: tokensOf(agent.contextTokens) },
 ];
 
@@ -194,7 +194,7 @@ export const warmMark = (agent: CacheStanding, now: number): WarmMark | undefine
             text: t(`agents.promptCache.warmUntil`, { time }),
             time,
             hint: {
-                title: t(`agents.promptCache.nextCheap`),
+                title: t(`agents.promptCache.keptWarm`),
                 tone: `success`,
                 rows: [
                     { label: t(`agents.promptCache.until`), value: time },
@@ -218,7 +218,7 @@ export const warmMark = (agent: CacheStanding, now: number): WarmMark | undefine
         text: t(`agents.promptCache.coldSince`, { time }),
         time,
         hint: {
-            title: t(`agents.promptCache.nextFull`),
+            title: t(`agents.promptCache.cacheCold`),
             tone: `warning`,
             rows: [{ label: t(`agents.promptCache.since`), value: time }, ...coldRows(agent, cold)],
         },
@@ -249,7 +249,7 @@ export const cacheCooling = (agent: CacheStanding, now: number): CacheCooling | 
         // Named in tokens, never dollars: the rate depends on a model price list this app does not carry. An unmeasured
         // context leaves its row empty, and the card drops it.
         hint: {
-            title: t(`agents.promptCache.nextCheap`),
+            title: t(`agents.promptCache.cooling`),
             tone: near ? `warning` : `info`,
             rows: [
                 { label: t(`agents.promptCache.coldIn`), value: countdown },

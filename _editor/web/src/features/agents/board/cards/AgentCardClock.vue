@@ -49,7 +49,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
             <template #short><span class="block max-w-24 truncate">{{ shown.text }}</span></template>
         </CutFact>
     </span>
-    <!-- A hold on the cache, running or stopped early: the corner says until when the next message is cheap, or since when it costs full price. -->
+    <!-- A hold on the cache, running or stopped early: the corner says until when it is warm, or since when it went cold. -->
     <button
         v-else-if="warm !== undefined"
         type="button"

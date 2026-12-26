@@ -13,8 +13,9 @@ import KeepWarmBand from "./KeepWarmBand.vue";
 import KeepWarmExplainer from "./KeepWarmExplainer.vue";
 import { LANE } from "../../components/explainerAtoms";
 
-// What the next message costs, in one line and until when, the band that draws it, and a button per length. Priced in refreshes before the press,
-// since every refresh spends the account's own allowance; what a refresh is and what ends a hold early is the (i)'s.
+// Whether the cache is warm, in one line and until when, the band that draws it, and a button per length. Priced in
+// refreshes before the press, since every refresh spends the account's own allowance; what a refresh is and what ends a
+// hold early is the (i)'s.
 
 const t = useT();
 const { mobile } = useDevice();

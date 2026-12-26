@@ -16,7 +16,7 @@ export const CUT_ORDER = [
     `branch`,
     // The name of the sandbox's only API key, down to the key glyph: with no second key there is nothing to tell apart.
     `key`,
-    // "Cheap until 01:00" down to its sun and "01:00".
+    // "Warm until 01:00" down to its sun and "01:00".
     `clock`,
     // Down to the desktop glyph.
     `machine`,

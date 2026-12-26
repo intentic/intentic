@@ -84,7 +84,7 @@ const settled = computed(() => card.value !== undefined && !turnInFlight(card.va
 const now = useNow(() => settled.value && card.value?.promptCache !== undefined && keptWarm(card.value) === undefined);
 // Whether the next message would read the cache this countdown is about: the held session's, on the model its last turn
 // ran. A pick that starts a fresh session (another provider, account or loop) or moves to another model re-reads the
-// whole conversation uncached, so "Cheap for 04:12" under it was a reason to hurry that no longer held. A chat with no
+// whole conversation uncached, so "Cold in 04:12" under it was a reason to hurry that no longer held. A chat with no
 // session on record is not judged.
 const cacheReused = computed(() => {
     const session = conversation.value.session.value;
@@ -127,7 +127,7 @@ const cacheChip = computed((): { icon: `sun` | `moon` | `bolt`; text: string; hi
         icon: `bolt`,
         text: t(`agents.promptCache.coldFor`, { time: countdown }),
         hint: {
-            title: t(`agents.promptCache.nextCheap`),
+            title: t(`agents.promptCache.cached`),
             rows: [{ label: t(`agents.promptCache.coldIn`), value: countdown }],
             note: warmOffer(agent, now.value) ? t(`agents.promptCache.keepLonger`) : undefined,
         },

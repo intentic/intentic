@@ -955,29 +955,29 @@
             "startedBy": "Lancée par « {title} » ; l’ouvre"
         },
         "promptCache": {
-            "cacheCold": "Plein tarif : cache expiré",
+            "cacheCold": "Cache froid",
             "cached": "En cache",
-            "coldIn": "Expire dans",
+            "coldIn": "Froid dans",
+            "cooling": "Cache refroidit",
+            "keptWarm": "Gardé chaud",
             "lastReadLabel": "Dernière lecture",
             "refreshes": "Rafraîchissements",
             "tokens": "{tokens} tokens",
             "until": "Jusqu'à",
-            "warmUntil": "Économique jusqu'à {time}",
-            "coldSince": "Plein tarif depuis {time}",
-            "coldFor": "Économique pendant {time}",
+            "warmUntil": "Chaud jusqu'à {time}",
+            "coldSince": "Froid depuis {time}",
+            "coldFor": "Froid dans {time}",
+            "why": "Raison",
             "endedShort": {
                 "allowance": "Limite du compte",
                 "changed": "Prompt modifié",
-                "cold": "Expiré",
+                "cold": "Refroidi",
                 "failed": "Échec du rafraîchissement"
             },
-            "coolingShort": "Économique pendant",
-            "nextCheap": "Prochain message : économique",
-            "nextFull": "Prochain message : plein tarif",
+            "coolingShort": "Refroidit",
             "since": "Depuis",
-            "dropped": "Cache perdu",
-            "resends": "Renvoie",
-            "keepLonger": "Cliquer pour le garder économique"
+            "resends": "Relit",
+            "keepLonger": "Cliquer pour garder chaud"
         },
         "reviewGroupCheck": {
             "group": "Groupe",
@@ -1017,28 +1017,28 @@
             "stopWorkflowRun": "Arrêter cette chaîne d'étapes"
         },
         "keepWarm": {
-            "title": "Prochain message",
+            "title": "Cache du prompt",
             "hours": "{hours} h",
-            "stop": "Ne plus le garder économique",
-            "turnRunning": "Économique tant que le tour est en cours",
+            "stop": "Ne plus garder chaud",
+            "turnRunning": "Chaud tant que le tour est en cours",
             "noCache": "Rien en cache pour l'instant",
             "notKeepable": "Nécessite un nouveau tour avec un abonnement Claude",
             "dateChanged": "Nouveau jour, nouveau cache",
             "explainer": {
-                "label": "Ce que coûte le prochain message",
-                "title": "Un chat en cache coûte un dixième",
+                "label": "Comment fonctionne le maintien au chaud",
+                "title": "Un chat chaud consomme moins de votre limite",
                 "nextMessage": "Prochain message",
                 "refresh": "Un rafraîchissement, toutes les {minutes} min",
                 "endsEarly": "Se termine plus tôt",
                 "newMessage": "Nouveau message",
                 "limit": "{percent} % de la limite"
             },
-            "arming": "Le prochain message d'un chat reste économique",
-            "stopping": "Le cache d'un chat va expirer",
-            "stopped": "Le cache du chat n'est plus rafraîchi",
-            "couldntKeep": "Impossible de garder le cache de ce chat.",
-            "couldntStop": "Impossible d'arrêter de rafraîchir le cache de ce chat.",
-            "keepIt": "Le garder économique"
+            "arming": "Maintien au chaud du cache d'un chat",
+            "stopping": "Le cache d'un chat refroidit",
+            "stopped": "Le cache du chat n'est plus maintenu au chaud",
+            "couldntKeep": "Impossible de garder le cache de ce chat au chaud.",
+            "couldntStop": "Impossible d'arrêter de garder le cache de ce chat au chaud.",
+            "keepIt": "Garder chaud"
         },
         "stamps": {
             "heading": "Vérifications",
@@ -4136,8 +4136,8 @@
                 "rebaseBlocked": "Impossible de mettre à jour le brouillon dans {repos} ; l'accepter pourra demander une correction.",
                 "homeLanded": "Accepté dans vos fichiers et enregistré comme version."
             },
-            "keptWarm": "{tokens} tokens lus depuis le cache, gardé {span} ({refreshes} rafraîchissement). | {tokens} tokens lus depuis le cache, gardé {span} ({refreshes} rafraîchissements).",
-            "keptCold": "{tokens} tokens renvoyés au plein tarif : le prompt a changé, le cache gardé {span} n'a pas servi.",
+            "keptWarm": "Repris à chaud : {tokens} tokens depuis le cache, gardé {span} ({refreshes} rafraîchissement). | Repris à chaud : {tokens} tokens depuis le cache, gardé {span} ({refreshes} rafraîchissements).",
+            "keptCold": "Repris à froid après {span} gardé chaud : {tokens} tokens renvoyés, le prompt a changé.",
             "contextTrim": "Envoyé allégé pour la fenêtre de {window}",
             "contextTrimOmitted": "Envoyé allégé pour la fenêtre de {window}, sans {omitted}",
             "contextTrimBase": " ; prompt de base raccourci",
@@ -4504,9 +4504,9 @@
             "context": "Contexte",
             "contextUsed": "Utilisé",
             "contextWindow": "Fenêtre",
-            "keptWarm": "Cache gardé inutilisé",
-            "cacheKept": "Cache gardé jusqu'à {time}",
-            "keptUnread": "Votre prochain message démarre une nouvelle session ou tourne sur un autre modèle : il ne lira donc pas ce cache. Ouvrez pour cesser de le rafraîchir."
+            "keptWarm": "Gardé chaud, inutilisé",
+            "cacheKept": "Chaud · {time}",
+            "keptUnread": "Votre prochain message démarre une nouvelle session ou tourne sur un autre modèle : il ne lira donc pas ce cache. Ouvrez pour cesser de le garder chaud."
         },
         "homeDoor": {
             "talkingTo": "En conversation avec",

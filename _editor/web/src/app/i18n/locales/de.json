@@ -955,29 +955,29 @@
             "startedBy": "Gestartet von „{title}“; öffnet sie"
         },
         "promptCache": {
-            "cacheCold": "Vollpreis: Cache abgelaufen",
+            "cacheCold": "Cache kalt",
             "cached": "Im Cache",
-            "coldIn": "Läuft ab in",
+            "coldIn": "Kalt in",
+            "cooling": "Cache kühlt ab",
+            "keptWarm": "Warm gehalten",
             "lastReadLabel": "Zuletzt gelesen",
             "refreshes": "Auffrischungen",
             "tokens": "{tokens} Tokens",
             "until": "Bis",
-            "warmUntil": "Günstig bis {time}",
-            "coldSince": "Vollpreis seit {time}",
-            "coldFor": "Noch {time} günstig",
+            "warmUntil": "Warm bis {time}",
+            "coldSince": "Kalt seit {time}",
+            "coldFor": "Kalt in {time}",
+            "why": "Grund",
             "endedShort": {
                 "allowance": "Kontolimit",
                 "changed": "Prompt geändert",
-                "cold": "Abgelaufen",
+                "cold": "Kalt geworden",
                 "failed": "Auffrischung fehlgeschlagen"
             },
-            "coolingShort": "Günstig noch",
-            "nextCheap": "Nächste Nachricht: günstig",
-            "nextFull": "Nächste Nachricht: Vollpreis",
+            "coolingShort": "Kühlt ab",
             "since": "Seit",
-            "dropped": "Cache verworfen",
-            "resends": "Sendet erneut",
-            "keepLonger": "Klicken, um sie günstig zu halten"
+            "resends": "Liest neu",
+            "keepLonger": "Klicken zum Warmhalten"
         },
         "reviewGroupCheck": {
             "group": "Gruppe",
@@ -1017,28 +1017,28 @@
             "stopWorkflowRun": "Diese Schrittkette stoppen"
         },
         "keepWarm": {
-            "title": "Nächste Nachricht",
+            "title": "Prompt-Cache",
             "hours": "{hours} Std.",
-            "stop": "Nicht mehr günstig halten",
-            "turnRunning": "Günstig, solange der Zug läuft",
+            "stop": "Nicht mehr warm halten",
+            "turnRunning": "Warm, solange der Zug läuft",
             "noCache": "Noch nichts im Cache",
             "notKeepable": "Braucht einen neuen Zug mit Claude-Abo",
             "dateChanged": "Neuer Tag, neuer Cache",
             "explainer": {
-                "label": "Was die nächste Nachricht kostet",
-                "title": "Ein Chat im Cache kostet ein Zehntel",
+                "label": "So funktioniert das Warmhalten",
+                "title": "Ein warmer Chat verbraucht weniger von Ihrem Limit",
                 "nextMessage": "Nächste Nachricht",
                 "refresh": "Eine Auffrischung, alle {minutes} Min.",
                 "endsEarly": "Endet früher",
                 "newMessage": "Neue Nachricht",
                 "limit": "{percent} % des Limits"
             },
-            "arming": "Nächste Nachricht eines Chats wird günstig gehalten",
-            "stopping": "Cache eines Chats darf ablaufen",
-            "stopped": "Cache des Chats wird nicht mehr aufgefrischt",
-            "couldntKeep": "Der Cache dieses Chats konnte nicht gehalten werden.",
-            "couldntStop": "Das Auffrischen des Caches dieses Chats konnte nicht beendet werden.",
-            "keepIt": "Günstig halten"
+            "arming": "Cache eines Chats wird warm gehalten",
+            "stopping": "Cache eines Chats darf abkühlen",
+            "stopped": "Cache des Chats wird nicht mehr warm gehalten",
+            "couldntKeep": "Der Cache dieses Chats konnte nicht warm gehalten werden.",
+            "couldntStop": "Das Warmhalten des Caches dieses Chats konnte nicht beendet werden.",
+            "keepIt": "Warm halten"
         },
         "stamps": {
             "heading": "Prüfungen",
@@ -4136,8 +4136,8 @@
                 "rebaseBlocked": "Entwurf in {repos} nicht aktualisierbar; die Übernahme braucht evtl. eine Korrektur.",
                 "homeLanded": "In Ihre Dateien übernommen und als Version gespeichert."
             },
-            "keptWarm": "{tokens} Tokens aus dem Cache gelesen, gehalten für {span} ({refreshes} Auffrischung). | {tokens} Tokens aus dem Cache gelesen, gehalten für {span} ({refreshes} Auffrischungen).",
-            "keptCold": "{tokens} Tokens erneut zum Vollpreis gesendet: Der Prompt hat sich geändert, der {span} gehaltene Cache blieb ungenutzt.",
+            "keptWarm": "Warm aufgenommen: {tokens} Tokens aus dem Cache, {span} gehalten ({refreshes} Auffrischung). | Warm aufgenommen: {tokens} Tokens aus dem Cache, {span} gehalten ({refreshes} Auffrischungen).",
+            "keptCold": "Kalt aufgenommen nach {span} warm halten: {tokens} Tokens neu gesendet, der Prompt änderte sich.",
             "contextTrim": "Schlank gesendet für das {window}-Fenster",
             "contextTrimOmitted": "Schlank gesendet für das {window}-Fenster, ohne {omitted}",
             "contextTrimBase": "; Basis-Prompt gekürzt",
@@ -4504,9 +4504,9 @@
             "context": "Kontext",
             "contextUsed": "Belegt",
             "contextWindow": "Fenster",
-            "keptWarm": "Gehaltener Cache ungenutzt",
-            "cacheKept": "Cache gehalten bis {time}",
-            "keptUnread": "Ihre nächste Nachricht startet eine neue Sitzung oder läuft auf einem anderen Modell, liest diesen Cache also nicht. Öffnen, um ihn nicht mehr aufzufrischen."
+            "keptWarm": "Warm gehalten, ungenutzt",
+            "cacheKept": "Warm · {time}",
+            "keptUnread": "Ihre nächste Nachricht startet eine neue Sitzung oder läuft auf einem anderen Modell, liest diesen Cache also nicht. Öffnen, um ihn nicht mehr warm zu halten."
         },
         "homeDoor": {
             "talkingTo": "Im Gespräch mit",
