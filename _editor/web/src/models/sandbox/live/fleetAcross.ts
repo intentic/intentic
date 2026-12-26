@@ -42,6 +42,8 @@ const store = createAcrossStore<BoxFleet>({
 
 export const subscribe = store.subscribe;
 export const refreshAcross = store.refresh;
+/** Reads one sandbox's fleet now, for a surface that shows what one of its agents is doing. */
+export const readFleetAt = store.readOne;
 
 // Every other sandbox in list order, answered or not; unanswered ones render as unknown, never dropped.
 export const otherBoxes = store.entries;

@@ -26,6 +26,11 @@ export const StoredLinkTaskSchema = z.object({
     state: StoredStateSchema,
     report: z.string().optional(),
     error: z.string().optional(),
+    // Its stop came before its request (contacts/taking.ts): filed stopped, so the request finds it so and nothing runs.
+    // Its conversation was never opened.
+    unasked: z.literal(true).optional(),
+    // What its turns had taken in from outside by the last one's end, said with its report.
+    taken: z.string().optional(),
     version: z.number().int().nonnegative(),
     askedAt: z.number(),
     updatedAt: z.number(),
@@ -64,6 +69,7 @@ export interface LinkTaskMove {
     readonly state?: StoredState;
     readonly report?: string;
     readonly error?: string | undefined;
+    readonly taken?: string;
     readonly forgetTask?: true;
 }
 
@@ -78,9 +84,12 @@ type OriginRef = Pick<TaskList, "id">;
 export interface TaskBook {
     // The task this origin opened under that request id or conversation id; undefined for any other: its whole reach.
     readonly task: (originId: string, key: { readonly requestId?: string; readonly conversationId?: string }) => Promise<StoredLinkTask | undefined>;
+    // A task stopped before it was asked for, filed so its request, whenever it comes, is answered as stopped.
+    readonly stopUnasked: (origin: OriginRef, ids: Pick<NewLinkTask, "requestId" | "conversationId">, now?: number) => Promise<StoredLinkTask | undefined>;
     // Asked twice under one request id, the first ask stands and nothing is filed again. Undefined when the origin is gone.
     readonly addTask: (origin: OriginRef, task: NewLinkTask, now?: number) => Promise<StoredLinkTask | undefined>;
-    readonly moveTask: (originId: string, conversationId: string, move: LinkTaskMove, now?: number) => Promise<StoredLinkTask | undefined>;
+    // `when` is asked of the task as it stands in the file: one that says no is not moved, and undefined is answered.
+    readonly moveTask: (originId: string, conversationId: string, move: LinkTaskMove, now?: number, when?: (task: StoredLinkTask) => boolean) => Promise<StoredLinkTask | undefined>;
     // Which origin opened this conversation; undefined for any other.
     readonly ownerOf: (conversationId: string) => Promise<{ readonly id: string; readonly task: StoredLinkTask } | undefined>;
     // Every origin's tasks.
@@ -127,6 +136,7 @@ const movedTask = (task: StoredLinkTask, move: LinkTaskMove, now: number): Store
         ...opt("report", move.report?.slice(0, REPORT_KEPT) ?? task.report),
         // An error belongs to the turn that failed: any other move clears it unless it names one.
         ...opt("error", move.error),
+        ...opt("taken", move.taken ?? task.taken),
         version: task.version + 1,
         updatedAt: now,
     };
@@ -141,11 +151,25 @@ export const withAdopted = (held: readonly StoredLinkTask[], adopted: readonly S
 /** A task filed to run whose first turn was never said: the daemon stopped between filing it and starting it. */
 export const isUnstarted = (task: StoredLinkTask): boolean => task.state === "running" && task.task !== undefined;
 
-/** A task book over the lists one file keeps: `change` writes one origin's list anew, or nothing when that origin is gone. */
-export const taskBookOf = (file: {
+// The lists one file keeps: `change` writes one origin's list anew, or nothing when that origin is gone.
+interface TaskFile {
     readonly lists: () => Promise<readonly TaskList[]>;
     readonly change: (origin: OriginRef, edit: (tasks: readonly StoredLinkTask[]) => readonly StoredLinkTask[]) => Promise<void>;
-}): TaskBook => ({
+}
+
+// Files a task unless one of its request id is there already, which stands; answers the one on file.
+const filedOnce = async (file: TaskFile, id: string, task: StoredLinkTask): Promise<StoredLinkTask | undefined> => {
+    let added: StoredLinkTask | undefined;
+    await file.change({ id }, (tasks) => {
+        const earlier = tasks.find((candidate) => candidate.requestId === task.requestId);
+        added = earlier ?? task;
+        return earlier === undefined ? pruned([...tasks, task]) : tasks;
+    });
+    return added;
+};
+
+/** A task book over the lists one file keeps. */
+export const taskBookOf = (file: TaskFile): TaskBook => ({
     task: async (originId, key) =>
         (await file.lists())
             .find((list) => list.id === originId)
@@ -153,20 +177,14 @@ export const taskBookOf = (file: {
                 (task) =>
                     (key.requestId !== undefined && task.requestId === key.requestId) || (key.conversationId !== undefined && task.conversationId === key.conversationId),
             ),
-    addTask: async ({ id }, task, now = Date.now()) => {
-        let added: StoredLinkTask | undefined;
-        await file.change({ id }, (tasks) => {
-            const earlier = tasks.find((candidate) => candidate.requestId === task.requestId);
-            added = earlier ?? filedTask(task, now);
-            return earlier === undefined ? pruned([...tasks, added]) : tasks;
-        });
-        return added;
-    },
-    moveTask: async (originId, conversationId, move, now = Date.now()) => {
+    addTask: ({ id }, task, now = Date.now()) => filedOnce(file, id, filedTask(task, now)),
+    stopUnasked: ({ id }, { requestId, conversationId }, now = Date.now()) =>
+        filedOnce(file, id, { requestId, conversationId, hops: 0, state: "stopped", unasked: true, version: 1, askedAt: now, updatedAt: now }),
+    moveTask: async (originId, conversationId, move, now = Date.now(), when = () => true) => {
         let moved: StoredLinkTask | undefined;
         await file.change({ id: originId }, (tasks) =>
             tasks.map((task) => {
-                if (task.conversationId !== conversationId) {
+                if (task.conversationId !== conversationId || !when(task)) {
                     return task;
                 }
                 moved = movedTask(task, move, now);

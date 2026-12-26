@@ -2,7 +2,7 @@ import type { Services } from "../../composition.js";
 import { onLinkTaskStatusNudge } from "../link-task-status-wait.js";
 import { rosterReader } from "../../auth/members/member-caller.js";
 import type { TaskList } from "../task-book.js";
-import { type LinkServices, linkTaskDepsOf, NO_ORIGIN, noteLinkTurnSettled, noteLinkTurnStarted, startUnstartedTasks } from "../link-tasks.js";
+import { type LinkServices, linkTaskDepsOf, NO_ORIGIN, noteLinkFamilyMoved, noteLinkTurnSettled, noteLinkTurnStarted, startUnstartedTasks } from "../link-tasks.js";
 import { registerAskingKinds } from "../../s2s/tasks/asking.js";
 import { createTaskPusher } from "./task-push.js";
 import { contactOriginOf, contactStatusOf, registerTakingKinds, type TakingDeps } from "./taking.js";
@@ -36,6 +36,8 @@ export const startContactTasks = (services: ContactTaskServices): (() => void) =
     });
     const deps: TakingDeps = { ...code, hear: services.s2s.hear, push: pusher.push };
     const book = { links: code.link.links, logger };
+    const entryOf = (id: string) => services.agents.entry(id)?.identity;
+    const familyMoved = (conversationId: string): void => noteLinkFamilyMoved(entryOf, conversationId);
     const stops = [
         registerTakingKinds(services.s2s.kinds, deps),
         registerAskingKinds(services.s2s.kinds, services.s2s.outbox, services.contactSends, services.linkedChildren, services.s2s.onHeard),
@@ -43,6 +45,19 @@ export const startContactTasks = (services: ContactTaskServices): (() => void) =
         // A run parking on a card is nudged by the daemon's one subscription (noteLinkTurnAwaiting reads no book).
         services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled(book, settled)),
         services.events.subscribe("run.started", (started) => noteLinkTurnStarted(book, started)),
+        // What its state does not say: its subagents coming and going, and its work landing or held off.
+        services.events.subscribe("run.began", ({ conversationId }) => familyMoved(conversationId)),
+        services.events.subscribe("run.settled", ({ conversationId }) => familyMoved(conversationId)),
+        services.conversations.observe((conversationId, event) => {
+            if (event.kind === "turn-not-coming") {
+                familyMoved(conversationId);
+            }
+        }),
+        services.events.subscribe("workspace", (event) => {
+            if (event.event === "agent.landed") {
+                familyMoved(event.agentId);
+            }
+        }),
         pusher.start(),
     ];
     // Each under its contact's grant as it is now; one whose contact is gone, or no longer granted tasks, fails instead.

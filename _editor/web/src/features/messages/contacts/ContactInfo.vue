@@ -159,7 +159,7 @@ const clear = async (): Promise<void> => {
 
                 <div class="flex flex-col gap-1.5">
                     <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.mayHere`) }}</span>
-                    <GrantsEditor :grants="contact.grants" :personal="contact.scope.kind === `person`" :disabled="!manages || busy" @change="changeGrants" />
+                    <GrantsEditor :grants="contact.grants" :personal="contact.scope.kind === `person`" :paired="contact.origin === `paired`" :disabled="!manages || busy" @change="changeGrants" />
                 </div>
                 <div v-if="contact.theirGrants" class="flex flex-col gap-1">
                     <span class="text-2xs text-subtle">{{ t(`sandbox.messages.info.theyLet`) }}</span>

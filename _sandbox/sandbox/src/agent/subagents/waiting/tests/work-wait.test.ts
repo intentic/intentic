@@ -2,7 +2,7 @@ import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SteeringQueue } from "../../../checkpoints/agent-steering.js";
 import { type BackgroundJob, noteJobShell, openBackgroundJob } from "../../../tools/jobs/background-jobs.js";
-import { noteSpawnedChild, openSpawnedChild, resetSubagents, settleSpawnedChild, subagentEndingReporter } from "../../subagents.js";
+import { noteLinkedStanding, noteSpawnedChild, openLinkedChild, openSpawnedChild, resetSubagents, settleSpawnedChild, subagentEndingReporter } from "../../subagents.js";
 import { noteQueuedReport } from "../queued-reports.js";
 import { HEARD_GRACE_MS, waitForChildren, waitForWork, workWaitAnswer } from "../work-wait.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
@@ -135,6 +135,17 @@ describe("a child's ending reaches its parent once", () => {
 });
 
 // 2026-11-19, the shinobi-society audit: `wait` handed a parent the same `blocked` four times in 0 s while the child ran.
+it("says of a task in another sandbox how many subagents it has at work there, not the tool calls nobody tells it", async () => {
+    const linked = { link: "contact:shop", sandbox: "shop", conversationId: "link-shop" };
+    openLinkedChild({ conversationId: "conv-far", conversations: actors, subagentsDir: undefined }, { id: "linked-1", description: "Add French", linked, status: "running" });
+    noteLinkedStanding(actors, "linked-1", { ...linked, workers: { working: 2, started: 3 } });
+
+    const { progress } = await wait("conv-far", { target: "linked-1", timeoutMs: 20 });
+
+    expect(progress?.[0]).toContain('in the sandbox "shop", 2 of its 3 subagents at work');
+    expect(progress?.[0]).not.toContain("tool call");
+});
+
 describe("a move a named wait already handed over", () => {
     it.each(["blocked", "paused"] as const)("parks the next wait while the child still reads %s, and its next move ends it", async (status) => {
         child("conv-s1", "sub-s1");

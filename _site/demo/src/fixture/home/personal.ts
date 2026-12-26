@@ -1,13 +1,30 @@
+import { HANDED_ON_AGO } from "./handedOn";
 import { act, ask, closing, type HomeStory, opening, say, text } from "./story";
 
 // THE PERSONAL SANDBOX'S HOME: the owner asks for train tickets to a family birthday, and the agent checks the calendar,
-// finds the trains, asks before it spends anything, books, puts them in the calendar and sends them on.
+// finds the trains, asks before it spends anything, books, puts them in the calendar and sends them on. Before that, one
+// request it handed to the two other sandboxes, still under way there (handedOn.ts).
+
+const OPENED_AT = Date.now();
+const MINUTE = 60_000;
 
 export const PERSONAL: HomeStory = {
     history: [
-        { role: `user`, text: `What's on this weekend?` },
+        {
+            role: `user`,
+            text: `Add French to the shop, and have Research find three linen wholesalers in France.`,
+            messageId: `personal-french`,
+            sentAt: OPENED_AT - HANDED_ON_AGO,
+        },
         {
             role: `assistant`,
+            openedAt: OPENED_AT - HANDED_ON_AGO + 2 * MINUTE,
+            text: `Both have it. The shop is translating what customers see, and Research is looking for wholesalers that take small orders. I'll tell you when one of them needs you.`,
+        },
+        { role: `user`, text: `What's on this weekend?`, messageId: `personal-weekend`, sentAt: OPENED_AT - 9 * MINUTE },
+        {
+            role: `assistant`,
+            openedAt: OPENED_AT - 9 * MINUTE + 8_000,
             text: `Saturday is **Mum's 60th in Kraków**, lunch at 13:00. Nothing else is planned, and you and Tom don't have train tickets yet.`,
         },
     ],

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { sandboxBeside } from "../../models/home/masterRail";
 import { isPage } from "../../lib/routes/links";
-import { homeConversation } from "../../models/home/homeChat";
+import { homeTalking } from "../../models/home/homeChat";
 import { computed, defineAsyncComponent, onUnmounted } from "vue";
 import { useRouter } from "vue-router";
 import { useChatFloating } from "../../models/conversations/panel/chatFloating";
@@ -51,9 +51,9 @@ onUnmounted(() => park.remove());
 const chatTarget = computed(() => chatFullSlot.value ?? (chatParked.value ? chatBarSlot.value : null) ?? chatSlot.value ?? park);
 // Read off where it actually went, like every other presentation question here: the bar takes the composer alone.
 const inBar = computed(() => chatBarSlot.value !== null && chatTarget.value === chatBarSlot.value);
-// The master view lends its one chat its page (features/home/HomeChatSlot.vue): the home conversation, drawn here
-// whether or not the shell's own chat is popped out into a window of its own.
-const homeChat = computed(() => router.currentRoute.value.name === `home` && chatFullSlot.value !== null && homeConversation.value !== undefined);
+// A conversation the master view shows whole is lent its page (features/home/HomeChatSlot.vue), and drawn here whether or
+// not the shell's own chat is popped out into a window of its own.
+const homeChat = computed(() => router.currentRoute.value.name === `home` && chatFullSlot.value !== null && homeTalking.value !== undefined);
 const terminalTarget = computed(() => terminalSlot.value ?? park);
 // Its section, then its tab in the side panel, then parked, where a live app keeps its own state and the streams pause.
 const browsersTarget = computed(() => browsersSlot.value ?? sideBrowsersSlot.value ?? park);
@@ -73,9 +73,9 @@ browsers.onDocked(() => {
 <template>
     <!-- Grid area and border live on the panel, not the slot: the slot is `display: contents` and generates no box. -->
     <Teleport :to="chatTarget">
-        <!-- In the master view, its one chat: the same panel a popped-out window draws, without the tab row (HomeChatSlot.vue).
+        <!-- In the master view, the chat it shows: the same panel a popped-out window draws, without the tab row (HomeChatSlot.vue).
              Around a page of a sandbox (sandboxBeside), the sandbox's own chat, the rail folded or unrolled. -->
-        <ChatPanel v-if="homeChat" :tabs="false" :only="homeConversation" style="grid-area: chat" />
+        <ChatPanel v-if="homeChat" :tabs="false" :only="homeTalking" style="grid-area: chat" />
         <!-- Keyed by its build, which the focus check bumps to build a panel again that stopped following the focus (panelFocusWatch.ts). -->
         <ChatPanel v-else-if="chat.shows.value && sandboxBeside" :key="`chat-${panelEpoch}`" :bar="inBar" style="grid-area: chat" />
     </Teleport>

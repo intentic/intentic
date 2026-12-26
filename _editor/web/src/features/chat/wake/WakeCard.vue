@@ -15,10 +15,12 @@ import { destinationLabel } from "./wakeWords";
 // - the words it heard and where they are bound, for the moment before they go (send now, send them to the other place,
 //   or drop them with Escape), or until the reader sends them when they send spoken words themselves;
 // - where the words went, for a moment after.
+// Seated in a text area of its own (wakeSeat.ts: Home's), it is the box's own first lines, with no card around them and
+// nothing to say of where the words go or went, which is where they are read.
 
 const t = useT();
 
-const props = defineProps<{ listener: WakeListener; delivery: WakeDelivery }>();
+const props = defineProps<{ listener: WakeListener; delivery: WakeDelivery; seated: boolean }>();
 const emit = defineEmits<{ open: [id: string] }>();
 
 const pending = computed(() => props.delivery.pending.value);
@@ -47,7 +49,7 @@ const calledLeft = computed(() => left(props.listener.modeUntil.value, CALLED_MS
 const SHOWN_CHARS = 64;
 const words = computed(() => {
     const said = addressed.value?.words ?? ``;
-    return said.length <= SHOWN_CHARS ? said : `…${said.slice(-SHOWN_CHARS).replace(/^\S*\s/u, ``)}`;
+    return props.seated || said.length <= SHOWN_CHARS ? said : `…${said.slice(-SHOWN_CHARS).replace(/^\S*\s/u, ``)}`;
 });
 
 // The voice it hears, as five bars that rise with it; even and still where the reader asked for less motion.
@@ -70,7 +72,7 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
 </script>
 
 <template>
-    <div class="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3" aria-live="polite">
+    <div :class="seated ? 'contents' : 'pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3'" aria-live="polite">
         <Transition
             mode="out-in"
             enter-active-class="transition duration-150 ease-out"
@@ -82,15 +84,16 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
                 v-if="pending !== undefined"
                 role="dialog"
                 :aria-label="t(`chat.wake.heardLabel`, { word })"
-                class="pointer-events-auto relative w-full max-w-md overflow-hidden rounded-xl border border-line-strong bg-card shadow-lg"
+                class="pointer-events-auto relative w-full overflow-hidden"
+                :class="seated ? 'rounded-t-2xl' : 'max-w-md rounded-xl border border-line-strong bg-card shadow-lg'"
                 data-wake="pending"
             >
-                <div class="flex flex-col gap-2 p-3">
-                    <p class="flex items-center gap-1.5 text-2xs text-muted">
+                <div class="flex flex-col gap-2" :class="seated ? 'px-4 pt-3 pb-2' : 'p-3'">
+                    <p v-if="!seated" class="flex items-center gap-1.5 text-2xs text-muted">
                         <Icon name="microphone" class="text-primary-500" />{{ t(`chat.wake.heardLabel`, { word }) }}
                     </p>
-                    <p class="line-clamp-3 text-sm text-content">“{{ pending.text }}”</p>
-                    <p class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-content">
+                    <p class="line-clamp-3 text-sm text-content">{{ seated ? pending.text : `“${pending.text}”` }}</p>
+                    <p v-if="!seated" class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-content">
                         <Icon :name="pending.to.route.kind === `new` ? `plus` : `comments`" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 truncate">{{ destinationLabel(pending.to) }}</span>
                     </p>
@@ -112,10 +115,15 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
             <section
                 v-else-if="listening"
                 role="status"
-                class="pointer-events-auto relative flex max-w-md min-w-0 items-center gap-2.5 overflow-hidden rounded-full border border-primary-500/50 bg-card py-2 pr-3.5 pl-3 text-sm text-content shadow-lg"
+                class="pointer-events-auto relative flex min-w-0 gap-2.5 overflow-hidden text-sm text-content"
+                :class="
+                    seated
+                        ? 'w-full items-baseline rounded-t-2xl px-4 pt-3 pb-2'
+                        : 'max-w-md items-center rounded-full border border-primary-500/50 bg-card py-2 pr-3.5 pl-3 shadow-lg'
+                "
                 data-wake="listening"
             >
-                <span class="flex h-4 shrink-0 items-center gap-0.5" aria-hidden="true">
+                <span v-if="!seated" class="flex h-4 shrink-0 items-center gap-0.5" aria-hidden="true">
                     <span v-for="(height, index) in bars" :key="index" class="w-0.75 rounded-full bg-primary-500" :style="{ height: `${height}px` }"></span>
                 </span>
                 <span class="shrink-0 font-semibold text-primary-500">{{ word }}</span>
@@ -123,14 +131,14 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
                     addressed === undefined ? t(`chat.wake.called`, { word }) : t(`chat.wake.listening`)
                 }}</span>
                 <!-- Not announced word by word: the card that follows reads the whole request out once. -->
-                <span v-else class="min-w-0 truncate" aria-hidden="true">{{ words }}</span>
-                <span class="h-3.5 w-px shrink-0 bg-content motion-safe:animate-pulse" aria-hidden="true"></span>
+                <span v-else class="min-w-0" :class="{ truncate: !seated }" aria-hidden="true">{{ words }}</span>
+                <span class="h-3.5 w-px shrink-0 bg-content motion-safe:animate-pulse" :class="{ 'self-end': seated }" aria-hidden="true"></span>
                 <div v-if="counting" class="absolute inset-x-0 bottom-0 h-0.5 bg-primary-500/70" :style="{ width: `${calledLeft * 100}%` }"></div>
             </section>
 
             <!-- A chip floating over the page: the card's last word, and the way to the conversation it went to. -->
             <button
-                v-else-if="sent !== undefined"
+                v-else-if="sent !== undefined && !seated"
                 type="button"
                 class="ui-chip pointer-events-auto max-w-md min-w-0 bg-card shadow-lg"
                 data-wake="sent"

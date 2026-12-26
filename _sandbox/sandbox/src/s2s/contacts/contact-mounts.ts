@@ -156,7 +156,7 @@ const aboutTool = (contact: MountedContact) => {
                                 "task",
                                 theirs?.task === undefined
                                     ? undefined
-                                    : { ...opt("role", theirs.task.actsAs), approve: theirs.task.approve, turnsPerHour: theirs.task.turnsPerHour },
+                                    : { ...opt("role", theirs.task.actsAs), approve: theirs.task.approve, turnsPerHour: theirs.task.turnsPerHour, ...opt("control", theirs.task.control) },
                             ),
                             records: theirs?.records ?? false,
                             operate: theirs?.operate ?? false,

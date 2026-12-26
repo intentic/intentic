@@ -3,22 +3,23 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
-import { type LinkTaskStatus, LinkTaskStatusSchema } from "@intentic/sandbox-contract/schemas/links";
+import { type LinkLanding, type LinkTaskStatus, LinkTaskStatusSchema, type LinkWorkers } from "@intentic/sandbox-contract/schemas/links";
 import { S2sContactSchema, S2sContactTaskSchema, S2sContactTasksSchema, S2sPairingAnswerSchema, type S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
-import { listSubagentSessions } from "../../agent/subagents/subagents.js";
+import { closeSubagents, listSubagentSessions } from "../../agent/subagents/subagents.js";
 import type { Caller } from "../../auth/auth.js";
-import { type LiveRun, RUNS } from "../../conversations/actor/conversation-holdings.js";
+import { expectTurn, type LiveRun, RUNS } from "../../conversations/actor/conversation-holdings.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { serveProcedures } from "../../harness/route-client.testing.js";
 import { onLinkTaskStatusNudge } from "../../links/link-task-status-wait.js";
-import { type LinkTaskDeps, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkTurnStarted } from "../../links/link-tasks.js";
+import { askTask, type LinkTaskDeps, noteLinkFamilyMoved, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkTurnStarted } from "../../links/link-tasks.js";
 import { createLinkedChildren, type LinkedChildren } from "../../links/linked-children.js";
 import { linkedChildrenDocument } from "../../links/linked-children-store.js";
 import type { ReachAsPerson } from "../../links/person-routes.js";
 import type { TaskBook } from "../../links/task-book.js";
 import type { Said } from "../../seams/turn-starter.js";
+import { clearTurnTaint, createTurnTaint, publishTurnTaint, settleTurnTaint } from "../../guard/turn-taint.js";
 import { memoryStartWindow } from "../../store/start-window.testing.js";
 import { opt } from "../../opt.js";
 import type { AskerDeps } from "../askers.js";
@@ -70,12 +71,18 @@ interface Side {
     readonly wakes: Said[];
     readonly linked: LinkedChildren;
     readonly roster: () => ReturnType<typeof listSubagentSessions>;
+    // A conversation's turn ending here, for the subagents it ran.
+    readonly endTurn: (conversationId: string) => void;
     readonly book: TaskBook;
     readonly link: LinkTaskDeps;
     readonly personOf: (email: string) => Promise<Caller | undefined>;
     readonly askers: AskerDeps;
     // The person's contact for a sandbox the platform names (links/person-routes.ts); absent, none is reached that way.
     reachAsPerson: ReachAsPerson | undefined;
+    // What the taking side reads of a task's conversation: where its work stands, and the subagents it started.
+    readonly standing: { landing?: LinkLanding; workers?: LinkWorkers };
+    // A turn on its way to a conversation, a child's report about to open it; answers what gives the mark back.
+    readonly expectTurn: (conversationId: string) => () => void;
     readonly parkIn: (conversationId: string, rows: readonly TranscriptRow[]) => void;
     // The taking side's in-memory half started again, as a daemon's boot starts it on the same history.
     readonly restart: () => Promise<void>;
@@ -106,15 +113,12 @@ const side = async (name: string, owner: string): Promise<Side> => {
             replies.push(reply);
             return "settled" as const;
         },
-        stop: async (target: { readonly conversationId?: string }) => {
-            stopped.push(target.conversationId ?? "");
-            return { stopped: true };
-        },
     };
     const book = fileContactTasks(join(history, contactTasksDocument.path));
     books.contact = book;
     const starts = memoryStartWindow();
-    const link: LinkTaskDeps = { links: book, turns, conversations, starts, notify: () => undefined, logger: quiet };
+    const standing: Side["standing"] = {};
+    const link: LinkTaskDeps = { links: book, turns, stop: async (conversationId) => void stopped.push(conversationId), conversations, starts, notify: () => undefined, logger: quiet, landing: () => standing.landing, workers: () => standing.workers };
     const personOf = async (email: string) => callerOf(callers, email);
     // Every reading is past the five seconds a status push leaves after the last one, so none waits them out for real.
     let pushClock = Date.now();
@@ -162,11 +166,14 @@ const side = async (name: string, owner: string): Promise<Side> => {
         wakes,
         linked,
         roster: () => listSubagentSessions(conversations),
+        endTurn: (conversationId) => void closeSubagents(conversations, conversationId),
         book,
         link,
         personOf,
         askers,
         reachAsPerson: undefined,
+        standing,
+        expectTurn: (conversationId) => expectTurn(conversations, conversationId, "report"),
         parkIn: (conversationId, rows) => {
             // statusOf reads a run's `done`, `expired` and `rows`; anything else it reached would throw by name.
             conversations.holdings(RUNS).hold(conversationId, conversationId, unstubbed<LiveRun>("run", { id: `run-${conversationId}`, rows, done: false, expired: () => false }));
@@ -264,7 +271,7 @@ test("a task handed to a contact runs there; its report comes back pushed, settl
     // Here: a linked child under its parent, naming the contact and the conversation over there once the first update says it.
     await until("the child runs, naming the conversation over there", () => a.roster()[0]?.status === "running" && a.roster()[0]?.linked?.conversationId === remote);
     expect(a.roster()).toEqual([
-        expect.objectContaining({ id, kind: "linked", conversationId: PARENT.conversationId, linked: { link: `contact:${askingContact}`, sandbox: "b", conversationId: remote, contact: askingContact } }),
+        expect.objectContaining({ id, kind: "linked", conversationId: PARENT.conversationId, linked: { link: `contact:${askingContact}`, sandbox: "b", sandboxId: "b-sandbox", conversationId: remote, contact: askingContact } }),
     ]);
 
     // The turn over there ends: the update is pushed at once, settling the child and waking the parent with the report.
@@ -339,6 +346,73 @@ test("a task the contact's owner must allow waits as pending here; their Allow o
     expect((await call(OWNER_B, "POST", `/s2s/contacts/${takingContact}/tasks/${id}`, { approve: true })).status).toBe(409);
 });
 
+test("a task is not finished while subagents of its own still work, and its work landing later moves the record, never the parent", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    await pair(a, b, { approve: false });
+    const id = await handed(a, PARENT, "Translate the site.");
+    await until("b starts the task", () => b.said.length === 1);
+    const remote = b.said[0]?.turn.conversationId ?? "";
+    const farOf = () => a.roster()[0]?.linked;
+
+    // Its turn ends on two subagents at work: it still runs, and nothing is reported.
+    b.standing.workers = { working: 2, started: 3 };
+    await noteLinkTurnSettled(b.link, settled(remote, "Two agents are on it."));
+    await until("the count reaches here", () => farOf()?.workers?.working === 2);
+    expect(a.roster()[0]?.status).toBe("running");
+    expect(a.wakes).toEqual([]);
+
+    // The last one ends and its report is on its way: still running. The turn it opens ends as the task's report, which
+    // says the work waits.
+    const arrived = b.expectTurn(remote);
+    b.standing.workers = { working: 0, started: 3 };
+    noteLinkFamilyMoved(() => undefined, remote);
+    await until("the count reaches here", () => farOf()?.workers?.working === 0);
+    expect(a.roster()[0]?.status).toBe("running");
+    b.standing.landing = "waiting";
+    await noteLinkTurnSettled(b.link, settled(remote, "All of it is translated."));
+    arrived();
+    noteLinkFamilyMoved(() => undefined, remote);
+    await until("the child settles", () => a.roster()[0]?.status === "completed");
+    await until("the parent hears it", () => a.wakes.length === 1);
+    expect(a.wakes[0]?.turn.prompt).toContain("It has not landed there yet");
+    expect(farOf()).toMatchObject({ landing: "waiting", workers: { working: 0, started: 3 } });
+
+    // Landed over there afterwards: the record says so, and nobody is woken for it.
+    b.standing.landing = "landed";
+    noteLinkFamilyMoved(() => undefined, remote);
+    await until("the landing reaches here", () => farOf()?.landing === "landed");
+    expect(a.roster()[0]?.status).toBe("completed");
+    expect(a.linked.landing(id)).toContain("It has landed there.");
+    expect(a.wakes).toHaveLength(1);
+});
+
+test("a task cancelled before the other sandbox took it ends at once, and never runs there: its request late, lost or on its way", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    const { takingContact } = await pair(a, b, { approve: false });
+    // Nothing reaches b: the request waits here, tried once.
+    a.made.intercept = () => {
+        throw new Error("no route to host");
+    };
+    const id = await handed(a, PARENT, "Sync the credits.");
+    expect(a.roster()[0]?.status).toBe("pending");
+    expect(await a.linked.cancel(PARENT, id)).toMatchObject({ ok: true, note: 'Taken back: "b" had not taken it yet, so nothing of it runs there.' });
+    expect(a.roster()[0]?.status).toBe("killed");
+    expect((await a.made.s2s.outbox.list()).map(({ payload }) => payload.kind)).toEqual(["task.stop"]);
+    expect(await a.linked.send(PARENT, id, "And the refunds.")).toMatchObject({ ok: false });
+
+    // Back again: b hears the stop alone. A copy of the request that had got through all the same finds it stopped.
+    a.made.intercept = undefined;
+    await a.made.s2s.outbox.kickContact((await a.made.s2s.contacts.list())[0]?.id ?? "");
+    await until("b files the stop", async () => (await b.book.task(takingContact, { requestId: id }))?.state === "stopped");
+    expect(await askTask(b.link, { id: takingContact, label: "a", terms: { approve: false, turnsPerHour: 5 }, contact: { address: "a" } }, { requestId: id, task: "Sync the credits.", hops: 0 })).toMatchObject({ state: "stopped" });
+    expect(b.said).toEqual([]);
+    // Nobody is woken over a cancel of their own.
+    expect(a.roster()[0]?.status).toBe("killed");
+    expect(a.wakes).toEqual([]);
+});
+
 test("a question the task parks on over there reaches the parent, and its answer reaches the run", async () => {
     const a = await side("a", OWNER_A);
     const b = await side("b", OWNER_B);
@@ -347,6 +421,9 @@ test("a question the task parks on over there reaches the parent, and its answer
     await until("b starts the task", () => b.said.length === 1);
     const remote = b.said[0]?.turn.conversationId ?? "";
     await until("the child runs", () => a.roster()[0]?.status === "running");
+    // The parent handed it over and ended its turn: the task goes on over there, and its question still reaches it.
+    a.endTurn(PARENT.conversationId);
+    expect(a.roster()[0]?.status).toBe("running");
 
     const question = {
         requestId: "q1",
@@ -382,6 +459,55 @@ test("a person-scoped contact's task runs as that person's own conversation over
     await noteLinkTurnSettled(b.link, settled(remote, "Tidied."));
     await until("the child settles", () => a.roster()[0]?.status === "completed");
     expect(a.linked.report(id)).toBe("Tidied.");
+});
+
+test("a sandbox the person lets direct this one speaks as them: no outside content either way, but what its turn or the task's had taken in", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    const { takingContact } = await pair(a, b, { approve: false, turnsPerHour: 60, control: true }, ADA);
+    const id = await handed(a, ADA_PARENT, "Add French.", "person");
+    await until("b starts the task", () => b.said.length === 1);
+    const remote = b.said[0]?.turn.conversationId ?? "";
+    // Ada's own work over there, her words: nothing in them is outside content, so the turn may start subagents.
+    expect(b.said[0]?.outside).toBeUndefined();
+    expect(b.said[0]?.turn.owner).toEqual({ email: ADA });
+    expect(b.said[0]?.turn.prompt).toContain(`${ADA} directs this sandbox from that one`);
+
+    // Its report is one of her own agents': it wakes the parent carrying nothing.
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "French is in."));
+    await until("the parent hears the report", () => a.wakes.length === 1);
+    expect(a.wakes[0]?.turn.prompt).toContain("French is in.");
+    expect(a.wakes[0]?.outside).toBeUndefined();
+
+    // Asked by a turn that had read a web page: the follow-up carries that, and only that.
+    const read = createTurnTaint();
+    read.mark("a web page");
+    publishTurnTaint(ADA_PARENT.conversationId, read);
+    expect(await a.linked.send(ADA_PARENT, id, "And Polish.")).toMatchObject({ ok: true });
+    clearTurnTaint(ADA_PARENT.conversationId);
+    expect(b.said[1]?.outside).toBe(`the sandbox "a", acting for ${ADA}, whose own turn had taken in a web page`);
+    expect(b.said[1]?.turn.prompt).toContain(`take it as ${ADA}'s own`);
+
+    // The task's own turn had taken something in: its report carries that back.
+    publishTurnTaint(remote, createTurnTaint("a Slack message"));
+    settleTurnTaint(remote);
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "Polish is in."));
+    await until("the parent hears the second report", () => a.wakes.length === 2);
+    clearTurnTaint(remote);
+    expect(a.wakes[1]?.outside).toBe('the report of a task the contact "b" ran, whose own turn had taken in a Slack message');
+    expect((await b.book.task(takingContact, { requestId: id }))?.taken).toBe("a Slack message");
+});
+
+test("a contact a stranger's request made is never taken at its word that this sandbox directs it", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    const { askingContact } = await pair(a, b, { approve: false, control: true });
+    await a.made.s2s.core.deps.store.change(askingContact, (held) => ({ ...held, origin: "request" }));
+    await handed(a, PARENT, "Count the incidents.");
+    await until("b starts the task", () => b.said.length === 1);
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(b.said[0]?.turn.conversationId ?? "", "Seven."));
+    await until("the parent hears the report", () => a.wakes.length === 1);
+    expect(a.wakes[0]?.outside).toBe('the report of a task the contact "b" ran');
 });
 
 test("a task to a sandbox only the platform knows by that name goes over the person's contact there, or raises their card", async () => {

@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { Button, useDevice } from "@intentic/ui";
-import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import type { Conversation } from "../../models/conversations/session/conversation";
-import { homeConversation, homeConversationFor, homeShownFor } from "../../models/home/homeChat";
+import { homeConversation, homeConversationFor, homeShownFor, homeTalking, workConversationFor } from "../../models/home/homeChat";
 import { registry } from "../../models/fleet/useAgents-registry";
-import { workLedger } from "../../models/home/homeFacts";
 import ChatPane from "../chat/panel/ChatPane.vue";
 import HomeChatSlot from "./HomeChatSlot.vue";
 import HomeDetour from "./HomeDetour.vue";
+import HomeRoom from "./room/HomeRoom.vue";
+import HomeTalkBack from "./room/HomeTalkBack.vue";
 import { homeViewOf } from "../../lib/routes/homeDetour";
+import { homeTalkOf } from "../../lib/routes/homeTalk";
 import { useTier } from "../../client/sandbox/useTier";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import HomeNoSandbox from "./HomeNoSandbox.vue";
@@ -26,7 +27,6 @@ import SandboxOutdatedNotice from "../../parts/sandbox/SandboxOutdatedNotice.vue
 import { daemonTooOld } from "../../client/sandbox/daemon/useDaemonVersion";
 import { folderSurface, readFailure, supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { sandboxEntryPath } from "../../models/sandbox/sandboxScreen";
-import { here, page } from "../../lib/routes/links";
 
 const t = useT();
 const sandbox = useSandbox();
@@ -54,7 +54,37 @@ watch(
 onUnmounted(() => {
     homeConversation.value = undefined;
     homeShownFor.value = undefined;
+    homeTalking.value = undefined;
 });
+// The conversation shown whole in the room's place, as the address asks (lib/routes/homeTalk.ts): the assistant's own, or
+// one doing a piece of the work, read from wherever it runs.
+const talk = computed(() => homeTalkOf(route.query));
+watch(
+    [talk, conversation],
+    async ([asked, home], _was, cleanup) => {
+        let current = true;
+        cleanup(() => {
+            current = false;
+        });
+        const id = sandbox.activeSandboxId.value;
+        if (asked === undefined || home === undefined || id === undefined) {
+            homeTalking.value = undefined;
+            return;
+        }
+        const { conversationId, sandboxId } = asked;
+        const own = conversationId === undefined || (sandboxId === undefined && conversationId === home.conversationId);
+        if (own) {
+            homeTalking.value = home;
+            return;
+        }
+        // The room stays up until it is there to show.
+        const work = await workConversationFor(id, { conversationId, sandboxId });
+        if (current) {
+            homeTalking.value = work;
+        }
+    },
+    { immediate: true },
+);
 // Until the home conversation opens, the home stands the sandbox's own wait in front of it (SandboxGate.vue): the scene
 // while it wakes, boots or connects, and the cause with its ways back when something is wrong. Kept through the read of the
 // conversation itself, which would otherwise be a third thing to look at, and held back as the gate's is, so a switch to a
@@ -79,13 +109,6 @@ const enter = (): void => {
         void router.push(sandboxEntryPath(id));
     }
 };
-// The ledger's one reading of time: a review or test of a worker that ended under half a minute ago still reads as under
-// way (homeFacts.ts workStage). Followed only while the home has such checks, every five seconds.
-const now = useNow(() => {
-    const home = conversation.value?.conversationId;
-    return home !== undefined && registry.value.some((agent) => agent.fresh?.by === home && (agent.fresh.kind === `review` || agent.fresh.kind === `test`));
-}, 5_000);
-const ledger = computed(() => (conversation.value === undefined ? [] : workLedger(registry.value, conversation.value.conversationId, now.value)));
 // What has not reached the workspace yet. Its person never lands anything (the daemon lands and commits whatever the home
 // merged, turn-landing.ts homeOverride), so this says why, and presses nothing: a clash the home is sent back to resolve
 // (`conflict`, the daemon's land/settle/resolve-conflict.ts), one only the person's own uncommitted edits make, which no rebase reaches, or work
@@ -144,41 +167,23 @@ watch(
              rail's tile already names the sandbox, double-click or Enter on it goes inside, and the line under the composer
              names it again with the same way in (chat/panel/pane/HomeDoor.vue). -->
         <HomeDetour v-if="shownView" :view="shownView" />
-        <details v-if="!shownView && ledger.length" class="shrink-0 border-b border-line px-4 py-2 text-xs" open>
-            <summary class="cursor-pointer text-muted">{{ t(`home.work`) }} · {{ ledger.length }}</summary>
-            <div class="max-h-40 overflow-auto py-1">
-                <div v-for="row in ledger" :key="row.worker.id" class="py-1">
-                    <RouterLink :to="here(page.agent(row.worker.id))" class="flex items-center gap-3 hover:text-link">
-                        <span class="min-w-0 flex-1 truncate">{{ row.worker.title ?? row.worker.id }}</span>
-                        <span class="text-muted">{{ t(`home.stage.${row.stage}`) }}</span>
-                    </RouterLink>
-                    <p v-if="row.subject" class="truncate text-muted">{{ row.subject }}</p>
-                    <RouterLink
-                        v-for="check in row.checks"
-                        :key="check.id"
-                        :to="here(page.agent(check.id))"
-                        class="ml-3 block truncate py-0.5 text-muted hover:text-link"
-                        >{{ check.title ?? t(`home.stage.${check.fresh?.kind === "test" ? "testing" : "reviewing"}`) }}</RouterLink
-                    >
-                </div>
+        <!-- A conversation shown whole: a desktop lends the shell's chat panel this page (HomeChatSlot.vue); a phone, with no
+             panel above its router, draws the pane itself on the chat's own surface. Hidden, never unmounted, while a view
+             stands in its place, as the room is. -->
+        <div v-if="homeTalking" v-show="!shownView" class="relative flex min-h-0 flex-1 flex-col max-md:bg-card">
+            <HomeTalkBack :conversation="homeTalking" :sandbox-id="talk?.sandboxId" />
+            <HomeChatSlot v-if="!mobile" :key="`${sandbox.activeSandboxId.value}:${homeTalking.conversationId}`" />
+            <div v-else class="ground-card flex min-h-0 flex-1 bg-card">
+                <ChatPane :key="homeTalking.conversationId" :conversation="homeTalking" :focused="true" :closable="false" />
             </div>
-        </details>
-        <p v-if="!shownView && heldLine" class="shrink-0 border-b border-line px-4 py-2 text-xs text-muted" role="status">{{ heldLine }}</p>
-        <!-- A desktop lends the shell's chat panel this page (HomeChatSlot.vue); a phone, with no panel above its router,
-             draws the pane itself on the chat's own surface. Hidden, never unmounted, while a view stands in its place. -->
-        <HomeChatSlot
-            v-if="conversation && !mobile"
+        </div>
+        <HomeRoom
+            v-else-if="conversation"
             v-show="!shownView"
             :key="`${sandbox.activeSandboxId.value}:${conversation.conversationId}`"
+            :conversation="conversation"
+            :held="heldLine"
         />
-        <div v-else-if="conversation" v-show="!shownView" class="ground-card flex min-h-0 flex-1 bg-card">
-            <ChatPane
-                :key="`${sandbox.activeSandboxId.value}:${conversation.conversationId}`"
-                :conversation="conversation"
-                :focused="true"
-                :closable="false"
-            />
-        </div>
         <!-- Before the waits, as SandboxGate orders them: the hello already named the version and the routes, and an update
              that restarts the sandbox is followed on the update's own page rather than a connecting one. -->
         <div v-else-if="!shownView && daemonTooOld" class="flex min-h-0 flex-1 overflow-auto">

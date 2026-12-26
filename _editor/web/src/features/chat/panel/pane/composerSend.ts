@@ -480,7 +480,7 @@ export const useComposerSend = (host: SendHost) => {
             if (connected.value) {
                 return placeholderFor(intent.value, words.value);
             }
-            return plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder();
+            return words.value.invite ?? (plain ? t(`chat.composerIntent.plain.placeholderIdle`) : unconnectedPlaceholder());
         }),
         sendHint: computed((): TooltipValue => {
             if (!host.reachable.value) {

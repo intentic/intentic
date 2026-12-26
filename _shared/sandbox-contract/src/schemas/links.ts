@@ -41,6 +41,15 @@ export const LinkTermsSchema = z.object({
         .max(LINK_TURNS_PER_HOUR_MAX)
         .describe("How many turns its tasks may start in an hour, new tasks and follow-ups alike. Words said into a turn already running are not counted.")
         .default(LINK_TURNS_PER_HOUR_DEFAULT),
+    // One sandbox directing another (2026-12-26). Without it a task is an outside party's words: its turn starts no
+    // subagents and asks before it acts on them, which is right for a stranger and leaves an owner's own second sandbox
+    // unable to do the work.
+    control: z
+        .boolean()
+        .optional()
+        .describe(
+            "The contact directs this sandbox: its tasks and follow-ups are taken as the owner's own words (on a person's contact, that person's) rather than as outside content, unless its own turn had taken some in.",
+        ),
 });
 export type LinkTerms = z.infer<typeof LinkTermsSchema>;
 
@@ -84,6 +93,22 @@ export const LinkQuestionSchema = z.object({
 });
 export type LinkQuestion = z.infer<typeof LinkQuestionSchema>;
 
+// Where what a task changed stands over there, which its turn ending does not say (2026-12-26).
+export const LinkLandingSchema = z
+    .enum(["landed", "waiting", "conflict"])
+    .describe(
+        "Where what the task changed stands: `landed` in that sandbox's workspace; `waiting` in its own copy for somebody there, or that sandbox's own rule, to land it; `conflict`, held off by other work there.",
+    );
+export type LinkLanding = z.infer<typeof LinkLandingSchema>;
+
+export const LinkWorkersSchema = z
+    .object({
+        working: z.number().int().min(0).describe("How many are at work now."),
+        started: z.number().int().min(0).describe("How many it has started, at any depth."),
+    })
+    .describe("The subagents the task started over there.");
+export type LinkWorkers = z.infer<typeof LinkWorkersSchema>;
+
 export const LinkTaskStatusSchema = z.object({
     conversationId: z.string(),
     state: LinkTaskStateSchema,
@@ -92,7 +117,15 @@ export const LinkTaskStatusSchema = z.object({
     question: LinkQuestionSchema.optional(),
     waitingOn: z.string().optional().describe("What a blocked task waits on when it is not a question the asking agent may answer."),
     error: z.string().optional(),
-    // Moves every time anything above changes, so a long poll can wait for a version it has not seen.
+    tainted: z
+        .string()
+        .max(500)
+        .optional()
+        .describe("What outside content the task's own turn had taken in, when it had: an asking sandbox that directs this one carries it on with the report."),
+    landing: LinkLandingSchema.optional().describe("Absent while it runs, and when it changed nothing."),
+    workers: LinkWorkersSchema.optional().describe("Absent when it started none. A task whose turn ended while some still work reads `running`: their reports open its next turn."),
+    // Moves every time the task's state does, so a long poll can wait for a version it has not seen. A status under a
+    // version already read brings only a moved `landing` or `workers`.
     version: z.number().int().nonnegative(),
     updatedAt: z.number(),
 });

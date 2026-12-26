@@ -98,6 +98,8 @@ export interface ComposerWords {
      * mid-"turn". Absent reads as the developer's words.
      */
     readonly plain?: boolean;
+    /** What an empty box asks for where the chat is not talked to as itself (Home's room), over the words above. */
+    readonly invite?: string | undefined;
     /** When the spent allowance reopens, as the button and the limit card both say it (pickUpWhen); `scheduled` only. */
     readonly reopens?: string;
     /** A turn already waits on the limit here: it goes first when the allowance reopens, and the booked message after it. */
@@ -169,12 +171,14 @@ const PLACEHOLDER: Record<SendIntent, (words: ComposerWords) => string> = {
     later: () => t(`chat.composerIntent.placeholderLater`),
     scheduled: (words) => t(`chat.composerIntent.placeholderScheduled`, { when: words.reopens ?? `` }),
     idle: (words) =>
-        words.plain === true
+        words.invite ??
+        (words.plain === true
             ? t(`chat.composerIntent.plain.placeholderIdle`)
-            : t(`chat.composerIntent.placeholderIdle`, { provider: words.provider }),
+            : t(`chat.composerIntent.placeholderIdle`, { provider: words.provider })),
     parked: () => t(`chat.composerIntent.placeholderParked`),
     steer: (words) =>
-        words.plain === true ? t(`chat.composerIntent.plain.placeholderSteer`) : t(`chat.composerIntent.placeholderSteer`, { provider: words.provider }),
+        words.invite ??
+        (words.plain === true ? t(`chat.composerIntent.plain.placeholderSteer`) : t(`chat.composerIntent.placeholderSteer`, { provider: words.provider })),
     queue: (words) => (words.plain === true ? t(`chat.composerIntent.plain.placeholderQueue`) : t(`chat.composerIntent.placeholderQueue`)),
 };
 

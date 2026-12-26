@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { S2sPayload } from "@intentic/sandbox-contract/schemas/s2s";
 import { childReportPrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { linkedQuestionWords } from "@intentic/sandbox-contract/events/child-news";
-import { LINK_MAX_HOPS, type LinkTask, type LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
+import { LINK_MAX_HOPS, type LinkLanding, type LinkTask, type LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
 import { LINK_CONVERSATION_PREFIX, LINKED_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
@@ -12,6 +12,7 @@ import { noteQueuedReport } from "../agent/subagents/waiting/queued-reports.js";
 import {
     blockedMoveReporter,
     type LinkedChildBirth,
+    noteLinkedStanding,
     noteSpawnedChild,
     openLinkedChild,
     settleSpawnedChild,
@@ -49,7 +50,8 @@ import type { ReachAsPerson } from "./person-routes.js";
 //
 // The far side pushes each task's status (contact-children.ts), which moves the roster record as the task moves, and its
 // ending reaches the parent as a spawned child's does: a parked wait takes it, or it wakes the parent. The far side's
-// words are another sandbox's agent's, so they reach the parent as outside content.
+// words are another sandbox's agent's, so they reach the parent as outside content, unless that sandbox lets this one
+// direct it (StoredChild `directed`): then they are the owner's own agent's, and pass on only what its turn had taken in.
 
 // Characters of a report a wake says inline; the rest stays over there, and a wait hands it whole.
 const REPORT_CHARS = 4_000;
@@ -105,16 +107,33 @@ interface Engine extends ChildrenFile {
     readonly live: Map<string, Live>;
 }
 
-/** Where a linked task's work goes, in its parent's words. */
-const linkedLandingWords = (sandbox: string): string =>
-    `Its work stays in the sandbox "${sandbox}": it ran in that sandbox's own copy of its repos and lands there, under that sandbox's own rules, never into your checkout.`;
+/** Where a linked task's work goes, in its parent's words, and where it stands once that sandbox has said. */
+const linkedLandingWords = (sandbox: string, landing?: LinkLanding): string => {
+    const stays = `Its work stays in the sandbox "${sandbox}": it ran in that sandbox's own copy of its repos and lands there, under that sandbox's own rules, never into your checkout.`;
+    switch (landing) {
+        case undefined:
+            return stays;
+        case "landed":
+            return `${stays} It has landed there.`;
+        case "waiting":
+            return `${stays} It has not landed there yet: do not say it is in until it has.`;
+        case "conflict":
+            return `${stays} It has not landed there: it clashes with other work, and a follow-up can have it resolved.`;
+    }
+};
 
 const reportCut = (report: string, childId: string): string =>
     report.length <= REPORT_CHARS ? report : `${report.slice(0, REPORT_CHARS)}… (cut here: wait(target: "${childId}") returns its whole report)`;
 
-// The source a linked task's words are marked with, wherever they reach this sandbox.
-const outsideFrom = (stored: Pick<StoredChild, "sandbox" | "via">): string =>
-    `the report of a task ${stored.via === "contact" ? "the contact" : "the sandbox"} "${stored.sandbox}" ran`;
+// The source a linked task's words are marked with, wherever they reach this sandbox: that sandbox, and what its own turn
+// had taken in. A sandbox this one directs is marked only for the second, as a child spawned here is.
+const outsideFrom = (stored: Pick<StoredChild, "sandbox" | "via" | "directed" | "tainted">): string | undefined => {
+    const from = `the report of a task ${stored.via === "contact" ? "the contact" : "the sandbox"} "${stored.sandbox}" ran`;
+    if (stored.directed !== true) {
+        return from;
+    }
+    return stored.tainted === undefined ? undefined : `${from}, whose own turn had taken in ${stored.tainted}`;
+};
 
 const birthOf = (stored: AskedChild, status: LinkedChildBirth["status"], again: boolean): LinkedChildBirth => ({
     id: stored.id,
@@ -125,6 +144,8 @@ const birthOf = (stored: AskedChild, status: LinkedChildBirth["status"], again: 
         ...opt("sandboxId", stored.sandboxId),
         conversationId: stored.remote,
         ...opt("contact", stored.contact),
+        ...opt("landing", stored.landing),
+        ...opt("workers", stored.workers),
     },
     status,
     ...opt("again", again ? (true as const) : undefined),
@@ -143,7 +164,7 @@ const sayToParent = async (engine: Engine, stored: StoredChild, prompt: string, 
         conversationId: stored.parent,
         prompt,
         voice: "sandbox",
-        outside: outsideFrom(stored),
+        ...opt("outside", outsideFrom(stored)),
         profile,
         messageId,
         source: "links",
@@ -156,18 +177,25 @@ const sayToParent = async (engine: Engine, stored: StoredChild, prompt: string, 
 };
 
 // The task settled over there: filed before the record ends (a restart finds the report), which reaches the parent unless a wait took it.
-const settle = async (engine: Engine, child: Live, status: "completed" | "failed" | "killed", closing: string, error?: string): Promise<void> => {
+// `heard`: the parent ended it itself, so its ending is filed as handed over and wakes nobody.
+const settle = async (engine: Engine, child: Live, status: "completed" | "failed" | "killed", closing: string, error?: string, heard?: true): Promise<void> => {
     const { stored } = child;
     const { conversations, logger } = engine.deps;
     // A contact's task names the files it sent back bound to it (contact-children.ts heardFiles) under its own words.
     const report = [closing, returnedWords(stored.sandbox, stored.returned) ?? ""].filter((part) => part !== "").join("\n\n");
     child.report = report;
     // The far side's words reach the parent's live turn whichever door hands them over.
-    markConversationTaint(stored.parent, outsideFrom(stored));
+    const outside = outsideFrom(stored);
+    if (outside !== undefined) {
+        markConversationTaint(stored.parent, outside);
+    }
     if (stored.settledAt === undefined) {
         stored.settledAt = Date.now();
         stored.report = report === "" ? undefined : report;
         await engine.put(stored).catch((failure: Error) => logger.warn({ err: failure, child: stored.id }, "linked task: its ending was not filed"));
+    }
+    if (heard === true) {
+        subagentEndingReporter(conversations, stored.id)();
     }
     settleSpawnedChild(conversations, stored.id, { status, report, ...opt("error", error) });
     const reported = subagentEndingReporter(conversations, stored.id);
@@ -182,7 +210,7 @@ const settle = async (engine: Engine, child: Live, status: "completed" | "failed
         failed: status !== "completed",
         report: [reportCut(report, stored.id), ...ended].filter((part) => part !== "").join("\n\n"),
         verification: undefined,
-        landing: linkedLandingWords(stored.sandbox),
+        landing: linkedLandingWords(stored.sandbox, stored.landing),
     });
     const said = await sayToParent(engine, stored, prompt, messageId);
     if (said === "queued") {
@@ -254,7 +282,8 @@ const contactEngineOf = (engine: Engine, sends: ContactSends): ContactEngine => 
     drop: engine.drop,
     open: (stored, status, again) => openRecord(engine, stored, status, again),
     take: (child, status) => take(engine, child, status),
-    settle: (child, status, report, error) => settle(engine, child, status, report, error),
+    settle: (child, status, report, error, heard) => settle(engine, child, status, report, error, heard),
+    standing: (stored) => noteLinkedStanding(engine.deps.conversations, stored.id, birthOf(stored, "running", true).linked),
     note: (childId, summary) => noteSpawnedChild(engine.deps.conversations, childId, { summary }),
     tell: async (child, words) => void (await sayToParent(engine, child.stored, words, `linked-files-${randomUUID()}`)),
     taint: taintOf,
@@ -353,7 +382,7 @@ export const createLinkedChildren = (deps: LinkedChildrenDeps): LinkedChildren =
         },
         landing: (childId) => {
             const child = engine.live.get(childId);
-            return child === undefined ? undefined : linkedLandingWords(child.stored.sandbox);
+            return child === undefined ? undefined : linkedLandingWords(child.stored.sandbox, child.stored.landing);
         },
         heard: async (contactId, requestId, status) => void (await withContact(contacts(), (reach) => heardUpdate(reach, contactId, requestId, status))),
         refused: async (contactId, payload, reason) => void (await withContact(contacts(), (reach) => heardRefusal(reach, contactId, payload, reason))),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { browserOwnsClick, MarkdownParts, parseLoopbackLink, useDevice } from "@intentic/ui";
+import { MarkdownParts, useDevice } from "@intentic/ui";
 import { formatClock, formatDateTime } from "@intentic/ui/format";
 import { copyCodeFromEvent } from "@intentic/ui/markdown";
 import { basename } from "@intentic/ui/path";
@@ -10,15 +10,13 @@ import { attachmentPreview } from "../drafts/attachmentPreviews";
 import { errandLine, errandOf } from "../../../models/conversations/run/errands";
 import { allowedAsStep, changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
 import { pinPrompt } from "./promptPins";
+import { pressProse } from "./prosePress";
 import { watchClamp } from "./clampWatch";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
 import { useMarkdown } from "../../../lib/markdown/useMarkdown";
 import { prosePicture } from "../../../models/workspace/home/thumbnails";
 import { useShieldedMarks } from "../panel/privacy/useShieldedWords";
-import { openFileRefFromEvent } from "../../../models/workspace/files/openFileRef";
-import { claimInText, openClaimed, openClaimedLinkFromEvent } from "../../../workbench/side/sideLinks";
-import { openLoopbackPreview } from "../../../models/terminal/portPreview";
-import { runnerOf } from "../../../models/placement/runnerPlacement";
+import { claimInText, openClaimed } from "../../../workbench/side/sideLinks";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useAudience } from "../../../app/useAudience";
@@ -151,23 +149,7 @@ const shielded = useShieldedMarks(body, () => props.message.role === `assistant`
 
 // Delegated listener for markdown's copy buttons, file links and links a side view claims (inside v-html); bound to
 // press, since a live rerender can destroy the button before click fires.
-const onMarkdownClick = (event: MouseEvent): void => {
-    copyCodeFromEvent(event);
-    openFileRefFromEvent(event);
-    openClaimedLinkFromEvent(event);
-    // What no side view claimed, and no modified click (the browser's own), falls to the loopback rule below.
-    if (event.defaultPrevented || event.button !== 0 || browserOwnsClick(event)) {
-        return;
-    }
-    // A `localhost` link an agent wrote names the sandbox's own loopback, dead from here: opened through the sandbox's
-    // forwarded port instead, as the terminal does: the runner's, for a conversation that runs on one.
-    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>(`a[href]`) : null;
-    const local = link === null ? undefined : parseLoopbackLink(link.href);
-    if (local !== undefined) {
-        event.preventDefault();
-        openLoopbackPreview(local, runnerOf(conversation.value.conversationId));
-    }
-};
+const onMarkdownClick = (event: MouseEvent): void => pressProse(event, conversation.value.conversationId);
 
 // Status line shows for the whole live turn, not just before the first token, since the model can go quiet
 // mid-tool-call. Reads the conversation's streaming flag, not this message's. A turn a person ended shows it too, parked

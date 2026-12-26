@@ -42,11 +42,15 @@ export const grantWord = (kind: S2sGrantKind): string => {
 };
 
 /** The grants that are on, as a list: "message, report, hand tasks", or that it may do nothing here. Files it may also
- * change read as changing them. */
+ * change read as changing them, and tasks taken as the owner's own as directing the work. */
 export const grantsLine = (grants: S2sGrantsInput): string => {
     const on = grantsOn(grants);
-    const word = (kind: S2sGrantKind): string =>
-        kind === `files` && grants.files?.write === true ? t(`sandbox.messages.grants.words.filesWrite`) : grantWord(kind);
+    const word = (kind: S2sGrantKind): string => {
+        if (kind === `files` && grants.files?.write === true) {
+            return t(`sandbox.messages.grants.words.filesWrite`);
+        }
+        return kind === `task` && grants.task?.control === true ? t(`sandbox.messages.grants.words.control`) : grantWord(kind);
+    };
     return on.length === 0 ? t(`sandbox.messages.grants.none`) : on.map(word).join(`, `);
 };
 

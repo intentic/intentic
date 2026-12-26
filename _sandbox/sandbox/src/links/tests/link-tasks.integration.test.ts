@@ -21,6 +21,7 @@ import {
     noteLinkCardSettled,
     noteLinkTurnAwaiting,
     noteLinkTurnSettled,
+    noteLinkTurnStarted,
     PERSON_TERMS,
     startUnstartedTasks,
     statusAfter,
@@ -56,7 +57,7 @@ const setup = async (terms: Parameters<typeof contactOf>[0] = {}, daemon: Daemon
     const { conversations } = memoryFleet();
     const said: Said[] = [];
     const replies: unknown[] = [];
-    const stops: unknown[] = [];
+    const stops: string[] = [];
     const notices: PushNotification[] = [];
     const deps: LinkTaskDeps = {
         links,
@@ -73,11 +74,8 @@ const setup = async (terms: Parameters<typeof contactOf>[0] = {}, daemon: Daemon
                 replies.push(reply);
                 return "settled";
             },
-            stop: async (target) => {
-                stops.push(target);
-                return { stopped: true };
-            },
         },
+        stop: async (conversationId) => void stops.push(conversationId),
     };
     // A live run of the conversation parked on these rows, as the turn engine holds it.
     const holdRun = (conversationId: string, held: Partial<LiveRun>): void => {
@@ -214,7 +212,7 @@ test("a task's turn ending is its report; a task its asker stopped stays stopped
     const other = ok(await askTask(deps, link, asked("r2")));
     const running = await filed("r2");
     expect(await stopTask(deps, link, running)).toMatchObject({ state: "stopped" });
-    expect(stops).toEqual([{ conversationId: other.conversationId, live: true }]);
+    expect(stops).toEqual([other.conversationId]);
     await noteLinkTurnSettled(deps, { conversationId: other.conversationId, run: "run-2", actor: undefined, speaker: undefined, failure: undefined, closing: "half done" });
     expect(await deps.links.task(link.id, { requestId: "r2" })).toMatchObject({ state: "stopped", report: "half done" });
     // A conversation no contact opened is none of this module's business.
@@ -337,4 +335,25 @@ test("a task filed before a restart by a contact no longer let in fails at boot 
         state: "failed",
         error: "It could not start here: eve@acme.test is not a member of this sandbox any more.",
     });
+});
+
+test("a stop that comes while the task's turn is starting stands: that turn is stopped as it starts, and no start but a person's makes it run again", async () => {
+    const book: { stop?: () => Promise<void> } = {};
+    const { deps, link, stops, filed } = await setup({}, {
+        say: async () => {
+            await book.stop?.();
+            return { delivered: "started", run: "run-1" };
+        },
+    });
+    book.stop = async () => void (await stopTask(deps, link, await filed("r1")));
+    const status = ok(await askTask(deps, link, asked("r1")));
+    expect(status.state).toBe("stopped");
+    // Once for the stop itself, which found no turn yet, and once for the turn it raced.
+    expect(stops).toEqual([status.conversationId, status.conversationId]);
+
+    const started = { conversationId: status.conversationId, prompt: "", resume: undefined, errand: undefined };
+    await noteLinkTurnStarted(deps, { ...started, speaker: { kind: "program", token: "dev (contact)" } });
+    expect((await filed("r1")).state).toBe("stopped");
+    await noteLinkTurnStarted(deps, { ...started, speaker: { kind: "person", email: "ada@acme.test" } });
+    expect((await filed("r1")).state).toBe("running");
 });

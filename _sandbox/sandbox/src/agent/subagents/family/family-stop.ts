@@ -1,7 +1,6 @@
 import type { AgentFamilyStopped } from "@intentic/sandbox-contract/schemas/agents";
-import type { Services } from "../../../composition.js";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
-import { cancelFamily, familyOf } from "./child-cancel.js";
+import { cancelFamily, type FamilyDeps, familyOf } from "./child-cancel.js";
 import { markFamilyEnded } from "./family-cancel.js";
 import { haltConversation } from "../../../conversations/actor/conversation-halt.js";
 import { quietHalted } from "./halt-quiet.js";
@@ -14,10 +13,11 @@ import { stopScriptRun } from "../workflows/script-runs.js";
 // and a child stopped by hand only that child: a workflow run starts the next worker as each one stops, and a parent woken
 // by a stopped child's ending may start another. Both are what this press ends (2026-11-22: a run on marta kept starting
 // workers while its owner stopped them one by one, until the agent was told in words to stop). The card stays on the
-// board; the conversations below it keep what they wrote.
+// board; the conversations below it keep what they wrote. A sandbox that handed a task over stops it the same way
+// (links/link-tasks.ts stopTask).
 
 /** Stops everything a conversation has going and everything below it; never throws for a part that had already ended. */
-export const stopFamily = async (services: Services, conversationId: string): Promise<AgentFamilyStopped> => {
+export const stopFamily = async (services: FamilyDeps, conversationId: string): Promise<AgentFamilyStopped> => {
     // Read before the runs stop and again after, so a worker a run started between the two is in the family it stops.
     const before = familyOf(services, [conversationId]);
     const runs = stopRunsOf([conversationId, ...before.members.map(({ child }) => child)], "owner");
@@ -28,7 +28,7 @@ export const stopFamily = async (services: Services, conversationId: string): Pr
     const turn = liveRunOf(services.conversations, conversationId) === undefined ? false : (await services.turns.stop({ conversationId, live: true })).stopped;
     const cancelled = await cancelFamily(services, familyOf(services, [conversationId]), "stopped");
     await quietHalted(services, conversationId, "person");
-    services.logger.info({ conversationId, turn, runs, agents: cancelled.length }, "family stop: a person stopped a conversation and everything it started");
+    services.logger.info({ conversationId, turn, runs, agents: cancelled.length }, "family stop: a conversation and everything it started were stopped");
     return { turn, runs, agents: cancelled.length };
 };
 

@@ -1,4 +1,4 @@
-import { LinkTaskSchema, type LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
+import { LinkLandingSchema, LinkTaskSchema, type LinkTaskStatus, LinkWorkersSchema } from "@intentic/sandbox-contract/schemas/links";
 import { z } from "zod";
 import { opt } from "../opt.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -31,6 +31,11 @@ const StoredChildSchema = z.object({
     via: z.enum(["person", "contact"]).optional(),
     person: z.string().optional(),
     contact: z.string().optional(),
+    // (2026-12-26) The contact lets this sandbox direct it, and a person signed in to both made the contact: its report is
+    // one of the owner's own agents', carrying outside content only where its turn had taken some in (`tainted`, on file
+    // for a report a restart left unsaid).
+    directed: z.literal(true).optional(),
+    tainted: z.string().optional(),
     // The far side's conversation: absent only between filing the task and the far side taking it.
     remote: z.string().optional(),
     // The ask as handed over, kept until the far side answers it: a restart in between asks again under the same request
@@ -40,6 +45,12 @@ const StoredChildSchema = z.object({
     description: z.string().optional(),
     startedAt: z.number(),
     settledAt: z.number().optional(),
+    // Cancelled here while its request still waited to be taken: it ended then, whatever that sandbox does until the stop
+    // reaches it.
+    cancelled: z.literal(true).optional(),
+    // Where its work stands over there, and the subagents it started, as the far side last said.
+    landing: LinkLandingSchema.optional(),
+    workers: LinkWorkersSchema.optional(),
     // The report it settled on, cut to what the far side keeps, so a wait after a restart still hands it.
     report: z.string().optional(),
     // The last status version a contact pushed for it, so an update heard again after a restart moves nothing.

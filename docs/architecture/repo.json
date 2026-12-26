@@ -913,6 +913,7 @@
             "name": "Other sandboxes",
             "oneLiner": "Messages, files and tasks between sandboxes.",
             "tasks": [
+                "one-assistant",
                 "between-sandboxes",
                 "fleet"
             ],

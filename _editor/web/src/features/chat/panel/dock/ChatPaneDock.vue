@@ -12,7 +12,8 @@ import ChatPaneLines from "./ChatPaneLines.vue";
 // offered as it closed (ChatLeftOpen), and what the agent waits on them for (ChatWaitingBar), in a subagent's chat too, since a
 // permission there is the reader's. The scratch pad's one-line bar (`quick`) has room for the first alone.
 
-defineProps<{ quick: boolean; canDrive: boolean }>();
+// Home's room lists what is at work itself (`lists`), so the line saying what the turn left running would say it twice.
+defineProps<{ quick: boolean; canDrive: boolean; lists?: boolean }>();
 // The plan's two answers, done by the composer (composerSend), whose box holds the notes either one may carry; and a line
 // here having sent a message of its own, for the pane to follow the turn it starts.
 const emit = defineEmits<{ approve: []; keepPlanning: []; sent: [] }>();
@@ -22,7 +23,7 @@ const emit = defineEmits<{ approve: []; keepPlanning: []; sent: [] }>();
     <ChatDock>
         <ChatPaneLines />
         <slot />
-        <ChatLeftRunning v-if="!quick" />
+        <ChatLeftRunning v-if="!quick && !lists" />
         <ChatLeftOpen v-if="!quick && canDrive" @answered="emit(`sent`)" />
         <ChatWaitingBar v-if="!quick" :can-drive="canDrive" @approve="emit(`approve`)" @keep-planning="emit(`keepPlanning`)" />
     </ChatDock>

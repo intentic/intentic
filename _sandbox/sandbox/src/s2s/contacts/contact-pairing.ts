@@ -70,10 +70,12 @@ const filePaired = async (core: ContactsCore, pairing: Pairing): Promise<Contact
         grants: grantsFor(pairing.grants, pairing.scope),
         ...opt("theirGrants", pairing.theirGrants),
         vouchedSandbox: pairing.document.sandbox,
+        // One a request made before is a pairing from here on: a person signed in to both has spoken for it.
+        origin: "paired" as const,
     };
     const row = await core.deps.store.put(
         held === undefined
-            ? core.newRow({ address, document: pairing.document, scope: pairing.scope, origin: "paired", ...fields })
+            ? core.newRow({ address, document: pairing.document, scope: pairing.scope, ...fields })
             : core.touch(cleared(repinned(held, pairing.document), ["note", "pending", "heldFrom"]), fields),
     );
     await core.deps.secrets.setTheirs(row.id, pairing.wake);

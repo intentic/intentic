@@ -112,9 +112,22 @@ const props = defineProps<{
     // overflow and hands-free voice. The model and its effort stay, since they decide how the agent answers, and a
     // control set away from its default still rides the row, since it changes what Send does.
     strip?: boolean;
+    // What an empty box asks for, in place of the composer's own invitation: Home's room (the `room` slot).
+    invite?: string;
 }>();
+// HOME'S ROOM (features/home/room/HomeRoom.vue) is this pane with something else where the messages stand: its own list of
+// what the person asked for, a line at the head of the box and one under it. The chat is the same, down to the draft and
+// the cards waiting on them; only the transcript and what reads it are withheld, as they are from the strip.
+const slots = defineSlots<{
+    room?: (view: { readonly first: { unset: boolean; providerName: string; plain: boolean; onCompose: (prompt: string) => void } }) => unknown;
+    ear?: () => unknown;
+    foot?: (line: { readonly block: string | undefined }) => unknown;
+}>();
+const inRoom = computed(() => slots.room !== undefined);
+const withheldTurns = computed(() => props.strip === true || inRoom.value);
 // Working in a pane focuses it (a click, or the caret arriving via Tab or a closed picker); the × ends the column.
-const emit = defineEmits<{ focus: []; close: [] }>();
+// `talk`, from the room: an ask is wanted where it was made, which is the conversation's own page.
+const emit = defineEmits<{ focus: []; close: []; talk: [] }>();
 
 // The prop as a ref, for the view and composables that follow this pane from one chat to the next.
 const chat = computed(() => props.conversation);
@@ -191,7 +204,7 @@ const { pin } = usePaneScroll({
     streaming,
     grow,
 });
-provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin }); // every ask, for the dock over the composer and the rows it stubs
+provideAskDock({ view: paneView, canDrive: () => readOnly.value === undefined, pin, toChat: () => (inRoom.value ? () => emit(`talk`) : undefined) }); // every ask, for the dock over the composer and the rows it stubs
 const { takeFocus, closeHint } = usePaneFocus({
     focused: () => props.focused,
     raise: () => emit(`focus`),
@@ -334,6 +347,7 @@ const composerSend = commands.intercept(useComposerSend({
         // A never-answered prompt's edit replaces only itself, whatever notices of refused attempts sit under it.
         editDropped: props.conversation.transcript.editAnswered.value ? props.conversation.transcript.doomed.value.size : 1,
         plain: plainWords.value,
+        invite: props.invite,
     })),
     pin,
     refocus: () => {
@@ -522,7 +536,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 <template>
     <div
         class="chat-pane @container relative flex min-h-0 min-w-0 flex-1 flex-col"
-        :class="{ 'chat-pane-on': focused }"
+        :class="{ 'chat-pane-on': focused, 'chat-pane-room': inRoom }"
         @pointerdown="takeFocus"
         @focusin="takeFocus"
         @dragenter="staging.onDragEnter"
@@ -551,14 +565,15 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <!-- The gap below the composer is the footer's own padding, inside the scroller: a margin outside it cut the composer's shadow off flat at the card's
              edge. On a desktop it runs 8px on under the status bar (ChatPaneStatus's `-mt-2`), since the shadow reaches ~22px down. -->
         <!-- `.chat-scroller` is the IntersectionObserver root each prompt uses to tell if it's pinned. Never a flex column growing inside another, whose layout Chromium cannot reuse: one key typed laid out all 214 rows of a long chat again (2026-12-22). -->
-        <div ref="scroller" data-opens-at-end :class="['chat-scroller flex-1', strip ? 'overflow-visible' : 'overflow-x-hidden overflow-y-auto']">
-            <div ref="content" class="flex min-h-full min-w-0 flex-col">
+        <div ref="scroller" data-opens-at-end :class="['chat-scroller flex-1', strip ? 'overflow-visible' : inRoom ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto']">
+            <div ref="content" class="flex min-w-0 flex-col" :class="inRoom ? 'h-full' : 'min-h-full'">
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
-                <ChatPaneTurns v-if="!strip">
+                <ChatPaneTurns v-if="!withheldTurns">
                     <template #empty>
                         <ChatPaneEmpty :unset="modelReading.unset" :provider-name="providerName" :plain="plainWords" @compose="composeStarter" />
                     </template>
                 </ChatPaneTurns>
+                <slot name="room" :first="{ unset: modelReading.unset, providerName, plain: plainWords, onCompose: composeStarter }" />
 
                 <!-- The composer and its gating notices; last row of the transcript, stuck to the bottom edge, rather than a separate band.
                      A floor of the notification lane (laneSeat.ts), which stands above it where a narrow window puts it in the lane's column. -->
@@ -566,7 +581,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                     ref="footer"
                     data-lane-floor
                     class="chat-footer sticky bottom-0 z-10 mx-auto flex w-full max-w-[calc(var(--chat-measure,48rem)+3rem)] flex-col gap-2"
-                    :class="strip ? 'chat-footer-strip' : ['px-2 pt-3', mobile ? 'pb-2' : connected ? 'pb-5' : 'pb-3']"
+                    :class="strip ? 'chat-footer-strip' : ['px-2', inRoom ? 'pt-0' : 'pt-3', mobile ? 'pb-2' : connected ? 'pb-5' : 'pb-3']"
                 >
                     <!-- The composer stands whatever this chat can send with (no model: ChatPaneNotices), unless the reader cannot drive. -->
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
@@ -581,7 +596,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             <template #command><ChatCommandResult v-if="composing" /></template>
                             <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
                             <template #dock>
-                                <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
+                                <ChatPaneDock :quick="strip" :lists="inRoom" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
                                     <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
                                     <ChatContinueStrip
                                         v-if="!subagentOf && !strip && !readOnly"
@@ -602,7 +617,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             <!-- What waits for the next turn: the conversation's queue, the same in every window. What the queue holds is drawn
                                  at the transcript's foot (ChatPaneTurns); with no transcript, here, a line each. -->
                             <template #queue>
-                                <ChatHeldMessages v-if="composing && strip" compact />
+                                <ChatHeldMessages v-if="composing && withheldTurns" compact />
                                 <ChatQueue v-if="composing" />
                             </template>
                             <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->
@@ -633,6 +648,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                 @submit.prevent="submit()"
                             >
                                 <!-- The getting-started mark for the first agent, on the composer that sends it; the board's slot outranks it when both are on screen. -->
+                                <slot name="ear" />
                                 <TourMark v-if="!strip" step="agent" place="composer" :priority="2" side="top" class="absolute -top-2 right-3 z-10" />
                                 <ChatMentionPopover
                                     v-if="mentionOpen"
@@ -764,7 +780,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                             <ComposerFreshPill :fresh="fresh" :steered="steered" :plain="plainWords" />
 
                                             <!-- A home's landing, which is nobody's to answer: said on the row, never pressed. -->
-                                            <ComposerLandPill v-if="landing.home.value !== undefined" :home="landing.home.value" :plain="plainWords" />
+                                            <ComposerLandPill v-if="landing.home.value !== undefined && !inRoom" :home="landing.home.value" :plain="plainWords" />
                                         </div>
 
                                         <!-- Files from this device; the same chips as a drop or a paste, since one `attach` serves all three. -->
@@ -902,16 +918,18 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             </p>
                         </template>
                     </template>
+                    <slot name="foot" :block="subagentOf || readOnly ? undefined : statusBlock" />
                 </div>
+                <div v-if="inRoom" class="home-room-floor" aria-hidden="true"></div>
             </div>
         </div>
 
         <!-- "Should have been masked" beside a value selected in one message: the press floats over the transcript, mounted once per pane. -->
-        <LeakSelectionReport v-if="!strip" :root="scroller" :conversation-id="conversation.conversationId" />
+        <LeakSelectionReport v-if="!withheldTurns" :root="scroller" :conversation-id="conversation.conversationId" />
 
         <!-- The pane's status bar, outside the scroller: about the pane (context, subscription, daemon liveness), not the message. Withheld
              from the strip; its hints and refusals say nothing where the subagent bar or the read-only line stands in the composer's place. -->
-        <ChatPaneStatus v-if="connected && !strip" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
+        <ChatPaneStatus v-if="connected && !withheldTurns" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
         <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
         <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? settingsAnchor)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">

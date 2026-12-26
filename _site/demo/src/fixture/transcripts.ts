@@ -10,6 +10,7 @@ import {
 } from "./specimen";
 import { CONTACT_TASK_CHAT_ID, contactTaskTranscript } from "./specimens/contactTask";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { handedOnTranscript } from "./home/handedOn";
 import { homeStoryOf } from "./home/recording";
 import type { HomeSandbox } from "./home/sandboxes";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -752,6 +753,10 @@ export const transcriptFor = (id: string, sandbox: HomeSandbox): SandboxHandlerO
                   from: 0,
                   more: false,
               };
+    }
+    const handed = homeRecording ? handedOnTranscript(id, Date.now()) : undefined;
+    if (handed !== undefined) {
+        return { provider: `claude`, harness: `claude-code`, account: `acc_claude_demo`, messages: handed, from: 0, more: false };
     }
     const transcript = TRANSCRIPTS[id];
     return { ...(transcript === undefined ? { messages: [] } : quietly(id, transcript)), from: 0, more: false };

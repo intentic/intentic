@@ -31,6 +31,8 @@ export interface DeliveryHost {
     readonly lookup: (id: string) => WakeConversation | undefined;
     /** The chat in front of the reader, while this window is on screen. */
     readonly focused: () => WakeConversation | undefined;
+    /** The person's assistant, while Home is on screen: there everything said is said to it. */
+    readonly assistant: () => WakeConversation | undefined;
     /** Starts a new session with these words, or empty; answers its id. */
     readonly startNew: (text: string) => string;
     /** Sends the words on in a conversation (shown, its turn started or the words queued). */
@@ -104,7 +106,9 @@ export class WakeDelivery {
             this.pending.value = { text: request.text, to, instead: undefined, until: undefined, switched: false };
             return;
         }
-        const asked = askedForNew(request.text);
+        const situation = this.situation();
+        // On Home there is no session to ask for: "new session" is one more thing the assistant sorts out.
+        const asked = situation.assistant === undefined ? askedForNew(request.text) : undefined;
         const text = asked?.request ?? request.text;
         if (asked !== undefined && text === ``) {
             // "Leon, new session" with nothing yet to put in it: open it, and take the next phrase as its request.
@@ -114,8 +118,7 @@ export class WakeDelivery {
             track(`voice_wake_routed`, { kind: `new`, why: `asked`, empty: true });
             return;
         }
-        const situation = this.situation(asked !== undefined);
-        const route = routeWake(situation);
+        const route = routeWake({ ...situation, askedForNew: asked !== undefined });
         const instead = alternativeOf(route, situation);
         this.pending.value = {
             text,
@@ -182,15 +185,16 @@ export class WakeDelivery {
         this.pending.value = undefined;
     }
 
-    private situation(askedForNewSession: boolean): WakeSituation {
+    private situation(): WakeSituation {
         const thread = this.thread.value;
         const open = thread === undefined ? undefined : this.host.lookup(thread.id);
         return {
             now: this.host.now(),
-            askedForNew: askedForNewSession,
+            askedForNew: false,
             // The words the last request carried may not be in its transcript yet: the request is itself something said.
             thread: open === undefined || thread === undefined ? undefined : { ...open, lastSaidAt: Math.max(open.lastSaidAt ?? 0, thread.at) },
             onScreen: this.host.focused(),
+            assistant: this.host.assistant(),
         };
     }
 

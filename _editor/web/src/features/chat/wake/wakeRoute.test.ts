@@ -34,8 +34,14 @@ test.each<[string, Partial<WakeSituation>, object]>([
     [`a chat on screen that is working, however old`, { onScreen: target(`b`, 90, { running: true }) }, onScreen(`continue`)],
     [`not a chat just past the follow-up time`, { onScreen: target(`b`, FOLLOW_UP_MS / 60_000) }, NEW],
     [`not an empty one`, { onScreen: target(`b`) }, NEW],
+    [
+        `the assistant on Home, whatever else is under way`,
+        { askedForNew: true, thread: target(`a`, 1), onScreen: target(`b`, 1), assistant: target(`home`) },
+        { kind: `continue`, id: `home`, why: `home` },
+    ],
+    [`the card the assistant waits on, however long`, { assistant: target(`home`, 400, { asking: true }) }, { kind: `answer`, id: `home`, why: `home` }],
 ])(`goes to %s`, (_name, facts, route) => {
-    expect(routeWake({ now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, ...facts })).toEqual(route as never);
+    expect(routeWake({ now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, assistant: undefined, ...facts })).toEqual(route as never);
 });
 
 test.each<[string, Partial<WakeSituation>, object | undefined]>([
@@ -44,7 +50,7 @@ test.each<[string, Partial<WakeSituation>, object | undefined]>([
     [`else the chat on screen`, { onScreen: target(`b`, 40) }, onScreen(`continue`)],
     [`nothing where there is no chat`, {}, undefined],
 ])(`offers %s`, (_name, facts, route) => {
-    const situation: WakeSituation = { now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, ...facts };
+    const situation: WakeSituation = { now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, assistant: undefined, ...facts };
     expect(alternativeOf(routeWake(situation), situation)).toEqual(route as never);
 });
 

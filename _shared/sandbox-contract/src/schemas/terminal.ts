@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BrowserDownloadSchema, BrowserFileChooserSchema, BrowserPermissionAskSchema, BrowserRecordingSchema } from "./browser-tools.js";
+import { LinkLandingSchema, LinkWorkersSchema } from "./links.js";
 import { SubagentWaitSchema } from "./subagent-wait.js";
 // Every live surface the sandbox's one global panel can show: tmux sessions, plus the agent's browser (not a terminal,
 // but the same question, what is running and can I look at it).
@@ -436,6 +437,8 @@ export const SubagentSessionSchema = z.object({
                 .describe(
                     "Handed to a contact, not over a link card: the contact's id here. A task waiting for its owner is allowed on this sandbox's contact over there, on its Messages tab; `conversationId` is empty until the far side says which conversation it opened.",
                 ),
+            landing: LinkLandingSchema.optional().describe("Where what it changed stands over there, once it said. Absent while it runs, and when it changed nothing."),
+            workers: LinkWorkersSchema.optional().describe("The subagents it started over there, as it last said."),
         })
         .optional()
         .describe("For a task handed to another sandbox: which one, and the conversation it runs in there."),

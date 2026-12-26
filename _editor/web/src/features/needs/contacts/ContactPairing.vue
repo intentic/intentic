@@ -53,6 +53,8 @@ const NO_ROLE = ``;
 const actsAs = ref<string | undefined>(NO_ROLE);
 const approve = ref(true);
 const turnsPerHour = ref(LINK_TURNS_PER_HOUR_DEFAULT);
+// Whether what this sandbox asks for there is taken as the owner's own words.
+const control = ref(false);
 // Whether this sandbox may read the far one's records (its conversations, logs and diagnostics).
 const records = ref(false);
 // Whether this sandbox may operate the far one: run commands and read and write files there, as its owner's terminal would.
@@ -98,6 +100,9 @@ const grantsThere = (): S2sGrantsInput => {
     if (actsAs.value !== undefined && actsAs.value !== NO_ROLE) {
         task.actsAs = actsAs.value;
     }
+    if (control.value) {
+        task.control = true;
+    }
     return { message: true, wake: true, records: records.value, operate: operate.value, task };
 };
 
@@ -140,6 +145,10 @@ const pair = (): void => {
             <label class="flex items-center gap-2 text-xs text-content">
                 <ToggleSwitch v-model="approve" />
                 {{ t(`needs.contactPairing.askFirst`) }}
+            </label>
+            <label class="flex items-center gap-2 text-xs text-content">
+                <ToggleSwitch v-model="control" data-pair-control />
+                {{ t(`needs.contactPairing.control`) }}
             </label>
             <label class="flex items-center gap-2 text-xs text-content">
                 <input v-model.number="turnsPerHour" type="number" min="1" :max="LINK_TURNS_PER_HOUR_MAX" :class="ui.input({ size: `sm` }, `w-20`)" />

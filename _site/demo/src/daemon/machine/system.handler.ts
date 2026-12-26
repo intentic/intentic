@@ -7,9 +7,11 @@ import { DESK_SANDBOX_NAME } from "../../fixture/desk";
 import { demoCommandSaid, demoDevices, demoEgressOwnerKeys, switchDemoPairings } from "../../fixture/devices";
 import { demoBrowsingHistory, demoForgetBrowsing, demoSearchSuggestions } from "../../fixture/browsing/history";
 import { inProcessSubagents } from "../../fixture/fleet";
+import { handedOnSessions } from "../../fixture/home/handedOn";
+import { homeSandboxOf } from "../../fixture/home/sandboxAt";
 import { demoMetrics } from "../../fixture/metrics";
 import { demoDiskPressure, demoStorageCancel, demoStorageClean, demoStorageReport, demoStorageScan } from "../../fixture/storage";
-import { demoQuiet, deskEdition } from "../../mode";
+import { demoQuiet, deskEdition, homeRecording } from "../../mode";
 import { demoBootedAt } from "../../outage";
 import { agentFlow, sandboxFlow } from "./deviceFlows";
 import { devRebuildCommand, restartDemoCheckout } from "../checkout/rebuild";
@@ -186,7 +188,12 @@ export const systemDoors = {
             ? refuse(`ImageMagick (color depth=q16) ended as it started: display-im7.q16: unable to open X server \`' @ error/display.c/DisplayImageCommand/412.`, 502)
             : { ok: true as const };
     },
-    subagents: () => ({ sessions: deskEdition || demoQuiet() ? [] : inProcessSubagents(STARTED_AT) }),
+    subagents: (_input, call) => ({
+        sessions: [
+            ...(deskEdition || demoQuiet() ? [] : inProcessSubagents(STARTED_AT)),
+            ...(homeRecording ? handedOnSessions(homeSandboxOf(call.url), STARTED_AT) : []),
+        ],
+    }),
     // The owner's say over taking updates by itself, and a release not to offer again (daemon/updates.ts).
     autoUpdate: (input) => configureAutoUpdate(input),
     skipUpdate: ({ version }) => skipRelease(version),

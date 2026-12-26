@@ -1,4 +1,5 @@
 import { scopeRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
+import { LINK_CONVERSATION_PREFIX, newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { LinkTask, LinkTaskStatus } from "@intentic/sandbox-contract/schemas/links";
 import { S2S_MAX_HOPS, type S2sPayloadOf } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../../auth/auth.js";
@@ -26,7 +27,8 @@ import type { StoredLinkTask, TaskOrigin } from "../task-book.js";
  * `task.answer` and `task.stop`, each admitted already (the contact, its key, its `task` grant, a person-scoped contact's
  * person above the task floor, the hops, the minute), then run by link-tasks.ts with the contact as their origin:
  * - this sandbox's own contact's on the terms its `task` grant carries: the role, approval and hourly turns;
- * - a person's contact's as that person's own work, within their access here, 20 starts an hour.
+ * - a person's contact's as that person's own work, within their access here, 20 starts an hour unless they let it direct
+ *   this sandbox (`control`), which carries its own.
  * What comes back is not an answer but pushed `task.update` messages (task-push.ts); a refusal is answered in words with
  * a code the sender's outbox does not retry (`task`, or `hops`), so the asking agent hears why at once. */
 
@@ -61,7 +63,8 @@ export const contactOriginOf = async (personOf: TakingDeps["personOf"], row: Con
     if (person === undefined || below !== undefined) {
         return { refused: 409, message: below === undefined ? `${email} is not a member of this sandbox any more.` : `${email} may not do that here: ${below.error}.` };
     }
-    return { ...origin, terms: PERSON_TERMS, person };
+    // Directing this sandbox is theirs to say, and the turns an hour with it; nothing else of a person's work has terms.
+    return { ...origin, terms: grant.control === true ? { ...PERSON_TERMS, turnsPerHour: grant.turnsPerHour, control: true } : PERSON_TERMS, person };
 };
 
 // A refusal as the inbox answers it: in words, with a code the sender's outbox ends on rather than retries for a week.
@@ -129,11 +132,18 @@ const answer = aboutTask<S2sPayloadOf<"task.answer">>(async (deps, _row, task, p
     return refused === undefined ? { stored: true } : refusedWith(refused);
 });
 
-const stop = aboutTask<S2sPayloadOf<"task.stop">>(async (deps, row, task) => {
+const stop = async (deps: TakingDeps, row: ContactRow, { task: requestId }: S2sPayloadOf<"task.stop">): Promise<S2sKindOutcome> => {
+    // One for a task never asked for here overtook its request, or its request was taken back: filed as stopped, so that
+    // request, should it still come, runs nothing.
+    const conversationId = `${LINK_CONVERSATION_PREFIX}${newConversationId()}`;
+    const task = await deps.link.links.stopUnasked(row, { requestId, conversationId });
+    if (task === undefined) {
+        return refusedWith(NO_SUCH_TASK);
+    }
     const stopped = await stopTask(deps.link, row, task);
     // One already settled moves nothing: its status goes unless it already went, so the asking side still hears where it stands.
     return stopped.version === task.version ? { stored: true, after: async () => deps.push(task.conversationId) } : { stored: true };
-});
+};
 
 const HANDS = "hands this sandbox tasks";
 

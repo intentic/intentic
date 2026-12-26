@@ -2,6 +2,7 @@ import {
     type S2sContact,
     type S2sContactAdd,
     type S2sContactChange,
+    type S2sContactScope,
     type S2sGrants,
     S2sGrantsSchema,
     type S2sGrantsInput,
@@ -11,9 +12,11 @@ import {
     type S2sPairingRequest,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
+import { HOME_SANDBOXES } from "../../fixture/home/sandboxes";
+import { demoMode } from "../../mode";
 import { DEMO_USER } from "../../platform";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
-import { fingerprintOf, identityDocument, LAPTOP_HOST } from "./s2sIdentity";
+import { fingerprintOf, identityDocument, LAPTOP_HOST, s2sSandboxAt } from "./s2sIdentity";
 
 // The contacts each sandbox of the demo's world keeps, as the daemon's contact store keeps them: a research sandbox that
 // rotated its key last week, the support desk's, which hands this one tasks as Maya, a release box this one hands work
@@ -105,17 +108,37 @@ const shopContacts = (): S2sContact[] => [
     contact(`relay`, `relay.bulk-mail.example`, `relay.bulk-mail.example`, { state: `blocked`, updatedAt: Date.now() - 9 * DAY }),
 ];
 
-// The contacts each sandbox holds, by its daemon's address; anything but the laptop is this sandbox.
+// The Home recording's own: the personal sandbox directs the other two, each by the owner's own route, both ends of it.
+const DIRECTING = grants({ records: true, wake: true, task: { approve: false, turnsPerHour: 120, control: true } });
+const routeTo = (sandbox: keyof typeof HOME_SANDBOXES, side: Pick<S2sContact, `grants` | `theirGrants`>): S2sContact => {
+    const { id, origin } = HOME_SANDBOXES[sandbox];
+    const document = identityDocument(new URL(origin));
+    return contact(id, document.host, document.name, {
+        scope: { kind: `person`, person: DEMO_USER.email },
+        origin: `paired`,
+        fingerprint: document.fingerprint,
+        holdsWake: true,
+        lastSeenAt: Date.now() - 4 * MINUTE,
+        ...side,
+    });
+};
+const homeContacts = (at: string): S2sContact[] =>
+    at === HOME_SANDBOXES.personal.origin
+        ? ([`shop`, `research`] as const).map((sandbox) => routeTo(sandbox, { grants: grants({ wake: true }), theirGrants: DIRECTING }))
+        : [routeTo(`personal`, { grants: DIRECTING, theirGrants: grants({ wake: true }) })];
+
+const contactsFirst = (at: string): S2sContact[] => [...(at === `shop` ? shopContacts() : []), ...(demoMode.id === `home` ? homeContacts(at) : [])];
+
+// The contacts each sandbox holds, by its daemon's address.
 const books = new Map<string, S2sContact[]>();
-const bookAt = (at: URL): string => (at.origin === LAPTOP_SANDBOX.origin ? `laptop` : `shop`);
 const contactsAt = (at: URL): S2sContact[] => {
-    const key = bookAt(at);
-    const held = books.get(key) ?? (key === `shop` ? shopContacts() : []);
+    const key = s2sSandboxAt(at);
+    const held = books.get(key) ?? contactsFirst(key);
     books.set(key, held);
     return held;
 };
 const write = (at: URL, next: S2sContact[]): void => {
-    books.set(bookAt(at), next);
+    books.set(s2sSandboxAt(at), next);
 };
 
 export const contactsList = (at: URL) => ({ contacts: contactsAt(at).map((each) => ({ ...each })) });
@@ -217,9 +240,13 @@ export const trustKey = (at: URL, id: string, fingerprint: string): S2sContact =
         return { ...rest, state: `accepted`, fingerprint, updatedAt: Date.now() };
     });
 
+// The contact a pairing files over, where one stands in the same scope already.
+const heldAs = (at: URL, host: string, scope: S2sContactScope[`kind`]): S2sContact | undefined =>
+    contactsAt(at).find((each) => each.address === host && each.scope.kind === scope);
+
 // The far half of an editor pairing, on the sandbox being paired with: an accepted contact for the one that asked.
 export const pairHere = (at: URL, request: S2sPairingRequest): S2sPairingAnswer => {
-    const id = slug(request.document.name);
+    const id = heldAs(at, request.document.host, request.scope)?.id ?? slug(request.document.name);
     const filed = contact(id, request.document.host, request.document.name, {
         fingerprint: request.document.fingerprint,
         scope: request.scope === `person` ? { kind: `person`, person: DEMO_USER.email } : { kind: `sandbox` },
@@ -235,7 +262,7 @@ export const pairHere = (at: URL, request: S2sPairingRequest): S2sPairingAnswer 
 
 // The near half: the far answer filed here.
 export const paired = (at: URL, { answer, scope, grants: given }: S2sPaired): S2sContact => {
-    const id = slug(answer.document.name);
+    const id = heldAs(at, answer.document.host, scope)?.id ?? slug(answer.document.name);
     const filed = contact(id, answer.document.host, answer.document.name, {
         fingerprint: answer.document.fingerprint,
         scope: scope === `person` ? { kind: `person`, person: DEMO_USER.email } : { kind: `sandbox` },

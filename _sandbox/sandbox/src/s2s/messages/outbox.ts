@@ -100,8 +100,9 @@ export interface S2sOutbox {
     // Rewrites what a waiting entry carries, when no attempt at it is out: what it carried before (its attempts said how
     // often the far side may have been handed that), or undefined when it is gone, let go or being tried right now.
     readonly amend: (id: string, change: (payload: S2sPayload) => S2sPayload) => Promise<OutboxEntry | undefined>;
-    // Takes back every waiting entry to a contact that `outdone` picks: one a newer send says all of.
-    readonly withdraw: (contactId: string, outdone: (payload: S2sPayload) => boolean) => Promise<void>;
+    // Takes back every waiting entry to a contact that `outdone` picks: one a newer send says all of, or one no longer
+    // meant. Answers what each carried; one tried before may have been taken over there with its answer lost.
+    readonly withdraw: (contactId: string, outdone: (payload: S2sPayload) => boolean) => Promise<readonly S2sPayload[]>;
     // Told what each attempt came to, for the entry's thread.
     readonly onSettled: (listener: (entry: OutboxEntry, settled: Settled) => Promise<void>) => void;
     // Drains now, then again whenever an entry falls due (its retry, its hold rechecked, its record let go); answers the
@@ -261,6 +262,7 @@ const waitingChanges = (core: OutboxCore, serialize: ReturnType<typeof keyedLock
                   return entry;
               }),
     withdraw: async (contactId, outdone) => {
+        const taken: S2sPayload[] = [];
         for (const entry of await core.rows.list()) {
             if (entry.contact !== contactId || entry.state !== "waiting" || !outdone(entry.payload)) {
                 continue;
@@ -271,7 +273,9 @@ const waitingChanges = (core: OutboxCore, serialize: ReturnType<typeof keyedLock
             } else {
                 await serialize(entry.id, async () => core.rows.remove(entry.id));
             }
+            taken.push(entry.payload);
         }
+        return taken;
     },
 });
 

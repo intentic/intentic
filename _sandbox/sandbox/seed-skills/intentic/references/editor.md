@@ -1,7 +1,11 @@
 # The editor, in the owner's words
 
 The app is **https://app.intentic.dev**, from any browser or phone (`remote-access.md`). Its first screen is **Home**
-(`/home`): every sandbox the person has. Going into a sandbox opens its **Agents** board. Every page of a sandbox is at
+(`/home`): every sandbox the person has along the left, and the assistant of the one picked: one text area, a card for
+each thing asked, and under it a row for each sandbox or subagent on it (a press opens that conversation in place). The
+line under the text area turns listening on, picks the sandboxes the assistant may direct (`contacts` skill), opens the
+whole **Conversation**, and goes inside. Where Home shows another view, **Choose a view** at the foot of the left bar
+brings **Your assistant** back. Going into a sandbox opens its **Agents** board. Every page of a sandbox is at
 `/s/<sandbox>/…`. The short forms used below (`/agents`, `/connections`, `/sandbox/<page>`) open the same page in the
 sandbox open last. The sandbox's mode sets the words for everyone on it: git's own while it runs hands-on, plain ones
 while hands-off (**Accept** for Land, **Back up** for Push). The table is in

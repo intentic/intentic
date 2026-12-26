@@ -6,7 +6,7 @@ import type { ContactRow, ContactsStore } from "../../s2s/contacts/contacts-stor
 import type { S2sOutbox } from "../../s2s/messages/outbox.js";
 
 /* A CONTACT'S TASK STATUS, PUSHED (2026-11-27): a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
- * task's version moves, so neither side holds a request open and a hosted asker sleeps through a long task.
+ * task's version moves, or where its work landed, or how many subagents work on it (markOf), so neither side holds a request open and a hosted asker sleeps through a long task.
  * - Heard off the nudge a held status read waits on (links/link-task-status-wait.ts): every stored move, a run parking on a
  *   card, any card settling (an owner's answer here included, links/link-tasks.ts noteLinkCardSettled). Nothing sweeps
  *   on a clock (2026-12-07; it swept live tasks every five seconds for the owner's answer, which then nudged nothing).
@@ -46,8 +46,12 @@ export interface TaskPusher {
     readonly start: () => () => void;
 }
 
+// What a push would bring that the last one did not: the state's version, or a moved landing or count of subagents, which
+// move without it.
+const markOf = ({ version, landing, workers }: LinkTaskStatus): string => JSON.stringify([version, landing, workers?.working, workers?.started]);
+
 interface Pushed {
-    version: number | undefined;
+    mark: string | undefined;
     at: number;
     settled: boolean;
     timer: ReturnType<typeof setTimeout> | undefined;
@@ -71,7 +75,7 @@ interface PushState {
 }
 
 const heldFor = (state: PushState, conversationId: string): Pushed => {
-    const held = state.pushed.get(conversationId) ?? { version: undefined, at: 0, settled: false, timer: undefined, flight: undefined, again: false };
+    const held = state.pushed.get(conversationId) ?? { mark: undefined, at: 0, settled: false, timer: undefined, flight: undefined, again: false };
     state.pushed.set(conversationId, held);
     return held;
 };
@@ -88,7 +92,7 @@ const send = async (deps: TaskPushDeps, state: PushState, found: { readonly row:
         deps.logger.warn({ contact: row.id, conversation: task.conversationId, why: queued.refused }, "s2s task: a status could not be queued");
         return;
     }
-    held.version = status.version;
+    held.mark = markOf(status);
     held.at = deps.now();
     held.settled = SETTLED.has(status.state);
     held.flight = queued.id;
@@ -121,7 +125,7 @@ const lookerFor = (deps: TaskPushDeps, state: PushState) => {
                 return;
             }
             const status = deps.status(found.row, found.task);
-            if (!force && held.version === status.version) {
+            if (!force && held.mark === markOf(status)) {
                 return;
             }
             const wait = held.at + PUSH_EVERY_MS - deps.now();

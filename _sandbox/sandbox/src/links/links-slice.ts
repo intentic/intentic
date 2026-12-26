@@ -41,7 +41,7 @@ const createLinksSlice = ({
     readonly whole: () => Services;
 }): LinksSlice => {
     const contactTasks = fileContactTasks(join(historyRoot, contactTasksDocument.path));
-    const contactSends = contactSendsOf({ contacts: () => whole().s2s.contacts, outbox: () => whole().s2s.outbox, askers: () => askerDepsOf(whole()) });
+    const contactSends = contactSendsOf({ contacts: () => whole().s2s.contacts, outbox: () => whole().s2s.outbox, askers: () => askerDepsOf(whole()), zone: () => whole().s2s.core.deps.zone });
     // Read through `whole` at call time: the registry and the turns are composed after this slice.
     const linkedChildren = createLinkedChildren({
         conversations: {

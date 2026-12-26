@@ -9,8 +9,8 @@ const { GLANCE_MS, WakeDelivery } = await import(`./wakeDelivery`);
 const NOW = 1_800_000_000_000;
 const RECENT: WakeConversation = { id: `a`, title: `Chat a`, asking: false, running: false, lastSaidAt: NOW - 60_000 };
 
-const listening = ({ focused, waits = false }: { focused?: WakeConversation; waits?: boolean } = {}) => {
-    const open = focused === undefined ? [] : [focused];
+const listening = ({ focused, assistant, waits = false }: { focused?: WakeConversation; assistant?: WakeConversation; waits?: boolean } = {}) => {
+    const open = [focused, assistant].filter((conversation) => conversation !== undefined);
     // What was done with the words, in order.
     const done: string[] = [];
     const answer = jest.fn<DeliveryHost[`answer`]>(() => true);
@@ -19,6 +19,7 @@ const listening = ({ focused, waits = false }: { focused?: WakeConversation; wai
         waitsForSend: () => waits,
         lookup: (id) => open.find((conversation) => conversation.id === id),
         focused: () => focused,
+        assistant: () => assistant,
         startNew: (text) => {
             const id = `new-${done.length}`;
             done.push(`new: ${text}`);
@@ -111,4 +112,12 @@ test(`for a reader who sends spoken words themselves, they never go by the clock
     expect(done).toEqual([]);
     delivery.sendNow();
     expect(done).toEqual([`new: and add tests`]);
+});
+
+test(`on Home everything goes to the assistant, a new session asked for by name included, with nowhere else offered`, async () => {
+    const { delivery, done } = listening({ focused: RECENT, assistant: { ...RECENT, id: `home`, lastSaidAt: undefined } });
+    delivery.heard({ text: `new session, add French`, via: `wake` });
+    expect([delivery.pending.value?.to.route, delivery.pending.value?.instead]).toEqual([{ kind: `continue`, id: `home`, why: `home` }, undefined]);
+    await advanceTimersByTimeAsync(GLANCE_MS);
+    expect(done).toEqual([`home: new session, add French`]);
 });

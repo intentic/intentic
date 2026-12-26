@@ -1,4 +1,5 @@
 // Routes wake-word requests, preferring a new session to mixing unrelated worktrees and contexts. Priority:
+// the person's assistant, always and alone, while Home is on screen, since working out where words belong is its work; then
 // explicit "new session"; a recent waiting question in the last-wake or visible conversation; a recent last-wake exchange;
 // the visible conversation if recently active or running; otherwise a new session.
 // Pure decision only: the listener gathers context and carries out the result.
@@ -25,18 +26,23 @@ export interface WakeSituation {
     readonly thread: WakeTarget | undefined;
     /** The conversation in front of the person: the focused chat, while the page is on screen. */
     readonly onScreen: WakeTarget | undefined;
+    /** The person's assistant, while Home is on screen. */
+    readonly assistant: WakeTarget | undefined;
 }
 
 export type WakeRoute =
-    | { readonly kind: `answer`; readonly id: string; readonly why: `thread` | `screen` }
-    | { readonly kind: `continue`; readonly id: string; readonly why: `thread` | `screen` }
+    | { readonly kind: `answer`; readonly id: string; readonly why: `thread` | `screen` | `home` }
+    | { readonly kind: `continue`; readonly id: string; readonly why: `thread` | `screen` | `home` }
     | { readonly kind: `new`; readonly why: `asked` | `nothing-recent` };
 
 /** Something was said in it within the follow-up window, or it is working now. */
 export const recent = (target: WakeTarget, now: number): boolean =>
     target.running || (target.lastSaidAt !== undefined && now - target.lastSaidAt < FOLLOW_UP_MS);
 
-export const routeWake = ({ now, askedForNew, thread, onScreen }: WakeSituation): WakeRoute => {
+export const routeWake = ({ now, askedForNew, thread, onScreen, assistant }: WakeSituation): WakeRoute => {
+    if (assistant !== undefined) {
+        return { kind: assistant.asking ? `answer` : `continue`, id: assistant.id, why: `home` };
+    }
     if (askedForNew) {
         return { kind: `new`, why: `asked` };
     }
@@ -58,6 +64,9 @@ export const routeWake = ({ now, askedForNew, thread, onScreen }: WakeSituation)
 
 /** The other place the same words could go, for the switch offered while they wait to be sent. */
 export const alternativeOf = (route: WakeRoute, situation: WakeSituation): WakeRoute | undefined => {
+    if (situation.assistant !== undefined) {
+        return undefined;
+    }
     if (route.kind !== `new`) {
         return { kind: `new`, why: `asked` };
     }

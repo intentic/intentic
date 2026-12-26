@@ -135,11 +135,14 @@ export const conversationLiveTaint = (conversationId: string): LiveTaint | undef
     return taint === undefined ? undefined : { source: taint.source() };
 };
 
-/** What a conversation's live turn has taken in, in words cut for another sandbox to carry on (a linked task's `tainted`). */
-export const conversationTaintWords = (conversationId: string): string | undefined => {
-    const source = conversationTaintSource(conversationId);
-    return source === undefined ? undefined : taintWords(source).slice(0, 500);
-};
+// A source in words cut for another sandbox to carry on (a linked task's `tainted`).
+const carriedWords = (source: string | undefined): string | undefined => (source === undefined ? undefined : taintWords(source).slice(0, 500));
+
+/** What a conversation's live turn has taken in, in words another sandbox carries on: what it says goes out with them. */
+export const conversationTaintWords = (conversationId: string): string | undefined => carriedWords(conversationTaintSource(conversationId));
+
+/** What a conversation's live or last turn had taken in, in the same words: what its report goes out with. */
+export const carriedTaintWords = (conversationId: string): string | undefined => carriedWords(carriedTaintSource(conversationId));
 
 // Marks the live turn's taint from outside the generator (the child service's composition seam): a child beyond every
 // gate taints its parent too. No live turn is a no-op.

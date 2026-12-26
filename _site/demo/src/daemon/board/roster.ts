@@ -10,6 +10,7 @@ import { AWAITING_AGENT_ID, busyFinished, busyFleet, FEATURED_AGENT_ID, fleetRos
 import { demoNeeds } from "../../fixture/needs";
 import { accessWallCard, repeatedFailureCard, specimenCard, workspaceBrokenCard } from "../../fixture/specimen";
 import { contactTaskCard } from "../../fixture/specimens/contactTask";
+import { handedOnCards } from "../../fixture/home/handedOn";
 import { homeAgent } from "../../fixture/home/recording";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { homeCardOf } from "./homeCards";
@@ -60,7 +61,9 @@ const withNeeds = (agent: AgentSummary): AgentSummary => {
 // Then what its chat shows (chatFacts.ts), framed for the demo's one person (seal/sealWorld.ts): a conversation sealed from her goes out as its sealed card. Then
 // each card's place on the board, as the daemon says it with the card.
 export const boardAgents = (sandbox: HomeSandbox = `shop`): AgentSummary[] => {
-    const cards = roster.agents.map((agent) => framedForCaller(withChat(withNeeds(homeCardOf(agent, sandbox)))));
+    // What the personal assistant handed to this sandbox, in the home recording (fixture/home/handedOn.ts).
+    const handed = homeRecording ? handedOnCards(sandbox, STARTED_AT) : [];
+    const cards = [...roster.agents, ...handed].map((agent) => framedForCaller(withChat(withNeeds(homeCardOf(agent, sandbox)))));
     const places = placesOf(cards);
     return cards.map((card) => ({ ...card, board: places.get(card.id) }));
 };

@@ -5,6 +5,7 @@ import type { ChildActionResult, ChildSpawnResult } from "../agent/subagents/chi
 import { opt } from "../opt.js";
 import { contactServerName } from "../s2s/contacts/contact-mounts.js";
 import { type ContactRow, namesOf } from "../s2s/contacts/contacts-store.js";
+import { taskNamed } from "../s2s/tasks/task-named.js";
 import { askedOf, type AskedChild, type Live, RETURNED_KEPT, type StoredChild } from "./linked-children-store.js";
 import type { Destination } from "./linked-destinations.js";
 
@@ -29,8 +30,13 @@ export interface ContactSends {
     // one for a turn acting for that one person.
     readonly usable: (conversationId: string) => Promise<readonly ContactRow[]>;
     readonly get: (contactId: string) => Promise<ContactRow | undefined>;
+    // The contact's sandbox on the owner's account, where somebody other than it vouched for the id: what a task's row opens.
+    readonly sandboxOf: (row: ContactRow) => string | undefined;
     // One `task.*` message into the outbox, its first attempt waited on for at most `waitMs`.
     readonly send: (contact: ContactRow, payload: S2sPayload, options: { readonly hops?: number; readonly waitMs: number }) => Promise<Delivery>;
+    // Takes back everything of this task's still waiting to go; whether its request was among it, so the far side has not
+    // said it took the task.
+    readonly takeBack: (contactId: string, requestId: string) => Promise<boolean>;
     // Whether the outbox still holds this task's request: a restart between filing and sending asks only when it does not.
     readonly requestQueued: (contactId: string, requestId: string) => Promise<boolean>;
 }
@@ -41,6 +47,17 @@ export const withContact = async (engine: ContactEngine | undefined, act: (engin
 };
 
 const nameOf = (row: ContactRow): string => row.name ?? row.document.name;
+
+// How a contact made without a person signed in to both sandboxes came to be: a request either side sent, or a report's
+// introduction.
+const BY_MESSAGE: ReadonlySet<ContactRow["origin"]> = new Set(["request", "report-bootstrap"]);
+
+/**
+ * Whether this sandbox directs a contact: it says so over there (the task grant's `control`), and a person signed in to
+ * both made the contact. The grant alone is only the far side's word, and what it buys, a report taken as the owner's own
+ * agent's, is this side's to give: a stranger's sandbox could claim it to have its reports trusted here.
+ */
+const directs = (row: Pick<ContactRow, "theirGrants" | "origin">): boolean => row.theirGrants?.task?.control === true && !BY_MESSAGE.has(row.origin);
 
 // The contacts a conversation may use that say they give this sandbox tasks.
 const givingTasks = async (sends: ContactSends, conversationId: string): Promise<readonly ContactRow[]> =>
@@ -53,8 +70,8 @@ type Refused = Extract<Destination, { readonly refused: string }>;
  * moved included. By a bare name (its name,
  * or its server's name) only while the name is no one else's: when it also names a contact of another sandbox (another
  * key), the hand-over is refused as ambiguous, so no contact can name itself into another's place. Among one sandbox's
- * contacts, a hand-over as the person takes their own before the sandbox's. Undefined for none, which falls back to the
- * person's contact in the sandbox they mean.
+ * contacts, one this sandbox directs goes first; then a hand-over as the person takes their own before the sandbox's.
+ * Undefined for none, which falls back to the person's contact in the sandbox they mean.
  */
 const contactNamed = async (
     sends: ContactSends,
@@ -63,7 +80,8 @@ const contactNamed = async (
     prefer: "sandbox" | "person",
 ): Promise<ContactRow | Refused | undefined> => {
     const wanted = to.trim().toLowerCase();
-    const preferred = (rows: readonly ContactRow[]): ContactRow | undefined => rows.find((row) => row.scope.kind === prefer) ?? rows[0];
+    const ofKind = (rows: readonly ContactRow[]): ContactRow | undefined => rows.find((row) => row.scope.kind === prefer) ?? rows[0];
+    const preferred = (rows: readonly ContactRow[]): ContactRow | undefined => ofKind(rows.filter(directs)) ?? ofKind(rows);
     const giving = await givingTasks(sends, conversationId);
     const exact = giving.filter((row) => row.id === to.trim() || row.address === wanted || namesOf(row, giving).includes(wanted));
     if (exact.length > 0) {
@@ -95,8 +113,11 @@ export interface ContactEngine {
     readonly open: (stored: AskedChild, status: "pending" | "running", again: boolean) => void;
     // One status onto the record; true once it settled.
     readonly take: (child: Live, status: LinkTaskStatus) => Promise<boolean>;
-    readonly settle: (child: Live, status: "failed", report: string, error: string) => Promise<void>;
+    // `heard`: the parent knows already, so its ending wakes nobody.
+    readonly settle: (child: Live, status: "failed" | "killed", report: string, error: string, heard?: true) => Promise<void>;
     readonly note: (childId: string, summary: string) => void;
+    // What the far side last said of its work's landing and its subagents, onto the record, live or settled.
+    readonly standing: (stored: AskedChild) => void;
     // Words said into the parent's turn as the far side's, apart from a report: files that came after it.
     readonly tell: (child: Live, words: string) => Promise<void>;
     readonly taint: (conversationId: string) => string | undefined;
@@ -108,6 +129,8 @@ const refusedWords = (row: Pick<ContactRow, "name" | "document">, what: string, 
 
 const queuedWords = (sandbox: string, delivery: Extract<Delivery, { state: "waiting" }>): string =>
     `"${sandbox}" has not answered yet${delivery.reason === undefined ? "" : ` (${delivery.reason})`}: it is delivered when it does, for up to a week.`;
+
+const TAKEN_BACK = "it was cancelled before it was taken over there.";
 
 // The live record a contact task's id names, while it is a contact's.
 const contactChild = (engine: ContactEngine, childId: string, contactId: string): Live | undefined => {
@@ -158,10 +181,12 @@ export const delegateToContact = async (engine: ContactEngine, row: ContactRow, 
         parent: ask.parent,
         link: `contact:${row.id}`,
         sandbox,
+        ...opt("sandboxId", engine.sends.sandboxOf(row)),
         via: "contact" as const,
         contact: row.id,
         ...opt("person", row.scope.kind === "person" ? row.scope.person : undefined),
         asking: ask.asking,
+        ...opt("directed", directs(row) ? (true as const) : undefined),
         ...opt("description", ask.description),
         startedAt: Date.now(),
     };
@@ -205,6 +230,9 @@ const reached = async (engine: ContactEngine, child: Live): Promise<ContactRow |
 
 /** Follow-up words for a contact's task: a `task.message`; a settled task reopens and takes its updates again. */
 export const sendToContact = async (engine: ContactEngine, child: Live, message: string): Promise<ChildActionResult> => {
+    if (child.stored.cancelled === true) {
+        return { ok: false, message: `It was cancelled before "${child.stored.sandbox}" took it, so there is nothing there to follow up: hand it over again.` };
+    }
     const row = await reached(engine, child);
     if ("ok" in row) {
         return row;
@@ -231,9 +259,22 @@ export const answerContact = async (engine: ContactEngine, child: Live, answers:
     return answered(row, delivered, "the answer", "Answered: it carries on over there with your picks.");
 };
 
-/** Stops a contact's task: a `task.stop`, its ending pushed back as any other. */
+/**
+ * Stops a contact's task. One whose request is still waiting here is taken back and ends at once; the stop goes after it
+ * all the same, since a request tried before may have been taken with its answer lost, and the far side holds a stop for a
+ * task it never saw against that request coming later (contacts/taking.ts). Any other is a `task.stop`, its ending pushed
+ * back as any other. Before 2026-12-26 both waited in the outbox together: a task cancelled while that sandbox could not be
+ * reached ran three days later beside the copy handed over by hand (desk-47k7).
+ */
 export const cancelContact = async (engine: ContactEngine, child: Live): Promise<ChildActionResult> => {
+    const takenBack = child.stored.contact !== undefined && (await engine.sends.takeBack(child.stored.contact, child.stored.id));
     const row = await reached(engine, child);
+    if (takenBack) {
+        child.stored = { ...child.stored, cancelled: true };
+        await engine.settle(child, "killed", "", TAKEN_BACK, true);
+        await ("ok" in row ? undefined : engine.sends.send(row, { kind: "task.stop", task: child.stored.id }, { waitMs: 0 }));
+        return { ok: true, note: `Taken back: "${child.stored.sandbox}" had not taken it yet, so nothing of it runs there.` };
+    }
     if ("ok" in row) {
         return row;
     }
@@ -241,9 +282,19 @@ export const cancelContact = async (engine: ContactEngine, child: Live): Promise
     return answered(row, delivered, "the stop", `Stop sent: it ends over there and its record here settles when "${child.stored.sandbox}" says so. What it already changed stays there.`);
 };
 
+// What the far side says of its work's landing and its subagents, filed and shown on the record.
+const stand = async (engine: ContactEngine, child: Live, { landing, workers }: LinkTaskStatus): Promise<void> => {
+    const { landing: _landing, workers: _workers, ...rest } = child.stored;
+    child.stored = { ...rest, ...opt("landing", landing), ...opt("workers", workers) };
+    await engine.put(child.stored);
+    engine.standing(child.stored);
+};
+
+const ENDED_ITSELF: ReadonlySet<LinkTaskStatus["state"]> = new Set(["finished", "failed"]);
+
 // A settled task's record made live again, as a follow-up makes it: its ending and report forgotten, its row running.
 const reopen = async (engine: ContactEngine, child: Live): Promise<void> => {
-    const { settledAt: _settled, report: _report, ...unsettled } = child.stored;
+    const { settledAt: _settled, report: _report, cancelled: _cancelled, ...unsettled } = child.stored;
     child.stored = unsettled;
     child.report = undefined;
     await engine.put(child.stored);
@@ -257,12 +308,21 @@ const reopen = async (engine: ContactEngine, child: Live): Promise<void> => {
  * version may step back by its parking bit, links/link-tasks.ts statusOf, so only a settled one is held to newer.) Until
  * 2026-12-20 a settled task took nothing more, so a task failed on a usage limit and finished by its re-run three hours
  * later stayed failed here and its report never reached the parent (honey-g3q5 and shinobi-society's link-hazel-erv3).
- * The first update names the conversation over there.
+ * The first update names the conversation over there. A task cancelled before it was taken stays ended whatever it was
+ * doing over there until the stop reached it; only work that ended on its own first is told.
  */
 export const heardUpdate = async (engine: ContactEngine, contactId: string, requestId: string, status: LinkTaskStatus): Promise<void> => {
     const child = contactChild(engine, requestId, contactId);
+    if (child?.stored.cancelled === true && !ENDED_ITSELF.has(status.state)) {
+        return;
+    }
     const settled = child?.stored.settledAt !== undefined;
-    if (child === undefined || child.stored.version === status.version || (settled && status.version < (child.stored.version ?? -1))) {
+    if (child === undefined || (settled && status.version < (child.stored.version ?? -1))) {
+        return;
+    }
+    // Its state stands: only where its work landed, or its subagents, moved. Never a reason to wake anyone.
+    if (child.stored.version === status.version) {
+        await stand(engine, child, status);
         return;
     }
     if (settled) {
@@ -270,27 +330,13 @@ export const heardUpdate = async (engine: ContactEngine, contactId: string, requ
         engine.note(child.stored.id, `"${child.stored.sandbox}" runs it again; its report reaches you when that ends.`);
     }
     const first = child.stored.remote === "";
-    child.stored = { ...askedOf(child.stored, status.conversationId), version: status.version };
-    await engine.put(child.stored);
+    const { tainted: _earlier, ...asked } = askedOf(child.stored, status.conversationId);
+    child.stored = { ...asked, version: status.version, ...opt("tainted", status.tainted) };
     if (first) {
         engine.open(child.stored, status.state === "held" ? "pending" : "running", true);
     }
+    await stand(engine, child, status);
     await engine.take(child, status);
-};
-
-// The task a `task.*` payload is about, by the asking side's request id.
-const requestOf = (payload: S2sPayload): string | undefined => {
-    switch (payload.kind) {
-        case "task.request":
-            return payload.requestId;
-        case "task.message":
-        case "task.answer":
-        case "task.stop":
-        case "task.update":
-            return payload.task;
-        default:
-            return undefined;
-    }
 };
 
 // One message a task sent back bound to it: its id here, and its files' names.
@@ -335,7 +381,7 @@ export const heardFiles = async (engine: ContactEngine, contactId: string, reque
 
 /** A message to a contact let go undelivered after its first attempt: a request ends its task, anything else is said on its row. */
 export const heardRefusal = async (engine: ContactEngine, contactId: string, payload: S2sPayload, reason: string): Promise<void> => {
-    const requestId = requestOf(payload);
+    const requestId = taskNamed(payload);
     const child = requestId === undefined ? undefined : contactChild(engine, requestId, contactId);
     if (child === undefined || child.stored.settledAt !== undefined) {
         return;

@@ -21,6 +21,8 @@ defineProps<{
     providerName: string;
     // Plain words (a non-coder, a guest): the assistant, never the coding tool behind it.
     plain?: boolean;
+    // No line under a chat with nothing to set up: the box alone says it (Home's room).
+    wordless?: boolean;
 }>();
 const emit = defineEmits<{ compose: [prompt: string] }>();
 
@@ -39,7 +41,7 @@ const tasksDue = computed(() => !computerAgents.value && canShip.value && runs.v
 <template>
     <FirstPlans v-if="plansDue" />
     <FirstTasks v-else-if="tasksDue" @pick="emit(`compose`, $event)" />
-    <div v-else class="m-auto flex max-w-[80%] flex-col items-center gap-3 text-center">
+    <div v-else-if="!wordless" class="m-auto flex max-w-[80%] flex-col items-center gap-3 text-center">
         <p class="text-xs text-muted">
             {{
                 unset

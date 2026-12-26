@@ -12,6 +12,8 @@ const stub = (attribute: string) => ({ default: defineComponent({ render: () => 
 jest.doMock(`./HomeChatSlot.vue`, () => stub(`data-home-slot`));
 jest.doMock(`./HomeDetour.vue`, () => stub(`data-home-detour`));
 jest.doMock(`./HomeNoSandbox.vue`, () => stub(`data-home-none`));
+jest.doMock(`./room/HomeRoom.vue`, () => stub(`data-home-room`));
+jest.doMock(`./room/HomeTalkBack.vue`, () => stub(`data-home-back`));
 jest.doMock(`../chat/panel/ChatPane.vue`, () => stub(`data-chat-pane`));
 jest.doMock(`../sandbox/gates/SandboxConnecting.vue`, () => stub(`data-connecting`));
 jest.doMock(`../sandbox/gates/SandboxTooOld.vue`, () => stub(`data-too-old`));
@@ -30,13 +32,15 @@ jest.doMock(`../../client/sandbox/useSandbox`, () => ({
 }));
 const home = jest.fn<(input: undefined, options: unknown) => Promise<HomeConversation>>();
 jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { home } } }));
+const homeTalking = shallowRef<{ conversationId: string } | undefined>();
 jest.doMock(`../../models/home/homeChat`, () => ({
     homeConversation: shallowRef(),
     homeShownFor: shallowRef(),
+    homeTalking,
+    workConversationFor: async (sandboxId: string, talk: { conversationId: string; sandboxId?: string }) => ({ conversationId: `${talk.sandboxId ?? sandboxId}/${talk.conversationId}` }),
     homeConversationFor: (_sandboxId: string, answer: { conversationId: string }) => ({ conversationId: answer.conversationId }),
 }));
 jest.doMock(`../../models/fleet/useAgents-registry`, () => ({ registry: ref([]) }));
-jest.doMock(`../../models/home/homeFacts`, () => ({ workLedger: () => [] }));
 jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canLandHome: computed(() => true) }) }));
 jest.doMock(`../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (id: string) => `/agents?in=${id}` }));
 
@@ -51,9 +55,9 @@ const settle = async (): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 };
-const mount = async (): Promise<HTMLElement> => {
+const mount = async (address = `/home`): Promise<HTMLElement> => {
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:path(.*)*`, component: defineComponent({ render: () => null }) }] });
-    await router.push(`/home`);
+    await router.push(address);
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(HomeChat) });
@@ -107,12 +111,27 @@ it.each([
     expect(home).not.toHaveBeenCalled();
 });
 
-it(`says why any other failure happened, and opens the chat on a Retry that answers`, async () => {
+it(`says why any other failure happened, and opens the room on a Retry that answers`, async () => {
     setDaemonRoutes([`agents.home`]);
     home.mockRejectedValueOnce(new Error(`sign in as a member to open yours`));
     home.mockResolvedValueOnce({ conversationId: `home-abc`, lands: `itself` });
     const el = await mount();
     expect(el.textContent).toContain(`sign in as a member to open yours`);
     await press(el, `Try again`);
-    expect(el.querySelector(`[data-home-slot]`)).not.toBeNull();
+    expect(el.querySelector(`[data-home-room]`)).not.toBeNull();
+});
+
+it.each([
+    [`the assistant's own`, `/home?talk`, `home-abc`],
+    [`one at work in this sandbox`, `/home?talk=agent-1`, `box-1/agent-1`],
+    [`one at work in another sandbox`, `/home?talk=box-2~agent-1`, `box-2/agent-1`],
+])(`shows a conversation whole in the room's place: %s`, async (_name, address, shown) => {
+    setDaemonRoutes([`agents.home`]);
+    home.mockResolvedValueOnce({ conversationId: `home-abc`, lands: `itself` });
+    const el = await mount(address);
+    expect(homeTalking.value?.conversationId).toBe(shown);
+    expect([`room`, `slot`, `back`].map((part) => el.querySelector(`[data-home-${part}]`) !== null)).toEqual([false, true, true]);
+    await router.push(`/home`);
+    await settle();
+    expect([homeTalking.value, el.querySelector(`[data-home-room]`) !== null]).toEqual([undefined, true]);
 });

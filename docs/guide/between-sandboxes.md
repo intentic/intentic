@@ -24,5 +24,7 @@ contacts report github.com/you/project --title "Crash on start"
 - The other sandbox decides. It allows only what its owner set for your contact.
 - A project is claimed once, under **Settings**, **Projects**. Reports about it go there.
 - A sandbox shared with you, where you already work, needs one yes from you on a card. Tasks there run as you.
+- Under **Hand over tasks**, **Treat its tasks as mine** lets one of your own sandboxes direct this one. Turn it on for
+  all of them at once from [Home](one-assistant.md).
 - Passwords, sign-ins and API keys stay in the sandbox they were added to.
 - **Remove** on a contact stops everything both ways. The old messages stay.

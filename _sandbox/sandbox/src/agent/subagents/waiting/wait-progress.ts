@@ -34,7 +34,7 @@ const LOOKS: Holding<Look> = { name: "wait looks" };
 type Actors = Pick<ConversationActors, "holdings">;
 
 // A child as a progress line reads it: its roster record, or that record as a wait handed it over.
-type ChildSeen = Pick<SubagentSession, "id" | "conversationId" | "status" | "startedAt" | "description" | "toolUses" | "lastTool" | "summary" | "error" | "kind"> & {
+type ChildSeen = Pick<SubagentSession, "id" | "conversationId" | "status" | "startedAt" | "description" | "toolUses" | "lastTool" | "summary" | "error" | "kind" | "linked"> & {
     readonly runnerLink?: RunnerLinkLost | undefined;
 };
 
@@ -155,18 +155,28 @@ const filesWords = (paths: readonly string[]): string | undefined => {
     return `${plural(paths.length, "file")} changed (${paths.length > FILES_NAMED ? `… ${named}` : named})`;
 };
 
+// The tool calls a child made, and how many of them since the last answer about it.
+const callsWords = (child: ChildSeen, before: number | undefined): string => {
+    const calls = child.toolUses ?? 0;
+    return `${plural(calls, "tool call")}${before === undefined ? "" : ` (${Math.max(0, calls - before)} since your last look)`}${child.lastTool === undefined ? "" : `, last ${child.lastTool}`}`;
+};
+
+// What another sandbox says of the task it was handed: where it runs, and the subagents it has on it. Its tool calls are
+// not told here, and counting none would read as a task that has done nothing.
+const farWords = ({ sandbox, workers }: NonNullable<ChildSeen["linked"]>): string =>
+    `in the sandbox "${sandbox}"${workers === undefined ? "" : `, ${workers.working} of its ${plural(workers.started, "subagent")} at work`}`;
+
 /** A child's progress since the last answer about it, in a line; files this as the new last look. */
 const childProgress = (actors: Actors, child: ChildSeen, seen: LaneSeen | undefined, now: number = Date.now()): string => {
     const before = actors.holdings(LOOKS).get(childKey(child.id))?.toolUses;
     noteChildLook(actors, child);
-    const calls = child.toolUses ?? 0;
     const said = subagentRunning(child) ? lastSaid(actors, child) : undefined;
     const parts = [
         `${child.status} ${age(now - child.startedAt)}`,
         waitsOn(child),
         runnerLinkWords(child, now),
         seen === undefined || child.kind !== "spawned" ? undefined : quietLaneChildWords(seen.lane, child.id, seen.reader),
-        `${plural(calls, "tool call")}${before === undefined ? "" : ` (${Math.max(0, calls - before)} since your last look)`}${child.lastTool === undefined ? "" : `, last ${child.lastTool}`}`,
+        child.linked === undefined ? callsWords(child, before) : farWords(child.linked),
         filesWords(childEditedPaths(actors, child.id)),
         said === undefined ? undefined : `last said: "${said}"`,
     ];

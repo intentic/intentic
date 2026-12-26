@@ -627,6 +627,34 @@
     mask-image: linear-gradient(to bottom, #000, transparent);
     pointer-events: none;
 }
+/* HOME'S ROOM lies on the reader's picture (skins/wallpapers.css `.home-room`), not on a card: no card-coloured fade at its
+   head or ground under its composer. What was asked ends above the composer rather than passing under it. */
+.chat-pane-room::before {
+    content: none;
+}
+.chat-pane-room .chat-scroller {
+    scrollbar-gutter: auto;
+}
+/* With nothing asked yet the box stands in the middle of the page, and goes down to its foot as the first request takes the
+   room above it. */
+.home-room-floor {
+    flex: 0 0 0;
+    transition: flex-grow 480ms cubic-bezier(0.3, 0, 0.1, 1);
+}
+.chat-pane-room:has([data-home-room="empty"]) .home-room-floor {
+    flex-grow: 1;
+}
+:root[data-motion="reduced"] .home-room-floor {
+    transition: none;
+}
+/* The words being said to the agent stand where typed ones would, in an empty box; one with a draft in it keeps it, under them. */
+.chat-pane-room .composer-frame:has([data-wake]) textarea:placeholder-shown {
+    max-height: 0 !important;
+    padding-block: 0;
+}
+.chat-pane-room .chat-dock {
+    box-shadow: var(--wallpaper-card-drop, none);
+}
 /* THE SCROLLER RESERVES ITS SCROLLBAR ON BOTH EDGES, so the column re-centres in the width the reader actually sees. */
 .chat-scroller {
     scrollbar-gutter: stable both-edges;
@@ -1161,7 +1189,7 @@ button.chat-arrival-line:focus-visible {
    Submit and Dismiss read as the queue's own presses, and a click in a gap landed on a button nobody could see. The
    ground starts below the footer's top padding (`pt-3`) and catches the pointer; that padding is a fade into it, which
    still lets the pointer through, so the transcript ends in a fade above the stack rather than a hard edge. */
-.chat-footer:not(.chat-footer-strip)::before {
+.chat-footer:not(.chat-footer-strip, .chat-pane-room *)::before {
     content: "";
     position: absolute;
     inset: 0.75rem 0 0;
@@ -1169,7 +1197,7 @@ button.chat-arrival-line:focus-visible {
     background: var(--color-card);
     pointer-events: auto;
 }
-.chat-footer:not(.chat-footer-strip)::after {
+.chat-footer:not(.chat-footer-strip, .chat-pane-room *)::after {
     content: "";
     position: absolute;
     inset: 0 0 auto;

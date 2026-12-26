@@ -2,7 +2,7 @@ import type { S2sDomainClaim, S2sMe, S2sPublicKeys, S2sRecoveryMinted, SandboxId
 import { refuse } from "@intentic/contract-serve";
 import { DEMO_SANDBOX } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
-import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
+import { LAPTOP_SANDBOX, rowAt } from "../../world/sandboxRegistry";
 
 // What each sandbox of the demo's world is to another one: its signed document, the own
 // domains it claimed, its recovery key and how many earlier keys it keeps. Nothing here is real cryptography; the keys,
@@ -107,12 +107,20 @@ const laptopIdentity = (): Identity => ({
     domains: [],
 });
 
-// Each sandbox's identity, by its daemon's address; anything but the laptop is this sandbox.
+// Any other sandbox on the account: what its row says, and nothing claimed yet.
+const rowIdentity = (origin: string): Identity | undefined => {
+    const row = rowAt(origin);
+    return row === undefined ? undefined : { seed: row.id, rotations: 0, recovery: undefined, sandbox: row.id, name: row.name, host: new URL(origin).hostname, domains: [] };
+};
+
+/** Which sandbox a call was sent to, as its identity and its contacts are kept: this one, unless another on the account answers there. */
+export const s2sSandboxAt = (at: URL): string =>
+    at.origin !== new URL(DEMO_DAEMON_ORIGIN).origin && (at.origin === LAPTOP_SANDBOX.origin || rowAt(at.origin) !== undefined) ? at.origin : `shop`;
+
 const identities = new Map<string, Identity>();
 const identityAt = (at: URL): Identity => {
-    const laptop = at.origin === LAPTOP_SANDBOX.origin;
-    const key = laptop ? `laptop` : `shop`;
-    const held = identities.get(key) ?? (laptop ? laptopIdentity() : shopIdentity());
+    const key = s2sSandboxAt(at);
+    const held = identities.get(key) ?? (key === `shop` ? shopIdentity() : key === LAPTOP_SANDBOX.origin ? laptopIdentity() : (rowIdentity(key) ?? shopIdentity()));
     identities.set(key, held);
     return held;
 };

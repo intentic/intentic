@@ -3,6 +3,7 @@ import { whenAborted } from "@intentic/base/async";
 import { createReadStream } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
 import { isMissing } from "@intentic/base/errors";
 import { jsonLines } from "@intentic/base/json-lines";
@@ -718,6 +719,14 @@ export const openLinkedChild = (turn: SubagentTurn, birth: LinkedChildBirth): vo
     reopen(turn, id, "linked", { background: true, agentType: birth.linked.sandbox, ...fields }, again);
 };
 
+/** What the far side says of a linked task's work and subagents, on its record whether it is live or settled. */
+export const noteLinkedStanding = (actors: Actors, id: string, linked: NonNullable<SubagentSession["linked"]>): void => {
+    const record = actors.holdings(ROSTER).get(id);
+    if (record?.kind === "linked" && !isDeepStrictEqual(record.linked, linked)) {
+        patch(actors, id, { linked });
+    }
+};
+
 /**
  * A live move in the child's own turn: working, blocked with a reason, or running totals; dropped once the record is
  * settled.
@@ -887,6 +896,10 @@ export const waitForSubagent = (actors: Actors, conversationId: string, options:
     });
 };
 
+/** The roster ids of every subagent still going: starting, at work, parked on a card, or paused for a re-run. */
+export const liveSubagentIds = (actors: Actors): ReadonlySet<string> =>
+    new Set(listSubagentSessions(actors).flatMap((session) => (LIVE.has(session.status) ? [session.id] : [])));
+
 /** Whether a wait already handed this child's ending to its parent. */
 export const subagentEndingReported = (actors: Actors, id: string): boolean => {
     const reported = actors.holdings(ROSTER).get(id)?.reported;
@@ -926,13 +939,14 @@ export const subagentEndingReporter = (actors: Actors, id: string): (() => void)
 
 /**
  * Settles every still-live child of this turn as it ends, so one the SDK never reported a terminal status for does not
- * sit 'running' forever.
+ * sit 'running' forever. Only the ones that ran inside the turn: a spawned child's turn, and a task handed to another
+ * sandbox, outlive the parent's, and are settled from their own ending. Until 2026-12-26 a handed-over task read "killed"
+ * from the parent's next ending on, and a question it parked on was said to nobody.
  */
 export const closeSubagents = (actors: Actors, conversationId: string): AgentEvent[] => {
     const frames: AgentEvent[] = [];
     for (const record of actors.holdings(ROSTER).of(conversationId)) {
-        // Not spawned children: their turn outlives the parent's, and the service settles them from their own ending.
-        if (record.kind !== "spawned" && subagentRunning(record)) {
+        if (record.kind === "subagent" && subagentRunning(record)) {
             const frame = patch(actors, record.id, { status: "killed" });
             if (frame !== undefined) {
                 frames.push(frame);

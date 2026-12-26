@@ -50,6 +50,8 @@ export interface AskDockHost {
     readonly canDrive: () => boolean;
     /** Follows the transcript's foot again: an answer from the dock lets the turn go on, and that is what to watch. */
     readonly pin: () => void;
+    /** Where this pane's transcript is not drawn: the way to where it is, which showing an ask in the chat then takes. */
+    readonly toChat?: () => (() => void) | undefined;
 }
 
 // The reader's fold, per conversation, for this window's life: switching tabs and back keeps it.
@@ -175,6 +177,11 @@ export const provideAskDock = (host: AskDockHost): AskDock => {
     // A footer that leaves the transcript too little room to show the row in (a phone, with the dock open over its other
     // strips) folds the dock first: asking to see where an ask was made is asking for the transcript.
     const showInChat = async (key: string): Promise<void> => {
+        const leave = host.toChat?.();
+        if (leave !== undefined) {
+            leave();
+            return;
+        }
         const pane = element.value?.closest(`.chat-pane`);
         const scroller = pane?.querySelector<HTMLElement>(`.chat-scroller`);
         if (pane === null || pane === undefined || scroller === null || scroller === undefined) {

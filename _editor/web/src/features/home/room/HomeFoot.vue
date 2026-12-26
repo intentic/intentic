@@ -1,0 +1,76 @@
+<!-- The one line under Home's text area: whether it listens, and the ways on from here. Why Send will not go takes the
+     listening's place while something holds it. -->
+<script setup lang="ts">
+import { Icon } from "@intentic/ui";
+import { useNow } from "@intentic/ui/async";
+import { useT } from "@intentic/ui/i18n";
+import { computed } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useTier } from "../../../client/sandbox/useTier";
+import { usePaneView } from "../../../models/conversations/panel/useChat-view";
+import { homeTalkQuery } from "../../../lib/routes/homeTalk";
+import { useWakeListener } from "../../../models/voice/useWakeListener";
+import { voiceUnsupported } from "../../../models/voice/useVoiceInput";
+import { wakeStatus } from "../../../models/voice/wakeStatus";
+import HomeDoor from "../../chat/panel/pane/HomeDoor.vue";
+import CarriedPhoneDoor from "../../phones/CarriedPhoneDoor.vue";
+import { settingsPartPath } from "../../settings/settingsNav";
+import HomeReach from "./reach/HomeReach.vue";
+
+defineProps<{ block: string | undefined }>();
+
+const t = useT();
+const route = useRoute();
+const router = useRouter();
+const { homeOnly } = useTier();
+const { messages } = usePaneView();
+
+const listener = useWakeListener();
+const now = useNow(() => listener.pausedUntil.value !== undefined, 30_000);
+const status = computed(() => wakeStatus(listener, now.value));
+const word = computed(() => listener.word.value);
+const hears = computed(() => listener.phase.value === `listening`);
+const says = computed(() => {
+    if (status.value === undefined) {
+        return t(`home.room.listen`, { word: word.value });
+    }
+    return hears.value && listener.mode.value === `wake` ? t(`home.room.sayName`, { word: word.value }) : status.value.label;
+});
+const press = (): void => {
+    if (status.value?.press === `settings`) {
+        void router.push(settingsPartPath(`voice`));
+        return;
+    }
+    if (status.value?.press === `resume`) {
+        listener.resume();
+        return;
+    }
+    listener.setEnabled(status.value === undefined);
+};
+</script>
+
+<template>
+    <div class="home-tray flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 self-stretch rounded-full px-3.5 text-2xs text-subtle max-md:min-h-11" data-home-foot>
+        <p v-if="block !== undefined" class="min-w-0 truncate text-warning" role="status">{{ block }}</p>
+        <button
+            v-else-if="voiceUnsupported() === undefined"
+            type="button"
+            role="switch"
+            :aria-checked="listener.enabled.value"
+            class="touch-target flex min-w-0 items-center gap-1.5 whitespace-nowrap transition-colors hover:text-content"
+            :class="status?.tone === `warning` ? 'text-warning' : hears ? 'text-content' : ''"
+            v-tooltip.top="status?.tone === `warning` ? status.detail : undefined"
+            @click="press"
+        >
+            <Icon name="microphone" class="shrink-0 text-2xs" :class="{ 'text-primary-500': hears }" /><span class="truncate">{{ says }}</span>
+        </button>
+        <span class="ml-auto flex min-w-0 items-center gap-4">
+            <HomeReach v-if="!homeOnly" />
+            <RouterLink v-if="messages.length > 0" :to="{ path: route.path, query: homeTalkQuery() }" class="touch-target whitespace-nowrap transition-colors hover:text-content">{{
+                t(`home.room.conversation`)
+            }}</RouterLink>
+            <CarriedPhoneDoor v-if="homeOnly" />
+            <HomeDoor v-else brief />
+        </span>
+    </div>
+</template>

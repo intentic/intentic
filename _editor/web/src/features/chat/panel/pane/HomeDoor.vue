@@ -12,6 +12,9 @@ import { useRouter } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { sandboxEntryPath } from "../../../../models/sandbox/sandboxScreen";
 
+// `brief` for a line that already says who is talked to (features/home/room/HomeFoot.vue): the way in alone.
+defineProps<{ brief?: boolean }>();
+
 const t = useT();
 const router = useRouter();
 const sandbox = useSandbox();
@@ -41,10 +44,13 @@ const enter = (event: MouseEvent): void => {
         data-home-door
         @click="enter"
     >
-        <span class="shrink-0">{{ t(`chat.homeDoor.talkingTo`) }}</span>
-        <span class="min-w-0 max-w-40 truncate font-medium text-muted group-hover:text-content">{{ name }}</span>
-        <span class="shrink-0" aria-hidden="true">·</span>
-        <span class="inline-flex shrink-0 items-center gap-0.5 text-muted group-hover:text-content"
+        <template v-if="!brief">
+            <span class="shrink-0">{{ t(`chat.homeDoor.talkingTo`) }}</span>
+            <span class="min-w-0 max-w-40 truncate font-medium text-muted group-hover:text-content">{{ name }}</span>
+            <span class="shrink-0" aria-hidden="true">·</span>
+        </template>
+        <span v-if="brief" class="min-w-0 max-w-40 truncate">{{ t(`chat.homeDoor.openNamed`, { name }) }}</span>
+        <span v-else class="inline-flex shrink-0 items-center gap-0.5 text-muted group-hover:text-content"
             >{{ t(`chat.homeDoor.open`) }}<Icon name="arrow-right" class="text-2xs" aria-hidden="true"
         /></span>
     </a>

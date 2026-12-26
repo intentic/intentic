@@ -1,4 +1,4 @@
-/* WALLPAPERS — a picture behind the agents board, worn under any look and scoped to `data-wallpaper` on <html>
+/* WALLPAPERS — a picture behind the agents board and Home, worn under any look and scoped to `data-wallpaper` on <html>
    (useWallpaper.ts), so this whole file is inert until one is picked in Appearance. Each picture has a dark and a
    light version; the scheme picks between them. It is drawn as backgrounds of `.agents-board` itself rather than a
    layer inside it, so nothing has to be lifted over it and no stacking context changes. */
@@ -108,7 +108,7 @@
        decodes already reads as it. The picture is pinned to the window (`fixed`), not to the board: sized against the board, opening the bottom pane
        or a side panel rescaled and re-cropped the whole picture. The scrim's two layers stay on the board's own box,
        since they frame its header row and edges. */
-    [data-wallpaper] :is(.agents-board, .gate-ground) {
+    [data-wallpaper] :is(.agents-board, .gate-ground, .home-room) {
         background-color: var(--color-canvas);
         background-image:
             var(--wallpaper-scrim), linear-gradient(var(--wallpaper-veil), var(--wallpaper-veil)), var(--wallpaper-art),
@@ -117,6 +117,14 @@
         background-size: cover;
         background-repeat: no-repeat;
         background-attachment: scroll, scroll, scroll, fixed, fixed;
+    }
+
+    /* Home's few words that stand on no sheet of their own: a frosted strip under them, as a card's tray has. */
+    [data-wallpaper] .home-tray {
+        background-color: var(--wallpaper-tray);
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+        color: var(--color-muted);
     }
 
     /* A dashed card is a place for something and has no fill of its own, which on the picture put its words straight

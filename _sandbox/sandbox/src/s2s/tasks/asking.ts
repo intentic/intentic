@@ -4,10 +4,11 @@ import type { ContactSends, Delivery } from "../../links/contact-children.js";
 import type { LinkedChildren } from "../../links/linked-children.js";
 import { opt } from "../../opt.js";
 import { type AskerDeps, turnAskerOf } from "../askers.js";
-import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
+import { type ContactRow, type ContactsStore, vouchedSandboxOf } from "../contacts/contacts-store.js";
 import type { S2sHearing } from "../heard.js";
 import { fromContact, type S2sKinds } from "../messages/kinds.js";
 import type { OutboxEntry, S2sOutbox, Settled } from "../messages/outbox.js";
+import { taskNamed } from "./task-named.js";
 
 /* THE ASKING SIDE OF A CONTACT'S TASK, over this daemon's contacts and outbox (2026-11-27): which
  * contacts a conversation may hand tasks to, each `task.*` message filed in the one outbox with its first attempt waited
@@ -19,8 +20,10 @@ const SENT_KINDS: ReadonlySet<S2sPayload["kind"]> = new Set(["task.request", "ta
 export interface ContactSendsDeps {
     // Read when asked: the s2s service is composed beside the links that use this.
     readonly contacts: () => Pick<ContactsStore, "get" | "list">;
-    readonly outbox: () => Pick<S2sOutbox, "enqueue" | "list">;
+    readonly outbox: () => Pick<S2sOutbox, "enqueue" | "list" | "withdraw">;
     readonly askers: () => AskerDeps;
+    // The platform's zone, under which a sandbox's host vouches for its id (contacts-store.ts vouchedSandboxOf).
+    readonly zone?: () => string | undefined;
     readonly now?: () => number;
 }
 
@@ -47,6 +50,7 @@ export const contactSendsOf = (deps: ContactSendsDeps): ContactSendsHub => {
             return (await deps.contacts().list()).filter((row) => row.state === "accepted" && usableBy(asker, row));
         },
         get: (contactId) => deps.contacts().get(contactId),
+        sandboxOf: (row) => vouchedSandboxOf(row, deps.zone?.()),
         send: async (contact, payload, { hops, waitMs }) => {
             // Minted here so the wait is set before the outbox's first attempt can answer.
             const id = uuidv7(now());
@@ -72,6 +76,8 @@ export const contactSendsOf = (deps: ContactSendsDeps): ContactSendsHub => {
             (await deps.outbox().list()).some(
                 (entry) => entry.state === "waiting" && entry.contact === contactId && entry.payload.kind === "task.request" && entry.payload.requestId === requestId,
             ),
+        takeBack: async (contactId, requestId) =>
+            (await deps.outbox().withdraw(contactId, (payload) => taskNamed(payload) === requestId)).some((payload) => payload.kind === "task.request"),
         settled: (entry, settled) => {
             const resolve = waiting.get(entry.id);
             if (resolve === undefined) {

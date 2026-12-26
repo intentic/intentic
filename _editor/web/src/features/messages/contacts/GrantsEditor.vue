@@ -14,7 +14,7 @@ import ServicePicker from "../../sandbox/access/profiles/ServicePicker.vue";
 // WHAT A CONTACT MAY DO HERE, one switch per grant, each its face (GrantFace: glyph, label, what it costs, the line saying
 // what it lets the contact do, all on the page) and its control. A task grant opens its own terms under it: whether each task waits for
 // a person here, how many turns an hour, the role they wear, and whom they act as (the owner, or a service where the
-// sandbox has one). Every change goes out at once as the one field it
+// sandbox has one), and, for one of the reader's own sandboxes, whether what it asks counts as their own words. Every change goes out at once as the one field it
 // changed (`change`); the caller writes it, or keeps it as a draft for an Accept. Operating is for a contact that is a
 // sandbox as itself, never a person's route, as the daemon holds it. Files open a folder picker and a switch for changing
 // them: the grant is the folders named, so turning it on gives nothing until the first one is picked.
@@ -23,6 +23,8 @@ const props = defineProps<{
     grants: S2sGrants;
     /** A person-scoped contact, which may never operate this sandbox. */
     personal?: boolean;
+    /** Paired by a person signed in to both: the only one offered to direct this sandbox. */
+    paired?: boolean;
     disabled?: boolean;
 }>();
 const emit = defineEmits<{ change: [change: S2sGrantsUpdate] }>();
@@ -192,6 +194,16 @@ const writeTurns = (event: Event): void => {
                 <label class="touch-target flex items-center gap-2 text-xs text-content">
                     <ToggleSwitch class="ui-switch-sm" :model-value="task.approve" :disabled="disabled" @update:model-value="changeTask({ approve: $event })" />
                     {{ t(`sandbox.messages.grants.approve`) }}
+                </label>
+                <label v-if="paired || task.control === true" class="touch-target flex items-center gap-2 text-xs text-content">
+                    <ToggleSwitch
+                        class="ui-switch-sm"
+                        :model-value="task.control === true"
+                        :disabled="disabled"
+                        data-grant-control
+                        @update:model-value="changeTask({ control: $event })"
+                    />
+                    {{ t(`sandbox.messages.grants.control`) }}
                 </label>
                 <label class="flex items-center gap-2 text-xs text-content">
                     <input

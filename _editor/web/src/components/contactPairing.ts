@@ -1,4 +1,4 @@
-import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
+import { LINK_TURNS_PER_HOUR_DEFAULT, LINK_TURNS_PER_HOUR_MAX } from "@intentic/sandbox-contract/schemas/links";
 import type { S2sContact, S2sGrantsInput, S2sMe, S2sPairingAnswer, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { hasInjectionContext, inject, type InjectionKey } from "vue";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
@@ -81,6 +81,18 @@ export const pairContact = async (
 
 /** What a person's contact lets this sandbox do as them over there: their drops, reads and tasks, held to their floor there. */
 export const PERSON_ROUTE_GRANTS: S2sGrantsInput = { message: true, task: { approve: false, turnsPerHour: LINK_TURNS_PER_HOUR_DEFAULT }, records: true, wake: true };
+
+/**
+ * What a sandbox lets one that directs it do there, over what it lets it do already: its tasks run at once, taken as the
+ * words of the person it speaks for, and it reads how they went.
+ */
+export const directingGrants = (held?: S2sGrantsInput): S2sGrantsInput => ({
+    ...held,
+    message: true,
+    records: true,
+    wake: true,
+    task: { ...held?.task, approve: false, turnsPerHour: LINK_TURNS_PER_HOUR_MAX, control: true },
+});
 
 /** What the sandbox that hands work over lets the other do back: say things, and wake it, so a task's report wakes it. */
 export const ASKER_GRANTS: S2sGrantsInput = { message: true, wake: true };

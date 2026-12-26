@@ -56,3 +56,17 @@ test("one sandbox's two contacts, its own and a person's, are one name: a hand-o
     const persons = { ...contact("c-ops-ada", "ops"), document: own.document, scope: { kind: "person", person: "ada@acme.test" } } satisfies ContactRow;
     expect(await destinationOf([persons, own], "ops")).toBe("c-ops");
 });
+
+test("a contact this sandbox directs goes before its other one, whoever that one is for", async () => {
+    const own = contact("c-ops", "ops");
+    const directed = {
+        ...contact("c-ops-ada", "ops"),
+        document: own.document,
+        scope: { kind: "person", person: "ada@acme.test" },
+        origin: "paired",
+        theirGrants: S2sGrantsSchema.parse({ task: { approve: false, turnsPerHour: 5, control: true } }),
+    } satisfies ContactRow;
+    expect(await destinationOf([own, directed], "ops")).toBe("c-ops-ada");
+    // Its word alone, over a contact a request made, moves nothing.
+    expect(await destinationOf([own, { ...directed, origin: "request" }], "ops")).toBe("c-ops");
+});
