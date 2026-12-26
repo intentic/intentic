@@ -1,4 +1,4 @@
-import type { NewsItems, TabFrame } from "./tabSignal";
+import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal";
 
 // NEWS SOUNDS ONCE IT HAS STOOD (2026-12-26). The chime rang on the first reading that carried it, and a turn's end is
 // often not the last word: another turn follows at once (a queued message, a land handed back, a move to another

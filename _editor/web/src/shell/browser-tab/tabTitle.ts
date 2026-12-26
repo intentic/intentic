@@ -1,7 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
-import { showTabIcon } from "./tabIcon";
-import { type TabMark, tabTitle } from "./tabSignal";
+import { showTabIcon } from "../../workbench/browser-tab/tabIcon";
+import { type TabMark, tabTitle } from "../../workbench/browser-tab/tabSignal";
 
 // The one writer of document.title and the tab's icon in a main window. The router names the page (setPageTitle) and
 // the fleet the mark (browserTab.ts); a popped-out panel's window names itself (FloatingSection.vue).

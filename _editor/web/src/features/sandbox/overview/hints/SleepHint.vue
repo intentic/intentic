@@ -3,7 +3,7 @@
 import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ARROW, BOX, BOX_GOOD, FIGURE } from "../../../../components/explainerAtoms";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 defineProps<{ on: boolean }>();
 

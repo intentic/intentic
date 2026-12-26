@@ -676,10 +676,10 @@
     <string name="shell_phone_notifications_answered_with">Odpowiedziano: %1$s</string>
     <string name="shell_phone_notifications_sent_with">Wysłano: %1$s</string>
     <string name="shell_phone_notifications_ready_to_land">%1$s: gotowe do scalenia</string>
+    <string name="shell_phone_notifications_waiting_channel">Gdy coś Cię potrzebuje</string>
+    <string name="shell_phone_notifications_waiting_channel_hint">Pytanie, prośba o pozwolenie albo plan do zatwierdzenia, tura, która się nie powiodła.</string>
     <string name="shell_phone_notifications_news_channel">Wieści od agentów</string>
     <string name="shell_phone_notifications_news_channel_hint">Skończone tury, wzmianki i inne wieści od Twoich agentów.</string>
-    <string name="settings_settings_notifications_chime_asks">Gdy coś Cię potrzebuje</string>
-    <string name="settings_settings_notifications_chime_asks_hint">Pytanie, prośba o pozwolenie albo plan do zatwierdzenia, tura, która się nie powiodła.</string>
     <string name="chat_seal_asks_failed">Nie udało się wysłać odpowiedzi.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Nie udało się wysłać prośby o scalenie.</string>
     <string name="sandbox_messages_composer_failed">Nie udało się wysłać</string>

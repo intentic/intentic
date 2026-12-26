@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { BURST, conversationPath, type NoticeChoice, type NoticeSubject, noticesFor, settledAsks } from "./desktopSignal";
-import type { NewsItems, TabFrame } from "./tabSignal";
+import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal";
 
 // The tab's news as the desktop app's notifications: one per caller and per finished turn, a burst counted in one, the
 // system's sound once, and none at all where a chime rings for it.

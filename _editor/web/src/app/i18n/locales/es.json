@@ -15336,36 +15336,30 @@
         "settingsNotifications": {
             "appIcon": "Barra de tareas y bandeja",
             "appIconStatus": "Mostrar el estado de los agentes en el icono de la aplicación",
-            "appIconStatusHint": "El icono cuenta lo que te necesita, marca un turno que terminó mientras no estabas y muestra cuándo trabajan los agentes.",
             "browserTab": "Pestaña del navegador",
-            "chimeAlerts": "Cuando aparece una alerta",
-            "chimeAlertsHint": "Algo que solo merece tu atención durante los próximos minutos. Suena también mientras estás aquí.",
-            "chimeAsks": "Cuando algo te necesita",
-            "chimeAsksHint": "Una pregunta, un permiso o un plan que aprobar, un turno que falló.",
-            "chimeFinished": "Cuando termina un turno",
-            "chimeFinishedHint": "Turnos que inició una persona, no automatizaciones ni subagentes.",
-            "chimesWhen": "Salvo una alerta, los sonidos solo suenan mientras estás en otra pestaña o aplicación, desde una sola pestaña, en este navegador. Al activar uno, suena una vez.",
-            "chimesWhenApp": "Salvo una alerta, los sonidos solo suenan mientras estás en otra aplicación. Con uno activado, la notificación que lo acompaña queda en silencio, para que lo oigas una sola vez.",
+            "chimeAlerts": "Alertas, también mientras estás aquí",
+            "chimeAsks": "Una pregunta, una aprobación o un fallo",
+            "chimeFinished": "Un chat termina su turno",
             "desktopNotices": "Notificaciones de escritorio",
-            "desktopNoticesWhen": "Aparecen solo mientras estás en otra aplicación y desaparecen cuando vuelves. Usan el sonido de notificación del sistema, que No molestar silencia.",
             "notifyDevice": "Notificar a este dispositivo",
             "pushNotifications": "Notificaciones push",
             "sendTest": "Enviar una prueba",
             "sendTest2": "Enviar prueba",
             "sounds": "Sonidos",
             "tabStatus": "Mostrar el estado de los agentes en la pestaña",
-            "tabStatusHint": "El título cuenta lo que te necesita y marca un turno que terminó mientras no estabas. El icono también muestra cuándo trabajan los agentes.",
             "inPhoneApp": "La aplicación notifica a este teléfono. Actívalo o desactívalo en Más ▸ Este teléfono.",
             "unsupportedBrowser": "Este navegador no puede recibir notificaciones push.",
-            "unsupportedDesktopApp": "La ventana de la app de escritorio no puede recibir notificaciones push. Actívalas en tu navegador o en tu teléfono.",
-            "unsupportedDesktopAppNotices": "Esta ventana no recibe notificaciones push, así que la aplicación muestra sus propias notificaciones de escritorio. Activa push en tu navegador o en tu teléfono para que te lleguen también allí.",
+            "unsupportedDesktopApp": "No en la ventana de esta aplicación. Actívalo en tu navegador o en tu teléfono.",
             "unsupportedHomeScreen": "Este navegador no puede recibir notificaciones push hasta que añadas la app a tu pantalla de inicio: Compartir ▸ Añadir a pantalla de inicio, y ábrela desde allí.",
             "systemNoService": "Ningún servicio de notificaciones responde en este escritorio, así que no se pueden mostrar.",
             "systemOffApp": "Windows tiene desactivadas las notificaciones de Intentic, así que no aparecerá ninguna. Actívalas en Configuración de Windows ▸ Sistema ▸ Notificaciones ▸ Intentic.",
             "systemOffPolicy": "Tu organización ha desactivado las notificaciones en este equipo, así que no aparecerá ninguna.",
             "systemOffUser": "Las notificaciones están desactivadas en este equipo, así que no aparecerá ninguna. Actívalas en Configuración de Windows ▸ Sistema ▸ Notificaciones.",
             "sentTo": "Enviada a {count} dispositivo. ¿No apareció nada? Revisa el modo No molestar. | Enviada a {count} dispositivos. ¿No apareció nada? Revisa el modo No molestar.",
-            "blocked": "Bloqueadas para esta app. Vuelve a permitir las notificaciones en los ajustes del sitio y recarga."
+            "blocked": "Bloqueadas para esta app. Vuelve a permitir las notificaciones en los ajustes del sitio y recarga.",
+            "noticesAway": "Notificaciones de escritorio mientras estás en otra aplicación",
+            "soundsAway": "Sonidos mientras estás en otra pestaña o aplicación",
+            "soundsAwayApp": "Sonidos mientras estás en otra aplicación"
         },
         "settingsProfile": {
             "changeAvatar": "Cambiar el avatar",
@@ -15417,25 +15411,18 @@
             "description": "Eventos de uso y grabaciones de la interfaz mientras trabajas, vinculados a tu cuenta, para ver dónde se atasca la gente. El contenido de tu espacio de trabajo queda enmascarado en ellos. Si lo desactivas, este navegador no envía nada."
         },
         "settingsVoice": {
-            "group": "Palabra de activación",
             "listen": "Escuchar «{word}» en este dispositivo",
-            "listenNote": "Di «{word}» y lo que necesitas desde cualquier punto de la habitación, sin teclado: «{word}, mira por qué fallan los tests».",
             "pause": "Pausar una hora",
             "resume": "Volver a escuchar",
             "word": "Palabra de activación",
-            "wordNote": "El nombre con el que llamas al agente, el mismo en cada dispositivo. Dos o tres sílabas lo activan con fiabilidad.",
             "wordMaintainer": "La palabra la elige quien mantiene este sandbox.",
             "wordChange": "Cambia la palabra en Sandbox ▸ Agente ▸ Herramientas",
-            "micGroup": "Micrófono",
             "mic": "Micrófono",
-            "micNote": "Con él este dispositivo escucha «{word}» y toma dictados.",
             "micDefault": "El del navegador",
             "micUnnamed": "Micrófono {n}",
             "micAway": "Micrófono elegido (no conectado)",
-            "micNames": "Tu navegador muestra los nombres de los micrófonos cuando este sitio puede usar uno. Activa la escucha o dicta una vez para permitirlo.",
             "listeningWith": "Escuchando con {mic}",
             "listeningWithBrowser": "Escuchando con el micrófono del navegador",
-            "levelNote": "La barra se mueve cuando te oye. La voz tiene que pasar la marca para contar.",
             "lastHeard": "Último oído",
             "heardName": "«{text}»: reconocido como «{word}».",
             "heardRequest": "«{text}»: enviado al agente.",
@@ -15807,10 +15794,41 @@
         },
         "settingsDictation": {
             "group": "Dictado",
-            "send": "Enviar lo que dices",
-            "sendNote": "Manos libres en un chat y tras la palabra de activación.",
+            "send": "Enviar el dictado manos libres",
             "pause": "Tras una pausa",
             "confirm": "Cuando pulso Enviar"
+        },
+        "hint": {
+            "alert": {
+                "title": "Una alerta caduca en minutos",
+                "alert": "Alerta",
+                "runsOut": "Pasa en minutos",
+                "question": "Pregunta",
+                "waits": "Te espera"
+            },
+            "status": {
+                "tab": "Lo que muestra la pestaña mientras estás en otra parte",
+                "icon": "Lo que muestra el icono mientras estás en otra parte",
+                "asks": "{n} te necesitan",
+                "done": "Terminó mientras no estabas",
+                "working": "Agentes trabajando"
+            },
+            "listen": {
+                "title": "Dilo desde cualquier punto de la habitación",
+                "sample": "«{word}, mira por qué fallan los tests».",
+                "goes": "Agente"
+            },
+            "level": {
+                "title": "La voz cuenta cuando pasa la marca",
+                "quiet": "Demasiado baja",
+                "heard": "Se oye"
+            },
+            "micNames": {
+                "title": "Los nombres aparecen cuando permites un micrófono",
+                "listen": "Escuchar la palabra",
+                "dictate": "O dictar una vez",
+                "names": "Cada uno por su nombre"
+            }
         }
     },
     "setup": {
@@ -16289,6 +16307,8 @@
             "answeredWith": "Respondido: {answer}",
             "sentWith": "Enviado: {message}",
             "readyToLand": "{title} está listo para integrar",
+            "waitingChannel": "Cuando algo te necesita",
+            "waitingChannelHint": "Una pregunta, un permiso o un plan que aprobar, un turno que falló.",
             "newsChannel": "Novedades de los agentes",
             "newsChannelHint": "Turnos terminados, menciones y otras novedades de tus agentes."
         },

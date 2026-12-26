@@ -334,8 +334,8 @@ class Shade(private val context: Context) {
         fun channels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             manager.createNotificationChannel(
-                NotificationChannel(WAITING, context.getString(R.string.settings_settings_notifications_chime_asks), NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = context.getString(R.string.settings_settings_notifications_chime_asks_hint)
+                NotificationChannel(WAITING, context.getString(R.string.shell_phone_notifications_waiting_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = context.getString(R.string.shell_phone_notifications_waiting_channel_hint)
                 },
             )
             manager.createNotificationChannel(

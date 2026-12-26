@@ -103,10 +103,14 @@ const pageOf = (slug: string): readonly Component[] => {
     return section === undefined ? [] : [SECTIONS[section.slug], ...(section.within ?? []).map((part) => SECTIONS[part.slug])];
 };
 
+// Where Voice is drawn, Dictation is a row of its list, under Dictation's own anchor (SettingsVoice.vue).
+const inVoice = (part: SettingsPart, parts: readonly SettingsPart[]): boolean => part.slug === `dictation` && parts.some(({ slug }) => slug === `voice`);
+
 // A part waits for its section's code: drawn first, it would be pushed down the page when the section landed above it.
 const partsOf = (slug: string): readonly SettingsPart[] => {
     const section = sectionOf(slug);
-    return section !== undefined && sectionLanded(SECTIONS[section.slug]) ? (section.within ?? []) : [];
+    const parts = section !== undefined && sectionLanded(SECTIONS[section.slug]) ? (section.within ?? []) : [];
+    return parts.filter((part) => !inVoice(part, parts));
 };
 
 // The page the address names, or the default page for an address that names none of this reader's (a param-less one,

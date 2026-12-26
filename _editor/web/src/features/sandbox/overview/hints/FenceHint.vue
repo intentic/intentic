@@ -7,7 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { fenceParts } from "../../../../models/sandbox/devices/egressFlow";
 import FenceReach from "../../fence/FenceReach.vue";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 const { status, machine } = defineProps<{ status: EgressStatus | undefined; machine: string }>();
 

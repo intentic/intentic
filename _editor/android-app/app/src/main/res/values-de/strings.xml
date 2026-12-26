@@ -626,10 +626,10 @@
     <string name="shell_phone_notifications_answered_with">Beantwortet: %1$s</string>
     <string name="shell_phone_notifications_sent_with">Gesendet: %1$s</string>
     <string name="shell_phone_notifications_ready_to_land">%1$s ist bereit zum Landen</string>
+    <string name="shell_phone_notifications_waiting_channel">Wenn etwas dich braucht</string>
+    <string name="shell_phone_notifications_waiting_channel_hint">Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.</string>
     <string name="shell_phone_notifications_news_channel">Neues von Agenten</string>
     <string name="shell_phone_notifications_news_channel_hint">Fertige Durchläufe, Erwähnungen und andere Neuigkeiten deiner Agenten.</string>
-    <string name="settings_settings_notifications_chime_asks">Wenn etwas dich braucht</string>
-    <string name="settings_settings_notifications_chime_asks_hint">Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.</string>
     <string name="chat_seal_asks_failed">Konnte deine Antwort nicht senden.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Die Landeanfrage konnte nicht gesendet werden.</string>
     <string name="sandbox_messages_composer_failed">Senden fehlgeschlagen</string>

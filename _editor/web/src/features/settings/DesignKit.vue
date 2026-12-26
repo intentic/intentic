@@ -71,6 +71,7 @@ import {
 import { useT } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { ARROW, BOX_FADED, BOX_GOOD } from "../../components/explainerAtoms";
+import HintCard from "../../components/hint/HintCard.vue";
 import DesignKitAssistants from "./DesignKitAssistants.vue";
 import DesignKitDock from "./DesignKitDock.vue";
 import { KIT_MASTHEAD, KIT_PAIRINGS, KIT_PORTS, KIT_SANDBOXES, kitFileVerbs } from "./designKitDevices";
@@ -479,6 +480,11 @@ const pickedTier = ref(`collaborator`);
                                 <template #control><Button size="small" tier="boring" label="Open" /></template>
                             </Row>
                             <Row title="Navigational" description="Interactive, with a chevron" interactive chevron />
+                            <!-- What a setting means, where its name cannot say it: drawn, and opened on the name. -->
+                            <Row title="Explained on its name">
+                                <template #hint><HintCard title="One line, then its drawing" /></template>
+                                <template #control><Button size="small" tier="boring" label="Open" /></template>
+                            </Row>
                         </RowGroup>
                     </Await>
                     <!-- The same region waiting: the States group as it last looked here, until then its fallback. -->

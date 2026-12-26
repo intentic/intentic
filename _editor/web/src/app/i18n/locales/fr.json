@@ -15336,36 +15336,30 @@
         "settingsNotifications": {
             "appIcon": "Barre des tâches et zone de notification",
             "appIconStatus": "Afficher l'état des agents sur l'icône de l'application",
-            "appIconStatusHint": "L'icône compte ce qui vous attend, signale un tour terminé pendant votre absence et indique quand des agents travaillent.",
             "browserTab": "Onglet du navigateur",
-            "chimeAlerts": "Quand une alerte arrive",
-            "chimeAlertsHint": "Une chose qui ne vaut votre attention que pendant les prochaines minutes. Joué aussi quand vous êtes ici.",
-            "chimeAsks": "Quand quelque chose vous attend",
-            "chimeAsksHint": "Une question, une permission ou un plan à approuver, un tour qui a échoué.",
-            "chimeFinished": "Quand un tour se termine",
-            "chimeFinishedHint": "Les tours lancés par une personne, pas par des automatisations ou des sous-agents.",
-            "chimesWhen": "Sauf pour une alerte, les sons ne sont joués que lorsque vous êtes dans un autre onglet ou une autre application, depuis un seul onglet à la fois, dans ce navigateur. En activer un le fait jouer.",
-            "chimesWhenApp": "Sauf pour une alerte, les sons ne sont joués que lorsque vous êtes dans une autre application. Quand l'un est activé, la notification qu'il accompagne reste silencieuse, pour que vous ne l'entendiez qu'une fois.",
+            "chimeAlerts": "Alertes, même lorsque vous êtes ici",
+            "chimeAsks": "Une question, une approbation ou un échec",
+            "chimeFinished": "Un chat termine son tour",
             "desktopNotices": "Notifications de bureau",
-            "desktopNoticesWhen": "Affichées seulement quand vous êtes dans une autre application, et effacées à votre retour. Elles utilisent le son de notification de votre système, que le mode Ne pas déranger coupe.",
             "notifyDevice": "Notifier cet appareil",
             "pushNotifications": "Notifications push",
             "sendTest": "Envoyer un test",
             "sendTest2": "Envoyer un test",
             "sounds": "Sons",
             "tabStatus": "Afficher l'état des agents sur l'onglet",
-            "tabStatusHint": "Le titre compte ce qui vous attend et signale un tour terminé pendant votre absence. L'icône indique aussi quand des agents travaillent.",
             "inPhoneApp": "L'application notifie ce téléphone. Activez ou désactivez cela dans Plus ▸ Ce téléphone.",
             "unsupportedBrowser": "Ce navigateur ne peut pas recevoir de notifications push.",
-            "unsupportedDesktopApp": "La fenêtre de l'application de bureau ne peut pas recevoir de notifications push. Activez-les plutôt dans votre navigateur ou sur votre téléphone.",
-            "unsupportedDesktopAppNotices": "Cette fenêtre ne peut pas recevoir de notifications push : l'application affiche donc ses propres notifications de bureau. Activez le push dans votre navigateur ou sur votre téléphone pour être joint là aussi.",
+            "unsupportedDesktopApp": "Pas dans la fenêtre de cette application. Activez-le dans votre navigateur ou sur votre téléphone.",
             "unsupportedHomeScreen": "Ce navigateur ne peut pas recevoir de notifications push tant que l'application n'est pas ajoutée à votre écran d'accueil : Partager ▸ Sur l'écran d'accueil, puis ouvrez-la depuis là.",
             "systemNoService": "Aucun service de notification ne répond sur ce bureau : elles ne peuvent donc pas s'afficher.",
             "systemOffApp": "Windows a désactivé les notifications d'Intentic : aucune ne s'affichera. Activez-les dans Paramètres Windows ▸ Système ▸ Notifications ▸ Intentic.",
             "systemOffPolicy": "Votre organisation a désactivé les notifications sur cet ordinateur : aucune ne s'affichera.",
             "systemOffUser": "Les notifications sont désactivées sur cet ordinateur : aucune ne s'affichera. Activez-les dans Paramètres Windows ▸ Système ▸ Notifications.",
             "sentTo": "Envoyé à {count} appareil. Rien n'est apparu ? Vérifiez le mode Ne pas déranger. | Envoyé à {count} appareils. Rien n'est apparu ? Vérifiez le mode Ne pas déranger.",
-            "blocked": "Bloqué pour cette application. Autorisez à nouveau les notifications dans les paramètres du site, puis rechargez."
+            "blocked": "Bloqué pour cette application. Autorisez à nouveau les notifications dans les paramètres du site, puis rechargez.",
+            "noticesAway": "Notifications de bureau lorsque vous êtes dans une autre application",
+            "soundsAway": "Sons lorsque vous êtes dans un autre onglet ou une autre application",
+            "soundsAwayApp": "Sons lorsque vous êtes dans une autre application"
         },
         "settingsProfile": {
             "changeAvatar": "Changer l'avatar",
@@ -15417,25 +15411,18 @@
             "description": "Événements d’utilisation et enregistrements de l’interface pendant votre travail, liés à votre compte, pour voir où les gens bloquent. Le contenu de votre espace de travail y est masqué. Désactivé, ce navigateur n’envoie rien."
         },
         "settingsVoice": {
-            "group": "Mot d'éveil",
             "listen": "Écouter « {word} » sur cet appareil",
-            "listenNote": "Dites « {word} » et ce dont vous avez besoin depuis n'importe où dans la pièce, sans clavier : « {word}, regarde pourquoi les tests échouent. »",
             "pause": "Pause d'une heure",
             "resume": "Écouter de nouveau",
             "word": "Mot d'éveil",
-            "wordNote": "Le nom par lequel vous appelez l'agent, le même sur chaque appareil. Deux ou trois syllabes le réveillent de façon fiable.",
             "wordMaintainer": "Le mot est choisi par une personne qui maintient cette sandbox.",
             "wordChange": "Changer le mot dans Sandbox ▸ Agent ▸ Outils",
-            "micGroup": "Micro",
             "mic": "Micro",
-            "micNote": "Celui avec lequel cet appareil écoute « {word} » et prend la dictée.",
             "micDefault": "Celui du navigateur",
             "micUnnamed": "Micro {n}",
             "micAway": "Micro choisi (non branché)",
-            "micNames": "Votre navigateur affiche le nom des micros dès que ce site peut en utiliser un. Activez l'écoute ou dictez une fois pour l'autoriser.",
             "listeningWith": "Écoute avec {mic}",
             "listeningWithBrowser": "Écoute avec le micro du navigateur",
-            "levelNote": "La barre bouge quand il vous entend. La voix doit dépasser le repère pour compter.",
             "lastHeard": "Dernière phrase entendue",
             "heardName": "« {text} » : reconnu comme « {word} ».",
             "heardRequest": "« {text} » : transmis à l'agent.",
@@ -15807,10 +15794,41 @@
         },
         "settingsDictation": {
             "group": "Dictée",
-            "send": "Envoyer ce que vous dites",
-            "sendNote": "Mains libres dans un chat, et après le mot d'éveil.",
+            "send": "Envoyer la dictée mains libres",
             "pause": "Après une pause",
             "confirm": "Quand j'appuie sur Envoyer"
+        },
+        "hint": {
+            "alert": {
+                "title": "Une alerte expire en quelques minutes",
+                "alert": "Alerte",
+                "runsOut": "Finie en quelques minutes",
+                "question": "Question",
+                "waits": "Vous attend"
+            },
+            "status": {
+                "tab": "Ce que montre l'onglet pendant que vous êtes ailleurs",
+                "icon": "Ce que montre l'icône pendant que vous êtes ailleurs",
+                "asks": "{n} vous attendent",
+                "done": "Terminé pendant votre absence",
+                "working": "Agents au travail"
+            },
+            "listen": {
+                "title": "Dites-le depuis n'importe où dans la pièce",
+                "sample": "« {word}, regarde pourquoi les tests échouent. »",
+                "goes": "Agent"
+            },
+            "level": {
+                "title": "La voix compte dès qu'elle dépasse le repère",
+                "quiet": "Trop faible",
+                "heard": "Entendu"
+            },
+            "micNames": {
+                "title": "Les noms apparaissent dès qu'un micro est autorisé",
+                "listen": "Écouter le mot",
+                "dictate": "Ou dicter une fois",
+                "names": "Chacun par son nom"
+            }
         }
     },
     "setup": {
@@ -16289,6 +16307,8 @@
             "answeredWith": "Répondu : {answer}",
             "sentWith": "Envoyé : {message}",
             "readyToLand": "{title} est prêt à intégrer",
+            "waitingChannel": "Quand quelque chose vous attend",
+            "waitingChannelHint": "Une question, une permission ou un plan à approuver, un tour qui a échoué.",
             "newsChannel": "Nouvelles des agents",
             "newsChannelHint": "Tours terminés, mentions et autres nouvelles de vos agents."
         },

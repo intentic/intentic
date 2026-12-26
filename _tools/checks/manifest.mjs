@@ -351,6 +351,14 @@ export const CHECKS = [
         about: "a hover label is a word or two; anything longer is a `Tip` card of a short title, figures and one short note",
     },
     {
+        id: "row-lines",
+        file: "row-lines.mjs",
+        needs: "node_modules",
+        gate: "tidy",
+        scoped: true,
+        about: "a list row's second line is a fact about it; what a setting means is in its name, or drawn in its `#hint`",
+    },
+    {
         id: "i18n-keys",
         file: "i18n-keys.mjs",
         needs: "node_modules",

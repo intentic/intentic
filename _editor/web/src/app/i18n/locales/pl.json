@@ -14403,32 +14403,26 @@
             "sendTest2": "Wyślij test",
             "inPhoneApp": "Aplikacja powiadamia ten telefon. Włączysz to lub wyłączysz w Więcej ▸ Ten telefon.",
             "unsupportedBrowser": "Ta przeglądarka nie odbiera powiadomień push.",
-            "unsupportedDesktopApp": "Okno aplikacji desktopowej nie odbiera powiadomień push. Włącz je zamiast tego w przeglądarce albo na telefonie.",
+            "unsupportedDesktopApp": "Nie w oknie tej aplikacji. Włącz to w przeglądarce albo na telefonie.",
             "unsupportedHomeScreen": "Ta przeglądarka nie odbierze powiadomień push, dopóki nie dodasz aplikacji do ekranu początkowego: Udostępnij ▸ Do ekranu początkowego, a potem otwórz ją stamtąd.",
             "browserTab": "Karta przeglądarki",
-            "chimeAlerts": "Gdy pojawi się alert",
-            "chimeAlertsHint": "Coś, czym warto zająć się tylko przez najbliższych kilka minut. Gra też wtedy, gdy tu jesteś.",
-            "chimeAsks": "Gdy coś Cię potrzebuje",
-            "chimeAsksHint": "Pytanie, prośba o pozwolenie albo plan do zatwierdzenia, tura, która się nie powiodła.",
-            "chimeFinished": "Gdy tura się skończy",
-            "chimeFinishedHint": "Tury rozpoczęte przez człowieka, nie przez automatyzacje ani podagentów.",
-            "chimesWhen": "Poza alertem dźwięki grają tylko wtedy, gdy jesteś w innej karcie albo aplikacji, z jednej karty naraz, w tej przeglądarce. Włączenie dźwięku od razu go odtwarza.",
+            "chimeAlerts": "Alerty, także gdy tu jesteś",
+            "chimeAsks": "Pytanie, zgoda albo błąd",
+            "chimeFinished": "Czat kończy turę",
             "sounds": "Dźwięki",
             "tabStatus": "Pokazuj stan agentów na karcie",
-            "tabStatusHint": "Tytuł liczy, co Cię potrzebuje, i oznacza turę, która skończyła się pod Twoją nieobecność. Ikona pokazuje też, kiedy agenci pracują.",
             "appIcon": "Pasek zadań i zasobnik",
             "appIconStatus": "Pokazuj stan agentów na ikonie aplikacji",
-            "appIconStatusHint": "Ikona liczy, co Cię potrzebuje, oznacza turę, która skończyła się pod Twoją nieobecność, i pokazuje, kiedy agenci pracują.",
-            "chimesWhenApp": "Poza alertem dźwięki grają tylko wtedy, gdy jesteś w innej aplikacji. Gdy dźwięk jest włączony, powiadomienie, przy którym gra, jest ciche, więc słyszysz go raz.",
             "desktopNotices": "Powiadomienia na pulpicie",
-            "desktopNoticesWhen": "Pojawiają się tylko wtedy, gdy jesteś w innej aplikacji, i znikają, gdy wracasz. Grają systemowym dźwiękiem powiadomień, który wycisza tryb Nie przeszkadzać.",
-            "unsupportedDesktopAppNotices": "To okno nie odbiera powiadomień push, więc aplikacja pokazuje zamiast nich własne powiadomienia na pulpicie. Włącz push w przeglądarce albo na telefonie, żeby docierały też tam.",
             "systemNoService": "Na tym pulpicie nie odpowiada żadna usługa powiadomień, więc nie da się ich pokazać.",
             "systemOffApp": "Windows ma wyłączone powiadomienia od Intentic, więc żadne z nich się nie pojawi. Włącz je w Ustawieniach Windows ▸ System ▸ Powiadomienia ▸ Intentic.",
             "systemOffPolicy": "Twoja organizacja wyłączyła powiadomienia na tym komputerze, więc żadne z nich się nie pojawi.",
             "systemOffUser": "Powiadomienia są wyłączone na tym komputerze, więc żadne z nich się nie pojawi. Włącz je w Ustawieniach Windows ▸ System ▸ Powiadomienia.",
             "sentTo": "Wysłano do {count} urządzenia. Nic się nie pojawiło? Sprawdź tryb Nie przeszkadzać. | Wysłano do {count} urządzeń. Nic się nie pojawiło? Sprawdź tryb Nie przeszkadzać. | Wysłano do {count} urządzeń. Nic się nie pojawiło? Sprawdź tryb Nie przeszkadzać.",
-            "blocked": "Zablokowane dla tej aplikacji. Zezwól ponownie na powiadomienia w ustawieniach witryny, a potem przeładuj stronę."
+            "blocked": "Zablokowane dla tej aplikacji. Zezwól ponownie na powiadomienia w ustawieniach witryny, a potem przeładuj stronę.",
+            "noticesAway": "Powiadomienia na pulpicie, gdy jesteś w innej aplikacji",
+            "soundsAway": "Dźwięki, gdy jesteś w innej karcie lub aplikacji",
+            "soundsAwayApp": "Dźwięki, gdy jesteś w innej aplikacji"
         },
         "settingsProfile": {
             "changeAvatar": "Zmień awatar",
@@ -14480,25 +14474,18 @@
             "description": "Zdarzenia użycia i nagrania interfejsu podczas pracy, powiązane z Twoim kontem, żebyśmy widzieli, gdzie ludzie się zacinają. Treść Twojego obszaru roboczego jest w nich zamaskowana. Wyłączone — ta przeglądarka nie wysyła niczego."
         },
         "settingsVoice": {
-            "group": "Słowo wywołujące",
             "listen": "Słuchaj „{word}” na tym urządzeniu",
-            "listenNote": "Powiedz „{word}” i czego potrzebujesz, z dowolnego miejsca w pokoju, bez klawiatury: „{word}, sprawdź, czemu testy nie przechodzą”.",
             "pause": "Wstrzymaj na godzinę",
             "resume": "Słuchaj dalej",
             "word": "Słowo wywołujące",
-            "wordNote": "Imię, którym wołasz agenta, to samo na każdym urządzeniu. Dwie lub trzy sylaby budzą go niezawodnie.",
             "wordMaintainer": "Słowo wybiera opiekun tego sandboxa.",
             "wordChange": "Zmień słowo w Sandbox ▸ Agent ▸ Narzędzia",
-            "micGroup": "Mikrofon",
             "mic": "Mikrofon",
-            "micNote": "Przez niego to urządzenie słucha „{word}” i przyjmuje dyktowanie.",
             "micDefault": "Domyślny przeglądarki",
             "micUnnamed": "Mikrofon {n}",
             "micAway": "Wybrany mikrofon (niepodłączony)",
-            "micNames": "Przeglądarka pokazuje nazwy mikrofonów, gdy ta strona może używać mikrofonu. Włącz słuchanie albo podyktuj coś raz, aby na to zezwolić.",
             "listeningWith": "Słucham przez {mic}",
             "listeningWithBrowser": "Słucham przez mikrofon wybrany przez przeglądarkę",
-            "levelNote": "Pasek rusza się, gdy cię słyszy. Mowa musi przekroczyć kreskę, aby się liczyła.",
             "lastHeard": "Ostatnio usłyszane",
             "heardName": "„{text}”: rozpoznane jako „{word}”.",
             "heardRequest": "„{text}”: przekazane agentowi.",
@@ -14870,10 +14857,41 @@
         },
         "settingsDictation": {
             "group": "Dyktowanie",
-            "send": "Wysyłanie tego, co mówisz",
-            "sendNote": "Bez rąk w czacie i po słowie wybudzającym.",
+            "send": "Wysyłanie dyktowania bez użycia rąk",
             "pause": "Po pauzie",
             "confirm": "Gdy kliknę Wyślij"
+        },
+        "hint": {
+            "alert": {
+                "title": "Alert wygasa w kilka minut",
+                "alert": "Alert",
+                "runsOut": "Mija w kilka minut",
+                "question": "Pytanie",
+                "waits": "Czeka na Ciebie"
+            },
+            "status": {
+                "tab": "Co pokazuje karta, gdy jesteś gdzie indziej",
+                "icon": "Co pokazuje ikona, gdy jesteś gdzie indziej",
+                "asks": "{n} czekają na Ciebie",
+                "done": "Skończone pod Twoją nieobecność",
+                "working": "Agenci pracują"
+            },
+            "listen": {
+                "title": "Powiedz to z dowolnego miejsca w pokoju",
+                "sample": "„{word}, sprawdź, czemu testy nie przechodzą”.",
+                "goes": "Agent"
+            },
+            "level": {
+                "title": "Mowa liczy się, gdy przekroczy kreskę",
+                "quiet": "Za cicho",
+                "heard": "Usłyszane"
+            },
+            "micNames": {
+                "title": "Nazwy widać, gdy zezwolisz na mikrofon",
+                "listen": "Słuchaj słowa",
+                "dictate": "Albo podyktuj raz",
+                "names": "Każdy pod swoją nazwą"
+            }
         }
     },
     "setup": {
@@ -15467,6 +15485,8 @@
             "answeredWith": "Odpowiedziano: {answer}",
             "sentWith": "Wysłano: {message}",
             "readyToLand": "{title}: gotowe do scalenia",
+            "waitingChannel": "Gdy coś Cię potrzebuje",
+            "waitingChannelHint": "Pytanie, prośba o pozwolenie albo plan do zatwierdzenia, tura, która się nie powiodła.",
             "newsChannel": "Wieści od agentów",
             "newsChannelHint": "Skończone tury, wzmianki i inne wieści od Twoich agentów."
         },

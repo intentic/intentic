@@ -10,7 +10,7 @@ import { computed } from "vue";
 import { FIGURE } from "../../../../components/explainerAtoms";
 import { RULE_ICONS, ruleWord, USE_CASE_ICONS, useCaseTitle } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 defineProps<{ posture: GuardrailPosture }>();
 

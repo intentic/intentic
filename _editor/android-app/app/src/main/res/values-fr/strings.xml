@@ -651,10 +651,10 @@
     <string name="shell_phone_notifications_answered_with">Répondu : %1$s</string>
     <string name="shell_phone_notifications_sent_with">Envoyé : %1$s</string>
     <string name="shell_phone_notifications_ready_to_land">%1$s est prêt à intégrer</string>
+    <string name="shell_phone_notifications_waiting_channel">Quand quelque chose vous attend</string>
+    <string name="shell_phone_notifications_waiting_channel_hint">Une question, une permission ou un plan à approuver, un tour qui a échoué.</string>
     <string name="shell_phone_notifications_news_channel">Nouvelles des agents</string>
     <string name="shell_phone_notifications_news_channel_hint">Tours terminés, mentions et autres nouvelles de vos agents.</string>
-    <string name="settings_settings_notifications_chime_asks">Quand quelque chose vous attend</string>
-    <string name="settings_settings_notifications_chime_asks_hint">Une question, une permission ou un plan à approuver, un tour qui a échoué.</string>
     <string name="chat_seal_asks_failed">Impossible d’envoyer votre réponse.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Impossible d\'envoyer la demande d\'intégration.</string>
     <string name="sandbox_messages_composer_failed">Impossible d\'envoyer</string>

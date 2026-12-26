@@ -153,7 +153,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         ],
     },
 
-    // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`), in a phone's browser too.
+    // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`): the first row of Voice's list, or
+    // on its own in a phone's browser.
     {
         id: `voice-send`,
         slug: `notifications`,
@@ -164,13 +165,13 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         shown: () => !embedded(),
     },
 
-    // Voice, drawn at the foot of Notifications (settingsNav.ts `within`): one card, and only where a desktop-sized
+    // Voice, drawn at the foot of Notifications (settingsNav.ts `within`): one list, and only where a desktop-sized
     // window can listen, as the part itself is.
     {
         id: `wake-word`,
         slug: `notifications`,
         partLabel: () => t(`settings.section.voice`),
-        title: () => t(`settings.settingsVoice.group`),
+        title: () => t(`settings.settingsVoice.word`),
         terms: () => [t(`settings.search.wakeWord`)],
         shown: (reader) => !reader.phone,
     },
@@ -178,7 +179,7 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         id: `microphone`,
         slug: `notifications`,
         partLabel: () => t(`settings.section.voice`),
-        title: () => t(`settings.settingsVoice.micGroup`),
+        title: () => t(`settings.settingsVoice.mic`),
         terms: () => [t(`settings.search.wakeWord`)],
         shown: (reader) => !reader.phone,
     },

@@ -63,6 +63,7 @@ export const CI_REPORTED = {
     "md-links": "documentation links",
     "dead-code": "unused exports and dependencies (ratcheted)",
     "tooltip-words": "hover label wording",
+    "row-lines": "a list row's wording",
     tailwind: "class-attribute style",
     marks: "icon placement style",
     buttons: "button component choice",

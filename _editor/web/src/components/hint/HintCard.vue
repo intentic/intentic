@@ -1,5 +1,5 @@
-<!-- The inside of a row's hover card on the Overview: one line saying what the setting comes to, then its drawing. Every
-     card is this, so they read as one set; what each draws is its own (the files beside this one). -->
+<!-- The inside of a setting's hover card (Row.vue `#hint`, OverviewSettingRow.vue): one line saying what the setting comes
+     to, then its drawing. Every card is this, so they read as one set; what each draws is its own. -->
 <script setup lang="ts">
 defineProps<{ title: string }>();
 </script>

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { Picker, type PickerOption, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Picker, type PickerOption, Row, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, shallowRef, watch } from "vue";
 import { chooseMic, chosenMic, listMics, type MicList, onMicsChanged } from "../../models/voice/micChoice";
 import { type LastHeard, useWakeListener } from "../../models/voice/useWakeListener";
 import { meterShare, SPEECH_START_LEVEL } from "../../models/voice/voiceAudio";
+import LevelHint from "./hints/LevelHint.vue";
+import MicNamesHint from "./hints/MicNamesHint.vue";
 
-// The microphone this device hears with, for the wake word and dictation alike (micChoice.ts), and, while it listens
+// Rows of Voice's list (SettingsVoice.vue): the microphone this device hears with, for the wake word and dictation alike (micChoice.ts), and, while it listens
 // for the wake word, proof that it hears: the device it opened, a live level against the mark a phrase has to pass, and
 // what the model last wrote down with what that came to. Without these a wrong microphone, a muted one and a name the
 // model spells differently all looked the same: nothing happened.
@@ -21,7 +23,7 @@ const NONE: MicList = { mics: [], named: false };
 
 const list = shallowRef<MicList>(NONE);
 const refresh = async (): Promise<void> => {
-    // a page that may not see devices (an insecure address) lists none, and the note says why names are missing.
+    // a page that may not see devices (an insecure address) lists none, and the row's hint says why names are missing.
     list.value = await listMics().catch(() => NONE);
 };
 void refresh();
@@ -86,31 +88,30 @@ const heardLine = computed(() => {
 </script>
 
 <template>
-    <RowGroup data-setting="microphone" :label="t(`settings.settingsVoice.micGroup`)">
-        <Row icon="microphone" :title="t(`settings.settingsVoice.mic`)" :description="t(`settings.settingsVoice.micNote`, { word })">
+    <Row data-setting="microphone" icon="microphone" :title="t(`settings.settingsVoice.mic`)">
+        <template v-if="!list.named" #hint><MicNamesHint /></template>
+        <template #control>
+            <Picker v-model="picked" variant="ghost" :options="options" :aria-label="t(`settings.settingsVoice.mic`)" class="-me-2 max-w-64 text-sm font-medium" />
+        </template>
+    </Row>
+    <template v-if="listening">
+        <Row icon="wave-pulse" :title="using" indent>
+            <template #hint><LevelHint :mark /></template>
             <template #control>
-                <Picker v-model="picked" :options="options" :aria-label="t(`settings.settingsVoice.mic`)" class="max-w-64 text-sm" />
+                <div
+                    role="meter"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    :aria-valuenow="share"
+                    :aria-label="using"
+                    class="relative h-1.5 w-32 overflow-hidden rounded-full bg-content/10"
+                >
+                    <div class="h-full rounded-full bg-primary-500" :style="{ width: `${share}%` }" />
+                    <div class="absolute inset-y-0 w-px bg-content/70" :style="{ left: mark }" />
+                </div>
             </template>
         </Row>
-        <RowNote v-if="!list.named" icon="info-circle">{{ t(`settings.settingsVoice.micNames`) }}</RowNote>
-        <template v-if="listening">
-            <Row icon="microphone" :title="using" :description="t(`settings.settingsVoice.levelNote`)" indent>
-                <template #control>
-                    <div
-                        role="meter"
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        :aria-valuenow="share"
-                        :aria-label="using"
-                        class="relative h-1.5 w-32 overflow-hidden rounded-full bg-content/10"
-                    >
-                        <div class="h-full rounded-full bg-primary-500" :style="{ width: `${share}%` }" />
-                        <div class="absolute inset-y-0 w-px bg-content/70" :style="{ left: mark }" />
-                    </div>
-                </template>
-            </Row>
-            <Row icon="comments" :title="t(`settings.settingsVoice.lastHeard`)" :description="heardLine" indent />
-            <RowNote icon="info-circle">{{ t(`settings.settingsVoice.heardPrivacy`) }}</RowNote>
-        </template>
-    </RowGroup>
+        <Row icon="comments" :title="t(`settings.settingsVoice.lastHeard`)" :description="heardLine" indent />
+        <RowNote icon="info-circle">{{ t(`settings.settingsVoice.heardPrivacy`) }}</RowNote>
+    </template>
 </template>

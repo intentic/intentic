@@ -6,7 +6,7 @@ import { type EngineFacts, Icon, type IconName, Meter } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { FIGURE } from "../../../../components/explainerAtoms";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 const { row, engine, machine } = defineProps<{
     row: DeviceSandbox;

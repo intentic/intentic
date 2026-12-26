@@ -35,11 +35,11 @@ const REST_MS = 250;
             <InfoHint v-if="$slots[`hint`]" :label="label" :delay="REST_MS" wide class="min-w-0">
                 <template #trigger>
                     <Icon :name="icon" class="shrink-0 text-subtle" aria-hidden="true" />
-                    <!-- The dotted line says the name answers a resting pointer, and only while one is on the row. -->
+                    <!-- The dotted line says the name answers a resting pointer, while one is on the row, and always under a finger. -->
                     <component
                         :is="labelFor ? `label` : `span`"
                         :for="labelFor"
-                        class="min-w-0 truncate decoration-line-strong decoration-dotted underline-offset-4 group-hover/setting:underline"
+                        class="min-w-0 truncate decoration-subtle decoration-dotted underline-offset-4 group-hover/setting:underline pointer-coarse:underline"
                         >{{ label }}</component
                     >
                 </template>

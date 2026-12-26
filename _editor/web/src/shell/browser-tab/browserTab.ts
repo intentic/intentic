@@ -25,10 +25,10 @@ import { readerHere, readerIn } from "../../workbench/browser-tab/readerHere";
 import { setOwnTitle, setTabLogo, setTabMark } from "./tabTitle";
 import { chimeAsks, chimeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { newsHold } from "./newsHold";
-import { type NewsItems, newsItemsBetween, type TabFrame, tabMark, tabOffline } from "./tabSignal";
+import { type NewsItems, newsItemsBetween, type TabFrame, tabMark, tabOffline } from "../../workbench/browser-tab/tabSignal";
 import { justSetUp } from "../../models/sandbox/live/justSetUp";
 import { useSkin } from "../../skins/useSkin";
-import { countPlate } from "./tabIcon";
+import { countPlate } from "../../workbench/browser-tab/tabIcon";
 
 // The browser tab as a surface of the app (tabSignal.ts has the rules): what the fleet says the tab should show, and
 // when it should ring. The page's own name comes from the router, and tabTitle.ts writes both. Inside the desktop app,

@@ -4,6 +4,7 @@
 // judges an unlisted slug unknown cleans the address away, and the payer lands on another section with the query
 // gone, which is the only input the page's post-checkout wait has.
 import "@intentic/testing/dom";
+import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
@@ -69,4 +70,10 @@ it(`cleans a slug that is still unknown once the read has answered`, async () =>
     const { el, router } = await mount(`/settings/nonsense`);
     expect(router.currentRoute.value.path).toBe(`/settings`);
     expect(shown(el)).toBe(`profile`);
+});
+
+it(`draws Dictation in Voice's own list where Voice is offered, not as a second part under it`, async () => {
+    planLoading.value = false;
+    const { el } = await mount(`/settings/notifications`);
+    await waitFor(() => expect([...el.querySelectorAll(`section[id]`)].map((part) => part.id)).toEqual([`voice`]));
 });

@@ -15336,36 +15336,30 @@
         "settingsNotifications": {
             "appIcon": "Taskleiste und Infobereich",
             "appIconStatus": "Agentenstatus am App-Symbol anzeigen",
-            "appIconStatusHint": "Das Symbol zählt, was dich braucht, markiert einen Durchlauf, der fertig wurde, während du weg warst, und zeigt, wenn Agenten arbeiten.",
             "browserTab": "Browser-Tab",
-            "chimeAlerts": "Wenn ein Alarm kommt",
-            "chimeAlertsHint": "Etwas, das nur in den nächsten Minuten deine Hand braucht. Erklingt auch, während du hier bist.",
-            "chimeAsks": "Wenn etwas dich braucht",
-            "chimeAsksHint": "Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.",
-            "chimeFinished": "Wenn ein Durchlauf fertig ist",
-            "chimeFinishedHint": "Durchläufe, die ein Mensch gestartet hat, keine Automationen oder Subagenten.",
-            "chimesWhen": "Außer bei einem Alarm erklingen Töne nur, während du in einem anderen Tab oder einer anderen App bist, aus nur einem Tab, in diesem Browser. Beim Einschalten wird der Ton einmal abgespielt.",
-            "chimesWhenApp": "Außer bei einem Alarm erklingen Töne nur, während du in einer anderen App bist. Ist einer an, bleibt die Benachrichtigung dazu stumm, damit du ihn nur einmal hörst.",
+            "chimeAlerts": "Alarme, auch während du hier bist",
+            "chimeAsks": "Eine Frage, Freigabe oder ein Fehlschlag",
+            "chimeFinished": "Ein Chat beendet seinen Durchlauf",
             "desktopNotices": "Desktop-Benachrichtigungen",
-            "desktopNoticesWhen": "Erscheinen nur, während du in einer anderen App bist, und verschwinden, wenn du zurückkommst. Sie nutzen den Benachrichtigungston deines Systems, den „Nicht stören“ stummschaltet.",
             "notifyDevice": "Dieses Gerät benachrichtigen",
             "pushNotifications": "Push-Benachrichtigungen",
             "sendTest": "Test senden",
             "sendTest2": "Test senden",
             "sounds": "Töne",
             "tabStatus": "Agentenstatus im Tab anzeigen",
-            "tabStatusHint": "Der Titel zählt, was dich braucht, und markiert einen Durchlauf, der fertig wurde, während du weg warst. Das Symbol zeigt außerdem, wenn Agenten arbeiten.",
             "inPhoneApp": "Die App benachrichtigt dieses Telefon. Ein- und ausschalten kannst du das unter Mehr ▸ Dieses Telefon.",
             "unsupportedBrowser": "Dieser Browser kann keine Push-Benachrichtigungen empfangen.",
-            "unsupportedDesktopApp": "Das Fenster der Desktop-App kann keine Push-Benachrichtigungen empfangen. Aktivieren Sie sie stattdessen im Browser oder auf Ihrem Telefon.",
-            "unsupportedDesktopAppNotices": "Dieses Fenster empfängt keine Push-Benachrichtigungen, deshalb zeigt die App stattdessen eigene Desktop-Benachrichtigungen. Schalte Push im Browser oder auf dem Handy ein, um auch dort erreicht zu werden.",
+            "unsupportedDesktopApp": "Nicht im Fenster dieser App. Schalte es im Browser oder auf dem Handy ein.",
             "unsupportedHomeScreen": "Dieser Browser kann erst Push-Benachrichtigungen empfangen, wenn die App zum Home-Bildschirm hinzugefügt wurde: Teilen ▸ Zum Home-Bildschirm, dann von dort öffnen.",
             "systemNoService": "Auf diesem Desktop antwortet kein Benachrichtigungsdienst, deshalb können sie nicht erscheinen.",
             "systemOffApp": "Windows hat Benachrichtigungen von Intentic ausgeschaltet, deshalb erscheint keine davon. Schalte sie in den Windows-Einstellungen ▸ System ▸ Benachrichtigungen ▸ Intentic ein.",
             "systemOffPolicy": "Deine Organisation hat Benachrichtigungen auf diesem Computer ausgeschaltet, deshalb erscheint keine davon.",
             "systemOffUser": "Benachrichtigungen sind auf diesem Computer ausgeschaltet, deshalb erscheint keine davon. Schalte sie in den Windows-Einstellungen ▸ System ▸ Benachrichtigungen ein.",
             "sentTo": "An {count} Gerät gesendet. Nichts erschienen? Prüfen Sie Nicht stören. | An {count} Geräte gesendet. Nichts erschienen? Prüfen Sie Nicht stören.",
-            "blocked": "Für diese App blockiert. Erlauben Sie Benachrichtigungen erneut in den Website-Einstellungen und laden Sie dann neu."
+            "blocked": "Für diese App blockiert. Erlauben Sie Benachrichtigungen erneut in den Website-Einstellungen und laden Sie dann neu.",
+            "noticesAway": "Desktop-Benachrichtigungen, während du in einer anderen App bist",
+            "soundsAway": "Töne, während du in einem anderen Tab oder einer anderen App bist",
+            "soundsAwayApp": "Töne, während du in einer anderen App bist"
         },
         "settingsProfile": {
             "changeAvatar": "Avatar ändern",
@@ -15417,25 +15411,18 @@
             "description": "Nutzungsereignisse und Aufzeichnungen der Oberfläche während der Arbeit, verknüpft mit deinem Konto, damit wir sehen, wo es hakt. Inhalte deines Arbeitsbereichs werden darin maskiert. Ausgeschaltet sendet dieser Browser nichts."
         },
         "settingsVoice": {
-            "group": "Weckwort",
             "listen": "Auf diesem Gerät auf „{word}“ hören",
-            "listenNote": "Sag „{word}“ und was du brauchst, von überall im Raum, ohne Tastatur: „{word}, prüf, warum die Tests fehlschlagen.“",
             "pause": "Eine Stunde pausieren",
             "resume": "Wieder zuhören",
             "word": "Weckwort",
-            "wordNote": "Der Name, mit dem du den Agenten rufst, auf jedem Gerät derselbe. Zwei oder drei Silben wecken ihn zuverlässig.",
             "wordMaintainer": "Das Wort wählt eine Betreuerin oder ein Betreuer dieser Sandbox.",
             "wordChange": "Das Wort unter Sandbox ▸ Agent ▸ Werkzeuge ändern",
-            "micGroup": "Mikrofon",
             "mic": "Mikrofon",
-            "micNote": "Damit hört dieses Gerät auf „{word}“ und nimmt Diktate auf.",
             "micDefault": "Standard des Browsers",
             "micUnnamed": "Mikrofon {n}",
             "micAway": "Gewähltes Mikrofon (nicht verbunden)",
-            "micNames": "Dein Browser zeigt die Namen der Mikrofone, sobald diese Seite eines verwenden darf. Schalte das Zuhören ein oder diktiere einmal, um es zu erlauben.",
             "listeningWith": "Hört mit {mic}",
             "listeningWithBrowser": "Hört mit dem Mikrofon des Browsers",
-            "levelNote": "Der Balken bewegt sich, wenn es dich hört. Sprache muss die Markierung überschreiten, um zu zählen.",
             "lastHeard": "Zuletzt gehört",
             "heardName": "„{text}“: als „{word}“ erkannt.",
             "heardRequest": "„{text}“: an den Agenten weitergegeben.",
@@ -15807,10 +15794,41 @@
         },
         "settingsDictation": {
             "group": "Diktieren",
-            "send": "Gesprochenes senden",
-            "sendNote": "Freihändig im Chat und nach dem Weckwort.",
+            "send": "Freihändig Diktiertes senden",
             "pause": "Nach einer Pause",
             "confirm": "Wenn ich auf Senden drücke"
+        },
+        "hint": {
+            "alert": {
+                "title": "Ein Alarm läuft in Minuten ab",
+                "alert": "Alarm",
+                "runsOut": "In Minuten vorbei",
+                "question": "Frage",
+                "waits": "Wartet auf dich"
+            },
+            "status": {
+                "tab": "Was der Tab zeigt, während du woanders bist",
+                "icon": "Was das Symbol zeigt, während du woanders bist",
+                "asks": "{n} brauchen dich",
+                "done": "Fertig geworden, während du weg warst",
+                "working": "Agenten arbeiten"
+            },
+            "listen": {
+                "title": "Sag es von überall im Raum",
+                "sample": "„{word}, prüf, warum die Tests fehlschlagen.“",
+                "goes": "Agent"
+            },
+            "level": {
+                "title": "Sprache zählt, sobald sie die Markierung überschreitet",
+                "quiet": "Zu leise",
+                "heard": "Gehört"
+            },
+            "micNames": {
+                "title": "Namen erscheinen, sobald ein Mikrofon erlaubt ist",
+                "listen": "Auf das Wort hören",
+                "dictate": "Oder einmal diktieren",
+                "names": "Jedes mit Namen"
+            }
         }
     },
     "setup": {
@@ -16289,6 +16307,8 @@
             "answeredWith": "Beantwortet: {answer}",
             "sentWith": "Gesendet: {message}",
             "readyToLand": "{title} ist bereit zum Landen",
+            "waitingChannel": "Wenn etwas dich braucht",
+            "waitingChannelHint": "Eine Frage, eine Berechtigung oder ein Plan zur Freigabe, ein fehlgeschlagener Durchlauf.",
             "newsChannel": "Neues von Agenten",
             "newsChannelHint": "Fertige Durchläufe, Erwähnungen und andere Neuigkeiten deiner Agenten."
         },

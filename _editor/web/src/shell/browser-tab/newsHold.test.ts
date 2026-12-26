@@ -1,5 +1,5 @@
 import { newsHold, STANDS_MS } from "./newsHold";
-import { NO_ITEMS, newsItemsBetween, type TabFrame } from "./tabSignal";
+import { NO_ITEMS, newsItemsBetween, type TabFrame } from "../../workbench/browser-tab/tabSignal";
 
 const frame = (over: Partial<TabFrame> = {}): TabFrame => ({ asks: new Map([[`box`, new Set()]]), working: new Set(), settled: new Set(), landing: new Set(), ...over });
 const working = frame({ working: new Set([`box/a`]) });

@@ -1,7 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { announceDesktopBadge, type DesktopBadge, type DesktopBadgeMark, desktopNotices } from "../../app/environments/desktopNotices";
-import { cropOf, drawableLogo, drawPng, iconKey, iconSvg, monogramOf, overlaySvg } from "./tabIcon";
-import type { TabMark } from "./tabSignal";
+import { cropOf, drawableLogo, drawPng, iconKey, iconSvg, monogramOf, overlaySvg } from "../../workbench/browser-tab/tabIcon";
+import type { TabMark } from "../../workbench/browser-tab/tabSignal";
 
 // The tab's mark on the desktop app's own icon (desktop-app badge.rs): the tray's icon, the overlay on the Windows
 // taskbar's button and a Linux dock's count. The app's window has no tab, and spends most of its life in the tray, so

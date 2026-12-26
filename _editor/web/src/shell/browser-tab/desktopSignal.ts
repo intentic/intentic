@@ -11,7 +11,7 @@ import { here, hereIn, page } from "../../lib/routes/links";
 import { clearDesktopNotices, type DesktopNotice, desktopNotices, postDesktopNotice, withdrawDesktopNotice } from "../../app/environments/desktopNotices";
 import { CHIME_GAP_MS } from "../../workbench/browser-tab/chimes";
 import { noticeAsks, noticeFinished } from "../../workbench/browser-tab/tabPreferences";
-import type { NewsItems, TabFrame } from "./tabSignal";
+import type { NewsItems, TabFrame } from "../../workbench/browser-tab/tabSignal";
 
 // The tab's news as the desktop app's notifications (desktop-app notice.rs): the one way this window reaches a reader
 // who is in another app, since no push reaches it. The same news the chimes ring for (browserTab.ts), for the same

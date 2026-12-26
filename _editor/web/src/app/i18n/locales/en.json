@@ -15336,36 +15336,30 @@
         "settingsNotifications": {
             "appIcon": "Taskbar and tray",
             "appIconStatus": "Show agent status on the app's icon",
-            "appIconStatusHint": "The icon counts what needs you, marks a turn that finished while you were away, and shows when agents are working.",
             "browserTab": "Browser tab",
-            "chimeAlerts": "When an alert comes up",
-            "chimeAlertsHint": "Something worth your hand only for the next few minutes. Plays while you're here, too.",
-            "chimeAsks": "When something needs you",
-            "chimeAsksHint": "A question, a permission or a plan to approve, a turn that failed.",
-            "chimeFinished": "When a turn finishes",
-            "chimeFinishedHint": "Turns a person started, not automations or subagents.",
-            "chimesWhen": "Except for an alert, sounds play only while you are in another tab or app, from one tab at a time, on this browser. Switching one on plays it.",
-            "chimesWhenApp": "Except for an alert, sounds play only while you're in another app. With one on, the notification it rings for stays silent, so you hear it once.",
+            "chimeAlerts": "Alerts, even while you're here",
+            "chimeAsks": "A question, approval or failure",
+            "chimeFinished": "A chat finishes its turn",
             "desktopNotices": "Desktop notifications",
-            "desktopNoticesWhen": "Shown only while you're in another app, and cleared when you come back. They make your system's notification sound, which Do Not Disturb silences.",
             "notifyDevice": "Notify this device",
             "pushNotifications": "Push notifications",
             "sendTest": "Send a test",
             "sendTest2": "Send test",
             "sounds": "Sounds",
             "tabStatus": "Show agent status on the tab",
-            "tabStatusHint": "The title counts what needs you and marks a turn that finished while you were away. The icon also shows when agents are working.",
             "inPhoneApp": "The app notifies this phone. Turn it on or off under More ▸ This phone.",
             "unsupportedBrowser": "This browser can't receive push notifications.",
-            "unsupportedDesktopApp": "The desktop app's window can't receive push notifications. Turn them on in your browser or on your phone instead.",
-            "unsupportedDesktopAppNotices": "This window can't receive push notifications, so the app shows its own desktop notifications instead. Turn push on in your browser or on your phone to be reached there too.",
+            "unsupportedDesktopApp": "Not in this app's window. Turn it on in your browser or on your phone.",
             "unsupportedHomeScreen": "This browser can't receive push notifications until the app is added to your Home Screen: Share ▸ Add to Home Screen, then open it from there.",
             "systemNoService": "No notification service answers on this desktop, so these can't be shown.",
             "systemOffApp": "Windows has notifications from Intentic turned off, so none of these will show. Turn them on in Windows Settings ▸ System ▸ Notifications ▸ Intentic.",
             "systemOffPolicy": "Your organisation has turned notifications off on this computer, so none of these will show.",
             "systemOffUser": "Notifications are turned off on this computer, so none of these will show. Turn them on in Windows Settings ▸ System ▸ Notifications.",
             "sentTo": "Sent to {count} device. Nothing showed? Check Do Not Disturb. | Sent to {count} devices. Nothing showed? Check Do Not Disturb.",
-            "blocked": "Blocked for this app. Re-allow notifications in site settings, then reload."
+            "blocked": "Blocked for this app. Re-allow notifications in site settings, then reload.",
+            "noticesAway": "Desktop notifications while you're in another app",
+            "soundsAway": "Sounds while you're in another tab or app",
+            "soundsAwayApp": "Sounds while you're in another app"
         },
         "settingsProfile": {
             "changeAvatar": "Change avatar",
@@ -15417,25 +15411,18 @@
             "description": "Usage events and recordings of the interface while you work, tied to your account, so we can see where people get stuck. Your workspace's content is masked in them. Switched off, this browser sends nothing."
         },
         "settingsVoice": {
-            "group": "Wake word",
             "listen": "Listen for “{word}” on this device",
-            "listenNote": "Say “{word}” and what you need from anywhere in the room, no keyboard: “{word}, check why the tests fail.”",
             "pause": "Pause for an hour",
             "resume": "Listen again",
             "word": "Wake word",
-            "wordNote": "The name you call the agent by, the same on every device. Two or three syllables wake it reliably.",
             "wordMaintainer": "A maintainer of this sandbox chooses the word.",
             "wordChange": "Change the word in Sandbox ▸ Agent ▸ Tools",
-            "micGroup": "Microphone",
             "mic": "Microphone",
-            "micNote": "What this device listens for “{word}” and dictates with.",
             "micDefault": "Browser default",
             "micUnnamed": "Microphone {n}",
             "micAway": "Picked microphone (not connected)",
-            "micNames": "Your browser shows the microphones' names once this site may use one. Switch listening on, or dictate once, to allow it.",
             "listeningWith": "Listening with {mic}",
             "listeningWithBrowser": "Listening with the browser's microphone",
-            "levelNote": "The bar moves as it hears you. Speech has to pass the mark to count.",
             "lastHeard": "Last heard",
             "heardName": "“{text}”: taken as “{word}”.",
             "heardRequest": "“{text}”: passed to the agent.",
@@ -15807,10 +15794,41 @@
         },
         "settingsDictation": {
             "group": "Dictation",
-            "send": "Send what you say",
-            "sendNote": "Hands-free in a chat, and after the wake word.",
+            "send": "Send hands-free dictation",
             "pause": "After a pause",
             "confirm": "When I press Send"
+        },
+        "hint": {
+            "alert": {
+                "title": "An alert runs out in minutes",
+                "alert": "Alert",
+                "runsOut": "Gone in minutes",
+                "question": "Question",
+                "waits": "Waits for you"
+            },
+            "status": {
+                "tab": "What the tab shows while you're elsewhere",
+                "icon": "What the icon shows while you're elsewhere",
+                "asks": "{n} need you",
+                "done": "Finished while you were away",
+                "working": "Agents at work"
+            },
+            "listen": {
+                "title": "Say it from anywhere in the room",
+                "sample": "“{word}, check why the tests fail.”",
+                "goes": "Agent"
+            },
+            "level": {
+                "title": "Speech counts once it passes the mark",
+                "quiet": "Too quiet",
+                "heard": "Heard"
+            },
+            "micNames": {
+                "title": "Names show once a microphone is allowed",
+                "listen": "Listen for the word",
+                "dictate": "Or dictate once",
+                "names": "Each by its name"
+            }
         }
     },
     "setup": {
@@ -16289,6 +16307,8 @@
             "answeredWith": "Answered: {answer}",
             "sentWith": "Sent: {message}",
             "readyToLand": "{title} is ready to land",
+            "waitingChannel": "When something needs you",
+            "waitingChannelHint": "A question, a permission or a plan to approve, a turn that failed.",
             "newsChannel": "Agent updates",
             "newsChannelHint": "Finished turns, mentions and other news from your agents."
         },

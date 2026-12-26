@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { useAccount } from "../../../../client/auth/useAccount";
 import { ARROW, AREA_GOOD, FIGURE, LANE } from "../../../../components/explainerAtoms";
 import { useSandboxMode } from "../../../../models/sandbox/mode/useSandboxMode";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 const t = useT();
 const { user } = useAccount();

@@ -1,8 +1,11 @@
-<!-- One row inside a <RowGroup> or <NavRail>: `#lead`, title + description, a `#meta` cluster of facts, and a `#control` cluster of actions. -->
+<!-- One row inside a <RowGroup> or <NavRail>: `#lead`, title + description, a `#meta` cluster of facts, and a `#control` cluster of actions.
+     The title says what the row is by itself, and a description is a fact about it (a status, an address). What a setting
+     means, where its name cannot say it, is `#hint`: a drawn card that opens on the name (2026-12-26). -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, useSlots, watch } from "vue";
 import { FACE_SIZES } from "../brand/roleFace.js";
 import type { IconName } from "../../icons/iconSets.js";
+import InfoHint from "../feedback/InfoHint.vue";
 import Icon from "../primitives/Icon.vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { vTooltip } from "../../lib/tooltip.js";
@@ -191,6 +194,9 @@ const onHeaderClick = (event: MouseEvent): void => {
     emit(`headerClick`, event);
 };
 
+// A pointer crosses the names on its way down a list: a hint's card is for one that rests there.
+const HINT_REST_MS = 250;
+
 // What counts as a control for `headlineGuard`: the native interactives plus their ARIA-role equivalents.
 const HEADLINE_CONTROLS = `a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [contenteditable="true"]`;
 
@@ -295,17 +301,30 @@ const washes = computed(() => interactive || selected || href !== undefined || a
                 <component
                     :is="heading === undefined ? `div` : `h${heading}`"
                     v-if="title !== undefined || $slots[`title`]"
-                    v-tooltip.overflow="$slots[`title`] ? undefined : title"
+                    v-tooltip.overflow="$slots[`title`] || $slots[`hint`] ? undefined : title"
                     data-row-title
                     class="min-w-0"
                     :class="[
-                        $slots[`title`] ? `` : [`truncate`, tier === `dense` ? `` : ROW_TITLE_TOUCH],
+                        $slots[`title`] || $slots[`hint`] ? `` : [`truncate`, tier === `dense` ? `` : ROW_TITLE_TOUCH],
                         TIERS[tier].title,
                         heading === undefined ? `` : `text-lg`,
                         picked && !selected ? `text-muted group-hover:text-content` : `text-content`,
                     ]"
                 >
-                    <slot name="title">{{ title }}</slot>
+                    <!-- `#hint` is a trigger of its own inside the row, so it is for a row that is read or switched, never one that is
+                         itself a button (`as="button"`, `headerButton`). The dotted line says the name answers: while a pointer is on
+                         the row, and always under a finger, which has no hover to find it by. -->
+                    <InfoHint v-if="$slots[`hint`]" :label="title ?? ``" :delay="HINT_REST_MS" wide class="max-w-full *:min-w-0">
+                        <template #trigger>
+                            <span
+                                class="min-w-0 truncate text-content decoration-subtle decoration-dotted underline-offset-4 group-hover:underline pointer-coarse:underline"
+                                :class="ROW_TITLE_TOUCH"
+                                ><slot name="title">{{ title }}</slot></span
+                            >
+                        </template>
+                        <slot name="hint" />
+                    </InfoHint>
+                    <slot v-else name="title">{{ title }}</slot>
                 </component>
                 <!-- One line from `md` up and two on a phone, where the text column is a third as wide: the rest is on hover, and
                      under a finger on the page the row opens; a row that opens nothing says all of it there (`says`). A

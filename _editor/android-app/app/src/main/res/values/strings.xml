@@ -626,10 +626,10 @@
     <string name="shell_phone_notifications_answered_with">Answered: %1$s</string>
     <string name="shell_phone_notifications_sent_with">Sent: %1$s</string>
     <string name="shell_phone_notifications_ready_to_land">%1$s is ready to land</string>
+    <string name="shell_phone_notifications_waiting_channel">When something needs you</string>
+    <string name="shell_phone_notifications_waiting_channel_hint">A question, a permission or a plan to approve, a turn that failed.</string>
     <string name="shell_phone_notifications_news_channel">Agent updates</string>
     <string name="shell_phone_notifications_news_channel_hint">Finished turns, mentions and other news from your agents.</string>
-    <string name="settings_settings_notifications_chime_asks">When something needs you</string>
-    <string name="settings_settings_notifications_chime_asks_hint">A question, a permission or a plan to approve, a turn that failed.</string>
     <string name="chat_seal_asks_failed">Couldn\'t send your answer.</string>
     <string name="agents_agent_card_couldnt_send_land_request">Couldn\'t send the land request.</string>
     <string name="sandbox_messages_composer_failed">Couldn\'t send</string>

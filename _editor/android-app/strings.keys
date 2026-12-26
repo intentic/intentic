@@ -583,10 +583,10 @@ shell.phoneNotifications.readPlan
 shell.phoneNotifications.answeredWith
 shell.phoneNotifications.sentWith
 shell.phoneNotifications.readyToLand
+shell.phoneNotifications.waitingChannel
+shell.phoneNotifications.waitingChannelHint
 shell.phoneNotifications.newsChannel
 shell.phoneNotifications.newsChannelHint
-settings.settingsNotifications.chimeAsks
-settings.settingsNotifications.chimeAsksHint
 chat.seal.asks.failed
 agents.agentCard.couldntSendLandRequest
 sandbox.messages.composer.failed

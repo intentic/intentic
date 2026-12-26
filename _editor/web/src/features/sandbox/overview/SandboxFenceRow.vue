@@ -15,7 +15,7 @@ import { useSelfResources } from "../../../models/sandbox/devices/useSelfResourc
 import { useFenceSave } from "../fence/networkFence";
 import NetworkFenceDialog from "../fence/NetworkFenceDialog.vue";
 import FenceHint from "./hints/FenceHint.vue";
-import HintCard from "./hints/HintCard.vue";
+import HintCard from "../../../components/hint/HintCard.vue";
 import OverviewSettingRow from "./row/OverviewSettingRow.vue";
 import OverviewValue from "./row/OverviewValue.vue";
 

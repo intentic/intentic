@@ -230,7 +230,7 @@ export const overlaySvg = (mark: TabMark): string => {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${body}</svg>`;
 };
 
-const svgUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export const svgUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 // `src` drawn on a canvas `size` pixels square, or as large as the picture is, and what `read` makes of it; undefined where
 // this page cannot draw it, or may not read it back.

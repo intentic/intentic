@@ -13,6 +13,8 @@ import { pushUnsupportedReason } from "./pushAdvice";
 import { useT } from "@intentic/ui/i18n";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
+import AlertHint from "./hints/AlertHint.vue";
+import StatusMarkHint from "./hints/StatusMarkHint.vue";
 
 // Whether this sandbox may reach you when you're not looking at it. Per-device: enabling here does not affect other
 // devices, and the daemon suppresses sends while any tab on this sandbox is open and active. Shown as a footnote under
@@ -110,6 +112,12 @@ const chimeSwitch =
 const setChimeAlerts = chimeSwitch(chimeAlerts, `alert`);
 const setChimeAsks = chimeSwitch(chimeAsks, `asks`);
 const setChimeFinished = chimeSwitch(chimeFinished, `finished`);
+const soundsHeading = computed(() => {
+    if (inPhoneApp) {
+        return t(`settings.settingsNotifications.sounds`);
+    }
+    return inApp ? t(`settings.settingsNotifications.soundsAwayApp`) : t(`settings.settingsNotifications.soundsAway`);
+});
 // Why this window can't take push, in the words that fit it: the Home Screen only where adding the app there helps.
 const unsupportedLine = (): string => {
     const reason = pushUnsupportedReason({
@@ -122,7 +130,7 @@ const unsupportedLine = (): string => {
         return t(`settings.settingsNotifications.unsupportedHomeScreen`);
     }
     if (reason === `desktop-app`) {
-        return inApp ? t(`settings.settingsNotifications.unsupportedDesktopAppNotices`) : t(`settings.settingsNotifications.unsupportedDesktopApp`);
+        return t(`settings.settingsNotifications.unsupportedDesktopApp`);
     }
     return t(`settings.settingsNotifications.unsupportedBrowser`);
 };
@@ -147,21 +155,11 @@ const status = computed(() => {
             <DetailSwitch v-model="level" page :label="t(`settings.section.notifications`)" />
         </div>
         <div v-if="inApp" class="flex flex-col gap-2">
-            <RowGroup data-setting="desktop-notifications" :label="t(`settings.settingsNotifications.desktopNotices`)">
-                <Row
-                    as="label"
-                    icon="exclamation-circle"
-                    :title="t(`settings.settingsNotifications.chimeAsks`)"
-                    :description="t(`settings.settingsNotifications.chimeAsksHint`)"
-                >
+            <RowGroup data-setting="desktop-notifications" :label="t(`settings.settingsNotifications.noticesAway`)">
+                <Row as="label" icon="exclamation-circle" :title="t(`settings.settingsNotifications.chimeAsks`)">
                     <template #control><ToggleSwitch v-model="noticeAsks" /></template>
                 </Row>
-                <Row
-                    as="label"
-                    icon="check-circle"
-                    :title="t(`settings.settingsNotifications.chimeFinished`)"
-                    :description="t(`settings.settingsNotifications.chimeFinishedHint`)"
-                >
+                <Row as="label" icon="check-circle" :title="t(`settings.settingsNotifications.chimeFinished`)">
                     <template #control><ToggleSwitch v-model="noticeFinished" /></template>
                 </Row>
                 <Row v-if="advanced" icon="send" :title="t(`settings.settingsNotifications.sendTest`)">
@@ -173,7 +171,6 @@ const status = computed(() => {
                 </Row>
             </RowGroup>
             <p v-if="systemOff" class="text-xs text-warning">{{ systemOff }}</p>
-            <p v-else class="text-xs text-muted">{{ t(`settings.settingsNotifications.desktopNoticesWhen`) }}</p>
         </div>
 
         <div class="flex flex-col gap-2" data-setting="push-notifications">
@@ -209,39 +206,24 @@ const status = computed(() => {
                 as="label"
                 :icon="inApp ? `desktop` : `browsers`"
                 :title="inApp ? t(`settings.settingsNotifications.appIconStatus`) : t(`settings.settingsNotifications.tabStatus`)"
-                :description="inApp ? t(`settings.settingsNotifications.appIconStatusHint`) : t(`settings.settingsNotifications.tabStatusHint`)"
             >
+                <template #hint><StatusMarkHint :app="inApp" /></template>
                 <template #control><ToggleSwitch v-model="tabStatus" /></template>
             </Row>
         </RowGroup>
 
-        <div class="flex flex-col gap-2">
-            <RowGroup data-setting="sounds" :label="t(`settings.settingsNotifications.sounds`)">
-                <Row as="label" icon="bell" :title="t(`settings.settingsNotifications.chimeAlerts`)" :description="t(`settings.settingsNotifications.chimeAlertsHint`)">
-                    <template #control><ToggleSwitch :model-value="chimeAlerts" @update:model-value="setChimeAlerts" /></template>
-                </Row>
-                <Row
-                    v-if="!inPhoneApp"
-                    as="label"
-                    icon="exclamation-circle"
-                    :title="t(`settings.settingsNotifications.chimeAsks`)"
-                    :description="t(`settings.settingsNotifications.chimeAsksHint`)"
-                >
-                    <template #control><ToggleSwitch :model-value="chimeAsks" @update:model-value="setChimeAsks" /></template>
-                </Row>
-                <Row
-                    v-if="!inPhoneApp"
-                    as="label"
-                    icon="check-circle"
-                    :title="t(`settings.settingsNotifications.chimeFinished`)"
-                    :description="t(`settings.settingsNotifications.chimeFinishedHint`)"
-                >
-                    <template #control><ToggleSwitch :model-value="chimeFinished" @update:model-value="setChimeFinished" /></template>
-                </Row>
-            </RowGroup>
-            <p v-if="!inPhoneApp" class="text-xs text-muted">
-                {{ inApp ? t(`settings.settingsNotifications.chimesWhenApp`) : t(`settings.settingsNotifications.chimesWhen`) }}
-            </p>
-        </div>
+        <!-- The heading says when they play, once for all of them. An alert's plays while the reader is here too, and its row says so. -->
+        <RowGroup data-setting="sounds" :label="soundsHeading">
+            <Row as="label" icon="bell" :title="t(`settings.settingsNotifications.chimeAlerts`)">
+                <template #hint><AlertHint /></template>
+                <template #control><ToggleSwitch :model-value="chimeAlerts" @update:model-value="setChimeAlerts" /></template>
+            </Row>
+            <Row v-if="!inPhoneApp" as="label" icon="exclamation-circle" :title="t(`settings.settingsNotifications.chimeAsks`)">
+                <template #control><ToggleSwitch :model-value="chimeAsks" @update:model-value="setChimeAsks" /></template>
+            </Row>
+            <Row v-if="!inPhoneApp" as="label" icon="check-circle" :title="t(`settings.settingsNotifications.chimeFinished`)">
+                <template #control><ToggleSwitch :model-value="chimeFinished" @update:model-value="setChimeFinished" /></template>
+            </Row>
+        </RowGroup>
     </div>
 </template>

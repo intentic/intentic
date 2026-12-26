@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { FIGURE } from "../../../../components/explainerAtoms";
 import { type ConnectionState, connectionState } from "../../../../models/capabilities/connections";
-import HintCard from "./HintCard.vue";
+import HintCard from "../../../../components/hint/HintCard.vue";
 
 const { connections } = defineProps<{ connections: readonly CapabilitySummary[] }>();
 
