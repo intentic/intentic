@@ -8,12 +8,14 @@
    round it, which Usage left wears under Sanctum, read as a dirty edge on slate. */
 
 [data-skin="sanctum-sunset"] {
-    /* THE SLATE, at the lightness each step has in Sanctum. The steps above 600 are inks and stay the stone's pale cream. */
-    --color-surface-600: oklch(48.5% 0.018 268);
-    --color-surface-700: oklch(40.5% 0.019 268);
-    --color-surface-800: oklch(30.5% 0.02 268);
-    --color-surface-900: oklch(23.6% 0.02 268);
-    --color-surface-950: oklch(16% 0.013 268);
+    /* THE SLATE, near the lightness each step has in Sanctum. The steps above 600 are inks and stay the stone's pale cream.
+       The chat and Settings' panels (900) are the board's cards' own colour, and the steps round it carry as much blue: a
+       greyer slate, until 2026-12-26, stood washed out beside the cards and the sky. */
+    --color-surface-600: oklch(48.5% 0.027 267);
+    --color-surface-700: oklch(40.5% 0.03 267);
+    --color-surface-800: oklch(29.8% 0.032 267);
+    --color-surface-900: var(--sunset-pane-lo);
+    --color-surface-950: oklch(15.6% 0.02 267);
 
     /* The one colour of every card on the board, whatever stands behind it. */
     --sunset-pane-hi: #1b2130;
@@ -22,12 +24,12 @@
     --sunset-ledge: inset 0 1px 0 rgb(214 224 255 / 0.05);
 
     /* Sanctum's materials (sanctum.css), in slate. */
-    --sanctum-basalt: #2c3242;
-    --sanctum-basalt-lit: #363d4f;
-    --sanctum-basalt-sunk: #232835;
-    --sanctum-blank: #242935;
+    --sanctum-basalt: oklch(30.2% 0.034 267);
+    --sanctum-basalt-lit: oklch(34.7% 0.034 267);
+    --sanctum-basalt-sunk: oklch(26.2% 0.03 267);
+    --sanctum-blank: oklch(26.7% 0.026 267);
     --sanctum-plate: var(--color-surface-900);
-    --sanctum-umber: oklch(27% 0.02 268);
+    --sanctum-umber: oklch(24.2% 0.03 267);
     --sanctum-veneer: none;
     --sanctum-hairline: 196 208 245;
     --sanctum-rule: rgb(196 208 245 / 0.08);
@@ -44,7 +46,7 @@
     --ui-plate-shadow: var(--sunset-ledge), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
     --ui-card-shadow: var(--sunset-ledge), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
 
-    --role-terminal: oklch(16.5% 0.012 268);
+    --role-terminal: oklch(15.1% 0.021 267);
     /* A step lighter than Sanctum's, so both hold 4.5:1 on a picked card, the lightest surface small type stands on. */
     --role-subtle: #a8977c;
     --role-danger: oklch(70% 0.095 30);
@@ -56,7 +58,11 @@
     }
 }
 
-/* Unlayered, as Sanctum's own rules for these are. */
+/* Unlayered, as Sanctum's own rules for these are. The rail is the chat's slate a step darker, so it recedes into the frame. */
+[data-skin="sanctum-sunset"] :is(.icon-rail, .os-bar) {
+    --ui-tile-ground: #0f131d;
+    background-image: none;
+}
 [data-skin="sanctum-sunset"] .ui-side-pane {
     background-image: none;
 }
