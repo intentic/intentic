@@ -12,6 +12,7 @@ import { fleetStoreOver, memoryFleet } from "../registry/agents-registry.testing
 import type { FleetStore } from "../registry/agents-registry.js";
 import { conversationEntry } from "../registry/agents-store.testing.js";
 import { ASKS_STAND_MS, BOOT_QUIET_MS, FINISHED_STANDS_MS, openNewsDesk } from "./news-desk.js";
+import { deskClock } from "./news-desk.testing.js";
 
 /* THE DESK OVER A REAL FLEET, on a clock of the suite's own: what it tells, when, and that whatever it told stands on the
    card of whoever it was told to. */
@@ -23,8 +24,7 @@ const ANSWERED: AgentEvent = { kind: "resolved", requestId: "q1" } as unknown as
 const ANSWER: AgentEvent = { kind: "text", text: "Done." } as unknown as AgentEvent;
 
 const started = async (store: FleetStore = fleetStoreOver(openConversationsDb(IN_MEMORY)), from = 1_000_000) => {
-    let at = from;
-    let due: { readonly at: number; readonly run: () => void } | undefined;
+    const { now, wake, pass, armed } = deskClock(from);
     const fleet = memoryFleet(store);
     const told: string[] = [];
     let ended: (turn: DomainEventMap["turn.finished"]) => void = () => undefined;
@@ -38,46 +38,28 @@ const started = async (store: FleetStore = fleetStoreOver(openConversationsDb(IN
         failed: (error) => {
             throw error;
         },
-        now: () => at,
-        wake: (afterMs, run) => {
-            const armed = { at: at + afterMs, run };
-            due = armed;
-            return () => {
-                due = due === armed ? undefined : due;
-            };
-        },
+        now,
+        wake,
     });
-    // The reading writes before it tells, so each run is let finish before the clock goes on.
-    const pass = async (ms: number): Promise<void> => {
-        const until = at + ms;
-        while (due !== undefined && due.at <= until) {
-            const { at: when, run } = due;
-            due = undefined;
-            at = Math.max(at, when);
-            run();
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-        at = until;
-    };
     await fleet.agents.init();
     await pass(BOOT_QUIET_MS + 1_000);
     // A turn Ada sent, or one that began `byItself`: a report, a wake, a resume.
     const turn = async (id: string, over: Partial<BeginTurn> = {}, byItself = false): Promise<void> => {
         const opening = { conversationId: id, isolated: false, prompt: "Tidy up", profile: { agent: "claude", harness: "native" }, startedBy: ADA, owner: { email: ADA } } as const;
-        await beginTurn(fleet.conversations, { ...opening, ...(byItself ? {} : { typed: "sent" as const }), ...over }, at);
+        await beginTurn(fleet.conversations, { ...opening, ...(byItself ? {} : { typed: "sent" as const }), ...over }, now());
     };
     const settle = async (id: string, frames: readonly AgentEvent[] = [ANSWER], said: Partial<DomainEventMap["turn.finished"]> = {}): Promise<void> => {
         for (const frame of frames) {
-            fleet.conversations.send(id, { kind: "frame", frame }, at);
+            fleet.conversations.send(id, { kind: "frame", frame }, now());
         }
-        await fleet.conversations.send(id, { kind: "settle" }, at).settled;
+        await fleet.conversations.send(id, { kind: "settle" }, now()).settled;
         ended({ conversationId: id, prompt: "Tidy up", outcome: { ok: true }, ...said });
     };
     const news = (id: string, caller: Caller | undefined = OWNER) => {
         const card = fleet.agents.list().find((agent) => agent.id === id);
         return card === undefined ? undefined : framedSummary(caller, card)?.news;
     };
-    return { fleet, desk, told, pass, turn, settle, news, at: () => at, armed: () => due !== undefined };
+    return { fleet, desk, told, pass, turn, settle, news, at: now, armed };
 };
 
 test("an ending is told once, after it has stood, and its card carries it until its reader opens it", async () => {

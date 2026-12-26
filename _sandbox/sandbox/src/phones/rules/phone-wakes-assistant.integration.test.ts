@@ -17,12 +17,16 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
 import { pino } from "pino";
 import { WebSocket, WebSocketServer } from "ws";
+import { conversationIdentity, mainTreePlacement, placedTurn } from "../../agent/run/placement/turn-placement.js";
 import { turnDoors } from "../../agent/run/turn/turn-doors.js";
 import { rosterReader } from "../../auth/members/member-caller.js";
 import { fileAutomationsStore } from "../../automations/automations-store.js";
 import { fileSendersStore } from "../../automations/senders-store.js";
 import { automationIdle } from "../../automations/fire/automation-fire.js";
 import type { CompositionCore, Services } from "../../composition.js";
+import { beginTurn } from "../../conversations/actor/conversation-actors.testing.js";
+import { BOOT_QUIET_MS, FINISHED_STANDS_MS, openNewsDesk } from "../../conversations/news/news-desk.js";
+import { deskClock } from "../../conversations/news/news-desk.testing.js";
 import { fleetStoreOver, memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { conversationEntry } from "../../conversations/registry/agents-store.testing.js";
 import { services as routeServices } from "../../harness/route-services.testing.js";
@@ -30,8 +34,10 @@ import { automationConfig } from "../../harness/route-stores.testing.js";
 import { testConfig } from "../../env.config.testing.js";
 import { createPeerHub } from "../../peers/peer-hub.js";
 import { filePeerStore } from "../../peers/peer-store.js";
+import { pushNews } from "../../push/news-push.js";
 import { createPushSender } from "../../push/push.js";
 import { filePushStore } from "../../push/push-store.js";
+import type { TurnStarter } from "../../seams/turn-starter.js";
 import { conversationsDbPath, openConversationsDb } from "../../store/conversations-db.js";
 import { sqliteTurnJournal } from "../../store/journals/turn-journal.js";
 import { PHONE_PEER, type PhoneAnnounced, type PhoneClient, phonePeerRoutes } from "../phone-peer.js";
@@ -40,7 +46,8 @@ import { phoneRulesSlice } from "./phone-rules-slice.js";
 
 /* From twenty minutes of scrolling to a sentence on the phone's lock screen, with only the model scripted: a phone on a
    real socket says a rule was met, the rules keep it, an automation pointed at its user's assistant wakes, the turn runs
-   through the engine's own doors, and what it ends with is posted to that person's device and nobody else's. */
+   through the engine's own doors, and what it ends with, once it has stood, is posted to that person's device and nobody
+   else's. */
 
 const SAM = "sam@example.com";
 const OWNER = "owner@example.com";
@@ -123,10 +130,16 @@ const stand = async (says: string) => {
     const card = { id: "pixel", kind: "phone", config: { ...PhoneScopesSchema.parse({ control: "on" }), platform: "android" } } as unknown as Capability;
     let services: Services;
     const whole = (): Services => services;
-    const turn = async function* (input: { readonly prompt: string }): AsyncGenerator<AgentEvent> {
-        prompts.push(input.prompt);
+    const answer = async function* (): AsyncGenerator<AgentEvent> {
         yield { kind: "delta", text: says };
         yield { kind: "done" };
+    };
+    // Begun, heard and settled on the fleet as streamAgent does it: the desk tells what a card says, and nothing else.
+    const turn: TurnStarter["stream"] = async function* (input) {
+        prompts.push(input.prompt);
+        const { conversationId } = input;
+        await beginTurn(conversations, conversationIdentity(input, conversationId, { isolated: false, runner: undefined }), Date.now());
+        yield* placedTurn(conversations, conversationId, mainTreePlacement(answer));
     };
     // The route suites' daemon, its reactions wired as composition wires them, with every link of this chain the real one but the turn itself.
     services = routeServices({
@@ -148,6 +161,25 @@ const stand = async (says: string) => {
         phoneWake: filePhoneWake(root, logger, async () => ({ delivered: true })),
         pushSender: createPushSender(push, logger, async () => rosterReader(whole)()),
         ...phoneRulesSlice.build(unstubbed<CompositionCore>("core", { authRoot: join(root, "auth"), config, logger, whole })),
+    });
+
+    // The desk every ending is told by, opened as composition opens it, on a clock this suite moves.
+    const clock = deskClock(Date.now());
+    let turnsEnded = 0;
+    const desk = openNewsDesk({
+        agents,
+        turns: (ended) =>
+            services.events.subscribe("turn.finished", (finished) => {
+                turnsEnded += 1;
+                return ended(finished);
+            }),
+        told: (news) =>
+            pushNews({ agents, pushSender: services.pushSender, roster: rosterReader(whole) }, news).catch((error: unknown) =>
+                logger.warn({ err: error }, "telling the devices failed"),
+            ),
+        failed: (error) => logger.warn({ err: error }, "reading the fleet failed"),
+        now: clock.now,
+        wake: clock.wake,
     });
 
     const routes = phonePeerRoutes(services);
@@ -189,7 +221,13 @@ const stand = async (says: string) => {
         posted,
         warned,
         home,
+        // The assistant's turn is over, and what it ended with has stood on a desk past the quiet it keeps after a start.
+        endingStood: async () => {
+            await until(() => turnsEnded > 0, "the assistant's turn ended", warned);
+            await clock.pass(BOOT_QUIET_MS + 2 * FINISHED_STANDS_MS);
+        },
         close: () => {
+            desk.stop();
             phone.close();
             server.close();
             sockets.close();
@@ -202,6 +240,7 @@ test("twenty minutes of scrolling wakes the user's assistant, and what it says r
     try {
         await until(() => world.phone.held.some((policy) => policy.rules.some((rule) => rule.id === "feed")), "the phone was sent its rules", world.warned);
         world.phone.report(scrolled(1));
+        await world.endingStood();
         await until(() => world.posted.length > 0, "a notification was posted", world.warned);
         await automationIdle("scrolling");
 
@@ -230,6 +269,8 @@ test("an assistant with nothing to say sends nothing, and the same signal read t
         await world.services.phoneRules.drain("pixel");
         await automationIdle("scrolling");
         expect(world.prompts).toHaveLength(1);
+        await world.endingStood();
+        expect(world.services.agents.entry(world.home)?.news?.finished).toMatchObject({ quiet: true });
         expect(world.posted).toEqual([]);
     } finally {
         world.close();
