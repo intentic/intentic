@@ -219,7 +219,26 @@ fn ends(process: &OwnedFd, within: Duration) -> bool {
     unsafe { libc::poll(&raw mut asked, 1, within) == 1 }
 }
 
+/// Has no process of the engine's write its memory down when it crashes. One that does is there until that is done, and only
+/// then does the window hear of a page's crash: a page has a terabyte and a half of addresses, which took 35 to 64 seconds
+/// to go through on Linux 7.0 with systemd's collector, and 2 on 6.8 (Ubuntu 24.04, 2026-12-26).
+fn leave_no_dumps() {
+    let mut dumps = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: it is given room for the answer.
+    if unsafe { libc::getrlimit(libc::RLIMIT_CORE, &raw mut dumps) } != 0 {
+        return;
+    }
+    // To Linux one byte says none at all, where a limit of nothing still starts what collects them (fs/coredump.c).
+    dumps.rlim_cur = 1.min(dumps.rlim_max);
+    // SAFETY: a limit of this process's own, which those it starts take over.
+    unsafe { libc::setrlimit(libc::RLIMIT_CORE, &raw const dumps) };
+}
+
 fn main() -> std::process::ExitCode {
+    leave_no_dumps();
     // The engine is asked for the version of its interface this was made on, before anything else of it.
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();

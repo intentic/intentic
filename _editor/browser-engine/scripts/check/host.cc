@@ -2,6 +2,8 @@
 // a page of ours, tabs under it as views that can move to another window while they run, and a menu over a running page.
 // Only the check uses it. drive.ts asks the strip to do things, and the strip asks this program.
 
+#include <sys/resource.h>
+
 #include <fstream>
 #include <map>
 #include <set>
@@ -11,6 +13,7 @@
 
 #include "include/base/cef_bind.h"
 #include "include/base/cef_callback.h"
+#include "include/base/cef_compiler_specific.h"
 #include "include/cef_app.h"
 #include "include/cef_client.h"
 #include "include/cef_command_line.h"
@@ -375,7 +378,16 @@ private:
 
 }  // namespace
 
-int main(int argc, char** argv) {
+// Every process of the engine's runs this too. One that is forked is given another stack canary than main was entered
+// with, so with the protection on, as Ubuntu's compiler has it, each would end as a crash.
+NO_STACK_PROTECTOR int main(int argc, char** argv) {
+    // As the browser's program does (leave_no_dumps in window/src/main.rs), and for its reason.
+    rlimit dumps;
+    if (getrlimit(RLIMIT_CORE, &dumps) == 0) {
+        dumps.rlim_cur = 1;
+        setrlimit(RLIMIT_CORE, &dumps);
+    }
+
     CefMainArgs args(argc, argv);
     CefRefPtr<App> app = new App;
     int code = CefExecuteProcess(args, app, nullptr);

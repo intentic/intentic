@@ -4,7 +4,7 @@ Our own Chromium for Intentic Browser: which version it is, how it is built, the
 
 On Linux the desktop app brings the program, fetches the engine when the browser first opens and draws with WebKitGTK until then. Windows has WebView2.
 
-The engine is CEF (Chromium as a library) with our patches, on the version Chrome's extended channel serves, which gets every security fix. Every day the [workflow](../../.github/workflows/browser-engine.yml) looks for a new version, builds it on GitHub's free runners in parts of five hours, checks it, and adds it to the `browser-engine` release.
+The engine is CEF (Chromium as a library) with our patches, on the version Chrome's extended channel serves, which gets every security fix. Every day the [workflow](../../.github/workflows/browser-engine.yml) looks for a new version, builds it on GitHub's runners, checks it, and adds it to the `browser-engine` release.
 
 The browser's windows are in a program of their own, `window/`. The app starts it and decides everything; the two talk over a socket, in the words of `wire/`.
 
@@ -15,6 +15,7 @@ The browser's windows are in a program of their own, `window/`. The app starts i
 - An app fetches only the engine its own `engine.json` names, by its hash.
 - A patch in `patches/` is a commit on CEF's own repository, and one that no longer fits stops the build. Changes to Chromium go into CEF's own patch list.
 - The `cef` crate in `window/Cargo.toml` must be of the engine's major version or a later one.
+- The browser writes no core dumps: a crashed page is reported only once its dump is written, which can take a minute.
 - The checks run as an ordinary user with the page sandbox on. On Ubuntu that takes an AppArmor profile, never `--no-sandbox`.
 
 ## Commands
@@ -28,7 +29,7 @@ The browser's windows are in a program of their own, `window/`. The app starts i
 
 ## Not covered yet
 
-Hardware decoding, protected video, extensions, find in page, hardware for the keys sites tie sign-ins to (they are in the profile's folder), Windows and macOS.
+Hardware decoding, protected video, extensions, find in page, hardware-kept sign-in keys, Windows and macOS.
 
 ## Key files
 

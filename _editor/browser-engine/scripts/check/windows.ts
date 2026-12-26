@@ -34,10 +34,8 @@ const started: ChildProcess[] = [];
 
 const start = (command: string, args: readonly string[], env: Record<string, string>, wire = false): ChildProcess => {
     const out = openSync(log, "a");
-    const [program, ...rest] = isRoot
-        ? ["setpriv", `--reuid=${NOBODY}`, `--regid=${NOBODY}`, "--clear-groups", command, ...args]
-        : [command, ...args];
-    const child = spawn(program ?? command, rest, {
+    const [runs, ...rest] = isRoot ? ["setpriv", `--reuid=${NOBODY}`, `--regid=${NOBODY}`, "--clear-groups", command, ...args] : [command, ...args];
+    const child = spawn(runs ?? command, rest, {
         stdio: ["ignore", out, out, wire ? "pipe" : "ignore"],
         env: { PATH: process.env["PATH"], HOME: home, XDG_RUNTIME_DIR: join(home, "run"), LANG: "en_US.UTF-8", ...env },
     });
@@ -602,6 +600,12 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.run(8, `void (location.href = "${OWN}/files/local")`);
         await pause(500);
         return asked === "refused" && (await app.run(8, "location.pathname")) === "/two";
+    });
+    await check("a page that crashes is told to the app, and takes no other along", async () => {
+        // allow(silent-catch): never answers, for the page it was sent to is gone.
+        app.ask(10, "Page.crash", {}).catch(() => undefined);
+        await app.until("the crash", ({ say, page }) => say === "crashed" && page === 10);
+        return (await app.run(8, "1 + 1")) === 2;
     });
     await app.run(8, "void window.open('/popup', '', 'width=400,height=300')");
     app.send({ do: "closePage", page: 7 });
