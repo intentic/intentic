@@ -14,6 +14,7 @@ import {
     sandboxPowerCommands,
     screenTrustCommands,
     touchesOsRecovery,
+    touchesScreenPin,
 } from "@intentic/sandbox-contract/policy/sandbox-power";
 import { SANDBOX_CONTAINER_PREFIX } from "@intentic/sandbox-run";
 import { type CollectedOutput, runBounded, stopProcessTree } from "@intentic/base/process";
@@ -176,6 +177,11 @@ export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, 
     if (touchesOsRecovery(commandLine)) {
         throw new ScopeError("Disk recovery keys are only available at the machine. An agent cannot display them.");
     }
+    if (touchesScreenPin(commandLine)) {
+        throw new ScopeError(
+            "The PIN of this device's screen is its owner's, who sets, changes and removes it in System settings, Lock, at the machine. No agent can. `ic os lock status --json` says whether there is one.",
+        );
+    }
     const hits = sandboxPowerIn(commandLine);
     if (hits.length === 0 || scopes.sandboxes === "on") {
         return;
@@ -322,7 +328,9 @@ const cutFrom = (result: CommandResult): string => {
         { name: "stdout", dropped: result.stdout.dropped },
         { name: "stderr", dropped: result.stderr.dropped },
     ].filter((stream) => stream.dropped > 0);
-    return cuts.length === 0 ? "" : ` Too long to return whole: ${cuts.map((stream) => `${stream.dropped} characters from the middle of ${stream.name}`).join(" and ")} are left out, where it says so.`;
+    return cuts.length === 0
+        ? ""
+        : ` Too long to return whole: ${cuts.map((stream) => `${stream.dropped} characters from the middle of ${stream.name}`).join(" and ")} are left out, where it says so.`;
 };
 
 // The exit code is stated in words as well as in the number: on Windows a native program's failure does not

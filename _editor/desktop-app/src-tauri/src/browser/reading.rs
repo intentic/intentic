@@ -280,6 +280,7 @@ async fn reads(app: &AppHandle, id: u32) -> Option<()> {
         let is_front = host.tab() == Some(id);
         let tab = host.tabs.get_mut(id).filter(|tab| same(&tab.url, &url))?;
         tab.reading = Some(browser.readings().begins(id, &url, 0.0, Some(source)));
+        tab.find = None;
         Some((label.to_string(), is_front))
     });
     let (label, is_front) = label??;
@@ -307,6 +308,7 @@ fn leaves(app: &AppHandle, id: u32) {
         let is_front = host.tab() == Some(id);
         let tab = host.tabs.get_mut(id)?;
         tab.reading.take()?;
+        tab.find = None;
         tab.loading |= tab.asleep && is_front;
         browser.readings().ends(id, &tab.url);
         Some((label.to_string(), is_front))
@@ -336,6 +338,7 @@ pub(super) fn follow(app: &AppHandle, id: u32, url: &str) {
     let page = view::of(app, &pages::label(id));
     let is_followed = browser.with_host_of(id, |label, host| {
         let tab = host.tabs.get_mut(id).filter(|tab| tab.reading.is_some())?;
+        tab.find = None;
         if page.is_some() {
             tab.reading = None;
             return Some((label.to_string(), true));

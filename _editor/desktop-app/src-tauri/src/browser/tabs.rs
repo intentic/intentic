@@ -86,6 +86,9 @@ pub struct Tab {
     /// It is read as one: what is drawn is the app's, and no page of the site's (reading.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reading: Option<Reading>,
+    /// The words looked for in it (find.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub find: Option<super::find::Find>,
     /// How much its page asked for and was not let have (blocker.rs).
     #[serde(skip_serializing_if = "is_none")]
     pub blocked: u32,
@@ -192,6 +195,11 @@ impl Tab {
     /// Whether a site's page is what it shows, or will be: none of the editor's, and no window.
     pub fn is_site(&self) -> bool {
         self.drawn.is_none() && self.program.is_none()
+    }
+
+    /// Whether it is a new tab: no page yet, and no window.
+    pub fn is_new(&self) -> bool {
+        self.url.is_empty() && self.program.is_none()
     }
 
     /// Whether it is where sandbox `id` itself is, and not something of it.

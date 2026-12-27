@@ -112,6 +112,11 @@ pub fn wifi(limit: std.time.Duration) -> base.WifiReply needs { System, std.sys.
     held<base.WifiReply>(ask(.Wifi { scan: true }, limit)?, "Wifi")?
 }
 
+/// How bright the built-in screen is.
+pub fn brightness(limit: std.time.Duration) -> base.BrightnessReply needs { System, std.sys.Env } fails { ic.Fail } {
+    held<base.BrightnessReply>(ask(.Brightness, limit)?, "Brightness")?
+}
+
 /// The drives plugged in that can be pulled out.
 pub fn drives(limit: std.time.Duration) -> base.DrivesReply needs { System, std.sys.Env } fails { ic.Fail } {
     held<base.DrivesReply>(ask(.Drives, limit)?, "Drives")?

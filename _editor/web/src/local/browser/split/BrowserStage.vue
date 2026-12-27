@@ -62,6 +62,7 @@ const stagePanes = computed<readonly StagePane[]>((was) => {
         id: tab.id,
         drawn: faceOf(tab, { library: hasLibrary(tab), isPrivate: isPrivate.value }) !== undefined,
         program: tab.program !== undefined,
+        row: tab.find?.open === true,
     }));
     return was !== undefined && JSON.stringify(was) === JSON.stringify(now) ? was : now;
 });
@@ -74,8 +75,15 @@ const holdPane = (at: number, pane: Element | ComponentPublicInstance | null): v
         drawnBy.set(at, pane as InstanceType<typeof BrowserPane>);
     }
 };
-const stillOf = (id: number): HTMLCanvasElement | null | undefined => drawnBy.get(tabs.value.findIndex((tab) => tab.id === id))?.still;
-usePageStage(host, stage, stagePanes, stillOf, (id) => emit(`laid`, id));
+const paneOf = (id: number): InstanceType<typeof BrowserPane> | undefined => drawnBy.get(tabs.value.findIndex((tab) => tab.id === id));
+usePageStage(
+    host,
+    stage,
+    stagePanes,
+    (id) => paneOf(id)?.still,
+    (id) => paneOf(id)?.rowHeight() ?? 0,
+    (id) => emit(`laid`, id),
+);
 
 const isCovered = computed(() => tabs.value.length > 0 && tabs.value.every((tab) => isLaid(tab.id)));
 // Pages are under this one while a menu hangs over them, and seen through the places left for them.
@@ -150,7 +158,9 @@ const marked = computed(() => {
         ? undefined
         : { face, box: at.box, stands: carried === undefined ? `justify-end pb-[4vh]` : `justify-center` };
 });
-defineExpose({ landing });
+/** The keyboard to the field that looks for words in tab `id`. */
+const focusFind = (id: number): void => paneOf(id)?.focusFind();
+defineExpose({ landing, focusFind });
 </script>
 
 <template>

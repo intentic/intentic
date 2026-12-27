@@ -24,7 +24,7 @@ fn os(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .SetPin => ic.os.lock.set_pin()?,
             .Off => ic.os.lock.off()?,
             .Check => ic.os.lock.check()?,
-            .Idle { minutes } => ic.os.lock.idle(minutes)?,
+            .Skip => ic.os.lock.skip()?,
         },
         .Trust { slug, off } => ic.os.policy.trust(slug, !off)?,
         .OwnSandbox(own) => match own {
@@ -70,10 +70,20 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .Input { id } => ic.os.sound.input(id)?,
             .SetInput { volume, mute, unmute, json } => ic.os.sound.set_input(change(volume, mute, unmute, json))?,
         },
-        .Power(power) => match power { .Status { json } => ic.os.power.status(json)? },
+        .Power(power) => match power {
+            .Status { json } => ic.os.power.status(json)?,
+            .State { json } => ic.os.rest.state(json)?,
+            .Set { dark_after, lid_closed, json } => ic.os.rest.set(dark_after, lid_closed, json)?,
+            .Rest => ic.os.rest.rest()?,
+            .Wake => ic.os.rest.wake()?,
+            .Sleep { when_quiet } => ic.os.rest.sleep(when_quiet)?,
+            .Due => ic.os.rest.due(),
+            .Serve => ic.os.rest.serve()?,
+        },
         .Display(display) => match display {
             .List { json } => ic.os.display.list(json)?,
             .Set { output, mode, scale } => ic.os.display.set(output, mode, scale)?,
+            .Brightness { level, json } => ic.os.brightness.run(level, json)?,
         },
         .Keyboard(keyboard) => match keyboard {
             .Status { json } => ic.os.keyboard.status(json)?,
@@ -85,6 +95,17 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
             .HighVisibility { on, json } => ic.os.pointer.high_visibility(on, json)?,
             .Set { device, tap, natural_scroll, speed, acceleration, json } =>
                 ic.os.pointer.set(device, ic.os.pointer.Choice { tap, natural_scroll, speed, acceleration }, json)?,
+        },
+        .Bluetooth(bluetooth) => match bluetooth {
+            .Status { json } => ic.os.bluetooth.status(json)?,
+            .On => ic.os.bluetooth.turn(true)?,
+            .Off => ic.os.bluetooth.turn(false)?,
+            .Scan { seconds, follow, json } => ic.os.bluetooth.scan(seconds, follow, json)?,
+            .Pair { address, json } => ic.os.bluetooth.pair(address, json)?,
+            .Connect { address } => ic.os.bluetooth.connect(address)?,
+            .Disconnect { address } => ic.os.bluetooth.disconnect(address)?,
+            .Forget { address } => ic.os.bluetooth.forget(address)?,
+            .Reconnect => ic.os.bluetooth.reconnect()?,
         },
         .Clock(clock) => match clock {
             .Status { json } => ic.os.clock.status(json)?,

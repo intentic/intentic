@@ -67,6 +67,9 @@ pub struct Kept {
     /// The monitor of Intentic OS's screen they were on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monitor: Option<String>,
+    /// There, a new tab was in front of them: the desktop, which the screen comes back on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_new: bool,
     /// The sandbox in front of them, in a file from before a sandbox was a tab (2026-12-25): one of them now.
     #[serde(default, skip_serializing)]
     sandbox: Option<String>,
@@ -83,6 +86,7 @@ impl Kept {
         (!pages.is_empty()).then(|| Kept {
             sandbox: None,
             monitor: None,
+            on_new: false,
             active: before.saturating_sub(1),
             tabs: pages
                 .into_iter()
@@ -109,9 +113,13 @@ impl Kept {
 }
 
 impl Kept {
-    /// The same, on `monitor` of Intentic OS's screen.
-    pub fn on(self, monitor: Option<String>) -> Self {
-        Kept { monitor, ..self }
+    /// The same, on `monitor` of Intentic OS's screen, with a new tab in front or not.
+    pub fn on(self, monitor: Option<String>, on_new: bool) -> Self {
+        Kept {
+            monitor,
+            on_new,
+            ..self
+        }
     }
 
     /// As a file from before a sandbox was a tab has it, with the one in front of its tabs among them, `at` its address.
@@ -300,6 +308,7 @@ mod tests {
                 .collect(),
             active,
             monitor: None,
+            on_new: false,
             sandbox: None,
         }
     }
@@ -365,6 +374,16 @@ mod tests {
         );
         assert_eq!(now.active, 0, "it was in front of them");
         assert_eq!(now.clone().brought_up(&at), now);
+    }
+
+    #[test]
+    fn a_screen_left_on_a_new_tab_says_so_to_the_next_run() {
+        let left = kept(&["https://a.test/"], 0).on(None, true);
+        let saved = serde_json::to_string(&left).unwrap();
+        assert!(serde_json::from_str::<Kept>(&saved).unwrap().on_new);
+        let before = serde_json::to_string(&left.on(None, false)).unwrap();
+        assert!(!before.contains("on_new"));
+        assert!(!serde_json::from_str::<Kept>(&before).unwrap().on_new);
     }
 
     #[test]

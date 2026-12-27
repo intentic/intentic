@@ -3,7 +3,7 @@ import { providerTraits } from "@intentic/sandbox-contract/models/providers/prov
 import type { AccountState, TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import { loopDoors, loopLabel, loopOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { loopDoors, loopLabel, loopOf, providerLabel, termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { mintedVariants, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { HubTarget } from "@intentic/sandbox-contract/schemas/connection-hub";
@@ -23,12 +23,7 @@ import { hasSignIn } from "../../../models/providers/access";
 import { accountTarget, accountWant, saveLabel } from "../../../models/hub/connectionHub";
 import { useConnectionHub } from "../../../models/hub/useConnectionHub";
 import { keysBeside } from "../../../models/providers/providerCatalog";
-import {
-    type AccountFacts,
-    accountFacts,
-    accountState,
-    routedAccountFacts,
-} from "../../../models/providers/usage/usageStatus";
+import { type AccountFacts, accountFacts, accountState, routedAccountFacts } from "../../../models/providers/usage/usageStatus";
 import { type AccountHeadroom, accountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import HubTakeOffer from "../../../parts/sandbox/HubTakeOffer.vue";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
@@ -41,22 +36,13 @@ import ConnectAttempt from "./ConnectAttempt.vue";
 import ConnectLanded from "./ConnectLanded.vue";
 import ConnectPreflight from "./ConnectPreflight.vue";
 import HeightGlide from "./HeightGlide.vue";
-import type { LandedCard } from "./providerGrid";
+import { forbidsSignIn, type LandedCard } from "./providerGrid";
 import { type AccountStatus, accountStatus } from "./status/accountStatus";
 import AccountWhyCard from "./status/AccountWhyCard.vue";
 import { useAccountVerification } from "./useAccountVerification";
 import type { VerificationPhase } from "./verifications";
 import VerifyPress from "./VerifyPress.vue";
-import {
-    type AccountReader,
-    ambiguousLabels,
-    connectorNote,
-    connectWays,
-    identityNote,
-    mayChangeAccount,
-    rowNote,
-    usageLine,
-} from "./accountRows";
+import { type AccountReader, ambiguousLabels, connectorNote, connectWays, identityNote, mayChangeAccount, rowNote, usageLine } from "./accountRows";
 
 // ONE PROVIDER, opened from its tile in Sandbox ▸ Models' grid: everything about it in one card. Its accounts (who each
 // one signs in as, what it is spending, what it needs, drop one), the one button that adds one, and the sign-in itself
@@ -120,6 +106,8 @@ const emit = defineEmits<{
 }>();
 
 const spec = computed(() => providerSpec(provider));
+// The vendor's own note where its terms forbid the one way its sign-in is used here.
+const forbidden = computed(() => (forbidsSignIn(provider) ? termsOf(provider, `native`)?.note : undefined));
 const signingInHere = computed(() => attempt !== undefined && attempt.phase !== `failed`);
 
 const attemptBlock = useTemplateRef<InstanceType<typeof ConnectAttempt>>(`attemptBlock`);
@@ -408,11 +396,19 @@ const ways = computed(() =>
                   name:
                       doors.value.length === 0
                           ? t(`sandbox.aiAccountSection.account`, { managedLabel: providerName.value })
-                          : t(`sandbox.aiAccountSection.accountViaLoop`, { managedLabel: providerName.value, loop: loopLabel(provider, loopOf(provider, `native`)) }),
+                          : t(`sandbox.aiAccountSection.accountViaLoop`, {
+                                managedLabel: providerName.value,
+                                loop: loopLabel(provider, loopOf(provider, `native`)),
+                            }),
                   addable: canAddDefault.value,
               }
             : undefined,
-        doors: hasNative.value ? doors.value.map((door) => ({ door: door.door, name: t(`sandbox.aiAccountSection.loopSignIn`, { loop: loopLabel(provider, door.loop) }) })) : [],
+        doors: hasNative.value
+            ? doors.value.map((door) => ({
+                  door: door.door,
+                  name: t(`sandbox.aiAccountSection.loopSignIn`, { loop: loopLabel(provider, door.loop) }),
+              }))
+            : [],
         routed: keyed.value === undefined ? undefined : ROUTED_NAME.value[keyed.value],
         may: mayStart.value,
         empty: rows.value.length === 0,
@@ -432,7 +428,15 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
     <RowGroup :label="providerName">
         <!-- Adding one more is the list's own action, where every list keeps it; with nothing in the list, the card says it. -->
         <template v-if="holdsAny && !signingInHere && ways.length > 0" #actions>
-            <Button v-for="way in ways" :key="way.key" size="small" tier="boring" :label="way.label" :disabled="busy" @click="ask(way.via, way.variant)">
+            <Button
+                v-for="way in ways"
+                :key="way.key"
+                size="small"
+                tier="boring"
+                :label="way.label"
+                :disabled="busy"
+                @click="ask(way.via, way.variant)"
+            >
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>
@@ -568,6 +572,8 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
                     <AccessAsk :reason="{ kind: `tier`, floor: `maintainer` }" :place="t(`shared.models`)" small />
                 </div>
                 <ConnectPreflight v-else :provider="provider" :found="found" />
+                <!-- What the vendor may do about a sign-in here is known before it is made, not after. -->
+                <Notice v-if="forbidden && ways.length > 0" tone="warning">{{ forbidden }}</Notice>
                 <!-- The plan is the sign-in's own first step, so it is asked beside the button, before anything starts. -->
                 <EstatePicker v-if="offersEstates" v-model="estate" :provider="provider" :label="t(`connect.connect.whichPlan`)" />
                 <div v-if="ways.length > 0 || hubWant" class="flex flex-wrap items-start gap-2">

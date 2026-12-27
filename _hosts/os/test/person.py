@@ -25,6 +25,22 @@ addEventListener('mousedown', async e => {
     tone.start();
     say('tone', sound.state);
 });
+if (new URLSearchParams(location.search).has('beat')) {
+    // How the page lives: its timers and the frames it is asked to draw, every second, and something to see change.
+    let ticks = 0, frames = 0;
+    setInterval(() => ticks++, 50);
+    const draw = () => { frames++; document.body.style.background = `hsl(${frames % 360} 60% 40%)`; requestAnimationFrame(draw); };
+    requestAnimationFrame(draw);
+    setInterval(() => { say('beat', { ticks, frames }); ticks = frames = 0; }, 1000);
+}
+if (new URLSearchParams(location.search).has('film')) {
+    // A video that plays, in the page as any other.
+    const canvas = document.createElement('canvas'), film = document.createElement('video'), pen = canvas.getContext('2d');
+    setInterval(() => { pen.fillStyle = `hsl(${Date.now() / 20 % 360} 60% 40%)`; pen.fillRect(0, 0, canvas.width, canvas.height); }, 40);
+    film.muted = true; film.srcObject = canvas.captureStream(25);
+    document.body.append(film);
+    film.play().then(() => say('film', 'plays'), (error) => say('film', String(error)));
+}
 say('ready', navigator.userAgent);
 </script>"""
 
@@ -63,6 +79,13 @@ class Page:
                     return said["value"]
             time.sleep(0.05)
         raise TimeoutError(f"the page never said {kind}, but {self.seen[-6:]}")
+
+    def beats(self, who, seconds):
+        """How often the page opened as `who` was called and drawn a second, over the next `seconds`."""
+        said = len(self.seen)
+        time.sleep(seconds + 1)
+        beats = [one["value"] for one in list(self.seen)[said:] if one["who"] == who and one["kind"] == "beat"]
+        return tuple(round(sum(beat[of] for beat in beats) / seconds, 1) for of in ("ticks", "frames"))
 
 
 def headphones(name, path):

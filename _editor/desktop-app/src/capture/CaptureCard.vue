@@ -160,9 +160,11 @@ onUnmounted(() => clearTimeout(goes));
                 >
                     <Icon name="play" />
                 </span>
-                <time v-if="scene.video" class="absolute right-2 bottom-2 rounded-md bg-black/75 px-1.5 py-0.5 text-2xs font-medium text-white tabular-nums">{{
-                    clock(scene.video.seconds)
-                }}</time>
+                <time
+                    v-if="scene.video"
+                    class="absolute right-2 bottom-2 rounded-md bg-black/75 px-1.5 py-0.5 text-2xs font-medium text-white tabular-nums"
+                    >{{ clock(scene.video.seconds) }}</time
+                >
             </button>
             <button
                 type="button"
@@ -191,9 +193,7 @@ onUnmounted(() => clearTimeout(goes));
                           : ``
                 "
                 v-tooltip.top="
-                    scene.sent.is === `failed` && scene.sent.why !== ``
-                        ? { title: t(`desktop.capture.whyNot`), quote: scene.sent.why }
-                        : undefined
+                    scene.sent.is === `failed` && scene.sent.why !== `` ? { title: t(`desktop.capture.whyNot`), quote: scene.sent.why } : undefined
                 "
                 data-test="capture-sent"
                 @click="(scene.sent.is === `no` || scene.sent.is === `failed`) && act(`send`)"

@@ -1,0 +1,72 @@
+/// `ic os display brightness`: HOW BRIGHT THE LAPTOP'S OWN SCREEN IS. The base keeps the level and sets the light
+/// (`backlight.blood`), so it holds over a restart and at the lock screen; the brightness keys come here too. A screen on
+/// a cable has its own buttons, and is not reached.
+namespace ic.os.brightness
+
+const LIMIT: std.time.Duration = std.time.seconds(10)
+
+/// One press of a brightness key.
+const STEP: u64 = 5
+
+/// What a person asks for.
+@derive(Copy, Eq, Show)
+pub enum Change { To(u64), Up, Down }
+
+/// `up`, `down`, or a level from 1 to 100.
+pub fn change_in(typed: str) -> Option<Change> {
+    match typed {
+        "up" => .Some(.Up),
+        "down" => .Some(.Down),
+        _ => {
+            let level = ic.util.number(typed)?
+            if level < 1 || level > 100 { .None } else { .Some(.To(level)) }
+        },
+    }
+}
+
+/// The level after a change: keys go from one multiple of [[STEP]] to the next, and stop at a light one can still see.
+fn after(level: u64, change: Change) -> u64 {
+    match change {
+        .To(asked) => asked,
+        .Up => std.num.min((level / STEP + 1) * STEP, 100),
+        .Down => std.num.max((level.saturating_sub(1)) / STEP * STEP, 1),
+    }
+}
+
+/// `{"panel","percent"}`, both null on a machine whose screen has no light to set.
+fn value_of(reply: base.BrightnessReply) -> std.json.Value {
+    let there = !reply.panel.is_empty()
+    ic.json.object([
+        ("panel", if there { ic.json.str(reply.panel) } else { .Null }), ("percent", if there { ic.json.num(reply.percent) } else { .Null }),
+    ])
+}
+
+/// The level as the base last wrote it down, for `ic os watch`, which hears of every change.
+pub fn told(paths: ic.os.Paths) -> Option<u64> needs { std.sys.Fs } {
+    let said = ic.os.read_json(paths.at("/run/os/brightness.json"))?
+    if (ic.json.text(said, "/panel") ?? "").is_empty() { .None } else { ic.json.count(said, "/percent") }
+}
+
+priv fn now() -> base.BrightnessReply needs { ic.os.base.System, std.sys.Env } fails { ic.Fail } {
+    ic.os.base.brightness(LIMIT)?
+}
+
+pub fn read_status() -> std.json.Value needs { ic.os.base.System, std.sys.Env } fails { ic.Fail } { value_of(now()?) }
+
+/// `ic os display brightness [<1 to 100>|up|down] [--json]`: sets it when told to what, and answers what it is.
+pub fn run(typed: Option<str>, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let reply = now()?
+    if typed is .Some(word) {
+        let .Some(change) = change_in(word) else {
+            fail ic.Fail { said: "${std.text.fmt_quoted(word)} is not a brightness: it goes from 1 to 100, or up, or down." }
+        }
+        if reply.panel.is_empty() { fail ic.Fail { said: "This machine's screen has no light to set; use its own buttons." } }
+        ic.os.base.tell(.SetBrightness { percent: after(reply.percent, change) }, LIMIT)?
+        reply = now()?
+    }
+    if json { return ic.os.emit_json(value_of(reply)) }
+    if reply.panel.is_empty() { return ic.ui.Screen.quiet("This machine's screen has no light to set.") }
+    ic.ui.Screen.done("The screen is at ${reply.percent}%.")
+}

@@ -645,6 +645,7 @@ pub fn take_session(app: &AppHandle, session: &Session) {
     crate::local::holders_changed(app);
     crate::folder_setup::account_changed();
     crate::own_sandbox::account_known(app);
+    crate::seams::screen().account_changed(app);
 }
 
 /// Who is signed in, asked of the platform now with the session the store holds, and taken as the app's answer. No

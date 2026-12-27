@@ -120,6 +120,7 @@ priv fn os_spec() -> ic.cli.Spec {
         os_keyboard_spec(),
         os_pointer_spec(),
         os_clock_spec(),
+        os_bluetooth_spec(),
         os_drives_spec(),
         os_recovery_spec(),
         os_own_sandbox_spec(),
@@ -242,13 +243,38 @@ priv fn os_sound_spec() -> ic.cli.Spec {
 
 /// `ic os power`: its commands and arguments, and what the help says of them.
 priv fn os_power_spec() -> ic.cli.Spec {
-    ic.cli.family("power", "The battery: whether there is one, how full it is, and whether it charges", [
+    ic.cli.family("power", "The battery, when the screen goes dark, and the machine's sleep", [
         ic.cli.command("status", """
             Whether this machine has a battery, how full it is and whether it charges:
             {"battery","percent","charging"}
             """, [
             ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
         ]),
+        ic.cli.command("state", """
+            Whether the screen is on, dark or locked, what turns it off, what closing the lid does, whether the machine
+            is about to sleep and when it would wake itself
+            """, [
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("set", "When the screen goes dark by itself, and what closing the lid does", [
+            ic.cli.option("dark_after", """
+                Minutes with nobody at the machine (1 to 240), or never. Everything goes on in the dark
+                """),
+            ic.cli.option("lid_closed", """
+                rest: the screen goes dark and everything goes on. sleep: the machine sleeps, and everything on it stops
+                """).one_of(["rest", "sleep"]),
+            ic.cli.flag("json", "Answer with the state after, as one line of JSON"),
+        ]),
+        ic.cli.command("rest", "Lock the screen, where there is a PIN, and turn it off. Everything goes on", []),
+        ic.cli.command("wake", "Turn the screen on. A locked one stays locked", []),
+        ic.cli.command("sleep", """
+            Put the machine to sleep: everything on it stops until somebody wakes it, or until just before the next thing
+            one of its sandboxes has planned
+            """, [
+            ic.cli.flag("when_quiet", "Once no agent on it is at work. An agent's own command always waits for that"),
+        ]),
+        ic.cli.command("due", "What the sandboxes here have planned and whether they are at work", []).unlisted(),
+        ic.cli.command("serve", "Turn the screen off and put the machine to sleep when it is time", []).unlisted(),
     ])
 }
 
@@ -272,6 +298,13 @@ priv fn os_display_spec() -> ic.cli.Spec {
             ic.cli.option("scale", """
                 How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
                 """).of(.Real),
+        ]),
+        ic.cli.command("brightness", """
+            How bright a laptop's own screen is, or set it, now and at every start: {"panel","percent"}, both null
+            where there is no light to set. The brightness keys call this
+            """, [
+            ic.cli.operand("level", "1 to 100, or up or down for a step"),
+            ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
         ]),
     ])
 }
@@ -305,6 +338,45 @@ priv fn os_pointer_spec() -> ic.cli.Spec {
                 """).one_of(["on", "off"]),
             ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
         ]),
+    ])
+}
+
+/// `ic os bluetooth`: its commands and arguments, and what the help says of them.
+priv fn os_bluetooth_spec() -> ic.cli.Spec {
+    let json = "One line of JSON; every human line goes to stderr"
+    let which = "The device, by its address from `ic os bluetooth status` or `scan` (AC:DE:48:00:11:22)"
+    ic.cli.family("bluetooth", """
+        Bluetooth mice, keyboards, headphones and controllers (desktop edition; exit 4 on the server edition, 7 on a
+        machine without an adapter)
+        """, [
+        ic.cli.command("status", """
+            Whether there is an adapter, whether it is on, and what is paired: {"adapter","enabled","devices":[{"address",
+            "name","kind","paired","connected","battery"}]}
+            """, [ic.cli.flag("json", json)]),
+        ic.cli.command("on", "Turn Bluetooth on, now and at every start", []),
+        ic.cli.command("off", "Turn Bluetooth off, now and at every start; what is paired stays paired", []),
+        ic.cli.command("scan", """
+            Look for devices that wait to be paired, and list them beside the paired ones. Phones, computers and
+            televisions are left out
+            """, [
+            ic.cli.option("seconds", "How long to look").called("SECONDS").of(.Unsigned { lo: 1, hi: 60 }).or("8"),
+            ic.cli.flag("follow", """
+                List them at once and again at every change, until standard input ends (five minutes at most)
+                """),
+            ic.cli.flag("json", json),
+        ]),
+        ic.cli.command("pair", """
+            Pair with a device and connect it. With --json, a line for each thing the person has to do
+            ({"ask":"type"|"compare","code"}), then {"device"}; `yes` or `no` on standard input answers a comparison, and
+            `no` stops
+            """, [ic.cli.operand("address", which).must(), ic.cli.flag("json", "One line of JSON for each step")]),
+        ic.cli.command("connect", "Connect a paired device", [ic.cli.operand("address", which).must()]),
+        ic.cli.command("disconnect", "Let a device go; it stays paired", [ic.cli.operand("address", which).must()]),
+        ic.cli.command("forget", "Undo the pairing with a device", [ic.cli.operand("address", which).must()]),
+        ic.cli.command("reconnect", """
+            Call the headphones and speakers that were in use when the machine went down (the session runs this as it
+            starts)
+            """, []),
     ])
 }
 
@@ -450,7 +522,7 @@ priv fn os_devices_spec() -> ic.cli.Spec {
 
 /// `ic os lock`: its commands and arguments, and what the help says of them.
 priv fn os_lock_spec() -> ic.cli.Spec {
-    ic.cli.family("lock", "The optional screen PIN and automatic screen lock", [
+    ic.cli.family("lock", "The screen PIN, which the screen locks with when it goes dark", [
         ic.cli.command("status", "", [
             ic.cli.flag("json", ""),
         ]),
@@ -459,8 +531,6 @@ priv fn os_lock_spec() -> ic.cli.Spec {
         ic.cli.command("check", """
             Read a PIN from standard input and exit 0 when it is the screen PIN: what the lock screen's PAM asks
             """, []),
-        ic.cli.command("idle", "Lock after this many minutes without activity (1 to 240)", [
-            ic.cli.operand("minutes", "").must().of(.Signed { lo: 0, hi: 65535 }),
-        ]),
+        ic.cli.command("skip", "Go without a PIN, and be asked for one no more", []),
     ])
 }

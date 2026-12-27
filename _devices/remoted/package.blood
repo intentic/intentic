@@ -25,6 +25,7 @@ Package {
             name: "cast_x11", source: .Path { path: "../../_sandbox/castd/crates/cast-x11" },
             caps: [.Net, .Fs, .Env, .Clock], allow_ffi: true,
         }
+        Dep { name: "dbus_wire", source: .Path { path: "../../_shared/dbus-wire" } }
         Dep { name: "jsonx", source: .Path { path: "../../_shared/jsonx" } }
         Dep {
             name: "cast_win", source: .Path { path: "../../_sandbox/castd/crates/cast-win" },

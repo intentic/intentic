@@ -7,7 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { SKIPPABLE, type StepId, type StepState } from "../tour/steps";
-import { skipWords, stepWords } from "../tour/tourCopy";
+import { skipWords, stepWords, tourWords } from "../tour/tourCopy";
 import { useGettingStarted } from "./useGettingStarted";
 import CommunityInvite from "../community/CommunityInvite.vue";
 import { openChanges } from "../../models/changes/openChanges";
@@ -50,13 +50,7 @@ const hide = (): void => {
          out of the popover's scroller, clipping its accent edge and raising a sideways scrollbar; 14px keeps it 4px clear. -->
     <div class="flex max-w-full flex-col gap-2 p-3.5" :class="fill ? 'w-full' : 'w-80'">
         <div class="flex items-center gap-2.5 px-2 pt-1.5">
-            <SegmentRing
-                :segments="tour.progress.value.total"
-                :filled="tour.progress.value.settled"
-                :size="22"
-                :stroke="3"
-                class="text-accent"
-            />
+            <SegmentRing :segments="tour.progress.value.total" :filled="tour.progress.value.settled" :size="22" :stroke="3" class="text-accent" />
             <div class="min-w-0 flex-1">
                 <p class="text-sm font-semibold text-content">
                     {{ tour.finished.value ? t(`gettingStarted.panel.finishedTitle`) : t(`gettingStarted.panel.title`) }}
@@ -66,9 +60,9 @@ const hide = (): void => {
                 </p>
             </div>
         </div>
-        <p v-if="tour.finished.value" class="px-2 text-xs leading-relaxed text-muted">{{ t(`gettingStarted.panel.finishedLine`) }}</p>
+        <p v-if="tour.finished.value" class="px-2 text-xs leading-relaxed text-muted">{{ tourWords(`panel.finishedLine`) }}</p>
         <div v-if="tour.finished.value" class="flex flex-col items-start gap-1.5 px-2">
-            <p class="text-xs leading-relaxed text-muted">{{ t(`gettingStarted.panel.finishedWhere`) }}</p>
+            <p class="text-xs leading-relaxed text-muted">{{ tourWords(`panel.finishedWhere`) }}</p>
             <Button size="small" tier="quiet" @click="seeChanges">{{ t(`gettingStarted.panel.openChanges`) }}</Button>
         </div>
         <!-- Always shown on a surface (the ring's popover, the phone menu's band), so its rows are that surface's. -->

@@ -19,7 +19,7 @@ it(`says whether a change was made, and keeps the lock as it was when it was not
         if (command === `os_lock_set_pin` && refuse) {
             throw new Error(`the PIN store cannot be written`);
         }
-        return command === `os_lock_status` ? { enabled: false, idleMinutes: 10 } : { enabled: true, idleMinutes: 10 };
+        return command === `os_lock_status` ? { enabled: false, ask: true } : { enabled: true, ask: false };
     });
     const security = await freshImport<typeof import("./security")>("./security", import.meta.url);
     await security.loadLock();

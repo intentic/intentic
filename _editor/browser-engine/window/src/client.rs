@@ -30,8 +30,11 @@ unsafe impl<T> Send for Shut<T> {}
 /// The app is asked about each request, and not of the pages themselves alone.
 static JUDGES: AtomicBool = AtomicBool::new(false);
 
-/// The presses that are the browser's, in a web page and in a sandbox.
-static TAKEN: LazyLock<RwLock<[HashSet<Press>; 2]>> = LazyLock::new(RwLock::default);
+/// The presses that are the browser's: in a web page, in a sandbox, and in a web page that had no use for them.
+static TAKEN: LazyLock<RwLock<[HashSet<Press>; 3]>> = LazyLock::new(RwLock::default);
+const IN_WEB: usize = 0;
+const IN_WORKSPACE: usize = 1;
+const AFTER_WEB: usize = 2;
 
 /// What the app answered a request with, until the engine comes for it.
 static INSTEAD: LazyLock<Mutex<HashMap<u64, Given>>> = LazyLock::new(Mutex::default);
@@ -44,9 +47,18 @@ pub fn judge(on: bool) {
     JUDGES.store(on, Ordering::Relaxed);
 }
 
-pub fn take_keys(web: Vec<Press>, workspace: Vec<Press>) {
+pub fn take_keys(web: Vec<Press>, workspace: Vec<Press>, after: Vec<Press>) {
     *TAKEN.write().unwrap_or_else(PoisonError::into_inner) =
-        [web, workspace].map(|presses| presses.into_iter().collect());
+        [web, workspace, after].map(|presses| presses.into_iter().collect());
+}
+
+/// Whether `press` is among those `of`, and if so tells the app that it was pressed in `page`.
+fn takes_key(of: usize, page: u32, press: Press) -> bool {
+    let is_taken = TAKEN.read().unwrap_or_else(PoisonError::into_inner)[of].contains(&press);
+    if is_taken {
+        say(Word::Key { page, press });
+    }
+    is_taken
 }
 
 fn whose(browser: Option<&mut Browser>) -> Option<Who> {
@@ -159,6 +171,10 @@ wrap_client! {
 
         fn drag_handler(&self) -> Option<DragHandler> {
             Some(Drags::new())
+        }
+
+        fn find_handler(&self) -> Option<FindHandler> {
+            Some(Finds::new())
         }
 
         fn focus_handler(&self) -> Option<FocusHandler> {
@@ -443,6 +459,28 @@ wrap_display_handler! {
                 eprintln!("intentic: {window}: {} ({}:{line})", lent(message), lent(source));
             }
             1
+        }
+    }
+}
+
+wrap_find_handler! {
+    struct Finds;
+
+    impl FindHandler {
+        fn on_find_result(
+            &self,
+            browser: Option<&mut Browser>,
+            _identifier: i32,
+            count: i32,
+            _selection_rect: Option<&Rect>,
+            active_match_ordinal: i32,
+            final_update: i32,
+        ) {
+            if let Some(Who::Page(page)) = whose(browser) {
+                // Either is less than nothing where the engine has not come to it.
+                let known = |number: i32| u32::try_from(number).unwrap_or(0);
+                say(Word::Found { page, count: known(count), at: known(active_match_ordinal), whole: final_update == 1 });
+            }
         }
     }
 }
@@ -970,12 +1008,8 @@ wrap_keyboard_handler! {
                 }
                 return 1;
             }
-            let is_workspace = windows::is_workspace(page);
-            let taken = TAKEN.read().unwrap_or_else(PoisonError::into_inner)[usize::from(is_workspace)].contains(&press);
-            if taken {
-                say(Word::Key { page, press });
-            }
-            i32::from(taken)
+            let of = if windows::is_workspace(page) { IN_WORKSPACE } else { IN_WEB };
+            i32::from(takes_key(of, page, press))
         }
 
         // Once the page had no use for it.
@@ -991,7 +1025,14 @@ wrap_keyboard_handler! {
             let (Some(whose), KeyEventType::RAWKEYDOWN) = (who(browser.identifier()), event.type_) else {
                 return 0;
             };
-            let Press { code, ctrl, shift, alt } = press(event);
+            let press = press(event);
+            if let Who::Page(page) = whose
+                && !windows::is_workspace(page)
+                && takes_key(AFTER_WEB, page, press)
+            {
+                return 1;
+            }
+            let Press { code, ctrl, shift, alt } = press;
             if (code, ctrl, shift, alt) == (F11, false, false, false) {
                 windows::bare(&whose);
                 return 1;

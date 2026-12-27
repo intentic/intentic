@@ -1,0 +1,40 @@
+namespace ic.os.brightness
+
+test "a brightness is a level a person can see or a step" {
+    assert change_in("40") == .Some(.To(40)) && change_in("up") == .Some(.Up) && change_in("down") == .Some(.Down)
+    for typed in ["0", "101", "", "-5", "half", "40%"] { assert change_in(typed) is .None }
+}
+
+test "keys walk the whole way and stop at a light one can see" {
+    let level: u64 = 58
+    let seen: Vec<u64> = []
+    for _ in 0..13 { level = after(level, .Down); seen.push(level) }
+    assert seen[..4] == [55, 50, 45, 40] && seen[10..] == [5, 1, 1]
+    for _ in 0..21 { level = after(level, .Up) }
+    assert level == 100 && after(1, .Up) == 5 && after(58, .To(3)) == 3
+}
+
+test "the level a key leaves is the bases own" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+        ic.os.base.scripted([
+            (.Brightness, .Brightness(base.BrightnessReply { panel: "eDP-1", percent: 58, dimmed: false })),
+            (.Brightness, .Brightness(base.BrightnessReply { panel: "eDP-1", percent: 60, dimmed: false })),
+            (.SetBrightness { percent: 60 }, .Done),
+        ])
+        run(.Some("up"), true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"panel\":\"eDP-1\",\"percent\":60}\n"
+    }
+}
+
+test "a machine with no light of its own says so" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+        ic.os.base.scripted([(.Brightness, .Brightness(base.BrightnessReply { panel: "", percent: 0, dimmed: false }))])
+        run(.None, true)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "{\"panel\":null,\"percent\":null}\n"
+        assert (try run(.Some("40"), true)) is .Err(e) && e.said.contains("no light")
+    }
+}

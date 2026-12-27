@@ -1,9 +1,22 @@
-/// The power button of a machine without a desktop: pressed, the machine stops in order.
+/// The power button and the lid. On a machine without a desktop the button stops it in order. On one with a desktop both are
+/// the owner's side's to answer (`ic os power serve`): the screen goes dark and comes back. It is told in two files, and a
+/// button it says nothing to within a moment stops the machine all the same, so there is always a way to turn it off.
 namespace base
 
+const EV_KEY: u64 = 1
+const EV_SW: u64 = 5
 const KEY_POWER: u64 = 116
+const SW_LID: u64 = 0
 
-struct Button { name: str, fd: i32 }
+/// `open` or `closed`, and missing on a machine without a lid.
+pub const LID: str = "/run/os/lid"
+/// When the button was last pressed, in milliseconds since the start.
+pub const PRESSED: str = "/run/os/pressed"
+/// The same moment from whoever answers it.
+const HEARD: str = "/run/user/$OWNER/rest/heard"
+const ANSWER_MS: u64 = 1500
+
+struct Button { name: str, fd: i32, lid: bool }
 
 pub fn buttons_service() needs { Kernel } {
     let ep = epoll() catch { std.os.Errno { .. } => return () }
@@ -30,35 +43,56 @@ pub fn buttons_service() needs { Kernel } {
                 // for ever, and its name is the next one's.
                 close(fd)
                 let left: Vec<Button> = []
-                for h in move heard { if h.fd != fd { left.push(h) } }
+                for h in move heard { if h.fd != fd { left.push(h) } else { if h.lid { let _ = try unlink(LID) } } }
                 heard = left
                 continue
             }
             let at: u64 = 0
             while at + 24 <= n {
-                if le16(buf, at + 16) == 1 && le16(buf, at + 18).to_u64() == KEY_POWER && le32(buf, at + 20) == 1 {
-                    say("buttons", "the power button was pressed")
-                    kill(1, SIGUSR2)
-                }
+                let (kind, code, value) = (le16(buf, at + 16).to_u64(), le16(buf, at + 18).to_u64(), le32(buf, at + 20))
+                if kind == EV_KEY && code == KEY_POWER && value == 1 { pressed() }
+                if kind == EV_SW && code == SW_LID { note_lid(value != 0) }
                 at += 24
             }
         }
     }
 }
 
+priv fn pressed() needs { Kernel } {
+    say("buttons", "the power button was pressed")
+    if has_desktop() {
+        let at = now_ms()
+        let _ = try save_file(PRESSED, "$at", 0o644)
+        while now_ms() < at + ANSWER_MS {
+            if (read_text(HEARD) ?? "").trim() == "$at" { return () }
+            sleep_ms(25)
+        }
+    }
+    kill(1, SIGUSR2)
+}
+
+priv fn note_lid(closed: bool) needs { Kernel } { let _ = try save_file(LID, if closed { "closed" } else { "open" }, 0o644) }
+
 priv fn find_buttons(ep: i32, mut heard: Vec<Button>) needs { Kernel } {
     for name in move list_dir("/sys/class/input") {
         if !name.starts_with("event") { continue }
         let known = false
         for h in heard { if h.name == name { known = true } }
-        if known || !has_key(read_text("/sys/class/input/$name/device/capabilities/key") ?? "", KEY_POWER) { continue }
+        let can = "/sys/class/input/$name/device/capabilities"
+        let lid = has_key(read_text("$can/sw") ?? "", SW_LID)
+        if known || !(lid || has_key(read_text("$can/key") ?? "", KEY_POWER)) { continue }
         let fd = open("/dev/input/$name", O_RDONLY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => continue }
         epoll_add(ep, fd, fd.to_u64()) catch { std.os.Errno { .. } => { close(fd); continue } }
-        heard.push(Button { name: name.clone(), fd })
+        heard.push(Button { name: name.clone(), fd, lid })
+        if !lid { continue }
+        // EVIOCGSW: it may have been closed for hours.
+        let now: [u8; 8] = [0; 8]
+        let _ = ioctl_buf(fd, 0x8008451b, mut now) catch { std.os.Errno { .. } => 0i64 }
+        note_lid(now[0] & 1 == 1)
     }
 }
 
-/// Whether a device has a key, by the kernel's list: words of 64 keys in hex, the last word first.
+/// Whether a device has a key or a switch, by the kernel's list: words of 64 in hex, the last word first.
 pub fn has_key(list: str, key: u64) -> bool {
     let w = words(list.trim())
     if w.len() <= key / 64 { return false }

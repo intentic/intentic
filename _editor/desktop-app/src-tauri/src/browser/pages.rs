@@ -7,7 +7,8 @@
 
 use super::address::{goes, Goes};
 use super::drops::{self, Onto};
-use super::keys::{Held, Key};
+use super::find::Way;
+use super::keys::{self, Held, Key};
 use super::stage::{Cut, Place};
 use super::view::View;
 use super::{hear, opened_by_page, pressed, Word};
@@ -432,6 +433,41 @@ pub fn step(page: &View, step: Step) {
     }
 }
 
+/// Marks `text` wherever it stands in tab `id`'s page, and goes to one of them: a `step` on from the last, or anew. What it
+/// finds is said to find.rs `found`.
+pub fn find(page: &View, id: u32, text: &str, step: Option<Way>) {
+    match page {
+        View::Webview(page) => native::find(page, id, text.to_string(), step),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.find(text, step),
+    }
+}
+
+/// No more of it. The one it was at last stays selected.
+pub fn find_end(page: &View) {
+    match page {
+        View::Webview(page) => native::find_end(page),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.find_end(),
+    }
+}
+
+/// Whether the engine has a field of its own for that, with the keys to it.
+pub fn finds_itself(_page: &View) -> bool {
+    cfg!(not(target_os = "linux"))
+}
+
+/// Puts that field up. On the main thread.
+pub fn find_own(page: &View) {
+    #[cfg(windows)]
+    {
+        let View::Webview(page) = page;
+        native::find_own(page);
+    }
+    #[cfg(not(windows))]
+    let _ = page;
+}
+
 /// What the page shows now, as a JPEG: drawn by the host in the page's place while something of its own lies over it,
 /// which no HTML of the app's can do over another webview. None where the engine has no picture to give.
 pub async fn picture(page: &View) -> Option<Vec<u8>> {
@@ -496,8 +532,8 @@ mod native {
     use gtk::glib::translate::ToGlibPtr;
     use gtk::prelude::*;
     use webkit2gtk::{
-        BackForwardListExt, BackForwardListItemExt, MediaCaptureState, PermissionRequest,
-        PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+        BackForwardListExt, BackForwardListItemExt, FindControllerExt, MediaCaptureState,
+        PermissionRequest, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
         UserMediaPermissionRequestExt, WebContextExt, WebViewExt, WebsiteDataManagerExt,
         WebsiteDataManagerExtManual,
     };
@@ -672,6 +708,48 @@ mod native {
         });
     }
 
+    /// How WebKit is asked to look: whatever the case, and round from the end to the start.
+    fn looks() -> u32 {
+        (webkit2gtk::FindOptions::CASE_INSENSITIVE | webkit2gtk::FindOptions::WRAP_AROUND).bits()
+    }
+
+    pub fn find(page: &Webview, _id: u32, text: String, step: Option<Way>) {
+        let _ = page.with_webview(move |view| {
+            let Some(finder) = view.inner().find_controller() else {
+                return;
+            };
+            match step {
+                Some(Way::Next) => finder.search_next(),
+                Some(Way::Back) => finder.search_previous(),
+                None => finder.search(&text, looks(), u32::MAX),
+            }
+        });
+    }
+
+    /// What WebKit found, which it says of every look and step: how many there are, and never which of them it is at. Asked
+    /// to count them besides, it leaves the marks of the words before where they were.
+    fn hear_found(app: &AppHandle, view: &webkit2gtk::WebView, id: u32) {
+        let Some(finder) = view.find_controller() else {
+            return;
+        };
+        let on_none = app.clone();
+        finder.connect_failed_to_find_text(move |_| {
+            super::super::find::found(&on_none, id, 0, 0, true);
+        });
+        let app = app.clone();
+        finder.connect_found_text(move |_, count| {
+            super::super::find::found(&app, id, count, 0, true);
+        });
+    }
+
+    pub fn find_end(page: &Webview) {
+        let _ = page.with_webview(|view| {
+            if let Some(finder) = view.inner().find_controller() {
+                finder.search_finish();
+            }
+        });
+    }
+
     fn encoded(
         surface: gtk::cairo::Surface,
         kind: &str,
@@ -758,6 +836,7 @@ mod native {
             gdk::Page_Down => Key::PageDown,
             gdk::Left => Key::Left,
             gdk::Right => Key::Right,
+            gdk::F3 => Key::F3,
             gdk::F5 => Key::F5,
             gdk::F6 => Key::F6,
             gdk::F9 => Key::F9,
@@ -1077,6 +1156,7 @@ mod native {
     pub fn hear_keys(app: &AppHandle, page: &Webview, id: u32) {
         let app = app.clone();
         let _ = page.with_webview(move |view| {
+            hear_found(&app, &view.inner(), id);
             let on_keys = app.clone();
             view.inner().connect_focus_in_event(move |_, _| {
                 // Off the event: the window it is in is held by whoever moved the keyboard.
@@ -1086,19 +1166,34 @@ mod native {
                 });
                 gtk::glib::Propagation::Proceed
             });
-            view.inner().connect_key_press_event(move |_, event| {
+            let takes = move |event: &gtk::gdk::EventKey, is_left: bool| {
                 let state = event.state();
                 let held = Held {
                     ctrl: state.contains(gtk::gdk::ModifierType::CONTROL_MASK),
                     shift: state.contains(gtk::gdk::ModifierType::SHIFT_MASK),
                     alt: state.contains(gtk::gdk::ModifierType::MOD1_MASK),
                 };
-                if key_of(event.keyval()).is_some_and(|key| pressed(&app, id, key, held)) {
-                    gtk::glib::Propagation::Stop
-                } else {
-                    gtk::glib::Propagation::Proceed
+                key_of(event.keyval()).is_some_and(|key| {
+                    keys::is_left_by_page(key, held) == is_left && pressed(&app, id, key, held)
+                })
+            };
+            view.inner().connect_key_press_event({
+                let takes = takes.clone();
+                move |_, event| {
+                    if takes(event, false) {
+                        gtk::glib::Propagation::Stop
+                    } else {
+                        gtk::glib::Propagation::Proceed
+                    }
                 }
             });
+            // WebKit takes every press to its page, and lets one through a second time that the page had no use for.
+            view.inner()
+                .connect_local("key-press-event", true, move |said| {
+                    let event = said.get(1)?.get::<gtk::gdk::Event>().ok()?;
+                    let event = event.downcast_ref::<gtk::gdk::EventKey>()?;
+                    Some(takes(event, true).to_value())
+                });
         });
     }
 }
@@ -1112,8 +1207,8 @@ mod native {
         take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
         CapturePreviewCompletedHandler, DOMContentLoadedEventHandler,
         DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler,
-        FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
-        HistoryChangedEventHandler, NavigationCompletedEventHandler,
+        FaviconChangedEventHandler, FindStartCompletedHandler, FocusChangedEventHandler,
+        GetFaviconCompletedHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
         NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
         SourceChangedEventHandler,
     };
@@ -1200,6 +1295,28 @@ mod native {
                 Step::Reload => core.Reload(),
                 Step::Stop => core.Stop(),
             };
+        });
+    }
+
+    /// Nothing asks: WebView2's own field looks, and what that says is said in it.
+    pub fn find(_page: &Webview, _id: u32, _text: String, _step: Option<Way>) {}
+    pub fn find_end(_page: &Webview) {}
+
+    /// The field Ctrl+F puts up in a page of WebView2's.
+    pub fn find_own(page: &Webview) {
+        let _ = page.with_webview(|view| unsafe {
+            let put_up = || -> windows::core::Result<()> {
+                let core = view.controller().CoreWebView2()?;
+                let environment = view.environment().cast::<ICoreWebView2Environment15>()?;
+                let options = environment.CreateFindOptions()?;
+                core.cast::<ICoreWebView2_28>()?.Find()?.Start(
+                    &options,
+                    &FindStartCompletedHandler::create(Box::new(|_| Ok(()))),
+                )
+            };
+            if let Err(error) = put_up() {
+                eprintln!("intentic: a page could not be looked through: {error}");
+            }
         });
     }
 
@@ -1706,8 +1823,12 @@ mod native {
                     // Alt's chords arrive as system keys.
                     let down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                         || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
-                    if down && Key::of_code(code).is_some_and(|key| pressed(&app, id, key, held()))
-                    {
+                    // Those a page has first are the engine's own too, and it answers them once the page has not.
+                    let is_ours = |key| {
+                        let held = held();
+                        !keys::is_left_by_page(key, held) && pressed(&app, id, key, held)
+                    };
+                    if down && Key::of_code(code).is_some_and(is_ours) {
                         args.SetHandled(true)?;
                     }
                     Ok(())
@@ -1738,6 +1859,8 @@ mod native {
             Step::Stop => page.eval("window.stop()"),
         };
     }
+    pub fn find(_page: &Webview, _id: u32, _text: String, _step: Option<Way>) {}
+    pub fn find_end(_page: &Webview) {}
     pub fn picture(_page: &Webview, said: Said) {
         let _ = said.send(None);
     }

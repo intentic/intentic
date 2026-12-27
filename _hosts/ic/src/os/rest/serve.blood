@@ -1,0 +1,458 @@
+/// `ic os power serve`: THE ONE THAT TURNS THE SCREEN OFF AND PUTS THE MACHINE TO SLEEP. The base starts it as the owner's
+/// and starts it again when it ends. It runs with no screen too, on a server or before the session is up, for the sleep.
+///
+/// It sits on events ([[ic.os.events]]): sway's of the monitors, who is at the screen ([[ic.os.rest.idle]]), the lid and
+/// the button in the base's files, the choices beside the PIN, what a verb asks. An idle machine wakes it for nothing.
+namespace ic.os.rest
+
+const SWAY: u32 = 1
+const PEOPLE: u32 = 2
+/// The base's files: the lid, the button.
+const RUNNING: u32 = 3
+const ROOM: u32 = 4
+const KEPT: u32 = 5
+const DUE: u32 = 6
+const WAKES: u32 = 7
+
+const GET_OUTPUTS: u32 = 3
+/// How long until a sway is looked for again: nothing announces one.
+const SWAY_AGAIN_MS: u64 = 3000
+/// A microphone in use holds the screen on. Whether it still is, is looked at this often.
+const CALL_AGAIN_MS: u64 = 20_000
+/// A lock screen draws itself in well under a second. One that does not keeps nobody from the dark.
+const LOCK_LIMIT_MS: u64 = 4000
+const DUE_LIMIT: std.time.Duration = std.time.seconds(90)
+const WAKES_LIMIT: std.time.Duration = std.time.seconds(10 * 60)
+/// The base answers once the machine is awake again, on a clock that stands still meanwhile.
+const SLEEP_LIMIT: std.time.Duration = std.time.seconds(10 * 60)
+/// Long enough for whoever asked to read the answer and to show it.
+const GOODBYE_MS: u64 = 1500
+/// How often what the sandboxes promised is asked for before the machine sleeps without knowing, and then not for long.
+const ASKS: u64 = 3
+const BLIND_MS: u64 = 60 * 60_000
+
+struct Resident {
+    paths: ic.os.Paths
+    room: str
+    ic: str
+    mind: Mind
+    /// The machine's own panel, by its connector.
+    panel: str = ""
+    /// What the two watches on people stand at.
+    idle: Option<u32> = .None
+    input: Option<u32> = .None
+    /// The last press and the last ask that were answered.
+    pressed: str
+    answered: str = ""
+    refused: Option<str> = .None
+    /// When sway is looked for, a call looked at, and the sleep thought about, in milliseconds of the clock.
+    sway_due: Option<u64> = .Some(0)
+    call_due: Option<u64> = .None
+    sleep_due: Option<u64> = .None
+    asking: bool = false
+    unanswered: u64 = 0
+    holds: Option<Holds> = .None
+    written: str = ""
+    /// Why the session could not be listened to, the last time it was tried.
+    unheard: str = ""
+}
+
+priv fn clock() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// Whether a connector is the panel of the machine itself. A virtual machine has one screen, which is it.
+fn is_panel(name: str) -> bool {
+    name.starts_with("eDP") || name.starts_with("LVDS") || name.starts_with("DSI") || name.starts_with("Virtual")
+}
+
+/// Of sway's outputs: the machine's own panel, whether another monitor is on, and whether all of them are dark. An output
+/// that is no monitor (a remote viewer's) is not one a person sits at.
+fn monitors(outputs: std.json.Value) -> (str, bool, bool) {
+    let (panel, docked, lit) = ("", false, false)
+    let any = false
+    for one in ic.json.list(outputs, "") {
+        let name = ic.json.text(one, "/name") ?? ""
+        if is_panel(name) { panel = name.clone() }
+        if ic.json.flag(one, "/active") != .Some(true) || name.starts_with("HEADLESS") { continue }
+        any = true
+        if !is_panel(name) { docked = true }
+        if ic.json.flag(one, "/power") != .Some(false) { lit = true }
+    }
+    (panel, docked, any && !lit)
+}
+
+/// Whether a program listens to a microphone: `pactl -f json list source-outputs`, less those that listen to what the
+/// machine itself plays.
+fn in_a_call(listed: str) -> bool {
+    let .Some(all) = ic.json.parse(listed.trim()) else { return false }
+    ic.json.list(all, "").any({ one =>
+        let of_what = ic.json.text(one, "/properties/target.object") ?? ic.json.text(one, "/properties/node.target") ?? ""
+        ic.json.flag(one, "/corked") != .Some(true)
+            && ic.json.text(one, "/properties/stream.monitor") != .Some("true")
+            && !of_what.ends_with(".monitor")
+    })
+}
+
+pub fn serve() needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let room = room(paths)
+    if (try std.sys.Fs.make_dir_all(room)) is .Err(e) { fail ic.Fail { said: "could not make $room: ${bounded.words(e.kind)}" } }
+    let lock = ic.os.only_one(serve_lock(room), "What turns the screen off")?
+    defer std.sys.Fs.close_quiet(move lock)
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let mind = Mind { choices: choices(paths) }
+    // One that died while the machine was to sleep goes on with it.
+    let before = ic.os.read_json(state_file(room)) ?? .Null
+    if ic.json.count(before, "/sleeping/since") is .Some(since) { mind.away = .Some(Away { since, woke: .Some(ic.util.now_ms()) }) }
+    let r = Resident {
+        paths: paths.clone(), room: room.clone(), ic: ic.os.bar.own_program(), mind,
+        // A press before this ran was the base's to answer.
+        pressed: pressed(paths),
+        answered: ic.json.text(ic.os.read_json(ask_file(room)) ?? .Null, "/id") ?? "",
+    }
+    if r.mind.away is .Some(_) { r.sleep_due = .Some(0) }
+    for (tag, folder) in [(RUNNING, paths.at("/run/os")), (ROOM, room.clone()), (KEPT, ic.os.lock.folder(paths))] {
+        let _ = ic.os.events.Events.folder(mut hub, tag, folder)
+    }
+    // One of each while a sway runs, else none.
+    let sway: Vec<ic.os.sway.Listening> = []
+    let ears: Vec<ic.os.rest.idle.Ear> = []
+    r.mind.lid_closed = false
+    r.lid(true, .None)
+    while true {
+        r.meet(mut hub, mut sway, mut ears)
+        r.by_the_clock(mut hub, sway)
+        r.watch(mut hub, mut sway, mut ears)
+        r.write_down()
+        let news = ic.os.events.next(mut hub, r.within())
+        if news is .Over { break }
+        r.heard(news, mut hub, mut sway, mut ears)
+    }
+    leave(mut hub, mut sway, mut ears)
+    for one in move sway { ic.os.sway.Listening.stop(move one, mut hub) }
+    for ear in move ears { ic.os.rest.idle.Idling.close(move ear) }
+}
+
+priv fn pressed(paths: ic.os.Paths) -> str needs { std.sys.Fs } { (ic.files.text(paths.at(base.PRESSED)) ?? "").trim() }
+
+/// Lets go of a sway.
+priv fn leave(mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, mut ears: Vec<ic.os.rest.idle.Ear>)
+    needs { ic.os.events.Events, ic.os.rest.idle.Idling, sway_ipc.Compositor }
+{
+    while (try sway.pop()) is .Ok(one) { ic.os.sway.Listening.stop(move one, mut hub) }
+    while (try ears.pop()) is .Ok(ear) {
+        if ear.raw() is .Some(fd) { ic.os.events.Events.forget(mut hub, fd) }
+        ic.os.rest.idle.Idling.close(move ear)
+    }
+}
+
+/// How long nothing is to be done unless something happens.
+fn Resident.within(r: Resident) -> Option<std.time.Duration> needs { std.sys.Clock } {
+    let soonest: Option<u64> = .None
+    for one in [r.sway_due, r.call_due, if r.asking { .None } else { r.sleep_due }] {
+        if one is .Some(at) { soonest = sooner(soonest, at) }
+    }
+    let .Some(at) = soonest else { return .None }
+    .Some(std.time.millis(at.saturating_sub(clock()).to_i64()))
+}
+
+/// Finds the session's sway once there is one.
+fn Resident.meet(
+    mut r: Resident, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, mut ears: Vec<ic.os.rest.idle.Ear>,
+) needs { ic.Device } {
+    if !(r.sway_due is .Some(at) && clock() >= at) { return }
+    r.sway_due = .Some(clock() + SWAY_AGAIN_MS)
+    if !ic.os.has_screen(r.paths) {
+        r.sway_due = .None
+        return
+    }
+    let .Some(socket) = ic.os.sway.socket() else { return }
+    let ear = ic.os.rest.idle.Idling.connect() catch { e => return r.cannot_listen(e.said) }
+    if ear.raw() is .Some(fd) { ic.os.events.Events.readable(mut hub, PEOPLE, fd) }
+    ears.push(move ear)
+    match (try ic.os.sway.listen(mut hub, SWAY, socket, ["output"])) {
+        .Ok(one) => sway.push(move one),
+        .Err(e) => {
+            r.cannot_listen(e.why)
+            return leave(mut hub, mut sway, mut ears)
+        },
+    }
+    r.sway_due = .None
+    r.unheard = ""
+    r.idle = .None
+    r.input = .None
+    // A new sway lights every monitor it finds, and one that this program only comes back to may be dark.
+    r.mind.panel_away = false
+    r.mind.docked = false
+    r.mind.lid_closed = false
+    r.mind.dark = r.look_at_monitors(socket)
+    r.mind.locked = is_locked(r.room)
+    r.lid(true, .Some(socket))
+}
+
+/// Says why the session cannot be listened to, once for each reason: it is tried again every few seconds.
+priv fn Resident.cannot_listen(mut r: Resident, why: str) needs { ic.Device } {
+    if why == r.unheard { return }
+    r.unheard = why.clone()
+    ic.ui.Screen.warn("who is at the screen cannot be heard: $why")
+}
+
+/// Takes in which monitors there are. True when none is lit.
+fn Resident.look_at_monitors(mut r: Resident, socket: str) -> bool needs { ic.Device } {
+    let .Ok(outputs) = try sway_ipc.Compositor.request(socket, GET_OUTPUTS, "") else { return false }
+    let (panel, docked, dark) = monitors(outputs)
+    if panel != "" { r.panel = panel }
+    r.turn(.Docked { yes: docked }, .Some(socket.clone()))
+    dark
+}
+
+fn Resident.lid(mut r: Resident, first: bool, sway: Option<str>) needs { ic.Device } {
+    r.turn(.Lid { closed: lid(r.paths) == .Some("closed"), first }, sway)
+}
+
+/// Something happened: the rules are asked, and what they say is done.
+fn Resident.turn(mut r: Resident, what: Happened, sway: Option<str>) needs { ic.Device } {
+    let before = r.mind.away
+    for step in r.mind.turn(what, clock(), ic.util.now_ms()) { r.take(step, sway) }
+    if r.mind.away != before { r.sleep_due = if r.mind.away is .Some(_) { .Some(clock() + GOODBYE_MS) } else { .None } }
+    if r.mind.away is .None { r.holds = .None }
+}
+
+fn Resident.take(mut r: Resident, step: Step, sway: Option<str>) needs { ic.Device } {
+    let .Some(socket) = sway else { return }
+    let asked = match step {
+        .Lock => return r.lock(socket),
+        .Dark => "output * power off",
+        .Light => "output * power on",
+        .PanelOff => "output ${r.panel} disable",
+        .PanelOn => "output ${r.panel} enable",
+    }
+    if step is .PanelOff | .PanelOn && r.panel == "" { return }
+    if (try sway_ipc.command(socket, asked)) is .Err(e) { ic.ui.Screen.warn("the screen did not do as it was told: ${e.why}") }
+}
+
+/// The lock screen first, where there is a PIN: what was on the screen is not to show when it lights up again.
+priv fn Resident.lock(mut r: Resident, socket: str) needs { ic.Device } {
+    if r.mind.locked || !ic.os.lock.settings(r.paths).enabled { return }
+    let up = show_lock(r.room, socket) catch { e => { ic.ui.Screen.warn("the screen could not be locked: ${e.said}"); false } }
+    r.mind.locked = up
+}
+
+/// Starts the lock screen and waits until it covers every monitor.
+priv fn show_lock(room: str, socket: str) -> bool needs { ic.Device } fails { ic.Fail } {
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let _ = ic.os.events.Events.folder(mut hub, ROOM, room)
+    if (try sway_ipc.command(socket, "exec /usr/lib/os/desktop/screen-lock")) is .Err(e) { fail ic.Fail { said: e.why } }
+    let until = clock() + LOCK_LIMIT_MS
+    while !is_locked(room) {
+        if !news_before(mut hub, until) { fail ic.Fail { said: "the lock screen did not come up in time" } }
+    }
+    true
+}
+
+/// Has sway watch for what the rules wait for now.
+fn Resident.watch(
+    mut r: Resident, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, mut ears: Vec<ic.os.rest.idle.Ear>,
+) needs { ic.Device } {
+    if ears.is_empty() { return }
+    let idle: Option<u32> = if r.mind.choices.dark_after is .Some(minutes) { .Some(minutes.to_u32() * 60_000) } else { .None }
+    let input = r.mind.watches()
+    let told: Result<(), ic.Fail> = try {
+        if idle != r.idle { ic.os.rest.idle.Idling.watch(mut ears[0], .Idle, idle)? }
+        if input != r.input { ic.os.rest.idle.Idling.watch(mut ears[0], .Input, input)? }
+    }
+    r.idle = idle
+    r.input = input
+    if told is .Err(_) { r.lost(mut hub, mut sway, mut ears) }
+}
+
+/// The session ended. The next one is looked for.
+priv fn Resident.lost(
+    mut r: Resident, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>, mut ears: Vec<ic.os.rest.idle.Ear>,
+) needs { ic.Device } {
+    leave(mut hub, mut sway, mut ears)
+    r.sway_due = .Some(clock() + SWAY_AGAIN_MS)
+}
+
+fn Resident.heard(
+    mut r: Resident, news: ic.os.events.News, mut hub: ic.os.events.Hub, mut sway: Vec<ic.os.sway.Listening>,
+    mut ears: Vec<ic.os.rest.idle.Ear>,
+) needs { ic.Device } {
+    let socket: Option<str> = if sway.is_empty() { .None } else { .Some(sway[0].socket.clone()) }
+    match news {
+        .Ready { tag: SWAY } => {
+            if sway.is_empty() { return }
+            if sway[0].heard().fell { return r.lost(mut hub, mut sway, mut ears) }
+            if socket is .Some(at) { let _ = r.look_at_monitors(at) }
+        },
+        .Ready { tag: PEOPLE } => {
+            if ears.is_empty() { return }
+            match (try ic.os.rest.idle.Idling.heard(mut ears[0])) {
+                .Ok(told) => for one in told { r.people(one, socket) },
+                .Err(_) => r.lost(mut hub, mut sway, mut ears),
+            }
+        },
+        .Changed { tag: RUNNING } => r.machine(socket),
+        .Changed { tag: ROOM } => r.asked(socket),
+        .Changed { tag: KEPT } => r.mind.choices = choices(r.paths),
+        .Done { tag: DUE, ran } => r.decide(ran, mut hub, socket),
+        _ => {},
+    }
+}
+
+priv fn Resident.people(mut r: Resident, told: ic.os.rest.idle.Told, sway: Option<str>) needs { ic.Device } {
+    match (told.watch, told.quiet) {
+        (.Idle, true) => {
+            r.look_for_a_call(sway)
+            r.turn(.Idle, sway)
+        },
+        (.Idle, false) => {
+            r.call_due = .None
+            r.turn(.Busy, sway)
+        },
+        (.Input, true) => r.turn(.Untouched, sway),
+        (.Input, false) => r.turn(.Touched, sway),
+    }
+}
+
+/// Looked at only while nobody has touched the machine for the time chosen.
+priv fn Resident.look_for_a_call(mut r: Resident, sway: Option<str>) needs { ic.Device } {
+    let said = (try ic.os.tool.capture_in_session("pactl", ["-f", "json", "list", "source-outputs"], std.time.seconds(5))).ok() ?? ""
+    let yes = in_a_call(said)
+    r.call_due = if yes { .Some(clock() + CALL_AGAIN_MS) } else { .None }
+    if yes != r.mind.call { r.turn(.Call { yes }, sway) }
+}
+
+/// The lid and the button, as the base wrote them down.
+priv fn Resident.machine(mut r: Resident, sway: Option<str>) needs { ic.Device } {
+    r.lid(false, sway)
+    let press = pressed(r.paths)
+    if press == "" || press == r.pressed { return }
+    r.pressed = press.clone()
+    // With no screen to turn off the base does what the button did before there was one.
+    if sway is .None { return }
+    let _ = try ic.os.write_atomic(ic.files.join(r.room, "heard"), std.bytes.of_str(press))
+    r.turn(.Pressed, sway)
+}
+
+/// What a verb left word of, and whether the lock screen is up.
+priv fn Resident.asked(mut r: Resident, sway: Option<str>) needs { ic.Device } {
+    let locked = is_locked(r.room)
+    if locked != r.mind.locked { r.turn(.Locked { yes: locked }, sway) }
+    let ask = ic.os.read_json(ask_file(r.room)) ?? .Null
+    let id = ic.json.text(ask, "/id") ?? ""
+    if id == "" || id == r.answered { return }
+    r.answered = id
+    r.refused = .None
+    let what: Option<Happened> = match ic.json.text(ask, "/do") ?? "" {
+        "rest" => .Some(.Rest),
+        "wake" => .Some(.Wake),
+        "sleep" => .Some(.Sleep { at_quiet: false }),
+        "sleep-when-quiet" => .Some(.Sleep { at_quiet: true }),
+        _ => .None,
+    }
+    let .Some(happened) = what else { return r.refused = .Some("This system does not know that.") }
+    if happened is .Sleep { .. } {
+        if ic.files.exists(r.paths.at("/run/os/installing")) {
+            return r.refused = .Some("The system is being installed, and sleep would cut that short. Try again when it is done.")
+        }
+    } else if sway is .None {
+        return r.refused = .Some("This machine has no screen on right now.")
+    }
+    r.turn(happened, sway)
+}
+
+fn Resident.by_the_clock(mut r: Resident, mut hub: ic.os.events.Hub, sway: [ic.os.sway.Listening]) needs { ic.Device } {
+    let now = clock()
+    if r.call_due is .Some(at) && now >= at {
+        r.look_for_a_call(if sway.is_empty() { .None } else { .Some(sway[0].socket.clone()) })
+    }
+    if r.mind.away is .Some(_) && !r.asking && r.sleep_due is .Some(at) && now >= at {
+        r.asking = true
+        r.sleep_due = .None
+        ic.os.events.Events.run(mut hub, DUE, bounded.cmd(r.ic, ["os", "power", "due"]).reaching(.Tree), DUE_LIMIT)
+    }
+}
+
+/// The sandboxes have said how they are: the machine sleeps, or it is asked again later.
+priv fn Resident.decide(mut r: Resident, ran: bounded.Captured, mut hub: ic.os.events.Hub, sway: Option<str>)
+    needs { ic.Device }
+{
+    r.asking = false
+    let .Some(away) = r.mind.away else { return }
+    let said: Option<Work> = if ran.success() { work_in(ran.stdout) } else { .None }
+    r.unanswered = if said is .Some(_) { 0 } else { r.unanswered + 1 }
+    if said is .None && r.unanswered < ASKS {
+        r.sleep_due = .Some(clock() + LOOK_MS)
+        return
+    }
+    let work = said ?? Work {}
+    if work.starts {
+        let wakes = bounded.cmd(r.ic, ["sandbox", "wakes", "--json"]).reaching(.Tree)
+        ic.os.events.Events.run(mut hub, WAKES, wakes, WAKES_LIMIT)
+    }
+    let charge = charge(r.paths)
+    let level: Option<u64> = if charge.on_battery { .Some(charge.percent ?? 0) } else { .None }
+    let now = ic.util.now_ms()
+    match away.next(now, work, !r.mind.dark, level) {
+        .Wait { ms, holds } => {
+            r.holds = .Some(holds)
+            r.sleep_due = .Some(clock() + ms)
+        },
+        .Sleep { until } => {
+            r.holds = .None
+            r.write_down()
+            r.sleep(if said is .None { sooner(until, now + BLIND_MS) } else { until }, sway)
+        },
+    }
+}
+
+/// The hardware sleeps in the middle of this, and it is hours later when it goes on.
+priv fn Resident.sleep(mut r: Resident, until: Option<u64>, sway: Option<str>) needs { ic.Device } {
+    // Dark already, unless a person came and went.
+    for step in r.mind.turn(.Rest, clock(), ic.util.now_ms()) { r.take(step, sway) }
+    let answer = try ic.os.base.ask(.Suspend { until: until ?? 0 }, SLEEP_LIMIT)
+    r.sleep_due = .Some(clock())
+    let by: Option<str> = match answer { .Ok(said) => ic.json.text(said, "/Woke/by"), .Err(_) => .None }
+    let .Some(who) = by else {
+        // An update being written, most likely, or hardware that would not. It is asked again.
+        let why = if answer is .Err(e) { e.said.clone() } else { "" }
+        ic.ui.Screen.warn("the machine did not go to sleep: $why")
+        r.holds = .Some(.Update)
+        r.sleep_due = .Some(clock() + AWAKE_MS)
+        return
+    }
+    if who == "person" && sway is .None {
+        r.mind.away = .None
+        r.sleep_due = .None
+        return
+    }
+    for step in r.mind.woke(who == "person", clock(), ic.util.now_ms()) { r.take(step, sway) }
+    r.lid(false, sway)
+}
+
+/// Leaves how it stands, for the verbs and for the next run of this.
+fn Resident.write_down(mut r: Resident) needs { ic.Device } {
+    let screen = if r.sway_due is .Some(_) || !ic.os.has_screen(r.paths) { std.json.Value.Null } else { ic.json.str(if r.mind.dark { "dark" } else { "on" }) }
+    let sleeping: std.json.Value = if r.mind.away is .Some(away) {
+        ic.json.object([
+            ("holding", if r.holds is .Some(holds) { ic.json.str(holds.word()) } else { .Null }),
+            ("since", ic.json.num(away.since)),
+        ])
+    } else {
+        .Null
+    }
+    let text = jsonx.encode(ic.json.object([
+        ("answered", ic.json.str(r.answered)),
+        ("locked", ic.json.bool(r.mind.locked)),
+        ("refused", if r.refused is .Some(why) { ic.json.str(why) } else { .Null }),
+        ("screen", screen),
+        ("sleeping", sleeping),
+    ]))
+    if text == r.written { return }
+    match (try ic.os.write_atomic(state_file(r.room), std.bytes.of_str(text))) {
+        .Ok(_) => r.written = text,
+        .Err(e) => ic.ui.Screen.warn(e.said),
+    }
+}

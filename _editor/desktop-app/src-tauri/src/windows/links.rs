@@ -163,6 +163,9 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
                 crate::browser::editor::account_changed(app, source.window());
             }
             crate::browser::editor::retell(app);
+            if let Some(account) = &roster.account {
+                crate::browser::pinned::signed_in(app, &account.email);
+            }
             // The first to sign in at a computer gets the sandbox it came with (own_sandbox.rs).
             crate::own_sandbox::roster_told(app);
         }

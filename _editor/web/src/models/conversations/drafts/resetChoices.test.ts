@@ -14,7 +14,12 @@ const DAY = 86_400;
 
 type Allowance = Parameters<typeof allowanceGroups>[0][number];
 const reading = (...allowances: readonly Allowance[]): AccountUsage => ({ groups: allowanceGroups(allowances), measuredAt: NOW });
-const session = (utilization: number, resets: number): Allowance => ({ group: PLAN, periodSeconds: 5 * 3_600, utilization, resetsAt: seconds(resets) });
+const session = (utilization: number, resets: number): Allowance => ({
+    group: PLAN,
+    periodSeconds: 5 * 3_600,
+    utilization,
+    resetsAt: seconds(resets),
+});
 const week = (utilization: number, resets: number): Allowance => ({ group: PLAN, periodSeconds: 7 * DAY, utilization, resetsAt: seconds(resets) });
 const opusWeek = (utilization: number, resets: number): Allowance => ({ ...week(utilization, resets), gates: { models: [`Opus`] }, label: `Opus` });
 
@@ -22,18 +27,25 @@ const READY: AccountState = { kind: `ready`, room: 50 };
 const rows = (
     usage: AccountUsage | undefined,
     { state = READY, model = `claude-opus-5-5`, heldUntil }: { state?: AccountState; model?: string; heldUntil?: number } = {},
-) =>
-    resetChoices({ usage, state, model, heldUntil }, NOW).map(({ label, later }) => [label, later.at, later.reopen === true]);
+) => resetChoices({ usage, state, model, heldUntil }, NOW).map(({ label, later }) => [label, later.at, later.reopen === true]);
 
 it.each<[string, AccountUsage | undefined, Parameters<typeof rows>[1], ReturnType<typeof rows>]>([
     [
         `the open five hours and the week, soonest first, a minute after each`,
         reading(week(29, at(5, 9)), session(50, at(2, 22, 17))),
         {},
-        [[`5-hour session`, at(2, 22, 18), false], [`Weekly`, at(5, 9, 1), false]],
+        [
+            [`5-hour session`, at(2, 22, 18), false],
+            [`Weekly`, at(5, 9, 1), false],
+        ],
     ],
     // A window counted from its first message turns over at any second, and rounding it up named a minute nobody would add up.
-    [`a reset off the minute at its own second, a minute on`, reading(session(50, at(2, 22, 17, 20))), {}, [[`5-hour session`, at(2, 22, 18, 20), false]]],
+    [
+        `a reset off the minute at its own second, a minute on`,
+        reading(session(50, at(2, 22, 17, 20))),
+        {},
+        [[`5-hour session`, at(2, 22, 18, 20), false]],
+    ],
     [`nothing for a window nobody has touched`, reading(session(0, at(2, 22, 17))), {}, []],
     [
         `nothing of another model's own week`,
@@ -49,20 +61,23 @@ it.each<[string, AccountUsage | undefined, Parameters<typeof rows>[1], ReturnTyp
         { state: { kind: `spent`, reopensAt: seconds(at(5, 9)) } },
         [[`Weekly`, at(5, 9, 1), true]],
     ],
-    [
-        `a reopen only a refusal names`,
-        undefined,
-        { state: { kind: `spent`, reopensAt: seconds(at(3, 1)) } },
-        [[`Allowance`, at(3, 1, 1), true]],
-    ],
+    [`a reopen only a refusal names`, undefined, { state: { kind: `spent`, reopensAt: seconds(at(3, 1)) } }, [[`Allowance`, at(3, 1, 1), true]]],
     // A held turn goes at the reset its refusal named, whatever the account has read since.
     [
         `the reset a held turn waits for, on an account that reads open again`,
         reading(week(29, at(5, 9))),
         { heldUntil: at(2, 22, 17) },
-        [[`Allowance`, at(2, 22, 18), true], [`Weekly`, at(5, 9, 1), false]],
+        [
+            [`Allowance`, at(2, 22, 18), true],
+            [`Weekly`, at(5, 9, 1), false],
+        ],
     ],
-    [`that reset by its own name where the reading has it`, reading(session(100, at(2, 22, 17))), { heldUntil: at(2, 22, 17) }, [[`5-hour session`, at(2, 22, 18), true]]],
+    [
+        `that reset by its own name where the reading has it`,
+        reading(session(100, at(2, 22, 17))),
+        { heldUntil: at(2, 22, 17) },
+        [[`5-hour session`, at(2, 22, 18), true]],
+    ],
     [`nothing for a reset already past`, reading(session(50, at(2, 20, 17))), {}, []],
 ])(`offers %s`, (_what, usage, over, expected) => {
     expect(rows(usage, over)).toEqual(expected);

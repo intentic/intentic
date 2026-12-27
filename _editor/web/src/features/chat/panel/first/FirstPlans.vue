@@ -13,11 +13,13 @@ import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { startersOnBoard } from "../../../../models/starters/starters";
+import { useAudience } from "../../../../app/useAudience";
 import CopyOffer from "../../../../parts/copies/CopyOffer.vue";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { useOrgPolicy } from "../../../../client/sandbox/access/useOrgPolicy";
 import { registerMark } from "../../../tour/tourMarks";
 import { ACCOUNT_NUDGE, PLANS_OFFERED } from "../../accounts/accountNudge";
+import PlanElsewhere from "./PlanElsewhere.vue";
 
 const t = useT();
 
@@ -28,6 +30,8 @@ const heldBy = computed(() => (modeOf(`models`) === `open` ? undefined : policy.
 // The plans offered by name, as the site names them; a reader with another one is a press away from the full list.
 const OFFERED = [`claude`, `codex`, `gemini`, `grok`] as const;
 const plans = OFFERED.map((id) => ({ id, spec: providerSpec(id) }));
+// Somebody new to all this is told what a plan is for.
+const { maker } = useAudience();
 
 const nudge = inject(ACCOUNT_NUDGE, ref(0));
 
@@ -49,12 +53,20 @@ onBeforeUnmount(() => {
     </div>
     <div v-else class="m-auto flex w-full max-w-sm flex-col items-center gap-4 px-2 text-center" data-first-plans>
         <div class="flex flex-col gap-1">
-            <h2 class="text-base font-semibold text-content">{{ t(`chat.firstPlans.title`) }}</h2>
-            <p class="text-xs text-muted">{{ t(`chat.firstPlans.line`) }}</p>
+            <h2 class="text-base font-semibold text-content">{{ maker ? t(`chat.firstPlans.plain.title`) : t(`chat.firstPlans.title`) }}</h2>
+            <p class="text-xs text-muted">{{ maker ? t(`chat.firstPlans.plain.line`) : t(`chat.firstPlans.line`) }}</p>
         </div>
+        <PlanElsewhere />
         <!-- Keyed by the nudge, so each press on a composer that cannot send shakes them again. -->
         <div :key="nudge" class="grid w-full grid-cols-2 gap-2" :class="{ 'ui-shake': nudge > 0 }">
-            <Button v-for="plan in plans" :key="plan.id" :as="RouterLink" :to="modelsHref({ provider: plan.id })" tier="boring" :data-first-plan="plan.id">
+            <Button
+                v-for="plan in plans"
+                :key="plan.id"
+                :as="RouterLink"
+                :to="modelsHref({ provider: plan.id })"
+                tier="boring"
+                :data-first-plan="plan.id"
+            >
                 <span class="flex items-baseline gap-2">
                     <ProviderLogo :provider="plan.id" class="self-center" />
                     {{ plan.spec?.accountLabel ?? plan.id }}
@@ -62,7 +74,9 @@ onBeforeUnmount(() => {
                 </span>
             </Button>
         </div>
-        <RouterLink :to="modelsHref()" class="touch-target text-xs text-link hover:underline" data-first-plan-other>{{ t(`chat.firstPlans.other`) }}</RouterLink>
+        <RouterLink :to="modelsHref()" class="touch-target text-xs text-link hover:underline" data-first-plan-other>{{
+            t(`chat.firstPlans.other`)
+        }}</RouterLink>
         <CopyOffer v-if="!startersOnBoard" />
     </div>
 </template>

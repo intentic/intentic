@@ -1,5 +1,6 @@
 import { sleep } from "@intentic/base/async";
 import type { InvokeArgs } from "@tauri-apps/api/core";
+import type { IntenticOsBluetooth, IntenticOsBluetoothDevice } from "@intentic/sandbox-contract/schemas/intentic-os-bluetooth";
 import type {
     IntenticOsBarStatus,
     IntenticOsNetworkStatus,
@@ -11,7 +12,7 @@ import type {
 /* INTENTIC OS'S SCREEN STOOD IN FOR ON A DEV SERVER: what the app says of itself there (src-tauri/src/os.rs `kiosk`), and of
    the machine (shell/status.rs), so the signs and the clock on the strip can be looked at, and the settings under them
    (os_settings.rs) read and changed. A link for the app is dropped here, where a browser would stop at asking what to open
-   it with. `?os=wired` is a computer with a cable and no Wi-Fi, `?os=update` one with an update staged and a battery nearly
+   it with. `?os=wired` is a computer with a cable and no Wi-Fi or Bluetooth, `?os=update` one with an update staged and a battery nearly
    empty. */
 
 const asked = new URLSearchParams(location.search).get(`os`);
@@ -20,10 +21,7 @@ const isWaiting = asked === `update`;
 
 let sound: IntenticOsSoundStatus = { volume: 40, muted: false, output: `Built-in speakers` };
 let outputs: IntenticOsSoundOutputs = {
-    outputs: [
-        { id: 41, name: `Built-in speakers`, default: true },
-        ...(isWired ? [] : [{ id: 52, name: `Harbor Headphones`, default: false }]),
-    ],
+    outputs: [{ id: 41, name: `Built-in speakers`, default: true }, ...(isWired ? [] : [{ id: 52, name: `Harbor Headphones`, default: false }])],
 };
 let wifi: IntenticOsWifiList = isWired
     ? { adapter: false, enabled: false, networks: [] }
@@ -38,6 +36,44 @@ let wifi: IntenticOsWifiList = isWired
           ],
       };
 
+/* BLUETOOTH, with a keyboard that has a code typed on it and a phone-like device that shows one, both found as one looks. */
+const thing = (
+    address: string,
+    name: string,
+    kind: IntenticOsBluetoothDevice[`kind`],
+    more: Partial<IntenticOsBluetoothDevice> = {},
+): IntenticOsBluetoothDevice => ({
+    address: `AC:DE:48:00:11:${address}`,
+    name,
+    kind,
+    paired: false,
+    connected: false,
+    battery: null,
+    ...more,
+});
+let bluetooth: IntenticOsBluetooth = {
+    adapter: !isWired,
+    enabled: !isWired,
+    devices: isWired
+        ? []
+        : [
+              thing(`22`, `Harbor Headphones`, `headphones`, { paired: true, connected: true, battery: 80 }),
+              thing(`24`, `Quay Mouse`, `mouse`, { paired: true }),
+              thing(`25`, `Harbor Controller`, `controller`, { paired: true }),
+          ],
+};
+const nearby = [thing(`23`, `Lighthouse Keyboard`, `keyboard`), thing(`26`, `Pier Speaker`, `speaker`)];
+let found = 0;
+let brightness = 59;
+const change = (address: string | undefined, to: Partial<IntenticOsBluetoothDevice>): null => {
+    bluetooth = { ...bluetooth, devices: bluetooth.devices.map((one) => (one.address === address ? { ...one, ...to } : one)) };
+    return changed(null);
+};
+const paired = (address: string | undefined): unknown => {
+    change(address, { paired: true, connected: true, battery: 65 });
+    return { device: bluetooth.devices.find((one) => one.address === address) };
+};
+
 const inUse = () => wifi.networks.find((network) => network.active);
 const network = (): IntenticOsNetworkStatus => {
     const { ssid, signal } = inUse() ?? {};
@@ -51,6 +87,8 @@ const status = (): IntenticOsBarStatus => ({
     sound,
     power: isWired ? { battery: false, percent: null, charging: null } : { battery: true, percent: isWaiting ? 9 : 82, charging: false },
     updateStaged: isWaiting,
+    bluetooth: bluetooth.adapter ? { enabled: bluetooth.enabled, connected: bluetooth.devices.filter((one) => one.connected) } : null,
+    brightness: isWired ? null : brightness,
 });
 const tell = (): void => void window.dispatchEvent(new CustomEvent(`intentic-os-status`, { detail: status() }));
 
@@ -67,6 +105,9 @@ interface Given {
     readonly id?: number;
     readonly volume?: number | null;
     readonly muted?: boolean | null;
+    readonly address?: string;
+    readonly seen?: number | null;
+    readonly percent?: number;
 }
 const join = async ({ ssid, password }: Given): Promise<unknown> => {
     await sleep(900);
@@ -93,6 +134,50 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
         wifi = { ...wifi, enabled: on, networks: wifi.networks.map((one) => ({ ...one, active: on && one.known && one.ssid === `Harbor` })) };
         return changed(null);
     },
+    os_bluetooth_status: () => bluetooth,
+    os_bluetooth_switch: ({ on = false }) => {
+        bluetooth = { ...bluetooth, enabled: on, devices: bluetooth.devices.map((one) => ({ ...one, connected: on && one.connected })) };
+        return changed(null);
+    },
+    os_bluetooth_look: async ({ seen }) => {
+        await sleep(seen === null ? 300 : 1_500);
+        const next = nearby[found];
+        if (seen !== null && next !== undefined) {
+            found += 1;
+            bluetooth = { ...bluetooth, devices: [...bluetooth.devices, next] };
+        } else if (seen !== null) {
+            await sleep(20_000);
+        }
+        return { turn: (seen ?? 0) + 1, bluetooth, looking: true };
+    },
+    os_bluetooth_look_end: () => {
+        found = 0;
+        bluetooth = { ...bluetooth, devices: bluetooth.devices.filter((one) => one.paired) };
+        return null;
+    },
+    os_bluetooth_pair: async ({ address }) => {
+        await sleep(900);
+        return { ask: address?.endsWith(`23`) ? `type` : `compare`, code: `042917` };
+    },
+    os_bluetooth_pair_next: async ({ address }) => {
+        await sleep(6_000);
+        return paired(address);
+    },
+    os_bluetooth_pair_stop: () => null,
+    os_bluetooth_connect: async ({ address }) => {
+        await sleep(1_200);
+        return change(address, { connected: true });
+    },
+    os_bluetooth_disconnect: ({ address }) => change(address, { connected: false }),
+    os_bluetooth_forget: ({ address }) => {
+        bluetooth = { ...bluetooth, devices: bluetooth.devices.filter((one) => one.address !== address) };
+        return changed(null);
+    },
+    os_brightness_status: () => (isWired ? { panel: null, percent: null } : { panel: `eDP-1`, percent: brightness }),
+    os_brightness_set: ({ percent = brightness }) => {
+        brightness = percent;
+        return changed({ panel: `eDP-1`, percent });
+    },
     os_sound_status: () => sound,
     os_sound_set: ({ volume, muted }) => {
         sound = { ...sound, volume: volume ?? sound.volume, muted: muted ?? sound.muted };
@@ -107,7 +192,16 @@ const VERBS: Readonly<Record<string, (given: Given) => unknown>> = {
     os_status: () => null,
     os_update: async () => {
         await sleep(4_000);
-        return { verb: `update`, apply: true, outcome: `failed`, code: 1, timedOut: false, reason: `ic: no space left on the disk`, log: null, ran: true };
+        return {
+            verb: `update`,
+            apply: true,
+            outcome: `failed`,
+            code: 1,
+            timedOut: false,
+            reason: `ic: no space left on the disk`,
+            log: null,
+            ran: true,
+        };
     },
 };
 
@@ -120,7 +214,15 @@ export const osVerb = (command: string, args: InvokeArgs | undefined): (() => un
 
 /** `computer` is asked for This computer. */
 export const installDevOs = (computer: () => void): void => {
-    window.__INTENTIC_DESKTOP__ = { version: `0.0.0`, installId: `dev`, update: null, osScreen: true, osShell: true, osSettings: true, frameless: true };
+    window.__INTENTIC_DESKTOP__ = {
+        version: `0.0.0`,
+        installId: `dev`,
+        update: null,
+        osScreen: true,
+        osShell: true,
+        osSettings: true,
+        frameless: true,
+    };
     window.navigation.addEventListener(`navigate`, (event) => {
         if (!event.destination.url.startsWith(`intentic:`)) {
             return;

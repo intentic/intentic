@@ -30,6 +30,8 @@ import {
     osWifiList,
     osWifiRadio,
 } from "../../osSettings";
+import { hearBluetooth } from "./bluetooth";
+import { hearBrightness } from "./brightness";
 import { DISPLAY_TRIAL_MS } from "./displayCard";
 import { joinSaidOf } from "./networkCard";
 import { readInto } from "./reading";
@@ -37,7 +39,8 @@ import { soundLevel } from "./soundLevel";
 
 // INTENTIC OS'S SETTINGS (src-tauri/src/os_settings.rs runs the OS's own `ic os network|sound|display|keyboard`): what
 // each reads, held for System settings (../../systemSettings/) and the bar's network and sound panels (../../systemPanel/),
-// and the changes a person makes there. The pointer and the clock are beside this (pointer.ts, clock.ts). Each is read as
+// and the changes a person makes there. The pointer, the clock,
+// Bluetooth and the brightness are beside this (pointer.ts, clock.ts, bluetooth.ts, brightness.ts). Each is read as
 // its section or panel opens, and again after a change; the network and the sound also as the bar hears them change
 // (`takeBarReading`); the Wi-Fi networks when the list asks, since a rescan takes seconds. Undefined is "nothing to show":
 // ic not answered yet, or answered that there is none, which `absent` tells apart. Kept at module scope, one reading per
@@ -112,6 +115,8 @@ export const takeBarReading = (reading: IntenticOsBarStatus): void => {
     if (reading.sound !== null && !speaker.pending()) {
         sound.value = reading.sound;
     }
+    hearBluetooth(reading.bluetooth);
+    hearBrightness(reading.brightness);
 };
 
 /* THE NETWORK. */

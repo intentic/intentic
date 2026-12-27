@@ -7,10 +7,10 @@ test "the bus is the session's own, else systemd's" {
 }
 
 test "streams read their node, position and size" {
-    let about: remoted.media.wayland.dbus.Value = remoted.media.wayland.dbus.options([
+    let about: dbus_wire.Value = dbus_wire.options([
         ("position", .Struct([.I32(10), .I32(20)])), ("size", .Struct([.I32(1920), .I32(1080)])),
     ])
-    let list: remoted.media.wayland.dbus.Value = .Array { of: "(ua{sv})", items: [.Struct([.U32(42), about])] }
+    let list: dbus_wire.Value = .Array { of: "(ua{sv})", items: [.Struct([.U32(42), about])] }
     assert parse_streams(list) == [Stream { node: 42, position: (10, 20), size: (1920, 1080) }]
     assert parse_streams(.Array { of: "u", items: [.U32(1)] }).is_empty()
     assert parse_streams(.Str("streams")).is_empty()

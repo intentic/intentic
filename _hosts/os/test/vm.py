@@ -76,11 +76,13 @@ class Port:
 
 
 class VM:
-    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, screen=HIDDEN):
+    def __init__(self, folder, disks, memory=3072, cpus=4, args=(), vars_from=None, network=True, forward="", chip=True, order=True, screen=HIDDEN, sleeps=False):
         """`disks`: (name, file, kind) with kind nvme, virtio, sata or usb; a name starting with `~` keeps no changes.
         `chip`: with a security chip, whose memory is in the folder like the firmware's settings are.
         `order`: the firmware is told to start them in the order given, rather than keep an order of its own.
-        `screen`: QEMU's words for the graphics card and the window it is seen in; unless told, nobody sees it."""
+        `screen`: QEMU's words for the graphics card and the window it is seen in; unless told, nobody sees it.
+        `sleeps`: it can sleep. Its screen, network and shell then keep over a sleep what they were told, for the drivers of
+        QEMU's own devices do not tell them again."""
         self.folder = pathlib.Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.vars = self.folder / "vars.fd"
@@ -112,6 +114,13 @@ class VM:
                 "sata": f"ide-hd,drive={name},id=dev-{name}{first}",
                 "usb": f"usb-storage,bus=xhci.0,drive={name},id=dev-{name},removable=on{first}",
             }[kind]]
+        if sleeps:
+            line += ["-global", "ICH9-LPC.disable_s3=0"]
+            kept = [i for i, word in enumerate(line) if word.startswith(("virtio-serial-pci", "virtio-gpu-pci", "virtio-net-pci"))]
+            for n, i in enumerate(kept, 1):
+                line[i] += f",bus=awake{n},x-pcie-pm-no-soft-reset=on"
+            first = kept[0] - 1
+            line[first:first] = [word for n in range(1, len(kept) + 1) for word in ("-device", f"pcie-root-port,id=awake{n},chassis={n},slot={n}")]
         self.log = open(self.folder / "qemu.log", "wb")
         self.chip = None
         if chip:

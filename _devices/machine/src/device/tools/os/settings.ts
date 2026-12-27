@@ -41,15 +41,31 @@ import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-se
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
+import { bluetoothTools } from "./bluetooth.js";
+import { brightnessTools } from "./brightness.js";
 import { clockTools } from "./clock.js";
 import { driveTools } from "./drives.js";
 import { pointerTools } from "./pointer.js";
-import { answerJson, answerOf, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, OS_DEPS, type OsDeps, readOs, type Refusal, said, SEEING } from "./verb.js";
+import { powerTools } from "./power.js";
+import {
+    answerJson,
+    answerOf,
+    CHANGE_DEADLINE_MS,
+    icOs,
+    MANAGING,
+    NO_SCREEN,
+    OS_DEPS,
+    type OsDeps,
+    readOs,
+    type Refusal,
+    said,
+    SEEING,
+} from "./verb.js";
 
 // THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard, its pointer,
-// its clock and the drives a person plugs into it. Every setting a person can change at the machine (System settings, on its
-// own screen) is a tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest
-// Wi-Fi", "turn it down", "copy the USB stick into my sandbox". Not its lock, nor what a sandbox may do on its screen: those
+// its Bluetooth, when its screen rests and it sleeps, its clock and the drives a person plugs into it. Every setting a
+// person can change at the machine (System settings, on its own screen) is a tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest
+// Wi-Fi", "turn it down", "copy the USB stick into my sandbox". Not its PIN, nor what a sandbox may do on its screen: those
 // are the owner's (../shell.ts). Nor turning it off, which nothing on this side could take back. Thin callers of `ic os …`, like the OS tools beside them (os.ts): argv
 // spelled by the contract, ic's JSON read as the contract's, ic's exit codes said in words, and nothing of WirePlumber,
 // sway or the system's own sockets spoken here. A read takes either seeing switch; a change takes "Manage sandboxes on this
@@ -131,7 +147,9 @@ const wifiRadio = async (on: boolean, scopes: DeviceScopes, deps: OsDeps = OS_DE
 };
 
 const soundStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    answerJson(await readOs(scopes, deps, { args: icOsSoundStatusArgs(), failed: "ic could not say this device's sound." }, IntenticOsSoundStatusSchema));
+    answerJson(
+        await readOs(scopes, deps, { args: icOsSoundStatusArgs(), failed: "ic could not say this device's sound." }, IntenticOsSoundStatusSchema),
+    );
 
 // Only the fields given, as the contract's argv builders take them.
 const levelsGiven = (volume: number | undefined, muted: boolean | undefined): { volume?: number; muted?: boolean } => ({
@@ -439,7 +457,10 @@ const SETTINGS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     ...NETWORK_TOOLS(deps),
     ...SOUND_TOOLS(deps),
     ...SCREEN_TOOLS(deps),
+    ...brightnessTools(deps),
     ...pointerTools(deps),
+    ...bluetoothTools(deps),
+    ...powerTools(deps),
     ...clockTools(deps),
     ...driveTools(deps),
 ];

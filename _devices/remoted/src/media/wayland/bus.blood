@@ -87,11 +87,11 @@ pub linear struct Bus {
     serial: u32 = 0
     input: Vec<u8> = []
     fds: Vec<Handed>
-    signals: Vec<remoted.media.wayland.dbus.Message> = []
+    signals: Vec<dbus_wire.Message> = []
     /// The call that is waited for, and its answer.
     awaited: u32 = 0
     awaited_from: str = ""
-    answer: Option<remoted.media.wayland.dbus.Message> = .None
+    answer: Option<dbus_wire.Message> = .None
     given: Vec<Handed>
     /// The last call of [[Bus.tell_in_order]] was not answered in time.
     is_behind: bool = false
@@ -219,7 +219,7 @@ pub fn Bus.enter(mut b: Bus, uid: u32, is_over: || -> bool) needs { System } fai
     // A service nobody has asked for yet is started by this. One that cannot be has no owner, and says so to every call.
     let service: str = b.service.clone()
     let _ = try b.ask_bus("StartServiceByName", [.Str(service.clone()), .U32(0)], is_over)
-    let found: std.Result<Vec<remoted.media.wayland.dbus.Value>, Unanswered> = try b.ask_bus("GetNameOwner", [.Str(service)], is_over)
+    let found: std.Result<Vec<dbus_wire.Value>, Unanswered> = try b.ask_bus("GetNameOwner", [.Str(service)], is_over)
     match found {
         .Ok(body) => { b.owner = first_text(body) },
         .Err(.Refused { .. }) => {},
@@ -227,7 +227,7 @@ pub fn Bus.enter(mut b: Bus, uid: u32, is_over: || -> bool) needs { System } fai
     }
 }
 
-priv fn first_text(body: [remoted.media.wayland.dbus.Value]) -> str { if body.is_empty() { "" } else { body[0].text() ?? "" } }
+priv fn first_text(body: [dbus_wire.Value]) -> str { if body.is_empty() { "" } else { body[0].text() ?? "" } }
 
 priv fn two_hex(c: u8) -> str {
     let digits: str = "0123456789abcdef"
@@ -305,8 +305,8 @@ priv const EAGAIN: i64 = 11
 /// Takes in every message that has come whole.
 priv fn Bus.sort(mut b: Bus) needs { System } fails { Unanswered } {
     let at: u64 = 0
-    while b.input.len() - at >= remoted.media.wayland.dbus.HEAD {
-        let length: Option<u64> = (try remoted.media.wayland.dbus.length_of(b.input[at..])).ok()
+    while b.input.len() - at >= dbus_wire.HEAD {
+        let length: Option<u64> = (try dbus_wire.length_of(b.input[at..])).ok()
         let size: u64 = length ?? u64.MAX
         if size > MESSAGE_MOST { fail b.lose("it sent what is no message") }
         if b.input.len() - at < size { break }
@@ -319,7 +319,7 @@ priv fn Bus.sort(mut b: Bus) needs { System } fails { Unanswered } {
 }
 
 priv fn Bus.take(mut b: Bus, bytes: [u8]) needs { System } fails { Unanswered } {
-    let read: Option<remoted.media.wayland.dbus.Message> = (try remoted.media.wayland.dbus.parse_head(bytes)).ok()
+    let read: Option<dbus_wire.Message> = (try dbus_wire.parse_head(bytes)).ok()
     let .Some(head) = read else { fail b.lose("it sent what is no message") }
     let handed: Vec<Handed> = Vec.new_linear<Handed>()
     for _ in 0..head.fds {
@@ -329,8 +329,8 @@ priv fn Bus.take(mut b: Bus, bytes: [u8]) needs { System } fails { Unanswered } 
         }
     }
     if b.is_wanted(head) {
-        if (try remoted.media.wayland.dbus.parse(bytes)).ok() is .Some(whole) {
-            if whole.kind == remoted.media.wayland.dbus.SIGNAL {
+        if (try dbus_wire.parse(bytes)).ok() is .Some(whole) {
+            if whole.kind == dbus_wire.SIGNAL {
                 b.note(whole)
             } else {
                 b.awaited = 0
@@ -344,7 +344,7 @@ priv fn Bus.take(mut b: Bus, bytes: [u8]) needs { System } fails { Unanswered } 
 }
 
 /// Whether a message is the answer that is waited for, or a signal of the bus or of the service.
-priv fn Bus.is_wanted(b: Bus, m: remoted.media.wayland.dbus.Message) -> bool {
+priv fn Bus.is_wanted(b: Bus, m: dbus_wire.Message) -> bool {
     match m.kind {
         2 | 3 => b.awaited != 0 && m.reply_to == b.awaited && (m.from == b.awaited_from || m.from == BUS),
         4 => m.from == BUS || (!b.owner.is_empty() && m.from == b.owner),
@@ -352,7 +352,7 @@ priv fn Bus.is_wanted(b: Bus, m: remoted.media.wayland.dbus.Message) -> bool {
     }
 }
 
-priv fn Bus.note(mut b: Bus, m: remoted.media.wayland.dbus.Message) {
+priv fn Bus.note(mut b: Bus, m: dbus_wire.Message) {
     if m.from == BUS {
         if m.member != "NameOwnerChanged" || m.body.len() != 3 || m.body[0].text() != .Some(b.service.clone()) { return }
         if !b.owner.is_empty() && m.body[2].text() != .Some(b.owner.clone()) { b.lost = .Some("${b.service} stopped") }
@@ -369,9 +369,9 @@ priv fn Bus.next_serial(mut b: Bus) -> u32 {
 }
 
 /// Sends a call to the service that nobody answers.
-pub fn Bus.tell(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value]) needs { System } fails { Unanswered } {
-    let m: remoted.media.wayland.dbus.Message = remoted.media.wayland.dbus.Message {
-        kind: remoted.media.wayland.dbus.CALL, flags: remoted.media.wayland.dbus.NO_REPLY, serial: b.next_serial(), path: path.clone(),
+pub fn Bus.tell(mut b: Bus, path: str, interface: str, member: str, body: [dbus_wire.Value]) needs { System } fails { Unanswered } {
+    let m: dbus_wire.Message = dbus_wire.Message {
+        kind: dbus_wire.CALL, flags: dbus_wire.NO_REPLY, serial: b.next_serial(), path: path.clone(),
         interface: interface.clone(), member: member.clone(), to: b.service.clone(), body: [v.clone() for v in body],
     }
     b.write(m.bytes())?
@@ -380,7 +380,7 @@ pub fn Bus.tell(mut b: Bus, path: str, interface: str, member: str, body: [remot
 /// Sends the service a call whose order among the others matters. The portal hands each call to a thread of its own, so the
 /// next one goes once this was answered. A service that does not answer in time is not waited for as long again, until it does.
 pub fn Bus.tell_in_order(
-    mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool,
+    mut b: Bus, path: str, interface: str, member: str, body: [dbus_wire.Value], is_over: || -> bool,
 ) needs { System } fails { Unanswered } {
     let (to, from): (str, str) = (b.service.clone(), b.owner.clone())
     let patience: u64 = if b.is_behind { BEHIND_PATIENCE } else { ORDER_PATIENCE }
@@ -395,33 +395,33 @@ pub fn Bus.tell_in_order(
 }
 
 /// Calls the service, and waits for what it answers.
-pub fn Bus.ask(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
-    -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+pub fn Bus.ask(mut b: Bus, path: str, interface: str, member: str, body: [dbus_wire.Value], is_over: || -> bool)
+    -> Vec<dbus_wire.Value> needs { System } fails { Unanswered } {
     let (to, from): (str, str) = (b.service.clone(), b.owner.clone())
     b.call(to, from, path, interface, member, body, REPLY_PATIENCE, is_over)?
 }
 
 /// The same for a call whose answer carries a file descriptor.
-pub fn Bus.ask_fd(mut b: Bus, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+pub fn Bus.ask_fd(mut b: Bus, path: str, interface: str, member: str, body: [dbus_wire.Value], is_over: || -> bool)
     -> Option<Handed> needs { System } fails { Unanswered } {
-    let said: Vec<remoted.media.wayland.dbus.Value> = b.ask(path, interface, member, body, is_over)?
+    let said: Vec<dbus_wire.Value> = b.ask(path, interface, member, body, is_over)?
     // Its value is a place among those that came with it.
-    if said.is_empty() || said[0] != remoted.media.wayland.dbus.Value.Fd(0) { return .None }
+    if said.is_empty() || said[0] != dbus_wire.Value.Fd(0) { return .None }
     b.given.try_remove(0)
 }
 
-priv fn Bus.ask_bus(mut b: Bus, member: str, body: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
-    -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+priv fn Bus.ask_bus(mut b: Bus, member: str, body: [dbus_wire.Value], is_over: || -> bool)
+    -> Vec<dbus_wire.Value> needs { System } fails { Unanswered } {
     b.call(BUS, BUS, "/org/freedesktop/DBus", BUS, member, body, REPLY_PATIENCE, is_over)?
 }
 
 priv fn Bus.call(
-    mut b: Bus, to: str, from: str, path: str, interface: str, member: str, body: [remoted.media.wayland.dbus.Value], patience: u64,
+    mut b: Bus, to: str, from: str, path: str, interface: str, member: str, body: [dbus_wire.Value], patience: u64,
     is_over: || -> bool,
-) -> Vec<remoted.media.wayland.dbus.Value> needs { System } fails { Unanswered } {
+) -> Vec<dbus_wire.Value> needs { System } fails { Unanswered } {
     let serial: u32 = b.next_serial()
-    let m: remoted.media.wayland.dbus.Message = remoted.media.wayland.dbus.Message {
-        kind: remoted.media.wayland.dbus.CALL, serial, path: path.clone(), interface: interface.clone(), member: member.clone(), to: to.clone(),
+    let m: dbus_wire.Message = dbus_wire.Message {
+        kind: dbus_wire.CALL, serial, path: path.clone(), interface: interface.clone(), member: member.clone(), to: to.clone(),
         body: [v.clone() for v in body],
     }
     b.awaited = serial
@@ -438,12 +438,12 @@ priv fn Bus.call(
         b.sort()?
     }
     let .Some(answer) = b.answer.take() else { fail .Leaving }
-    if answer.kind == remoted.media.wayland.dbus.ERROR { fail .Refused { name: answer.error.clone(), said: first_text(answer.body) } }
+    if answer.kind == dbus_wire.ERROR { fail .Refused { name: answer.error.clone(), said: first_text(answer.body) } }
     answer.body.clone()
 }
 
 /// Waits for a signal of the service, or for the bell, which answers None.
-pub fn Bus.listen(mut b: Bus, is_over: || -> bool) -> Option<remoted.media.wayland.dbus.Message> needs { System } fails { Unanswered } {
+pub fn Bus.listen(mut b: Bus, is_over: || -> bool) -> Option<dbus_wire.Message> needs { System } fails { Unanswered } {
     while b.signals.is_empty() {
         let is_data: bool = b.fill(.None, is_over)?
         b.sort()?

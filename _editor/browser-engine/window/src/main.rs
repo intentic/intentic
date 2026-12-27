@@ -444,7 +444,23 @@ fn carry_out(order: Order, bytes: &[u8]) {
         Order::Wear { shades } => shades::wear(shades),
         Order::Judge { on } => client::judge(on),
         Order::Others { profile, open } => profiles::others(profile, open),
-        Order::Keys { web, workspace } => client::take_keys(web, workspace),
+        Order::Keys {
+            web,
+            workspace,
+            after,
+        } => client::take_keys(web, workspace, after),
+        Order::Find { page, text, back } => windows::with_page(page, move |browser| {
+            if let Some(host) = browser.host() {
+                let text = CefString::from(text.as_str());
+                // Told that there is no next one, it marks them and goes to none.
+                host.find(Some(&text), i32::from(!back), 0, 1);
+            }
+        }),
+        Order::FindEnd { page } => windows::with_page(page, |browser| {
+            if let Some(host) = browser.host() {
+                host.stop_finding(0);
+            }
+        }),
         // Both are taken before they come here.
         Order::Answer { .. } | Order::Quit => {}
     }

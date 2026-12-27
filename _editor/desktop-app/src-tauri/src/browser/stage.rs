@@ -59,6 +59,16 @@ impl Place {
         }
     }
 
+    /// What is left of it under a row `high` that the host draws at its top.
+    fn under(self, high: f64) -> Self {
+        let high = high.clamp(0.0, (self.height - 1.0).max(0.0));
+        Place {
+            y: self.y + high,
+            height: self.height - high,
+            ..self
+        }
+    }
+
     /// The panes it is shared out in, left to right, by the part each has of the width.
     pub fn panes(self, shares: &[f64]) -> Vec<Place> {
         let all: f64 = shares.iter().sum();
@@ -149,6 +159,8 @@ struct Pane {
     tab: u32,
     /// The host draws there itself: a new tab, the history, a page of its own over the web's.
     own: bool,
+    /// How high a row the host draws over its page.
+    row: f64,
     /// Its page is on screen.
     shown: bool,
     /// Its page was asked to draw.
@@ -210,13 +222,14 @@ impl Stage {
 
     /// The host left this rectangle, or draws over all of it, and in those of its panes that are its `own`. Said while the
     /// tabs `of` were in front, which `front` may no longer be: a word about a tab left behind says nothing of another.
-    /// Whether anything changed.
+    /// `rows` are what it draws over the page of some of them, and how high. Whether anything changed.
     pub fn said(
         &mut self,
         place: Option<Place>,
         cuts: Vec<Cut>,
         of: &[u32],
         own: &[u32],
+        rows: &[(u32, f64)],
         front: &[u32],
     ) -> bool {
         let over = place.is_none();
@@ -224,21 +237,25 @@ impl Stage {
             return false;
         }
         self.stand(front);
-        let owns =
-            |stage: &Self| -> Vec<bool> { stage.panes.iter().map(|pane| pane.own).collect() };
+        let drawn = |stage: &Self| -> Vec<(bool, f64)> {
+            let drawn = stage.panes.iter().map(|pane| (pane.own, pane.row));
+            drawn.collect()
+        };
         let before = (
             self.place,
             std::mem::take(&mut self.cuts),
             self.over,
-            owns(self),
+            drawn(self),
         );
         self.place = place.or(self.place);
         self.cuts = cuts;
         self.over = over;
         for pane in self.panes.iter_mut().filter(|pane| of.contains(&pane.tab)) {
             pane.own = own.contains(&pane.tab);
+            let row = rows.iter().find(|(tab, _)| *tab == pane.tab);
+            pane.row = row.map_or(0.0, |(_, high)| *high);
         }
-        before != (self.place, self.cuts.clone(), self.over, owns(self))
+        before != (self.place, self.cuts.clone(), self.over, drawn(self))
     }
 
     /// The host's window is another size; whether a page of its is laid by it.
@@ -292,7 +309,8 @@ impl Stage {
         let mut waits = false;
         for (at, (id, front, _)) in front.iter().enumerate() {
             let pane = &mut self.panes[at];
-            match (front, places.get(at)) {
+            let place = places.get(at).map(|place| place.under(pane.row));
+            match (front, place) {
                 (Front::Page, Some(place)) if !pane.own => {
                     if !pane.shown && !std::mem::replace(&mut pane.coming, true) {
                         plan.ask.push(*id);
@@ -300,12 +318,12 @@ impl Stage {
                     waits |= !pane.shown;
                     plan.laid.push(Laid {
                         page: *id,
-                        place: *place,
+                        place,
                         seen: pane.shown,
                     });
                     continue;
                 }
-                (Front::Program, Some(place)) if !pane.own => plan.programs.push((*id, *place)),
+                (Front::Program, Some(place)) if !pane.own => plan.programs.push((*id, place)),
                 // What was there stands until the host has drawn the new tab under it, and says so.
                 (Front::New, _) if !pane.own && !self.over => plan.waits = true,
                 _ => {}
@@ -378,7 +396,7 @@ mod tests {
 
     fn stage() -> Stage {
         let mut stage = Stage::default();
-        stage.said(Some(PLACE), Vec::new(), &[1], &[], &[1]);
+        stage.said(Some(PLACE), Vec::new(), &[1], &[], &[], &[1]);
         stage
     }
 
@@ -444,6 +462,33 @@ mod tests {
             ..PLACE
         };
         assert!(slip.panes(&[1.0, 1.0]).iter().all(|pane| pane.width == 0.0));
+    }
+
+    #[test]
+    fn a_page_begins_under_the_row_the_host_draws_over_it_and_its_neighbour_does_not() {
+        let mut stage = stage();
+        pages(&mut stage, &[1, 2]);
+        let mut said =
+            |rows: &[(u32, f64)]| stage.said(Some(PLACE), Vec::new(), &[1, 2], &[], rows, &[1, 2]);
+        assert!(said(&[(2, 36.0)]));
+        assert!(!said(&[(2, 36.0)]));
+        let plan = pages(&mut stage, &[1, 2]);
+        let at: Vec<_> = plan.laid.iter().map(|laid| laid.place).collect();
+        let whole = (PLACE.y, PLACE.height);
+        assert_eq!((at[0].y, at[0].height), whole);
+        assert_eq!((at[1].y, at[1].height), (whole.0 + 36.0, whole.1 - 36.0));
+        // A window lower than its row still has a page.
+        stage.said(
+            Some(PLACE),
+            Vec::new(),
+            &[1, 2],
+            &[],
+            &[(2, 9000.0)],
+            &[1, 2],
+        );
+        assert_eq!(pages(&mut stage, &[1, 2]).laid[1].place.height, 1.0);
+        stage.said(Some(PLACE), Vec::new(), &[1, 2], &[], &[], &[1, 2]);
+        assert_eq!(pages(&mut stage, &[1, 2]).laid[1].place.y, whole.0);
     }
 
     #[test]
@@ -551,13 +596,13 @@ mod tests {
         stage.drew(1);
         assert_eq!(stage.shown(), [1], "no page is in the other");
         // Something hangs over the window: the host has its picture there meanwhile.
-        assert!(stage.said(Some(PLACE), Vec::new(), &[1, 2], &[2], &[1, 2]));
+        assert!(stage.said(Some(PLACE), Vec::new(), &[1, 2], &[2], &[], &[1, 2]));
         let plan = stage.next(&front);
         assert_eq!((laid(&plan), plan.programs), (vec![(1, true)], vec![]));
-        assert!(stage.said(Some(PLACE), Vec::new(), &[1, 2], &[], &[1, 2]));
+        assert!(stage.said(Some(PLACE), Vec::new(), &[1, 2], &[], &[], &[1, 2]));
         assert_eq!(stage.next(&front).programs.len(), 1);
         // Over all of it, neither is there.
-        assert!(stage.said(None, Vec::new(), &[1, 2], &[], &[1, 2]));
+        assert!(stage.said(None, Vec::new(), &[1, 2], &[], &[], &[1, 2]));
         assert_eq!(stage.next(&front), Plan::default());
     }
 
@@ -604,7 +649,7 @@ mod tests {
         let new = [(2, Front::New, 1.0)];
         let plan = stage.next(&new);
         assert_eq!((plan.keep, plan.waits), (vec![1], true));
-        assert!(stage.said(Some(PLACE), Vec::new(), &[2], &[2], &[2]));
+        assert!(stage.said(Some(PLACE), Vec::new(), &[2], &[2], &[], &[2]));
         assert_eq!(stage.next(&new), Plan::default());
         // The next page needs no word from the host to come up.
         assert_eq!(page(&mut stage, 1).ask, [1]);
@@ -619,8 +664,8 @@ mod tests {
     fn a_word_about_a_tab_left_behind_hides_nothing() {
         let mut stage = stage();
         up(&mut stage, 1);
-        assert!(!stage.said(None, Vec::new(), &[2], &[], &[1]));
-        assert!(!stage.said(Some(PLACE), Vec::new(), &[2], &[2], &[1]));
+        assert!(!stage.said(None, Vec::new(), &[2], &[], &[], &[1]));
+        assert!(!stage.said(Some(PLACE), Vec::new(), &[2], &[2], &[], &[1]));
         assert_eq!(laid(&page(&mut stage, 1)), [(1, true)]);
     }
 

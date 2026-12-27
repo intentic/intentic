@@ -8,16 +8,20 @@ import { initAnalytics } from "../analytics";
 import { clearForCardShadow } from "../cardShadow";
 import { desktopInfo } from "../desktop";
 import { onOsRun, OS_STATUS_EVENT, osStatusOf } from "../desktopOs";
+import { restError } from "../device/intenticOs/power";
 import { takeBarReading, undoDisplay } from "../device/intenticOs/settings";
 import { hearOsRun, osQuestion, osRun } from "../device/intenticOs/system";
 import { followRoster } from "../device/roster";
 import { dragWindow } from "../dragWindow";
+import BluetoothPane from "./BluetoothPane.vue";
 import ClockPane from "./ClockPane.vue";
 import DisplaysPane from "./DisplaysPane.vue";
 import InputPane from "./InputPane.vue";
 import LockPane from "./LockPane.vue";
 import NetworkPane from "./NetworkPane.vue";
 import PowerFoot from "./PowerFoot.vue";
+import PowerPane from "./PowerPane.vue";
+import SettingFailure from "./SettingFailure.vue";
 import SettingsIndex from "./SettingsIndex.vue";
 import SoundPane from "./SoundPane.vue";
 import SystemPane from "./SystemPane.vue";
@@ -32,9 +36,11 @@ const t = useT();
 
 const PANES: Readonly<Record<SettingsSection, Component>> = {
     network: NetworkPane,
+    bluetooth: BluetoothPane,
     sound: SoundPane,
     displays: DisplaysPane,
     input: InputPane,
+    power: PowerPane,
     clock: ClockPane,
     lock: LockPane,
     windows: WindowsPane,
@@ -135,6 +141,13 @@ onUnmounted(() => {
                     </button>
                 </header>
                 <div ref="pane" class="ui-softscroll min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6">
+                    <!-- What the foot's Sleep came to when it did not, whichever section is open. -->
+                    <SettingFailure
+                        class="mb-6"
+                        :model-value="restError?.reason"
+                        :title="t(`desktop.os.power.didntSleep`)"
+                        @update:model-value="restError = undefined"
+                    />
                     <component :is="PANES[section]" />
                 </div>
                 <PowerFoot v-if="narrow" />

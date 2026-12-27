@@ -256,7 +256,7 @@ impl Downloads {
 /// The folder for what a page hands over: the one the person's system names, or the one every other calls it by. A private
 /// window's on Intentic OS is another (above).
 #[cfg(target_os = "linux")]
-fn folder(app: &AppHandle, is_private: bool) -> Option<PathBuf> {
+pub(super) fn folder(app: &AppHandle, is_private: bool) -> Option<PathBuf> {
     let paths = app.path();
     let folder = paths
         .download_dir()

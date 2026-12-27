@@ -9,10 +9,12 @@ import type {
     LocalBrowserBeside,
     LocalBrowserCut,
     LocalBrowserExtension,
+    LocalBrowserListed,
     LocalBrowserLogin,
     LocalBrowserSharing,
     LocalBrowserPlace,
     LocalBrowserRoster,
+    LocalBrowserRow,
     LocalBrowserSandboxApp,
     LocalBrowserState,
     LocalBrowserBlocker,
@@ -22,6 +24,7 @@ import type {
 } from "@intentic/web/local-host";
 import { articleHtml, articlePicture } from "./devArticle";
 import { downloadVerbs } from "./devDownloads";
+import { looked } from "./devFind";
 import { installDevOs, osVerb } from "./devOs";
 import { broughtBeside, gone, led, moved, parted, separated, splitOf } from "./devSplit";
 
@@ -207,21 +210,35 @@ const BOXES = [`Bright Harbor`, `Quiet Meadow`, `Tall Cedar`, `Warm Ember`, `Swi
 const PRESENCES = [`working`, `awake`, `asleep`, `fault`, `asleep`] as const;
 const logoOf = (at: number): string =>
     `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="hsl(${at * 67} 55% 52%)"/><circle cx="16" cy="16" r="8" fill="white" fill-opacity=".85"/></svg>`)}`;
+// `?own=there|making|failed` has the sandbox an Intentic OS PC came with after them, with `?ownApps=<n>` of the apps in it.
+const OWN_AS: Readonly<Record<string, Pick<LocalBrowserListed, `making`>>> = {
+    there: {},
+    making: { making: { share: 0.4 } },
+    failed: { making: { failed: `The disk is full.` } },
+};
+const ownSandbox = (): readonly LocalBrowserListed[] => {
+    const as = OWN_AS[query.get(`own`) ?? ``];
+    const apps = APPS.slice(0, Number(query.get(`ownApps`) ?? 0));
+    return as === undefined ? [] : [{ id: `own1`, name: `ThinkPad T14s`, own: true, here: true, presence: `awake`, apps, ...as }];
+};
+const listed = (): readonly LocalBrowserListed[] => [
+    ...Array.from({ length: Number(query.get(`boxes`) ?? 5) }, (_, at) => ({
+        id: `box${at + 1}`,
+        name: BOXES[at] ?? `Sandbox ${at + 1}`,
+        ...(at % 4 === 2 ? {} : { image: logoOf(at) }),
+        presence: PRESENCES[at % PRESENCES.length] ?? `asleep`,
+        ...(at === 0 ? { here: true } : {}),
+        ...(at === 1 || at === 6 ? { needsYou: 2 } : {}),
+        ...(PRESENCES[at % PRESENCES.length] === `working` ? { working: 3 } : {}),
+        ...(pins.includes(`box${at + 1}`) ? { pinned: true, apps: APPS.slice(0, Number(query.get(`apps`) ?? 5)) } : {}),
+    })),
+    ...ownSandbox(),
+];
 const roster = (): LocalBrowserRoster => ({
     signedIn: !query.has(`signedOut`),
     ...(query.has(`signedOut`) ? {} : { account: { email: `mia@brightharbor.example`, name: `Mia Harbor` } }),
-    sandboxes: query.has(`signedOut`)
-        ? []
-        : Array.from({ length: Number(query.get(`boxes`) ?? 5) }, (_, at) => ({
-              id: `box${at + 1}`,
-              name: BOXES[at] ?? `Sandbox ${at + 1}`,
-              ...(at % 4 === 2 ? {} : { image: logoOf(at) }),
-              presence: PRESENCES[at % PRESENCES.length] ?? `asleep`,
-              ...(at === 0 ? { here: true } : {}),
-              ...(at === 1 || at === 6 ? { needsYou: 2 } : {}),
-              ...(PRESENCES[at % PRESENCES.length] === `working` ? { working: 3 } : {}),
-              ...(pins.includes(`box${at + 1}`) ? { pinned: true, apps: APPS.slice(0, Number(query.get(`apps`) ?? 5)) } : {}),
-          })),
+    sandboxes: query.has(`signedOut`) ? [] : listed(),
+    ...(query.has(`os`) ? { downloads: `file:///var/home/intentic/Downloads/` } : {}),
 });
 
 const WINDOWS = query.has(`os`)
@@ -250,7 +267,8 @@ const said = (): LocalBrowserState => ({
 
 const TROUBLES: readonly LocalBrowserTrouble[] = [`gone`, `denied`, `locked`, `tooLarge`, `failed`];
 const troubleOf = (name: string): LocalBrowserTrouble | undefined => TROUBLES.find((trouble) => name.startsWith(`${trouble}.`));
-const nameAt = (url: string): string | undefined => (url.startsWith(`file:`) ? decodeURIComponent(url.split(`/`).findLast((part) => part !== ``) ?? ``) : undefined);
+const nameAt = (url: string): string | undefined =>
+    url.startsWith(`file:`) ? decodeURIComponent(url.split(`/`).findLast((part) => part !== ``) ?? ``) : undefined;
 
 const pageHtml = (url: string): string =>
     `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${nameAt(url) ?? new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
@@ -258,7 +276,7 @@ const pageHtml = (url: string): string =>
 let dark: LocalBrowserDark = `never`;
 let blocker: LocalBrowserBlocker = { on: true, notices: true, refuses: true, strict: true, here: true, counts: true };
 // A sandbox's page stood in for, as the hosted editor is drawn there: its rail, and what it was asked for.
-const nameOf = (sandbox: string | undefined): string | undefined => roster().sandboxes.find((listed) => listed.id === sandbox)?.name;
+const nameOf = (sandbox: string | undefined): string | undefined => roster().sandboxes.find((one) => one.id === sandbox)?.name;
 const sandboxHtml = ({ sandbox, url, title }: LocalBrowserTab): string =>
     `<body style="margin:0;font:14px system-ui;background:#fff;color:#223;display:grid;grid-template-columns:48px 1fr;height:100vh"><nav style="background:#eef0f4"></nav><main style="padding:48px"><h1>${nameOf(sandbox) ?? `Intentic`}</h1><p>${title ?? ``}</p><p>${url}</p></main></body>`;
 const appHtml = (title: string): string =>
@@ -308,12 +326,25 @@ const arrive = (id: number, url: string, step = false): void => {
     steps.set(id, own);
     const name = nameAt(url);
     if (state.tabs.find((tab) => tab.id === id)?.drawn !== undefined) {
-        put(id, { url, title: EDITOR_PAGES[new URL(url).pathname.split(`/`)[3] ?? ``] ?? `Agents`, back: own.at > 0, forward: own.at < own.urls.length - 1 });
+        put(id, {
+            url,
+            title: EDITOR_PAGES[new URL(url).pathname.split(`/`)[3] ?? ``] ?? `Agents`,
+            back: own.at > 0,
+            forward: own.at < own.urls.length - 1,
+        });
         return;
     }
     // One at `social.` names shortcuts in its manifest.
     const bar = new URL(url).host.startsWith(`social.`) ? SHORTCUTS.map((label, at) => ({ id: `shortcut-${at}`, label })) : [];
-    put(id, { url, bar, loading: true, readable: false, back: own.at > 0, forward: own.at < own.urls.length - 1, ...(name === undefined ? {} : { title: name }) });
+    put(id, {
+        url,
+        bar,
+        loading: true,
+        readable: false,
+        back: own.at > 0,
+        forward: own.at < own.urls.length - 1,
+        ...(name === undefined ? {} : { title: name }),
+    });
     setTimeout(() => {
         const trouble = name === undefined ? undefined : troubleOf(name);
         put(id, {
@@ -333,7 +364,9 @@ const arrive = (id: number, url: string, step = false): void => {
         // One at `films.` has a protected video that misses its decoder.
         restartPlays = new URL(url).host.startsWith(`films.`);
         // One at `login.` wants a name and a password itself.
-        login = new URL(url).host.startsWith(`login.`) ? { id: next++, site: new URL(url).origin, proxy: false, open: url.startsWith(`http:`), again: false } : null;
+        login = new URL(url).host.startsWith(`login.`)
+            ? { id: next++, site: new URL(url).origin, proxy: false, open: url.startsWith(`http:`), again: false }
+            : null;
         tell();
     }, 600);
 };
@@ -411,7 +444,10 @@ const turnToRead = (id: number, on: boolean): void => {
         reading(id, url, true);
     } else {
         read.delete(`${id} ${url}`);
-        state = { ...state, tabs: state.tabs.map(({ reading: was, ...tab }) => (tab.id === id || was === undefined ? tab : { ...tab, reading: was })) };
+        state = {
+            ...state,
+            tabs: state.tabs.map(({ reading: was, ...tab }) => (tab.id === id || was === undefined ? tab : { ...tab, reading: was })),
+        };
     }
 };
 const readTo = ({ id, url, at, title }: Extract<LocalBrowserAct, { do: `readTo` }>): void => {
@@ -479,10 +515,13 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
         put(id, { drawn: `editor`, ...(sandbox === undefined ? {} : { sandbox }), bar: sandbox === undefined ? [] : SANDBOX_BAR });
         if (query.has(`slow`)) {
             slow.add(id);
-            setTimeout(() => {
-                slow.delete(id);
-                tell();
-            }, Number(query.get(`slow`)) * 1000);
+            setTimeout(
+                () => {
+                    slow.delete(id);
+                    tell();
+                },
+                Number(query.get(`slow`)) * 1000,
+            );
         }
     }
     if (there === undefined || !url.searchParams.has(`sandbox`)) {
@@ -508,12 +547,21 @@ const pinTab = (id: number, pinned: boolean): void => {
 };
 // A sandbox is pinned with or without a tab, and pinned it has one, behind what is in front.
 const pinSandbox = (sandbox: string, pinned: boolean): void => {
-    pins = [...pins.filter((id) => id !== sandbox), ...(pinned ? [sandbox] : [])];
+    // The computer's own is nobody's choice.
+    if (sandbox !== `own1`) {
+        pins = [...pins.filter((id) => id !== sandbox), ...(pinned ? [sandbox] : [])];
+    }
     const there = state.tabs.find((tab) => tab.drawn === `editor` && tab.sandbox === sandbox);
     const id = there?.id ?? next++;
     if (there === undefined && pinned) {
         const url = `${EDITOR}/s/${sandbox}/agents`;
-        state = { ...state, tabs: [...state.tabs, { id, url, title: `Agents`, drawn: `editor`, sandbox, bar: SANDBOX_BAR, loading: false, back: false, forward: false }] };
+        state = {
+            ...state,
+            tabs: [
+                ...state.tabs,
+                { id, url, title: `Agents`, drawn: `editor`, sandbox, bar: SANDBOX_BAR, loading: false, back: false, forward: false },
+            ],
+        };
     }
     pinTab(id, pinned);
     void emit(`browser://roster`, roster());
@@ -572,7 +620,9 @@ const act = (asked: LocalBrowserAct): void => {
             break;
         }
         case `toWindow`:
-            console.warn(`dev: tab ${asked.id} would be in ${asked.window ?? (asked.at === undefined ? `a new window` : `whatever is under the pointer`)}`);
+            console.warn(
+                `dev: tab ${asked.id} would be in ${asked.window ?? (asked.at === undefined ? `a new window` : `whatever is under the pointer`)}`,
+            );
             close(asked.id);
             break;
         case `private`:
@@ -611,6 +661,22 @@ const act = (asked: LocalBrowserAct): void => {
         case `forward`:
             step(asked.id, asked.do === `back` ? -1 : 1);
             break;
+        case `find`:
+        case `findStep`:
+        case `findEnd`:
+        case `found`: {
+            const tab = state.tabs.find((candidate) => candidate.id === asked.id);
+            const frame = tab?.reading === undefined ? frames.get(asked.id) : undefined;
+            put(asked.id, { find: looked(tab?.find, asked, frame) });
+            tell();
+            if (asked.do === `find` && asked.text === undefined) {
+                void emit(`browser://ask`, `find`);
+            }
+            return;
+        }
+        case `pane`:
+            state = { ...state, active: asked.id };
+            break;
         case `reload`:
         case `stop`:
             load(asked.id, asked.do === `reload`);
@@ -643,7 +709,12 @@ const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): str
     return `path(evenodd, "M0 0h${at.width}v${at.height}h${-at.width}z${holes.join(``)}")`;
 };
 
-let placed: { readonly at: LocalBrowserPlace; readonly cuts: readonly LocalBrowserCut[]; readonly own: readonly number[] } | null = null;
+let placed: {
+    readonly at: LocalBrowserPlace;
+    readonly cuts: readonly LocalBrowserCut[];
+    readonly own: readonly number[];
+    readonly rows: ReadonlyMap<number, number>;
+} | null = null;
 const isUp = (tab: LocalBrowserTab): boolean =>
     placed !== null && !placed.own.includes(tab.id) && !slow.has(tab.id) && tab.awaits !== true && tab.url !== ``;
 const laid = (): number[] => inFront().flatMap((tab) => (isUp(tab) && tab.program === undefined ? [tab.id] : []));
@@ -663,7 +734,8 @@ const lay = (): void => {
     for (const tab of front) {
         const width = (wide * (tab.share ?? 1)) / whole;
         if (placed !== null && isUp(tab)) {
-            const room = { ...placed.at, x: left, width };
+            const row = placed.rows.get(tab.id) ?? 0;
+            const room = { ...placed.at, x: left, y: placed.at.y + row, width, height: placed.at.height - row };
             const at = tab.program === `app` ? middleOf(room) : room;
             const frame = frameOf(tab);
             seen.add(frame);
@@ -677,9 +749,9 @@ const lay = (): void => {
     }
     [...frames.values()].filter((frame) => !seen.has(frame)).forEach((frame) => (frame.style.display = `none`));
 };
-const place = ({ place: at, cuts, own }: Pick<Given, `place` | `cuts` | `own`>): void => {
+const place = ({ place: at, cuts, own, rows }: Pick<Given, `place` | `cuts` | `own` | `rows`>): void => {
     const before = laid().join(` `);
-    placed = at === null ? null : { at, cuts, own };
+    placed = at === null ? null : { at, cuts, own, rows: new Map(rows) };
     lay();
     if (laid().join(` `) !== before) {
         void emit(`browser://state`, said());
@@ -707,17 +779,21 @@ const picture = async (id: number): Promise<ArrayBuffer> => {
 const ICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5b5bd6"/></svg>`)}`;
 
 const DAY = 86_400_000;
+// `?fresh` has been nowhere yet.
 const history = () => ({
     profile: `_own`,
     cursor: `1`,
     full: true,
-    entries: [
-        `https://news.ycombinator.com/`,
-        `https://github.com/`,
-        `https://www.wikipedia.org/`,
-        `https://developer.mozilla.org/en-US/`,
-        `https://www.youtube.com/`,
-    ].map((url, at) => ({
+    entries: (query.has(`fresh`)
+        ? []
+        : [
+              `https://news.ycombinator.com/`,
+              `https://github.com/`,
+              `https://www.wikipedia.org/`,
+              `https://developer.mozilla.org/en-US/`,
+              `https://www.youtube.com/`,
+          ]
+    ).map((url, at) => ({
         url,
         title: new URL(url).host,
         visits: 9 - at,
@@ -736,6 +812,7 @@ type Given = {
     readonly place: LocalBrowserPlace | null;
     readonly cuts: readonly LocalBrowserCut[];
     readonly own: readonly number[];
+    readonly rows: readonly LocalBrowserRow[];
     readonly nodes: unknown;
     readonly url: string;
     readonly site: string;
@@ -859,7 +936,10 @@ const openApp = (title: string, sandbox: string): void => {
     const id = next++;
     state = {
         ...state,
-        tabs: [...state.tabs, { id, url: `${location.origin}/s/${sandbox}/app`, title, drawn: `app`, sandbox, loading: false, back: false, forward: false }],
+        tabs: [
+            ...state.tabs,
+            { id, url: `${location.origin}/s/${sandbox}/app`, title, drawn: `app`, sandbox, loading: false, back: false, forward: false },
+        ],
         active: id,
     };
 };
@@ -898,7 +978,12 @@ const startWith = (): void => {
         if (state.tabs.length === 0) {
             open(undefined);
         }
-        pins.forEach((id) => pinSandbox(id, true));
+        roster()
+            .sandboxes.filter((box) => box.making === undefined && (box.own === true || box.pinned === true))
+            .forEach((box) => pinSandbox(box.id, true));
+        if (query.get(`boxes`) === `0`) {
+            return;
+        }
         const program = { id: next++, url: `intentic-window:41`, title: `SuperTuxKart`, sandbox: `box1`, program: `app` } as const;
         setTabs([...state.tabs, { ...program, loading: false, back: false, forward: false }]);
     }
@@ -917,7 +1002,15 @@ const openComputer = (): void => {
 // What another window of the browser's would have open.
 const ELSEWHERE: readonly LocalBrowserTab[] = [
     { id: 9001, url: `https://docs.rs/tauri/latest/tauri/`, title: `tauri - Rust`, loading: false, back: false, forward: false },
-    { id: 9002, url: `https://github.com/intentic/intentic/pulls`, title: `Pull requests · intentic`, favicon: ICON, loading: false, back: false, forward: false },
+    {
+        id: 9002,
+        url: `https://github.com/intentic/intentic/pulls`,
+        title: `Pull requests · intentic`,
+        favicon: ICON,
+        loading: false,
+        back: false,
+        forward: false,
+    },
 ];
 
 /** The tabs, the page in front and what is kept of the pages seen. */
@@ -959,7 +1052,18 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
 export const browserVerb = (command: string, args: InvokeArgs | undefined): (() => unknown) | undefined => {
     // SAFETY: the dev server's own calls, each made by src/browser/browserHost.ts with exactly these fields.
     const given = (args ?? {}) as Given;
-    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...downloadVerbs(given, (url) => act({ do: `open`, url }), (at) => nameOf(at) ?? agents.sandboxes.find((one) => one.url === at)?.name), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
+    const verbs: Verbs = {
+        ...pageVerbs(given, args),
+        ...lookVerbs(given),
+        ...downloadVerbs(
+            given,
+            (url) => act({ do: `open`, url }),
+            (at) => nameOf(at) ?? agents.sandboxes.find((one) => one.url === at)?.name,
+        ),
+        ...siteVerbs(given),
+        ...extensionVerbs(given),
+        ...agentVerbs(given),
+    };
     return verbs[command];
 };
 

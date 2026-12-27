@@ -47,8 +47,15 @@ export const activeConversation = async (): Promise<string> => {
 // The chat on a phone is the active conversation's own screen, in the same frame and sandbox. On a desktop the chat stands
 // beside every page, and its page is the Agents board beside it: a link to /chat (a bookmark, the desktop app's
 // Super+Space `?shellChat=`, a notification's `?focus=`) lands there, its query kept.
-const chatEntry = async (to: RouteLocationNormalized): Promise<RouteLocationRaw> =>
-    useDevice().mobile.value ? mobileChatPath(await activeConversation(), to) : { path: here(page.agents(), to), query: to.query };
+// Whoever goes to the chat is shown it, folded away or not.
+const chatEntry = async (to: RouteLocationNormalized): Promise<RouteLocationRaw> => {
+    if (useDevice().mobile.value) {
+        return mobileChatPath(await activeConversation(), to);
+    }
+    const { showChat } = await import(`../models/conversations/panel/chatPanelLayout`);
+    showChat();
+    return { path: here(page.agents(), to), query: to.query };
+};
 
 // Menu and Terminal are full-screen pages only on the mobile shell, opened from its rail; the desktop shell docks the
 // terminal and puts the menu's contents on the rail, so a desktop hit lands on the workspace of the same frame instead.

@@ -394,7 +394,7 @@ priv fn serve(
                 return .None
             }
         }
-        let heard: std.Result<Option<remoted.media.wayland.dbus.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(|| is_leaving(state))
+        let heard: std.Result<Option<dbus_wire.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(|| is_leaving(state))
         // What the log says of it, and what viewers are told.
         let over: Option<(str, str)> = match heard {
             .Ok(.Some(m)) => if session.is_closed_by(m) {

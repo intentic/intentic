@@ -1,5 +1,5 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { isEndpointProvider, isFreeProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { isEndpointProvider, isFreeProvider, termsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { KEY_PROVIDERS } from "@intentic/sandbox-contract/models/key-providers";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { ProviderKey, ProviderKeySource } from "@intentic/sandbox-contract/state/arrival";
@@ -102,12 +102,16 @@ export const arrivalTile = (
         .map((provider) => (provider === undefined ? undefined : tileOf(provider, besideOf)))
         .find((key) => key !== undefined) ?? MODEL_TILES[0]!;
 
+/** Whether the vendor's terms forbid the one way its sign-in is used here. */
+export const forbidsSignIn = (provider: AgentProvider): boolean => termsOf(provider, `native`)?.status === `against-terms`;
+
 /**
  * What a link naming a provider (`?provider=`: the chat's Try again, a picker row, a job whose model is missing) does:
  * opens its tile, and starts its sign-in only while nothing of it is connected. One already connected, an account needing
  * a reconnect included, waits for the reader's press: a sign-in the page started by itself over a provider that is
  * already connected read as the page contradicting itself. A link naming a key opens the card it is a row of and starts
- * nothing: there is no sign-in to a key. Undefined for a provider no tile holds.
+ * nothing: there is no sign-in to a key. Nor does one the vendor forbids start by itself: the panel says so first.
+ * Undefined for a provider no tile holds.
  */
 export const linkArrival = (
     provider: AgentProvider,
@@ -115,7 +119,7 @@ export const linkArrival = (
     besideOf: BesideOf = besideNone,
 ): { readonly tile: TileKey; readonly signIn: boolean } | undefined => {
     const tile = tileOf(provider, besideOf);
-    return tile === undefined ? undefined : { tile, signIn: isProviderTile(provider) && !ready(provider) };
+    return tile === undefined ? undefined : { tile, signIn: isProviderTile(provider) && !ready(provider) && !forbidsSignIn(provider) };
 };
 
 // What the row of what just connected says (ConnectLanded.vue): what it is, who signed in, whether it replaced an account

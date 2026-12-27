@@ -259,6 +259,8 @@ pub trait Screen: Sync {
     }
     /// That page is done with.
     fn peeked(&self, _app: &AppHandle) {}
+    /// Who is signed in changed.
+    fn account_changed(&self, _app: &AppHandle) {}
     /// The drives plugged in to this computer and open: what each is called, and where it is.
     fn drives(&self) -> Vec<(String, PathBuf)> {
         Vec::new()

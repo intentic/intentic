@@ -13,10 +13,11 @@
 
 use super::editor::{address_of, has_them, label as page_label, retell, roster};
 use super::tabs::{Drawn, Tab, Tabs};
-use super::{pinned_apps, screen, view, Browser, Host};
+use super::{ask, pinned_apps, screen, view, Ask, Browser, Host};
 use crate::setup_link::{is_sandbox_id, Roster};
 use crate::state::AppState;
 use crate::windows::prefs;
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
 
 /// The preference that names them (the web's accountPreferenceKeys.ts): the ids in the order they were pinned, a dot between
@@ -188,6 +189,9 @@ fn lists(roster: &Roster, sandbox: &str) -> bool {
 
 /// The screen's window `label` is made, its tabs as the last run left them.
 pub(super) fn begins(app: &AppHandle, label: &str) {
+    if let Some(account) = app.state::<AppState>().roster().account {
+        is_other(&account.email);
+    }
     let sandboxes = standing(app);
     stand(app, label, &sandboxes);
     let browser = app.state::<Browser>();
@@ -207,12 +211,34 @@ pub(super) fn begins(app: &AppHandle, label: &str) {
 /// It is being made for somebody who just signed in and has no other: the page they did it on has nothing to show them, and
 /// a new tab says how far it is.
 pub(super) fn own_coming(app: &AppHandle) {
+    leads_to_new_tab(app, is_on_none);
+}
+
+/// Who the screen last had signed in, as long as the app runs.
+static LAST: Mutex<Option<String>> = Mutex::new(None);
+
+/// `email` is who is signed in now. Whether that is somebody else than the last.
+fn is_other(email: &str) -> bool {
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    last.replace(email.to_lowercase()).as_deref() != Some(&email.to_lowercase())
+}
+
+/// `email` is signed in. Somebody who signs in at the screen begins on a new tab, with what they can open, and the page they
+/// did it on goes on behind it. Whoever was asked to sign in once more goes on where they were.
+pub(crate) fn signed_in(app: &AppHandle, email: &str) {
+    if app.try_state::<Browser>().is_some() && is_other(email) {
+        leads_to_new_tab(app, |tab| tab.drawn == Some(Drawn::Editor));
+    }
+}
+
+/// The screen goes from the page in front to a new tab, its address bar with the keyboard, where that page is one to leave.
+fn leads_to_new_tab(app: &AppHandle, leaves: impl Fn(&Tab) -> bool) {
     let Some(screen) = screen::label() else {
         return;
     };
     let browser = app.state::<Browser>();
     let is_moved = browser.hosts().get_mut(&screen).is_some_and(|host| {
-        let is_moved = to_new_tab(&mut host.tabs, || browser.id());
+        let is_moved = to_new_tab(&mut host.tabs, leaves, || browser.id());
         if is_moved {
             host.stage.turned();
         }
@@ -220,17 +246,22 @@ pub(super) fn own_coming(app: &AppHandle) {
     });
     if is_moved {
         super::changed(app, &screen);
+        ask(app, &screen, Ask::Address);
     }
 }
 
-/// From a page of the editor's on no sandbox, to a new tab. Pure.
-fn to_new_tab(tabs: &mut Tabs, id: impl FnOnce() -> u32) -> bool {
+/// From a page of the editor's that is one to leave, to a new tab. Pure.
+fn to_new_tab(tabs: &mut Tabs, leaves: impl Fn(&Tab) -> bool, id: impl FnOnce() -> u32) -> bool {
     let front = tabs.active().and_then(|id| tabs.get(id));
-    if !front.is_some_and(is_on_none) {
+    if !front.is_some_and(leaves) {
         return false;
     }
-    let is_new = |tab: &&Tab| tab.url.is_empty() && tab.program.is_none();
-    match tabs.list().iter().find(is_new).map(|tab| tab.id) {
+    match tabs
+        .list()
+        .iter()
+        .find(|tab| tab.is_new())
+        .map(|tab| tab.id)
+    {
         Some(new) => tabs.select(new),
         None => {
             tabs.open(Tab::new(id(), ""));
@@ -387,13 +418,30 @@ mod tests {
         let mut tabs = Tabs::default();
         let login = Tab::drawn(1, "https://app.test/login", Drawn::Editor, None);
         tabs.open(login.clone());
-        assert!(to_new_tab(&mut tabs, || 2));
+        assert!(to_new_tab(&mut tabs, is_on_none, || 2));
         assert_eq!(tabs.active(), Some(2));
-        assert!(!to_new_tab(&mut tabs, || unreachable!("it is on one")));
+        assert!(!to_new_tab(&mut tabs, is_on_none, || unreachable!(
+            "it is on one"
+        )));
         tabs.select(1);
-        assert!(to_new_tab(&mut tabs, || unreachable!("there is one")));
+        assert!(to_new_tab(&mut tabs, is_on_none, || unreachable!(
+            "there is one"
+        )));
         assert_eq!(tabs.active(), Some(2));
         tabs.open(on(3, "a"));
-        assert!(!to_new_tab(&mut tabs, || unreachable!("it is at work")));
+        assert!(!to_new_tab(&mut tabs, is_on_none, || unreachable!(
+            "it is at work"
+        )));
+        // Somebody else who signs in on it starts on a new tab all the same.
+        let any = |tab: &Tab| tab.drawn == Some(Drawn::Editor);
+        assert!(to_new_tab(&mut tabs, any, || unreachable!("there is one")));
+        assert_eq!((tabs.active(), tabs.list().len()), (Some(2), 3));
+    }
+
+    #[test]
+    fn whoever_signs_in_again_is_no_other() {
+        assert!(is_other("Ann@a.test"));
+        assert!(!is_other("ann@a.test"));
+        assert!(is_other("bob@a.test"));
     }
 }

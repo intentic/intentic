@@ -1,0 +1,230 @@
+/// Whether anybody is at the screen, as sway tells its clients (`ext-idle-notify-v1`): a key, the pointer, a touch, and
+/// for the longer watch also a program that asks for the screen to stay on (a video, a call, a full screen). The words
+/// are [[ic.os.screen.wayland]]'s, on a connection of its own.
+namespace ic.os.rest.idle
+
+/// What is watched for.
+@derive(Copy, Eq, Show)
+pub enum Watch {
+    /// Nobody there, and nothing asking for the screen.
+    Idle,
+    /// No input, whatever is on the screen.
+    Input,
+}
+
+/// Nobody has been there for the time asked, or somebody is again.
+@derive(Copy, Eq, Show)
+pub struct Told { watch: Watch, quiet: bool }
+
+/// The connection. It has to reach [[Idling.close]].
+pub linear struct Ear {
+    priv fds: Vec<std.os.Fd> = []
+    priv arrived: std.bytes.Bytes
+    priv next: u32 = FIRST_FREE
+    /// The watches that stand, by our number for each.
+    priv idle: u32 = 0
+    priv input: u32 = 0
+}
+
+pub fn Ear.raw(ear: Ear) -> Option<i32> { if ear.fds.is_empty() { .None } else { .Some(ear.fds[0].borrow().raw_fd()) } }
+
+pub service Idling {
+    /// Connects to this session's compositor.
+    fn connect() -> Ear fails { ic.Fail };
+    /// Watches for `ms` without anybody from now on, in the place of the same watch before it; none watches no more.
+    fn watch(mut ear: Ear, what: Watch, ms: Option<u32>) fails { ic.Fail };
+    /// What it has said since the last time. Fails once it is gone.
+    fn heard(mut ear: Ear) -> Vec<Told> fails { ic.Fail };
+    fn close(move ear: Ear);
+}
+
+/// Our numbers, in the order they are first used: sway ends a connection that leaves one out.
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+const ALL_SAID: u32 = 3
+const NOTIFIER: u32 = 4
+const SEAT: u32 = 5
+const FIRST_FREE: u32 = 6
+
+const NOTIFIER_NAME: str = "ext_idle_notifier_v1"
+const SEAT_NAME: str = "wl_seat"
+/// The version that can watch input alone.
+const NOTIFIER_VERSION: u32 = 2
+
+const DISPLAY_SYNC: u32 = 0
+const DISPLAY_GET_REGISTRY: u32 = 1
+const DISPLAY_ERROR: u32 = 0
+const REGISTRY_BIND: u32 = 0
+const REGISTRY_GLOBAL: u32 = 0
+const GET_IDLE: u32 = 1
+const GET_INPUT: u32 = 2
+const WATCH_DESTROY: u32 = 0
+const IDLED: u32 = 0
+const RESUMED: u32 = 1
+
+const ANSWER_LIMIT: std.time.Duration = std.time.seconds(10)
+
+fn words(all: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for one in all { ic.os.screen.wayland.push_word(mut out, one) }
+    out
+}
+
+/// Asks for a global by its name in the registry.
+fn binding(name: u32, interface: str, version: u32, as_number: u32) -> Vec<u8> {
+    let said = words([name])
+    ic.os.screen.wayland.push_text(mut said, interface)
+    said.push_bytes(words([version, as_number]))
+    let out: Vec<u8> = []
+    ic.os.screen.wayland.push_message(mut out, REGISTRY, REGISTRY_BIND, said)
+    out
+}
+
+/// What it says once it knows what sway has: which notifier, and whose input.
+fn bindings(notifier: u32, seat: u32) -> Vec<u8> {
+    let out = binding(notifier, NOTIFIER_NAME, NOTIFIER_VERSION, NOTIFIER)
+    out.push_bytes(binding(seat, SEAT_NAME, 1, SEAT))
+    out
+}
+
+/// What it says first: tell me all you have, and when that was all.
+fn greeting() -> Vec<u8> {
+    let out: Vec<u8> = []
+    ic.os.screen.wayland.push_message(mut out, DISPLAY, DISPLAY_GET_REGISTRY, words([REGISTRY]))
+    ic.os.screen.wayland.push_message(mut out, DISPLAY, DISPLAY_SYNC, words([ALL_SAID]))
+    out
+}
+
+/// What a change of a watch says: the one before let go of, and the new one asked for.
+fn asking(what: Watch, before: u32, number: u32, ms: Option<u32>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if before != 0 { ic.os.screen.wayland.push_message(mut out, before, WATCH_DESTROY, []) }
+    if ms is .Some(time) {
+        let asked = if what is .Idle { GET_IDLE } else { GET_INPUT }
+        ic.os.screen.wayland.push_message(mut out, NOTIFIER, asked, words([number, time, SEAT]))
+    }
+    out
+}
+
+/// What a message says of the watches that stand. One let go of may still have had a word on its way.
+fn Ear.take(ear: Ear, message: ic.os.screen.wayland.Message) -> Option<Told> fails { ic.Fail } {
+    if message.object == DISPLAY && message.said == DISPLAY_ERROR {
+        let why = ic.os.screen.wayland.text_at(message.arguments[..], 8) ?? ""
+        fail ic.Fail { said: "sway refused to say whether anybody is there: $why" }
+    }
+    if message.said != IDLED && message.said != RESUMED || message.object < FIRST_FREE { return .None }
+    let quiet = message.said == IDLED
+    if message.object == ear.idle { return .Some(Told { watch: .Idle, quiet }) }
+    if message.object == ear.input { return .Some(Told { watch: .Input, quiet }) }
+    .None
+}
+
+pub layer Idling.Live: Idling needs { ic.os.kernel.Native, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Unix } {
+    fn connect() -> Ear fails { ic.Fail } {
+        let ear = Ear { fds: [ic.os.screen.wayland.opened()?], arrived: std.bytes.Bytes.new() }
+        errdefer shut(move ear)
+        ear.send(greeting())?
+        let (notifier, seat) = (0u32, 0u32)
+        let end = std.sys.Clock.now() + ANSWER_LIMIT.ns.to_u64()
+        let done = false
+        while !done {
+            let now = std.sys.Clock.now()
+            if now >= end { fail ic.Fail { said: "sway does not answer" } }
+            ear.read(end - now)?
+            while ic.os.screen.wayland.take_message(mut ear.arrived)? is .Some(message) {
+                if message.object == ALL_SAID { done = true }
+                if message.object != REGISTRY || message.said != REGISTRY_GLOBAL { continue }
+                let name = ic.os.screen.wayland.word_at(message.arguments[..], 0) ?? 0
+                let interface = ic.os.screen.wayland.text_at(message.arguments[..], 4) ?? ""
+                if interface == NOTIFIER_NAME { notifier = name }
+                if interface == SEAT_NAME { seat = name }
+            }
+        }
+        if notifier == 0 || seat == 0 { fail ic.Fail { said: "this sway does not say whether anybody is there" } }
+        ear.send(bindings(notifier, seat))?
+        ear
+    }
+
+    fn watch(mut ear: Ear, what: Watch, ms: Option<u32>) fails { ic.Fail } {
+        let before = if what is .Idle { ear.idle } else { ear.input }
+        let number = if ms is .Some(_) { ear.number() } else { 0 }
+        if what is .Idle { ear.idle = number } else { ear.input = number }
+        let asked = asking(what, before, number, ms)
+        if !asked.is_empty() { ear.send(asked)? }
+    }
+
+    fn heard(mut ear: Ear) -> Vec<Told> fails { ic.Fail } {
+        ear.read(0)?
+        let told: Vec<Told> = []
+        while ic.os.screen.wayland.take_message(mut ear.arrived)? is .Some(message) {
+            if ear.take(message)? is .Some(one) { told.push(one) }
+        }
+        told
+    }
+
+    fn close(move ear: Ear) { shut(move ear) }
+}
+
+/// Numbers are not given out again: a session changes its watches a few hundred times a day.
+priv fn Ear.number(mut ear: Ear) -> u32 {
+    ear.next += 1
+    ear.next - 1
+}
+
+priv fn Ear.send(mut ear: Ear, bytes: [u8]) needs { ic.os.kernel.Native } fails { ic.Fail } {
+    let sent = try ic.os.kernel.Native.send_fds(ear.raw() ?? -1, bytes, [])
+    if !(sent is .Ok(count) && count == bytes.len().to_i64()) { fail ic.Fail { said: "sway does not take what it is told" } }
+}
+
+/// What has come, waiting at most `within` nanoseconds for the first of it.
+priv fn Ear.read(mut ear: Ear, within: u64) needs { std.os.Libc, std.sys.Clock } fails { ic.Fail } {
+    let got = try { std.sys.read_fd_within(ear.raw() ?? -1, "sway", mut ear.arrived, within, false)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => return,
+        e => fail ic.Fail { said: bounded.words(e.kind) },
+    }
+    if got == 0 { fail ic.Fail { said: "sway closed the connection" } }
+}
+
+priv fn shut(move ear: Ear) needs { std.sys.Net } {
+    let Ear { fds, .. } = move ear
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+/// How a test sees what was watched for, and says what came of it.
+pub shareable service Nobody {
+    /// Every change of a watch, oldest first: `idle 300000`, `input 500`, `input none`.
+    fn watched() -> Vec<str>;
+    /// Said the next time the program listens.
+    fn tells(told: Told);
+}
+
+priv struct Room {
+    watched: Vec<str> = []
+    told: Vec<Told> = []
+}
+
+/// A screen nobody sits at but the test.
+pub layer Idling.Scripted: Idling, Nobody needs {} {
+    let room: std.sync.Shared<std.sync.Mutex<Room>> = std.sync.Shared.new_mutex<Room>(Room {})
+
+    fn watched() -> Vec<str> { room.with_mutex { r => r.watched.clone() } }
+    fn tells(told: Told) { room.with_mutex { mut r => r.told.push(told) } }
+
+    fn connect() -> Ear fails { ic.Fail } { Ear { arrived: std.bytes.Bytes.new() } }
+    fn watch(mut ear: Ear, what: Watch, ms: Option<u32>) fails { ic.Fail } {
+        let name = if what is .Idle { "idle" } else { "input" }
+        let time = if ms is .Some(n) { "$n" } else { "none" }
+        room.with_mutex { mut r => r.watched.push("$name $time") }
+    }
+    fn heard(mut ear: Ear) -> Vec<Told> fails { ic.Fail } {
+        room.with_mutex { mut r =>
+            let all = r.told.clone()
+            r.told.clear()
+            all
+        }
+    }
+    fn close(move ear: Ear) {
+        let Ear { fds, .. } = move ear
+        for fd in move fds { let _ = std.os.into_raw(move fd) }
+    }
+}

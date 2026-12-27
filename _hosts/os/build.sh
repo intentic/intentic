@@ -9,6 +9,7 @@
 #                that runs containers, knows nothing of sandboxes and takes no newer release
 # OS_APP         the desktop app's .deb for the desktop edition (default: the newest release, fetched at every build)
 # OS_NO_FIRMWARE=1  leave the firmware out: a small image for virtual machines
+# OS_NO_NVIDIA=1    leave NVIDIA's driver out, half a gigabyte to fetch: for virtual machines too
 # and what image/assemble.sh takes: OS_EDITION (server or desktop), OS_VERSION, OS_CHANNEL, OS_REPOSITORY, OS_SIGN_KEY, OS_SIGN_CERT,
 # OS_RELEASE_CERT, OS_RELEASE_SLH_KEY, OS_HARNESS, OS_EXTRA_CMDLINE
 #
@@ -45,9 +46,12 @@ fi
 
 # Both before either is read: the first brings a PATH of its own, without Nix on it.
 nix-build -Q "$here/nix" -A env -o "$work/env" > /dev/null
+[ -n "${OS_NO_NVIDIA:-}" ] || nix-build -Q "$here/nix" -A nvidiaEnv -o "$work/nvidia-env" > /dev/null
 [ "${OS_EDITION:-}" != desktop ] || nix-build -Q "$here/nix" -A desktopEnv --argstr app "${OS_APP:-}" -o "$work/desktop-env" > /dev/null
 # shellcheck source=/dev/null
 . "$work/env"
+# shellcheck source=/dev/null
+[ -n "${OS_NO_NVIDIA:-}" ] || . "$work/nvidia-env"
 # shellcheck source=/dev/null
 [ "${OS_EDITION:-}" != desktop ] || . "$work/desktop-env"
 
@@ -73,6 +77,19 @@ if [ "$(cat "$work/kernel.built" 2> /dev/null)" != "$want" ]; then
   [ ! -s "$KERNEL_OUT/config.missed" ] || exit 1
   "$here/kernel/build-kernel.sh" "$KERNEL_SRC" "$KERNEL_OUT" modules > "$work/kernel.log" 2>&1 || { tail -30 "$work/kernel.log"; exit 1; }
   echo "$want" > "$work/kernel.built"
+  rm -f "$work/nvidia.built"
+fi
+
+# ---- NVIDIA's modules, for this kernel and signed with its key
+export NVIDIA_MODULES=$work/nvidia
+if [ -z "${OS_NO_NVIDIA:-}" ]; then
+  want=$want-$(sum "$here/kernel/build-nvidia.sh" <(echo "$NVIDIA_SOURCE $NVIDIA_CARDS"))
+  if [ "$(cat "$work/nvidia.built" 2> /dev/null)" != "$want" ]; then
+    rm -f "$work/nvidia.built"
+    "$here/kernel/build-nvidia.sh" "$NVIDIA_SOURCE" "$KERNEL_SRC" "$KERNEL_OUT" "$NVIDIA_CARDS" "$work/nvidia-src" "$NVIDIA_MODULES" \
+      > "$work/nvidia.log" 2>&1 || { tail -30 "$work/nvidia.log"; exit 1; }
+    echo "$want" > "$work/nvidia.built"
+  fi
 fi
 
 # ---- the base
@@ -84,7 +101,8 @@ rm -rf "$work/base-src" && cp -r "$here/base" "$work/base-src" && rm -rf "$work/
 
 [ -z "${OS_NO_FIRMWARE:-}" ] || OS_FIRMWARE=""
 if [ "${OS_ONLY:-}" = inputs ]; then
-  { cat "$work/env"; [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
+  { cat "$work/env"; [ -n "${OS_NO_NVIDIA:-}" ] || { cat "$work/nvidia-env"; echo "export NVIDIA_MODULES=$NVIDIA_MODULES"; }
+    [ "${OS_EDITION:-}" != desktop ] || cat "$work/desktop-env"; printf 'export KERNEL_SRC=%s KERNEL_OUT=%s BASE=%s OS_FIRMWARE=%s\n' "$KERNEL_SRC" "$KERNEL_OUT" "$BASE" "$OS_FIRMWARE"; } > "$work/inputs"
   exit 0
 fi
 "$here/image/assemble.sh" "$1"

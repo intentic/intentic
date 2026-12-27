@@ -120,6 +120,24 @@
     { "battery": true, "percent": null, "charging": null },
     { "battery": false, "percent": null, "charging": null }
   ],
+  "powerState": [
+    {
+      "screen": "on", "locked": false, "darkAfterMinutes": 5, "lid": "open", "whenLidClosed": "rest", "onBattery": false,
+      "canSleep": true, "sleeping": null, "nextWakeAt": 1798426710000
+    },
+    {
+      "screen": "dark", "locked": true, "darkAfterMinutes": null, "lid": "closed", "whenLidClosed": "sleep", "onBattery": true,
+      "canSleep": true, "sleeping": { "since": 1798400000000, "holding": "work" }, "nextWakeAt": null
+    },
+    {
+      "screen": null, "locked": false, "darkAfterMinutes": 5, "lid": null, "whenLidClosed": "rest", "onBattery": false,
+      "canSleep": false, "sleeping": null, "nextWakeAt": null
+    }
+  ],
+  "lockStatus": [
+    { "enabled": false, "ask": true },
+    { "enabled": true, "ask": false }
+  ],
   "displayList": [
     {
       "outputs": [
@@ -179,6 +197,32 @@
     { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0, "acceleration": true }, "highVisibility": false },
     { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40, "acceleration": false }, "highVisibility": true },
     { "touchpad": null, "mouse": null, "highVisibility": false }
+  ],
+  "brightness": [
+    { "panel": "eDP-1", "percent": 59 },
+    { "panel": null, "percent": null }
+  ],
+  "bluetooth": [
+    {
+      "adapter": true,
+      "enabled": true,
+      "devices": [
+        { "address": "AC:DE:48:00:11:22", "name": "WH-1000XM5", "kind": "headphones", "paired": true, "connected": true, "battery": 80 },
+        { "address": "AC:DE:48:00:11:24", "name": "MX Master 3S", "kind": "mouse", "paired": true, "connected": false, "battery": null },
+        { "address": "AC:DE:48:00:11:23", "name": "Keychron K3", "kind": "keyboard", "paired": false, "connected": false, "battery": null }
+      ]
+    },
+    { "adapter": true, "enabled": false, "devices": [] },
+    { "adapter": false, "enabled": false, "devices": [] }
+  ],
+  "bluetoothPairing": [
+    { "ask": "type", "code": "042917" },
+    { "ask": "compare", "code": "731508" },
+    { "device": { "address": "AC:DE:48:00:11:23", "name": "Keychron K3", "kind": "keyboard", "paired": true, "connected": true, "battery": 65 } }
+  ],
+  "barBluetooth": [
+    { "enabled": true, "connected": [{ "name": "WH-1000XM5", "kind": "headphones", "battery": 80 }] },
+    { "enabled": false, "connected": [] }
   ],
   "clockStatus": [
     { "timezone": "Europe/Warsaw", "synced": true },

@@ -110,8 +110,8 @@ export interface OsQuestion {
 /** The question on screen, which System settings draws; none while nothing is asked. */
 export const osQuestion = shallowRef<OsQuestion | undefined>(undefined);
 
-/** Put a question up, and what the reader said to it. A second one asked meanwhile answers the first with a no. */
-const agreed = (question: Omit<OsQuestion, `answer`>): Promise<boolean> =>
+/** Put a question up, and what the reader said to it (this file's, and power.ts's before a sleep). A second one asked meanwhile answers the first with a no. */
+export const agreed = (question: Omit<OsQuestion, `answer`>): Promise<boolean> =>
     new Promise((resolve) => {
         osQuestion.value?.answer(false);
         osQuestion.value = {
@@ -219,7 +219,11 @@ export const switchOsChannel = (channel: IntenticOsChannel): Promise<void> =>
         `channel`,
         false,
         () => osChannel(channel),
-        { title: t(`desktop.os.confirm.channelTitle.${channel}`), body: t(`desktop.os.confirm.channel.${channel}`), ok: t(`desktop.os.confirm.switch`) },
+        {
+            title: t(`desktop.os.confirm.channelTitle.${channel}`),
+            body: t(`desktop.os.confirm.channel.${channel}`),
+            ok: t(`desktop.os.confirm.switch`),
+        },
         channel,
     );
 

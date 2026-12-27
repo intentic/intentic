@@ -35,12 +35,7 @@ fn read() -> Result<Value, String> {
     }
     serde_json::from_str::<Value>(&ran.stdout)
         .ok()
-        .filter(|value| {
-            value["enabled"].is_boolean()
-                && value["idleMinutes"]
-                    .as_u64()
-                    .is_some_and(|n| (1..=240).contains(&n))
-        })
+        .filter(|value| value["enabled"].is_boolean() && value["ask"].is_boolean())
         .ok_or_else(|| "The screen lock did not answer with its settings.".into())
 }
 
@@ -98,12 +93,10 @@ pub async fn os_lock_off() -> Result<Value, String> {
         .map_err(|_| "The screen lock could not be changed.")?
 }
 
+/// Go without a PIN: whoever sits here is asked for one no more.
 #[tauri::command]
-pub async fn os_lock_idle(minutes: u16) -> Result<Value, String> {
-    if !(1..=240).contains(&minutes) {
-        return Err("Choose between 1 and 240 minutes.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || change(&["idle", &minutes.to_string()], None))
+pub async fn os_lock_skip() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| change(&["skip"], None))
         .await
         .map_err(|_| "The screen lock could not be changed.")?
 }

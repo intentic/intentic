@@ -204,6 +204,10 @@ impl crate::seams::Screen for Answers {
         link_card::close(app);
     }
 
+    fn account_changed(&self, app: &tauri::AppHandle) {
+        status::ask_pin(app);
+    }
+
     fn drives(&self) -> Vec<(String, std::path::PathBuf)> {
         crate::os_settings::mounted_drives()
     }

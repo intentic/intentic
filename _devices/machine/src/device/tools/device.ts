@@ -4,6 +4,7 @@ import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { calling, type Indicator, machineIndicator } from "../indicator.js";
 import { assertScope, ScopeError } from "../policy.js";
+import { reachIntenticOsScreen } from "./os/power.js";
 import { assertNoDeviceGrant, assertNoSandboxPower, assertNoScreenTrust, destructiveClasses } from "./shell.js";
 
 // GUI work for what has no command-line way in. The tools are @intentic/desktop-automation's (screen-tools.ts), shared with
@@ -67,10 +68,17 @@ const deviceGate = (indicator: () => Indicator): ScreenGate<DeviceScopes> => ({
 
 // The screen tools over this machine's desktop. What the agent has been shown of it (every screenshot's frame, the refs of
 // the newest element listing) is kept for the process's life, one record since every link drives the same one screen.
-export const deviceScreen = (screen: () => Desktop, indicator: () => Indicator = machineIndicator) =>
+export const deviceScreen = (
+    screen: () => Desktop,
+    indicator: () => Indicator = machineIndicator,
+    reach: () => Promise<void> = reachIntenticOsScreen,
+) =>
     screenTools(
         {
-            open: async () => ({ screen: screen() }),
+            open: async () => {
+                await reach();
+                return { screen: screen() };
+            },
             frames: new FrameLog(),
             refs: new ElementRefs(),
             pointerTool: "device",

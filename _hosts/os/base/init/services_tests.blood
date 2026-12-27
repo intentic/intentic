@@ -13,8 +13,8 @@ priv fn runs(edition: str, name: str) -> bool {
 }
 
 test "the desktop has a screen of its own and the server has none" {
-    for name in ["welcome", "buttons", "engine", "watchdog", "enroll"] { assert runs("desktop", name.clone()) && runs("server", name.clone()) }
-    for name in ["seat", "session", "ahead"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
+    for name in ["welcome", "buttons", "engine", "watchdog", "enroll", "power", "rest", "brightness"] { assert runs("desktop", name.clone()) && runs("server", name.clone()) }
+    for name in ["seat", "session", "ahead", "bluetooth"] { assert runs("desktop", name.clone()) && !runs("server", name.clone()) }
 }
 
 test "a disk's size reads as its box says it" {

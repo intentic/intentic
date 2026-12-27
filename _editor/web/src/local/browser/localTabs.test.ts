@@ -41,6 +41,16 @@ it.each<[string, LocalBrowserState, ReturnType<typeof pressedOf>]>([
     [`F9`, THREE, undefined],
     [`F9`, state(1, tab(1, { readable: true })), { act: { do: `read`, id: 1, on: true } }],
     [`F9`, state(1, tab(1, { reading: { at: 2.5, here: true } })), { act: { do: `read`, id: 1, on: false } }],
+    [`Ctrl+f`, THREE, { act: { do: `find`, id: 2 } }],
+    [`F3`, THREE, { act: { do: `findStep`, id: 2, back: false } }],
+    [`Shift+F3`, THREE, { act: { do: `findStep`, id: 2, back: true } }],
+    [`Ctrl+g`, THREE, { act: { do: `findStep`, id: 2, back: false } }],
+    [`Ctrl+Shift+G`, THREE, { act: { do: `findStep`, id: 2, back: true } }],
+    // A sandbox has a search of its own, and a new tab, a program or a page that died have no words.
+    [`Ctrl+f`, state(1, tab(1, { drawn: `editor`, sandbox: `shop` })), undefined],
+    [`F3`, state(1, tab(1, { url: `` })), undefined],
+    [`Ctrl+f`, state(1, tab(1, { program: `folder` })), undefined],
+    [`Ctrl+f`, state(1, tab(1, { crashed: true })), undefined],
     // Typing, and the chords it does not know, are the page's.
     [`t`, THREE, undefined],
     [`Shift+T`, THREE, undefined],

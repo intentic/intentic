@@ -1,0 +1,281 @@
+/// The rules of the screen's rest and of the machine's sleep, over what has happened. Nothing here touches the machine:
+/// [[Mind.turn]] answers what is to be done, and [[ic.os.rest.serve]] does it.
+namespace ic.os.rest
+
+/// What its owner chose.
+@derive(Copy, Eq, Show)
+pub struct Choices {
+    /// After how many minutes with nobody at it the screen goes dark; none for never.
+    dark_after: Option<u16> = .Some(DARK_AFTER)
+    /// The lid closed puts the machine to sleep, rather than only the screen.
+    lid_sleeps: bool = false
+}
+
+pub const DARK_AFTER: u16 = 5
+
+/// How soon a dark screen takes a touch for a person's: the hand that turned it off is still leaving the mouse.
+const SETTLED_MS: u64 = 2000
+/// How long a lock screen stays lit with nobody typing. Nothing is on it to look at.
+const LOCKED_LIT_MS: u32 = 60_000
+/// A power button is a key as well, which lights the screen before the press itself is heard.
+const SAME_PRESS_MS: u64 = 1500
+/// The pause in the input after which the next touch is news.
+const PAUSE_MS: u32 = 500
+
+/// What happened.
+@derive(Copy, Eq, Show)
+enum Happened {
+    /// Nobody has touched it for the time chosen, and nothing on it asks for the screen to stay on.
+    Idle,
+    /// Somebody does again.
+    Busy,
+    /// The first touch since the screen was watched for one.
+    Touched,
+    /// None for as long as a lit lock screen waits.
+    Untouched,
+    /// `first` when this is only being found out.
+    Lid { closed: bool, first: bool },
+    /// Whether a monitor other than the machine's own panel is on.
+    Docked { yes: bool },
+    Pressed,
+    Locked { yes: bool },
+    /// A microphone is in use, or no more.
+    Call { yes: bool },
+    /// Asked for by its owner, an agent or a program.
+    Rest,
+    Wake,
+    Sleep { at_quiet: bool },
+}
+
+/// What is to be done about it, in this order.
+@derive(Copy, Eq, Show)
+enum Step { Lock, Dark, Light, PanelOff, PanelOn }
+
+/// The wish that the machine sleeps, which lasts until a person comes.
+@derive(Copy, Eq, Show)
+struct Away {
+    /// When it began, and when the hardware last woke, in milliseconds since 1970.
+    since: u64
+    woke: Option<u64> = .None
+    by_lid: bool = false
+    /// Not before the sandboxes are quiet: an agent that asks is at work itself.
+    at_quiet: bool = false
+}
+
+struct Mind {
+    choices: Choices = Choices {}
+    dark: bool = false
+    locked: bool = false
+    lid_closed: bool = false
+    docked: bool = false
+    /// The machine's own panel is off because the lid is closed over it.
+    panel_away: bool = false
+    /// Another monitor has been on since the lid closed. Some let go of the cable while they are dark.
+    by_dock: bool = false
+    idle: bool = false
+    call: bool = false
+    away: Option<Away> = .None
+    /// When the screen last went dark and lit, on the clock that never goes back.
+    dark_at: u64 = 0
+    lit_at: Option<u64> = .None
+}
+
+/// Whether the lid lies on the only screen there is.
+fn Mind.covered(mind: Mind) -> bool { mind.lid_closed && !mind.docked }
+
+/// What input is watched for: the first touch of a screen that is dark or of a machine about to sleep, or nobody at a lit
+/// lock screen. In milliseconds without any.
+fn Mind.watches(mind: Mind) -> Option<u32> {
+    if mind.dark || mind.away is .Some(_) { return .Some(PAUSE_MS) }
+    if mind.choices.dark_after is .Some(_) && (mind.locked || mind.covered()) { return .Some(LOCKED_LIT_MS) }
+    .None
+}
+
+/// What to do about something that happened at `at` on the clock that never goes back, `now` by the wall's.
+fn Mind.turn(mut mind: Mind, what: Happened, at: u64, now: u64) -> Vec<Step> {
+    match what {
+        .Idle => {
+            mind.idle = true
+            if mind.call || mind.dark { [] } else { mind.rest(at) }
+        },
+        .Busy => {
+            mind.idle = false
+            mind.touched(at)
+        },
+        .Touched => mind.touched(at),
+        .Untouched => if !mind.dark && mind.away is .None && mind.watches() is .Some(_) { mind.rest(at) } else { [] },
+        .Call { yes } => {
+            mind.call = yes
+            if !yes && mind.idle && !mind.dark { mind.rest(at) } else { [] }
+        },
+        .Lid { closed, first } => mind.lid(closed, first, at, now),
+        .Docked { yes } => mind.monitors(yes, at, now),
+        .Locked { yes } => {
+            mind.locked = yes
+            []
+        },
+        .Pressed => {
+            if mind.dark { return mind.light(at) }
+            if mind.lit_at is .Some(lit) && at < lit + SAME_PRESS_MS { return [] }
+            mind.rest(at)
+        },
+        .Rest => mind.rest(at),
+        .Wake => mind.light(at),
+        .Sleep { at_quiet } => {
+            mind.away = .Some(Away { since: now, at_quiet })
+            mind.rest(at)
+        },
+    }
+}
+
+priv fn Mind.touched(mut mind: Mind, at: u64) -> Vec<Step> {
+    // The hand still leaving, or something laid on the closed machine.
+    if at < mind.dark_at + SETTLED_MS || mind.covered() && !mind.by_dock { return [] }
+    if mind.dark { return mind.light(at) }
+    mind.away = .None
+    []
+}
+
+priv fn Mind.rest(mut mind: Mind, at: u64) -> Vec<Step> {
+    mind.dark_at = at
+    if mind.dark { return [] }
+    mind.dark = true
+    [.Lock, .Dark]
+}
+
+/// Somebody is there, so the machine is not to sleep any more.
+priv fn Mind.light(mut mind: Mind, at: u64) -> Vec<Step> {
+    mind.away = .None
+    mind.lit_at = .Some(at)
+    if !mind.dark { return [] }
+    mind.dark = false
+    [.Light]
+}
+
+priv fn Mind.lid(mut mind: Mind, closed: bool, first: bool, at: u64, now: u64) -> Vec<Step> {
+    if mind.lid_closed == closed { return [] }
+    mind.lid_closed = closed
+    mind.by_dock = closed && mind.docked
+    if closed { return mind.shut(first, at, now) }
+    let steps: Vec<Step> = if mind.panel_away { [.PanelOn] } else { [] }
+    mind.panel_away = false
+    for step in mind.light(at) { steps.push(step) }
+    steps
+}
+
+/// The lid is closed: over the only screen, or beside others that go on.
+priv fn Mind.shut(mut mind: Mind, first: bool, at: u64, now: u64) -> Vec<Step> {
+    if mind.docked {
+        mind.panel_away = true
+        return [.PanelOff]
+    }
+    // A machine that was started with its lid closed was started to work.
+    if mind.choices.lid_sleeps && !first { mind.away = .Some(Away { since: now, by_lid: true }) }
+    mind.rest(at)
+}
+
+priv fn Mind.monitors(mut mind: Mind, docked: bool, at: u64, now: u64) -> Vec<Step> {
+    if mind.docked == docked { return [] }
+    mind.docked = docked
+    if !mind.lid_closed { return [] }
+    if docked {
+        mind.panel_away = true
+        mind.by_dock = true
+        let steps: Vec<Step> = [.PanelOff]
+        // A monitor comes and goes when the hardware wakes, which is nobody's doing.
+        if mind.away is .None { for step in mind.light(at) { steps.push(step) } }
+        return steps
+    }
+    let steps: Vec<Step> = if mind.panel_away { [.PanelOn] } else { [] }
+    mind.panel_away = false
+    if mind.dark { return steps }
+    for step in mind.shut(false, at, now) { steps.push(step) }
+    steps
+}
+
+/// The hardware is awake again. By its clock the screen stays dark; a person finds it lit, unless the lid is closed.
+fn Mind.woke(mut mind: Mind, by_person: bool, at: u64, now: u64) -> Vec<Step> {
+    let .Some(away) = mind.away else { return [] }
+    if by_person && !mind.covered() {
+        let steps = mind.light(at)
+        // Still wished for: a machine that a cat woke sleeps again. The first touch from now on ends it.
+        mind.away = .Some(Away { woke: .Some(now), ..away })
+        mind.dark_at = 0
+        return steps
+    }
+    mind.away = .Some(Away { woke: .Some(now), ..away })
+    []
+}
+
+// When to sleep, and until when.
+
+/// What the sandboxes here say of themselves ([[ic.os.rest.due]]).
+@derive(Copy, Eq, Show)
+struct Work {
+    /// An agent is at work, or a person is in one of them.
+    working: bool = false
+    /// One has not said anything for minutes. It is given a moment after a sleep.
+    unheard: bool = false
+    /// One is being updated or moved.
+    held: bool = false
+    /// One that sleeps is due to be started now (`ic sandbox wakes`).
+    starts: bool = false
+    /// The soonest thing any of them has promised, by the wall's clock.
+    due: Option<u64> = .None
+}
+
+/// Why it does not sleep yet.
+@derive(Copy, Eq, Show)
+enum Holds { Update, Due, Work, Woken }
+
+fn Holds.word(holds: Holds) -> str {
+    match holds { .Update => "update", .Due => "due", .Work => "work", .Woken => "woken" }
+}
+
+@derive(Copy, Eq, Show)
+enum Next {
+    /// Until then, or until a person comes.
+    Sleep { until: Option<u64> },
+    /// It is asked again after this long, in milliseconds.
+    Wait { ms: u64, holds: Holds },
+}
+
+/// How long before what is due it is awake: its clock, its network and a sandbox's own start take their time.
+const LEAD_MS: u64 = 90_000
+/// A sleep shorter than this is not worth the way there and back.
+const SHORTEST_MS: u64 = 90_000
+/// How long something due has to have begun by itself, since from then on it is work.
+const BEGINS_MS: u64 = 120_000
+/// How often it looks again whether they are quiet.
+const LOOK_MS: u64 = 20_000
+/// How long it is awake at least after its own clock woke it, and after a person may have.
+const AWAKE_MS: u64 = 60_000
+const PERSON_MS: u64 = 120_000
+/// Long enough for a sandbox to say how it is again after a sleep.
+const SAYS_MS: u64 = 4 * 60_000
+
+/// Whether to sleep now. `lit` is a screen that a person may be coming to, and `charge` how full a battery is that the
+/// machine runs on.
+fn Away.next(away: Away, now: u64, work: Work, lit: bool, charge: Option<u64>) -> Next {
+    if work.held { return .Wait { ms: LOOK_MS, holds: .Update } }
+    if work.due is .Some(due) && now < due + BEGINS_MS && due < now + LEAD_MS + SHORTEST_MS {
+        return .Wait { ms: std.num.min(due + BEGINS_MS - now, LOOK_MS), holds: .Due }
+    }
+    if away.woke is .Some(woke) {
+        // The base takes two looks at a battery before it says that it is empty.
+        let least = if lit { PERSON_MS } else { AWAKE_MS }
+        if now < woke + least { return .Wait { ms: woke + least - now, holds: .Woken } }
+    }
+    let quiet_first = away.at_quiet || away.woke is .Some(_)
+    let speaks_soon = work.unheard && now < (away.woke ?? away.since) + SAYS_MS
+    if quiet_first && (work.working || speaks_soon) { return .Wait { ms: LOOK_MS, holds: .Work } }
+    let due: Option<u64> = if work.due is .Some(at) && at > now { .Some(at - LEAD_MS) } else { .None }
+    let look: Option<u64> = if charge is .Some(percent) { .Some(now + looks_after(percent)) } else { .None }
+    .Sleep { until: if due is .Some(at) && look is .Some(by) { .Some(std.num.min(at, by)) } else if due is .Some(_) { due } else { look } }
+}
+
+/// How long a machine asleep on its battery may go without a look at it. Asleep it uses a percent an hour or two.
+fn looks_after(percent: u64) -> u64 {
+    let minutes: u64 = if percent > 20 { 240 } else if percent > 8 { 60 } else { 20 }
+    minutes * 60_000
+}

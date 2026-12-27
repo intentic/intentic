@@ -1,6 +1,10 @@
 #!/bin/sh
 # keep <program> [arguments]: starts a program of the session again whenever it ends, at once after a run of 10 s or
 # more, and a little later each time it fails fast (1 s doubling to 30 s).
+if [ -n "$OS_APPS_LEAVE_NVIDIA" ]; then
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json VK_LOADER_DRIVERS_DISABLE='*nvidia*'
+    unset LD_LIBRARY_PATH OS_APPS_LEAVE_NVIDIA
+fi
 delay=0
 while [ -S "$SWAYSOCK" ]; do
     started=$(date +%s)

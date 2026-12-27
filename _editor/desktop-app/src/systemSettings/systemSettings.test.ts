@@ -3,11 +3,21 @@ import { IntenticOsSettingsSectionSchema } from "@intentic/sandbox-contract/sche
 import { askedSection, SECTIONS, sectionsHere } from "./systemSettings";
 
 it(`opens at the section it is asked for, and leaves the reader where they are for none or one it does not know`, () => {
-    expect([{ section: `clock` }, { section: null }, { section: `themes` }, {}, null, `clock`].map(askedSection)).toEqual([`clock`, undefined, undefined, undefined, undefined, undefined]);
+    expect([{ section: `clock` }, { section: null }, { section: `themes` }, {}, null, `clock`].map(askedSection)).toEqual([
+        `clock`,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+    ]);
 });
 
 it(`lists every section the contract names once, but for those this computer has nothing for`, () => {
     expect(SECTIONS.flat().toSorted()).toEqual([...IntenticOsSettingsSectionSchema.options].toSorted());
     // The server edition: no screen, so nothing to lock, resize, type at or hand a sandbox there.
-    expect(sectionsHere(new Set([`screens`, `keyboard`, `screen lock`, `sandbox windows`]))).toEqual([[`network`, `sound`, `clock`], [`system`]]);
+    expect(sectionsHere(new Set([`bluetooth`, `screens`, `keyboard`, `screen lock`, `sandbox windows`]))).toEqual([
+        [`network`, `sound`, `clock`],
+        [`system`],
+    ]);
 });

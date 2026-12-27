@@ -1,4 +1,5 @@
 import { t } from "@intentic/ui/i18n";
+import { useAudience } from "../../app/useAudience";
 import { here, page } from "../../lib/routes/links";
 import { modelsPath } from "../../lib/routes/modelsPath";
 import type { MarkStep } from "./tourMarks";
@@ -11,6 +12,27 @@ import type { TourAction } from "./tourState";
 // way there is made in the reader's own frame and sandbox when the words are read (lib/routes/links.ts `here`), so a
 // hint read on Home leads to the page on Home.
 
+// What a reader of plain words is told instead, where the usual words are a developer's (app/useAudience.ts).
+const PLAIN: ReadonlySet<string> = new Set([
+    `steps.work.title`,
+    `steps.work.line`,
+    `steps.land.title`,
+    `steps.land.line`,
+    `hints.openWorkspace`,
+    `hints.workRail.title`,
+    `hints.workRail.line`,
+    `hints.workHere.title`,
+    `hints.workHere.line`,
+    `hints.agentComposer.line`,
+    `hints.landCard.title`,
+    `hints.landCard.line`,
+    `panel.finishedLine`,
+    `panel.finishedWhere`,
+]);
+/** The tour's words at `key` (under `gettingStarted`), as this reader reads them. */
+export const tourWords = (key: string): string =>
+    useAudience().maker.value && PLAIN.has(key) ? t(`gettingStarted.plain.${key}`) : t(`gettingStarted.${key}`);
+
 export interface StepWords {
     readonly title: string;
     readonly line: string;
@@ -21,13 +43,13 @@ export interface StepWords {
 export const stepWords = (step: StepId): StepWords => {
     switch (step) {
         case `work`:
-            return { title: t(`gettingStarted.steps.work.title`), line: t(`gettingStarted.steps.work.line`), to: here(page.workspace()) };
+            return { title: tourWords(`steps.work.title`), line: tourWords(`steps.work.line`), to: here(page.workspace()) };
         case `agent`:
             return { title: t(`gettingStarted.steps.agent.title`), line: t(`gettingStarted.steps.agent.line`), to: here(page.agents()) };
         case `models`:
             return { title: t(`gettingStarted.steps.models.title`), line: t(`gettingStarted.steps.models.line`), to: modelsPath() };
         case `land`:
-            return { title: t(`gettingStarted.steps.land.title`), line: t(`gettingStarted.steps.land.line`), to: here(page.agents()) };
+            return { title: tourWords(`steps.land.title`), line: tourWords(`steps.land.line`), to: here(page.agents()) };
     }
 };
 
@@ -47,7 +69,7 @@ export const hintWords = (step: MarkStep, place: MarkPlace): HintWords => {
     const open = (label: string, to: string): HintWords[`action`] => ({ label, to });
     switch (`${step}:${place}`) {
         case `work:rail`:
-            return { ...words(`workRail`), action: open(t(`gettingStarted.hints.openWorkspace`), here(page.workspace())) };
+            return { ...words(`workRail`), action: open(tourWords(`hints.openWorkspace`), here(page.workspace())) };
         case `work:workspace`:
             return { ...words(`workHere`), action: { label: t(`gettingStarted.skip.work`), run: `skipWork` } };
         case `agent:composer`:
@@ -69,4 +91,4 @@ export const hintWords = (step: MarkStep, place: MarkPlace): HintWords => {
     }
 };
 
-const words = (key: string): HintWords => ({ title: t(`gettingStarted.hints.${key}.title`), line: t(`gettingStarted.hints.${key}.line`) });
+const words = (key: string): HintWords => ({ title: tourWords(`hints.${key}.title`), line: tourWords(`hints.${key}.line`) });

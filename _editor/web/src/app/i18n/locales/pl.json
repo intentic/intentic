@@ -6377,7 +6377,13 @@
         "firstPlans": {
             "title": "Który plan AI masz?",
             "line": "Twoi agenci korzystają z planu, który już masz.",
-            "other": "Inny plan, klucz API albo model lokalny"
+            "other": "Inny plan, klucz API albo model lokalny",
+            "plain": {
+                "title": "Wybierz plan AI",
+                "line": "Dzięki niemu agenci tworzą i zmieniają tu rzeczy za Ciebie: wystarczy poprosić."
+            },
+            "from": "Użyj {plan} z {name}",
+            "fromFailed": "Nie udało się przenieść tu {plan}"
         },
         "firstTasks": {
             "title": "Daj zadanie pierwszemu agentowi",
@@ -15942,8 +15948,13 @@
             "wired": "Sieć przewodowa",
             "wifiUnnamed": "Wi-Fi",
             "wifi": "Wi-Fi: {name}",
+            "bluetooth": "Bluetooth",
+            "bluetoothOff": "Bluetooth wyłączony",
+            "bluetoothTo": "Bluetooth: {names}",
+            "deviceBattery": "{name} {percent}%",
             "muted": "Dźwięk wyłączony",
             "volume": "Dźwięk {percent}%",
+            "brightness": "Jasność {percent}%",
             "battery": "Bateria {percent}%",
             "charging": "Ładowanie, {percent}%",
             "systemSettings": "Ustawienia systemu",
@@ -15953,7 +15964,10 @@
                 "waiting": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
                 "working": "{count} pracuje | {count} pracują | {count} pracuje",
                 "none": "Nic na ciebie nie czeka"
-            }
+            },
+            "batteryLeft": "Bateria: {percent}%",
+            "batteryPlugIn": "Podłącz ładowarkę.",
+            "batteryStops": "Przy 3% ten komputer się wyłączy. Jego sandboxy ruszą dalej, gdy znów go włączysz."
         },
         "appDownloads": {
             "downloaded": "Pobrano"
@@ -16203,7 +16217,7 @@
             "untitledConversation": "Rozmowa bez tytułu",
             "laneActiveEmpty": "Żaden asystent teraz nie pracuje. Zacznij rozmowę i powierz mu zadanie.",
             "laneFinishedEmpty": "Skończona praca czeka tutaj, aż na nią spojrzysz.",
-            "laneFinishedFirst": "Skończona praca czeka tu na Ciebie. Nic nie zmieni Twoich plików, dopóki tego nie przyjmiesz.",
+            "laneFinishedFirst": "Skończona praca czeka tu, żeby można było ją obejrzeć.",
             "archiveEmptied": "Archiwum opróżnione. Skończone rozmowy same trafią tu znowu po kilku spokojnych dniach.",
             "archiveNothingYet": "Nic jeszcze nie zarchiwizowano. Skończone rozmowy same trafiają tu po kilku spokojnych dniach."
         }
@@ -16899,7 +16913,13 @@
             "filesStayOnSandbox": "Pliki zostają na maszynie Twojego sandboxa — nigdzie indziej",
             "getCodeIn": "Wnieś swój kod",
             "repositoryAddress": "Adres repozytorium",
-            "workspaceAgentsReadEdit": "To jest przestrzeń robocza, którą Twoje agenty czytają i edytują. Wnieś do niej coś, a będą miały nad czym pracować."
+            "workspaceAgentsReadEdit": "To jest przestrzeń robocza, którą Twoje agenty czytają i edytują. Wnieś do niej coś, a będą miały nad czym pracować.",
+            "plain": {
+                "title": "Twoje pliki",
+                "line": "Agenci pracują na tym, co tu dodasz.",
+                "stayHere": "Twoje pliki zostają na tym komputerze",
+                "fromAddress": "Albo z adresu Git"
+            }
         },
         "workspaceMobile": {
             "addHere": "Dodaj pliki lub foldery",
@@ -16987,7 +17007,8 @@
             "selectionFolders": "{count} folder | {count} foldery | {count} folderów",
             "selectionFiles": "{count} plik | {count} pliki | {count} plików",
             "selection": "Zaznaczono: {what}",
-            "selectionWithSize": "Zaznaczono: {what} · {size}"
+            "selectionWithSize": "Zaznaczono: {what} · {size}",
+            "noFilesYet": "Nie ma jeszcze plików."
         },
         "words": {
             "cantEditHere": "Nie do edycji tutaj",
@@ -18178,10 +18199,10 @@
                 "pin": "Przypnij {name}",
                 "unpin": "Odepnij {name}",
                 "onThisPc": "Na tym komputerze",
-                "making": "Powstaje sandbox tego komputera",
+                "making": "Przygotowywanie tego komputera na aplikacje",
                 "makingFailed": "Nie udało się utworzyć sandboxa tego komputera",
                 "copyFrom": "Kopiuj z {name}",
-                "getApp": "Pobierz aplikację",
+                "askAgent": "Poproś agenta, żeby coś zrobił",
                 "copyHere": "Skopiuj {app} na ten komputer",
                 "openThere": "Otwórz {app} w {name}",
                 "openElsewhere": "Otwórz {app} gdzie indziej"
@@ -18218,6 +18239,7 @@
             "extensionAdd": "Dodaj do przeglądarki",
             "extensionUpdate": "Sprawdź aktualizację",
             "extensionSettings": "Ustawienia {name}",
+            "findInPage": "Znajdź na stronie",
             "extensionRemove": "Usuń {name}",
             "reach": {
                 "everySite": "Czyta i zmienia każdą stronę",
@@ -18443,6 +18465,40 @@
         },
         "ring": {
             "label": "Pierwsze kroki, {settled} z {total} gotowe"
+        },
+        "plain": {
+            "steps": {
+                "work": {
+                    "title": "Dodaj swoje pliki",
+                    "line": "Prześlij pliki lub folder albo zacznij od zera."
+                },
+                "land": {
+                    "title": "Zobacz, co powstało",
+                    "line": "Otwórz kartę, żeby zobaczyć, co się zmieniło."
+                }
+            },
+            "hints": {
+                "openWorkspace": "Otwórz pliki",
+                "workRail": {
+                    "title": "Dodaj swoje pliki",
+                    "line": "Prześlij pliki albo upuść tu folder. Agenci pracują na tym, co tu jest."
+                },
+                "workHere": {
+                    "title": "Dodaj tu swoje pliki",
+                    "line": "Prześlij pliki albo przeciągnij je w dowolne miejsce tej strony. Nie masz jeszcze nic? Zacznij od zera i pozwól zrobić to agentowi."
+                },
+                "agentComposer": {
+                    "line": "Napisz, czego chcesz, i wyślij. Gdy skończy, zobaczysz, co zrobił."
+                },
+                "landCard": {
+                    "title": "Zobacz, co powstało",
+                    "line": "Otwórz kartę, żeby zobaczyć, co się zmieniło."
+                }
+            },
+            "panel": {
+                "finishedLine": "To wszystko: proś agentów o różne rzeczy i oglądaj, co zrobili. Kilku może pracować obok siebie.",
+                "finishedWhere": "To, co powstało, jest już w Twoich plikach."
+            }
         }
     },
     "community": {

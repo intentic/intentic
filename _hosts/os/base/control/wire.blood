@@ -16,6 +16,9 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Network
     Restart
     PowerOff
+    /// The hardware sleeps, and everything on the machine stops, until a person wakes it or until `until`: milliseconds
+    /// since 1970, 0 for no such moment. The answer comes when it is awake again.
+    Suspend { until: u64 }
     /// Puts this system on a disk, erasing it, and carries on running from there.
     Install { disk: str, erase: bool, passphrase: str }
     /// Opens a disk that waits for its passphrase or its recovery key.
@@ -45,6 +48,14 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     JoinWifi { ssid: str, password: str }
     ForgetWifi { ssid: str }
     SwitchWifi { on: bool }
+    /// How bright the built-in screen is (backlight.blood).
+    Brightness
+    /// The person's own level, 1 to 100, kept over a restart.
+    SetBrightness { percent: u64 }
+    /// Turns the light down for a while, or back to exactly the person's level. Safe to ask twice.
+    DimScreen { on: bool }
+    /// What is near and paired is asked of BlueZ itself; this is the switch (bluetooth.blood).
+    SwitchBluetooth { on: bool }
 }
 
 @derive(std.Json) pub enum Reply {
@@ -54,6 +65,8 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Installed { recovery: str }
     RecoveryKey { key: str }
     Opened { folder: str }
+    /// Awake again, by the `clock` that was set or by a `person`.
+    Woke { by: str, sleptMs: u64 }
     Attested(Proof)
     /// `id` is 64 hexadecimal digits, and `model` what a person would call the machine, or empty.
     Computer { id: str, model: str }
@@ -65,6 +78,7 @@ pub const STATUS_SOCKET: str = "/run/os/status.sock"
     Network(NetworkReply)
     Wifi(WifiReply)
     Drives(DrivesReply)
+    Brightness(BrightnessReply)
 }
 
 /// An answer as it is sent: `"Done"`, or one name and what it holds, `{"Status":{...}}`.
@@ -72,7 +86,7 @@ pub fn reply_text(r: Reply) -> str {
     match r {
         .Done => "\"Done\""
         .NeedsPassword => "\"NeedsPassword\""
-        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } | .Computer { .. } => std.json.encode(r)
+        .Refused { .. } | .Installed { .. } | .RecoveryKey { .. } | .Opened { .. } | .Woke { .. } | .Computer { .. } => std.json.encode(r)
         .Status(s) => "{\"Status\":${std.json.encode(s)}}"
         .Services(s) => "{\"Services\":${std.json.encode(s)}}"
         .Disks(d) => "{\"Disks\":${std.json.encode(d)}}"
@@ -80,6 +94,7 @@ pub fn reply_text(r: Reply) -> str {
         .Wifi(w) => "{\"Wifi\":${std.json.encode(w)}}"
         .Attested(p) => "{\"Attested\":${std.json.encode(p)}}"
         .Drives(d) => "{\"Drives\":${std.json.encode(d)}}"
+        .Brightness(b) => "{\"Brightness\":${std.json.encode(b)}}"
     }
 }
 
@@ -118,5 +133,5 @@ pub fn reply_text(r: Reply) -> str {
 
 /// Whether a request only reads.
 pub fn Request.reads(r: Request) -> bool {
-    match r { .Status | .Services | .Disks | .Network => true, _ => false }
+    match r { .Status | .Services | .Disks | .Network | .Brightness => true, _ => false }
 }

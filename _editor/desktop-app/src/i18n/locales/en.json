@@ -435,9 +435,11 @@
             "shutDown": "Shut down",
             "section": {
                 "network": "Network",
+                "bluetooth": "Bluetooth",
                 "sound": "Sound",
                 "displays": "Displays",
                 "input": "Keyboard and pointer",
+                "power": "Power",
                 "clock": "Date and time",
                 "lock": "Screen lock",
                 "windows": "Sandbox windows",
@@ -447,11 +449,17 @@
                 "cable": "Cable",
                 "offline": "Offline",
                 "screens": "{count} screen | {count} screens",
-                "locksAfter": "After {count} minute | After {count} minutes",
                 "noLock": "Off",
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Waiting for a restart",
-                "failing": "Problem found"
+                "failing": "Problem found",
+                "bluetoothOff": "Off",
+                "bluetoothOn": "On",
+                "connected": "{count} device connected | {count} devices connected",
+                "noBluetooth": "No adapter",
+                "lock": "On",
+                "darkAfter": "Screen off after {count} minute | Screen off after {count} minutes",
+                "neverDark": "Screen stays on"
             }
         },
         "edition": {
@@ -544,7 +552,10 @@
             },
             "switch": "Switch",
             "shutDownTitle": "Shut down this computer?",
-            "shutDown": "Every sandbox on this computer stops with it, and starts again when you turn it back on."
+            "shutDown": "Every sandbox on this computer stops with it, and starts again when you turn it back on.",
+            "sleepTitle": "Put this computer to sleep?",
+            "sleep": "Every sandbox on it stops, with its agents, until someone wakes this computer.",
+            "sleepUntil": "Every sandbox on it stops, with its agents. It wakes by itself for what they have planned next: {time}."
         },
         "security": {
             "on": "Asked for when the screen locks",
@@ -558,8 +569,6 @@
             "pinHint": "4 to 12 digits",
             "mismatch": "The PINs don't match",
             "savePin": "Save",
-            "idle": "Lock after",
-            "minutes": "{count} minute | {count} minutes",
             "didntChange": "The screen lock didn't change"
         },
         "windows": {
@@ -611,6 +620,48 @@
             "lookAgain": "Look again",
             "showAll": "Show all {count} networks"
         },
+        "bluetooth": {
+            "title": "Bluetooth",
+            "off": "Bluetooth is off.",
+            "noAdapter": "This computer has no Bluetooth. Plug in a Bluetooth adapter to use it.",
+            "none": "Nothing is paired yet.",
+            "connected": "Connected",
+            "connecting": "Connecting…",
+            "disconnecting": "Disconnecting…",
+            "disconnect": "Disconnect",
+            "disconnectOf": "Disconnect {name}",
+            "forget": "Forget",
+            "forgetOf": "Forget {name}",
+            "battery": "Battery {percent}%",
+            "percent": "{percent}%",
+            "add": "Add a device",
+            "nearby": "Nearby",
+            "looking": "Looking for devices…",
+            "lookAgain": "Look again",
+            "done": "Done",
+            "pairFirst": "Turn on pairing on the device to see it here.",
+            "pairing": "Pairing…",
+            "type": "Type this on {name}, then press Enter",
+            "compare": "Does {name} show this number?",
+            "same": "Yes",
+            "differs": "No",
+            "couldNotPair": "Couldn't pair {name}",
+            "couldNotConnect": "Couldn't connect {name}",
+            "couldNotLook": "Couldn't look for devices",
+            "didntChange": "Bluetooth didn't change",
+            "kind": {
+                "keyboard": "Keyboard",
+                "mouse": "Mouse",
+                "tablet": "Drawing tablet",
+                "controller": "Game controller",
+                "headphones": "Headphones",
+                "speaker": "Speaker",
+                "phone": "Phone",
+                "computer": "Computer",
+                "screen": "Screen",
+                "other": "Device"
+            }
+        },
         "sound": {
             "title": "Sound",
             "volume": "Volume",
@@ -638,7 +689,19 @@
             "full": "Fully charged",
             "onBattery": "On battery",
             "low": "Running low. Plug in the charger soon.",
-            "unread": "This computer didn't say how full its battery is."
+            "unread": "This computer didn't say how full its battery is.",
+            "screenOff": "Turn the screen off after",
+            "minutes": "{count} minute | {count} minutes",
+            "never": "Never",
+            "lid": "When the lid is closed",
+            "keepWorking": "Keep working",
+            "sleep": "Sleep",
+            "darkNow": "Turn the screen off",
+            "goesOn": "Everything keeps running",
+            "stops": "Every sandbox stops until it wakes",
+            "didntChange": "The power settings didn't change",
+            "didntSleep": "This computer didn't go to sleep",
+            "didntRest": "The screen didn't turn off"
         },
         "panel": {
             "updateTitle": "Update ready",
@@ -659,6 +722,11 @@
             "keep": "Keep",
             "undo": "Go back",
             "didntChange": "The screen didn't change"
+        },
+        "brightness": {
+            "title": "Brightness",
+            "percent": "{percent}%",
+            "didntChange": "The brightness didn't change"
         },
         "keyboard": {
             "title": "Keyboard",
@@ -752,6 +820,11 @@
                 "copyOnly": "Copies “{name}” from {drive}, not the rest of it.",
                 "noRoom": "There isn't enough room in {sandbox} for “{name}”, so nothing was copied."
             }
+        },
+        "pin": {
+            "title": "Choose a PIN for this screen",
+            "body": "It locks when nobody is here. Your sandboxes keep running behind it.",
+            "without": "Go without a PIN"
         }
     },
     "account": {

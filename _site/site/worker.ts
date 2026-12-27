@@ -5,6 +5,7 @@ import liveJson from "./content/live.json";
 import { type LiveContent, type LiveSwitch, parseLiveContent } from "./src/lib/live";
 import { cacheControlFor } from "./src/lib/worker/cache-policy";
 import { createLiveContentResolver } from "./src/lib/worker/live-resolver";
+import { serveOsRelease } from "./src/lib/worker/os-releases";
 import { packedHeaders, packedPage, standsAsBuilt } from "./src/lib/worker/packed-page";
 import { serveReleaseInstaller } from "./src/lib/worker/release-installer";
 import { injectPs1, injectSh, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./src/lib/worker-verbs";
@@ -355,6 +356,11 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
     const releaseInstaller = await serveReleaseInstaller(request, url);
     if (releaseInstaller !== undefined) {
         return releaseInstaller;
+    }
+
+    const osRelease = await serveOsRelease(request, url);
+    if (osRelease !== undefined) {
+        return osRelease;
     }
 
     const download = DESKTOP_ROUTES[url.pathname.replace(/\/$/, "")];

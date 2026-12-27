@@ -1,0 +1,238 @@
+/// `ic os power`: WHEN THE SCREEN RESTS AND WHEN THE MACHINE SLEEPS.
+///
+/// RESTING is the ordinary thing and stops nothing. With nobody at the machine for some minutes, with its lid closed or
+/// with a short press of its power button, the screen locks (where there is a PIN, [[ic.os.lock]]) and goes dark, and
+/// everything else goes on: the sandboxes, their screens, the windows on this one, sound, the network. A key, the
+/// pointer, the lid or the button brings it back.
+///
+/// SLEEP is the hardware's, where everything stops, and only what somebody chose: the verb, or the lid if its owner said
+/// so. The machine wakes itself a little before the soonest thing a sandbox on it has promised, with the screen dark,
+/// stays awake while there is work and sleeps again once they are quiet, until a person comes.
+///
+/// One process does both for as long as the machine runs ([[serve]], which the base starts). The verbs leave it word in a
+/// file and read what it answers in another. The rules are in `rest/mind.blood`, what the sandboxes promised in
+/// `rest/due.blood`, who is at the screen in `rest/idle.blood`. Only the hardware's part is root's, and asked of the base
+/// (`Suspend`).
+namespace ic.os.rest
+
+/// Beside the PIN, in /var, which both of the machine's systems share.
+const DARK_FILE: str = "idle-minutes"
+const LID_FILE: str = "lid"
+const NEVER: str = "never"
+pub const LONGEST_MINUTES: u64 = 240
+
+/// The minutes in a file's text, or that it is never.
+fn dark_after_in(text: str) -> Option<Option<u16>> {
+    let lines = text.lines()
+    let first = if lines.is_empty() { "" } else { lines[0].trim() }
+    if first == NEVER { return .Some(.None) }
+    let minutes = ic.util.number(first)?
+    if minutes >= 1 && minutes <= LONGEST_MINUTES { .Some(.Some(minutes.to_u16())) } else { .None }
+}
+
+pub fn choices(paths: ic.os.Paths) -> Choices needs { std.sys.Fs } {
+    let folder = ic.os.lock.folder(paths)
+    let kept = ic.files.text(ic.files.join(folder, DARK_FILE)) ?? ""
+    Choices {
+        dark_after: if dark_after_in(kept) is .Some(said) { said } else { .Some(DARK_AFTER) },
+        lid_sleeps: (ic.files.text(ic.files.join(folder, LID_FILE)) ?? "").trim() == "sleep",
+    }
+}
+
+/// Where the verbs and the process that serves them leave each other word: the owner's, and gone with the machine's run.
+fn room(paths: ic.os.Paths) -> str { paths.at("${ic.os.tool.session_runtime_dir(ic.os.tool.uid())}/rest") }
+
+fn ask_file(room: str) -> str { ic.files.join(room, "ask.json") }
+fn state_file(room: str) -> str { ic.files.join(room, "state.json") }
+fn serve_lock(room: str) -> str { ic.files.join(room, "serve.lock") }
+
+/// Whether the lock screen is up: its program writes a line here once it covers every monitor (`screen-lock`).
+fn is_locked(room: str) -> bool needs { std.sys.Fs } { (ic.files.text(ic.files.join(room, "locked")) ?? "") != "" }
+
+/// `open`, `closed`, or none for a machine without a lid.
+fn lid(paths: ic.os.Paths) -> Option<str> needs { std.sys.Fs } {
+    let said = (ic.files.text(paths.at(base.LID)) ?? "").trim()
+    if said == "open" || said == "closed" { .Some(said) } else { .None }
+}
+
+/// Whether the hardware can sleep and wake itself, as the base will judge it.
+fn can_sleep(paths: ic.os.Paths) -> bool needs { std.sys.Fs } {
+    let states = ic.files.text(paths.at("/sys/power/state")) ?? ""
+    states.split_whitespace().contains("mem") && ic.files.exists(paths.at("/sys/class/rtc/rtc0/wakealarm"))
+}
+
+/// The battery the machine runs on right now.
+fn charge(paths: ic.os.Paths) -> base.Charge needs { std.sys.Fs } {
+    let all: Vec<base.Supply> = []
+    for entry in ic.files.list(paths.power_supplies()) {
+        let at = ic.files.join(paths.power_supplies(), entry.name)
+        all.push(base.Supply {
+            kind: ic.os.power.value(at, "type"), scope: ic.os.power.value(at, "scope"),
+            present: ic.os.power.value(at, "present"), online: ic.os.power.value(at, "online"),
+            status: ic.os.power.value(at, "status"), capacity: ic.os.power.value(at, "capacity"),
+        })
+    }
+    base.charge(all)
+}
+
+/// `ic os power state [--json]`.
+pub fn state(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let now = whole_state(ic.os.Paths.here())
+    if json { return ic.os.emit_json(now) }
+    for line in told(now, ic.util.now_ms()) { ic.ui.Screen.note(line) }
+}
+
+fn whole_state(paths: ic.os.Paths) -> std.json.Value needs { ic.Device } {
+    let serves = ic.os.held(serve_lock(room(paths)))
+    let said = if serves { ic.os.read_json(state_file(room(paths))) ?? std.json.Value.Null } else { std.json.Value.Null }
+    let sleeps = can_sleep(paths)
+    state_value(said, choices(paths), lid(paths), charge(paths).on_battery, sleeps, if sleeps { wakes_at(seen_work().due) } else { .None })
+}
+
+/// When the machine would wake itself, for something due then.
+fn wakes_at(due: Option<u64>) -> Option<u64> { if due is .Some(at) { .Some(at.saturating_sub(LEAD_MS)) } else { .None } }
+
+/// The state as every caller reads it (the contract's IntenticOsRestSchema). `said` is what the serving process wrote.
+fn state_value(
+    said: std.json.Value, chosen: Choices, lid: Option<str>, on_battery: bool, can_sleep: bool, wakes_at: Option<u64>,
+) -> std.json.Value {
+    let screen = ic.json.text(said, "/screen")
+    let sleeping: std.json.Value = if ic.json.count(said, "/sleeping/since") is .Some(since) {
+        ic.json.object([
+            ("holding", if ic.json.text(said, "/sleeping/holding") is .Some(why) { ic.json.str(why) } else { .Null }),
+            ("since", ic.json.num(since)),
+        ])
+    } else {
+        .Null
+    }
+    ic.json.object([
+        ("canSleep", ic.json.bool(can_sleep)),
+        ("darkAfterMinutes", if chosen.dark_after is .Some(n) { ic.json.num(n.to_u64()) } else { .Null }),
+        ("lid", if lid is .Some(word) { ic.json.str(word) } else { .Null }),
+        ("locked", ic.json.bool(ic.json.flag(said, "/locked") == .Some(true))),
+        ("nextWakeAt", if wakes_at is .Some(at) { ic.json.num(at) } else { .Null }),
+        ("onBattery", ic.json.bool(on_battery)),
+        ("screen", if screen is .Some(word) { ic.json.str(word) } else { .Null }),
+        ("sleeping", sleeping),
+        ("whenLidClosed", ic.json.str(if chosen.lid_sleeps { "sleep" } else { "rest" })),
+    ])
+}
+
+/// The state for a person, a line each.
+fn told(state: std.json.Value, now: u64) -> Vec<str> {
+    let locked = if ic.json.flag(state, "/locked") == .Some(true) { " and locked" } else { "" }
+    let lines: Vec<str> = []
+    if ic.json.text(state, "/screen") is .Some(screen) { lines.push("The screen is $screen$locked.") }
+    lines.push(
+        if ic.json.count(state, "/darkAfterMinutes") is .Some(n) {
+            "It goes dark after ${ic.util.plural(n, "minute")} with nobody here. Everything else goes on."
+        } else {
+            "It stays on with nobody here."
+        },
+    )
+    if ic.json.text(state, "/lid") is .Some(_) {
+        let sleeps = ic.json.text(state, "/whenLidClosed") == .Some("sleep")
+        lines.push(if sleeps { "With the lid closed it sleeps." } else { "With the lid closed it keeps working." })
+    }
+    if ic.json.count(state, "/sleeping/since") is .Some(_) {
+        lines.push(
+            match ic.json.text(state, "/sleeping/holding") ?? "" {
+                "update" => "It sleeps once an update is written.",
+                "due" => "It sleeps after something that is due now.",
+                "work" => "It sleeps once its sandboxes are quiet.",
+                _ => "It is going to sleep.",
+            },
+        )
+    }
+    if ic.json.count(state, "/nextWakeAt") is .Some(at) {
+        lines.push("Asleep, it would wake itself in ${ic.util.plural(at.saturating_sub(now) / 60_000, "minute")}.")
+    }
+    if ic.json.flag(state, "/canSleep") != .Some(true) { lines.push("This machine cannot sleep and wake itself.") }
+    lines
+}
+
+/// `ic os power set`: what is given changes and the rest stays.
+pub fn set(dark_after: Option<str>, when_lid_closed: Option<ic.commands.LidClosed>, json: bool)
+    needs { ic.Device } fails { ic.Fail }
+{
+    if json { ic.ui.Screen.human_to_stderr() }
+    let paths = ic.os.Paths.here()
+    if dark_after is .None && when_lid_closed is .None { fail ic.Fail { said: "Say what to change: --dark-after or --lid-closed." } }
+    if when_lid_closed is .Some(.Sleep) && !can_sleep(paths) { fail ic.Fail { said: CANNOT_SLEEP } }
+    if dark_after is .Some(after) {
+        if dark_after_in(after) is .None { fail ic.Fail { said: "Choose between 1 and $LONGEST_MINUTES minutes, or never." } }
+        ic.os.lock.keep(paths, DARK_FILE, "${after.trim()}\n")?
+    }
+    if when_lid_closed is .Some(what) {
+        ic.os.lock.keep(paths, LID_FILE, if what is .Sleep { "sleep\n" } else { "rest\n" })?
+    }
+    state(json)?
+}
+
+const CANNOT_SLEEP: str = "This machine cannot sleep and wake itself by its clock, so it stays awake."
+
+/// How long the serving process has to do what it is asked: a lock screen has to be drawn first.
+const ANSWER_MS: u64 = 10_000
+const ANSWER: u32 = 1
+
+/// `ic os power rest`: the screen locks and goes dark, and nothing else changes.
+pub fn rest() needs { ic.Device } fails { ic.Fail } {
+    asked("rest")?
+    ic.ui.Screen.done("The screen is dark. Everything goes on.")
+}
+
+/// `ic os power wake`: the screen is lit. A locked one stays locked.
+pub fn wake() needs { ic.Device } fails { ic.Fail } {
+    let state = asked("wake")?
+    let locked = ic.json.flag(state, "/locked") == .Some(true)
+    ic.ui.Screen.done(if locked { "The screen is on, and locked." } else { "The screen is on." })
+}
+
+/// `ic os power sleep`. An agent is at work itself while it asks, so for one the machine waits until it is quiet.
+pub fn sleep(when_quiet: bool) needs { ic.Device } fails { ic.Fail } {
+    if !can_sleep(ic.os.Paths.here()) { fail ic.Fail { said: CANNOT_SLEEP } }
+    if when_quiet || ic.os.screen.from_an_agent() {
+        let _ = asked("sleep-when-quiet")?
+        ic.ui.Screen.done("The machine sleeps once its sandboxes are quiet. Then everything on it stops until it wakes.")
+        return
+    }
+    let _ = asked("sleep")?
+    ic.ui.Screen.done("Going to sleep. Everything on this machine stops until it wakes.")
+}
+
+/// Waits for the next thing `hub` hears. False once it is `until` by [[clock]].
+fn news_before(mut hub: ic.os.events.Hub, until: u64) -> bool needs { ic.Device } {
+    let now = clock()
+    if now >= until { return false }
+    let news = ic.os.events.next(mut hub, .Some(std.time.millis((until - now).to_i64())))
+    !(news is .Over)
+}
+
+/// Leaves word for the serving process and waits for what it says then.
+priv fn asked(what: str) -> std.json.Value needs { ic.Device } fails { ic.Fail } {
+    let room = room(ic.os.Paths.here())
+    if !ic.os.held(serve_lock(room)) {
+        fail ic.Fail { said: "The part of the system that turns the screen off is not running yet. Try again in a moment." }
+    }
+    // One at a time: a second word would take the first one's place.
+    let alone = ic.os.alone_in(room)
+    defer ic.os.let_go(move alone)
+    let id = "${ic.util.now_ms()}-${std.os.current_pid()}"
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    let _ = ic.os.events.Events.folder(mut hub, ANSWER, room)
+    ic.os.write_atomic(
+        ask_file(room), std.bytes.of_str(jsonx.encode(ic.json.object([("do", ic.json.str(what)), ("id", ic.json.str(id))]))),
+    )?
+    let until = clock() + ANSWER_MS
+    while true {
+        let said = ic.os.read_json(state_file(room)) ?? .Null
+        if ic.json.text(said, "/answered") == .Some(id.clone()) {
+            if ic.json.text(said, "/refused") is .Some(why) { fail ic.Fail { said: why } }
+            return said
+        }
+        if !news_before(mut hub, until) { break }
+    }
+    fail ic.Fail { said: "The system did not answer in time, so it is not known whether the screen changed." }
+}

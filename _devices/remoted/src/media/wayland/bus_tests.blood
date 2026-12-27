@@ -78,9 +78,9 @@ priv fn speak(fd: std.os.Fd, is_stuck: bool, heard: std.sync.Mutex<Heard>) needs
         let .Some(greeting) = begin else { continue }
         let at: u64 = if is_begun { 0 } else { greeting + 7 }
         is_begun = true
-        while (try remoted.media.wayland.dbus.length_of(input.view_of()[at..])).ok() is .Some(size) {
+        while (try dbus_wire.length_of(input.view_of()[at..])).ok() is .Some(size) {
             if input.len() - at < size { break }
-            let .Some(m) = (try remoted.media.wayland.dbus.parse(input.view_of()[at..at + size])).ok() else { return }
+            let .Some(m) = (try dbus_wire.parse(input.view_of()[at..at + size])).ok() else { return }
             at += size
             serial += 1
             let is_event: bool = m.member == "Notify"
@@ -91,8 +91,8 @@ priv fn speak(fd: std.os.Fd, is_stuck: bool, heard: std.sync.Mutex<Heard>) needs
                 if at < input.len() || std.sys.Net.readable(fd)? > 0 { heard.with({ mut h => h.overtaken += 1 }) }
             }
             let from: str = if is_event { ":1.7" } else { BUS.clone() }
-            let body: Vec<remoted.media.wayland.dbus.Value> = if m.member == "GetNameOwner" { [.Str(":1.7")] } else { [] }
-            std.sys.Net.send(fd, remoted.media.wayland.dbus.Message { kind: 2, serial, reply_to: m.serial, from, body }.bytes().view_of())?
+            let body: Vec<dbus_wire.Value> = if m.member == "GetNameOwner" { [.Str(":1.7")] } else { [] }
+            std.sys.Net.send(fd, dbus_wire.Message { kind: 2, serial, reply_to: m.serial, from, body }.bytes().view_of())?
         }
         let rest: Vec<u8> = std.slice.to_vec(input.view_of()[at..])
         input.clear()

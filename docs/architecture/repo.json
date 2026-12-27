@@ -1132,6 +1132,7 @@
                 "_shared/pq-suite",
                 "_shared/awslc",
                 "_shared/jsonx",
+                "_shared/dbus-wire",
                 "_shared/fetch"
             ],
             "facts": [

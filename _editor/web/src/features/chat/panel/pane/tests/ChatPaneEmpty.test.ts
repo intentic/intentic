@@ -26,6 +26,7 @@ const { publishTour } = await import("../../../../tour/tourState");
 const { default: ChatPaneEmpty } = await import("../ChatPaneEmpty.vue");
 const { PLANS_OFFERED } = await import("../../../accounts/accountNudge");
 const { activeSandboxId } = await import("../../../../../app/storage/activeSandbox");
+const { adoptSandboxMode } = await import("../../../../../app/useAudience");
 
 const plansOffered = ref(false);
 const onCompose = jest.fn();
@@ -47,7 +48,11 @@ const connectClaude = (): void => {
 };
 // The checklist's own reading of the sandbox: an agent has run here, none ever did, or nobody has heard yet.
 const agentRan = (agent: boolean | undefined): void =>
-    publishTour({ moment: ref(undefined), progress: shallowRef(progress({ models: true, agent, land: false, work: false }, { hidden: false, skipped: [] })), run: () => {} });
+    publishTour({
+        moment: ref(undefined),
+        progress: shallowRef(progress({ models: true, agent, land: false, work: false }, { hidden: false, skipped: [] })),
+        run: () => {},
+    });
 
 beforeEach(() => {
     activeSandboxId.value = `sb-1`;
@@ -71,6 +76,14 @@ it(`asks which AI plan the reader has, each a press into its own sign-in, once b
     connectClaude();
     await nextTick();
     expect([plans(), plansOffered.value]).toEqual([[], false]);
+});
+
+it(`says what a plan is for to a reader of plain words`, async () => {
+    adoptSandboxMode(`hands-off`);
+    const { element } = empty();
+    await nextTick();
+    expect(element.textContent).toContain(`Choose an AI plan`);
+    adoptSandboxMode(`hands-on`);
 });
 
 it(`asks only someone who may connect one: Full access, or a member given AI accounts of their own`, async () => {

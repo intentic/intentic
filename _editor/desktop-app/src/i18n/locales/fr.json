@@ -435,9 +435,11 @@
             "shutDown": "Éteindre",
             "section": {
                 "network": "Réseau",
+                "bluetooth": "Bluetooth",
                 "sound": "Son",
                 "displays": "Écrans",
                 "input": "Clavier et pointeur",
+                "power": "Énergie",
                 "clock": "Date et heure",
                 "lock": "Verrouillage de l’écran",
                 "windows": "Fenêtres des sandboxes",
@@ -447,11 +449,17 @@
                 "cable": "Câble",
                 "offline": "Hors ligne",
                 "screens": "{count} écran | {count} écrans",
-                "locksAfter": "Après {count} minute | Après {count} minutes",
                 "noLock": "Désactivé",
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Redémarrage en attente",
-                "failing": "Problème détecté"
+                "failing": "Problème détecté",
+                "bluetoothOff": "Désactivé",
+                "bluetoothOn": "Activé",
+                "connected": "{count} appareil connecté | {count} appareils connectés",
+                "noBluetooth": "Aucun adaptateur",
+                "lock": "Activé",
+                "darkAfter": "Écran éteint après {count} minute | Écran éteint après {count} minutes",
+                "neverDark": "L’écran reste allumé"
             }
         },
         "edition": {
@@ -544,7 +552,10 @@
             },
             "switch": "Changer",
             "shutDownTitle": "Éteindre cet ordinateur ?",
-            "shutDown": "Chaque sandbox de cet ordinateur s’arrête avec lui et redémarre quand vous le rallumez."
+            "shutDown": "Chaque sandbox de cet ordinateur s’arrête avec lui et redémarre quand vous le rallumez.",
+            "sleepTitle": "Mettre cet ordinateur en veille ?",
+            "sleep": "Chaque sandbox s’arrête, avec ses agents, jusqu’à ce que quelqu’un réveille cet ordinateur.",
+            "sleepUntil": "Chaque sandbox s’arrête, avec ses agents. Il se réveille de lui-même pour ce qu’ils ont prévu ensuite : {time}."
         },
         "security": {
             "on": "Demandé quand l’écran se verrouille",
@@ -558,8 +569,6 @@
             "pinHint": "De 4 à 12 chiffres",
             "mismatch": "Les codes ne correspondent pas",
             "savePin": "Enregistrer",
-            "idle": "Verrouiller après",
-            "minutes": "{count} minute | {count} minutes",
             "didntChange": "Le verrouillage de l’écran n’a pas changé"
         },
         "windows": {
@@ -611,6 +620,48 @@
             "lookAgain": "Chercher à nouveau",
             "showAll": "Afficher les {count} réseaux"
         },
+        "bluetooth": {
+            "title": "Bluetooth",
+            "off": "Le Bluetooth est désactivé.",
+            "noAdapter": "Cet ordinateur n'a pas de Bluetooth. Branchez un adaptateur Bluetooth pour l'utiliser.",
+            "none": "Aucun appareil associé.",
+            "connected": "Connecté",
+            "connecting": "Connexion…",
+            "disconnecting": "Déconnexion…",
+            "disconnect": "Déconnecter",
+            "disconnectOf": "Déconnecter {name}",
+            "forget": "Oublier",
+            "forgetOf": "Oublier {name}",
+            "battery": "Batterie {percent} %",
+            "percent": "{percent} %",
+            "add": "Ajouter un appareil",
+            "nearby": "À proximité",
+            "looking": "Recherche d'appareils…",
+            "lookAgain": "Chercher à nouveau",
+            "done": "Terminé",
+            "pairFirst": "Activez l'association sur l'appareil pour le voir ici.",
+            "pairing": "Association…",
+            "type": "Tapez ceci sur {name}, puis appuyez sur Entrée",
+            "compare": "{name} affiche-t-il ce nombre ?",
+            "same": "Oui",
+            "differs": "Non",
+            "couldNotPair": "Impossible d'associer {name}",
+            "couldNotConnect": "Impossible de connecter {name}",
+            "couldNotLook": "Impossible de chercher des appareils",
+            "didntChange": "Le Bluetooth n'a pas changé",
+            "kind": {
+                "keyboard": "Clavier",
+                "mouse": "Souris",
+                "tablet": "Tablette graphique",
+                "controller": "Manette",
+                "headphones": "Casque",
+                "speaker": "Enceinte",
+                "phone": "Téléphone",
+                "computer": "Ordinateur",
+                "screen": "Écran",
+                "other": "Appareil"
+            }
+        },
         "sound": {
             "title": "Son",
             "volume": "Volume",
@@ -638,7 +689,19 @@
             "full": "Chargée",
             "onBattery": "Sur batterie",
             "low": "Batterie faible. Branchez bientôt le chargeur.",
-            "unread": "Cet ordinateur n'a pas indiqué le niveau de sa batterie."
+            "unread": "Cet ordinateur n'a pas indiqué le niveau de sa batterie.",
+            "screenOff": "Éteindre l’écran après",
+            "minutes": "{count} minute | {count} minutes",
+            "never": "Jamais",
+            "lid": "Quand le capot est fermé",
+            "keepWorking": "Continuer à travailler",
+            "sleep": "Mettre en veille",
+            "darkNow": "Éteindre l’écran",
+            "goesOn": "Tout continue de fonctionner",
+            "stops": "Chaque sandbox s’arrête jusqu’au réveil",
+            "didntChange": "Les réglages d’énergie n’ont pas changé",
+            "didntSleep": "Cet ordinateur ne s’est pas mis en veille",
+            "didntRest": "L’écran ne s’est pas éteint"
         },
         "panel": {
             "updateTitle": "Mise à jour prête",
@@ -659,6 +722,11 @@
             "keep": "Garder",
             "undo": "Revenir en arrière",
             "didntChange": "L'écran n'a pas changé"
+        },
+        "brightness": {
+            "title": "Luminosité",
+            "percent": "{percent} %",
+            "didntChange": "La luminosité n'a pas changé"
         },
         "keyboard": {
             "title": "Clavier",
@@ -752,6 +820,11 @@
                 "copyOnly": "Copie « {name} » depuis {drive}, pas le reste.",
                 "noRoom": "Il n'y a pas assez de place dans {sandbox} pour « {name} », donc rien n'a été copié."
             }
+        },
+        "pin": {
+            "title": "Choisissez un code pour cet écran",
+            "body": "Il se verrouille quand personne n’est là. Vos sandboxes continuent derrière.",
+            "without": "Continuer sans code"
         }
     },
     "account": {

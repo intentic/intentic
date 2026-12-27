@@ -7,6 +7,7 @@ import {
     sandboxPowerCommands,
     screenTrustCommands,
     touchesOsRecovery,
+    touchesScreenPin,
 } from "../sandbox-power.js";
 
 const OWN = { slug: "work", container: "intentic-sandbox-work" };
@@ -67,7 +68,9 @@ test.each<[string, SandboxPowerOp, "stops" | "keeps", readonly string[]]>([
     ["sudo -n /usr/bin/os restart", "os-reboot", "stops", []],
     ["sleep 5; os off", "os-shutdown", "stops", []],
 ])("%s is %s, %s, aimed at %j", (command, op, effect, targets) => {
-    expect(sandboxPowerCommands(command)).toEqual([expect.objectContaining({ op, stops: effect === "stops", targets, unnamed: targets.length === 0, live: true })]);
+    expect(sandboxPowerCommands(command)).toEqual([
+        expect.objectContaining({ op, stops: effect === "stops", targets, unnamed: targets.length === 0, live: true }),
+    ]);
 });
 
 test.each([
@@ -92,7 +95,10 @@ test.each([
 });
 
 test("every command in a line is read, in the order written, and one that is only text is not live", () => {
-    expect(sandboxPowerCommands("ic os reboot && ic sandbox stop work").map((hit) => [hit.op, hit.targets])).toEqual([["os-reboot", []], ["stop", ["work"]]]);
+    expect(sandboxPowerCommands("ic os reboot && ic sandbox stop work").map((hit) => [hit.op, hit.targets])).toEqual([
+        ["os-reboot", []],
+        ["stop", ["work"]],
+    ]);
     expect(sandboxPowerCommands("ic sandbox restart work")[0]?.span).toEqual({ start: 0, end: "ic sandbox restart".length });
     for (const text of ["echo 'ic sandbox restart work'", "# ic sandbox restart work", "echo 'ic os reboot'"]) {
         expect(sandboxPowerCommands(text).map((hit) => hit.live)).toEqual([false]);
@@ -146,7 +152,7 @@ describe("what only the owner may grant", () => {
         ["/usr/bin/ic os screen allow --trusted home", screenTrustCommands, VERB],
         ["sudo ic os screen allow home --trusted=true && echo done", screenTrustCommands, VERB],
         ["IC=1 'ic' os screen allow home --trusted", screenTrustCommands, VERB],
-        ["echo '{\"trusted\":[\"home\"]}' > /var/lib/intentic-os/screen-allowed.json", screenTrustCommands, FILE],
+        ['echo \'{"trusted":["home"]}\' > /var/lib/intentic-os/screen-allowed.json', screenTrustCommands, FILE],
         ["python3 -c \"open('/var/lib/intentic-os/screen-allowed.json','w')\"", screenTrustCommands, FILE],
         // A plain allow keeps the amber frame, and a later command's --trusted is not this one's.
         ["ic os screen allow home", screenTrustCommands, NONE],
@@ -155,7 +161,7 @@ describe("what only the owner may grant", () => {
         ["echo 'run ic os screen allow home --trusted yourself'", screenTrustCommands, NONE],
         ["ic os devices allow home --controllers", deviceGrantCommands, VERB],
         ["IC=1 '/usr/bin/ic' os devices allow --controllers --kvm home", deviceGrantCommands, VERB],
-        ["printf '{\"kvm\":[\"home\"]}' > /var/lib/intentic-os/devices-allowed.json", deviceGrantCommands, FILE],
+        ['printf \'{"kvm":["home"]}\' > /var/lib/intentic-os/devices-allowed.json', deviceGrantCommands, FILE],
         ["ic os devices deny home --kvm", deviceGrantCommands, NONE],
         ["ic os devices status --json", deviceGrantCommands, NONE],
         ["# ic os devices allow home --controllers", deviceGrantCommands, NONE],
@@ -172,5 +178,16 @@ describe("what only the owner may grant", () => {
         ["ic os status", false],
     ])("%s touches the recovery material: %p", (command, touches) => {
         expect(touchesOsRecovery(command)).toBe(touches);
+    });
+
+    test.each([
+        ["echo 1234 | ic os lock set-pin", true],
+        ["sudo ic os lock off", true],
+        ["for p in $(seq 9999); do ic os lock check; done", true],
+        ["cp /var/lib/intentic-os/screen-lock/pin .", true],
+        ["ic os lock status --json", false],
+        ["ic os power rest", false],
+    ])("%s touches the screen's PIN: %p", (command, touches) => {
+        expect(touchesScreenPin(command)).toBe(touches);
     });
 });

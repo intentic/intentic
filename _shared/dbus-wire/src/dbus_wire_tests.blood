@@ -1,4 +1,4 @@
-namespace remoted.media.wayland.dbus
+namespace dbus_wire
 
 /// The call that asks the bus for a name, as its own library sends it.
 fn hello() -> Message {

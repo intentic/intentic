@@ -26,6 +26,7 @@ pub enum Os {
     Keyboard(OsKeyboard),
     Pointer(OsPointer),
     Clock(OsClock),
+    Bluetooth(OsBluetooth),
     Drives(OsDrives),
     Recovery(OsRecovery),
 }
@@ -66,6 +67,7 @@ pub fn Os.read(m: ic.cli.Matches, at: u64) -> Os fails { Unread } {
         "keyboard" => .Keyboard(OsKeyboard.read(m, at + 1)?),
         "pointer" => .Pointer(OsPointer.read(m, at + 1)?),
         "clock" => .Clock(OsClock.read(m, at + 1)?),
+        "bluetooth" => .Bluetooth(OsBluetooth.read(m, at + 1)?),
         "drives" => .Drives(OsDrives.read(m, at + 1)?),
         "recovery" => .Recovery(OsRecovery.read(m, at + 1)?),
         word => fail Unread { word: word.clone() }
@@ -168,14 +170,32 @@ pub fn OsSound.read(m: ic.cli.Matches, at: u64) -> OsSound fails { Unread } {
     }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub enum OsPower {
     Status { json: bool },
+    State { json: bool },
+    Set { dark_after: Option<str>, lid_closed: Option<LidClosed>, json: bool },
+    Rest,
+    Wake,
+    Sleep { when_quiet: bool },
+    Due,
+    Serve,
 }
 
 pub fn OsPower.read(m: ic.cli.Matches, at: u64) -> OsPower fails { Unread } {
     match m.word(at) {
         "status" => .Status { json: m.on("json") },
+        "state" => .State { json: m.on("json") },
+        "set" => .Set {
+            dark_after: m.text("dark_after"),
+            lid_closed: m.text("lid_closed").map { move word => LidClosed.read(word) },
+            json: m.on("json"),
+        },
+        "rest" => .Rest,
+        "wake" => .Wake,
+        "sleep" => .Sleep { when_quiet: m.on("when_quiet") },
+        "due" => .Due,
+        "serve" => .Serve,
         word => fail Unread { word: word.clone() }
     }
 }
@@ -184,12 +204,14 @@ pub fn OsPower.read(m: ic.cli.Matches, at: u64) -> OsPower fails { Unread } {
 pub enum OsDisplay {
     List { json: bool },
     Set { output: str, mode: Option<str>, scale: Option<f64> },
+    Brightness { level: Option<str>, json: bool },
 }
 
 pub fn OsDisplay.read(m: ic.cli.Matches, at: u64) -> OsDisplay fails { Unread } {
     match m.word(at) {
         "list" => .List { json: m.on("json") },
         "set" => .Set { output: m.must("output"), mode: m.text("mode"), scale: m.real("scale") },
+        "brightness" => .Brightness { level: m.text("level"), json: m.on("json") },
         word => fail Unread { word: word.clone() }
     }
 }
@@ -220,6 +242,34 @@ pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } 
             acceleration: m.switch("acceleration"),
             json: m.on("json"),
         },
+        word => fail Unread { word: word.clone() }
+    }
+}
+
+@derive(Eq, Show)
+pub enum OsBluetooth {
+    Status { json: bool },
+    On,
+    Off,
+    Scan { seconds: u64, follow: bool, json: bool },
+    Pair { address: str, json: bool },
+    Connect { address: str },
+    Disconnect { address: str },
+    Forget { address: str },
+    Reconnect,
+}
+
+pub fn OsBluetooth.read(m: ic.cli.Matches, at: u64) -> OsBluetooth fails { Unread } {
+    match m.word(at) {
+        "status" => .Status { json: m.on("json") },
+        "on" => .On,
+        "off" => .Off,
+        "scan" => .Scan { seconds: m.count("seconds") ?? 0, follow: m.on("follow"), json: m.on("json") },
+        "pair" => .Pair { address: m.must("address"), json: m.on("json") },
+        "connect" => .Connect { address: m.must("address") },
+        "disconnect" => .Disconnect { address: m.must("address") },
+        "forget" => .Forget { address: m.must("address") },
+        "reconnect" => .Reconnect,
         word => fail Unread { word: word.clone() }
     }
 }
@@ -322,7 +372,7 @@ pub enum OsLock {
     SetPin,
     Off,
     Check,
-    Idle { minutes: u16 },
+    Skip,
 }
 
 pub fn OsLock.read(m: ic.cli.Matches, at: u64) -> OsLock fails { Unread } {
@@ -331,7 +381,7 @@ pub fn OsLock.read(m: ic.cli.Matches, at: u64) -> OsLock fails { Unread } {
         "set-pin" => .SetPin,
         "off" => .Off,
         "check" => .Check,
-        "idle" => .Idle { minutes: (m.number("minutes") ?? 0).to_u16() },
+        "skip" => .Skip,
         word => fail Unread { word: word.clone() }
     }
 }

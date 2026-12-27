@@ -1,13 +1,15 @@
 import { watch } from "vue";
 import { isNavigationFailure, NavigationFailureType, type RouteLocationNormalized } from "vue-router";
 import { inIntenticBrowser } from "../../app/environments/presence/intenticBrowser";
+import { isOwnSandbox } from "../../app/environments/presence/ownSandbox";
 import { onNavigation } from "../../workbench/navigation/navigation";
+import { RUN_VIEW_ID } from "../../workbench/views/registry";
 import { readWindowState, writeWindowState } from "../../workbench/window/windowStore";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
 import { insideScreen, isScreen, type LandingTier, sandboxEntry } from "../../lib/routes/firstScreens";
 import { type HomeSection, homeSection, sectionLink, sectionOfPage, showsSection } from "../../lib/routes/homeSection";
-import { frameOf, isSandboxPage, linkOf, pageOf, routeSandbox, routeSegment, segmentOf, toHome, toInside } from "../../lib/routes/links";
+import { frameOf, isSandboxPage, linkOf, page, pageOf, routeSandbox, routeSegment, segmentOf, toHome, toInside } from "../../lib/routes/links";
 
 // Remembers which screen each sandbox was last on and lands there on a switch, since a route naming something
 // in the outgoing sandbox means nothing in the incoming one. Kept per window. Registered at module scope, like
@@ -28,12 +30,20 @@ const tierNow = (): LandingTier => {
     return { isGuest: tier.isGuest.value, homeOnly: tier.homeOnly.value };
 };
 
+// The one a PC with Intentic OS came with opens on its apps the first time: what that PC's person has it for, before any
+// agent has done anything on its board.
+const firstOfOwn = (sandboxId: string, { isGuest }: LandingTier): string | undefined =>
+    isOwnSandbox(sandboxId) && !isGuest ? toInside(sandboxId, page.extension(RUN_VIEW_ID)) : undefined;
+
 /**
  * Where opening a sandbox goes, from Home or a link naming it: the screen it was last left on in this window, else its
  * first screen, as an address inside it. Read after the sandbox is selected, since the landing depends on the person's
  * standing in it.
  */
-export const sandboxEntryPath = (sandboxId: string): string => sandboxEntry(sandboxId, readWindowState(screenKey(sandboxId), parseScreen), tierNow());
+export const sandboxEntryPath = (sandboxId: string): string => {
+    const standing = tierNow();
+    return sandboxEntry(sandboxId, readWindowState(screenKey(sandboxId), parseScreen) ?? firstOfOwn(sandboxId, standing), standing);
+};
 
 /**
  * Where a sandbox opens in Home's frame, on the section chosen there (lib/routes/homeSection.ts): the screen it was last

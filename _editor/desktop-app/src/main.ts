@@ -10,13 +10,15 @@ import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
 import "./styles.css";
+import PinQuestion from "./systemSettings/PinQuestion.vue";
 import SystemSettings from "./systemSettings/SystemSettings.vue";
-import { isSystemSettings } from "./systemSettings/systemSettings";
+import { asksForPin, isSystemSettings } from "./systemSettings/systemSettings";
 
 // The app's own bundle (index.html) draws four cards: the quit card, every question a close or a quit asks
 // (windows/quit_card.rs); on Intentic OS the file picker, when the app hands this window a pick (windows/picker_card.rs),
-// and System settings (windows/system_settings.rs); and on Intentic OS's screen the link card's strip, over a web page a
-// link opened there (windows/link_card.rs). It also draws what the Print Screen key does there (shell/capture.rs).
+// and System settings (windows/system_settings.rs), which also asks the first person at the screen for its PIN; and on
+// Intentic OS's screen the link card's strip, over a web page a link opened there (windows/link_card.rs). It also draws
+// what the Print Screen key does there (shell/capture.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -34,7 +36,7 @@ const link = readLink();
 const app = isCapture()
     ? createApp(CaptureWindow)
     : isSystemSettings()
-      ? createApp(SystemSettings)
+      ? createApp(asksForPin() ? PinQuestion : SystemSettings)
       : pick !== undefined
         ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
         : link !== undefined

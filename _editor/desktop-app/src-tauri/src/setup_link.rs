@@ -754,6 +754,8 @@ pub enum SettingsSection {
     Displays,
     /// The keyboard, the touchpad and the mouse.
     Input,
+    /// When the screen goes dark, what the lid does, and the battery.
+    Power,
     /// The time zone.
     Clock,
     /// The screen lock and its PIN.
@@ -765,11 +767,12 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    const ALL: [SettingsSection; 8] = [
+    const ALL: [SettingsSection; 9] = [
         SettingsSection::Network,
         SettingsSection::Sound,
         SettingsSection::Displays,
         SettingsSection::Input,
+        SettingsSection::Power,
         SettingsSection::Clock,
         SettingsSection::Lock,
         SettingsSection::Windows,
@@ -794,6 +797,7 @@ impl SettingsSection {
             SettingsSection::Sound => "sound",
             SettingsSection::Displays => "displays",
             SettingsSection::Input => "input",
+            SettingsSection::Power => "power",
             SettingsSection::Clock => "clock",
             SettingsSection::Lock => "lock",
             SettingsSection::Windows => "windows",

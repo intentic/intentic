@@ -12,7 +12,8 @@ import PageSharing from "./PageSharing.vue";
 const mount = mounting();
 const plugins = { plugins: [(app: App) => app.use(PrimeVue, { unstyled: true })] };
 const buttons = (place: HTMLElement): (string | undefined)[] => [...place.querySelectorAll(`button`)].map((one) => one.textContent?.trim());
-const press = (place: HTMLElement, label: string): void => [...place.querySelectorAll(`button`)].find((one) => one.textContent?.trim() === label)?.click();
+const press = (place: HTMLElement, label: string): void =>
+    [...place.querySelectorAll(`button`)].find((one) => one.textContent?.trim() === label)?.click();
 
 const asked = (permissions: LocalBrowserAsking[`permissions`]) => {
     const answer = jest.fn<LocalBrowserHost[`answer`]>(async () => undefined);

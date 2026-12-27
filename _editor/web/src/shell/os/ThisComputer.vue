@@ -27,7 +27,13 @@ const press = (): void => {
     <button
         type="button"
         data-place="this-computer"
-        :class="ui.textButton({ tone: `quiet`, flush: true }, `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`, front && `bg-overlay`)"
+        :class="
+            ui.textButton(
+                { tone: `quiet`, flush: true },
+                `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`,
+                front && `bg-overlay`,
+            )
+        "
         :aria-current="front ? `page` : undefined"
         :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
         v-tooltip.bottom="{ title: t(`sandbox.sandboxSwitcher.thisComputer`), note: t(`shell.os.shortcut`, { number: 0 }) }"

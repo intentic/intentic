@@ -3,6 +3,8 @@ import type { IntenticOsDisplay } from "@intentic/sandbox-contract/schemas/inten
 import { Button, Notice, Picker, type PickerOption, Row, RowGroup, SegmentedControl, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { brightness, brightnessError } from "../device/intenticOs/brightness";
+import BrightnessSlider from "../device/intenticOs/BrightnessSlider.vue";
 import {
     modeForRate,
     modeForSize,
@@ -20,7 +22,7 @@ import { displayChanging, displayError, displays, displayTrial, keepDisplay, set
 import SettingFailure from "./SettingFailure.vue";
 
 // THE SCREENS: each by what a person calls it, how big text and apps are drawn on it, its resolution and how often it
-// redraws. A change is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
+// redraws, and how bright a laptop's own is. A change of the rest is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
 // be read to undo it.
 
 const t = useT();
@@ -87,10 +89,14 @@ const held = computed(() => displayChanging.value !== undefined);
             </template>
         </Notice>
         <SettingFailure v-model="displayError" :title="t(`desktop.os.display.didntChange`)" />
+        <SettingFailure v-model="brightnessError" :title="t(`desktop.os.brightness.didntChange`)" />
 
         <RowGroup v-for="(display, index) in screens" :key="display.name" :label="nameOf(display, index)">
             <Row v-if="!display.enabled || !display.current" :title="t(`desktop.os.display.off`)" />
             <template v-else>
+                <Row v-if="brightness?.panel === display.name" :title="t(`desktop.os.brightness.title`)">
+                    <template #control><BrightnessSlider class="w-60 max-w-full" /></template>
+                </Row>
                 <Row v-if="display.scale !== null" :title="t(`desktop.os.display.scale`)">
                     <template #control>
                         <SegmentedControl

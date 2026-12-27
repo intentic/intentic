@@ -49,8 +49,9 @@ container's cgroup is made afresh at every start, with no limit, so the service 
 (one `docker events` child), and at its own start and Docker's.
 
 Which drivers register a region in 7.3: amdgpu (`vram`, an APU's carve-out included), xe (`vram0`, `vram1`: discrete Arc
-only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). i915, virtio-gpu, vmwgfx and qxl register
-none; a machine with no region (or a kernel without the controller) does nothing and says why once. What the service did
+only, as integrated Xe has no VRAM) and nouveau (`vram`, Tesla and later). NVIDIA's own driver has one
+too, `nvidia/<address>/vidmem`, which is not kept yet: only `drm/` names are read. i915, virtio-gpu, vmwgfx and qxl
+register none; a machine with no region (or a kernel without the controller) does nothing and says why once. What the service did
 is in /run/intentic-os/gpu-memory.json, which `ic os screen status` reads beside the live counters. */
 
 /// Where cgroup v2 is mounted.

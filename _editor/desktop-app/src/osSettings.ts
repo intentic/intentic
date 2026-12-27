@@ -14,30 +14,36 @@ import type {
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { IntenticOsBluetooth, IntenticOsBluetoothPairing } from "@intentic/sandbox-contract/schemas/intentic-os-bluetooth";
+import type { IntenticOsBrightness } from "@intentic/sandbox-contract/schemas/intentic-os-brightness";
 import type { IntenticOsClockStatus, IntenticOsTimeZones } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
-import type { IntenticOsPointerChange, IntenticOsPointerDevice, IntenticOsPointerStatus } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import type { IntenticOsLidClosed, IntenticOsLockStatus, IntenticOsPowerState } from "@intentic/sandbox-contract/schemas/intentic-os-power";
+import type {
+    IntenticOsPointerChange,
+    IntenticOsPointerDevice,
+    IntenticOsPointerStatus,
+} from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, sound, screens, keyboard,
-   pointer, clock and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
+/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, Bluetooth, sound, screens, keyboard,
+   pointer, power, clock and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
    them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page; the drives are This
    device's. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
    in at once. */
 
 /** System settings, at a section when one is named (src-tauri/src/windows/system_settings.rs): This device's way to them. */
-export const systemSettingsOpen = (section?: IntenticOsSettingsSection): Promise<void> => invoke(`system_settings_open`, { section: section ?? null });
+export const systemSettingsOpen = (section?: IntenticOsSettingsSection): Promise<void> =>
+    invoke(`system_settings_open`, { section: section ?? null });
 
-export interface OsLockStatus {
-    readonly enabled: boolean;
-    readonly idleMinutes: number;
-}
+export type OsLockStatus = IntenticOsLockStatus;
 
 export const osLockStatus = (): Promise<OsLockStatus | null> => invoke(`os_lock_status`);
 /** The PIN is sent to ic on standard input, never on its command line. */
 export const osLockSetPin = (pin: string): Promise<OsLockStatus> => invoke(`os_lock_set_pin`, { pin });
 export const osLockOff = (): Promise<OsLockStatus> => invoke(`os_lock_off`);
-export const osLockIdle = (minutes: number): Promise<OsLockStatus> => invoke(`os_lock_idle`, { minutes });
+/** Goes without a PIN, and is asked for one no more. */
+export const osLockSkip = (): Promise<OsLockStatus> => invoke(`os_lock_skip`);
 
 /** Which sandboxes may show windows on this screen (src-tauri/src/shell/screen.rs), every one unless denied: for each, whether
  * it may draw, whether its windows work like the owner's own apps (`trusted`, absent from an older ic), whether
@@ -68,34 +74,72 @@ export interface OsWifiJoin {
     readonly reason: string | null;
 }
 
-export const osNetworkStatus = async (): Promise<IntenticOsNetworkStatus | null> => (await invoke<IntenticOsNetworkStatus | null>(`os_network_status`)) ?? null;
+export const osNetworkStatus = async (): Promise<IntenticOsNetworkStatus | null> =>
+    (await invoke<IntenticOsNetworkStatus | null>(`os_network_status`)) ?? null;
 /** Rescans first: a few seconds. */
 export const osWifiList = async (): Promise<IntenticOsWifiList | null> => (await invoke<IntenticOsWifiList | null>(`os_wifi_list`)) ?? null;
 // The password reaches ic on its stdin, never its command line.
-export const osWifiConnect = (ssid: string, password?: string): Promise<OsWifiJoin> => invoke(`os_wifi_connect`, { ssid, password: password ?? null });
+export const osWifiConnect = (ssid: string, password?: string): Promise<OsWifiJoin> =>
+    invoke(`os_wifi_connect`, { ssid, password: password ?? null });
 export const osWifiForget = (ssid: string): Promise<void> => invoke(`os_wifi_forget`, { ssid });
 export const osWifiRadio = (on: boolean): Promise<void> => invoke(`os_wifi_radio`, { on });
-export const osSoundStatus = async (): Promise<IntenticOsSoundStatus | null> => (await invoke<IntenticOsSoundStatus | null>(`os_sound_status`)) ?? null;
+
+export const osBluetoothStatus = async (): Promise<IntenticOsBluetooth | null> =>
+    (await invoke<IntenticOsBluetooth | null>(`os_bluetooth_status`)) ?? null;
+export const osBluetoothSwitch = (on: boolean): Promise<void> => invoke(`os_bluetooth_switch`, { on });
+/** What is near, and which list this is; `looking` is false once it has been looked for as long as it is. */
+export interface OsBluetoothNear {
+    readonly turn: number;
+    readonly bluetooth: IntenticOsBluetooth | null;
+    readonly looking: boolean;
+}
+/** The first ask (`null`) starts the looking; each later one is answered when the list is not the one of turn `seen`, some
+ *  twenty seconds later at most. It ends when nobody asks any more. */
+export const osBluetoothLook = (seen: number | null): Promise<OsBluetoothNear> => invoke(`os_bluetooth_look`, { seen });
+export const osBluetoothLookEnd = (): Promise<void> => invoke(`os_bluetooth_look_end`);
+/** The first turn of a pairing: what the person has to do, or the device at once. Rejects when it did not pair. */
+export const osBluetoothPair = (address: string): Promise<IntenticOsBluetoothPairing> => invoke(`os_bluetooth_pair`, { address });
+/** The next turn; `same` answers a comparison. */
+export const osBluetoothPairNext = (address: string, same: boolean | null): Promise<IntenticOsBluetoothPairing> =>
+    invoke(`os_bluetooth_pair_next`, { address, same });
+export const osBluetoothPairStop = (): Promise<void> => invoke(`os_bluetooth_pair_stop`);
+export const osBluetoothConnect = (address: string): Promise<void> => invoke(`os_bluetooth_connect`, { address });
+export const osBluetoothDisconnect = (address: string): Promise<void> => invoke(`os_bluetooth_disconnect`, { address });
+export const osBluetoothForget = (address: string): Promise<void> => invoke(`os_bluetooth_forget`, { address });
+
+export const osSoundStatus = async (): Promise<IntenticOsSoundStatus | null> =>
+    (await invoke<IntenticOsSoundStatus | null>(`os_sound_status`)) ?? null;
 /** The status after the change, or null where ic printed none the app could read. */
 export const osSoundSet = async (change: { readonly volume?: number; readonly muted?: boolean }): Promise<IntenticOsSoundStatus | null> =>
     (await invoke<IntenticOsSoundStatus | null>(`os_sound_set`, { volume: change.volume ?? null, muted: change.muted ?? null })) ?? null;
-export const osSoundOutputs = async (): Promise<IntenticOsSoundOutputs | null> => (await invoke<IntenticOsSoundOutputs | null>(`os_sound_outputs`)) ?? null;
+export const osSoundOutputs = async (): Promise<IntenticOsSoundOutputs | null> =>
+    (await invoke<IntenticOsSoundOutputs | null>(`os_sound_outputs`)) ?? null;
 export const osSoundOutput = (id: number): Promise<void> => invoke(`os_sound_output`, { id });
 /** The microphones, and how loud the one in use hears. */
-export const osSoundInputs = async (): Promise<IntenticOsSoundInputs | null> => (await invoke<IntenticOsSoundInputs | null>(`os_sound_inputs`)) ?? null;
+export const osSoundInputs = async (): Promise<IntenticOsSoundInputs | null> =>
+    (await invoke<IntenticOsSoundInputs | null>(`os_sound_inputs`)) ?? null;
 export const osSoundInput = (id: number): Promise<void> => invoke(`os_sound_input`, { id });
 /** The microphones after the change, or null where ic printed none the app could read. */
 export const osSoundSetInput = async (change: { readonly volume?: number; readonly muted?: boolean }): Promise<IntenticOsSoundInputs | null> =>
     (await invoke<IntenticOsSoundInputs | null>(`os_sound_set_input`, { volume: change.volume ?? null, muted: change.muted ?? null })) ?? null;
-export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> => (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
+export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> =>
+    (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
 export const osDisplaySet = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): Promise<void> =>
     invoke(`os_display_set`, { output, mode: change.mode ?? null, scale: change.scale ?? null });
-export const osKeyboardStatus = async (): Promise<IntenticOsKeyboardStatus | null> => (await invoke<IntenticOsKeyboardStatus | null>(`os_keyboard_status`)) ?? null;
+/** The built-in screen's; both null on a computer without one. */
+export const osBrightnessStatus = async (): Promise<IntenticOsBrightness | null> =>
+    (await invoke<IntenticOsBrightness | null>(`os_brightness_status`)) ?? null;
+export const osBrightnessSet = async (percent: number): Promise<IntenticOsBrightness | null> =>
+    (await invoke<IntenticOsBrightness | null>(`os_brightness_set`, { percent })) ?? null;
+export const osKeyboardStatus = async (): Promise<IntenticOsKeyboardStatus | null> =>
+    (await invoke<IntenticOsKeyboardStatus | null>(`os_keyboard_status`)) ?? null;
 /** Every layout the system knows, about 40 KB: read when the picker first opens. */
-export const osKeyboardLayouts = async (): Promise<IntenticOsKeyboardLayouts | null> => (await invoke<IntenticOsKeyboardLayouts | null>(`os_keyboard_layouts`)) ?? null;
+export const osKeyboardLayouts = async (): Promise<IntenticOsKeyboardLayouts | null> =>
+    (await invoke<IntenticOsKeyboardLayouts | null>(`os_keyboard_layouts`)) ?? null;
 export const osKeyboardSet = (layout: string, variant?: string): Promise<void> => invoke(`os_keyboard_set`, { layout, variant: variant ?? null });
 /** The touchpad and the mouse, each null while none is plugged in. */
-export const osPointerStatus = async (): Promise<IntenticOsPointerStatus | null> => (await invoke<IntenticOsPointerStatus | null>(`os_pointer_status`)) ?? null;
+export const osPointerStatus = async (): Promise<IntenticOsPointerStatus | null> =>
+    (await invoke<IntenticOsPointerStatus | null>(`os_pointer_status`)) ?? null;
 export const osPointerVisibility = async (on: boolean): Promise<IntenticOsPointerStatus | null> =>
     (await invoke<IntenticOsPointerStatus | null>(`os_pointer_visibility`, { on })) ?? null;
 /** Both after the change, or null where ic printed none the app could read. */
@@ -107,7 +151,23 @@ export const osPointerSet = async (device: IntenticOsPointerDevice, change: Inte
         speed: change.speed ?? null,
         acceleration: change.acceleration ?? null,
     })) ?? null;
-export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> => (await invoke<IntenticOsClockStatus | null>(`os_clock_status`)) ?? null;
+/** When the screen goes dark, what the lid does, and the machine's sleep. */
+export const osPowerState = async (): Promise<IntenticOsPowerState | null> => (await invoke<IntenticOsPowerState | null>(`os_power_state`)) ?? null;
+/** The state after the change, or null where ic printed none the app could read. `null` minutes is never. */
+export const osPowerSet = async (change: {
+    readonly darkAfterMinutes?: number | null;
+    readonly whenLidClosed?: IntenticOsLidClosed;
+}): Promise<IntenticOsPowerState | null> =>
+    (await invoke<IntenticOsPowerState | null>(`os_power_set`, {
+        darkAfter: change.darkAfterMinutes === undefined ? null : (change.darkAfterMinutes ?? 0),
+        lidClosed: change.whenLidClosed ?? null,
+    })) ?? null;
+/** The screen dark, locked first where it has a PIN; everything else goes on. */
+export const osPowerRest = (): Promise<void> => invoke(`os_power_rest`);
+/** The hardware asleep, and every sandbox with it. */
+export const osPowerSleep = (): Promise<void> => invoke(`os_power_sleep`);
+export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> =>
+    (await invoke<IntenticOsClockStatus | null>(`os_clock_status`)) ?? null;
 /** Every zone the system knows, some six hundred: read when the section first opens. */
 export const osTimeZones = async (): Promise<IntenticOsTimeZones | null> => (await invoke<IntenticOsTimeZones | null>(`os_time_zones`)) ?? null;
 export const osTimeZoneSet = (zone: string): Promise<void> => invoke(`os_time_zone_set`, { zone });
@@ -164,7 +224,8 @@ export const osDriveImport = (device: string, sandbox: string, path?: string, fr
     invoke(`os_drive_import`, { device, sandbox, path: path ?? null, from: from ?? null });
 /** One folder of a drive (`path` from its top; none for the top), opened read-only the first time. Rejects with ic's
  *  words when it could not be read. */
-export const osDriveFiles = (device: string, path?: string): Promise<IntenticOsDriveFiles> => invoke(`os_drive_files`, { device, path: path ?? null });
+export const osDriveFiles = (device: string, path?: string): Promise<IntenticOsDriveFiles> =>
+    invoke(`os_drive_files`, { device, path: path ?? null });
 export const osDriveEject = (device: string): Promise<void> => invoke(`os_drive_eject`, { device });
 export const onOsDrives = (handler: (seen: OsDrivesSeen) => void): Promise<UnlistenFn> =>
     listen<OsDrivesSeen>(`desktop://os-drives`, (event) => handler(event.payload));

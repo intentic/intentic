@@ -6377,7 +6377,13 @@
         "firstPlans": {
             "title": "Which AI plan do you have?",
             "line": "Your agents run on the plan you already have.",
-            "other": "Another plan, an API key or a local model"
+            "other": "Another plan, an API key or a local model",
+            "plain": {
+                "title": "Choose an AI plan",
+                "line": "With one, agents make and change things here for you: you only ask."
+            },
+            "from": "Use {plan} from {name}",
+            "fromFailed": "Couldn't bring {plan} here"
         },
         "firstTasks": {
             "title": "Give your first agent a task",
@@ -7398,10 +7404,10 @@
                 "pin": "Pin {name}",
                 "unpin": "Unpin {name}",
                 "onThisPc": "On this PC",
-                "making": "Making this PC's sandbox",
+                "making": "Getting this PC ready for apps",
                 "makingFailed": "This PC's sandbox couldn't be made",
                 "copyFrom": "Copy from {name}",
-                "getApp": "Get an app",
+                "askAgent": "Ask an agent to do something",
                 "copyHere": "Copy {app} to this PC",
                 "openThere": "Open {app} in {name}",
                 "openElsewhere": "Open {app} elsewhere"
@@ -7438,6 +7444,7 @@
             "extensionAdd": "Add to browser",
             "extensionUpdate": "Review update",
             "extensionSettings": "{name} settings",
+            "findInPage": "Find in page",
             "extensionRemove": "Remove {name}",
             "reach": {
                 "everySite": "Reads and changes every site",
@@ -16983,8 +16990,13 @@
             "wired": "Wired network",
             "wifiUnnamed": "Wi-Fi",
             "wifi": "Wi-Fi: {name}",
+            "bluetooth": "Bluetooth",
+            "bluetoothOff": "Bluetooth is off",
+            "bluetoothTo": "Bluetooth: {names}",
+            "deviceBattery": "{name} {percent}%",
             "muted": "Sound off",
             "volume": "Sound {percent}%",
+            "brightness": "Brightness {percent}%",
             "battery": "Battery {percent}%",
             "charging": "Charging, {percent}%",
             "systemSettings": "System settings",
@@ -16994,7 +17006,10 @@
                 "waiting": "{count} needs you | {count} need you",
                 "working": "{count} working | {count} working",
                 "none": "Nothing waits for you"
-            }
+            },
+            "batteryLeft": "Battery at {percent}%",
+            "batteryPlugIn": "Plug in the charger.",
+            "batteryStops": "At 3% this computer shuts down. Its sandboxes go on when it is back."
         },
         "appDownloads": {
             "downloaded": "Downloaded"
@@ -17244,7 +17259,7 @@
             "untitledConversation": "Untitled conversation",
             "laneActiveEmpty": "No assistant is working right now. Start a conversation and hand it a task.",
             "laneFinishedEmpty": "Finished work waits here until you look at it.",
-            "laneFinishedFirst": "Finished work waits here for you. Nothing changes your files until you accept it.",
+            "laneFinishedFirst": "Finished work waits here for you to look at.",
             "archiveEmptied": "Archive emptied. Finished conversations gather here again by themselves after a few quiet days.",
             "archiveNothingYet": "Nothing archived yet. Finished conversations move here by themselves after a few quiet days."
         }
@@ -17956,7 +17971,13 @@
             "filesStayOnSandbox": "Files stay on your sandbox machine: nowhere else",
             "getCodeIn": "Get your code in",
             "repositoryAddress": "Repository address",
-            "workspaceAgentsReadEdit": "This is the workspace your agents read and edit. Bring something in and they have something to work on."
+            "workspaceAgentsReadEdit": "This is the workspace your agents read and edit. Bring something in and they have something to work on.",
+            "plain": {
+                "title": "Your files",
+                "line": "What you add here is what your agents work with.",
+                "stayHere": "Your files stay on this PC",
+                "fromAddress": "Or from a Git address"
+            }
         },
         "workspaceMobile": {
             "addHere": "Add files or folders",
@@ -18044,7 +18065,8 @@
             "selectionFolders": "{count} folder | {count} folders",
             "selectionFiles": "{count} file | {count} files",
             "selection": "{what} selected",
-            "selectionWithSize": "{what} selected · {size}"
+            "selectionWithSize": "{what} selected · {size}",
+            "noFilesYet": "No files yet."
         },
         "useWorkspaceTree": {
             "couldntOpen": "Couldn't open {path}."
@@ -18443,6 +18465,40 @@
         },
         "ring": {
             "label": "Getting started, {settled} of {total} done"
+        },
+        "plain": {
+            "steps": {
+                "work": {
+                    "title": "Add your files",
+                    "line": "Upload files or a folder, or start from nothing."
+                },
+                "land": {
+                    "title": "Look at what it made",
+                    "line": "Open its card to see what it changed."
+                }
+            },
+            "hints": {
+                "openWorkspace": "Open files",
+                "workRail": {
+                    "title": "Add your files",
+                    "line": "Upload files or drop a folder in here. Agents work on what's there."
+                },
+                "workHere": {
+                    "title": "Add your files here",
+                    "line": "Upload, or drag files anywhere on this page. Nothing to add yet? Start from nothing and let an agent make it."
+                },
+                "agentComposer": {
+                    "line": "Type what you want and send it. Once it's done, you see what it did."
+                },
+                "landCard": {
+                    "title": "Look at what it made",
+                    "line": "Open the card to see what changed."
+                }
+            },
+            "panel": {
+                "finishedLine": "That's all there is to it: ask agents for things and look at what they made. Several can work side by side.",
+                "finishedWhere": "What it made is in your files now."
+            }
         }
     },
     "community": {

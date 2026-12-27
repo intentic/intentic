@@ -2,6 +2,8 @@
 //! the bar, which no page of a tab is granted.
 
 use crate::browser::engine::calls::{refused, said, taken};
+use crate::os_settings::power;
+use crate::os_settings::{bluetooth, brightness};
 use crate::seams::{Said, Saying};
 use crate::{os, os_settings};
 use serde_json::{Map, Value};
@@ -46,11 +48,26 @@ macro_rules! commands {
 commands! {
     system {
         os::os_status()
+        power::os_power_state()
+        power::os_power_rest()
+        power::os_power_sleep()
         os_settings::os_network_status()
         os_settings::os_wifi_list()
         os_settings::os_wifi_connect(ssid, password)
         os_settings::os_wifi_forget(ssid)
         os_settings::os_wifi_radio(on)
+        bluetooth::os_bluetooth_status()
+        bluetooth::os_bluetooth_switch(on)
+        bluetooth::os_bluetooth_look(seen)
+        bluetooth::os_bluetooth_look_end()
+        bluetooth::os_bluetooth_pair(address)
+        bluetooth::os_bluetooth_pair_next(address, same)
+        bluetooth::os_bluetooth_pair_stop()
+        bluetooth::os_bluetooth_connect(address)
+        bluetooth::os_bluetooth_disconnect(address)
+        bluetooth::os_bluetooth_forget(address)
+        brightness::os_brightness_status()
+        brightness::os_brightness_set(percent)
         os_settings::os_sound_status()
         os_settings::os_sound_set(volume, muted)
         os_settings::os_sound_outputs()

@@ -126,7 +126,7 @@ pub fn read(argv: [str]) -> Asks {
                 asks.requires_vm = true
                 asks.blockers.push("it is given the Docker API socket (--use-api-socket)")
             },
-            "gpus" => asks.blockers.push("it passes a GPU through (--gpus=$value)"),
+            "gpus" => asks.blockers.push("it passes a GPU through (--gpus=$value), and only this machine's own kernel has one: trust the sandbox with it (`ic os trust <slug>`), or leave its GPU or its Docker out"),
             "runtime" => asks.blockers.push("its run line already names the $value runtime"),
             _ => (),
         }

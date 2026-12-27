@@ -1,0 +1,6 @@
+namespace base
+
+test "an adapter is told from the connections listed beside it" {
+    assert is_adapter("hci0") && is_adapter("hci12")
+    assert !is_adapter("hci0:12") && !is_adapter("rfcomm0")
+}

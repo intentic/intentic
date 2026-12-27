@@ -26,7 +26,12 @@ const isAsked = (): boolean => desktopApp()?.sendPasses === true && window.__INT
 const say = (told: Record<string, string>): void => openDesktopLink(`intentic://send-pass?${new URLSearchParams(told).toString()}`);
 
 const isSend = (told: unknown): told is DesktopSend =>
-    typeof told === `object` && told !== null && `sandbox` in told && typeof told.sandbox === `string` && `upload` in told && typeof told.upload === `string`;
+    typeof told === `object` &&
+    told !== null &&
+    `sandbox` in told &&
+    typeof told.sandbox === `string` &&
+    `upload` in told &&
+    typeof told.upload === `string`;
 
 /** Answers each the app asks for with what `pass` makes, until the answer is called. */
 export const answerDesktopSends = (pass: (send: DesktopSend) => Promise<WebextPairing | DesktopSendRefusal>): (() => void) => {

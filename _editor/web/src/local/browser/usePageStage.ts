@@ -1,6 +1,6 @@
 import { within } from "@intentic/base/async";
 import { type ComputedRef, onBeforeUnmount, onMounted, type ShallowRef, watch } from "vue";
-import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace } from "../../app/environments/localHost";
+import type { LocalBrowserCut, LocalBrowserHost, LocalBrowserPlace, LocalBrowserRow } from "../../app/environments/localHost";
 import { afterPaint } from "../../lib/afterPaint";
 import { isHint, overlaps, useCovers } from "./coverOf";
 import { useLeaving } from "./leaving";
@@ -25,6 +25,8 @@ export interface StagePane {
     /** This page draws what is seen there: a new tab, the history, a document. */
     readonly drawn: boolean;
     readonly program: boolean;
+    /** This page keeps a row over it. */
+    readonly row: boolean;
 }
 
 /** Where `element` is drawn on this page, as the app lays a webview over it. */
@@ -52,11 +54,18 @@ export const keptCuts = (before: readonly LocalBrowserCut[], now: readonly Local
         return [{ x, y, width: Math.min(old.right, box.right) - x, height: Math.min(old.bottom, box.bottom) - y, round: cut.round }];
     });
 
+/** How much of the rows of `now` was kept `before` too: a page makes room for one once that is drawn, and takes it back at once. */
+const keptRows = (before: readonly LocalBrowserRow[], now: readonly LocalBrowserRow[]): readonly LocalBrowserRow[] => {
+    const old = new Map(before);
+    return now.flatMap(([id, high]) => (old.has(id) ? [[id, Math.min(high, old.get(id) ?? 0)] as const] : []));
+};
+
 interface Said {
     readonly place: LocalBrowserPlace | undefined;
     readonly cuts: readonly LocalBrowserCut[];
     readonly tabs: readonly number[];
     readonly own: readonly number[];
+    readonly rows: readonly LocalBrowserRow[];
 }
 
 const same = (one: Said | undefined, other: Said): boolean => JSON.stringify(one) === JSON.stringify(other);
@@ -103,6 +112,8 @@ export const usePageStage = (
     panes: ComputedRef<readonly StagePane[]>,
     /** Where tab `id`'s picture is drawn, while something stands over it that it cannot be seen behind. */
     stillOf: (id: number) => HTMLCanvasElement | null | undefined,
+    /** How high the row over tab `id`'s page is. */
+    rowOf: (id: number) => number,
     /** Tab `id` is laid where it was not. */
     laid: (id: number) => void,
 ): void => {
@@ -127,7 +138,7 @@ export const usePageStage = (
             const isUp = (id: number, one: Said | undefined): boolean => one?.place !== undefined && one.tabs.includes(id) && !one.own.includes(id);
             const before = said;
             said = now;
-            await host.place(now.place, now.cuts, now.tabs, now.own);
+            await host.place(now.place, now.cuts, now.tabs, now.own, now.rows);
             now.tabs.filter((id) => isUp(id, now) && !isUp(id, before)).forEach(laid);
         }
         void release();
@@ -173,21 +184,25 @@ export const usePageStage = (
         // Nothing is cut out of a page that is not there.
         const cuts = away.length === now.length ? [] : over;
         const kept = host.seesThrough === true ? cuts : keptCuts(said?.cuts ?? [], cuts);
+        const rows = now.filter((pane) => pane.row && !pane.drawn).map(({ id }) => [id, rowOf(id)] as const);
+        const roomy = keptRows(said?.rows ?? [], rows);
         // What this page draws in place of a page is there before that goes, and until then the page is.
         const gone = away.filter((id) => said?.own.includes(id));
         const drawn = Promise.all([
             ...(isSame(kept, cuts) ? [] : surfaces.map(presented)),
-            ...(now.some((pane) => pane.drawn && !gone.includes(pane.id)) ? [presented(element)] : []),
+            ...(now.some((pane) => pane.drawn && !gone.includes(pane.id)) || JSON.stringify(roomy) !== JSON.stringify(rows)
+                ? [presented(element)]
+                : []),
             ...stilled.filter((id) => !gone.includes(id)).map((id) => still(id, own)),
         ]);
         if (away.length < now.length) {
-            await say({ place, cuts: kept, tabs, own: gone });
+            await say({ place, cuts: kept, tabs, own: gone, rows: roomy });
         }
         if (own === turn) {
             await drawn;
         }
         if (own === turn) {
-            await say({ place: placeOf(element), cuts, tabs, own: away });
+            await say({ place: placeOf(element), cuts, tabs, own: away, rows });
             dropped(
                 own,
                 now.filter(({ id }) => stills.has(id) && !away.includes(id)),
@@ -207,6 +222,6 @@ export const usePageStage = (
     onMounted(soon);
     onBeforeUnmount(() => {
         turn += 1;
-        void say({ place: undefined, cuts: [], tabs: [], own: [] });
+        void say({ place: undefined, cuts: [], tabs: [], own: [], rows: [] });
     });
 };

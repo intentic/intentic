@@ -9,7 +9,7 @@ use crate::util::Result;
 /* `ic os watch [--json]`: THE SYSTEM BAR'S STATE AS IT CHANGES (2026-12-07). One long-lived process that prints the whole
 state as one line of JSON as it starts, then a line each time any of it changes:
 
-    {"network":{…},"sound":{…},"power":{…},"updateStaged":false,"lock":{"enabled":true,"idleMinutes":5}}
+    {"network":{…},"sound":{…},"power":{…},"updateStaged":false,"lock":{"enabled":true,"ask":false}}
 
 `network`, `sound` and `power` are what `ic os network|sound|power status --json` print, `updateStaged` whether an OS
 update waits for the next boot, `lock` what `ic os lock status --json` prints; a part whose read failed is null (and
@@ -25,7 +25,7 @@ Each part is read again when its source says it changed (os/events.rs):
   default sink moving, a card's port (headphones plugged in). A sink is there a moment before it is the default, and
   nobody says when it is, so a sound without an output is looked at a few times more;
 - the battery on the kernel's power_supply uevents (a charger plugged in or out);
-- the lock on its folder (inotify), where `ic os lock` keeps the PIN and the idle time.
+- the lock on its folder (inotify), where `ic os lock` keeps the PIN.
 
 Two things drift with no event of their own, the battery's level and a Wi-Fi signal: while there is either, it is read
 every 30 s, which starts nothing.
@@ -426,7 +426,7 @@ mod tests {
             sound: Some(json!({"volume": 40, "muted": false, "output": "Speakers"})),
             power: Some(json!({"battery": false, "percent": null, "charging": null})),
             update_staged: false,
-            lock: Some(json!({"enabled": false, "idleMinutes": 5})),
+            lock: Some(json!({"enabled": false, "ask": true})),
         }
     }
 
@@ -453,7 +453,7 @@ mod tests {
                 "sound": {"volume": 40, "muted": false, "output": "Speakers"},
                 "power": {"battery": false, "percent": null, "charging": null},
                 "updateStaged": false,
-                "lock": {"enabled": false, "idleMinutes": 5}
+                "lock": {"enabled": false, "ask": true}
             })
         );
         assert_eq!(
@@ -464,7 +464,7 @@ mod tests {
         let mut busy = wifi();
         busy.power = Some(json!({"battery": true, "percent": 9, "charging": true}));
         busy.update_staged = true;
-        busy.lock = Some(json!({"enabled": true, "idleMinutes": 5}));
+        busy.lock = Some(json!({"enabled": true, "ask": false}));
         assert_eq!(
             human(&busy.value()),
             "Wi-Fi Home Fiber (72%) · sound 40% · battery 9%, charging · update ready · screen lock on"
@@ -486,7 +486,7 @@ mod tests {
         watcher.read(&stale);
         assert_eq!(
             watcher.reading.lock,
-            Some(json!({"enabled": false, "idleMinutes": 5}))
+            Some(json!({"enabled": false, "ask": true}))
         );
         assert_eq!(
             watcher.reading.power,

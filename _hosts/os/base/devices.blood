@@ -49,6 +49,7 @@ pub fn devices_service() needs { Kernel } {
     }
     for f in helpers { let _ = wait_for(f.pid); close(f.pidfd) }
     say("devices", "every device has its driver after ${now_ms()} ms")
+    ready_nvidia()
     note_devices()
     let _ = try save_file("/run/os/devices", "", 0o644)
     let buf = zeros(16384)
@@ -57,7 +58,12 @@ pub fn devices_service() needs { Kernel } {
         if n == 0 { continue }
         let e = uevent(buf[0..n])
         if e.action == "add" || e.action == "change" { if e.modalias != "" { load_for(mut m, e.modalias) } }
+        if e.action == "add" && e.subsystem == "drm" { ready_nvidia() }
         pass_on(events, buf[0..n], e)
+        if e.subsystem == "backlight" {
+            if e.action == "add" { restore_brightness() }
+            if e.action == "change" { brightness_moved(field(buf[0..n], "SOURCE=")) }
+        }
     }
 }
 
@@ -71,7 +77,7 @@ pub fn load_by_name(name: str) needs { Kernel } {
 pub struct Uevent { action: str, subsystem: str, path: str, modalias: str }
 
 /// A kernel event: `KEY=value` strings, each ended by a NUL.
-priv fn uevent(b: [u8]) -> Uevent {
+fn uevent(b: [u8]) -> Uevent {
     let e = Uevent { action: "", subsystem: "", path: "", modalias: "" }
     let from: u64 = 0
     for i in 0..b.len {
@@ -156,7 +162,7 @@ priv fn load_for(mut m: Modules, alias: str) needs { Kernel } {
     if m.by_bus.get_view(bus_of(alias)) is .Some(list) {
         for i in 0..list.len() { if matches(list[i].pattern, alias) { wanted.push(list[i].module.clone()) } }
     }
-    for w in wanted { load(mut m, w) }
+    for w in one_driver(wanted) { load(mut m, w) }
 }
 
 /// Loads a module after everything it needs. One that is there already, or whose hardware is not, is fine.
@@ -168,7 +174,7 @@ priv fn load(mut m: Modules, name: str) needs { Kernel } {
         let file = chain[chain.len() - 1 - i].clone()
         if i + 1 < chain.len() && !m.loaded.insert(module_name(file)) { continue }
         let fd = open("${m.dir}/$file", O_RDONLY, 0) catch { std.os.Errno { .. } => continue }
-        let _ = Kernel.w2p3(313, fd.to_u64(), "\0", 0) catch {
+        let _ = Kernel.w2p3(313, fd.to_u64(), z(module_options(module_name(file))), 0) catch {
             std.os.Errno { code } => {
                 if code != EEXIST && code != ENODEV && code != EOPNOTSUPP { warn("devices", "${module_name(file)}: ${errno_text(code)}") }
                 0i64

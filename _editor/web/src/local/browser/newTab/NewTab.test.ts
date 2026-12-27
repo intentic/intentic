@@ -10,6 +10,16 @@ import NewTab from "./NewTab.vue";
 
 const mount = mounting();
 
+// On Intentic OS the app says so before the page loads (app/environments/osScreen.ts).
+const onIntenticOs = (): void => {
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, osScreen: true, osSettings: true };
+};
+afterEach(() => {
+    delete window.__INTENTIC_DESKTOP__;
+});
+const named = (place: HTMLElement): (string | undefined)[] =>
+    [...place.querySelectorAll<HTMLElement>(`button`)].map((one) => one.textContent?.trim());
+
 const NOTHING_VISITED = provided(BROWSING_SOURCE, {
     history: async () => ({ profile: `_own`, cursor: `1`, full: true, entries: [], removed: [], terms: [], profiles: [`_own`] }),
     forget: async () => 0,
@@ -18,12 +28,14 @@ const NOTHING_VISITED = provided(BROWSING_SOURCE, {
 
 const newTab = (roster: Partial<LocalBrowserRoster>) => {
     const went: string[] = [];
+    const opened: string[] = [];
     const pinned: [sandbox: string, on: boolean][] = [];
     const place = mount(
         NewTab,
         {
             roster: { signedIn: true, sandboxes: [], ...roster },
             onGo: (path: string) => void went.push(path),
+            onOpen: (url: string) => void opened.push(url),
             onPin: (sandbox: string, on: boolean) => void pinned.push([sandbox, on]),
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })], provides: [NOTHING_VISITED] },
@@ -32,7 +44,7 @@ const newTab = (roster: Partial<LocalBrowserRoster>) => {
         [...place.querySelectorAll<HTMLElement>(`button`)]
             .find((one) => one.ariaLabel === words || one.textContent?.includes(words) === true)
             ?.click();
-    return { place, went, pinned, press };
+    return { place, went, opened, pinned, press };
 };
 
 it(`opens the sandbox pressed, and pins one without opening it`, () => {
@@ -72,6 +84,35 @@ it(`is the way to a first sandbox for a person with none, and to sign in for nob
     expect(nobody.went).toEqual([`/login`]);
 });
 
+it(`has nothing of a PC's where that has a desktop of its own`, () => {
+    expect(named(newTab({ sandboxes: [{ id: `shop`, name: `Shop` }] }).place)).toEqual([expect.stringContaining(`Shop`), ``, `Add sandbox`]);
+});
+
+/* ---- On Intentic OS, whose desktop it is ------------------------------------------------------------------------- */
+
+const DOWNLOADS = `file:///var/home/intentic/Downloads/`;
+
+it(`is a way to files, sites and settings before there is a sandbox, an account or a site gone to`, () => {
+    onIntenticOs();
+    const nobody = newTab({ signedIn: false, downloads: DOWNLOADS });
+    expect(named(nobody.place).slice(0, 4)).toEqual([`Sign in`, `Downloads`, `Settings`, `Gmail`]);
+    nobody.press(`Downloads`);
+    nobody.press(`Wikipedia`);
+    expect(nobody.opened).toEqual([DOWNLOADS, `https://www.wikipedia.org/`]);
+});
+
+it(`leads to this PC's files and apps, then the web, and last to an agent`, () => {
+    onIntenticOs();
+    const tab = newTab({ downloads: DOWNLOADS, sandboxes: [OWN] });
+    const all = named(tab.place);
+    expect(all.slice(0, 4)).toEqual([`Files`, `Downloads`, `Get apps`, `Settings`]);
+    expect(all.at(-1)).toBe(`Ask an agent to do something`);
+    tab.press(`Files`);
+    tab.press(`Get apps`);
+    tab.press(`Ask an agent`);
+    expect(tab.went).toEqual([`/s/own1/workspace`, `/s/own1/ext/run?get=apps`, `/s/own1/chat`]);
+});
+
 /* ---- The sandbox an Intentic OS PC came with ---------------------------------------------------------------------- */
 
 const program = (key: string, name: string, more = {}) => ({ key: `debian:${key}`, name, mark: { color: `#5c5543` }, ...more });
@@ -79,6 +120,7 @@ const MARTA = { id: `marta`, name: `Marta`, pinned: true, apps: [program(`discor
 const OWN = { id: `own1`, name: `Office PC`, own: true, here: true };
 
 it(`says how far this PC's sandbox is, and offers nothing of it that cannot be done yet`, () => {
+    onIntenticOs();
     const tab = newTab({ sandboxes: [MARTA, { ...OWN, making: { share: 0.4 } }] });
     expect(tab.place.querySelector(`[role="meter"]`)?.getAttribute(`aria-valuenow`)).toBe(`40`);
     // Neither its tile, which opens nothing, nor a way to bring Marta's apps into it.
@@ -86,12 +128,14 @@ it(`says how far this PC's sandbox is, and offers nothing of it that cannot be d
     expect(tab.place.querySelector(`[aria-label="Copy Discord to this PC"]`)).toBeNull();
 });
 
-it(`asks nothing of a person whose only sandbox is the one being made`, () => {
-    const tab = newTab({ sandboxes: [{ ...OWN, id: `own`, making: {} }] });
-    expect(tab.place.querySelectorAll(`button`)).toHaveLength(0);
+it(`offers a person whose only sandbox is the one being made what needs none`, () => {
+    onIntenticOs();
+    const tab = newTab({ downloads: DOWNLOADS, sandboxes: [{ ...OWN, id: `own`, making: {} }] });
+    expect(named(tab.place)).toEqual([`Downloads`, `Settings`, `Gmail`, `YouTube`, `WhatsApp`, `Google Maps`, `Wikipedia`, `Google Drive`]);
 });
 
 it(`says why it stopped, and opens it to go on`, () => {
+    onIntenticOs();
     const tab = newTab({ sandboxes: [MARTA, { ...OWN, making: { failed: `The disk is full.` } }] });
     expect(tab.place.textContent).toContain(`The disk is full.`);
     tab.press(`Try again`);
@@ -99,9 +143,10 @@ it(`says why it stopped, and opens it to go on`, () => {
 });
 
 it(`offers a PC with no apps yet what the person has elsewhere, or a new one`, () => {
+    onIntenticOs();
     const tab = newTab({ sandboxes: [{ id: `shop`, name: `Shop` }, MARTA, OWN] });
     tab.press(`Copy from Marta`);
-    tab.press(`Get an app`);
+    tab.press(`Get apps`);
     tab.press(`Copy Discord to this PC`);
     expect(tab.went).toEqual([`/s/own1/settings/copy?from=marta`, `/s/own1/ext/run?get=apps`, `/s/own1/settings/copy?from=marta&pick=app%3ADiscord`]);
     // It stands on this PC's strip by itself, so there is nothing to pin.
@@ -109,6 +154,7 @@ it(`offers a PC with no apps yet what the person has elsewhere, or a new one`, (
 });
 
 it(`names no sandbox to copy from where that would be a guess`, () => {
+    onIntenticOs();
     const several = newTab({ sandboxes: [{ id: `shop`, name: `Shop` }, { ...MARTA, pinned: false }, OWN] });
     several.press(`Copy from another sandbox`);
     expect(several.went).toEqual([`/s/own1/settings/copy`]);
@@ -116,6 +162,7 @@ it(`names no sandbox to copy from where that would be a guess`, () => {
 });
 
 it(`offers an app that is here once, from here, with the other one a press away`, () => {
+    onIntenticOs();
     // Another source's key, the same program.
     const tab = newTab({ sandboxes: [MARTA, { ...OWN, apps: [{ ...program(`x`, `discord`), key: `flatpak:com.discordapp.Discord` }] }] });
     expect([...tab.place.querySelectorAll(`.tab-app`)].map((app) => app.lastElementChild?.textContent)).toEqual([`discord`, `GIMP`]);

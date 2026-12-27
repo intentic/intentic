@@ -8,6 +8,9 @@
  * panels under the bar's signs (src/systemPanel) it stays when it loses the keyboard, since a setting is judged against what
  * is behind it, and closes on its × or Escape.
  *
+ * The same window asks the first person at the screen for its PIN (`src/systemSettings/PinQuestion.vue`, [`ask_for_a_pin`]):
+ * a card of that one question, since a page from the web is never what a PIN is typed into.
+ *
  * It opens at a section when one is named: a link of the page's, which such a panel has at its foot
  * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/places.rs), This device's button
  * ([`system_settings_open`]). Up already, it comes to the front and goes to that section. Its commands are the
@@ -20,6 +23,7 @@ use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::shown_face;
 use crate::setup_link::SettingsSection;
 use serde::Serialize;
+use std::sync::{Mutex, PoisonError};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, Webview, WebviewUrl, WebviewWindowBuilder, Window,
 };
@@ -34,9 +38,11 @@ const TITLE: &str = "System settings";
 const PAGE_EVENT: &str = "desktop://system-settings";
 
 /// The card: the sections beside the one open, wide enough for a row's words and its control on one line, and tall enough
-/// that the index never scrolls (eight sections and its foot).
-const CARD_WIDTH: f64 = 880.0;
-const CARD_HEIGHT: f64 = 672.0;
+/// that the index never scrolls (ten sections and its foot).
+const CARD: (f64, f64) = (880.0, 772.0);
+
+/// The card that is up, or was last.
+static UP: Mutex<(f64, f64)> = Mutex::new(CARD);
 
 /// The room kept around the card inside a screen smaller than it.
 const SMALLER_BY: f64 = 16.0;
@@ -45,7 +51,13 @@ const SMALLER_BY: f64 = 16.0;
 #[derive(Debug, Clone, Copy, Serialize)]
 struct Asked {
     section: Option<&'static str>,
+    /// Only the PIN this screen is still to have.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pin: bool,
 }
+
+/// The PIN's question, as big as its words and two fields.
+const PIN_CARD: (f64, f64) = (400.0, 332.0);
 
 /// Whether there is a system here to set up: Intentic OS, whose screen this app draws.
 pub fn here() -> bool {
@@ -62,9 +74,27 @@ pub fn requested(app: &AppHandle, section: Option<SettingsSection>) {
     let _ = app.run_on_main_thread(move || show(&handle, section));
 }
 
+/// Asks whoever is signed in for the PIN this screen is to have. Not over System settings, which has it too.
+pub fn ask_for_a_pin(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window(SYSTEM_SETTINGS).is_some() {
+            return;
+        }
+        let asked = Asked {
+            section: None,
+            pin: true,
+        };
+        if let Err(error) = build(&handle, shown_face(&handle).as_ref(), asked) {
+            eprintln!("intentic: the screen's PIN could not be asked for: {error}");
+        }
+    });
+}
+
 fn show(app: &AppHandle, section: Option<SettingsSection>) {
     let asked = Asked {
         section: section.map(SettingsSection::word),
+        pin: false,
     };
     if let Some(window) = app.get_webview_window(SYSTEM_SETTINGS) {
         let _ = app.emit_to(SYSTEM_SETTINGS, PAGE_EVENT, asked);
@@ -79,12 +109,9 @@ fn show(app: &AppHandle, section: Option<SettingsSection>) {
     }
 }
 
-/// The window, as big as the card with its gutter, less where the app's own window is smaller. Pure.
-fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
-    let (width, height) = (
-        CARD_WIDTH + 2.0 * card_gutter(),
-        CARD_HEIGHT + 2.0 * card_gutter(),
-    );
+/// The window, as big as its `card` with its gutter, less where the app's own window is smaller. Pure.
+fn size_within(card: (f64, f64), over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
+    let (width, height) = (card.0 + 2.0 * card_gutter(), card.1 + 2.0 * card_gutter());
     match over {
         Some(over) => LogicalSize::new(
             width.min((over.width - SMALLER_BY).max(360.0)),
@@ -102,7 +129,8 @@ pub fn refit(app: &AppHandle) {
         return;
     };
     let over = shown_face(app);
-    let size = size_within(super::room_over(app, over.as_ref()));
+    let card = *UP.lock().unwrap_or_else(PoisonError::into_inner);
+    let size = size_within(card, super::room_over(app, over.as_ref()));
     let own = window.as_ref().window();
     if super::logical_size_of(&own).is_some_and(|now| same_size(now, size)) {
         return;
@@ -136,7 +164,9 @@ fn refit_command(pid: u32, size: LogicalSize<f64>) -> String {
 
 fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), String> {
     let worn = app.state::<crate::state::AppState>().worn();
-    let size = size_within(super::room_over(app, parent));
+    let card = if asked.pin { PIN_CARD } else { CARD };
+    *UP.lock().unwrap_or_else(PoisonError::into_inner) = card;
+    let size = size_within(card, super::room_over(app, parent));
     let handed = serde_json::to_string(&asked).map_err(|error| error.to_string())?;
     let mut builder =
         WebviewWindowBuilder::new(app, SYSTEM_SETTINGS, WebviewUrl::App("index.html".into()))
@@ -191,13 +221,16 @@ mod tests {
     /// Full size over a screen with room for it, and inside one without.
     #[test]
     fn the_settings_fit_the_screen_they_stand_on() {
-        let full = size_within(None);
-        assert_eq!(full.width, CARD_WIDTH + 2.0 * card_gutter());
-        assert_eq!(full.height, CARD_HEIGHT + 2.0 * card_gutter());
-        assert_eq!(size_within(Some(LogicalSize::new(1920.0, 1080.0))), full);
-        let small = size_within(Some(LogicalSize::new(800.0, 480.0)));
+        let full = size_within(CARD, None);
+        assert_eq!(full.width, CARD.0 + 2.0 * card_gutter());
+        assert_eq!(full.height, CARD.1 + 2.0 * card_gutter());
+        assert_eq!(
+            size_within(CARD, Some(LogicalSize::new(1920.0, 1080.0))),
+            full
+        );
+        let small = size_within(CARD, Some(LogicalSize::new(800.0, 480.0)));
         assert_eq!((small.width, small.height), (784.0, 464.0));
-        let tiny = size_within(Some(LogicalSize::new(100.0, 100.0)));
+        let tiny = size_within(CARD, Some(LogicalSize::new(100.0, 100.0)));
         assert_eq!((tiny.width, tiny.height), (360.0, 320.0));
     }
 
@@ -225,6 +258,7 @@ mod tests {
         let handed = |section: Option<SettingsSection>| {
             serde_json::to_string(&Asked {
                 section: section.map(SettingsSection::word),
+                pin: false,
             })
             .unwrap()
         };

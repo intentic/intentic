@@ -28,15 +28,15 @@ const KEY_MODULE = "_devices/machine/src/release/release-pq-key.ts";
 const SIGNATURE_MODULE = "_devices/machine/src/release/release-pq-signature.ts";
 const CRYPTO = "_shared/sandbox-contract/src/protocol/crypto/index.ts";
 
-/** The seed from the secret's base64url. Throws, without echoing it, on anything that is not 128 bytes of base64url. */
-export const parseSeed = (text) => {
+/** The seed from the secret's base64url (`name`: which one). Throws, without echoing it, on anything that is not 128 bytes of base64url. */
+export const parseSeed = (text, name = SEED_ENV) => {
     const trimmed = text.trim();
     if (!/^[A-Za-z0-9_-]+$/u.test(trimmed)) {
-        throw new Error(`${SEED_ENV} is not base64url`);
+        throw new Error(`${name} is not base64url`);
     }
     const bytes = Buffer.from(trimmed, "base64url");
     if (bytes.length !== SEED_BYTES) {
-        throw new Error(`${SEED_ENV} is ${bytes.length} bytes, not the ${SEED_BYTES} of an ${SUITE} seed`);
+        throw new Error(`${name} is ${bytes.length} bytes, not the ${SEED_BYTES} of an ${SUITE} seed`);
     }
     return new Uint8Array(bytes);
 };

@@ -5,7 +5,7 @@
 still, its engine cannot start) and `dead` (newer still, its kernel looks for a root nobody has). Each needs its two
 signatures except `one`. See make-images.sh.
 """
-import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time
+import base64, functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import person
@@ -169,6 +169,146 @@ def test_sandbox():
         print(say(vm))
         vm.os("off")
         vm.ended(60)
+
+
+class Room:
+    """Bluetooth devices near the machine (bluetooth.py), on emulated controllers, the machine's own among them. They run
+    beside the system, from a disk of their own, and their keys are kept on the machine's."""
+
+    def __init__(self, vm):
+        self.vm = vm
+        vm.run("mkdir -p /tmp/away /var/lib/room; n=$(grep -l room /sys/class/nvme/*/serial | cut -d/ -f5); mount -t erofs -o ro /dev/${n}n1 /tmp/away; "
+               "for d in dev proc sys; do mount --bind /$d /tmp/away/$d; done; mount --bind /var/lib/room /tmp/away/room; rm -f /var/lib/room/bt-server-* /var/lib/room/code")
+        code = (pathlib.Path(__file__).parent / "bluetooth.py").read_bytes()
+        vm.run(f"echo {base64.b64encode(code).decode()} | base64 -d > /var/lib/room/bluetooth.py; modprobe -q -- hci_vhci")
+        vm.run("(chroot /tmp/away /bin/btvirt -l1 -s/room > /var/lib/room/air 2>&1 &)")
+        vm.until("test -S /var/lib/room/bt-server-bredrle && test -e /sys/class/bluetooth/hci0", 10)
+
+    def bring(self, who):
+        self.vm.run(f"(chroot /tmp/away /bin/python3 -u /room/bluetooth.py {who} /room > /var/lib/room/{who} 2>&1 &)")
+        return self.says(who, "here")
+
+    def says(self, who, what, timeout=60):
+        """What the device said of this last."""
+        try:
+            self.vm.until(f"grep -q '\"what\": \"{what}\"' /var/lib/room/{who}", timeout, 0.1)
+        except RuntimeError as e:
+            raise TimeoutError(f"the {who} never said {what!r}: " + self.vm.run(f"tail -c 3000 /var/lib/room/{who}")) from e
+        return json.loads(self.vm.run(f"grep '\"what\": \"{what}\"' /var/lib/room/{who} | tail -1"))
+
+
+def test_bluetooth():
+    """Nothing of Bluetooth runs without an adapter; with one, devices are found while someone looks, pair, and come back."""
+    folder = work / "desktop"
+    disks = [("main", folder / "disk.img", "nvme"), ("~room", pathlib.Path(os.environ["ROOM"]), "nvme")]
+    running = "ps -o user,args | grep -v grep | grep -E 'dbus-daemon --config-file=/usr/lib/os/bluetooth|bluetoothd' || true"
+    programs = "/usr/lib/os/programs/bin/"
+
+    def ic(vm, words, timeout=60):
+        return json.loads(vm.run(session(f"ic os bluetooth {words} --json 2> /dev/null"), timeout).split("\n")[-1])
+
+    with VM(folder, disks) as vm:
+        started(vm)
+        vm.until("test -S /run/user/1000/pipewire-0", 60)
+        assert ic(vm, "status") == {"adapter": False, "enabled": False, "devices": []}, ic(vm, "status")
+        assert not vm.run(running)
+        room = Room(vm)
+        began = time.time()
+        vm.until(session("ic os bluetooth status --json | grep -q enabled.:true"), 20, 0.1)
+        note("bluetooth, an adapter to ready", time.time() - began)
+        print("    " + vm.run(running).replace("\n", "\n    "))
+        assert re.search(r"^messageb", vm.run(running), re.M) and re.search(r"^bluetoot", vm.run(running), re.M), vm.run(running)
+        # Nobody sees the machine, and it does not look.
+        adapter = f"DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket {programs}dbus-send --system --print-reply --dest=org.bluez /org/bluez/hci0 org.freedesktop.DBus.Properties.GetAll string:org.bluez.Adapter1"
+        for what in ("Discoverable", "Pairable", "Discovering"):
+            assert re.search(rf'"{what}"\s+variant\s+boolean false', vm.run(owner(adapter))), vm.run(owner(adapter))
+        room.bring("headphones")
+        room.bring("keyboard")
+        began = time.time()
+        near = {d["name"]: d for d in ic(vm, "scan")["devices"]}
+        note("bluetooth, looking around", time.time() - began)
+        assert near["Room Headphones"]["kind"] == "headphones" and near["Room Keyboard"]["kind"] == "keyboard", near
+        assert re.search(r'"Discovering"\s+variant\s+boolean false', vm.run(owner(adapter)))
+
+        # The keyboard wants the code typed on it.
+        address = near["Room Keyboard"]["address"]
+        vm.run(session(f"(ic os bluetooth pair {address} --json > /tmp/pairing 2> /tmp/pairing-said &)"))
+        vm.until("grep -q ask /tmp/pairing", 30, 0.1)
+        asked = json.loads(vm.run("head -1 /tmp/pairing"))
+        assert asked["ask"] == "type" and re.fullmatch("[0-9]{6}", asked["code"]), asked
+        began = time.time()
+        vm.run(f"echo {asked['code']} > /var/lib/room/code")
+        vm.until("grep -q '\"device\"' /tmp/pairing", 30, 0.1)
+        note("bluetooth, a code typed to a keyboard", time.time() - began)
+        k = json.loads(vm.run("tail -1 /tmp/pairing"))["device"]
+        assert k["paired"] and k["connected"], (k, vm.run("cat /tmp/pairing-said"))
+        types(vm)
+        vm.until(session("ic os bluetooth status --json | grep -q battery.:73"), 20, 0.2)
+
+        # The headphones ask nothing, and are where sound goes from then on.
+        address = near["Room Headphones"]["address"]
+        h = ic(vm, f"pair {address}")["device"]
+        assert h["paired"] and h["connected"], h
+        vm.until(session("ic os sound outputs --json | grep -q Room.Headphones"), 30, 0.2)
+        plays(vm, room)
+
+        # A stranger calls while nobody is pairing.
+        room.bring("stranger")
+        print("    a stranger:", room.says("stranger", "refused")["why"])
+        assert not [d for d in ic(vm, "status")["devices"] if d["name"] == "Stranger"]
+        # Off is off: the radio's program is gone too.
+        vm.run(session("ic os bluetooth off"))
+        vm.until(f"! ({running}) | grep -q bluetoothd", 10)
+        assert ic(vm, "status")["enabled"] is False
+        vm.run(session("ic os bluetooth on"))
+        vm.until("grep -c '\"encrypted\", \"on\": true' /var/lib/room/keyboard | grep -qv '^1$'", 30, 0.2)
+        vm.os("off")
+        vm.ended()
+    # The next day.
+    with VM(folder, disks) as vm:
+        started(vm)
+        room = Room(vm)
+        room.bring("headphones")
+        room.bring("keyboard")
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        began = time.time()
+        room.says("keyboard", "encrypted", 60)
+        types(vm)
+        note("bluetooth, a keyboard back after a restart", time.time() - began)
+        # Headphones that are turned on call the machine, and one can be let go of and called from here.
+        vm.until(session("ic os sound outputs --json | grep -q Room.Headphones"), 30, 0.2)
+        plays(vm, room)
+        [address] = [d["address"] for d in ic(vm, "status")["devices"] if d["kind"] == "headphones"]
+        vm.run(session(f"ic os bluetooth disconnect {address}"))
+        vm.until(session("ic os sound outputs --json | grep -vq Room.Headphones"), 10, 0.2)
+        vm.run(session(f"ic os bluetooth connect {address}"))
+        vm.until(session("ic os sound outputs --json | grep -q Room.Headphones"), 10, 0.2)
+        for d in ic(vm, "status")["devices"]:
+            vm.run(session(f"ic os bluetooth forget {d['address']}"))
+        assert ic(vm, "status")["devices"] == [] and "Room" not in vm.run("ls -R /var/lib/bluetooth; cat /var/lib/bluetooth/*/*/info 2> /dev/null || true")
+        vm.os("off")
+        vm.ended()
+
+
+def types(vm):
+    """The keyboard is one of the session's, so the lock screen's too, and its A arrives."""
+    vm.until(f"{SWAY} -t get_inputs | grep -q 'Room Keyboard'", 20, 0.2)
+    event = vm.run("grep -A5 'Name=\"Room Keyboard' /proc/bus/input/devices | grep -o 'event[0-9]*' | head -1")
+    # type 1, a key; code 30, the A; value 1, down
+    assert "0001 001e 0001" in vm.run(f"timeout 3 cat /dev/input/{event} | od -An -v -tx2 -w24 | cut -c 41-; true")
+
+
+def plays(vm, room):
+    """Sound of the session's reaches the headphones."""
+    before = int(vm.run("stat -c %s /var/lib/room/heard.sbc"))
+    vm.run(session("head -c 1000000 /dev/urandom | timeout 6 /usr/lib/os/programs/bin/pacat --rate=48000 --channels=2 --format=s16le || true"))
+    room.says("headphones", "playing")
+    time.sleep(1)
+    heard = int(vm.run("stat -c %s /var/lib/room/heard.sbc")) - before
+    # Five seconds of it are some 200 kB in the headphones' own format, on a computer with time to spare. Noise does not get
+    # smaller when it is packed; silence is nothing then.
+    packed = int(vm.run(f"tail -c +{before + 1} /var/lib/room/heard.sbc | gzip | wc -c"))
+    assert heard > 20000 and packed > heard / 4, (heard, packed)
 
 
 def test_settings():
@@ -629,17 +769,20 @@ def picture(vm, name):
     vm.qmp("screendump", filename=inside(vm.folder / f"{name}.png"), format="png")
 
 
+def colours(vm):
+    """How many there are on the screen: none is black, text a handful, and the app's own background hundreds."""
+    vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
+    seen = (vm.folder / "drawn.ppm").read_bytes()
+    return len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)})
+
+
 def drawn(vm, timeout=90):
     """Until the app's own background is on the screen, by its many colours. No picture is taken before the app has a window,
     and then one a second, as plain bytes: while QEMU makes one, the machine's chip and its screen wait. With ten a second
     from the start on, a session that takes 4 s took 16."""
     until = time.time() + timeout
     vm.until(f"{SWAY} -t get_tree 2> /dev/null | grep -q '\"name\": \"Intentic Browser\"'", timeout, 0.1)
-    while True:
-        vm.qmp("screendump", filename=inside(vm.folder / "drawn.ppm"), format="ppm")
-        seen = (vm.folder / "drawn.ppm").read_bytes()
-        if len({seen[i : i + 3] for i in range(15, len(seen) - 3, 291)}) > 600:
-            return
+    while colours(vm) <= 600:
         if time.time() > until:
             raise TimeoutError("the app is not on the screen")
         time.sleep(1)
@@ -655,6 +798,8 @@ SETTINGS = [
     ("sound inputs --json", r'"inputs":\['),
     ("power status --json", r'^\{'),
     ("display list --json", r'Virtual-1'),
+    ("display brightness --json", r'^\{"panel":null,"percent":null\}'),
+    ("bluetooth status --json", r'"adapter":false'),
     ("keyboard set pl", r''),
     ("keyboard status --json", r'"pl"'),
     ("keyboard set us", r''),
@@ -753,13 +898,13 @@ def test_desktop():
             # Locked with a PIN, a wrong one keeps it shut.
             vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
             vm.run(f"{sway} exec /usr/lib/os/desktop/screen-lock")
-            vm.until("pgrep -f '[s]waylock -f'", 20)
+            vm.until("pgrep -x swaylock", 20)
             time.sleep(3)
             vm.type("9999\n")
             time.sleep(4)
-            vm.run("pgrep -f '[s]waylock -f'")
+            vm.run("pgrep -x swaylock")
             vm.type("4711\n")
-            vm.until("! pgrep -f '[s]waylock -f'", 20)
+            vm.until("! pgrep -x swaylock", 20)
             # A website is a tab of that same browser: the image has no other, and no page process may see the machine's.
             page = person.Page()
             opens(vm, page)
@@ -777,20 +922,74 @@ def test_desktop():
         vm.ended()
 
 
+def test_release():
+    """An image as it is published, `release`, has no shell for these tests: installed and started by its keyboard and screen alone."""
+    folder = work / "release"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    disk = blank(folder / "disk.img", 24)
+
+    def wait(vm, what, there, timeout):
+        until = time.time() + timeout
+        while not there():
+            if time.time() > until:
+                picture(vm, "failed")
+                raise TimeoutError(f"{what}: not within {timeout} s")
+            time.sleep(1)
+
+    def partitioned():
+        with open(disk, "rb") as f:
+            f.seek(512)
+            return f.read(8) == b"EFI PART"
+
+    with VM(folder, [("~stick", images / "release" / "disk.img", "usb"), ("main", disk, "nvme")]) as vm:
+        began = time.time()
+        wait(vm, "the question which disk", lambda: colours(vm) > 1, 90)
+        # The disks are listed under the greeting, and whoever is asked takes a moment.
+        time.sleep(5)
+        picture(vm, "install")
+        vm.type("1\n")
+        time.sleep(1)
+        vm.type("ERASE\n")
+        wait(vm, "the disk's own partitions", partitioned, 60)
+
+        def app():
+            # The key stays on the screen until somebody presses Enter, and nothing says from outside when it is there.
+            vm.type("\n")
+            return colours(vm) > 600
+
+        wait(vm, "the app after an install", app, 300)
+        picture(vm, "app")
+        note("release, stick to the app of an installed machine", time.time() - began)
+        assert b"<<here>>" not in vm.harness.data, "a published image has the tests' root shell"
+        # The copy goes on behind the app; the next start needs all of it.
+        written = lambda: os.stat(disk).st_blocks
+        size = [0, written()]
+        while size[-1] != size[-2]:
+            time.sleep(10)
+            size.append(written())
+    with VM(folder, [("main", disk, "nvme")]) as vm:
+        began = time.time()
+        wait(vm, "the app from the disk", lambda: colours(vm) > 600, 120)
+        picture(vm, "started")
+        note("release, disk to the app", time.time() - began)
+        assert b"<<here>>" not in vm.harness.data, "a published image has the tests' root shell"
+
+
 SWAY = "XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock /usr/lib/os/programs/bin/swaymsg"
 USB_ONLY = ["-machine", "i8042=off"]
 
 
 def session(command):
     """A command of the owner's, in their session."""
-    return owner(f"export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock; {command}")
+    return owner(f"export PATH=/usr/bin:/usr/lib/os/programs/bin XDG_RUNTIME_DIR=/run/user/1000 SWAYSOCK=/run/user/1000/sway.sock WAYLAND_DISPLAY=wayland-1; {command}")
 
 
-def opens(vm, page):
+def opens(vm, page, asked="who=owner"):
     """The probe's page as a tab of Intentic Browser, the way another program of the owner's opens a link."""
     # What the session gives its programs, from the oldest of them that has the app's name.
     given = 'tr "\\\\0" "\\\\n" < /proc/$(pgrep -o -f "[i]ntentic-desktop")/environ | grep -E "^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|INTENTIC_KIOSK|XDG_[A-Z_]*)="'
-    vm.run(session(f'export $({given}); intentic-desktop --browser "http://10.0.2.2:{page.port}/?who=owner"'), 60)
+    vm.run(session(f'export $({given}); intentic-desktop --browser "http://10.0.2.2:{page.port}/?{asked}"'), 60)
 
 
 def hears(path, what):
@@ -835,9 +1034,9 @@ def test_plugged():
             vm.until(session("wpctl inspect @DEFAULT_AUDIO_SINK@ | grep -q usb"), 10)
             if turn == 0:
                 # `desktop` gave the owner a PIN, so the machine starts locked.
-                if vm.run("pgrep -f '[s]waylock -f' || true"):
+                if vm.run("pgrep -x swaylock || true"):
                     vm.type("4711\n")
-                    vm.until("! pgrep -f '[s]waylock -f'", 20)
+                    vm.until("! pgrep -x swaylock", 20)
                 vm.run(session("wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4"))
                 opens(vm, page)
                 page.wait("owner", "ready", timeout=60)
@@ -906,6 +1105,264 @@ def test_windows():
         page.wait("box", "key", lambda key: key == "z")
         hears(sound, "the sandbox's browser")
         picture(vm, "windows")
+        vm.os("off")
+        vm.ended(60)
+
+
+def inner(vm):
+    """The screen as its session has it: ic's word on it, and whether any monitor is lit."""
+    said = json.loads(vm.run(session("ic os power state --json 2> /dev/null")))
+    said["lit"] = any(output.get("power") for output in json.loads(vm.run(f"{SWAY} -t get_outputs -r")))
+    return said
+
+
+def rests(vm, dark, locked, limit=30):
+    """Until the screen is dark or lit, locked or not, and says so itself."""
+    until = time.time() + limit
+    while True:
+        now = inner(vm)
+        if (now["screen"] == "dark", now["lit"], now["locked"]) == (dark, not dark, locked):
+            return now
+        assert time.time() < until, f"dark {dark} and locked {locked} was wanted: {now}; {vm.run('tail -n 20 /var/log/os/rest.log /var/log/os/session.log', check=False)}"
+        time.sleep(0.2)
+
+
+HANDS = pathlib.Path(__file__).parent / "hands.py"
+# A page in the sandbox's own browser, drawn through its DevTools as an agent sees it, and how long the drawing took.
+SHOT = """const [port, name] = process.argv.slice(2);
+const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((each) => each.type === 'page');
+const way = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((open) => (way.onopen = open));
+const began = Date.now();
+way.send(JSON.stringify({ id: 1, method: 'Page.captureScreenshot', params: { format: 'png' } }));
+const said = await new Promise((done, fail) => { way.onmessage = (heard) => done(JSON.parse(heard.data)); setTimeout(() => fail(new Error('no picture in 10 s')), 10000); });
+console.log(JSON.stringify({ took: Date.now() - began, bytes: Buffer.from(said.result?.data ?? '', 'base64').length, error: said.error?.message }));
+process.exit(0);"""
+
+
+def test_rest():
+    """On the desktop `windows` installed: the screen goes dark and locks, by itself, the button and the lid, and nothing an
+    agent does notices. Then the machine sleeps and its own clock wakes it for what a sandbox on it has planned."""
+    folder, page = work / "windows", person.Page()
+    box = lambda command: f"docker exec intentic-sandbox-box {command}"
+    beats = f"http://10.0.2.2:{page.port}/?beat=1&who="
+    args = [*USB_ONLY, "-device", "usb-kbd,bus=xhci.0", "-device", "usb-mouse,bus=xhci.0"]
+    with VM(folder, [("main", folder / "disk.img", "nvme")], memory=6144, args=args, sleeps=True) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        # A run of this that broke off may have left the box asleep. The device's agent would start it, and none runs here.
+        vm.until("docker ps", 60, 0.5)
+        print("    " + vm.run(owner("ic sandbox wakes --json") + " 2>&1", 300), flush=True)
+        vm.until(HEALTHY, 240, 0.5)
+        vm.until("docker exec intentic-sandbox-box sh -c 'test -S /run/intentic/screen/wayland-0'", 30)
+        try:
+            if inner(vm)["locked"]:
+                # Its disk is one that a run of this before has left with a PIN.
+                person.press(vm, "shift")
+                vm.type("4711\n")
+                rests(vm, dark=False, locked=False)
+                vm.run(session("ic os power set --dark-after 5"))
+            vm.run(owner("echo 4711 | XDG_RUNTIME_DIR=/run/user/1000 ic os lock set-pin"))
+            # The three kinds of window an agent works in: Intentic Browser's own, a sandbox's on this screen, and one on the
+            # sandbox's own.
+            chromium = "--no-first-run --user-data-dir=/tmp/{0} --remote-debugging-port={1} '" + beats + "{2}'"
+            # What a run of this before left in the same container goes first.
+            within = f"""rm -rf /tmp/.X77-lock /tmp/.X11-unix/X77 /tmp/in
+Xvfb :77 -screen 0 1280x800x24 &
+sleep 2
+DISPLAY=:77 exec "$(ls -d $HOME/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" --no-sandbox --ozone-platform=x11 {chromium.format("in", 9334, "inside")}"""
+            for name, body in (("shot.mjs", SHOT.encode()), ("hands.py", HANDS.read_bytes()), ("within.sh", within.encode())):
+                vm.run(f"echo {base64.b64encode(body).decode()} | base64 -d > /var/tmp/{name}")
+            vm.run("docker cp /var/tmp/within.sh intentic-sandbox-box:/tmp/within.sh")
+            vm.run("docker cp /var/tmp/shot.mjs intentic-sandbox-box:/tmp/shot.mjs")
+            vm.run("docker exec -d intentic-sandbox-box sh /tmp/within.sh")
+            opens(vm, page, "beat=1&who=owner")
+            for who in ("inside", "owner"):
+                page.wait(who, "beat", timeout=240)
+            front = ["owner"]
+
+            def reads(name):
+                """The owner opens another page, which is the one in front."""
+                opens(vm, page, f"beat=1&who={name}")
+                page.wait(name, "beat", lambda said: said["frames"] > 5, timeout=30)
+                front[0] = name
+
+            vm.run("docker exec -d intentic-sandbox-box on-screen chromium " + chromium.format("out", 9333, "window"))
+            page.wait("window", "beat", timeout=240)
+            # It opens behind what the owner reads, where nothing is asked to draw, dark or not. The owner looks at it.
+            until = time.time() + 60
+            while page.beats("window", 2)[1] < 5:
+                assert time.time() < until, "the sandbox's window does not come to the front"
+                person.press(vm, "ctrl", "9")
+            front[0] = "window"
+            shot = lambda port: json.loads(vm.run(box(f"node /tmp/shot.mjs {port}"), 30))
+            everyone = {}
+
+            def goes_on(where):
+                """The page in front, and the one on the sandbox's own screen, as awake as with the screen on."""
+                found = {who: page.beats(who, 4) for who in (*front, "inside")}
+                shots = {port: shot(port) for port in (9333, 9334)}
+                print(f"    {where}: ticks and frames a second {found}, DevTools pictures {shots}", flush=True)
+                before = everyone.setdefault(front[0], found)
+                for who, (ticks, frames) in found.items():
+                    # A page nobody is shown runs its timers once a second and draws once a second or never. How far above that
+                    # this machine gets, drawing with its processor, is its host's to say.
+                    assert ticks > 5 and frames > 5, f"{where}, {who}: {found} after {before}"
+                assert all(one["bytes"] > 1000 and one["took"] < 5000 for one in shots.values()), shots
+
+            goes_on("lit")
+            assert rests(vm, dark=False, locked=False)["darkAfterMinutes"] == 5
+            # The power button, pressed for a moment: dark and locked, and the machine is not off.
+            vm.qmp("system_powerdown")
+            rests(vm, dark=True, locked=True)
+            picture(vm, "dark")
+            goes_on("dark and locked, by the button")
+            window = json.loads(vm.run(f"{SWAY} -t get_tree -r"))
+            look, ids = [window], {}
+            while look:
+                node = look.pop()
+                look += node["nodes"] + node["floating_nodes"]
+                if node.get("foreign_toplevel_identifier"):
+                    ids[node["name"]] = node["foreign_toplevel_identifier"]
+            for name, one in ids.items():
+                size = int(vm.run(session(f"timeout 10 grim -T {one} /tmp/shot.png && stat -c %s /tmp/shot.png")))
+                print(f"    the picture of {name!r}, dark and locked: {size} bytes", flush=True)
+                assert size > 3000, name
+            # A program of the owner's cannot type the PIN, and the owner can.
+            hands = "docker run --rm -i --privileged --network none -e XDG_RUNTIME_DIR=/r -e WAYLAND_DISPLAY=$(basename $(ls -d /run/user/1000/wayland-? | head -1)) -v /run/user/1000:/r -v /var/tmp/hands.py:/hands.py:ro --user {0} --entrypoint python3 " + SANDBOX + " /hands.py "
+            assert "typed" in vm.run(hands.format(1000) + "type 4711")
+            time.sleep(3)
+            assert inner(vm)["locked"], "a program typed the PIN"
+            person.press(vm, "shift")
+            rests(vm, dark=False, locked=True)
+            goes_on("lit and locked")
+            picture(vm, "locked")
+            vm.type("9999\n")
+            time.sleep(3)
+            assert inner(vm)["locked"]
+            vm.type("4711\n")
+            rests(vm, dark=False, locked=False)
+            # Unlocked, the same program types where the keys go, so the lock is what refused it.
+            assert "typed" in vm.run(hands.format(1000) + "type 1")
+            # With nobody there, and a page of the owner's own in front.
+            reads("news")
+            goes_on("lit again")
+            vm.run(session("ic os power set --dark-after 1"))
+            began = time.time()
+            rests(vm, dark=True, locked=True, limit=90)
+            note("nobody there, to dark", time.time() - began)
+            goes_on("dark and locked, with nobody there")
+            person.move(vm, 60, 60)
+            rests(vm, dark=False, locked=True)
+            vm.type("4711\n")
+            rests(vm, dark=False, locked=False)
+            # What fills the screen keeps it on, and so does a film that does not.
+            for keep, let_go in ((lambda: vm.run(f"{SWAY} '[title=\"Intentic Browser\"] fullscreen enable'"), lambda: vm.run(f"{SWAY} '[title=\"Intentic Browser\"] fullscreen disable'")),
+                                 (lambda: (opens(vm, page, "film=1&who=film"), page.wait("film", "film", lambda said: said == "plays")), lambda: person.press(vm, "ctrl", "w"))):
+                keep()
+                time.sleep(75)
+                assert (inner(vm)["screen"], inner(vm)["locked"]) == ("on", False)
+                let_go()
+            # The lid, of a laptop.
+            reads("mail")
+            vm.run("modprobe uinput; mkfifo /var/tmp/lid; (sleep 100000 > /var/tmp/lid &)")
+            vm.run(f"({hands.format(0)} lid < /var/tmp/lid > /var/tmp/lid.log 2>&1 &)")
+            vm.until("grep -q open /run/os/lid", 30)
+            vm.run("echo closed > /var/tmp/lid")
+            rests(vm, dark=True, locked=True)
+            goes_on("dark and locked, by the lid")
+            vm.run("echo open > /var/tmp/lid")
+            rests(vm, dark=False, locked=True)
+            vm.type("4711\n")
+            rests(vm, dark=False, locked=False)
+            # Asleep, and woken by the machine's own clock.
+            vm.run(session("ic os power set --dark-after never"))
+            vm.run("os sleep 25 > /var/tmp/slept 2>&1 &")
+            slept(vm)
+            began = time.time()
+            woken(vm, 60)
+            note("asleep until the clock", time.time() - began)
+            vm.until("grep -q '\"clock\"' /var/tmp/slept", 20, 0.2)
+            assert abs(float(vm.run("date +%s.%N")) - time.time()) < 3, "the clock is wrong after a sleep"
+            vm.until(HEALTHY, 30, 0.5)
+            page.wait("window", "beat")
+            vm.until("curl -fsS -o /dev/null http://10.0.2.2:%d/" % page.port, 20, 0.5)
+            goes_on("after a sleep")
+            # The box asleep with something planned: the machine sleeps, wakes ahead of it, starts the box, and the screen
+            # stays dark.
+            print("    " + vm.run(owner("ic sandbox sleep box") + " 2>&1", 120))
+            # Five minutes ahead it would stay awake: the box is started two before, the machine is awake before that, and a
+            # sleep under a minute and a half is none.
+            due = int(time.time() * 1000) + 7 * 60_000
+            record = "/var/home/intentic/.intentic/sandbox-box.channel"
+            vm.run(f"grep -v '^wake_at' {record} > /var/tmp/record; echo wake_at={due} >> /var/tmp/record; cat /var/tmp/record > {record}")
+            planned = inner(vm)
+            print(f"    planned: {planned}")
+            vm.run(session("ic os power sleep"))
+            slept(vm)
+            left = due / 1000 - time.time()
+            woken(vm, left + 30)
+            note("woken ahead of what was planned", due / 1000 - time.time())
+            vm.until("docker ps --format '{{.Names}}' | grep -q intentic-sandbox-box", 180, 1)
+            now = inner(vm)
+            assert now["screen"] == "dark" and now["locked"] and now["sleeping"], now
+            note("the box runs again, ahead of it", due / 1000 - time.time())
+            # Quiet again, it goes back to sleep by itself, until somebody comes.
+            slept(vm, 600)
+            vm.qmp("system_wakeup")
+            woken(vm, 20)
+            person.press(vm, "shift")
+            rests(vm, dark=False, locked=True)
+            assert inner(vm)["sleeping"] is None
+        except Exception:
+            picture(vm, "failed")
+            print(vm.run("tail -n 60 /var/log/os/rest.log /var/log/os/session.log /run/user/1000/rest/state.json; dmesg | tail -40", check=False))
+            raise
+        vm.os("off")
+        vm.ended(60)
+
+
+def asleep(vm):
+    return vm.qmp("query-status")["status"] == "suspended"
+
+
+def slept(vm, limit=60):
+    until = time.time() + limit
+    while not asleep(vm):
+        assert time.time() < until, "the machine did not go to sleep: " + vm.run("tail -n 30 /var/log/os/rest.log; dmesg | tail -20", check=False)
+        time.sleep(0.2)
+
+
+def woken(vm, limit):
+    until = time.time() + limit
+    while asleep(vm):
+        assert time.time() < until, "nothing woke the machine"
+        time.sleep(0.2)
+    vm.until("true", 30)
+
+
+def test_battery():
+    """On the same desktop, with a battery that is not there: it runs out, and the machine stops in order."""
+    folder = work / "windows"
+    with VM(folder, [("main", folder / "disk.img", "nvme")], memory=6144) as vm:
+        vm.ready()
+        vm.until("test -S /run/user/1000/sway.sock", 60)
+        supplies = "/sys/class/power_supply"
+        charge = lambda percent: vm.run(f"echo {percent} > {supplies}/BAT0/capacity")
+        vm.run(f"mount -t tmpfs none {supplies} && cd {supplies} && mkdir BAT0 AC && echo Battery > BAT0/type && echo Discharging > BAT0/status && echo Mains > AC/type && echo 0 > AC/online")
+        charge(40)
+        assert inner(vm)["onBattery"]
+        charge(4)
+        time.sleep(70)
+        vm.os("status")
+        charge(3)
+        vm.ended(240)
+    with VM(folder, [("main", folder / "disk.img", "nvme")], memory=6144) as vm:
+        vm.ready()
+        vm.until("test -d /var/log/os", 60)
+        said = vm.run("tail -n 60 /var/log/os/power.log.1 /var/log/os/power.log 2> /dev/null; ls /var/log/os", check=False)
+        print("    " + said.replace("\n", "\n    "))
+        vm.until(HEALTHY, 240, 0.5)
         vm.os("off")
         vm.ended(60)
 
@@ -1253,6 +1710,36 @@ def test_early():
         vm.ended()
 
 
+def test_nvidia():
+    """Without a card of NVIDIA's nothing of its driver is loaded; the driver itself fits this kernel, and a container gets
+    what the engine's list says."""
+    folder = work / "stick"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("os services | grep -q '\"name\":\"engine\",\"state\":\"up\"'", 40)
+        assert not vm.run("cut -d' ' -f1 /proc/modules | grep -E 'nvidia|nouveau' || true")
+        assert not vm.run("ls -d /dev/nvidia* /run/cdi/* 2> /dev/null || true")
+        container(vm)
+        said = vm.run("docker run --rm --gpus=all tiny /bin/busybox true 2>&1", check=False)
+        assert "nvidia.com/gpu" in said, said
+        # Its first steps run before it looks for a card: symbols, the signature and the kernel's checks on calls are proven.
+        at = vm.run("dirname $(find /usr/lib/modules -name nvidia.ko)")
+        vm.run(f"insmod {at}/nvidia.ko", check=False)
+        vm.until("dmesg | grep -q 'No NVIDIA GPU found'", 10)
+        said = vm.run("dmesg | grep -A 5 -E 'CFI failure|UBSAN|Oops|BUG:|Unknown symbol|WARNING:' || true")
+        assert not said, said
+        # What the base writes for a card, here with files every machine has.
+        lib = "/usr/lib/nvidia/lib/libcuda.so.1"
+        spec = {"cdiVersion": "0.5.0", "kind": "nvidia.com/gpu",
+                "devices": [{"name": "all", "containerEdits": {"deviceNodes": [{"path": "/dev/fuse"}]}}],
+                "containerEdits": {"mounts": [{"hostPath": lib, "containerPath": "/usr/lib64/libcuda.so.1", "options": ["ro", "nosuid", "nodev", "bind"]}]}}
+        vm.run(f"mkdir -p /run/cdi; echo '{json.dumps(spec)}' > /run/cdi/nvidia.json")
+        said = vm.run("docker run --rm --gpus=all tiny /bin/busybox ls -l /dev/fuse /usr/lib64/libcuda.so.1 2>&1")
+        assert "/dev/fuse" in said and "/usr/lib64/libcuda.so.1" in said and "No such" not in said, said
+        vm.os("off")
+        vm.ended()
+
+
 def test_bad():
     """A new system whose engine does not start is left again without anybody there."""
     failing("bad", 200)
@@ -1272,6 +1759,7 @@ for name in sys.argv[3:] or tests:
         print("  ok", flush=True)
     except Exception as e:
         failed.append(name)
-        print(f"  FAILED {type(e).__name__}: {e}", flush=True)
+        at = [each.lineno for each in traceback.extract_tb(e.__traceback__) if each.filename == __file__]
+        print(f"  FAILED {type(e).__name__}, lines {at}: {e}", flush=True)
 (work / "numbers.json").write_text(json.dumps(numbers, indent=2))
 sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

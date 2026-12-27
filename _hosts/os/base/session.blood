@@ -13,8 +13,8 @@ pub fn session_service() needs { Kernel } {
     while !exists("/run/os/devices") || exists(KEY_ON_SCREEN) { sleep_ms(2) }
     let runtime = "/run/user/$OWNER"
     try {
-        // Mesa's drivers, where the programs that draw look for them.
-        if !exists("/run/opengl-driver") { symlink("$PROGRAMS/gl", "/run/opengl-driver")? }
+        // Mesa's drivers, where the programs that draw look for them, and NVIDIA's among them when there is such a card.
+        if !exists("/run/opengl-driver") { symlink(if has_nvidia() { "$PROGRAMS/gl-nvidia" } else { "$PROGRAMS/gl" }, "/run/opengl-driver")? }
         for d in ["/var/lib/intentic-os/etc/sway.d", "/var/lib/intentic-os/screen-lock"] {
             mkdir(d, 0o700)?
             chown(d, OWNER, OWNER)?

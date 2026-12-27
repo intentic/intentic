@@ -127,9 +127,9 @@ test "the owner wins key by key over the shipped defaults" {
     assert policy == Policy { isolation: .Vm, pair_on_lan: false, updates: .Stage }
     let second = merged([
         ("defaults", ic.fake.json(r#"{"isolation": "vm"}"#)),
-        ("owner", ic.fake.json(r#"{"isolation": "container", "updates": "off", "ownSandbox": false}"#)),
+        ("owner", ic.fake.json(r#"{"isolation": "container", "updates": "off", "ownSandbox": false, "screenLock": false}"#)),
     ], mut said)
-    assert second == Policy { isolation: .Container, updates: .Off, own_sandbox: false }
+    assert second == Policy { isolation: .Container, updates: .Off, own_sandbox: false, screen_lock: false }
     assert said.is_empty()
 }
 

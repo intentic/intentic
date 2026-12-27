@@ -8,7 +8,7 @@ use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
 use super::super::{act_on, Act, Browser, Word as Said};
 use super::super::{
-    address, blocker, documents, downloads, editor, keys, looks, pages, passwords, scripts,
+    address, blocker, documents, downloads, editor, find, keys, looks, pages, passwords, scripts,
 };
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{
@@ -604,6 +604,7 @@ fn of(word: &Word) -> Option<u32> {
         | Word::Dropped { page, .. }
         | Word::Key { page, .. }
         | Word::Keyboard { page }
+        | Word::Found { page, .. }
         | Word::Chosen { page, .. }
         | Word::Copy { page, .. } => Some(*page),
         Word::Up { .. }
@@ -745,6 +746,12 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             }
         }
         Word::Keyboard { page } => super::super::keys_in_pane(app, page),
+        Word::Found {
+            page,
+            count,
+            at,
+            whole,
+        } => find::found(app, page, count, at, whole),
         Word::Chosen { page, ask, row } => {
             let up = with_page(app, page, |page| page.menu.take()).flatten();
             let does = up

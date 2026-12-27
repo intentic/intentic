@@ -91,6 +91,7 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         }
         .Restart => { kill(1, SIGUSR1); Reply.Done }
         .PowerOff => { kill(1, SIGUSR2); Reply.Done }
+        .Suspend { until } => suspend(until)
         .Install { disk, erase, passphrase } => {
             let recovery = install(disk, erase, passphrase) catch { No { why } => return Reply.Refused { why } }
             Reply.Installed { recovery }
@@ -117,6 +118,10 @@ priv fn answer(r: Request, peer: u64) -> Reply needs { Kernel, std.sys.Env } {
         .JoinWifi { ssid, password } => join_wifi(ssid, password)
         .ForgetWifi { ssid } => done(forget_wifi(ssid))
         .SwitchWifi { on } => done(switch_wifi(on))
+        .Brightness => Reply.Brightness(brightness())
+        .SetBrightness { percent } => done(set_brightness(percent))
+        .DimScreen { on } => done(dim_screen(on))
+        .SwitchBluetooth { on } => done(switch_bluetooth(on))
     }
 }
 

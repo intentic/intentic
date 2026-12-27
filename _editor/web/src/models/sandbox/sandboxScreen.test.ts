@@ -121,6 +121,18 @@ describe(`landing on a switched-to sandbox`, () => {
         expect(landedOn()).toBe(insidePath(`sb-fresh`, page.agents()));
     });
 
+    it(`opens the sandbox this PC came with on its apps, until it was left somewhere else`, async () => {
+        Object.assign(globalThis, { window: globalThis, __INTENTIC_OWN_SANDBOX__: { id: `sb-own`, name: `ThinkPad` } });
+        await switchTo(`sb-own`);
+        expect(landedOn()).toBe(insidePath(`sb-own`, page.extension(`run`)));
+
+        await go(insidePath(`sb-own`, page.agents()));
+        await switchTo(`sb-fresh`);
+        expect(landedOn()).toBe(insidePath(`sb-fresh`, page.agents()));
+        await switchTo(`sb-own`);
+        expect(landedOn()).toBe(insidePath(`sb-own`, page.agents()));
+    });
+
     it(`lands a guest on its chat, the one screen it has in a box it was let into`, async () => {
         guest.value = true;
 

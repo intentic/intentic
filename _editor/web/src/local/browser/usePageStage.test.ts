@@ -29,10 +29,12 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     const stills = new Map([1, 2].map((id) => [id, Object.assign(document.createElement(`canvas`), { hidden: true })]));
     const told: string[] = [];
     let heard = (): void => {};
-    const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own) => {
+    const place: LocalBrowserHost[`place`] = async (at, cuts, tabs, own, rows) => {
         const laid = at === undefined ? [] : tabs.filter((id) => !own.includes(id));
         const still = [...stills].flatMap(([id, canvas]) => (canvas.hidden ? [] : [id]));
-        told.push(`laid ${laid.join(`,`)} own ${own.join(`,`)} still ${still.join(`,`)} cuts ${cuts.length}`);
+        told.push(
+            `laid ${laid.join(`,`)} own ${own.join(`,`)} still ${still.join(`,`)} cuts ${cuts.length}${rows.map(([id, high]) => ` row ${id}:${high}`).join(``)}`,
+        );
         heard();
     };
     const root = document.createElement(`div`);
@@ -46,6 +48,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
                 shallowRef(box(document.createElement(`main`))),
                 computed(() => panes.value),
                 (id) => stills.get(id),
+                () => 36,
                 () => {},
             );
             return () => null;
@@ -61,7 +64,7 @@ const laidOver = (first: readonly StagePane[], { seesThrough = false } = {}) => 
     menu.getBoundingClientRect = () => new DOMRect(700, 0, 200, 300);
     return { app, told, next, dialog, menu, panes, mount: () => void app.mount(root) };
 };
-const page = (id: number): StagePane => ({ id, drawn: false, program: false });
+const page = (id: number): StagePane => ({ id, drawn: false, program: false, row: false });
 const drawing = globalThis.createImageBitmap;
 beforeEach(() => {
     globalThis.createImageBitmap = async () => ({ width: 1000, height: 600, close: () => {} });
@@ -97,7 +100,7 @@ describe(`a dialog that takes the window`, () => {
 });
 
 it(`has a picture of a program's window under whatever hangs over it, and the page beside it laid all the while`, async () => {
-    const { app, told, next, menu, mount } = laidOver([page(1), { id: 2, drawn: false, program: true }], { seesThrough: true });
+    const { app, told, next, menu, mount } = laidOver([page(1), { id: 2, drawn: false, program: true, row: false }], { seesThrough: true });
     await next(mount);
     await next(() => document.body.append(menu));
     // The page has the menu over it at once; the window goes once its picture is there.
@@ -115,8 +118,23 @@ it(`has a picture of a program's window under whatever hangs over it, and the pa
 it(`draws a new tab there before the page that was goes`, async () => {
     const { app, told, next, panes, mount } = laidOver([page(1)]);
     await next(mount);
-    await next(() => (panes.value = [page(1), { id: 2, drawn: true, program: false }]));
+    await next(() => (panes.value = [page(1), { id: 2, drawn: true, program: false, row: false }]));
     await next(() => {});
     expect(told).toEqual([`laid 1 own  still  cuts 0`, `laid 1,2 own  still  cuts 0`, `laid 1 own 2 still  cuts 0`]);
+    app.unmount();
+});
+
+it(`keeps a row over one page and makes room for it once it is drawn, and none where it draws the page itself`, async () => {
+    const { app, told, next, panes, mount } = laidOver([page(1), page(2)]);
+    await next(mount);
+    await next(() => (panes.value = [page(1), { ...page(2), row: true }]));
+    await next(() => (panes.value = [{ ...page(1), drawn: true, row: true }, page(2)]));
+    await next(() => {});
+    expect(told).toEqual([
+        `laid 1,2 own  still  cuts 0`,
+        `laid 1,2 own  still  cuts 0 row 2:36`,
+        `laid 1,2 own  still  cuts 0`,
+        `laid 2 own 1 still  cuts 0`,
+    ]);
     app.unmount();
 });

@@ -1,0 +1,505 @@
+/// `ic os bluetooth`: WHAT THIS MACHINE IS PAIRED WITH, WHAT IS NEAR, AND PAIRING. The base runs BlueZ while there is an
+/// adapter and Bluetooth is on (`/run/os/bluetooth.json` says both); everything else is asked of BlueZ over the machine's
+/// message bus ([[ic.os.bus]]), as the user ic runs as. Desktop edition only: the server has neither.
+///
+/// BlueZ forgets nothing it paired with. A mouse, a keyboard or a controller comes back by itself when it is touched,
+/// at the lock screen too, since nothing of the session is asked. Headphones mostly do; [[reconnect]] calls the ones that
+/// were in use when the machine went down.
+///
+/// Nothing pairs unless a person started it here: BlueZ asks a program that says it speaks for the person, only [[pair]]
+/// does, for as long as it runs, and it refuses every device but its own.
+///
+/// What a device calls itself is up to whoever holds it, within radio reach, so a person is shown its name through
+/// [[ic.util.visible]].
+namespace ic.os.bluetooth
+
+const BLUEZ: str = "org.bluez"
+const ADAPTER: str = "org.bluez.Adapter1"
+const DEVICE: str = "org.bluez.Device1"
+const BATTERY: str = "org.bluez.Battery1"
+const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+const AGENTS: str = "org.bluez.AgentManager1"
+const AGENT: str = "org.bluez.Agent1"
+/// Where BlueZ calls this program back.
+const AGENT_PATH: str = "/ic/agent"
+
+/// A question BlueZ answers from what it knows.
+const QUESTION_LIMIT: std.time.Duration = std.time.seconds(10)
+/// Reaching a device, which may be asleep.
+const REACH_LIMIT: std.time.Duration = std.time.seconds(40)
+/// The switch: the base answers at once, and BlueZ is up some tenths of a second later.
+const SWITCH_LIMIT: std.time.Duration = std.time.seconds(20)
+const START_LIMIT: std.time.Duration = std.time.seconds(20)
+/// The sound server at the start of a session, with everything else starting beside it.
+const SOUND_LIMIT: std.time.Duration = std.time.seconds(20)
+/// A person has this long to type a code on a keyboard.
+const PAIR_LIMIT: std.time.Duration = std.time.seconds(90)
+/// A device nobody has looked for yet is looked for this long before it is paired with.
+const FIND_LIMIT: std.time.Duration = std.time.seconds(20)
+/// The longest somebody can be looking. Looking costs power, and the radio of whatever is connected.
+const LOOK_MOST: std.time.Duration = std.time.seconds(300)
+
+/// The exit code on a machine without an adapter (the contract's IC_OS_NO_BLUETOOTH_EXIT).
+pub const NO_ADAPTER: u8 = 7
+
+/// One device BlueZ knows of.
+@derive(Eq, Show)
+struct Device {
+    path: str
+    address: str
+    /// Empty until it has said one.
+    name: str = ""
+    kind: str = "other"
+    paired: bool = false
+    connected: bool = false
+    /// Hears sound, or makes it.
+    sounds: bool = false
+    battery: Option<u64> = .None
+}
+
+/// The adapter, and everything it knows of.
+@derive(Eq, Show)
+struct Radio {
+    /// Empty while BlueZ has none yet.
+    path: str = ""
+    powered: bool = false
+    /// The sound server has told BlueZ that it plays and records here. Before that, headphones have nothing to connect to.
+    sounds: bool = false
+    devices: Vec<Device> = []
+}
+
+/// The machine's own word on Bluetooth: whether it has an adapter, and whether it is wanted on.
+@derive(Copy, Eq, Show)
+pub struct Switch { adapter: bool = false, on: bool = false }
+
+pub fn switch_now(paths: ic.os.Paths) -> Switch needs { std.sys.Fs } {
+    let said = ic.os.read_json(paths.at("/run/os/bluetooth.json")) ?? .Null
+    let adapter = ic.json.flag(said, "/adapter") == .Some(true)
+    Switch { adapter, on: adapter && ic.json.flag(said, "/on") == .Some(true) }
+}
+
+// Reading what BlueZ says.
+
+/// What kind of thing a device is, by the icon BlueZ has for it, which it works out from what the device says it is.
+fn kind_of(icon: str) -> str {
+    match icon {
+        "input-keyboard" => "keyboard",
+        "input-mouse" => "mouse",
+        "input-tablet" => "tablet",
+        "input-gaming" => "controller",
+        "audio-headset" | "audio-headphones" => "headphones",
+        "audio-card" | "multimedia-player" => "speaker",
+        "phone" => "phone",
+        "computer" => "computer",
+        "video-display" => "screen",
+        _ => "other",
+    }
+}
+
+priv fn yes(of: dbus_wire.Value, name: str) -> bool { of.at(name) == .Some(.Bool(true)) }
+
+priv fn said(of: dbus_wire.Value, name: str) -> str { if of.at(name) is .Some(value) { value.text() ?? "" } else { "" } }
+
+/// The profiles for sound a device plays or records by: audio sink, headset, hands-free, and LE Audio's stream control.
+const SOUND: Vec<str> = ["0000110b", "00001108", "0000111e", "0000184e"]
+/// What this machine offers for them to connect to, once its sound server runs: the audio source.
+const SOURCE: Vec<str> = ["0000110a"]
+
+priv fn offers(it: dbus_wire.Value, services: Vec<str>) -> bool {
+    let .Some(.Array { items, .. }) = it.at("UUIDs") else { return false }
+    for item in items {
+        let uuid = item.text() ?? ""
+        for one in services { if uuid.starts_with("$one-") { return true } }
+    }
+    false
+}
+
+/// BlueZ's whole tree (`GetManagedObjects`): objects, their interfaces, and each one's properties.
+fn radio_in(body: Vec<dbus_wire.Value>) -> Radio {
+    let radio = Radio {}
+    if body.is_empty() { return radio }
+    let .Dict { entries, .. } = body[0] else { return radio }
+    let all: Vec<(str, dbus_wire.Value)> = [(e.key.text() ?? "", e.value.clone()) for e in entries]
+    all.sort_by_key(|one| one.0.clone())
+    for (path, interfaces) in all {
+        if radio.path.is_empty() && interfaces.at(ADAPTER) is .Some(adapter) {
+            radio.path = path.clone()
+            radio.powered = yes(adapter, "Powered")
+            radio.sounds = offers(adapter, SOURCE)
+        }
+    }
+    for (path, interfaces) in all {
+        let .Some(d) = interfaces.at(DEVICE) else { continue }
+        // Another adapter's.
+        if !path.starts_with("${radio.path}/") { continue }
+        let battery: Option<u64> = .None
+        if interfaces.at(BATTERY) is .Some(b) && b.at("Percentage") is .Some(.Byte(level)) { battery = .Some(level.to_u64()) }
+        radio.devices.push(Device {
+            path: path.clone(), address: said(d, "Address"), name: said(d, "Name").trim().clone(), kind: kind_of(said(d, "Icon")),
+            paired: yes(d, "Paired"), connected: yes(d, "Connected"), sounds: offers(d, SOUND), battery,
+        })
+    }
+    radio
+}
+
+/// The level of a device whose driver tells it to the kernel, as controllers' and most keyboards' do, and to BlueZ not.
+/// The kernel's folder for it has the device's address in its name.
+fn battery_of(paths: ic.os.Paths, address: str) -> Option<u64> needs { std.sys.Fs } {
+    let wanted = address.ascii_lower_str()
+    for entry in ic.files.list(paths.power_supplies()) {
+        if !entry.name.ascii_lower_str().contains(wanted) { continue }
+        let at = ic.files.join(paths.power_supplies(), entry.name)
+        if ic.util.number((ic.files.text(ic.files.join(at, "capacity")) ?? "").trim()) is .Some(level) { return .Some(std.num.min(level, 100)) }
+    }
+    .None
+}
+
+/// Whether a device nobody paired yet is worth showing: it has a name, and is something this machine can use. A phone, a
+/// computer or a television in the next room is not.
+fn is_offered(d: Device) -> bool { !d.name.is_empty() && !["phone", "computer", "screen"].any({ kind => kind == d.kind }) }
+
+fn name_of(d: Device) -> str { if d.name.is_empty() { d.address.clone() } else { ic.util.visible(d.name) } }
+
+fn Device.value(d: Device) -> std.json.Value {
+    ic.json.object([
+        ("address", ic.json.str(d.address)), ("name", ic.json.str(name_of(d))), ("kind", ic.json.str(d.kind)),
+        ("paired", ic.json.bool(d.paired)), ("connected", ic.json.bool(d.connected)),
+        ("battery", level_of(d)),
+    ])
+}
+
+/// `ic os bluetooth status --json`, and with `near` `scan`'s: what is paired, in use first, then what else is near. By
+/// name, so that a list a person is reaching for does not move under their hand.
+fn value_of(switch: Switch, radio: Radio, near: bool) -> std.json.Value {
+    let shown = [d.clone() for d in radio.devices if d.paired || (near && is_offered(d))]
+    shown.sort_by_key(|d| "${if !d.paired { "2" } else if d.connected { "0" } else { "1" }}${name_of(d).ascii_lower_str()}${d.address}")
+    ic.json.object([
+        ("adapter", ic.json.bool(switch.adapter)), ("enabled", ic.json.bool(switch.on)),
+        ("devices", ic.json.items([d.value() for d in shown])),
+    ])
+}
+
+/// A device's address as people and BlueZ write it: `AC:DE:48:00:11:22`.
+fn address_in(typed: str) -> Option<str> {
+    let address = typed.trim().ascii_upper_str()
+    if address.len() != 17 { return .None }
+    for i in 0..17u64 {
+        let c = address.byte(i)
+        let fits = if i % 3 == 2 { c == ':' } else { (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') }
+        if !fits { return .None }
+    }
+    .Some(address)
+}
+
+// Asking BlueZ.
+
+priv fn put_plainly(f: ic.os.bus.Failed) -> str {
+    match f {
+        .Refused { name, said } => match name.strip_prefix("org.bluez.Error.") ?? "" {
+            "ConnectionAttemptFailed" => "it did not answer: is it on, and near?",
+            "AuthenticationFailed" | "AuthenticationRejected" => "it did not agree to pair: wrong code, or it is not waiting to be paired",
+            "AuthenticationCanceled" => "pairing was stopped",
+            "AuthenticationTimeout" => "nobody typed the code in time",
+            "NotReady" => "Bluetooth is off",
+            "InProgress" => "it is busy with that already",
+            _ => if said.starts_with("br-connection-page-timeout") || said.starts_with("le-connection-abort") || said.contains("Host is down") {
+                "it did not answer: is it on, and near?"
+            } else if said.starts_with("br-connection-") || said.starts_with("le-connection-") {
+                "it broke off: turn it off and on, and try again"
+            } else if said.is_empty() { name.clone() } else { said.clone() },
+        },
+        other => other.words(),
+    }
+}
+
+priv fn failed(what: str, f: ic.os.bus.Failed) -> ic.Fail {
+    let why = put_plainly(f)
+    ic.Fail { said: if why.ends_with("?") { "$what: $why" } else { "$what: $why." } }
+}
+
+priv fn objects(mut b: ic.os.bus.Bus) -> Radio needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.os.bus.Failed } {
+    radio_in(b.ask(ic.os.bus.Call { path: "/", interface: "org.freedesktop.DBus.ObjectManager", member: "GetManagedObjects" }, QUESTION_LIMIT)?)
+}
+
+/// What BlueZ knows, with the batteries it does not.
+pub fn read_radio(mut b: ic.os.bus.Bus, paths: ic.os.Paths) -> Radio
+    needs { ic.os.bus.Wire, std.sys.Clock, std.sys.Fs } fails { ic.os.bus.Failed }
+{
+    let radio = objects(mut b)?
+    for i in 0..radio.devices.len() {
+        if radio.devices[i].connected && radio.devices[i].battery is .None { radio.devices[i].battery = battery_of(paths, radio.devices[i].address) }
+    }
+    radio
+}
+
+priv fn call(d: Device, member: str) -> ic.os.bus.Call { ic.os.bus.Call { path: d.path.clone(), interface: DEVICE, member: member.clone() } }
+
+/// Speaks with a BlueZ that has its adapter up, and hears what it tells from then on. It may be starting: a machine that
+/// woke up, a switch just turned.
+priv fn reach(paths: ic.os.Paths) -> ic.os.bus.Bus needs { ic.Device } fails { ic.Fail } {
+    let end = std.sys.Clock.now() + START_LIMIT.ns.to_u64()
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    // The bus is a socket in the first; the base writes in the second once it answers.
+    for dir in ["/run/dbus", "/run/os"] { let _ = ic.os.events.Events.folder(mut hub, CALLS, paths.at(dir)) }
+    while true {
+        if (try ic.os.bus.open(BLUEZ)) is .Ok(b) {
+            if (try powered(mut b, end)) == .Ok(true) { return move b }
+            b.close()
+        }
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { break }
+        let news = ic.os.events.next(mut hub, .Some(std.time.nanos(left)))
+        if news is .Late || news is .Over { break }
+        let _burst = ic.os.events.burst(mut hub, move news, std.time.millis(20), std.time.millis(200))
+    }
+    fail ic.Fail { said: "Bluetooth is not starting; see `os services`." }
+}
+
+/// Waits for BlueZ to come and turn its adapter on, until `end`.
+priv fn powered(mut b: ic.os.bus.Bus, end: u64) -> bool needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.os.bus.Failed } {
+    b.watch("type='signal',sender='$BLUEZ'")?
+    while !((try objects(mut b)) is .Ok(radio) && radio.powered) { if !changed(mut b, end)? { return false } }
+    true
+}
+
+/// Waits until BlueZ tells of a change, or `end`: false when it had nothing to tell.
+priv fn changed(mut b: ic.os.bus.Bus, end: u64) -> bool needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.os.bus.Failed } {
+    while true {
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { return false }
+        let .Some(m) = b.next(std.time.nanos(left))? else { return false }
+        if tells(m) { return true }
+    }
+    false
+}
+
+priv fn require_adapter(paths: ic.os.Paths) -> Switch needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    ic.os.sway.require_screen()?
+    let switch = switch_now(paths)
+    if !switch.adapter { fail ic.Fail { said: "This machine has no Bluetooth.", code: NO_ADAPTER } }
+    switch
+}
+
+priv fn require_on(paths: ic.os.Paths) needs { std.sys.Env, std.sys.Fs } fails { ic.Fail } {
+    if !require_adapter(paths)?.on { fail ic.Fail { said: "Bluetooth is off (ic os bluetooth on)." } }
+}
+
+/// The device a person means by its address.
+priv fn known(mut b: ic.os.bus.Bus, typed: str) -> Option<Device> needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.Fail } {
+    let .Some(address) = address_in(typed) else {
+        fail ic.Fail { said: "${std.text.fmt_quoted(typed)} is not a Bluetooth address: it is six pairs of digits, like AC:DE:48:00:11:22." }
+    }
+    let radio = try { objects(mut b)? } catch { f => fail failed("Bluetooth", f) }
+    for d in radio.devices { if d.address == address { return .Some(d.clone()) } }
+    .None
+}
+
+priv fn paired(mut b: ic.os.bus.Bus, typed: str) -> Device needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.Fail } {
+    if known(mut b, typed)? is .Some(d) && d.paired { return d }
+    fail ic.Fail { said: ic.ui.explain("This machine is not paired with ${typed.trim().ascii_upper_str()}.", .None, .Some("ic os bluetooth status")) }
+}
+
+// The verbs.
+
+priv fn show(value: std.json.Value, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { return ic.os.emit_json(value) }
+    if ic.json.flag(value, "/adapter") != .Some(true) { return ic.ui.Screen.quiet("This machine has no Bluetooth.") }
+    if ic.json.flag(value, "/enabled") != .Some(true) { return ic.ui.Screen.quiet("Bluetooth is off (ic os bluetooth on).") }
+    let fields: Vec<(str, str)> = []
+    for d in ic.json.list(value, "/devices") {
+        let words: Vec<str> = [ic.json.text(d, "/name") ?? "", ic.json.text(d, "/kind") ?? ""]
+        words.push(if ic.json.flag(d, "/connected") == .Some(true) { "connected" } else if ic.json.flag(d, "/paired") == .Some(true) { "paired" } else { "near" })
+        if ic.json.count(d, "/battery") is .Some(level) { words.push("battery $level%") }
+        fields.push((ic.json.text(d, "/address") ?? "", std.text.join(words, ", ")))
+    }
+    if fields.is_empty() { return ic.ui.Screen.quiet("Bluetooth is on. Nothing is paired yet (ic os bluetooth scan).") }
+    ic.ui.Screen.report("Bluetooth", .None)
+    ic.ui.Screen.fields(fields)
+}
+
+/// `ic os bluetooth status [--json]`.
+pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let paths = ic.os.Paths.here()
+    let switch = switch_now(paths)
+    if !switch.on { return show(value_of(switch, Radio {}, false), json) }
+    let b = reach(paths)?
+    defer b.close()
+    let radio = try { read_radio(mut b, paths)? } catch { f => fail failed("Bluetooth", f) }
+    show(value_of(switch, radio, false), json)
+}
+
+/// `ic os bluetooth on|off`. Off lets everything go and turns the radio off, also at the next start.
+pub fn turn(on: bool) needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let _there = require_adapter(paths)?
+    ic.os.base.tell(.SwitchBluetooth { on }, SWITCH_LIMIT)?
+    if on { reach(paths)?.close() }
+    ic.ui.Screen.done(if on { "Bluetooth is on." } else { "Bluetooth is off." })
+}
+
+/// The hub's sources.
+const CALLS: u32 = 1
+const HAND: u32 = 2
+
+/// `ic os bluetooth scan [--seconds N] [--follow] [--json]`: listens for that long, then says what is near. With
+/// `--follow` it says so at once and at every change, and goes on until its standard input ends: whoever shows the list
+/// holds that open while somebody looks.
+pub fn scan(seconds: u64, follow: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let paths = ic.os.Paths.here()
+    require_on(paths)?
+    let b = reach(paths)?
+    defer b.close()
+    let radio = try {
+        let radio = read_radio(mut b, paths)?
+        // It ends with this connection, whatever becomes of this program.
+        start_looking(mut b, radio)?
+        radio
+    } catch { f => fail failed("Could not look for devices", f) }
+    let switch = Switch { adapter: true, on: true }
+    let last = value_of(switch, radio, true)
+    if follow { show(last, json) } else { ic.ui.Screen.note("looking for $seconds seconds…") }
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    if b.raw() is .Some(fd) { ic.os.events.Events.readable(mut hub, CALLS, fd) }
+    if follow { ic.os.events.Events.input(mut hub, HAND) }
+    let end = std.sys.Clock.now() + (if follow { LOOK_MOST } else { std.time.seconds(seconds.to_i64()) }).ns.to_u64()
+    while true {
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { break }
+        let news = ic.os.events.next(mut hub, .Some(std.time.nanos(left)))
+        if news is .Ended { .. } || news is .Over || news is .Late { break }
+        if !(news is .Ready { .. }) { continue }
+        // A signal strength says itself many times a second, and nothing here shows one: what comes is read together.
+        let together = std.sys.Clock.now() + std.time.millis(250).ns.to_u64()
+        try {
+            let told = false
+            while b.next(std.time.nanos(together.saturating_sub(std.sys.Clock.now())))? is .Some(m) { if tells(m) { told = true } }
+            if !told { continue }
+            let now = value_of(switch, read_radio(mut b, paths)?, true)
+            if now == last { continue }
+            last = now
+        } catch { f => fail failed("Could not look for devices", f) }
+        if follow { show(last, json) }
+    }
+    if !follow { show(last, json) }
+}
+
+priv fn start_looking(mut b: ic.os.bus.Bus, radio: Radio) needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.os.bus.Failed } {
+    let _ = b.ask(ic.os.bus.Call { path: radio.path.clone(), interface: ADAPTER, member: "StartDiscovery" }, QUESTION_LIMIT)?
+}
+
+/// A connection that hears every change BlueZ tells, for a program that goes on.
+pub fn listen() -> ic.os.bus.Bus needs { ic.os.bus.Wire, std.sys.Clock, std.sys.Env } fails { ic.os.bus.Failed } {
+    let b = ic.os.bus.open(BLUEZ)?
+    errdefer b.close()
+    b.watch("type='signal',sender='$BLUEZ'")?
+    move b
+}
+
+/// Bluetooth as the bar shows it: `{"enabled","connected":[{"name","kind","battery"}]}`. While BlueZ still starts, nothing
+/// is connected yet.
+pub fn bar_value(switch: Switch, mut radio: Vec<ic.os.bus.Bus>, paths: ic.os.Paths) -> std.json.Value
+    needs { ic.os.bus.Wire, std.sys.Clock, std.sys.Fs }
+{
+    let connected: Vec<std.json.Value> = []
+    if !radio.is_empty() && (try read_radio(mut radio[0], paths)) is .Ok(now) {
+        for d in now.devices {
+            if !d.connected || !d.paired { continue }
+            connected.push(ic.json.object([("battery", level_of(d)), ("kind", ic.json.str(d.kind)), ("name", ic.json.str(name_of(d)))]))
+        }
+    }
+    ic.json.object([("connected", ic.json.items(connected)), ("enabled", ic.json.bool(switch.on))])
+}
+
+priv fn level_of(d: Device) -> std.json.Value { if d.battery is .Some(level) { ic.json.num(level) } else { .Null } }
+
+/// Whether something BlueZ says may change what is shown: anything but what a device repeats on the air.
+pub fn tells(m: dbus_wire.Message) -> bool {
+    if m.kind != dbus_wire.SIGNAL { return false }
+    if m.member != "PropertiesChanged" { return true }
+    if m.body.len() < 2 { return false }
+    let .Dict { entries, .. } = m.body[1] else { return false }
+    entries.any({ e => !["RSSI", "TxPower", "ManufacturerData", "ServiceData", "AdvertisingFlags", "AdvertisingData"].any({ name => e.key == dbus_wire.Value.Str(name.clone()) }) })
+}
+
+/// `ic os bluetooth connect <address>`.
+pub fn connect(address: str) needs { ic.Device } fails { ic.Fail } {
+    require_on(ic.os.Paths.here())?
+    let b = reach(ic.os.Paths.here())?
+    defer b.close()
+    let d = paired(mut b, address)?
+    ic.ui.Screen.note("connecting to ${name_of(d)}…")
+    try { let _ = b.ask(call(d, "Connect"), REACH_LIMIT)? } catch { f => fail failed("Could not connect to ${name_of(d)}", f) }
+    ic.ui.Screen.done("Connected to ${name_of(d)}.")
+}
+
+/// `ic os bluetooth disconnect <address>`: it stays paired.
+pub fn disconnect(address: str) needs { ic.Device } fails { ic.Fail } {
+    require_on(ic.os.Paths.here())?
+    let b = reach(ic.os.Paths.here())?
+    defer b.close()
+    let d = paired(mut b, address)?
+    try { let _ = b.ask(call(d, "Disconnect"), REACH_LIMIT)? } catch { f => fail failed("Could not disconnect ${name_of(d)}", f) }
+    ic.ui.Screen.done("Disconnected ${name_of(d)}.")
+}
+
+/// `ic os bluetooth forget <address>`; a device this machine never paired with is not a failure.
+pub fn forget(address: str) needs { ic.Device } fails { ic.Fail } {
+    require_on(ic.os.Paths.here())?
+    let b = reach(ic.os.Paths.here())?
+    defer b.close()
+    let name = address.trim().ascii_upper_str()
+    if known(mut b, address)? is .Some(d) {
+        name = name_of(d)
+        try { remove(mut b, d)? } catch { f => fail failed("Could not forget $name", f) }
+    }
+    ic.ui.Screen.done("Forgot $name: it has to be paired again to be used here.")
+}
+
+priv fn remove(mut b: ic.os.bus.Bus, d: Device) needs { ic.os.bus.Wire, std.sys.Clock } fails { ic.os.bus.Failed } {
+    let adapter = ic.files.parent(d.path) ?? ""
+    let _ = b.ask(ic.os.bus.Call { path: adapter, interface: ADAPTER, member: "RemoveDevice", body: [.Path(d.path.clone())] }, QUESTION_LIMIT)?
+}
+
+/// What was in use when the machine went down, and has sound in it: the rest comes back by itself.
+fn memory(paths: ic.os.Paths) -> str { paths.at("/var/lib/intentic-os/bluetooth-in-use.json") }
+
+/// Notes what is in use, for [[reconnect]] at the next start (`ic os record`).
+pub fn remember(paths: ic.os.Paths) needs { ic.Device } fails { ic.Fail } {
+    let addresses: Vec<str> = []
+    if switch_now(paths).on && (try ic.os.bus.open(BLUEZ)) is .Ok(b) {
+        if (try objects(mut b)) is .Ok(radio) { for d in radio.devices { if d.connected && d.paired && d.sounds { addresses.push(d.address.clone()) } } }
+        b.close()
+    }
+    let text = "${jsonx.encode(ic.json.object([("addresses", ic.json.strings(addresses))]))}\n"
+    if ic.files.text(memory(paths)) != .Some(text.clone()) && !(addresses.is_empty() && !ic.files.exists(memory(paths))) {
+        ic.os.write_atomic(memory(paths), std.bytes.of_str(text))?
+    }
+}
+
+/// `ic os bluetooth reconnect`: once the sound server runs, calls the headphones and speakers that were in use when the
+/// machine went down. One that is off, or away, is left alone.
+pub fn reconnect() needs { ic.Device } fails { ic.Fail } {
+    let paths = ic.os.Paths.here()
+    let wanted: Vec<str> = []
+    for one in ic.json.list(ic.os.read_json(memory(paths)) ?? .Null, "/addresses") { if one.as_str() is .Some(address) { wanted.push(address.clone()) } }
+    if wanted.is_empty() || !switch_now(paths).on { return }
+    let b = reach(paths)?
+    defer b.close()
+    let end = std.sys.Clock.now() + SOUND_LIMIT.ns.to_u64()
+    while !((try objects(mut b)) is .Ok(radio) && radio.sounds) {
+        if (try changed(mut b, end)) != .Ok(true) { fail ic.Fail { said: "The sound server did not come to Bluetooth." } }
+    }
+    for address in wanted {
+        if known(mut b, address)? is .Some(d) && d.paired && !d.connected {
+            match try b.ask(call(d, "Connect"), REACH_LIMIT) {
+                .Ok(_) => ic.ui.Screen.done("Connected to ${name_of(d)}."),
+                .Err(f) => ic.ui.Screen.quiet("${name_of(d)} did not come back: ${put_plainly(f)}."),
+            }
+        }
+    }
+}

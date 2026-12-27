@@ -26,6 +26,7 @@ pub mod editor;
 #[cfg(target_os = "linux")]
 pub mod engine;
 mod extensions;
+mod find;
 mod history;
 mod icons;
 mod keys;
@@ -54,6 +55,7 @@ mod tabs;
 pub mod view;
 
 use activity::Activity;
+use find::Way;
 use history::{Answer, Forget, History};
 use keys::{chord, leaves_a_sandbox, Chord, Held, Key};
 use moving::Pointer;
@@ -420,6 +422,8 @@ enum Ask {
     /// Bookmark the page, or change how it is.
     Star,
     BookmarksBar,
+    /// Put the keyboard in the field over the page that looks for words in it (find.rs).
+    Find,
     Downloads,
 }
 
@@ -776,6 +780,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     let mut stands = None;
     let mut waited = None;
     let mut moved_on = false;
+    let mut found_all = false;
     let arrived = match word {
         Word::Loading(loading) => Some(loading),
         _ => None,
@@ -802,6 +807,10 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                         // It says of itself anew whether it is one to read.
                         (tab.readable, tab.reading) = (false, None);
                         moved_on = !is_own;
+                        // One that only moves on in itself, as a feed does while it is looked through, has the same words.
+                        if tab.loading {
+                            tab.find = None;
+                        }
                     }
                     tab.url = url;
                     if !same_site {
@@ -822,6 +831,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             Word::Going(url) => {
                 tab.loading = true;
                 tab.going = Some(Going { url, since: now() });
+                if let Some(find) = &mut tab.find {
+                    find.stale = true;
+                }
             }
             Word::Loading(loading) => {
                 // Still going when it ends, it came to no page: a download, or an address that was refused.
@@ -832,7 +844,10 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 tab.loading = loading;
                 tab.crashed &= !loading;
             }
-            Word::Crashed => (tab.crashed, tab.loading, tab.going) = (true, false, None),
+            Word::Crashed => {
+                (tab.crashed, tab.loading, tab.going) = (true, false, None);
+                tab.find = None;
+            }
             Word::Steps { back, forward } => {
                 let beyond = browser.stands().beyond(id);
                 (tab.back, tab.forward) = (back || beyond.0, forward || beyond.1);
@@ -849,6 +864,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
             .then(|| Some((tab.url.clone(), tab.favicon.clone()?)))
             .flatten();
         let moved = *tab != before;
+        found_all = before
+            .find
+            .is_some_and(|was| tab.find.as_ref().is_none_or(|now| now.stale && !was.stale));
         // The first page of a tab that waits to be seen, come from its site or read to its end.
         waited = match (host.stage.waits_for(id), arrived) {
             (true, Some(loading)) => Some(!loading),
@@ -885,6 +903,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         permissions::moved(app, id, Some(&page));
         logins::moved(app, id, Some(&page));
     }
+    if found_all {
+        find::is_over(app, id);
+    }
     if moved_on {
         // One that moved without loading has its script in it already. Asked once this is over: where the app itself sent the
         // page on, the engine says so before that call returns, and until it does the page is not to be had by another.
@@ -895,6 +916,9 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     }
     if let Some(read) = waited {
         look(app, id, read);
+    }
+    if arrived == Some(false) {
+        find::loaded(app, id);
     }
     save_soon(app);
     if let Some(label) = told.flatten() {
@@ -950,7 +974,12 @@ fn save(app: &AppHandle) {
                 Some(key) => session.keep(key, host.kept(&stands)),
                 None => {
                     let monitor = screen::monitor_id(label);
-                    let kept = host.kept(&stands).map(|kept| kept.on(monitor));
+                    let is_new = screen::stays(label)
+                        && host
+                            .tab()
+                            .and_then(|id| host.tabs.get(id))
+                            .is_some_and(Tab::is_new);
+                    let kept = host.kept(&stands).map(|kept| kept.on(monitor, is_new));
                     windows.extend(kept.map(|kept| (label, kept)));
                 }
             }
@@ -1067,8 +1096,13 @@ async fn selected_in(app: &AppHandle, id: u32) -> String {
     let Some(page) = view_of(app, id) else {
         return String::new();
     };
+    said_by(&page, "return String(getSelection());").await
+}
+
+/// What `script`, the body of a function, has `page` answer; nothing where it does not.
+async fn said_by(page: &View, script: &str) -> String {
     let (say, heard) = tokio::sync::oneshot::channel();
-    pages::run(&page, "return String(getSelection());".into(), say);
+    pages::run(page, script.into(), say);
     match tokio::time::timeout(std::time::Duration::from_secs(1), heard).await {
         Ok(Ok(Ok(text))) => text,
         _ => String::new(),
@@ -1180,6 +1214,9 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         },
         (Chord::CloseTab, Some(id)) => Act::Close { id },
         (Chord::Read, Some(id)) => return reading::turn(app, id, None),
+        (Chord::Find, Some(id)) => return find::open(app, id),
+        (Chord::FindNext, Some(id)) => return find::step(app, id, Way::Next),
+        (Chord::FindPrevious, Some(id)) => return find::step(app, id, Way::Back),
         (Chord::Dark, Some(_)) => {
             // A page that is no site's has nothing to turn, and nowhere to say so.
             let _ = looks::turn_site(app, label, None);
@@ -1282,6 +1319,28 @@ pub enum Act {
         at: f64,
         title: Option<String>,
     },
+    /// Look for `text` in it; or, with none said, be asked for some (find.rs).
+    Find {
+        id: u32,
+        text: Option<String>,
+    },
+    FindStep {
+        id: u32,
+        back: bool,
+    },
+    FindEnd {
+        id: u32,
+    },
+    /// What the host found itself, of a document it draws.
+    Found {
+        id: u32,
+        count: u32,
+        at: u32,
+    },
+    /// The keyboard came to what the host draws round tab `id`'s page, which stays without it.
+    Pane {
+        id: u32,
+    },
     /// The tab on `path` of the editor's: a sandbox, a page of one, or a page of the person's own (editor.rs). `beside`
     /// another it is brought there, open already or not.
     Sandbox {
@@ -1354,6 +1413,18 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
         Act::ReadTo { id, url, at, title } if is_own(app, label, id) => {
             reading::stands(app, id, &url, at, title.as_deref());
         }
+        Act::Find { id, text } if is_own(app, label, id) => match text {
+            Some(text) => find::begin(app, id, text),
+            None => find::open(app, id),
+        },
+        Act::FindStep { id, back } if is_own(app, label, id) => {
+            find::step(app, id, if back { Way::Back } else { Way::Next });
+        }
+        Act::FindEnd { id } if is_own(app, label, id) => find::end(app, id),
+        Act::Found { id, count, at } if is_own(app, label, id) => {
+            find::found(app, id, count, at, true);
+        }
+        Act::Pane { id } if is_own(app, label, id) => keys_in_pane(app, id),
         act => return turn_tabs(app, label, act),
     }
     None
@@ -1502,6 +1573,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 if let Some(was) = was {
                     browser.readings().goes_on_as(was, now);
                     if let Some(tab) = host.tabs.get_mut(now) {
+                        tab.find = None;
                         let mut stands = browser.stands();
                         (tab.back, tab.forward) = if tab.drawn.is_some() {
                             // The editor finds its own way back to where it was, by its address.
@@ -1573,6 +1645,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     id
                 };
                 host.typed.insert(id);
+                let mut looked = false;
                 if let Some(tab) = host.tabs.get_mut(id) {
                     if tab.reading.take().is_some() && tab.asleep {
                         // The page its document was of is gone, and one is made on this.
@@ -1581,6 +1654,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     }
                     tab.loading = true;
                     tab.crashed = false;
+                    looked = tab.find.take().is_some();
                     // A new tab's first page is built on its address by `draw`; any other goes there itself.
                     tab.url = url.to_string();
                 }
@@ -1588,6 +1662,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 to(
                     id,
                     Box::new(move |page| {
+                        if looked {
+                            pages::find_end(page);
+                        }
                         blocker::toward(page.app_handle(), id, private, url.as_str());
                         page.navigate(url);
                     }),
@@ -1649,6 +1726,11 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::Read { .. }
             | Act::ReadLink { .. }
             | Act::ReadTo { .. }
+            | Act::Find { .. }
+            | Act::FindStep { .. }
+            | Act::FindEnd { .. }
+            | Act::Found { .. }
+            | Act::Pane { .. }
             | Act::Sandbox { .. } => return,
         }
         if host.tab() != front {
@@ -1981,7 +2063,8 @@ pub async fn browser_act(webview: View, act: Act) -> Result<(), String> {
 }
 
 /// Where what is in front goes in the host's window, and which parts of it something of the host's lies over; no place while
-/// the host draws over all of it. `tabs` are the ones it had in front as it said so, and of those it draws its `own` itself.
+/// the host draws over all of it. `tabs` are the ones it had in front as it said so, and of those it draws its `own` itself;
+/// `rows` are what it draws over the page of some, and how high (find.rs).
 #[tauri::command]
 pub async fn browser_place(
     webview: View,
@@ -1989,6 +2072,7 @@ pub async fn browser_place(
     cuts: Vec<Cut>,
     tabs: Vec<u32>,
     own: Vec<u32>,
+    rows: Vec<(u32, f64)>,
 ) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
@@ -1999,7 +2083,7 @@ pub async fn browser_place(
         .get_mut(webview.label())
         .is_some_and(|host| {
             let front = host.front();
-            host.stage.said(place, cuts, &tabs, &own, &front)
+            host.stage.said(place, cuts, &tabs, &own, &rows, &front)
         });
     if moved {
         draw(app, webview.label());

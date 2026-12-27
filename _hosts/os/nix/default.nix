@@ -4,8 +4,10 @@
 #               key exchange, a shell, time zones and certificates. Every program in it is static.
 #   desktop     what the desktop edition has beyond the server's: ./desktop.nix
 #   firmware    what the drivers load into devices, all of it; ../image/assemble.sh takes what this kernel's modules name
+#   nvidia      NVIDIA's driver, which both editions have: ./nvidia.nix
 #   microcode   processor updates, as ../image/microcode.py wants them
 #   env         a file to source: the toolchain for the kernel, the base and the image, and for the tests
+#   nvidiaEnv   another: where NVIDIA's driver is
 #   viewEnv     another: a screen for a virtual machine's window (../view)
 #
 # `app` is the desktop app's .deb, which only the desktop edition has.
@@ -250,6 +252,15 @@ rec {
   # Sourced after `env` for the desktop edition alone, which is three gigabytes to fetch.
   desktopEnv = pkgs.writeText "intentic-os-desktop-env" ''
     export DESKTOP=${desktop} DESKTOP_PATHS=${desktopPaths}
+    # For the tests: the Bluetooth devices near the machine.
+    export ROOM=${import ./room.nix { inherit pkgs; }}
+  '';
+
+  nvidia = import ./nvidia.nix { inherit pkgs; };
+
+  # Apart as well: half a gigabyte to fetch, which an image for virtual machines does without.
+  nvidiaEnv = pkgs.writeText "intentic-os-nvidia-env" ''
+    export NVIDIA=${nvidia.parts} NVIDIA_CARDS=${nvidia.parts.cards} NVIDIA_SOURCE=${nvidia.source}
   '';
 
   viewEnv = pkgs.writeText "intentic-os-view-env" ''

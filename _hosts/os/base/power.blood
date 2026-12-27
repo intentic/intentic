@@ -1,0 +1,196 @@
+/// What root does about power: the hardware's sleep and the clock that ends it, the processor's thrift on battery, and
+/// stopping in order before a battery is empty.
+///
+/// When the screen goes dark, when the machine sleeps and until when is the owner's side's to know (`ic os power serve`,
+/// which the `rest` service runs). It asks for a sleep like anybody who holds the owner's socket (`Suspend`).
+namespace base
+
+const ALARM: str = "/sys/class/rtc/rtc0/wakealarm"
+const SLEEP_STATE: str = "/sys/power/state"
+/// Held while a system is written into its slot, by a lock that goes with whoever holds it.
+const WRITING: str = "/run/os/writing"
+/// Some hardware clocks refuse an alarm a day or more away. A machine woken before its time goes back to sleep.
+const LONGEST_SLEEP_S: u64 = 23 * 3600
+
+pub fn can_sleep() -> bool needs { Kernel } {
+    exists(ALARM) && words(read_text(SLEEP_STATE) ?? "").contains("mem")
+}
+
+/// Sleeps until `until`, in milliseconds since 1970, or until a person wakes the machine; 0 sets no clock.
+pub fn suspend(until: u64) -> Reply needs { Kernel } {
+    if !can_sleep() { return Reply.Refused { why: "this machine cannot sleep and wake itself" } }
+    if exists("/run/os/installing") { return Reply.Refused { why: "the system is being installed" } }
+    let writing = being_written(false) catch { std.os.Errno { .. } => return Reply.Refused { why: "an update is being written" } }
+    // Until it is awake again: whoever asks to write a system meanwhile waits for that.
+    defer close(writing)
+    let seconds = alarm_seconds(until, clock_ns(0) / 1_000_000) catch { No { why } => return Reply.Refused { why } }
+    try {
+        put_text(ALARM, "0")?
+        if seconds > 0 { put_text(ALARM, "+$seconds")? }
+    } catch { std.os.Errno { code } => return Reply.Refused { why: "the clock that wakes it cannot be set: ${errno_text(code)}" } }
+    say("power", if seconds > 0 { "going to sleep for $seconds s" } else { "going to sleep" })
+    let _ = Kernel.w6(162, 0, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => 0i64 }
+    // NVIDIA's driver needs nothing from here: this release hears of a sleep from the kernel, keeps what is in the card's
+    // memory by itself (NVreg_UseKernelSuspendNotifiers, on by default) and has no /proc/driver/nvidia/suspend to write to.
+    // The clock that stands still in a sleep, and the one that does not.
+    let (awake, all) = (clock_ns(1), clock_ns(7))
+    let slept = try put_text(SLEEP_STATE, "mem")
+    let passed = (clock_ns(7) - all) / 1_000_000
+    let asleep = passed - (clock_ns(1) - awake) / 1_000_000
+    let _ = try put_text(ALARM, "0")
+    // Some firmware wakes a laptop's screen at a light of its own.
+    restore_brightness()
+    if slept is .Err(e) { return Reply.Refused { why: "the hardware did not go to sleep: ${errno_text(e.code)}" } }
+    let by = woke_by(seconds, passed)
+    say("power", "awake after ${asleep / 1000} s, by the $by")
+    Reply.Woke { by, sleptMs: asleep }
+}
+
+/// Who ended a sleep that was asked for `passed` milliseconds ago. It counts from the asking and not from when the hardware
+/// slept: a laptop takes seconds to get there, and the clock that wakes it runs meanwhile. That clock counts whole seconds.
+pub fn woke_by(seconds: u64, passed: u64) -> str {
+    if seconds > 0 && passed + 1500 >= seconds * 1000 { "clock" } else { "person" }
+}
+
+/// The seconds to `until`, or none for no clock.
+pub fn alarm_seconds(until: u64, now: u64) -> u64 fails { No } {
+    if until == 0 { return 0 }
+    if until < now + 5000 { fail No { why: "it is time to be awake already" } }
+    let seconds = (until - now) / 1000
+    if seconds > LONGEST_SLEEP_S { LONGEST_SLEEP_S } else { seconds }
+}
+
+/// Takes the lock on writing a system; it is let go by closing it. One who does not wait fails while another has it.
+pub fn being_written(waits: bool) -> i32 needs { Kernel } fails { std.os.Errno } {
+    let fd = open(WRITING, O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)?
+    let _ = Kernel.w6(73, fd.to_u64(), if waits { 2 } else { 6 }, 0, 0, 0, 0) catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
+    fd
+}
+
+// ---- the battery
+
+const SUPPLIES: str = "/sys/class/power_supply"
+const PROCESSORS: str = "/sys/devices/system/cpu/cpufreq"
+/// What each processor preferred on mains, so that it is put back as it was found.
+const PREFERRED: str = "/run/os/energy"
+/// Where a battery is about to be empty, and what is left is enough to stop in order.
+const LAST_PERCENT: u64 = 3
+/// How long the owner's side has to stop the sandboxes in order before the machine goes down without it.
+const LAST_ORDERS_MS: u64 = 60_000
+
+pub struct Supply { pub kind: str, pub scope: str, pub present: str, pub online: str, pub status: str, pub capacity: str }
+
+/// `percent` is all batteries' together, or none where they do not say.
+@derive(Copy, std.Eq) pub struct Charge { pub on_battery: bool, pub percent: Option<u64> }
+
+/// On battery is running it down with no charger in. A mouse has a battery too, and it is not the machine's.
+pub fn charge(supplies: [Supply]) -> Charge {
+    let (mains, draining) = (false, false)
+    let (sum, count) = (0u64, 0u64)
+    for s in supplies {
+        if s.kind != "Battery" { if s.online == "1" { mains = true }; continue }
+        if s.scope == "Device" || s.present == "0" { continue }
+        if s.status == "Discharging" { draining = true }
+        let level = std.num.parse_u64(s.capacity) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        sum += level
+        count += 1
+    }
+    Charge { on_battery: draining && !mains, percent: if count > 0 { .Some(sum / count) } else { .None } }
+}
+
+pub fn is_last(c: Charge) -> bool { c.on_battery && c.percent.is_some() && (c.percent ?? 100) <= LAST_PERCENT }
+
+priv fn supplies() -> Vec<Supply> needs { Kernel } {
+    let out: Vec<Supply> = []
+    for name in move list_dir(SUPPLIES) {
+        out.push(Supply {
+            kind: supply_says(name, "type"), scope: supply_says(name, "scope"), present: supply_says(name, "present")
+            online: supply_says(name, "online"), status: supply_says(name, "status"), capacity: supply_says(name, "capacity")
+        })
+    }
+    out
+}
+
+priv fn supply_says(name: str, what: str) -> str needs { Kernel } { (read_text("$SUPPLIES/$name/$what") ?? "").trim() }
+
+pub fn power_service() needs { Kernel } {
+    let events = uevent_socket() catch { std.os.Errno { code } => { warn("power", errno_text(code)); return () } }
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    epoll_add(ep, events, 0) catch { std.os.Errno { .. } => return () }
+    let buf = zeros(16384)
+    let low: u64 = 0
+    let thrifty = exists(PREFERRED)
+    while true {
+        let now = charge(supplies())
+        if now.on_battery != thrifty { thrifty = now.on_battery; if thrifty { save_energy() } else { spend_energy() } }
+        // Twice, half a minute apart: a gauge is often wrong for a moment, after a sleep above all.
+        low = if is_last(now) { low + 1 } else { 0 }
+        if low >= 2 {
+            warn("power", "the battery is at ${now.percent ?? 0} %: stopping in order")
+            stop_in_order()
+        }
+        // The kernel says when a charger comes or goes. Not every battery's says how full it is.
+        let until = now_ms() + 30_000
+        let changed = false
+        while !changed && now_ms() < until {
+            if epoll_wait(ep, (until - now_ms()).to_i64()).len() == 0 { break }
+            let n = read(events, mut buf) catch { std.os.Errno { .. } => 0 }
+            if n > 0 { changed = uevent(buf[0..n]).subsystem == "power_supply" && !is_last(now) }
+        }
+    }
+}
+
+/// The way `ic os shutdown` does it, so that the sandboxes go on where they were once there is power again.
+priv fn stop_in_order() needs { Kernel } {
+    if exists("/usr/bin/ic") {
+        let f = fork_into(-1, 0) catch { std.os.Errno { .. } => Forked { pid: -1, pidfd: -1 } }
+        if f.pid == 0 {
+            as_owner() catch { std.os.Errno { .. } => exit(1) }
+            let _ = try exec("/usr/bin/ic", ["ic", "os", "shutdown"], owner_environment())
+            exit(127)
+        }
+        if f.pid > 0 {
+            let until = now_ms() + LAST_ORDERS_MS
+            while now_ms() < until && reap().is_none() { sleep_ms(100) }
+        }
+    }
+    kill(1, SIGUSR2)
+    sleep_ms(120_000)
+}
+
+/// Has the processors prefer thrift where it costs hardly any speed. They stay as fast as before when there is work.
+priv fn save_energy() needs { Kernel } {
+    let _ = try mkdir(PREFERRED, 0o700)
+    for p in move list_dir(PROCESSORS) {
+        let at = "$PROCESSORS/$p/energy_performance_preference"
+        let was = (read_text(at) ?? "").trim()
+        let .Some(thrift) = thriftier(was, read_text("$PROCESSORS/$p/energy_performance_available_preferences") ?? "") else { continue }
+        // What a run of this service before this one noted is what the machine had on mains.
+        if !exists("$PREFERRED/$p") { let _ = try save_file("$PREFERRED/$p", was, 0o600) }
+        let _ = try_put(at, thrift)
+    }
+}
+
+priv fn spend_energy() needs { Kernel } {
+    for p in move list_dir(PREFERRED) {
+        if read_text("$PREFERRED/$p") is .Some(was) { let _ = try_put("$PROCESSORS/$p/energy_performance_preference", was) }
+        let _ = try unlink("$PREFERRED/$p")
+    }
+    let _ = try rmdir(PREFERRED)
+}
+
+/// What to prefer on battery instead of `was`, or none where that is as thrifty already or the processor has no such choice.
+pub fn thriftier(was: str, choices: str) -> Option<str> {
+    let eager = was == "default" || was == "performance" || was == "balance_performance"
+    if !eager || !words(choices).contains("balance_power") { return .None }
+    .Some("balance_power")
+}
+
+/// The owner's side of it: when the screen goes dark and the machine sleeps. It is there without a screen too, for the sleep.
+pub fn rest_service() needs { Kernel } {
+    while !exists("/run/os/devices") { sleep_ms(10) }
+    try {
+        as_owner()?
+        exec("/usr/bin/ic", ["ic", "os", "power", "serve"], owner_environment())?
+    } catch { std.os.Errno { code } => warn("rest", errno_text(code)) }
+}

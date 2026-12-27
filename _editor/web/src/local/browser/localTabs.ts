@@ -108,9 +108,14 @@ export const closedOf = (tab: LocalBrowserTab): BrowserClosedTab => ({
     ...(tab.favicon === undefined ? {} : { favicon: tab.favicon }),
 });
 
+/** Whether there is a page or a document in `tab` to look for words in. */
+export const hasWords = (tab: LocalBrowserTab): boolean =>
+    tab.url !== `` && tab.drawn === undefined && tab.program === undefined && tab.crashed !== true && tab.trouble === undefined;
+
 /** What a key asks: something of the app's tabs, or something this page draws itself. */
 export type Pressed =
-    { readonly act: LocalBrowserAct } | { readonly show: `newTab` | `address` | `history` | `star` | `bookmarksBar` | `dark` | `downloads` | `window` | `privateWindow` };
+    | { readonly act: LocalBrowserAct }
+    | { readonly show: `newTab` | `address` | `history` | `star` | `bookmarksBar` | `dark` | `downloads` | `window` | `privateWindow` };
 
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
@@ -135,8 +140,18 @@ const reads: Answers = ({ tabs, active }) => {
     return tab?.readable === true || tab?.reading !== undefined ? { act: { do: `read`, id: tab.id, on: tab.reading === undefined } } : undefined;
 };
 
-// `mod` is ⌘ on a Mac and Ctrl elsewhere; shift is told apart only with it or Alt.
+// Words are looked for in a page: a sandbox's tab has a search of its own, and a new tab and a program have none.
+const finds =
+    (asked: { readonly do: `find` } | { readonly do: `findStep`; readonly back: boolean }): Answers =>
+    ({ tabs, active }) => {
+        const tab = tabs.find(({ id }) => id === active);
+        return tab !== undefined && hasWords(tab) ? { act: { ...asked, id: tab.id } } : undefined;
+    };
+
+// `mod` is ⌘ on a Mac and Ctrl elsewhere; shift is told apart only with it or Alt, and with F3.
 const CHORDS: ReadonlyMap<string, Answers> = new Map([
+    [`f3`, finds({ do: `findStep`, back: false })],
+    [`shift+f3`, finds({ do: `findStep`, back: true })],
     [`f5`, own(`reload`)],
     [`f6`, show(`address`)],
     [`f9`, reads],
@@ -151,6 +166,9 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`mod+l`, show(`address`)],
     [`mod+h`, show(`history`)],
     [`mod+d`, show(`star`)],
+    [`mod+f`, finds({ do: `find` })],
+    [`mod+g`, finds({ do: `findStep`, back: false })],
+    [`mod+shift+g`, finds({ do: `findStep`, back: true })],
     [`mod+j`, show(`downloads`)],
     [`mod+tab`, along(1)],
     [`mod+pagedown`, along(1)],
@@ -167,8 +185,10 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
  *  whatever is in front, since a sandbox keeps its own only while the keyboard is in it. */
 export const pressedOf = (event: KeyPress, state: LocalBrowserState): Pressed | undefined => {
     const mod = primaryHeld(event);
-    const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, (mod || event.altKey) && event.shiftKey ? `shift+` : ``].join(``);
-    return CHORDS.get(`${held}${event.key.toLowerCase()}`)?.(state);
+    const key = event.key.toLowerCase();
+    const isShifted = event.shiftKey && (mod || event.altKey || key === `f3`);
+    const held = [event.altKey ? `alt+` : ``, mod ? `mod+` : ``, isShifted ? `shift+` : ``].join(``);
+    return CHORDS.get(`${held}${key}`)?.(state);
 };
 
 /** Which of the person's sandboxes a press asks for, by its place in their list (Alt+1–9, whatever is in front). */

@@ -1,12 +1,5 @@
 import type { ProviderKey } from "@intentic/sandbox-contract/state/arrival";
-import {
-    arrivalTile,
-    keysFoundFor,
-    keyTile,
-    linkArrival,
-    LOCAL_TILE,
-    MODEL_TILES,
-} from "./providerGrid";
+import { arrivalTile, keysFoundFor, keyTile, linkArrival, LOCAL_TILE, MODEL_TILES } from "./providerGrid";
 
 /* Sandbox ▸ Models' grid: every way in as a peer, opened onto one panel each. */
 
@@ -38,6 +31,8 @@ test("a link naming a connected provider opens its tile and leaves the sign-in t
     expect(linkArrival(`claude`, only(`claude`))).toEqual({ tile: `claude`, signIn: false });
     // Nothing of it connected: the link is the request, and asking for the press as well would be asking twice.
     expect(linkArrival(`claude`, only())).toEqual({ tile: `claude`, signIn: true });
+    // One the vendor forbids waits for a press beside what the panel says of it.
+    expect(linkArrival(`gemini`, only())).toEqual({ tile: `gemini`, signIn: false });
     expect(linkArrival(`endpoint/qwen`, only())).toEqual({ tile: LOCAL_TILE, signIn: false });
     expect(linkArrival(`no-such-provider`, only())).toBeUndefined();
     // A key opens the card it is a row of, and starts no sign-in there: nothing of the key is signed in to.

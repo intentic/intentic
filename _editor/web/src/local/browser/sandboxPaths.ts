@@ -13,6 +13,12 @@ export const sandboxPath = (id: string): string => `/?${new URLSearchParams({ sa
 /** Its settings; a guest, who has none there, is sent on to what they may see (lib/routes/guestPaths.ts). */
 export const sandboxSettingsPath = (id: string): string => insidePath(id, page.sandboxSettings());
 
+/** Its files. */
+export const filesPath = (id: string): string => insidePath(id, page.workspace());
+
+/** A conversation with its agents, the whole of the view. */
+export const chatPath = (id: string): string => insidePath(id, page.chat());
+
 /** An app of sandbox `id`'s, a tab as one opened from inside that sandbox is (workbench/browsers/appTab.ts). */
 export const appPath = (id: string, { key, name }: LocalBrowserSandboxApp): string => appWindowPath(id, { app: key, name });
 

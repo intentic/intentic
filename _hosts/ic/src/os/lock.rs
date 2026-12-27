@@ -5,9 +5,14 @@
 //! never a way in to the account that runs Docker.
 //!
 //! Whether the screen locks is whether a PIN is stored, and nothing else. The session starts the image's
-//! `/usr/lib/os/desktop/screen-lock` and `idle-lock`, which do nothing without a PIN, and the idle delay sits beside the
-//! PIN, so all of it is in /var, which both of the machine's systems share: going back past the day a PIN was set still
-//! starts with the lock.
+//! `/usr/lib/os/desktop/screen-lock`, and the screen's rest (rest.blood) starts it before the screen goes dark; it does
+//! nothing without a PIN. The PIN is in /var, which both of the machine's systems share: going back past the day it was set
+//! still starts with the lock.
+//!
+//! The first person at a screen is asked for a PIN. Going without is theirs to say and is kept beside where it would be
+//! ([`skip`]), so nobody is asked twice. A machine nobody is to be asked at says so in its policy, `"screenLock": false`.
+//!
+//! An agent's command is refused every change here: the PIN is the owner's alone to set or to take away.
 
 use std::io::Read;
 use std::num::NonZeroU32;
@@ -31,23 +36,12 @@ const FREE_MISSES: u32 = 5;
 const FIRST_WAIT_SECS: u64 = 30;
 const LONGEST_WAIT_SECS: u64 = 3600;
 
-/// The idle delay when none was chosen, as the image's idle-lock reads it too.
-const IDLE_MINUTES: u16 = 5;
-
-/// What `ic os lock status --json` answers: `{ "enabled", "idleMinutes" }`.
+/// What `ic os lock status --json` answers: whether the screen has a PIN, and whether whoever sits at it is still to be
+/// asked for one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub enabled: bool,
-    pub idle_minutes: u16,
-}
-
-/// The idle delay in a file's text: one whole number of minutes, 1 to 240. Pure.
-fn parse_idle(text: &str) -> Option<u16> {
-    text.lines()
-        .next()
-        .and_then(|line| line.trim().parse::<u16>().ok())
-        .filter(|minutes| (1..=240).contains(minutes))
+    pub ask: bool,
 }
 
 /// The PIN's own folder: the `intentic` user's alone (0700), beside the rest of what `ic os` keeps.
@@ -63,20 +57,18 @@ fn attempts_file(paths: &Paths) -> PathBuf {
     folder(paths).join("attempts.json")
 }
 
-/// The idle delay, which the image's idle-lock reads as well (a number of minutes on the first line).
-fn idle_file(paths: &Paths) -> PathBuf {
-    folder(paths).join("idle-minutes")
+/// There once somebody said they go without a PIN.
+fn without_file(paths: &Paths) -> PathBuf {
+    folder(paths).join("without")
 }
 
 /// What the lock is: on exactly while a PIN is stored, since a lock without one cannot open and the session's lock
 /// lines do nothing without one.
 pub(super) fn current(paths: &Paths) -> Settings {
+    let enabled = pin_file(paths).is_file();
     Settings {
-        enabled: pin_file(paths).is_file(),
-        idle_minutes: std::fs::read_to_string(idle_file(paths))
-            .ok()
-            .and_then(|text| parse_idle(&text))
-            .unwrap_or(IDLE_MINUTES),
+        enabled,
+        ask: !enabled && !without_file(paths).exists() && super::policy::read(paths).0.screen_lock,
     }
 }
 
@@ -86,9 +78,8 @@ pub fn status(json: bool) -> Result<()> {
         super::emit_json(&serde_json::to_value(&settings)?);
     } else {
         crate::ui::note(&format!(
-            "Screen lock is {}; locks after {} minutes.",
-            if settings.enabled { "on" } else { "off" },
-            settings.idle_minutes
+            "Screen lock is {}.",
+            if settings.enabled { "on" } else { "off" }
         ));
     }
     Ok(())
@@ -281,38 +272,6 @@ pub fn check() -> Result<()> {
     result
 }
 
-/// Start the session's idle lock again with what is stored now, or end it when no PIN is. The next session reads the
-/// same files, so with none there is nothing to do now. The session is looked for rather than read off SWAYSOCK: the
-/// machine agent that may call this starts before sway and has none. No service manager holds the idle lock: the one that
-/// runs is ended, and sway starts it again as its own.
-#[cfg(target_os = "linux")]
-fn apply(enabled: bool) -> Result<()> {
-    let Some(sway) = super::sway::socket() else {
-        return Ok(());
-    };
-    let mut command = Command::new("pkill");
-    command.args(["-x", "swayidle"]);
-    let _ = intentic_bounded::capture(
-        command,
-        Duration::from_secs(5),
-        intentic_bounded::Reach::Child,
-    );
-    if enabled {
-        intentic_sway_ipc::command(&sway, "exec /usr/lib/os/desktop/idle-lock").map_err(|err| {
-            Fail(format!(
-                "The PIN settings were saved, but the screen lock could not start: {err}."
-            ))
-        })?;
-    }
-    Ok(())
-}
-
-/// Only Intentic OS has a screen to lock.
-#[cfg(not(target_os = "linux"))]
-fn apply(_enabled: bool) -> Result<()> {
-    Ok(())
-}
-
 fn store_pin(paths: &Paths, pin: &[u8]) -> Result<()> {
     let mut salt = [0u8; 16];
     getrandom::fill(&mut salt)
@@ -324,10 +283,31 @@ fn store_pin(paths: &Paths, pin: &[u8]) -> Result<()> {
     )?;
     // A new PIN starts with a clean count.
     let _ = std::fs::remove_file(attempts_file(paths));
+    let _ = std::fs::remove_file(without_file(paths));
     Ok(())
 }
 
+/// Fails a command that came from an agent.
+fn owners_alone() -> Result<()> {
+    if super::screen::from_an_agent() {
+        bail!("The screen PIN is the owner's alone to set or take away, at the machine. Nothing was changed.");
+    }
+    Ok(())
+}
+
+fn go_without(paths: &Paths) -> Result<()> {
+    private_folder(paths)?;
+    write_private(&without_file(paths), b"yes\n")
+}
+
+/// `ic os lock skip`: no PIN, and nobody is asked for one any more. One that is set stays.
+pub fn skip() -> Result<()> {
+    owners_alone()?;
+    go_without(&Paths::here())
+}
+
 pub fn set_pin() -> Result<()> {
+    owners_alone()?;
     let mut pin = Vec::new();
     std::io::stdin().take(14).read_to_end(&mut pin)?;
     if pin.last() == Some(&b'\n') {
@@ -341,11 +321,10 @@ pub fn set_pin() -> Result<()> {
     let result = store_pin(&paths, &pin);
     pin.fill(0);
     std::hint::black_box(&pin);
-    result?;
-    apply(true)
+    result
 }
 
-/// A lock screen already up when the PIN goes (turned off over SSH, or by the machine's agent) would have nothing left
+/// A lock screen already up when the PIN goes (turned off over SSH) would have nothing left
 /// that it accepts. swaylock unlocks and exits on SIGUSR1.
 fn release_lock_screen() {
     let mut command = Command::new("pkill");
@@ -357,7 +336,9 @@ fn release_lock_screen() {
     );
 }
 
+/// Whoever turned it off is not asked for another.
 pub fn off() -> Result<()> {
+    owners_alone()?;
     let paths = Paths::here();
     match std::fs::remove_file(pin_file(&paths)) {
         Ok(()) => (),
@@ -365,27 +346,8 @@ pub fn off() -> Result<()> {
         Err(err) => bail!("Could not remove the screen PIN: {err}."),
     }
     let _ = std::fs::remove_file(attempts_file(&paths));
-    apply(false)?;
     release_lock_screen();
-    Ok(())
-}
-
-pub fn idle(minutes: u16) -> Result<()> {
-    if !(1..=240).contains(&minutes) {
-        bail!("Choose between 1 and 240 minutes.");
-    }
-    let paths = Paths::here();
-    store_idle(&paths, minutes)?;
-    // A running idle lock reads the delay as it starts. Without a PIN there is none, and none is started.
-    if current(&paths).enabled {
-        apply(true)?;
-    }
-    Ok(())
-}
-
-fn store_idle(paths: &Paths, minutes: u16) -> Result<()> {
-    private_folder(paths)?;
-    write_private(&idle_file(paths), format!("{minutes}\n").as_bytes())
+    go_without(&paths)
 }
 
 #[cfg(test)]
@@ -409,37 +371,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_idle_delay_is_one_whole_number_of_minutes_from_1_to_240() {
-        assert_eq!(parse_idle("12\n"), Some(12));
-        assert_eq!(parse_idle(" 240 "), Some(240));
-        assert_eq!(parse_idle("1"), Some(1));
-        for bad in ["", "0", "241", "-5", "5m", "twelve", "\n12"] {
-            assert_eq!(parse_idle(bad), None, "{bad:?}");
-        }
-    }
-
     /// The lock's lines are the image's, so both of a machine's systems carry them, one from before the day a PIN was set
     /// too, and each does nothing without the PIN in /var.
     #[test]
     fn the_images_lock_lines_lock_only_while_a_pin_is_stored() {
         let sway = include_str!("../../../os/image/desktop/usr/lib/os/desktop/sway.conf");
-        for program in ["idle-lock", "screen-lock"] {
-            let line = format!("exec /usr/lib/os/desktop/{program}");
-            assert!(sway.lines().any(|said| said == line), "{line}");
-        }
+        assert!(sway
+            .lines()
+            .any(|said| said == "exec /usr/lib/os/desktop/screen-lock"));
         let screen_lock = include_str!("../../../os/image/desktop/usr/lib/os/desktop/screen-lock");
         assert!(
             screen_lock.contains("[ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0"),
             "{screen_lock}"
-        );
-        let idle_lock = include_str!("../../../os/image/desktop/usr/lib/os/desktop/idle-lock");
-        assert!(
-            idle_lock.contains("dir=/var/lib/intentic-os/screen-lock")
-                && idle_lock.contains("[ -s \"$dir/pin\" ] || exit 0")
-                && idle_lock.contains("\"$dir/idle-minutes\"")
-                && idle_lock.contains(&format!("minutes={IDLE_MINUTES}")),
-            "{idle_lock}"
         );
     }
 
@@ -543,46 +486,25 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_is_on_exactly_while_a_pin_is_stored_and_keeps_its_delay_beside_it() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn a_screen_is_asked_about_until_it_has_a_pin_or_somebody_went_without() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::under(dir.path());
-        assert_eq!(
-            current(&paths),
-            Settings {
-                enabled: false,
-                idle_minutes: 5
-            }
-        );
-        store_idle(&paths, 9).unwrap();
-        assert_eq!(
-            std::fs::metadata(idle_file(&paths))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
-        assert_eq!(
-            current(&paths),
-            Settings {
-                enabled: false,
-                idle_minutes: 9
-            }
-        );
+        let is = |enabled, ask| assert_eq!(current(&paths), Settings { enabled, ask });
+        is(false, true);
+        go_without(&paths).unwrap();
+        is(false, false);
         store_pin(&paths, b"1234").unwrap();
-        assert_eq!(
-            current(&paths),
-            Settings {
-                enabled: true,
-                idle_minutes: 9
-            }
-        );
-        // Everything the lock keeps is under /var: a system's own /etc holds none of it.
-        assert!(idle_file(&paths).starts_with(dir.path().join("var/lib/intentic-os")));
-        assert!(!dir.path().join("etc").exists());
-        // A delay the file does not spell right is the default, as idle-lock reads it.
-        std::fs::write(idle_file(&paths), "0\n").unwrap();
-        assert_eq!(current(&paths).idle_minutes, IDLE_MINUTES);
+        is(true, false);
+        // A PIN forgets that somebody once went without, so one lost with its file is asked for again.
+        std::fs::remove_file(pin_file(&paths)).unwrap();
+        is(false, true);
+        // A machine nobody is to be asked at.
+        std::fs::create_dir_all(dir.path().join("etc/intentic")).unwrap();
+        std::fs::write(
+            dir.path().join("etc/intentic/os.json"),
+            r#"{"screenLock":false}"#,
+        )
+        .unwrap();
+        is(false, false);
     }
 }

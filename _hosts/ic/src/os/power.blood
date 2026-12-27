@@ -72,7 +72,7 @@ fn read_supplies(paths: ic.os.Paths) -> Vec<Supply> needs { std.sys.Fs } {
     all
 }
 
-priv fn value(folder: str, name: str) -> str needs { std.sys.Fs } { (ic.files.text(ic.files.join(folder, name)) ?? "").trim() }
+fn value(folder: str, name: str) -> str needs { std.sys.Fs } { (ic.files.text(ic.files.join(folder, name)) ?? "").trim() }
 
 /// The battery and the charger as `ic os power status --json` shows them.
 pub fn read_status(paths: ic.os.Paths) -> std.json.Value needs { std.sys.Fs } { status_value(read_supplies(paths)) }

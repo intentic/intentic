@@ -49,6 +49,7 @@ Package {
         Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true }
         Dep { name: "base", source: .Path { path: "../os/base" }, allow_ffi: true }
         Dep { name: "bounded", source: .Path { path: "bounded" }, caps: [.Clock, .Env, .Fs, .Process], allow_ffi: true }
+        Dep { name: "dbus_wire", source: .Path { path: "../../_shared/dbus-wire" } }
         Dep { name: "docker_host", source: .Path { path: "docker-host" }, caps: [.Env], allow_ffi: true }
         Dep { name: "fetch", source: .Path { path: "../../_shared/fetch" }, caps: [.Net, .Clock, .Fs, .Env], allow_ffi: true }
         Dep { name: "ic_client", source: .Path { path: "ic-client" }, caps: [.Clock, .Env, .Fs, .Process], allow_ffi: true }

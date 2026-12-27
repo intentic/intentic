@@ -1,28 +1,39 @@
-# Try Intentic OS before it is out
+# Put Intentic OS on a PC
 
-Intentic OS turns a spare PC into a machine that only runs your sandboxes. It is still being tested, but you can build it from the source.
+Intentic OS turns a spare PC into a machine for your sandboxes, with Intentic Browser as its screen. It needs an Intel or AMD PC with UEFI.
 
-**In a window.** In a sandbox that holds the intentic repository, open **Apps** and run **os**. It builds the system from your checkout and starts it in a virtual machine on your computer, which needs Docker and `/dev/kvm`. The first run takes about an hour. Its screen appears under that computer in **Devices**.
+1. **Get the image** from [intentic.dev/os](https://intentic.dev/os/).
+2. **Write it to a USB stick** of 4 GB or more with Rufus or balenaEtcher, which erases it.
+3. **Switch Secure Boot off** in the PC's setup, which F2 or Del opens as it starts.
+4. **Start the PC from the stick**, pick the disk to erase and type `ERASE`.
+5. **Write the recovery key down**, take the stick out and sign in.
 
-**On a PC you can erase.** Follow [the test kit](../../_hosts/os/README.md). It installs over the network, and a USB stick with a rescue system brings the PC back when an image does not start.
+**On several PCs**, a stick can carry a [key file](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs) that connects each one by itself.
 
-**On several PCs.** An install stick can carry a key file you save in the editor. Each PC then connects to your sandbox by itself, or joins your organisation with a sandbox of its own. It can also join the Wi-Fi and install with nobody at the screen. [The details](../../_hosts/os/README.md#a-stick-that-says-where-the-pc-belongs).
+**In a virtual machine**, run **os** in **Apps** of a sandbox with the intentic repository.
 
 ## The sandbox it comes with
 
-The PC has one sandbox of its own, and the first person who signs in owns it. It appears among your sandboxes as soon as you are in. To have your apps and files on this PC, [copy them from another sandbox](copy-sandbox.md).
+A new tab shows this PC's apps and settings. Only agents need an AI plan.
+
+The apps and files are in a sandbox of the PC's own, which the first person who signs in owns. To have your apps here, [copy them from another sandbox](copy-sandbox.md).
 
 - It sees the PC's Downloads until you invite somebody into it, and never those of a private window.
 - The box beside a download sends it to any of your sandboxes.
-- You can remove it like any sandbox. It does not come back. Your downloads stay.
-- A second person who signs in on the same PC does not get one.
-- To install without it, put `"ownSandbox": false` in the stick's `intentic-install.json`. A PC that joins an organisation has none.
+- Once removed it does not come back. Your downloads stay.
+
+## Screen, lid and sleep
+
+After five minutes alone, with the lid closed, or at a short press of the power button, the screen locks and goes dark. Your sandboxes work on.
+
+- The first person chooses a PIN, or goes without. No agent can enter or change it.
+- **Sleep**, in **System settings**, stops every sandbox. The PC wakes itself for the next thing one has planned.
 
 ## What to expect
 
 - **PrtSc** takes [screenshots and recordings](screenshots.md).
 - Protected video (Netflix) plays from the browser's second start on.
-- **Installing erases the disk you pick.** Unplug any other disk you want to keep.
-- With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Save the recovery key it shows. Without a chip the disk is only encrypted if you set a passphrase.
-- An update is fetched daily and starts at the next restart. One whose sandboxes do not come up is left again by itself.
-- There are no drivers for NVIDIA cards or Bluetooth, and no ARM version.
+- With a security chip (TPM 2.0) the PC encrypts its disk and opens it by itself. Without one, only if you set a passphrase.
+- Updates start at the next restart. One whose sandboxes do not come up is undone.
+- NVIDIA cards work from the GTX 16 and RTX 20 on ([licence](https://www.nvidia.com/en-us/drivers/nvidia-license/)). For a sandbox, run `ic os trust <sandbox>` and turn on **GPU access** in its Docker capability.
+- Bluetooth devices pair in System settings, or from the bar while Bluetooth is on.

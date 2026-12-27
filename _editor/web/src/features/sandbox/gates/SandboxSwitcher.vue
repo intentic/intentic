@@ -14,6 +14,7 @@ import { sandboxAvailabilityVisual } from "../overview/availability";
 import { useSandboxAvailability } from "../overview/useSandboxAvailability";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
+import { isOwnSandbox } from "../../../app/environments/presence/ownSandbox";
 import { localFace } from "../../../app/environments/local";
 import { localHost } from "../../../app/environments/localHost";
 import { openSandboxSettings, useSwitcherDuties } from "./switching/switcherDuties";
@@ -88,9 +89,10 @@ const doorTip = computed<TooltipValue>(() => {
     }
     return busy.value === undefined ? t(`shared.settings`) : { title: busy.value.title, note: busy.value.body, tone: `info` };
 });
-const doorLabel = computed(() =>
-    t(`sandbox.sandboxSwitcher.settingsOf`, { name: sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`) }) +
-    switcherLabel.value.slice((sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`)).length),
+const doorLabel = computed(
+    () =>
+        t(`sandbox.sandboxSwitcher.settingsOf`, { name: sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`) }) +
+        switcherLabel.value.slice((sandbox.active.value?.name ?? t(`sandbox.sandboxSwitcher.sandboxes`)).length),
 );
 
 // THE LOGO, IN A LOCAL WINDOW: This computer, a door to its own page (the view the app marks `logo`, Devices), which has
@@ -170,8 +172,16 @@ const openLogo = (): void => {
             <!-- Plate and glyph measure as every rail badge does, so the corners weigh the same; only the ink differs. -->
             <Icon :name="placement.icon" class="text-[0.9em]" />
         </span>
-        <!-- Getting started's way to connecting a model: the sandbox's own settings start here. Its hint leads to them. -->
-        <TourMark v-if="!local" step="models" place="rail" still side="right" class="absolute left-0.5 top-0.5" />
+        <!-- Getting started's way to connecting a model: the sandbox's own settings start here. Its hint leads to them. Not in
+             the one this PC came with, whose person came for apps and files: there the chat alone asks for a plan. -->
+        <TourMark
+            v-if="!local && !isOwnSandbox(sandbox.activeSandboxId.value)"
+            step="models"
+            place="rail"
+            still
+            side="right"
+            class="absolute left-0.5 top-0.5"
+        />
         <!-- This computer's page's news, in the corner every rail tile carries it (the page has no tile of its own). -->
         <ViewBadgeChip v-if="local" :badge="logoBadge" class="sandbox-switcher-mark pointer-events-none absolute right-0.5 top-0.5" />
         <!-- The rail's running mark, on the bottom-right corner as on every other rail icon: it is an errand in flight,

@@ -23,13 +23,14 @@ const picked = (later: SendLater): void => {
 </script>
 
 <template>
-    <ResponsiveOverlay v-model="open" @update:model-value="!$event && panel?.keepSheetPick()" :anchor="anchor" :cross="cross" :header="t(`chat.sendLater.reschedule`)" panel-class="w-80 p-1">
-        <ComposerSendLater
-            ref="panel"
-            :conversation="view.conversation.value"
-            :picked="goes"
-            :held-until="resetAt"
-            @pick="picked"
-        />
+    <ResponsiveOverlay
+        v-model="open"
+        @update:model-value="!$event && panel?.keepSheetPick()"
+        :anchor="anchor"
+        :cross="cross"
+        :header="t(`chat.sendLater.reschedule`)"
+        panel-class="w-80 p-1"
+    >
+        <ComposerSendLater ref="panel" :conversation="view.conversation.value" :picked="goes" :held-until="resetAt" @pick="picked" />
     </ResponsiveOverlay>
 </template>

@@ -296,7 +296,7 @@ fn turn(
         }
         // A stop that was read as a document is one again.
         tab.reading = browser.readings().of(id, &to);
-        (tab.url, tab.title, tab.going) = (to, None, None);
+        (tab.url, tab.title, tab.going, tab.find) = (to, None, None, None);
         (tab.loading, tab.crashed) = (tab.reading.is_none_or(|reading| !reading.here), false);
         tab.asleep = tab.reading.is_some();
         tab.readable = tab.asleep;
@@ -312,6 +312,9 @@ pub(super) fn wakes(app: &AppHandle, id: u32) {
     browser.with_host_of(id, |_, host| {
         if let Some(tab) = host.tabs.get_mut(id) {
             tab.asleep = false;
+            if let Some(find) = &mut tab.find {
+                find.stale = true;
+            }
         }
         browser.stands().made(id);
     });

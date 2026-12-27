@@ -42,6 +42,15 @@ pub enum When {
 
 pub fn When.read(word: str) -> When { if word == "now" { .Now } else { .NextRestart } }
 
+/// `ic os power set --lid-closed`: the screen rests and all goes on, or the machine sleeps.
+@derive(Copy, Eq, Show)
+pub enum LidClosed {
+    Rest,
+    Sleep,
+}
+
+pub fn LidClosed.read(word: str) -> LidClosed { if word == "sleep" { .Sleep } else { .Rest } }
+
 /// The pointing devices of `ic os pointer`.
 @derive(Copy, Eq, Show)
 pub enum PointerDevice {

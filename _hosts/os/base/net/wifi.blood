@@ -16,7 +16,7 @@ pub fn tend_radio(name: str) needs { Kernel } {
     close_from(3)
     // The networks this machine knows are with its data.
     wait_for_data()
-    if exists(OFF) { let _ = radios(false) }
+    if exists(OFF) { let _ = switch_radios(RADIO_WIFI, false) }
     if !exists(CONF) {
         let known = read_file(KEPT) catch { std.os.Errno { .. } => std.bytes.Bytes.new() }
         // The settings are ours and the networks its own: an older file keeps nothing back from a newer system.
@@ -307,19 +307,5 @@ pub fn switch_wifi(on: bool) -> Option<str> needs { Kernel } {
     if on { let _ = try unlink(OFF) } else {
         save_file(OFF, "", 0o644) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
     }
-    if radios(on) { .None } else { .Some("the radio did not take it") }
-}
-
-/// Turns every Wi-Fi radio on or off, the way the key on a laptop does.
-priv fn radios(on: bool) -> bool needs { Kernel } {
-    let e: [u8; 8] = [0; 8]
-    e[4] = 1
-    e[5] = 3
-    e[6] = if on { 0 } else { 1 }
-    let r: Result<(), std.os.Errno> = try {
-        let fd = open("/dev/rfkill", O_WRONLY, 0)?
-        defer close(fd)
-        write_all(fd, e)?
-    }
-    r.is_ok()
+    if switch_radios(RADIO_WIFI, on) { .None } else { .Some("the radio did not take it") }
 }

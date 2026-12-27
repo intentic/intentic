@@ -285,6 +285,11 @@ enum OsCommand {
     /// The touchpad and the mouse: speed, scrolling, tap to click (desktop edition; exit 4 on the server edition)
     #[command(subcommand)]
     Pointer(OsPointerCommand),
+    /// Bluetooth: on or off, what is near, and pairing (desktop edition; exit 4 on the server edition)
+    Bluetooth {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// The time zone this machine shows its time in
     #[command(subcommand)]
     Clock(OsClockCommand),
@@ -463,6 +468,14 @@ enum OsDisplayCommand {
         /// How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
         #[arg(long)]
         scale: Option<f64>,
+    },
+    /// How bright a laptop's own screen is, and how bright to make it
+    Brightness {
+        /// 1 to 100, or `up` or `down` a step; left out, it is only said
+        level: Option<String>,
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -675,8 +688,8 @@ enum LockCommand {
     Off,
     /// Read a PIN from standard input and exit 0 when it is the screen PIN: what the lock screen's PAM asks
     Check,
-    /// Lock after this many minutes without activity (1 to 240)
-    Idle { minutes: u16 },
+    /// Go without a PIN, and be asked for one no more
+    Skip,
 }
 
 #[derive(Subcommand)]
@@ -2494,7 +2507,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
             LockCommand::SetPin => os::lock::set_pin(),
             LockCommand::Off => os::lock::off(),
             LockCommand::Check => os::lock::check(),
-            LockCommand::Idle { minutes } => os::lock::idle(minutes),
+            LockCommand::Skip => os::lock::skip(),
         },
         OsCommand::Status { json } => os::status::run(json),
         OsCommand::Update {
@@ -2539,6 +2552,9 @@ fn run_os(command: OsCommand) -> util::Result<()> {
                 mode,
                 scale,
             } => os::display::set(&output, mode.as_deref(), scale),
+            OsDisplayCommand::Brightness { level: _, json: _ } => Err(util::Fail(
+                "The brightness of a screen requires Intentic OS's own ic.".to_string(),
+            )),
         },
         OsCommand::Keyboard(command) => match command {
             OsKeyboardCommand::Status { json } => os::keyboard::status(json),
@@ -2547,6 +2563,9 @@ fn run_os(command: OsCommand) -> util::Result<()> {
                 os::keyboard::set(&layout, variant.as_deref())
             }
         },
+        OsCommand::Bluetooth { args: _ } => Err(util::Fail(
+            "Bluetooth requires Intentic OS's own ic.".to_string(),
+        )),
         OsCommand::Pointer(command) => match command {
             OsPointerCommand::Status { json } => os::pointer::status(json),
             OsPointerCommand::HighVisibility { state, json } => {
@@ -3379,8 +3398,8 @@ mod tests {
             OsCommand::Lock(LockCommand::Off)
         ));
         assert!(matches!(
-            os(&["lock", "idle", "12"]),
-            OsCommand::Lock(LockCommand::Idle { minutes: 12 })
+            os(&["lock", "skip"]),
+            OsCommand::Lock(LockCommand::Skip)
         ));
         assert!(matches!(
             os(&["lock", "check"]),

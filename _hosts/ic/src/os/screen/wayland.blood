@@ -272,7 +272,7 @@ fn socket_path(display: Option<str>, runtime: Option<str>) -> Option<str> {
     if dir.starts_with("/") && name != "" { .Some(ic.files.join(dir, name)) } else { .None }
 }
 
-priv fn opened() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { ic.Fail } {
+fn opened() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { ic.Fail } {
     let none = ic.Fail { said: "Could not find wayland compositor" }
     let .Some(path) = socket_path(std.sys.Env.var("WAYLAND_DISPLAY"), std.sys.Env.var("XDG_RUNTIME_DIR")) else { fail none }
     try { std.sys.Unix.connect(path)? } catch { _ => fail none }

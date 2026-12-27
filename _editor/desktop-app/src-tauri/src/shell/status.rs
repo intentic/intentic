@@ -1,8 +1,8 @@
 //! THE SYSTEM'S STATUS, FOR THE SIGNS ON THE STRIP (2026-11-29). On Intentic OS's screen the strip a page draws is the
 //! system's bar, and swaybar's text bar is only the fallback for when no page draws it (places.rs puts it away
 //! at a page's first hello, the session's `keep` docks it again when the app exits). The page cannot run `ic`, so this
-//! thread follows for it what the text bar follows: the network, the sound, the battery and whether an OS update is
-//! staged, from one `ic os watch --json` (_hosts/ic/src/os/watch.rs) started once and kept for as long as the app runs.
+//! thread follows for it what the text bar follows: the network, the sound, the battery, whether an OS update is staged,
+//! and Bluetooth and the brightness beside them, from one `ic os watch --json` (_hosts/ic/src/os/watch.rs) started once and kept for as long as the app runs.
 //! ic prints the whole state as it starts and a line each time it changes, reading each part again only on the system's
 //! own events, so an idle machine starts nothing for the bar and a change shows at once. One that ends is started again,
 //! at once after a long run and backing off while it keeps failing. It keeps the last reading and tells the pages each
@@ -20,7 +20,8 @@ use tauri::AppHandle;
 
 use crate::browser::view;
 use crate::os::Image;
-use crate::os_settings::{self, NetworkStatus, PowerStatus, SoundStatus};
+use crate::os_settings::bluetooth::BarBluetooth;
+use crate::os_settings::{self, brightness, NetworkStatus, PowerStatus, SoundStatus};
 use crate::windows::scripts::PageIn;
 
 /// The DOM event a page hears the reading as, on its `window`, with the reading as its `detail`.
@@ -43,6 +44,13 @@ pub struct OsStatus {
     pub sound: Option<SoundStatus>,
     pub power: Option<PowerStatus>,
     pub update_staged: bool,
+    /// None without an adapter.
+    pub bluetooth: Option<BarBluetooth>,
+    /// None without a screen whose light this computer can set.
+    pub brightness: Option<u8>,
+    /// Whoever sits here is still to be asked for a PIN (`ic os lock`). The app's to ask ([`ask_pin`]), so no page is told.
+    #[serde(skip)]
+    pub ask_pin: bool,
 }
 
 /// The last reading, once there is one.
@@ -110,6 +118,23 @@ fn keep(app: &AppHandle, next: OsStatus) {
     );
     if news {
         tell(app, &next);
+        ask_pin(app);
+    }
+}
+
+/// Once the machine has said that whoever sits here is to be asked for a PIN and somebody is signed in, they are: as part of
+/// signing in, or, on a machine from before it was asked, the next time the app starts. Once a run, whatever they say.
+pub fn ask_pin(app: &AppHandle) {
+    use tauri::Manager as _;
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    let is_due = last().is_some_and(|status| status.ask_pin)
+        && app
+            .state::<crate::state::AppState>()
+            .roster()
+            .account
+            .is_some();
+    if is_due {
+        ASKED.call_once(|| crate::windows::system_settings::ask_for_a_pin(app));
     }
 }
 
@@ -122,6 +147,9 @@ fn reading_of(line: &str) -> Option<OsStatus> {
         sound: os_settings::watched(&line["sound"]),
         power: os_settings::watched(&line["power"]),
         update_staged: line["updateStaged"] == true,
+        bluetooth: os_settings::watched(&line["bluetooth"]),
+        brightness: brightness::watched(&line["brightness"]),
+        ask_pin: line["lock"]["ask"] == true,
     })
 }
 
@@ -235,6 +263,12 @@ mod tests {
                 charging: Some(false),
             }),
             update_staged: true,
+            bluetooth: Some(BarBluetooth {
+                enabled: true,
+                connected: Vec::new(),
+            }),
+            brightness: Some(59),
+            ask_pin: true,
         }
     }
 
@@ -247,7 +281,9 @@ mod tests {
                 "network": {"connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72},
                 "sound": {"volume": 40, "muted": false, "output": null},
                 "power": {"battery": true, "percent": 80, "charging": false},
-                "updateStaged": true
+                "updateStaged": true,
+                "bluetooth": {"enabled": true, "connected": []},
+                "brightness": 59
             })
         );
         let failed = OsStatus {
@@ -255,10 +291,13 @@ mod tests {
             sound: None,
             power: None,
             update_staged: false,
+            bluetooth: None,
+            brightness: None,
+            ask_pin: false,
         };
         assert_eq!(
             serde_json::to_value(failed).unwrap(),
-            serde_json::json!({"network": null, "sound": null, "power": null, "updateStaged": false})
+            serde_json::json!({"network": null, "sound": null, "power": null, "updateStaged": false, "bluetooth": null, "brightness": null})
         );
     }
 
@@ -285,7 +324,7 @@ mod tests {
             ),
             "{script}"
         );
-        assert!(script.ends_with("\"updateStaged\":true} }));"), "{script}");
+        assert!(script.ends_with("\"brightness\":59} }));"), "{script}");
         assert!(
             script.contains("\"name\":\"x'); alert(1); (\\\"\\u2028</script>\""),
             "{script}"
@@ -309,9 +348,9 @@ mod tests {
     /// bar's parts is none of the bar's.
     #[test]
     fn a_watch_line_is_read_part_by_part_and_a_bad_part_is_null() {
-        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"lock":{"enabled":true,"idleMinutes":5}}"#;
+        let line = r#"{"network":{"connected":true,"kind":"wifi","name":"Home Fiber","signal":72},"sound":{"volume":40,"muted":false,"output":null},"power":{"battery":true,"percent":80,"charging":false},"updateStaged":true,"bluetooth":{"enabled":true,"connected":[]},"brightness":59,"lock":{"enabled":false,"ask":true}}"#;
         assert_eq!(reading_of(line), Some(reading()));
-        let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true"}"#;
+        let odd = r#"{"network":{"connected":true,"kind":"wifi","name":"x","signal":180},"sound":null,"power":{"battery":"yes"},"updateStaged":"true","bluetooth":{"enabled":true},"brightness":0}"#;
         assert_eq!(
             reading_of(odd),
             Some(OsStatus {
@@ -319,6 +358,9 @@ mod tests {
                 sound: None,
                 power: None,
                 update_staged: false,
+                bluetooth: None,
+                brightness: None,
+                ask_pin: false,
             })
         );
         assert_eq!(reading_of("ic: warning"), None);

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Signs a release of Intentic OS and puts it where every machine looks: publish-os.sh <image folder>
+#
+# <image folder> is what _hosts/os/image/assemble.sh and sources.sh left: release.json, kernel.efi, root.img, disk.img,
+# SOURCES.txt and the kernel's source. release.json says which version it is and on which channel. The keys are in
+# OS_RELEASE_SIGNING_KEY and OS_RELEASE_PQ_SIGNING_SEED (release-os-sign.mjs), and `gh` is signed in.
+#
+# Two GitHub releases, which https://intentic.dev/os/system leads to (_site/site/src/lib/worker/os-releases.ts):
+#   os-<version>   the files of this release, which never change
+#   os-<channel>   release.json and its two signatures, written over each time. release.json goes last, so it never names a
+#                  version that is not there. A machine that asks between the files is told of a signature that does not
+#                  fit and asks again later.
+# Neither is ever GitHub's "latest": the app's own downloads go by that. Running it again after it broke off is safe.
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+cd "$1"
+folder=$PWD
+{ read -r version; read -r channel; read -r edition; } < <(jq -r '.release | .version, .channel, .edition' release.json)
+[[ $version =~ ^[0-9]{4}\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: $version is not a version" >&2; exit 1; }
+[[ $channel == beta || $channel == stable ]] || { echo "error: $channel is no channel" >&2; exit 1; }
+# An image for tests (OS_HARNESS) has a root shell in it. The names of its files stand in the file system as they are.
+if grep -aqF on-a-pc.sh root.img; then echo "error: this image is one for tests, with a root shell in it" >&2; exit 1; fi
+[ "$edition" = desktop ] || { echo "error: the feed has one edition, the desktop's, and this is the $edition one" >&2; exit 1; }
+
+newest=$(gh release download "os-$channel" --pattern release.json --output - 2> /dev/null | jq -r .release.version || true)
+if [ -n "$newest" ] && [ "$newest" != "$version" ] && [ "$(printf '%s\n' "$newest" "$version" | sort -V | tail -1)" != "$version" ]; then
+  echo "error: $channel already has $newest, and no machine goes back to $version" >&2
+  exit 1
+fi
+
+draft=$(gh release view "os-$version" --json isDraft --jq .isDraft 2> /dev/null || true)
+if [ "$draft" != false ]; then
+  (cd "$repo" && pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-os-sign.mjs "$folder")
+  stick=Intentic-OS-$version.img
+  ln -f disk.img "$stick"
+  files=("$stick" root.img kernel.efi release.json release.sig release.slh.sig SOURCES.txt linux-*.tar.xz)
+  for file in "${files[@]}"; do
+    # What GitHub takes for one file.
+    [ "$(stat -c %s "$file")" -lt $((2 << 30)) ] || { echo "error: $file has 2 GiB or more, which a GitHub release does not take" >&2; exit 1; }
+  done
+  sha256sum "${files[@]}" > SHA256SUMS
+  note="Intentic OS as a USB stick's image, **$stick**, and the files installed machines update themselves with."
+  [ "$channel" = stable ] || note="A test release. $note"
+  # A draft until all of it is up. One that is there already broke off.
+  [ "$draft" != true ] || gh release delete "os-$version" --yes
+  gh release create "os-$version" --draft --prerelease --latest=false ${GITHUB_SHA:+--target "$GITHUB_SHA"} --title "Intentic OS $version" \
+    --notes "$note
+
+Installing erases the PC's disk: [how it goes](https://intentic.dev/docs/intentic-os/). SOURCES.txt says what is in it and where the source of each part is." \
+    "${files[@]}" SHA256SUMS
+  gh release edit "os-$version" --draft=false --prerelease --latest=false
+else
+  echo "os-$version is published: its own signatures go to the channel"
+  gh release download "os-$version" --clobber --pattern 'release.*'
+fi
+
+gh release view "os-$channel" > /dev/null 2>&1 || gh release create "os-$channel" --prerelease --latest=false --title "Intentic OS: the $channel channel" \
+  --notes "Which release machines on this channel update to. There is nothing here to download by hand."
+gh release upload "os-$channel" release.sig release.slh.sig --clobber
+gh release upload "os-$channel" release.json --clobber
+echo "Intentic OS $version is on $channel"

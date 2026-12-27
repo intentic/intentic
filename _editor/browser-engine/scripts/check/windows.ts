@@ -75,6 +75,9 @@ interface Word {
     readonly press?: { readonly code: number };
     readonly area?: { readonly x: number; readonly y: number };
     readonly visible?: boolean;
+    readonly count?: number;
+    readonly at?: number;
+    readonly whole?: boolean;
     readonly name?: string;
     readonly path?: string;
     readonly state?: string;
@@ -173,7 +176,10 @@ class App {
         } else if (word.about === "download") {
             this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
         } else if (word.about === "request" && word.url?.includes(WARNED) === true) {
-            this.send({ do: "answer", ask: word.ask, status: 200, mime: "text/html", headers: [["Content-Security-Policy", "sandbox allow-scripts"]] }, "<title>a warning</title><script>opener?.postMessage(origin, '*')</script>");
+            this.send(
+                { do: "answer", ask: word.ask, status: 200, mime: "text/html", headers: [["Content-Security-Policy", "sandbox allow-scripts"]] },
+                "<title>a warning</title><script>opener?.postMessage(origin, '*')</script>",
+            );
         } else if (word.about === "request") {
             this.send({ do: "answer", ask: word.ask, yes: true, headers: [["Sec-GPC", "1"]] });
         } else if (word.say === "ask" && word.about !== "login") {
@@ -262,6 +268,21 @@ class App {
         await this.until(`page ${page}`, (word) => isIn(word) && this.words.indexOf(word) >= before);
     }
 
+    /** How many of what is looked for `page` has, and at which it is, once the engine has said all it has to of it. */
+    async find(page: number, order: object): Promise<string> {
+        const from = this.words.length;
+        this.send({ do: "find", page, back: false, ...order });
+        const said = (): readonly Word[] => this.words.slice(from).filter((word) => word.say === "found" && word.page === page);
+        // How many there are and which it is at are said apart, and either may be the later one.
+        const isKnown = (): boolean => said().some(({ whole }) => whole) && (said().at(-1)?.count === 0 || said().some(({ at }) => at !== 0));
+        for (const until = Date.now() + 8000; !isKnown() && Date.now() < until;) {
+            await pause(100);
+        }
+        // What it still says of this is not taken for the next.
+        await pause(300);
+        return `${said().findLast(({ at }) => at !== 0)?.at ?? 0} of ${said().at(-1)?.count}`;
+    }
+
     /** What was said last of a window. */
     stands(window: string): Word | undefined {
         return this.words.findLast((word) => word.say === "window" && word.window === window);
@@ -291,6 +312,8 @@ const LEFT = { ...PLACE, width: 396 };
 const RIGHT = { ...PLACE, x: 404, width: 596 };
 const AWAY = { x: 300, y: 200, width: 600, height: 500 };
 const AWAY_PLACE = { x: 0, y: 60, width: 600, height: 440, viewport: 600, tall: 500 };
+/** Ctrl+F. */
+const FIND_KEY = { code: 0x46, ctrl: true, shift: false, alt: false };
 const MENU = { x: 500, y: 40, width: 300, height: 200 };
 // What the app has the page of each window wear, which says where that is dragged by.
 const WORN = readFileSync(new URL("../../../desktop-app/src-tauri/src/browser/engine/begin.css", import.meta.url), "utf8");
@@ -440,10 +463,19 @@ const site = createServer((request, response) => {
         response.end();
         return;
     }
+    if (request.url === "/words.pdf") {
+        response.setHeader("content-type", "application/pdf");
+        response.end(printed);
+        return;
+    }
     if (request.url?.startsWith("/slow/") === true) {
         const name = request.url.slice("/slow/".length);
         const whole = FILE.repeat(50_000);
-        response.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "content-length": whole.length });
+        response.writeHead(200, {
+            "content-type": "application/octet-stream",
+            "content-disposition": `attachment; filename="${name}"`,
+            "content-length": whole.length,
+        });
         response.write(whole.slice(0, 100_000));
         void held.get(name)?.then(() => response.end(whole.slice(100_000)));
         return;
@@ -466,6 +498,11 @@ const site = createServer((request, response) => {
         return;
     }
     response.setHeader("content-type", "text/html");
+    if (request.url?.startsWith("/words")) {
+        const keeps = request.url === "/words/own" ? `addEventListener("keydown", (event) => { pressed++; event.preventDefault(); });` : "";
+        response.end(`<!doctype html><title>words</title><p>Needle, hay, <b>nee</b>dle<p>hay<p>NEEDLE<script>let pressed = 0; ${keeps}</script>`);
+        return;
+    }
     const ground = request.url?.startsWith("/beside") ? "#88aaff" : "#ffcc88";
     response.end(`<!doctype html><title>page</title><body style="margin:0;background:${ground}"><script>
 let drawn = 0; (function draw() { drawn++; requestAnimationFrame(draw); })();
@@ -473,6 +510,8 @@ let pressed = 0; addEventListener("click", () => pressed++);
 let typed = 0; addEventListener("keydown", () => typed++);</script>`);
 });
 
+/** A page of `/words` as the engine prints it. */
+let printed = Buffer.alloc(0);
 // A site as old ones are: its https is there and says nothing. Never at a `.test` name, whose https no browser tries.
 const HTTP_ALONE = "old.example.com";
 const deaf = createDeafServer(() => {});
@@ -575,7 +614,9 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             await pause(900);
             const ground = seen(306, 305);
             // GTK mixes in fractions, so a part may come out one lower.
-            const off = [0, 2, 4].map((from) => Math.abs(Number.parseInt(ground.slice(from, from + 2), 16) - Number.parseInt("123456".slice(from, from + 2), 16)));
+            const off = [0, 2, 4].map((from) =>
+                Math.abs(Number.parseInt(ground.slice(from, from + 2), 16) - Number.parseInt("123456".slice(from, from + 2), 16)),
+            );
             spawnSync("xdotool", ["key", "Escape"], { env: { ...process.env, ...env } });
             await pause(300);
             if (off.some((by) => by > 1)) {
@@ -583,7 +624,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             }
             return true;
         });
-        app.send({ do: "keys", web: [{ code: 0x54, ctrl: true, shift: false, alt: false }], workspace: [] });
+        app.send({ do: "keys", web: [{ code: 0x54, ctrl: true, shift: false, alt: false }], workspace: [], after: [FIND_KEY] });
         app.send({ do: "keysTo", page: 7 });
         await pause(300);
         spawnSync("xdotool", ["key", "ctrl+t"], { env: { ...process.env, ...env } });
@@ -592,6 +633,57 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             async () => (await app.until("the key", ({ say }) => say === "key")).press?.code === 0x54,
         );
     }
+
+    await app.open(12, `${at}/words`);
+    app.lay(12, true);
+    await check("what is looked for in a page is counted, in any case and across its marks", async () => {
+        const said = [
+            await app.find(12, { text: "needle" }),
+            await app.find(12, { text: "needle" }),
+            await app.find(12, { text: "needle", back: true }),
+            await app.find(12, { text: "needle", back: true }),
+            await app.find(12, { text: "nowhere" }),
+        ].join(", ");
+        if (said !== "1 of 3, 2 of 3, 1 of 3, 3 of 3, 0 of 0") {
+            throw new Error(said);
+        }
+        return true;
+    });
+    await check("the one it was at stays selected", async () => {
+        await app.find(12, { text: "hay" });
+        app.send({ do: "findEnd", page: 12 });
+        await pause(300);
+        return (await app.run(12, "String(getSelection())")) === "hay";
+    });
+    const paper = (await app.ask(12, "Page.printToPDF", {})) as { readonly data: string };
+    printed = Buffer.from(paper.data, "base64");
+    await app.open(13, `${at}/words.pdf`);
+    app.lay(13, true);
+    await check("a PDF is looked through too", async () => {
+        await pause(2000);
+        const said = `${await app.find(13, { text: "needle" })}, ${await app.find(13, { text: "needle" })}`;
+        if (said !== "1 of 3, 2 of 3") {
+            throw new Error(said);
+        }
+        return true;
+    });
+    if (screen === "x11") {
+        const pressIn = async (page: number): Promise<boolean> => {
+            const from = app.words.length;
+            app.lay(page, true);
+            app.send({ do: "keysTo", page });
+            await pause(400);
+            spawnSync("xdotool", ["key", "ctrl+f"], { env: { ...process.env, ...env } });
+            await pause(600);
+            return app.words.slice(from).some((word) => word.say === "key" && word.page === page && word.press?.code === FIND_KEY.code);
+        };
+        await app.open(14, `${at}/words/own`);
+        await check("a key a page may use is the browser's where it does not", async () => (await pressIn(12)) && (await pressIn(13)));
+        await check("and the page's where it does", async () => !(await pressIn(14)) && Number(await app.run(14, "pressed")) > 0);
+        app.send({ do: "closePage", page: 14 });
+    }
+    app.send({ do: "closePage", page: 12 });
+    app.send({ do: "closePage", page: 13 });
 
     await app.open(8, `${at}/two`);
     app.lay(8, true);
@@ -607,7 +699,11 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("both of them draw", async () => (await rate(8)) > 5 && (await rate(9)) > 5);
     if (screen === "x11") {
         await check("each lies in its own pane, with the strip's own page between them", async () => {
-            app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'none'; document.body.style.setProperty('background', '#00ff00', 'important')" });
+            app.send({
+                do: "tell",
+                window: WINDOW,
+                script: "document.querySelector('#menu').style.display = 'none'; document.body.style.setProperty('background', '#00ff00', 'important')",
+            });
             await pause(400);
             return seen(200, 300) === "ffcc88" && seen(400, 300) === "00ff00" && seen(700, 300) === "88aaff";
         });
@@ -622,7 +718,11 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
             await pause(600);
             return keyed() === 8;
         });
-        app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'block'; document.body.style.background = 'transparent'" });
+        app.send({
+            do: "tell",
+            window: WINDOW,
+            script: "document.querySelector('#menu').style.display = 'block'; document.body.style.background = 'transparent'",
+        });
         app.beside(8, 9, true);
         await pause(500);
         await check("a menu hangs over both", async () => seen(600, 150) === "107010" && seen(200, 150) === "ffcc88" && seen(700, 400) === "88aaff");
@@ -689,18 +789,23 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.until(`${name} to be kept`, ({ say, path, state }) => say === "fetched" && path === file && state === "done");
         return readFileSync(file, "utf8") === FILE;
     };
-    await check("a link to a file is a download, into the file the app names", () =>
-        keeps("report.bin", "void (location.href = '/file')"),
-    );
+    await check("a link to a file is a download, into the file the app names", () => keeps("report.bin", "void (location.href = '/file')"));
     await check("so is what a page made itself", () =>
-        keeps("made.txt", `{ const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["${FILE}"])); link.download = "made.txt"; link.click(); }`),
+        keeps(
+            "made.txt",
+            `{ const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["${FILE}"])); link.download = "made.txt"; link.click(); }`,
+        ),
     );
     const slowly = async (page: number, name: string): Promise<{ readonly file: string; readonly goOn: () => void }> => {
         const { promise, resolve: goOn } = Promise.withResolvers<void>();
         held.set(name, promise);
         const file = join(home, "saved", name);
         await app.run(page, `void (location.href = '/slow/${name}')`);
-        await app.until(`${name} to be on its way`, ({ say, path, state, received, total }) => say === "fetched" && path === file && state === "going" && (received ?? 0) > 0 && total === 200_000);
+        await app.until(
+            `${name} to be on its way`,
+            ({ say, path, state, received, total }) =>
+                say === "fetched" && path === file && state === "going" && (received ?? 0) > 0 && total === 200_000,
+        );
         if (existsSync(file)) {
             throw new Error(`half of ${name} has the name of all of it`);
         }
@@ -810,7 +915,8 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.send({ do: "page", window: WINDOW, page: 40, profile: "web", ground: 0xffffffff });
         app.send({ do: "go", page: 40, url });
         await app.until("its page", (word) => word.page === 40 && word.say === "loading" && word.loading === false);
-        const has = (say: string, at?: string): boolean => app.words.some((word) => word.page === 40 && word.say === say && (at === undefined || word.url === at));
+        const has = (say: string, at?: string): boolean =>
+            app.words.some((word) => word.page === 40 && word.say === say && (at === undefined || word.url === at));
         const [came, broke] = [has("address", url), has("failed")];
         app.send({ do: "closePage", page: 40 });
         return came && !broke;
@@ -859,6 +965,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         return true;
     });
     await app.open(9, `${OWN}/files/local`, "files", OWN);
+    await pause(500);
     await check("a page on a file is the app's, and calls nothing of it", async () => {
         const called = app.called.length;
         const status = await app.run(9, `fetch("/__call/begun", { method: "POST", body: "{}" }).then((said) => said.status)`);
@@ -908,7 +1015,10 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         };
         await comes("document.getElementById('proceed-link') !== null");
         // The line the app takes away (page.rs `MADE_OURS`), the way back it puts its own in the place of, and the way on, are found by these names.
-        const has = await app.run(5, "['enhanced-protection-message', 'primary-button', 'details-button', 'proceed-link'].every((id) => document.getElementById(id) !== null) && loadTimeDataRaw.type === 'SSL'");
+        const has = await app.run(
+            5,
+            "['enhanced-protection-message', 'primary-button', 'details-button', 'proceed-link'].every((id) => document.getElementById(id) !== null) && loadTimeDataRaw.type === 'SSL'",
+        );
         await app.run(5, "document.getElementById('details-button').click(); document.getElementById('proceed-link').click()");
         await comes("document.title === 'stranger'");
         const [title, name] = [await app.run(5, "document.title"), failed.name];
@@ -924,8 +1034,12 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     // On Wayland it is the desktop's to show, and here is none.
     if (screen === "x11") {
         await check("a page asks for the screen, and is said to see it until it does no more", async () => {
-            const sees = (on: boolean): Promise<Word> => app.until(`the picture ${String(on)}`, (word) => word.say === "watches" && word.page === 8 && word.on === on);
-            const got = await app.run(8, `${SCREEN}.then((stream) => { globalThis.stream = stream; return stream.getVideoTracks()[0].getSettings().deviceId; }, String)`);
+            const sees = (on: boolean): Promise<Word> =>
+                app.until(`the picture ${String(on)}`, (word) => word.say === "watches" && word.page === 8 && word.on === on);
+            const got = await app.run(
+                8,
+                `${SCREEN}.then((stream) => { globalThis.stream = stream; return stream.getVideoTracks()[0].getSettings().deviceId; }, String)`,
+            );
             await sees(true);
             await app.run(8, "stream.getTracks().forEach((track) => track.stop())");
             await sees(false);
@@ -934,7 +1048,10 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     }
     await check("a window it opened may not see the screen, and nobody is asked", async () => {
         const before = wantsScreen();
-        const turned = await app.run(8, `(() => { const own = open("/popup", "", "popup,width=400,height=300"); return new Promise((done) => { own.onload = () => own.${SCREEN}.then(() => "seen", ({ name }) => name).then((said) => { own.close(); done(said); }); }); })()`);
+        const turned = await app.run(
+            8,
+            `(() => { const own = open("/popup", "", "popup,width=400,height=300"); return new Promise((done) => { own.onload = () => own.${SCREEN}.then(() => "seen", ({ name }) => name).then((said) => { own.close(); done(said); }); }); })()`,
+        );
         return turned === "NotAllowedError" && wantsScreen() === before;
     });
     await check("another site's window a page pays in tells it so, and goes", async () => {

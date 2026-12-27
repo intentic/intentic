@@ -1,0 +1,73 @@
+/// `ic os power due`: WHAT THE SANDBOXES ON THIS MACHINE SAY OF THEMSELVES BEFORE IT SLEEPS. One that runs says it through
+/// its own socket or its heartbeat ([[ic.sandbox.sleep]]): whether an agent is at work, whether a person is there, and the
+/// soonest thing it has promised. One that sleeps by itself has its alarm in ic's record. A run of its own, since Docker
+/// can take seconds and a person who opens the lid meanwhile waits for nothing.
+namespace ic.os.rest
+
+/// Work that ran, or a person who was there, this short a time ago is not over.
+const RECENT_MS: u64 = 2 * 60_000
+const PERSON_RECENT_MS: u64 = 5 * 60_000
+
+/// What one running sandbox's signal adds to `work`.
+fn Work.with(work: Work, signal: Option<ic.sandbox.fix.chain.WorkSignal>, now: u64) -> Work {
+    let out = work
+    let .Some(said) = signal else { return Work { unheard: true, ..work } }
+    if !said.fresh(now) { out.unheard = true }
+    if said.fresh(now) && said.live_turns > 0 { out.working = true }
+    if lately(said.worked_at, RECENT_MS, now) || lately(said.person_at, PERSON_RECENT_MS, now) { out.working = true }
+    if said.next_wake_at is .Some(at) { out.due = sooner(out.due, at) }
+    out
+}
+
+priv fn lately(at: Option<u64>, ms: u64, now: u64) -> bool { at is .Some(then) && then > 0 && now < then + ms }
+
+fn sooner(before: Option<u64>, at: u64) -> Option<u64> { .Some(if before is .Some(held) { std.num.min(held, at) } else { at }) }
+
+/// What a sandbox that sleeps by itself adds: it has to be started ahead of its alarm, and until then is nobody's work.
+fn Work.with_sleeper(work: Work, starts_in: u64, now: u64) -> Work {
+    if starts_in == 0 { Work { working: true, starts: true, ..work } } else { Work { due: sooner(work.due, now + starts_in), ..work } }
+}
+
+fn seen_work() -> Work needs { ic.Device } {
+    let work = Work {}
+    for slug in ic.sandbox.fix.own_records() {
+        let .Ok(record) = try ic.record.read(slug) else { continue }
+        let now = ic.util.now_ms()
+        if ic.sandbox.sleep.alarm_in(record, now) is .Some(left) { work = work.with_sleeper(left, now) }
+        if (try ic.sandbox.lock.path(slug)) is .Ok(lock) && ic.os.held(lock) { work.held = true }
+    }
+    let .Ok(all) = try ic.sandbox.listing.seen() else { return work }
+    for one in all {
+        if !one.running { continue }
+        let signal = ic.sandbox.sleep.person_signal(ic.sandbox.sleep.confirmation(one.container), one.container)
+        work = work.with(signal, ic.util.now_ms())
+    }
+    work
+}
+
+fn work_value(work: Work) -> std.json.Value {
+    ic.json.object([
+        ("due", if work.due is .Some(at) { ic.json.num(at) } else { .Null }),
+        ("held", ic.json.bool(work.held)),
+        ("starts", ic.json.bool(work.starts)),
+        ("unheard", ic.json.bool(work.unheard)),
+        ("working", ic.json.bool(work.working)),
+    ])
+}
+
+fn work_in(text: str) -> Option<Work> {
+    let said = ic.json.parse(text.trim())?
+    .Some(Work {
+        due: ic.json.count(said, "/due"),
+        held: ic.json.flag(said, "/held")?,
+        starts: ic.json.flag(said, "/starts")?,
+        unheard: ic.json.flag(said, "/unheard")?,
+        working: ic.json.flag(said, "/working")?,
+    })
+}
+
+/// `ic os power due`, one line of JSON.
+pub fn due() needs { ic.Device } {
+    ic.ui.Screen.human_to_stderr()
+    ic.os.emit_json(work_value(seen_work()))
+}

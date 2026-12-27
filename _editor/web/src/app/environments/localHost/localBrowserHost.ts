@@ -48,6 +48,16 @@ export interface LocalBrowserBarItem {
 /** Why a tab on a file, a folder or an archive of this computer shows nothing (its browser/documents.rs). */
 export type LocalBrowserTrouble = `gone` | `denied` | `locked` | `tooLarge` | `failed`;
 
+/** The words looked for in a tab (its browser/find.rs), kept with it once the field for them is `open` no longer. */
+export interface LocalBrowserFind {
+    readonly text: string;
+    readonly open: boolean;
+    /** How many places they stand at; none until that is known. */
+    readonly count?: number;
+    /** Which of those is shown, from 1; 0 while that is not known, and in an engine that never says. */
+    readonly at: number;
+}
+
 export interface LocalBrowserTab {
     readonly id: number;
     /** The id the strip has it by where it came in the place of another: still that one there, with something else in it. */
@@ -69,6 +79,8 @@ export interface LocalBrowserTab {
     /** It is read as one, which this page draws (its browser/reading.rs): how far, in parts of it, and whether what it is made
      *  of has come. */
     readonly reading?: { readonly at: number; readonly here: boolean };
+    /** The words looked for in it. */
+    readonly find?: LocalBrowserFind;
     /** How much its page asked for and was not let have. */
     readonly blocked?: number;
     /** Its site asked about cookies and was told no. */
@@ -320,6 +332,15 @@ export type LocalBrowserAct =
     | { readonly do: `readLink`; readonly id: number; readonly url: string }
     /** How far the document at `url` is read, and what it calls itself. */
     | { readonly do: `readTo`; readonly id: number; readonly url: string; readonly at: number; readonly title?: string }
+    /** Words to look for in it; or, with none said, the field for them, with what is selected in its page in it. */
+    | { readonly do: `find`; readonly id: number; readonly text?: string }
+    | { readonly do: `findStep`; readonly id: number; readonly back: boolean }
+    /** The field goes, and the page has the keyboard. */
+    | { readonly do: `findEnd`; readonly id: number }
+    /** Of a document, which this page looks through itself: how many places the words stand at, and which is shown. */
+    | { readonly do: `found`; readonly id: number; readonly count: number; readonly at: number }
+    /** The keyboard came to what is drawn here round tab `id`'s page, and stays there: the bar is about that tab. */
+    | { readonly do: `pane`; readonly id: number }
     /** The tab on `path` of the editor's: a sandbox, which has one tab and is come back to as it was left, or a page of the
      *  person's own. At a side of another tab where it says so, that one tab brought there if it is open. */
     | { readonly do: `sandbox`; readonly path: string; readonly beside?: LocalBrowserBeside }
@@ -397,6 +418,8 @@ export interface LocalBrowserRoster {
     readonly signedIn: boolean;
     readonly account?: LocalBrowserAccount;
     readonly sandboxes: readonly LocalBrowserListed[];
+    /** The address of this computer's Downloads: on Intentic OS alone, which has no other program to open it in. */
+    readonly downloads?: string;
 }
 
 /** The rectangle left for what is in front, however many tabs that is, in this page's CSS pixels. */
@@ -419,6 +442,9 @@ export interface LocalBrowserCut {
     /** How round its corners are. */
     readonly round: number;
 }
+
+/** What this page keeps over tab `id`'s page, `high` of its pixels. */
+export type LocalBrowserRow = readonly [id: number, high: number];
 
 /** What a site gave the reader to keep (the app's browser/downloads.rs). */
 export interface LocalBrowserDownload {
@@ -447,7 +473,7 @@ export interface LocalBrowserDownload {
 }
 
 /** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `downloads`;
+export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `find` | `downloads`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;
@@ -483,8 +509,15 @@ export interface LocalBrowserHost {
     onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;
     /** Where what is in front is laid, less the parts something of this page's lies over; nowhere once this page goes. `tabs` are
      *  the ones side by side there as this page had them, each in its part of it (split/splitLayout.ts), and `own` those of them
-     *  this page draws itself, or has drawn a picture of. */
-    place(place: LocalBrowserPlace | undefined, cuts: readonly LocalBrowserCut[], tabs: readonly number[], own: readonly number[]): Promise<void>;
+     *  this page draws itself, or has drawn a picture of. `rows` are how much of its part this page keeps over the page of some,
+     *  from the top. */
+    place(
+        place: LocalBrowserPlace | undefined,
+        cuts: readonly LocalBrowserCut[],
+        tabs: readonly number[],
+        own: readonly number[],
+        rows: readonly LocalBrowserRow[],
+    ): Promise<void>;
     /** What tab `id` shows as it looks now, drawn in its place under what hangs over it where that would be behind it. */
     picture(id: number): Promise<Blob | undefined>;
     /** The keyboard to the page in front. */

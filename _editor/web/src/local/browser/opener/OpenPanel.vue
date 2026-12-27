@@ -370,7 +370,17 @@ defineExpose({
                     </template>
                 </div>
                 <template v-else>
-                    <ThisPc v-if="own && !ownHasApps" class="py-3" :box="own" :like="likeOf(boxes)" :others="boxes.length > 1" @go="go" />
+                    <ThisPc
+                        v-if="own && !ownHasApps"
+                        class="py-3"
+                        :box="own"
+                        :band="undefined"
+                        :like="likeOf(boxes)"
+                        :others="boxes.length > 1"
+                        :downloads="roster?.downloads"
+                        @go="go"
+                        @open="(url) => choose(siteThing(url, url, undefined), false)"
+                    />
                     <!-- Where the sandboxes would be. -->
                     <div v-if="roster && boxes.length === 0" class="flex flex-col items-center gap-3 py-6">
                         <p class="text-sm font-medium text-content">

@@ -1,0 +1,112 @@
+/// A bus on which a test says what the service answers. There is none until it says so.
+namespace ic.os.bus
+
+/// How a test says what the service does, and reads back what it was asked.
+pub shareable service Service {
+    /// The service runs from now on.
+    fn runs();
+    /// Only the bus runs. The service comes to it right after somebody asked for it.
+    fn starts();
+    /// Answers calls of this member. Several for the same are given one after another, and the last one stays.
+    fn on(member: str, answer: Answer);
+    /// Answers this member once every call the service made ([[Service.says]]) has had its own answer.
+    fn at_last(member: str, answer: Answer);
+    /// One more thing the service says or asks by itself, after the answers that are due.
+    fn says(m: dbus_wire.Message);
+    /// Every message sent to it so far, oldest first.
+    fn asked() -> Vec<dbus_wire.Message>;
+}
+
+/// The name a scripted service has on the bus.
+pub const OWNER: str = ":1.7"
+
+priv struct Desk {
+    is_up: bool = false
+    is_starting: bool = false
+    answers: Vec<(str, Answer)> = []
+    last: Vec<(str, Answer)> = []
+    held: Vec<dbus_wire.Message> = []
+    /// The calls the service made that nobody answered yet.
+    open: u64 = 0
+    due: Vec<dbus_wire.Message> = []
+    said: Vec<dbus_wire.Message> = []
+    asked: Vec<dbus_wire.Message> = []
+}
+
+pub layer Wire.Scripted: Wire, Service needs {} {
+    let desk: std.sync.Shared<std.sync.Mutex<Desk>> = std.sync.Shared.new_mutex<Desk>(Desk {})
+
+    fn runs() { desk.with_mutex { mut d => { d.is_up = true } } }
+    fn starts() { desk.with_mutex { mut d => { d.is_up = true; d.is_starting = true } } }
+    fn on(member: str, answer: Answer) { desk.with_mutex { mut d => d.answers.push((member.clone(), answer.clone())) } }
+    fn at_last(member: str, answer: Answer) { desk.with_mutex { mut d => d.last.push((member.clone(), answer.clone())) } }
+    fn says(m: dbus_wire.Message) {
+        let from = m.clone()
+        from.from = OWNER
+        desk.with_mutex { mut d =>
+            if from.kind == dbus_wire.CALL { d.open += 1 }
+            d.said.push(from.clone())
+        }
+    }
+    fn asked() -> Vec<dbus_wire.Message> { desk.with_mutex { d => d.asked.clone() } }
+
+    fn open(path: str) -> Line fails { Failed } {
+        if !desk.with_mutex({ d => d.is_up }) { fail Failed.Absent }
+        Line { arrived: std.bytes.Bytes.new() }
+    }
+
+    fn send(line: Line, m: dbus_wire.Message) fails { Failed } {
+        desk.with_mutex { mut d =>
+            if m.to != BUS { d.asked.push(m.clone()) }
+            if m.kind == dbus_wire.CALL {
+                let late = [one.1.clone() for one in d.last if one.0 == m.member]
+                let answer = if m.to == BUS { d.of_bus(m) } else if late.is_empty() { d.answer(m.member) } else { late[0].clone() }
+                let back = dbus_wire.Message { kind: dbus_wire.REPLY, reply_to: m.serial, from: m.to.clone() }
+                match answer {
+                    .Holds(body) => { back.body = body.clone() },
+                    .Refused { name, said } => {
+                        back.kind = dbus_wire.ERROR
+                        back.error = name.clone()
+                        back.body = [.Str(said.clone())]
+                    },
+                }
+                if late.is_empty() { d.due.push(back) } else { d.held.push(back) }
+            } else if d.open > 0 { d.open -= 1 }
+        }
+    }
+
+    fn next(mut line: Line, within: std.time.Duration) -> Option<dbus_wire.Message> fails { Failed } {
+        desk.with_mutex { mut d =>
+            if !d.due.is_empty() { return d.due.try_remove(0) }
+            if !d.said.is_empty() { return d.said.try_remove(0) }
+            if d.open == 0 { d.held.try_remove(0) } else { .None }
+        }
+    }
+
+    fn close(move line: Line) {
+        let Line { fds, .. } = move line
+        for fd in move fds { let _ = std.os.into_raw(move fd) }
+    }
+}
+
+/// What the bus itself answers.
+priv fn Desk.of_bus(mut d: Desk, m: dbus_wire.Message) -> Answer {
+    if m.member != "GetNameOwner" || !d.is_starting { return .Holds([.Str(OWNER)]) }
+    d.is_starting = false
+    let come: Vec<dbus_wire.Value> = [m.body[0].clone(), .Str(""), .Str(OWNER)]
+    let _ = try d.said.insert(0, dbus_wire.Message { kind: dbus_wire.SIGNAL, from: BUS, member: "NameOwnerChanged", body: come })
+    .Refused { name: "org.freedesktop.DBus.Error.NameHasNoOwner", said: "Could not get owner of name: no such name" }
+}
+
+priv fn Desk.answer(mut d: Desk, member: str) -> Answer {
+    let first: Option<u64> = .None
+    let more = false
+    for i in 0..d.answers.len() {
+        if d.answers[i].0 != member { continue }
+        if first is .None { first = .Some(i) } else { more = true }
+    }
+    let .Some(at) = first else { return .Refused { name: "org.freedesktop.DBus.Error.UnknownMethod", said: member.clone() } }
+    let answer = d.answers[at].1.clone()
+    if more { let _used = d.answers.try_remove(at) }
+    answer
+}

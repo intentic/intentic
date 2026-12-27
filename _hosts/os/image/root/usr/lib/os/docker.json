@@ -16,5 +16,6 @@
     "log-level": "warn",
     "shutdown-timeout": 15,
     "builder": { "gc": { "enabled": true, "defaultKeepStorage": "20GB" } },
-    "features": { "cdi": true }
+    "features": { "cdi": true },
+    "cdi-spec-dirs": ["/run/cdi"]
 }

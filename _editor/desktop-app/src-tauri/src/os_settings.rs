@@ -1,5 +1,6 @@
 //! THIS COMPUTER'S OWN SETTINGS, ON INTENTIC OS (2026-10-16): the network, the sound, the screens, the keyboard, the
-//! pointer and the time zone, as the system settings show and change them (src/systemSettings/), and the drives a person
+//! pointer, the power (power.rs) and the time zone, as the system settings show and change them (src/systemSettings/;
+//! Bluetooth and the brightness in files of their own beside this too), and the drives a person
 //! plugs in, on This device (src/device/intenticOs/drives/). Each is
 //! a verb of the OS's own `ic os`, read as the JSON the contract pins
 //! (_shared/sandbox-contract/src/schemas/intentic-os.ts, "THE MACHINE'S OWN SETTINGS"). This app never speaks to
@@ -11,6 +12,8 @@
 //! ([`os_drive_words`]), which opens This device when pressed. A copy off a drive into a sandbox streams its progress to
 //! every window ([`IMPORT_EVENT`]), one copy at a time.
 
+pub mod power;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +24,9 @@ use intentic_ic_client::{Line, Ran};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
+
+pub mod bluetooth;
+pub mod brightness;
 
 use crate::os::{self, Image};
 use crate::scripts::{self, Heard, Stream};
@@ -2272,6 +2278,7 @@ mod tests {
         reads_as_printed::<KeyboardLayouts>(&golden, "keyboardLayouts");
         reads_as_printed::<SoundInputs>(&golden, "soundInputs");
         reads_as_printed::<PointerStatus>(&golden, "pointerStatus");
+        reads_as_printed::<power::PowerState>(&golden, "powerState");
         reads_as_printed::<ClockStatus>(&golden, "clockStatus");
         reads_as_printed::<TimeZones>(&golden, "timeZones");
         reads_as_printed::<Drives>(&golden, "drives");

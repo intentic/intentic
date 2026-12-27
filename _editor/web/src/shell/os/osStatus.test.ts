@@ -5,8 +5,11 @@ const words: OsSignWords = {
     offline: `Offline`,
     wired: `Wired`,
     wifi: (name) => `Wi-Fi ${name ?? ``}`.trim(),
+    bluetooth: (connected) =>
+        connected === null ? `Bluetooth off` : [`Bluetooth`, ...connected.map(({ name, battery }) => `${name} ${battery}`)].join(` `),
     muted: `Muted`,
     volume: (percent) => `Sound ${percent}%`,
+    brightness: (percent) => `Brightness ${percent}%`,
     battery: (percent) => `Battery ${percent}%`,
     charging: (percent) => `Charging ${percent}%`,
 };
@@ -40,5 +43,41 @@ describe(`osSignsOf`, () => {
         expect(low[0]).toMatchObject({ icon: `battery`, warn: true, label: `Battery 9%` });
         const charging = osSignsOf({ ...quiet, power: { battery: true, percent: 9, charging: true } }, words);
         expect(charging[0]).toMatchObject({ icon: `bolt`, warn: false });
+    });
+
+    it(`shows Bluetooth only while it is on, and warns when what is connected runs down`, () => {
+        expect(osSignsOf({ ...quiet, bluetooth: null, brightness: null }, words)).toEqual([]);
+        const of = (battery: number) =>
+            osSignsOf({ ...quiet, bluetooth: { enabled: true, connected: [{ name: `Buds`, kind: `headphones`, battery }] } }, words)[0];
+        expect(of(80)).toMatchObject({ id: `bluetooth`, label: `Bluetooth Buds 80`, warn: false });
+        expect(of(10)).toMatchObject({ warn: true });
+        expect(osSignsOf({ ...quiet, bluetooth: { enabled: true, connected: [] } }, words)).toHaveLength(1);
+        expect(osSignsOf({ ...quiet, bluetooth: { enabled: false, connected: [] } }, words)).toEqual([]);
+    });
+
+    it(`shows the brightness of a built-in screen between the sound and the battery`, () => {
+        const signs = osSignsOf(
+            {
+                ...quiet,
+                sound: { volume: 40, muted: false, output: null },
+                brightness: 59,
+                power: { battery: true, percent: 80, charging: false },
+            },
+            words,
+        );
+        expect(signs.map((sign) => sign.id)).toEqual([`sound`, `brightness`, `power`]);
+        expect(signs[1]).toMatchObject({ icon: `sun`, label: `Brightness 59%` });
+    });
+
+    it(`leaves out a screen at its brightest`, () => {
+        expect(osSignsOf({ ...quiet, brightness: 99 }, words)).toHaveLength(1);
+        expect(osSignsOf({ ...quiet, brightness: 100 }, words)).toEqual([]);
+    });
+
+    it(`keeps the sign whose own panel is up, whatever is set in it`, () => {
+        const rest: OsStatus = { ...quiet, bluetooth: { enabled: false, connected: [] }, brightness: 100 };
+        expect(osSignsOf(rest, words, `bluetooth`)).toEqual([{ id: `bluetooth`, icon: `bluetooth`, label: `Bluetooth off`, warn: false }]);
+        expect(osSignsOf(rest, words, `brightness`).map((sign) => sign.id)).toEqual([`brightness`]);
+        expect(osSignsOf(rest, words, `sound`)).toEqual([]);
     });
 });

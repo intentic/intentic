@@ -1,0 +1,197 @@
+/// PAIRING WITH ONE DEVICE. BlueZ asks whoever speaks for the person: to show a code, or to compare two. That is this
+/// program, while it pairs, for the one device it was given; anything else that asks is refused.
+namespace ic.os.bluetooth
+
+/// What a person is asked for.
+@derive(Eq, Show)
+enum Asks {
+    /// To type this code on the device, and Enter.
+    Type { code: str },
+    /// Whether the device shows the same code.
+    Compare { code: str },
+}
+
+priv fn Asks.value(asks: Asks) -> std.json.Value {
+    let (ask, code) = match asks { .Type { code } => ("type", code.clone()), .Compare { code } => ("compare", code.clone()) }
+    ic.json.object([("ask", ic.json.str(ask)), ("code", ic.json.str(code))])
+}
+
+priv fn Asks.words(asks: Asks, name: str) -> str {
+    match asks {
+        .Type { code } => "Type $code on $name, then press Enter.",
+        .Compare { code } => "Does $name show $code? Type yes or no.",
+    }
+}
+
+/// What to do with a call BlueZ makes here.
+@derive(Eq, Show)
+enum Turn {
+    Answer(Vec<dbus_wire.Value>),
+    /// Shows this, and answers at once: the device has the next word.
+    Show(Asks),
+    /// Shows this, and answers once the person has.
+    Wait(Asks),
+    Refuse,
+}
+
+/// Six digits, as every device shows them.
+fn digits(n: u32) -> str { ic.util.zeros(n.to_u64(), 6) }
+
+/// What BlueZ's call asks for, while the device at `path` is paired with.
+fn turn_for(m: dbus_wire.Message, path: str) -> Turn {
+    if m.interface != AGENT { return .Refuse }
+    if m.member == "Release" || m.member == "Cancel" { return .Answer([]) }
+    // Somebody else's device, while this one is being paired: nobody here asked for it.
+    if m.body.is_empty() || m.body[0] != dbus_wire.Value.Path(path.clone()) { return .Refuse }
+    let number: Option<u32> = if m.body.len() > 1 { m.body[1].number() } else { .None }
+    match m.member {
+        "RequestConfirmation" => if number is .Some(n) { .Wait(.Compare { code: digits(n) }) } else { .Refuse },
+        "DisplayPasskey" => if number is .Some(n) { .Show(.Type { code: digits(n) }) } else { .Refuse },
+        "DisplayPinCode" => if m.body.len() > 1 && m.body[1].text() is .Some(code) { .Show(.Type { code: ic.util.visible(code) }) } else { .Refuse },
+        // Old devices that have neither a key nor a screen all have this one; BlueZ itself tried it already for most.
+        "RequestPinCode" => .Answer([.Str("0000")]),
+        // It was this machine that called, so the person has said yes already.
+        "RequestAuthorization" | "AuthorizeService" => .Answer([]),
+        // A code the device shows, to be typed here: nothing a computer is used with does that.
+        _ => .Refuse,
+    }
+}
+
+/// `ic os bluetooth pair <address> [--json]`: pairs, trusts and connects. What the person has to do comes as it is
+/// asked, with `--json` a line each: {"ask":"type"|"compare","code"}; the last line is the device. A `yes` or `no` on
+/// standard input answers a comparison, and a `no` at any time stops the pairing.
+pub fn pair(address: str, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    let paths = ic.os.Paths.here()
+    require_on(paths)?
+    let b = reach(paths)?
+    defer b.close()
+    let d = found(mut b, address)?
+    let name = name_of(d)
+    if !d.paired {
+        ic.ui.Screen.note("pairing with $name…")
+        with_agent(mut b, d, json)?
+    }
+    // From now on it may connect by itself.
+    try {
+        let _ = b.ask(ic.os.bus.Call {
+            path: d.path.clone(), interface: PROPERTIES, member: "Set", body: [.Str(DEVICE), .Str("Trusted"), .Variant([.Bool(true)])],
+        }, QUESTION_LIMIT)?
+    } catch { f => fail failed("$name is paired, but could not be trusted", f) }
+    let why: Option<str> = .None
+    // A device that has just paired may still be busy with that. It is asked again once something about it has changed.
+    let soon = std.sys.Clock.now() + std.time.seconds(5).ns.to_u64()
+    for _ in 0..3 {
+        match try b.ask(call(d, "Connect"), REACH_LIMIT) {
+            .Ok(_) => { why = .None; break },
+            .Err(f) => { why = .Some(put_plainly(f)) },
+        }
+        if (try changed(mut b, soon)) != .Ok(true) { break }
+    }
+    let now = d.clone()
+    if (try read_radio(mut b, paths)) is .Ok(radio) { for one in radio.devices { if one.address == d.address { now = one.clone() } } }
+    if json { ic.os.emit_json(ic.json.object([("device", now.value())])) }
+    if why is .Some(said) { return ic.ui.Screen.warn("$name is paired, and not connected: $said") }
+    ic.ui.Screen.done("$name is paired and connected. It comes back by itself from now on.")
+}
+
+/// The device, looked for when BlueZ has not heard of it (or no longer: it forgets what nobody pairs with).
+priv fn found(mut b: ic.os.bus.Bus, address: str) -> Device needs { ic.Device } fails { ic.Fail } {
+    if known(mut b, address)? is .Some(d) { return d }
+    ic.ui.Screen.note("looking for it…")
+    let end = std.sys.Clock.now() + FIND_LIMIT.ns.to_u64()
+    let radio = try {
+        let radio = objects(mut b)?
+        start_looking(mut b, radio)?
+        radio
+    } catch { f => fail failed("Could not look for it", f) }
+    let there: Option<Device> = .None
+    while there is .None && (try changed(mut b, end)) == .Ok(true) { there = known(mut b, address)? }
+    // Looking and pairing both want the radio.
+    let _ = try b.ask(ic.os.bus.Call { path: radio.path.clone(), interface: ADAPTER, member: "StopDiscovery" }, QUESTION_LIMIT)
+    there ?? fail ic.Fail { said: "It is not near, or not waiting to be paired." }
+}
+
+/// Asks BlueZ to pair, and stands in for the person until it has.
+priv fn with_agent(mut b: ic.os.bus.Bus, d: Device, json: bool) needs { ic.Device } fails { ic.Fail } {
+    let name = name_of(d)
+    let paired = try {
+        let _ = b.ask(ic.os.bus.Call {
+            path: "/org/bluez", interface: AGENTS, member: "RegisterAgent", body: [.Path(AGENT_PATH), .Str("DisplayYesNo")],
+        }, QUESTION_LIMIT)?
+        b.start(call(d, "Pair"))?
+    } catch { f => fail failed("Could not pair with $name", f) }
+    let hub = ic.os.events.Events.open()?
+    defer ic.os.events.Events.close(move hub)
+    if b.raw() is .Some(fd) { ic.os.events.Events.readable(mut hub, CALLS, fd) }
+    ic.os.events.Events.input(mut hub, HAND)
+    let end = std.sys.Clock.now() + PAIR_LIMIT.ns.to_u64()
+    // The comparison that waits for the person's word.
+    let asked: Option<dbus_wire.Message> = .None
+    let shown: Option<Asks> = .None
+    let handless = false
+    while true {
+        // First what came: a reply may be here already.
+        while true {
+            let next = try { b.next(std.time.nanos(0))? } catch { f => fail failed("Could not pair with $name", f) }
+            let .Some(m) = next else { break }
+            if ic.os.bus.answer_to(m, paired) is .Some(answer) {
+                match answer {
+                    .Holds(_) => return,
+                    .Refused { name: error, said } => {
+                        if error == "org.bluez.Error.AlreadyExists" { return }
+                        fail failed("Could not pair with $name", .Refused { name: error.clone(), said: said.clone() })
+                    },
+                }
+            }
+            if m.kind != dbus_wire.CALL { continue }
+            try {
+                match turn_for(m, d.path) {
+                    .Answer(body) => b.answer(m, body)?,
+                    .Show(asks) => {
+                        b.answer(m, [])?
+                        // It is said again at every key that is typed.
+                        if shown != .Some(asks.clone()) { tell_person(asks, name, json) }
+                        shown = .Some(asks.clone())
+                    },
+                    .Wait(asks) => {
+                        // Nobody is there to compare.
+                        if handless { b.refuse(m, "org.bluez.Error.Rejected")? } else {
+                            tell_person(asks, name, json)
+                            asked = .Some(m.clone())
+                        }
+                    },
+                    .Refuse => b.refuse(m, "org.bluez.Error.Rejected")?,
+                }
+            } catch { f => fail failed("Could not pair with $name", f) }
+        }
+        let left = end.saturating_sub(std.sys.Clock.now())
+        if left == 0 { fail stopped(mut b, d, "$name was not paired in time.") }
+        match ic.os.events.next(mut hub, .Some(std.time.nanos(left))) {
+            .Line { tag: HAND, text } => {
+                let word = text.trim().ascii_lower_str()
+                if word.starts_with("n") { fail stopped(mut b, d, "Stopped: $name is not paired.") }
+                if word.starts_with("y") && asked is .Some(m) {
+                    try { b.answer(m, [])? } catch { f => fail failed("Could not pair with $name", f) }
+                    asked = .None
+                }
+            },
+            .Ended { tag: HAND } => {
+                handless = true
+                if asked is .Some(_) { fail stopped(mut b, d, "$name shows a code that a person has to compare: pair it in System settings.") }
+            },
+            .Over => fail stopped(mut b, d, "$name was not paired."),
+            _ => {},
+        }
+    }
+}
+
+priv fn tell_person(asks: Asks, name: str, json: bool) needs { ic.ui.Screen, std.sys.Stdio } {
+    if json { ic.os.emit_json(asks.value()) } else { ic.ui.Screen.note(asks.words(name)) }
+}
+
+/// Ends a pairing that is under way.
+priv fn stopped(mut b: ic.os.bus.Bus, d: Device, said: str) -> ic.Fail needs { ic.os.bus.Wire, std.sys.Clock } {
+    let _ = try b.ask(call(d, "CancelPairing"), std.time.seconds(3))
+    ic.Fail { said: said.clone() }
+}

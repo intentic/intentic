@@ -1,0 +1,132 @@
+/// How bright the laptop's own screen is.
+///
+/// There is one level, the person's: what a key, the slider or an agent set last, kept over a restart. Turning the light
+/// down for a while (`DimScreen`) leaves that level alone and gives exactly it back. Screens on a cable have a light and
+/// buttons of their own, and nothing here speaks with them.
+namespace base
+
+const LIGHTS: str = "/sys/class/backlight"
+const LEVEL: str = "/var/lib/os/brightness"
+/// While the light is down, the kernel's number it goes back to.
+const DIMMED: str = "/run/os/dimmed"
+/// Rewritten at every change, for whoever watches.
+const TOLD_LIGHT: str = "/run/os/brightness.json"
+
+/// `panel` is the screen's connector, or empty on a machine without a light of its own.
+@derive(std.Json, std.Eq) pub struct BrightnessReply { pub panel: str, pub percent: u64, pub dimmed: bool }
+
+/// One light: its folder, the most it takes, and whether its numbers are how much light there is, not how bright it looks.
+struct Light { at: str, most: u64, linear: bool, panel: str }
+
+/// The kernel's number for a level from 1 to 100. An eye tells two dark lights apart much better than two bright ones, so
+/// where the numbers are plain light the level is squared. 1 is still a light: a slider never leads to a black screen.
+pub fn light_for(percent: u64, most: u64, linear: bool) -> u64 {
+    let p = if percent < 1 { 1u64 } else { if percent > 100 { 100u64 } else { percent } }
+    let least = if most < 100 { 1u64 } else { most / 100 }
+    if most <= least { return most }
+    let span = most - least
+    if linear { least + span * (p - 1) * (p - 1) / (99 * 99) } else { least + span * (p - 1) / 99 }
+}
+
+/// The level nearest to one of the kernel's numbers.
+pub fn level_of(light: u64, most: u64, linear: bool) -> u64 {
+    let best: u64 = 1
+    let off: u64 = 0xffffffffffffffff
+    for p in 1..101 {
+        let there = light_for(p, most, linear)
+        let away = if there > light { there - light } else { light - there }
+        if away < off { best = p; off = away }
+    }
+    best
+}
+
+/// A third of the light, and never none.
+pub fn dimmed_light(light: u64, most: u64) -> u64 {
+    let least = light_for(1, most, true)
+    if light / 3 > least { light / 3 } else { if light < least { light } else { least } }
+}
+
+/// The light behind the built-in screen. A driver may offer several: the firmware's own way comes before a chip's, and
+/// among chips the one whose screen is in use counts.
+priv fn own_light() -> Option<Light> needs { Kernel } {
+    let best: Option<Light> = .None
+    let rank: u64 = 0
+    for name in move list_dir(LIGHTS) {
+        let at = "$LIGHTS/$name"
+        let most = number_in("$at/max_brightness")
+        if most == 0 { continue }
+        let kind = read_text("$at/type") ?? ""
+        let screen = "$at/device"
+        let this = (match kind { "firmware" => 30u64, "platform" => 20u64, _ => 10u64 }) + (if (read_text("$screen/enabled") ?? "") == "enabled" { 5u64 } else { 0u64 })
+        if this <= rank { continue }
+        rank = this
+        best = .Some(Light { at, most, linear: kind == "raw" && (read_text("$LIGHTS/$name/scale") ?? "") != "non-linear", panel: panel_of(screen, name) })
+    }
+    best
+}
+
+/// `eDP-1` of `card1-eDP-1`. A light that hangs on no connector is named after itself.
+priv fn panel_of(screen: str, name: str) -> str needs { Kernel } {
+    let to = last_part(read_link(screen) ?? "")
+    let dash = to.find("-") catch { NotFound { .. } => return name.clone() }
+    if to.starts_with("card") { to[dash + 1..to.len()].clone() } else { name.clone() }
+}
+
+priv fn number_in(path: str) -> u64 needs { Kernel } {
+    std.num.parse_u64(read_text(path) ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+}
+
+pub fn brightness() -> BrightnessReply needs { Kernel } {
+    let .Some(l) = own_light() else { return BrightnessReply { panel: "", percent: 0, dimmed: false } }
+    let dimmed = exists(DIMMED)
+    let light = if dimmed { number_in(DIMMED) } else { number_in("${l.at}/brightness") }
+    // What was asked for, unless the light is somewhere else by now: a machine's own keys can move it past us.
+    let asked = number_in(LEVEL)
+    let percent = if asked > 0 && light_for(asked, l.most, l.linear) == light { asked } else { level_of(light, l.most, l.linear) }
+    BrightnessReply { panel: l.panel.clone(), percent, dimmed }
+}
+
+/// Sets the person's level, and ends a dimming with it.
+pub fn set_brightness(percent: u64) -> Option<str> needs { Kernel } {
+    if percent < 1 || percent > 100 { return .Some("brightness goes from 1 to 100") }
+    let .Some(l) = own_light() else { return .Some("this machine's screen has no light to set") }
+    put_text("${l.at}/brightness", "${light_for(percent, l.most, l.linear)}") catch { std.os.Errno { code } => return .Some("the screen did not take it: ${errno_text(code)}") }
+    let _ = try unlink(DIMMED)
+    if exists("/var/lib/os") { let _ = try save_file(LEVEL, "$percent\n", 0o644) }
+    tell_brightness()
+    .None
+}
+
+/// Turns the light down for a while, or back up to exactly where it was. Asking twice is asking once.
+pub fn dim_screen(on: bool) -> Option<str> needs { Kernel } {
+    let .Some(l) = own_light() else { return .None }
+    if on == exists(DIMMED) { return .None }
+    let to = number_in(DIMMED)
+    if on {
+        let now = number_in("${l.at}/brightness")
+        save_file(DIMMED, "$now\n", 0o644) catch { std.os.Errno { code } => return .Some(errno_text(code)) }
+        to = dimmed_light(now, l.most)
+    }
+    put_text("${l.at}/brightness", "$to") catch { std.os.Errno { code } => return .Some("the screen did not take it: ${errno_text(code)}") }
+    if !on { let _ = try unlink(DIMMED) }
+    tell_brightness()
+    .None
+}
+
+/// Puts the person's level back as the machine starts, and when the screen's driver comes later than that.
+pub fn restore_brightness() needs { Kernel } {
+    let level = number_in(LEVEL)
+    if level > 0 && !exists(DIMMED) { let _ = set_brightness(level) } else { tell_brightness() }
+}
+
+/// The driver says its light moved. When it was a key the firmware answers itself, that is the person's level now.
+pub fn brightness_moved(source: str) needs { Kernel } {
+    if source == "hotkey" {
+        let _ = try unlink(DIMMED)
+        let now = brightness()
+        if now.panel != "" && exists("/var/lib/os") { let _ = try save_file(LEVEL, "${now.percent}\n", 0o644) }
+        tell_brightness()
+    }
+}
+
+priv fn tell_brightness() needs { Kernel } { let _ = try save_file(TOLD_LIGHT, std.json.encode(brightness()), 0o644) }

@@ -12,9 +12,21 @@ An update goes into the spare of two slots and starts once. It becomes permanent
 - The build stops when the kernel did not take an option from [kernel/base.config](kernel/base.config).
 - An image built with `OS_HARNESS=1` has a root shell on a virtual port. Never publish one.
 - Names in `base/` are global: two functions with the same name in different files do not compile.
-- Nothing is published. It is proven on one real PC, a laptop with a security chip and two graphics chips.
-- A release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), and a machine asks for both. The public keys are in [keys](keys), and an image takes releases only when built with them: `OS_RELEASE_CERT=keys/release.x509.bin OS_RELEASE_SLH_KEY=keys/release.slh.pub.bin`. The private ones are the secrets `OS_RELEASE_SIGNING_KEY` (RSA) and `OS_RELEASE_PQ_SIGNING_SEED`. New keys reach a machine only in a release signed with these, so losing them ends updates.
-- No NVIDIA driver, Bluetooth, microphone for sandboxes, brightness control or SSH server.
+- It is proven on one real PC, a laptop with a security chip and two graphics chips.
+- Losing a release key ends updates: machines take new keys only from a release signed with the old ones ([Releases](#releases)).
+- No microphone for sandboxes or SSH server.
+- Bluetooth is proven with emulated devices ([test/bluetooth.py](test/bluetooth.py)), not with real ones. The base runs BlueZ and a message bus of its own only while the machine has an adapter and Bluetooth is on.
+- Only the base writes the panel's brightness. Whatever turns it down for a while asks for that (`DimScreen`). A dark screen is switched off instead, and a sleep puts the brightness back.
+
+## NVIDIA
+
+Both editions have NVIDIA's own driver for the GTX 16, the RTX 20 and newer; older cards get nouveau. The images grow by about 225 MB, and a machine without such a card loads none of it.
+
+- One version for everything: [nix/nvidia.nix](nix/nvidia.nix) names it, and the kernel modules and the libraries only work together.
+- The libraries go into the image as NVIDIA made them, with their licence beside them. It forbids changing them, so no `patchelf` or `strip`.
+- `CONFIG_CFI_AUTO_DEFAULT` stays off: the driver stops the machine with it ([kernel/build-nvidia.sh](kernel/build-nvidia.sh)).
+- [base/graphics.blood](base/graphics.blood) makes the device files and the list that `docker run --gpus=all` reads, `/run/cdi/nvidia.json`.
+- A laptop's second card switches itself off while nobody uses it. Whatever opens it wakes it, so the desktop's programs draw on the first.
 
 ## Build and test
 
@@ -27,6 +39,14 @@ test/system.py work images            # every test, or name some: stick keys upd
 ```
 
 `blood test` in `base/` runs the unit tests.
+
+## Releases
+
+[os-release.yml](../../.github/workflows/os-release.yml), started by hand, builds the desktop edition from `main` with the newest released app, runs all system tests, signs the result and publishes it on a channel, `beta` or `stable`. [publish-os.sh](../../_tools/scripts/release/publish-os.sh) says where each file goes.
+
+- A machine asks `intentic.dev/os/system`, an address that is in every image. The site [sends it on](../../_site/site/src/lib/worker/os-releases.ts) to GitHub's releases, so it has to be deployed first.
+- Every release is signed twice, with RSA and with `hsig-root/1` ([pq-suite](../../_shared/pq-suite)), over `release.json`, and a machine asks for both. The public halves are in [keys](keys); the private ones are `OS_RELEASE_SIGNING_KEY` and `OS_RELEASE_PQ_SIGNING_SEED`.
+- Never sign an image with a root shell (`OS_HARNESS=1`) with them: every PC would take it.
 
 ## In a window
 
@@ -50,7 +70,7 @@ A key file beside `EFI` on the install stick connects the PC by itself after eve
 | An organisation's page, **Intentic OS install sticks** | `intentic-organisation.json` | runs a sandbox of its own in that organisation |
 | By hand, for choices without a key | `intentic-install.json` | does what the choices say |
 
-Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true` and `"ownSandbox": false`.
+Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true`, `"ownSandbox": false`, and `"screenLock": false` for a screen that asks nobody for a PIN.
 
 - `image/stick.sh <stick or disk.img> <file>...` puts them there. Windows does not show that partition.
 - A PC is known by its serial numbers and network chips (`os computer`), so installing it again gives it the same card or sandbox.
@@ -62,17 +82,26 @@ Any of them may hold `"wifi": {"ssid", "password"}`, `"unattended": true` and `"
 
 ## The PC's own sandbox
 
-An installed desktop comes with one sandbox, for the first person who signs in. Its image is fetched from the first moment there is a network; the sandbox is made at the sign-in. `ownSandbox: false`, on the stick or in `os.json`, leaves both out, and an organisation's stick says so by itself. `/var/lib/intentic-os/own-sandbox.json` remembers whose it is, so a second person gets none and a removed one stays away.
+An installed desktop comes with one sandbox, for the first person who signs in. Its image is fetched from the first moment there is a network; the sandbox is made at the sign-in. `ownSandbox: false`, on the stick or in `os.json`, leaves both out, and an organisation's stick says so by itself. `/var/lib/intentic-os/own-sandbox.json` remembers whose it is, so a second person gets none and a removed one stays away. It starts hands-off, for a person who may never have used git.
 
 [ic's own_sandbox](../ic/src/os/own_sandbox.blood) keeps that file, and the app's [own_sandbox.rs](../../_editor/desktop-app/src-tauri/src/own_sandbox.rs) makes the sandbox.
 
 It has the PC's `~/Downloads` as its own ([policy/downloads.blood](../ic/src/os/policy/downloads.blood)), and only while it has no other member ([pc-downloads.ts](../../_sandbox/sandbox/src/app-state/homes/pc-downloads.ts)).
+
+## Dark, and asleep
+
+A dark or locked screen stops nothing. Asleep, the hardware stops, and every sandbox with it.
+
+- [ic's rest](../ic/src/os/rest.blood) decides: when the screen goes dark, when the machine sleeps, and when its clock wakes it for what a sandbox has planned. `ic os power` has its verbs.
+- [base/power.blood](base/power.blood) does what only root may: the sleep itself, thrift on battery, and stopping in order at 3 %.
+- [nix/sway-unseen.patch](nix/sway-unseen.patch) keeps windows drawing that a lock or a dark screen hides, and lets no program type at the lock screen. When sway is updated, `test/system.py work images windows rest` says whether it still does.
 
 ## Key files
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.
 - [base/init/services.blood](base/init/services.blood): the services and what each waits for.
 - [base/install.blood](base/install.blood): installing.
+- [base/bluetooth.blood](base/bluetooth.blood) and [base/backlight.blood](base/backlight.blood): Bluetooth and brightness.
 - [base/control/wire.blood](base/control/wire.blood): every request a machine accepts.
 - [test/system.py](test/system.py): what is known to work.
 - [metal/rescue-start.sh](metal/rescue-start.sh): how a test PC always comes back.

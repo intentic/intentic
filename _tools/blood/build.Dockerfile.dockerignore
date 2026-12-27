@@ -7,6 +7,7 @@
 !_tools/blood
 !_tools/scripts/build/ziglang-requirements.txt
 !_shared/awslc
+!_shared/dbus-wire
 !_shared/fetch
 !_shared/jsonx
 !_shared/pq-suite

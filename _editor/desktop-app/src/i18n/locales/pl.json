@@ -435,9 +435,11 @@
             "shutDown": "Wyłącz",
             "section": {
                 "network": "Sieć",
+                "bluetooth": "Bluetooth",
                 "sound": "Dźwięk",
                 "displays": "Ekrany",
                 "input": "Klawiatura i wskaźnik",
+                "power": "Zasilanie",
                 "clock": "Data i godzina",
                 "lock": "Blokada ekranu",
                 "windows": "Okna sandboxów",
@@ -447,11 +449,17 @@
                 "cable": "Kabel",
                 "offline": "Offline",
                 "screens": "{count} ekran | {count} ekrany | {count} ekranów",
-                "locksAfter": "Po {count} minucie | Po {count} minutach | Po {count} minutach",
                 "noLock": "Wyłączona",
                 "sandboxes": "{count} sandbox | {count} sandboxy | {count} sandboxów",
                 "restart": "Czeka na ponowne uruchomienie",
-                "failing": "Wykryto problem"
+                "failing": "Wykryto problem",
+                "bluetoothOff": "Wyłączony",
+                "bluetoothOn": "Włączony",
+                "connected": "{count} urządzenie połączone | {count} urządzenia połączone | {count} urządzeń połączonych",
+                "noBluetooth": "Brak adaptera",
+                "lock": "Włączona",
+                "darkAfter": "Ekran gaśnie po {count} minucie | Ekran gaśnie po {count} minutach | Ekran gaśnie po {count} minutach",
+                "neverDark": "Ekran nie gaśnie"
             }
         },
         "edition": {
@@ -544,7 +552,10 @@
             },
             "switch": "Przełącz",
             "shutDownTitle": "Wyłączyć ten komputer?",
-            "shutDown": "Każdy sandbox na tym komputerze zatrzyma się razem z nim i uruchomi się, gdy znów go włączysz."
+            "shutDown": "Każdy sandbox na tym komputerze zatrzyma się razem z nim i uruchomi się, gdy znów go włączysz.",
+            "sleepTitle": "Uśpić ten komputer?",
+            "sleep": "Każdy sandbox zatrzyma się razem ze swoimi agentami, dopóki ktoś nie obudzi tego komputera.",
+            "sleepUntil": "Każdy sandbox zatrzyma się razem ze swoimi agentami. Komputer sam obudzi się na to, co mają zaplanowane jako następne: {time}."
         },
         "security": {
             "on": "Potrzebny, gdy ekran się zablokuje",
@@ -558,8 +569,6 @@
             "pinHint": "Od 4 do 12 cyfr",
             "mismatch": "Kody PIN nie są takie same",
             "savePin": "Zapisz",
-            "idle": "Blokuj po",
-            "minutes": "{count} minuta | {count} minuty | {count} minut",
             "didntChange": "Blokada ekranu nie została zmieniona"
         },
         "windows": {
@@ -611,6 +620,48 @@
             "lookAgain": "Szukaj ponownie",
             "showAll": "Pokaż wszystkie sieci ({count})"
         },
+        "bluetooth": {
+            "title": "Bluetooth",
+            "off": "Bluetooth jest wyłączony.",
+            "noAdapter": "Ten komputer nie ma Bluetootha. Podłącz adapter Bluetooth, aby z niego korzystać.",
+            "none": "Nic nie jest jeszcze sparowane.",
+            "connected": "Połączono",
+            "connecting": "Łączenie…",
+            "disconnecting": "Rozłączanie…",
+            "disconnect": "Rozłącz",
+            "disconnectOf": "Rozłącz {name}",
+            "forget": "Zapomnij",
+            "forgetOf": "Zapomnij {name}",
+            "battery": "Bateria {percent}%",
+            "percent": "{percent}%",
+            "add": "Dodaj urządzenie",
+            "nearby": "W pobliżu",
+            "looking": "Szukanie urządzeń…",
+            "lookAgain": "Szukaj ponownie",
+            "done": "Gotowe",
+            "pairFirst": "Włącz parowanie w urządzeniu, aby zobaczyć je tutaj.",
+            "pairing": "Parowanie…",
+            "type": "Wpisz to na {name} i naciśnij Enter",
+            "compare": "Czy {name} pokazuje ten numer?",
+            "same": "Tak",
+            "differs": "Nie",
+            "couldNotPair": "Nie udało się sparować {name}",
+            "couldNotConnect": "Nie udało się połączyć z {name}",
+            "couldNotLook": "Nie udało się wyszukać urządzeń",
+            "didntChange": "Bluetooth nie został zmieniony",
+            "kind": {
+                "keyboard": "Klawiatura",
+                "mouse": "Mysz",
+                "tablet": "Tablet graficzny",
+                "controller": "Kontroler do gier",
+                "headphones": "Słuchawki",
+                "speaker": "Głośnik",
+                "phone": "Telefon",
+                "computer": "Komputer",
+                "screen": "Ekran",
+                "other": "Urządzenie"
+            }
+        },
         "sound": {
             "title": "Dźwięk",
             "volume": "Głośność",
@@ -638,7 +689,19 @@
             "full": "Naładowana",
             "onBattery": "Na baterii",
             "low": "Bateria się kończy. Podłącz wkrótce ładowarkę.",
-            "unread": "Ten komputer nie podał, jak bardzo naładowana jest bateria."
+            "unread": "Ten komputer nie podał, jak bardzo naładowana jest bateria.",
+            "screenOff": "Wyłącz ekran po",
+            "minutes": "{count} minucie | {count} minutach | {count} minutach",
+            "never": "Nigdy",
+            "lid": "Gdy pokrywa jest zamknięta",
+            "keepWorking": "Pracuj dalej",
+            "sleep": "Uśpij",
+            "darkNow": "Wyłącz ekran",
+            "goesOn": "Wszystko działa dalej",
+            "stops": "Każdy sandbox staje do przebudzenia",
+            "didntChange": "Ustawienia zasilania nie zostały zmienione",
+            "didntSleep": "Ten komputer nie zasnął",
+            "didntRest": "Ekran się nie wyłączył"
         },
         "panel": {
             "updateTitle": "Aktualizacja gotowa",
@@ -659,6 +722,11 @@
             "keep": "Zachowaj",
             "undo": "Przywróć poprzednie",
             "didntChange": "Ekran nie został zmieniony"
+        },
+        "brightness": {
+            "title": "Jasność",
+            "percent": "{percent}%",
+            "didntChange": "Jasność nie została zmieniona"
         },
         "keyboard": {
             "title": "Klawiatura",
@@ -752,6 +820,11 @@
                 "copyOnly": "Kopiuje „{name}” z: {drive}, bez reszty dysku.",
                 "noRoom": "W sandboxie {sandbox} nie ma dość miejsca na „{name}”, więc nic nie zostało skopiowane."
             }
+        },
+        "pin": {
+            "title": "Wybierz PIN do tego ekranu",
+            "body": "Blokuje się, gdy nikogo tu nie ma. Twoje sandboxy działają za nim dalej.",
+            "without": "Bez PIN-u"
         }
     },
     "account": {

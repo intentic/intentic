@@ -435,9 +435,11 @@
             "shutDown": "Apagar",
             "section": {
                 "network": "Red",
+                "bluetooth": "Bluetooth",
                 "sound": "Sonido",
                 "displays": "Pantallas",
                 "input": "Teclado y puntero",
+                "power": "Energía",
                 "clock": "Fecha y hora",
                 "lock": "Bloqueo de pantalla",
                 "windows": "Ventanas de sandboxes",
@@ -447,11 +449,17 @@
                 "cable": "Cable",
                 "offline": "Sin conexión",
                 "screens": "{count} pantalla | {count} pantallas",
-                "locksAfter": "Tras {count} minuto | Tras {count} minutos",
                 "noLock": "Desactivado",
                 "sandboxes": "{count} sandbox | {count} sandboxes",
                 "restart": "Pendiente de reiniciar",
-                "failing": "Hay un problema"
+                "failing": "Hay un problema",
+                "bluetoothOff": "Desactivado",
+                "bluetoothOn": "Activado",
+                "connected": "{count} dispositivo conectado | {count} dispositivos conectados",
+                "noBluetooth": "Sin adaptador",
+                "lock": "Activado",
+                "darkAfter": "Pantalla apagada tras {count} minuto | Pantalla apagada tras {count} minutos",
+                "neverDark": "La pantalla sigue encendida"
             }
         },
         "edition": {
@@ -544,7 +552,10 @@
             },
             "switch": "Cambiar",
             "shutDownTitle": "¿Apagar este ordenador?",
-            "shutDown": "Cada sandbox de este ordenador se detiene con él y vuelve a arrancar cuando lo enciendas."
+            "shutDown": "Cada sandbox de este ordenador se detiene con él y vuelve a arrancar cuando lo enciendas.",
+            "sleepTitle": "¿Suspender este ordenador?",
+            "sleep": "Cada sandbox se detiene, con sus agentes, hasta que alguien despierte este ordenador.",
+            "sleepUntil": "Cada sandbox se detiene, con sus agentes. Se despierta solo para lo siguiente que tienen previsto: {time}."
         },
         "security": {
             "on": "Se pide cuando la pantalla se bloquea",
@@ -558,8 +569,6 @@
             "pinHint": "De 4 a 12 dígitos",
             "mismatch": "Los PIN no coinciden",
             "savePin": "Guardar",
-            "idle": "Bloquear tras",
-            "minutes": "{count} minuto | {count} minutos",
             "didntChange": "El bloqueo de pantalla no ha cambiado"
         },
         "windows": {
@@ -611,6 +620,48 @@
             "lookAgain": "Buscar de nuevo",
             "showAll": "Mostrar las {count} redes"
         },
+        "bluetooth": {
+            "title": "Bluetooth",
+            "off": "El Bluetooth está desactivado.",
+            "noAdapter": "Este ordenador no tiene Bluetooth. Conecta un adaptador Bluetooth para usarlo.",
+            "none": "Aún no hay nada emparejado.",
+            "connected": "Conectado",
+            "connecting": "Conectando…",
+            "disconnecting": "Desconectando…",
+            "disconnect": "Desconectar",
+            "disconnectOf": "Desconectar {name}",
+            "forget": "Olvidar",
+            "forgetOf": "Olvidar {name}",
+            "battery": "Batería {percent} %",
+            "percent": "{percent} %",
+            "add": "Añadir un dispositivo",
+            "nearby": "Cerca",
+            "looking": "Buscando dispositivos…",
+            "lookAgain": "Buscar de nuevo",
+            "done": "Listo",
+            "pairFirst": "Activa el emparejamiento en el dispositivo para verlo aquí.",
+            "pairing": "Emparejando…",
+            "type": "Escribe esto en {name} y pulsa Intro",
+            "compare": "¿Muestra {name} este número?",
+            "same": "Sí",
+            "differs": "No",
+            "couldNotPair": "No se pudo emparejar {name}",
+            "couldNotConnect": "No se pudo conectar {name}",
+            "couldNotLook": "No se pudieron buscar dispositivos",
+            "didntChange": "El Bluetooth no ha cambiado",
+            "kind": {
+                "keyboard": "Teclado",
+                "mouse": "Ratón",
+                "tablet": "Tableta gráfica",
+                "controller": "Mando",
+                "headphones": "Auriculares",
+                "speaker": "Altavoz",
+                "phone": "Teléfono",
+                "computer": "Ordenador",
+                "screen": "Pantalla",
+                "other": "Dispositivo"
+            }
+        },
         "sound": {
             "title": "Sonido",
             "volume": "Volumen",
@@ -638,7 +689,19 @@
             "full": "Carga completa",
             "onBattery": "Con batería",
             "low": "Queda poca batería. Conecta el cargador pronto.",
-            "unread": "Este equipo no ha dicho cuánta batería le queda."
+            "unread": "Este equipo no ha dicho cuánta batería le queda.",
+            "screenOff": "Apagar la pantalla tras",
+            "minutes": "{count} minuto | {count} minutos",
+            "never": "Nunca",
+            "lid": "Al cerrar la tapa",
+            "keepWorking": "Seguir trabajando",
+            "sleep": "Suspender",
+            "darkNow": "Apagar la pantalla",
+            "goesOn": "Todo sigue funcionando",
+            "stops": "Cada sandbox se detiene hasta que despierte",
+            "didntChange": "Los ajustes de energía no han cambiado",
+            "didntSleep": "Este ordenador no se ha suspendido",
+            "didntRest": "La pantalla no se ha apagado"
         },
         "panel": {
             "updateTitle": "Actualización lista",
@@ -659,6 +722,11 @@
             "keep": "Mantener",
             "undo": "Volver atrás",
             "didntChange": "La pantalla no ha cambiado"
+        },
+        "brightness": {
+            "title": "Brillo",
+            "percent": "{percent} %",
+            "didntChange": "El brillo no ha cambiado"
         },
         "keyboard": {
             "title": "Teclado",
@@ -752,6 +820,11 @@
                 "copyOnly": "Copia «{name}» de {drive}, no el resto.",
                 "noRoom": "No hay espacio suficiente en {sandbox} para «{name}», así que no se ha copiado nada."
             }
+        },
+        "pin": {
+            "title": "Elige un PIN para esta pantalla",
+            "body": "Se bloquea cuando no hay nadie. Tus sandboxes siguen funcionando detrás.",
+            "without": "Seguir sin PIN"
         }
     },
     "account": {

@@ -1,0 +1,49 @@
+namespace base
+
+fn supply(kind: str, online: str, status: str, capacity: str) -> Supply {
+    Supply { kind: kind.clone(), scope: "", present: "", online: online.clone(), status: status.clone(), capacity: capacity.clone() }
+}
+
+test "a machine is on battery while it runs down with no charger in" {
+    assert charge([supply("Mains", "1", "", ""), supply("Battery", "", "Not charging", "100")]) == Charge { on_battery: false, percent: .Some(100) }
+    assert charge([supply("Mains", "0", "", ""), supply("Battery", "", "Discharging", "40")]) == Charge { on_battery: true, percent: .Some(40) }
+    // A charger too weak for the load runs the battery down, and the machine is not about to be left without power.
+    assert !charge([supply("USB", "1", "", ""), supply("Battery", "", "Discharging", "40")]).on_battery
+    assert charge([]) == Charge { on_battery: false, percent: .None }
+}
+
+test "a mouse's battery is not the machine's" {
+    let mouse = supply("Battery", "", "Discharging", "2")
+    mouse.scope = "Device"
+    assert charge([mouse]) == Charge { on_battery: false, percent: .None }
+}
+
+test "the last of a battery is three percent of it with no charger in" {
+    assert is_last(Charge { on_battery: true, percent: .Some(3) })
+    assert !is_last(Charge { on_battery: true, percent: .Some(4) })
+    assert !is_last(Charge { on_battery: false, percent: .Some(1) })
+    assert !is_last(Charge { on_battery: true, percent: .None })
+}
+
+test "a sleep ends in time and within a day" {
+    let now: u64 = 1_800_000_000_000
+    assert (try alarm_seconds(0, now)).ok() == .Some(0)
+    assert (try alarm_seconds(now + 90_000, now)).ok() == .Some(90)
+    assert (try alarm_seconds(now + 72 * 3_600_000, now)).ok() == .Some(23 * 3600)
+    for late in [now + 4000, now - 1] { assert (try alarm_seconds(late, now)).ok().is_none() }
+}
+
+test "a processor is made thriftier only where it has the choice" {
+    let choices = "default performance balance_performance balance_power power"
+    assert thriftier("balance_performance", choices) == .Some("balance_power")
+    assert thriftier("power", choices).is_none() && thriftier("balance_power", choices).is_none()
+    assert thriftier("performance", "performance").is_none()
+}
+
+test "a machine that is slow to fall asleep was still woken by its clock" {
+    // jurek, 2026-12-27: asked for 45 s, it slept for 40.4 s of them.
+    assert woke_by(45, 45_100) == "clock"
+    assert woke_by(45, 43_700) == "clock"
+    assert woke_by(45, 12_000) == "person"
+    assert woke_by(0, 45_000) == "person"
+}

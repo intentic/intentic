@@ -435,9 +435,11 @@
             "shutDown": "Herunterfahren",
             "section": {
                 "network": "Netzwerk",
+                "bluetooth": "Bluetooth",
                 "sound": "Ton",
                 "displays": "Bildschirme",
                 "input": "Tastatur und Zeiger",
+                "power": "Energie",
                 "clock": "Datum und Uhrzeit",
                 "lock": "Bildschirmsperre",
                 "windows": "Sandbox-Fenster",
@@ -447,11 +449,17 @@
                 "cable": "Kabel",
                 "offline": "Offline",
                 "screens": "{count} Bildschirm | {count} Bildschirme",
-                "locksAfter": "Nach {count} Minute | Nach {count} Minuten",
                 "noLock": "Aus",
                 "sandboxes": "{count} Sandbox | {count} Sandboxes",
                 "restart": "Wartet auf einen Neustart",
-                "failing": "Problem gefunden"
+                "failing": "Problem gefunden",
+                "bluetoothOff": "Aus",
+                "bluetoothOn": "An",
+                "connected": "{count} Gerät verbunden | {count} Geräte verbunden",
+                "noBluetooth": "Kein Adapter",
+                "lock": "Ein",
+                "darkAfter": "Bildschirm aus nach {count} Minute | Bildschirm aus nach {count} Minuten",
+                "neverDark": "Bildschirm bleibt an"
             }
         },
         "edition": {
@@ -544,7 +552,10 @@
             },
             "switch": "Wechseln",
             "shutDownTitle": "Diesen Computer herunterfahren?",
-            "shutDown": "Jede Sandbox auf diesem Computer wird mit ihm beendet und startet wieder, wenn du ihn einschaltest."
+            "shutDown": "Jede Sandbox auf diesem Computer wird mit ihm beendet und startet wieder, wenn du ihn einschaltest.",
+            "sleepTitle": "Diesen Computer in den Energiesparmodus versetzen?",
+            "sleep": "Jede Sandbox darauf hält samt ihren Agenten an, bis jemand diesen Computer aufweckt.",
+            "sleepUntil": "Jede Sandbox darauf hält samt ihren Agenten an. Er wacht von selbst auf für das, was sie als Nächstes geplant haben: {time}."
         },
         "security": {
             "on": "Wird abgefragt, wenn der Bildschirm gesperrt ist",
@@ -558,8 +569,6 @@
             "pinHint": "4 bis 12 Ziffern",
             "mismatch": "Die PINs stimmen nicht überein",
             "savePin": "Speichern",
-            "idle": "Sperren nach",
-            "minutes": "{count} Minute | {count} Minuten",
             "didntChange": "Die Bildschirmsperre wurde nicht geändert"
         },
         "windows": {
@@ -611,6 +620,48 @@
             "lookAgain": "Erneut suchen",
             "showAll": "Alle {count} Netzwerke anzeigen"
         },
+        "bluetooth": {
+            "title": "Bluetooth",
+            "off": "Bluetooth ist aus.",
+            "noAdapter": "Dieser Computer hat kein Bluetooth. Schließen Sie einen Bluetooth-Adapter an, um es zu nutzen.",
+            "none": "Noch nichts gekoppelt.",
+            "connected": "Verbunden",
+            "connecting": "Wird verbunden…",
+            "disconnecting": "Wird getrennt…",
+            "disconnect": "Trennen",
+            "disconnectOf": "{name} trennen",
+            "forget": "Vergessen",
+            "forgetOf": "{name} vergessen",
+            "battery": "Akku {percent} %",
+            "percent": "{percent} %",
+            "add": "Gerät hinzufügen",
+            "nearby": "In der Nähe",
+            "looking": "Geräte werden gesucht…",
+            "lookAgain": "Erneut suchen",
+            "done": "Fertig",
+            "pairFirst": "Schalten Sie am Gerät das Koppeln ein, damit es hier erscheint.",
+            "pairing": "Wird gekoppelt…",
+            "type": "Tippen Sie dies auf {name} und drücken Sie die Eingabetaste",
+            "compare": "Zeigt {name} diese Zahl?",
+            "same": "Ja",
+            "differs": "Nein",
+            "couldNotPair": "{name} konnte nicht gekoppelt werden",
+            "couldNotConnect": "{name} konnte nicht verbunden werden",
+            "couldNotLook": "Geräte konnten nicht gesucht werden",
+            "didntChange": "Bluetooth wurde nicht geändert",
+            "kind": {
+                "keyboard": "Tastatur",
+                "mouse": "Maus",
+                "tablet": "Zeichentablett",
+                "controller": "Gamecontroller",
+                "headphones": "Kopfhörer",
+                "speaker": "Lautsprecher",
+                "phone": "Telefon",
+                "computer": "Computer",
+                "screen": "Bildschirm",
+                "other": "Gerät"
+            }
+        },
         "sound": {
             "title": "Ton",
             "volume": "Lautstärke",
@@ -638,7 +689,19 @@
             "full": "Vollständig geladen",
             "onBattery": "Akkubetrieb",
             "low": "Akku fast leer. Schließe bald das Ladegerät an.",
-            "unread": "Dieser Computer hat nicht gesagt, wie voll sein Akku ist."
+            "unread": "Dieser Computer hat nicht gesagt, wie voll sein Akku ist.",
+            "screenOff": "Bildschirm ausschalten nach",
+            "minutes": "{count} Minute | {count} Minuten",
+            "never": "Nie",
+            "lid": "Wenn der Deckel geschlossen ist",
+            "keepWorking": "Weiterarbeiten",
+            "sleep": "Energie sparen",
+            "darkNow": "Bildschirm ausschalten",
+            "goesOn": "Alles läuft weiter",
+            "stops": "Jede Sandbox hält an, bis er aufwacht",
+            "didntChange": "Die Energieeinstellungen wurden nicht geändert",
+            "didntSleep": "Dieser Computer ist nicht eingeschlafen",
+            "didntRest": "Der Bildschirm wurde nicht ausgeschaltet"
         },
         "panel": {
             "updateTitle": "Update bereit",
@@ -659,6 +722,11 @@
             "keep": "Beibehalten",
             "undo": "Zurück",
             "didntChange": "Der Bildschirm wurde nicht geändert"
+        },
+        "brightness": {
+            "title": "Helligkeit",
+            "percent": "{percent} %",
+            "didntChange": "Die Helligkeit wurde nicht geändert"
         },
         "keyboard": {
             "title": "Tastatur",
@@ -752,6 +820,11 @@
                 "copyOnly": "Kopiert „{name}“ von {drive}, nicht den Rest.",
                 "noRoom": "In {sandbox} ist nicht genug Platz für „{name}“, daher wurde nichts kopiert."
             }
+        },
+        "pin": {
+            "title": "Wähle eine PIN für diesen Bildschirm",
+            "body": "Er wird gesperrt, wenn niemand hier ist. Deine Sandboxes laufen dahinter weiter.",
+            "without": "Ohne PIN weiter"
         }
     },
     "account": {

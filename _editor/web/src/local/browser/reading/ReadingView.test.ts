@@ -75,3 +75,23 @@ it(`draws the document the tab went on to, never one that came late`, async () =
     await realYield();
     expect(title()).toBe(`Second`);
 });
+
+it(`says how many places the words looked for stand at, and selects the one shown once that is over`, async () => {
+    const { asked, props } = reading(async () => markdown(`High water`, `The **ti**de, and the *Tidé* again.`));
+    const found = () => asked.filter((one) => one.do === `found`);
+    await waitFor(() => expect(document.querySelector(`h1`)).not.toBeNull());
+    await realYield();
+    props.tab = { ...props.tab, find: { text: `tide`, open: true, at: 0 } };
+    await waitFor(() => expect(found()).toEqual([{ do: `found`, id: 7, count: 5, at: 1 }]));
+    // As the app has it from there on: the last one, which is written in two letters more than were looked for.
+    props.tab = { ...props.tab, find: { text: `tide`, open: true, count: 5, at: 5 } };
+    await realYield();
+    props.tab = { ...props.tab, find: { text: `tide`, open: false, count: 5, at: 5 } };
+    await waitFor(() => expect(getSelection()?.toString()).toBe(`Tidé`));
+    expect(found()).toHaveLength(1);
+    // Looked for again it goes on from there, and not from the top.
+    props.tab = { ...props.tab, find: { text: `tide`, open: true, count: 5, at: 5 } };
+    await waitFor(() => expect(found().at(-1)).toEqual({ do: `found`, id: 7, count: 5, at: 5 }));
+    expect(found()).toHaveLength(2);
+    expect(document.activeElement?.matches(`[data-reading]`)).toBe(true);
+});

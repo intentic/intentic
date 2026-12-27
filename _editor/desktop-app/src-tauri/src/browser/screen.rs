@@ -218,7 +218,14 @@ fn begin(app: &AppHandle) {
         *first = (!left.is_empty()).then(|| left.remove(0));
     }
     for (at, (monitor, kept)) in hosts.into_iter().enumerate() {
-        let host = kept.map(|kept| Host::restored(&browser, kept));
+        let host = kept.map(|kept| {
+            let on_new = kept.on_new;
+            let mut host = Host::restored(&browser, kept);
+            if on_new {
+                host.tabs.open(Tab::new(browser.id(), ""));
+            }
+            host
+        });
         let mut host = host.unwrap_or_else(|| Host::on_new_tab(&browser, None));
         if at == 0 {
             // What was open on a monitor that is not here is not lost with it.

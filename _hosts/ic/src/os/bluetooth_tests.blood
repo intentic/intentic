@@ -1,0 +1,201 @@
+namespace ic.os.bluetooth
+
+fn golden(of: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)
+}
+
+fn of_strings(all: Vec<str>) -> dbus_wire.Value { .Array { of: "s", items: [dbus_wire.Value.Str(one.clone()) for one in all] } }
+
+priv fn path_of(address: str) -> str { "/org/bluez/hci0/dev_${address.replace(":", "_")}" }
+
+fn interface(name: str, move properties: Vec<(str, dbus_wire.Value)>) -> dbus_wire.Entry {
+    dbus_wire.Entry { key: .Str(name.clone()), value: dbus_wire.options(move properties) }
+}
+
+/// A device as BlueZ 5.87 lists it.
+fn device(address: str, name: str, icon: str, paired: bool, connected: bool, battery: Option<u8>) -> dbus_wire.Entry {
+    let properties: Vec<(str, dbus_wire.Value)> = [
+        ("Address", .Str(address.clone())), ("Alias", .Str(if name.is_empty() { address.replace(":", "-") } else { name.clone() })),
+        ("Paired", .Bool(paired)), ("Bonded", .Bool(paired)), ("Connected", .Bool(connected)),
+        ("UUIDs", of_strings(if icon.starts_with("audio") { ["0000110b-0000-1000-8000-00805f9b34fb"] } else { [] })),
+    ]
+    if !name.is_empty() { properties.push(("Name", .Str(name.clone()))) }
+    if !icon.is_empty() { properties.push(("Icon", .Str(icon.clone()))) }
+    let entries: Vec<dbus_wire.Entry> = [interface("org.bluez.Device1", move properties)]
+    if battery is .Some(level) { entries.push(interface("org.bluez.Battery1", [("Percentage", .Byte(level))])) }
+    dbus_wire.Entry { key: .Path(path_of(address)), value: .Dict { of: "sa{sv}", entries } }
+}
+
+/// The adapter once the sound server has come to it.
+fn adapter(path: str, powered: bool) -> dbus_wire.Entry {
+    let entries: Vec<dbus_wire.Entry> = [interface("org.bluez.Adapter1", [
+        ("Address", .Str("00:11:22:33:44:55")), ("Powered", .Bool(powered)), ("UUIDs", of_strings(["0000110a-0000-1000-8000-00805f9b34fb"])),
+    ])]
+    dbus_wire.Entry { key: .Path(path.clone()), value: .Dict { of: "sa{sv}", entries } }
+}
+
+fn tree(move devices: Vec<dbus_wire.Entry>) -> Vec<dbus_wire.Value> {
+    let entries: Vec<dbus_wire.Entry> = [dbus_wire.Entry { key: .Path("/org/bluez"), value: .Dict { of: "sa{sv}", entries: [] } }, adapter("/org/bluez/hci0", true)]
+    for one in move devices { entries.push(one) }
+    [.Dict { of: "oa{sa{sv}}", entries }]
+}
+
+const HEADPHONES: str = "AC:DE:48:00:11:22"
+const KEYBOARD: str = "AC:DE:48:00:11:23"
+const MOUSE: str = "AC:DE:48:00:11:24"
+
+/// Headphones in use, a mouse that sleeps, a keyboard that waits to be paired, and what else is on the air.
+fn desk() -> Vec<dbus_wire.Value> {
+    tree([
+        device(KEYBOARD, "Keychron K3", "input-keyboard", false, false, .None),
+        device("AC:DE:48:00:11:30", "Anna's phone", "phone", false, false, .None),
+        device("AC:DE:48:00:11:31", "", "", false, false, .None),
+        device("AC:DE:48:00:11:32", "[TV] Living room", "video-display", false, false, .None),
+        device(MOUSE, "MX Master 3S", "input-mouse", true, false, .None),
+        device(HEADPHONES, "WH-1000XM5", "audio-headset", true, true, .Some(80)),
+    ])
+}
+
+test "what is paired and what is near read as the contract shows them" {
+    provide { std.sys.Host } {
+        let examples = golden("/bluetooth")
+        let on = Switch { adapter: true, on: true }
+        assert value_of(on, radio_in(desk()), true) == examples[0]
+        assert value_of(Switch { adapter: true, on: false }, Radio {}, false) == examples[1]
+        assert value_of(Switch {}, Radio {}, false) == examples[2]
+        let paired = ic.json.list(value_of(on, radio_in(desk()), false), "/devices")
+        assert [ic.json.text(d, "/name") ?? "" for d in paired] == ["WH-1000XM5", "MX Master 3S"]
+    }
+}
+
+test "what BlueZ sends survives the wire and another adapters devices are not shown twice" {
+    let body = desk()
+    let there = dbus_wire.Message { kind: dbus_wire.REPLY, reply_to: 4, body: body.clone() }
+    assert radio_in(dbus_wire.parse(there.bytes().view_of())?.body) == radio_in(body)
+    let .Dict { entries, .. } = body[0] else { assert false; return }
+    let two = entries.clone()
+    two.push(adapter("/org/bluez/hci1", false))
+    let other = device("AC:DE:48:00:11:40", "Elsewhere", "input-mouse", true, false, .None)
+    other.key = .Path("/org/bluez/hci1/dev_AC_DE_48_00_11_40")
+    two.push(other)
+    let radio = radio_in([.Dict { of: "oa{sa{sv}}", entries: two }])
+    assert radio.path == "/org/bluez/hci0" && radio.powered && radio.devices.len() == 6
+    assert radio_in([]) == Radio {} && radio_in([.U32(4)]) == Radio {}
+}
+
+test "an address is six pairs of digits and nothing that could be a flag or a path" {
+    assert address_in(" ac:de:48:00:11:22 ") == .Some(HEADPHONES)
+    for typed in ["", "--json", "AC:DE:48:00:11", "AC-DE-48-00-11-22", "AC:DE:48:00:11:2G", "../../etc/passwd:"] { assert address_in(typed) is .None }
+}
+
+test "a name from the air cannot draw on the terminal" {
+    let d = Device { path: "/x", address: MOUSE, name: "Evil\u{1b}[2J" }
+    assert !name_of(d).contains("\u{1b}")
+}
+
+test "the kernel says the battery of a device that BlueZ does not" {
+    provide { ic.fake.Device } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file("/os/sys/class/power_supply/hid-ac:de:48:00:11:23-battery/capacity", "65\n")
+        ic.fake.file("/os/sys/class/power_supply/BAT0/capacity", "40\n")
+        assert battery_of(paths, KEYBOARD) == .Some(65) && battery_of(paths, MOUSE) is .None
+    }
+}
+
+fn signal(member: str, move changed: Vec<(str, dbus_wire.Value)>) -> dbus_wire.Message {
+    dbus_wire.Message {
+        kind: dbus_wire.SIGNAL, path: path_of(MOUSE), member: member.clone(),
+        body: [.Str(DEVICE), dbus_wire.options(move changed), .Array { of: "s", items: [] }],
+    }
+}
+
+test "how strong a device is heard is no change" {
+    assert !tells(signal("PropertiesChanged", [("RSSI", .I16(-60))]))
+    assert !tells(signal("PropertiesChanged", [("RSSI", .I16(-60)), ("ManufacturerData", .U32(1))]))
+    assert tells(signal("PropertiesChanged", [("RSSI", .I16(-60)), ("Connected", .Bool(true))]))
+    assert tells(signal("InterfacesAdded", []))
+    assert !tells(dbus_wire.Message { kind: dbus_wire.CALL, member: "PropertiesChanged" })
+}
+
+/// A desktop whose BlueZ is up and knows [[desk]].
+fn at_the_desk() needs { ic.fake.Device } {
+    std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+    ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+    ic.fake.file("/os/run/os/bluetooth.json", r#"{"adapter":true,"on":true}"#)
+    ic.os.bus.Service.runs()
+    ic.os.bus.Service.on("GetManagedObjects", .Holds(desk()))
+}
+
+/// What BlueZ was asked, as `member path`, without the questions about what there is.
+fn asked() -> Vec<str> needs { ic.os.bus.Service } {
+    ["${m.member} ${m.path}" for m in ic.os.bus.Service.asked() if m.kind == dbus_wire.CALL && m.member != "GetManagedObjects"]
+}
+
+fn printed() -> Vec<std.json.Value> needs { std.sys.Stdio.CaptureControl } {
+    let text = (try std.sys.Stdio.Capture.stdout_text()).ok() ?? ""
+    [ic.fake.json(line) for line in text.lines()]
+}
+
+test "a machine without an adapter says so and the server edition has none" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition":"desktop"}"#)
+        status(true)?
+        assert printed()[0] == ic.fake.json(r#"{"adapter":false,"enabled":false,"devices":[]}"#)
+        assert (try turn(true)) is .Err(e) && e.code == NO_ADAPTER
+        ic.fake.file("/os/usr/lib/intentic-os/release.json", r#"{"edition":"server"}"#)
+        assert (try status(true)) is .Err(e) && e.code == ic.os.sway.NO_SCREEN
+    }
+}
+
+test "a device is connected let go and forgotten by its address" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_the_desk()
+        for member in ["Connect", "Disconnect", "RemoveDevice"] { ic.os.bus.Service.on(member, .Holds([])) }
+        connect(MOUSE)?
+        disconnect(HEADPHONES)?
+        forget(MOUSE)?
+        // One this machine never knew is forgotten already.
+        forget("AC:DE:48:00:99:99")?
+        assert asked() == ["Connect ${path_of(MOUSE)}", "Disconnect ${path_of(HEADPHONES)}", "RemoveDevice /org/bluez/hci0"]
+        // Paired with is not the same as near.
+        assert (try connect(KEYBOARD)) is .Err(e) && e.said.contains("not paired")
+    }
+}
+
+test "BlueZ that comes only after it was asked for is waited for" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_the_desk()
+        ic.os.bus.Service.on("Connect", .Holds([]))
+        ic.os.bus.Service.starts()
+        connect(MOUSE)?
+        assert asked() == ["Connect ${path_of(MOUSE)}"]
+    }
+}
+
+test "why a device did not answer is said in words" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_the_desk()
+        ic.os.bus.Service.on("Connect", .Refused { name: "org.bluez.Error.Failed", said: "br-connection-page-timeout" })
+        assert (try connect(MOUSE)) is .Err(e) && e.said == "Could not connect to MX Master 3S: it did not answer: is it on, and near?"
+    }
+}
+
+test "what plays when the machine goes down is called back at the next start and nothing else" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_the_desk()
+        remember(ic.os.Paths.here())?
+        assert ic.files.text("/os/var/lib/intentic-os/bluetooth-in-use.json") == .Some("{\"addresses\":[\"AC:DE:48:00:11:22\"]}\n")
+        // They are connected already.
+        reconnect()?
+        assert asked().is_empty()
+    }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        at_the_desk()
+        ic.os.bus.Service.on("Connect", .Holds([]))
+        ic.fake.file("/os/var/lib/intentic-os/bluetooth-in-use.json", r#"{"addresses":["AC:DE:48:00:11:24","AC:DE:48:00:11:23"]}"#)
+        reconnect()?
+        // The keyboard is not paired any more.
+        assert asked() == ["Connect ${path_of(MOUSE)}"]
+    }
+}

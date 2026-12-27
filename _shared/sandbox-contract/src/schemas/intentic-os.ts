@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { IntenticOsBarBluetoothSchema } from "./intentic-os-bluetooth.js";
+import { IntenticOsBrightnessLevelSchema } from "./intentic-os-brightness.js";
 import { IntenticOsBlockDeviceSchema, IntenticOsDrivePathSchema, IntenticOsImportPathSchema } from "./intentic-os-drives.js";
 
 export * from "./intentic-os-drives.js";
@@ -146,11 +148,11 @@ export const icOsRebootArgs = (): string[] => ["os", "reboot"];
 export const icOsChannelArgs = (channel: IntenticOsChannel): string[] => ["os", "channel", IntenticOsChannelSchema.parse(channel)];
 
 // THE MACHINE'S OWN SETTINGS (2026-10-16): the network, the sound, the screen, the keyboard and the drives a person plugs
-// in, each a verb of `ic os`. The pointer and the clock are in files beside this one
-// (intentic-os-pointer.ts, intentic-os-clock.ts). The desktop app's System settings, its status bar and the machine
-// agent's tools all read these shapes, so a person and the agent in the machine's own sandbox change the same
-// things the same way ("connect to the guest Wi-Fi"). ic asks the system itself, WirePlumber and sway for them: nothing
-// that calls ic speaks to those.
+// in, each a verb of `ic os`. The pointer, the clock, the screen's rest, Bluetooth and the brightness are in files beside
+// this one (intentic-os-pointer.ts, intentic-os-clock.ts, intentic-os-power.ts, intentic-os-bluetooth.ts,
+// intentic-os-brightness.ts). The desktop app's System settings, its status bar and the machine agent's tools all read
+// these shapes, so a person and the agent in the machine's own sandbox change the same things the same way ("connect to
+// the guest Wi-Fi"). ic asks the system itself, WirePlumber and sway for them: nothing that calls ic speaks to those.
 
 /** Exit code of the screen verbs (display, keyboard) on an edition with no screen (the server edition). */
 export const IC_OS_NO_SCREEN_EXIT = 4;
@@ -248,11 +250,15 @@ export const IntenticOsBarStatusSchema = z.object({
     sound: IntenticOsSoundStatusSchema.nullable(),
     power: IntenticOsPowerStatusSchema.nullable(),
     updateStaged: z.boolean(),
+    // Null on a machine without an adapter, missing from an ic before 2026-12-27.
+    bluetooth: IntenticOsBarBluetoothSchema.nullish(),
+    // The built-in screen's level: null without one, missing from an ic before 2026-12-27.
+    brightness: IntenticOsBrightnessLevelSchema.nullish(),
 });
 export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
 
 // The small panel a press on one of the bar's signs opens under it (the web's shell/os/OsSigns.vue).
-export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update"]);
+export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update", "bluetooth", "brightness"]);
 export type IntenticOsPanel = z.infer<typeof IntenticOsPanelSchema>;
 
 // A screen's mode: pixels across and down, and how many times a second it redraws (Hz, to three decimals).
@@ -302,7 +308,18 @@ export type IntenticOsKeyboardLayouts = z.infer<typeof IntenticOsKeyboardLayouts
 // THE SECTIONS OF SYSTEM SETTINGS (2026-12-22), Intentic OS's own settings window (the desktop app's windows/system_settings.rs),
 // by the word a link opens it at (`intentic://shell?open=settings&at=sound`, the app's setup_link.rs). `windows` is which
 // sandboxes may open windows on this screen.
-export const IntenticOsSettingsSectionSchema = z.enum(["network", "sound", "displays", "input", "clock", "lock", "windows", "system"]);
+export const IntenticOsSettingsSectionSchema = z.enum([
+    "network",
+    "bluetooth",
+    "sound",
+    "displays",
+    "input",
+    "clock",
+    "power",
+    "lock",
+    "windows",
+    "system",
+]);
 export type IntenticOsSettingsSection = z.infer<typeof IntenticOsSettingsSectionSchema>;
 
 // The pieces a caller hands ic as positionals and flag values, checked here before they reach its command line: none may

@@ -60,8 +60,6 @@ struct Seen {
     workspaces: HashSet<String>,
     /// Where This computer's window is on one.
     computer: Option<String>,
-    /// Where the tab of each window that stands in one is.
-    windows: Vec<(i64, Rect)>,
 }
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
@@ -104,16 +102,17 @@ pub(super) fn strip_at(label: &str, at: (f64, f64)) -> Option<String> {
     Some(there.label.clone())
 }
 
-/// What the tab of `window` shows now, as a JPEG, taken off the screen: with whatever stands over it.
+/// What `window` shows now, as a JPEG: its own picture rather than the screen's, so an agent goes on with it while the
+/// screen is dark or locked, and nothing that stands over it is in it.
 pub(super) fn picture_of(window: i64) -> Option<Vec<u8>> {
-    let rect = {
-        let seen = seen();
-        let windows = &seen.as_ref()?.windows;
-        windows.iter().find(|(id, _)| *id == window)?.1
-    };
-    let area = format!("{},{} {}x{}", rect.x, rect.y, rect.width, rect.height);
+    let tree = ipc::tree().ok()?;
+    let window = intentic_sway_ipc::windows(&tree)
+        .into_iter()
+        .find(|each| each["id"].as_i64() == Some(window))?;
     let taken = std::process::Command::new("grim")
-        .args(["-t", "jpeg", "-q", "85", "-g", &area, "-"])
+        .args(["-t", "jpeg", "-q", "85", "-T"])
+        .arg(window["foreign_toplevel_identifier"].as_str()?)
+        .arg("-")
         .stderr(Stdio::null())
         .output()
         .ok()?;
@@ -989,18 +988,12 @@ impl Shell {
             let now = Instant::now();
             self.looks = LOOKS.map(|after| now + after).to_vec();
         }
-        let windows = self.programs.tabs().filter_map(|(window, _)| {
-            let (_, room) = self.programs.room(window, &self.strips)?;
-            Some((window, room))
-        });
-        let windows: Vec<(i64, Rect)> = windows.collect();
         let computer = self.computer.and_then(|window| self.programs.seen(window));
         let computer = computer.map(|(workspace, _)| workspace.clone());
         let is_news = {
             let mut seen = seen();
             let seen = seen.get_or_insert_with(Seen::default);
             seen.strips.clone_from(&self.strips);
-            seen.windows = windows;
             std::mem::replace(&mut seen.computer, computer.clone()) != computer
         };
         if is_news {

@@ -1,7 +1,7 @@
-/// D-Bus messages: as much of them as talking to the desktop portal takes. Every peer on a session bus may send a message to
-/// every other, so whatever arrives is read as if a stranger had made it: each length against what is there, values nested
-/// [[DEEPEST]] deep at the most, and nothing that is not exactly what its signature says.
-namespace remoted.media.wayland.dbus
+/// D-Bus messages as bytes: the values in them, written and read. Every peer on a bus may send a message to every other, so
+/// whatever arrives is read as if a stranger had made it: each length against what is there, values nested [[DEEPEST]] deep
+/// at the most, and nothing that is not exactly what its signature says.
+namespace dbus_wire
 
 /// A value as it travels. A dictionary's entries are pairs.
 @derive(Eq, Show)
@@ -66,7 +66,7 @@ pub const HEAD: u64 = 16
 
 pub enum Malformed { Bad }
 
-/// `{key: value}` of a dictionary of variants, as the portal takes its options.
+/// `{key: value}` of a dictionary of variants, as services take their options.
 pub fn options(move all: Vec<(str, Value)>) -> Value {
     let entries: Vec<Entry> = []
     for (name, value) in move all { entries.push(Entry { key: .Str(name), value: .Variant([value]) }) }
@@ -225,10 +225,10 @@ priv fn field(code: u8, value: Value) -> Value { .Struct([.Byte(code), .Variant(
 
 /// How long the message is that `head`, its first [[HEAD]] bytes, begins.
 pub fn length_of(head: [u8]) -> u64 fails { Malformed } {
-    // The other order of bytes is another machine's, which no session bus has on it.
+    // The other order of bytes is another machine's, which no bus of this one has on it.
     if head.len() < HEAD || head[0] != 'l' || head[3] != 1 { fail .Bad }
-    let body: u64 = (remoted.media.wayland.pod.u32_at(head, 4) ?? 0).to_u64()
-    let fields: u64 = (remoted.media.wayland.pod.u32_at(head, 12) ?? 0).to_u64()
+    let body: u64 = (word(head, 4) ?? 0).to_u64()
+    let fields: u64 = (word(head, 12) ?? 0).to_u64()
     HEAD + (fields + 7) / 8 * 8 + body
 }
 
@@ -257,7 +257,7 @@ pub fn parse_head(bytes: [u8]) -> Message fails { Malformed } {
 /// Reads up to the body, whose signature is put in `kinds`.
 priv fn read_head(bytes: [u8], mut at: u64, mut kinds: str) -> Message fails { Malformed } {
     if length_of(bytes)? != bytes.len() { fail .Bad }
-    let m: Message = Message { kind: bytes[1], flags: bytes[2], serial: remoted.media.wayland.pod.u32_at(bytes, 8) ?? 0 }
+    let m: Message = Message { kind: bytes[1], flags: bytes[2], serial: word(bytes, 8) ?? 0 }
     at = 12
     let fields: Value = read(bytes, mut at, bytes.len(), "a(yv)", 0, 0)?
     if fields is .Array { items, .. } {
@@ -266,7 +266,7 @@ priv fn read_head(bytes: [u8], mut at: u64, mut kinds: str) -> Message fails { M
         }
     }
     skip(bytes, mut at, 8)?
-    if (bytes.len() - at) != (remoted.media.wayland.pod.u32_at(bytes, 4) ?? 0).to_u64() { fail .Bad }
+    if (bytes.len() - at) != (word(bytes, 4) ?? 0).to_u64() { fail .Bad }
     m
 }
 
@@ -319,9 +319,14 @@ priv fn skip(bytes: [u8], mut at: u64, to: u64) fails { Malformed } {
     }
 }
 
+priv fn word(bytes: [u8], at: u64) -> Option<u32> {
+    if at + 4 > bytes.len() { return .None }
+    .Some(bytes[at].to_u32() | bytes[at + 1].to_u32() << 8 | bytes[at + 2].to_u32() << 16 | bytes[at + 3].to_u32() << 24)
+}
+
 priv fn u32_at(bytes: [u8], mut at: u64, end: u64) -> u32 fails { Malformed } {
     if end - at < 4 { fail .Bad }
-    let .Some(n) = remoted.media.wayland.pod.u32_at(bytes, at) else { fail .Bad }
+    let .Some(n) = word(bytes, at) else { fail .Bad }
     at += 4
     n
 }

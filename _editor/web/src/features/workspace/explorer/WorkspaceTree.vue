@@ -19,6 +19,7 @@ import { useT } from "@intentic/ui/i18n";
 import { localFace } from "../../../app/environments/local";
 import { mapPool } from "@intentic/base/async";
 import { computed, nextTick, ref, watch } from "vue";
+import { useAudience } from "../../../app/useAudience";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
 import PresenceAvatars from "../../../workbench/presence/PresenceAvatars.vue";
@@ -55,6 +56,7 @@ import { type ProjectFocus, projectFocusRows } from "./projectFocus";
 // means are the headless modules in `tree/`.
 
 const t = useT();
+const { maker } = useAudience();
 
 const {
     tree,
@@ -128,14 +130,27 @@ const { byPath, childrenOf, visibleRows, orderedPaths, technicalCount, targetDir
         emptyDirs,
     });
 // The rows as a read: none while no tree has arrived (`loading`) is a wait, never "empty".
-const loaded = useLoaded(() => ({ data: loading && visibleRows.value.length === 0 ? undefined : tree, error: undefined, fetching: loading, wanted: true }));
+const loaded = useLoaded(() => ({
+    data: loading && visibleRows.value.length === 0 ? undefined : tree,
+    error: undefined,
+    fetching: loading,
+    wanted: true,
+}));
 // Tree container; tabindex -1 so clicking empty space still parks focus here, letting clipboard events fire.
 const treeEl = ref<HTMLElement>();
 // The "N more" marker's way to the rest: the search, with its key where one is bound.
 const searchTip = computed((): Tip => ({ title: t(`workspace.workspaceTree.search`), keys: commandShortcut(`workspace.goToAnything`) }));
 // A row's own affordances, or none when the parent supplied no source (the mobile listing, a test).
 const actionsFor = (path: string): readonly RowAction[] => rowActions?.(path) ?? [];
-const { rules, selecting, inline, edits, deleting, transfer, menu: entryMenu } = createFileVerbs({
+const {
+    rules,
+    selecting,
+    inline,
+    edits,
+    deleting,
+    transfer,
+    menu: entryMenu,
+} = createFileVerbs({
     seams,
     byPath,
     order: orderedPaths,
@@ -162,7 +177,13 @@ const { rules, selecting, inline, edits, deleting, transfer, menu: entryMenu } =
             head: [
                 ...(scope?.head ?? []),
                 ...(onCover !== undefined && target?.type === `file` && !multi && !opensAsFolder(target)
-                    ? [{ label: t(`workspace.homeCover.showInEveryFolder`, { name: target.name }), icon: `book`, command: () => onCover(target.name) }]
+                    ? [
+                          {
+                              label: t(`workspace.homeCover.showInEveryFolder`, { name: target.name }),
+                              icon: `book`,
+                              command: () => onCover(target.name),
+                          },
+                      ]
                     : []),
             ],
             tail: [
@@ -189,12 +210,14 @@ const { profiles: roleAccess } = useAccessProfiles();
 const refused = (path: string): boolean => lensRefuses(roles.value, path, roleAccess.value);
 const { selection, lead, tabbablePath } = selecting;
 const { edit, draft, createError, editing } = inline;
-const { scroller, preamble, probeRow, rowHeight, createBlock, painted, treeHeight, onScroll, setRowEl, showRow, focusLead, focusRow } = useTreeWindow({
-    rows: visibleRows,
-    lead,
-    edit,
-    createError,
-});
+const { scroller, preamble, probeRow, rowHeight, createBlock, painted, treeHeight, onScroll, setRowEl, showRow, focusLead, focusRow } = useTreeWindow(
+    {
+        rows: visibleRows,
+        lead,
+        edit,
+        createError,
+    },
+);
 useTreeReveal({ selectedPath: () => selectedPath, rows: visibleRows, tree: () => tree, byPath, childrenOf, nesting: fileNesting, openAll, showRow });
 // The foot's reads of the index; reading `byPath` inside, so the foot's summary follows the tree as it changes.
 const entryAt = (path: string): WorkspaceTreeEntry | undefined => byPath.value.get(path);
@@ -565,7 +588,7 @@ defineExpose({ focusTree });
                         filter.trim()
                             ? t(`workspace.workspaceTree.noMatchingFiles`)
                             : localFace() === undefined
-                              ? t(`workspace.workspaceTree.emptyWorkspace`)
+                              ? t(maker ? `workspace.workspaceTree.noFilesYet` : `workspace.workspaceTree.emptyWorkspace`)
                               : t(`workspace.workspaceTree.emptyFolder`)
                     }}
                 </p>

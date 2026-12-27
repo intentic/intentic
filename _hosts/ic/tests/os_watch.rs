@@ -267,7 +267,7 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
     assert_eq!(first["updateStaged"], false);
     assert_eq!(
         first["lock"],
-        serde_json::json!({"enabled": false, "idleMinutes": 5})
+        serde_json::json!({"enabled": false, "ask": true})
     );
 
     // Startup settles: the first reads, and the second once the monitor stands, then nothing for a second and a half.
@@ -345,19 +345,14 @@ fn an_idle_watch_starts_nothing_and_each_change_is_a_line_at_once() {
     std::fs::write(root.join("var/lib/os/ahead"), "").unwrap();
     watch.expect("the staged update", |line| line["updateStaged"] == true);
 
-    // The screen lock turned on, with its idle time: the PIN written last, as `ic os lock set-pin` does.
-    std::fs::write(
-        root.join("var/lib/intentic-os/screen-lock/idle-minutes"),
-        "10\n",
-    )
-    .unwrap();
+    // The screen lock turned on.
     std::fs::write(
         root.join("var/lib/intentic-os/screen-lock/pin"),
         "pbkdf2-sha256$1$00$00\n",
     )
     .unwrap();
     watch.expect("the lock", |line| {
-        line["lock"] == serde_json::json!({"enabled": true, "idleMinutes": 10})
+        line["lock"] == serde_json::json!({"enabled": true, "ask": false})
     });
 
     // Killed, the watch leaves no monitor behind. (A shell's `exec cat` tries each folder on PATH in turn, each try a

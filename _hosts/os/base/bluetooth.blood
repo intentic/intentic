@@ -1,0 +1,226 @@
+/// Bluetooth. BlueZ speaks with the radio and keeps what is paired; this runs it, and the message bus it is asked over,
+/// only on a machine that has an adapter and only while Bluetooth is on.
+///
+/// The owner's programs ask BlueZ themselves over that bus (`ic os bluetooth`, the sound server). Neither program is root:
+/// each has an account of its own, and BlueZ keeps the three powers it needs for the radio.
+namespace base
+
+const ADAPTERS: str = "/sys/class/bluetooth"
+const BLUETOOTH_OFF: str = "/var/lib/os/bluetooth-off"
+const BLUETOOTH_STATE: str = "/run/os/bluetooth.json"
+const BUS: str = "/run/dbus/system_bus_socket"
+const BUS_USER: u64 = 81
+const BLUETOOTH_USER: u64 = 82
+const RADIO_WIFI: u64 = 1
+const RADIO_BLUETOOTH: u64 = 2
+
+/// Some adapters leave for a moment, as their firmware starts or the machine wakes up. That is no reason to stop.
+const GONE_MS: u64 = 15_000
+
+/// `adapter`: there is one. `on`: the owner wants it on.
+@derive(std.Json, std.Eq) pub struct BluetoothState { pub adapter: bool, pub on: bool }
+
+/// Adapters are `hci0`; beside them the kernel lists connections, `hci0:12`.
+pub fn is_adapter(name: str) -> bool { name.starts_with("hci") && !name.contains(":") }
+
+priv fn has_adapter() -> bool needs { Kernel } {
+    for n in move list_dir(ADAPTERS) { if is_adapter(n) { return true } }
+    false
+}
+
+/// `known`: whoever looks for it only once was told that it is there.
+struct Kept { pid: i32 = 0, pidfd: i32 = -1, started: u64 = 0, crashes: u64 = 0, not_before: u64 = 0, known: bool = false }
+
+const TAG_EVENT: u64 = 1
+const TAG_SWITCH: u64 = 2
+const TAG_SIGNAL: u64 = 3
+const TAG_CHILD: u64 = 4
+
+pub fn bluetooth_service() needs { Kernel } {
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    let events = uevent_socket() catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); return () } }
+    // The switch is a file; whoever turned it says so by making it or taking it away.
+    let made = Kernel.w6(294, 0x800, 0, 0, 0, 0, 0) catch { std.os.Errno { .. } => return () }
+    let switch = made.to_i32()
+    let _ = Kernel.w2p3(254, switch.to_u64(), z("/var/lib/os"), 0x3c0) catch { std.os.Errno { code } => { warn("bluetooth", errno_text(code)); 0i64 } }
+    let signals = signal_fd([SIGTERM]) catch { std.os.Errno { .. } => return () }
+    for pair in [(events, TAG_EVENT), (switch, TAG_SWITCH), (signals, TAG_SIGNAL)] {
+        epoll_add(ep, pair.0, pair.1) catch { std.os.Errno { .. } => return () }
+    }
+    if exists(BLUETOOTH_OFF) { let _ = switch_radios(RADIO_BLUETOOTH, false) }
+    let bus = Kept {}
+    let radio = Kept {}
+    let seen: u64 = 0
+    let there = false
+    let was_on = !exists(BLUETOOTH_OFF)
+    let buf = zeros(16384)
+    while true {
+        let now = now_ms()
+        there = has_adapter()
+        if there { seen = now }
+        let on = !exists(BLUETOOTH_OFF)
+        let wait: i64 = -1
+        // The bus stays once it is up: programs that found it do not look for it again.
+        let bus_wanted = bus.started != 0 || (there && on)
+        if bus_wanted && bus.pid == 0 {
+            if bus.not_before <= now { start_bus(ep, mut bus) } else { wait = (bus.not_before - now).to_i64() }
+        }
+        // After the bus: whoever hears of this looks for it.
+        let _ = try save_state(BluetoothState { adapter: there, on })
+        let radio_wanted = on && (there || (radio.pid != 0 && now - seen < GONE_MS))
+        if radio_wanted && !there { wait = GONE_MS.to_i64() }
+        if !radio_wanted && radio.pid != 0 { stop_radio(mut radio, 4000) }
+        // After BlueZ has let everything go and turned the adapter off: with both at it at once the kernel is still busy
+        // when BlueZ starts again, and then the adapter stays off.
+        if was_on && !on { let _ = switch_radios(RADIO_BLUETOOTH, false) }
+        was_on = on
+        if radio_wanted && radio.pid == 0 && bus.pid != 0 {
+            if radio.not_before <= now { start_radio(ep, mut radio) } else {
+                let left = (radio.not_before - now).to_i64()
+                if wait < 0 || left < wait { wait = left }
+            }
+        }
+        for tag in epoll_wait(ep, wait) {
+            if tag == TAG_EVENT || tag == TAG_SWITCH { let _ = read(if tag == TAG_EVENT { events } else { switch }, mut buf) catch { std.os.Errno { .. } => 0 } }
+            if tag == TAG_SIGNAL { stop_radio(mut radio, 900); exit(0) }
+        }
+        while reap() is .Some((pid, status)) {
+            if pid == bus.pid { over("the message bus", mut bus, status) }
+            if pid == radio.pid { over("BlueZ", mut radio, status) }
+        }
+    }
+}
+
+priv fn save_state(s: BluetoothState) needs { Kernel } fails { std.os.Errno } {
+    let text = std.json.encode(s)
+    if (read_text(BLUETOOTH_STATE) ?? "") != text { save_file(BLUETOOTH_STATE, text, 0o644)? }
+}
+
+priv fn over(what: str, mut k: Kept, status: u32) needs { Kernel } {
+    close(k.pidfd)
+    k.pid = 0
+    k.pidfd = -1
+    k.crashes = if now_ms() - k.started > 60_000 { 1 } else { k.crashes + 1 }
+    k.not_before = now_ms() + 250 + backoff_ms(k.crashes)
+    warn("bluetooth", "$what ended with ${exit_code(status)}")
+}
+
+/// In a new process: only what it is given. `powers` is a mask of capabilities, and nothing it runs can gain another.
+pub fn step_down(user: u64, powers: u64) needs { Kernel } fails { std.os.Errno } {
+    // Kept over the change of account, and then cut to the mask.
+    prctl(8, 1, 0)?
+    for c in 0..64 { if (powers >> c) & 1 == 0 { let _ = (try prctl(24, c, 0)).ok() } }
+    become(user, user, [])?
+    let head: [u8; 8] = [0; 8]
+    put32(mut head, 0, 0x20080522)
+    let sets: [u8; 24] = [0; 24]
+    for i in 0..3 { put32(mut sets, i * 4, powers & 0xffffffff); put32(mut sets, 12 + i * 4, powers >> 32) }
+    let _ = Kernel.p1p2(126, head, sets, 0)?
+    for c in 0..64 { if (powers >> c) & 1 == 1 { let _ = Kernel.w6(157, 47, 2, c, 0, 0, 0)? } }
+    prctl(38, 1, 0)?
+    // It ends with whoever keeps it.
+    prctl(1, SIGTERM, 0)?
+}
+
+priv fn start_bus(ep: i32, mut k: Kept) needs { Kernel } {
+    k.started = now_ms()
+    let r: Result<Forked, std.os.Errno> = try {
+        mkdir("/run/dbus", 0o755)?
+        chown("/run/dbus", BUS_USER, BUS_USER)?
+        let _ = try unlink(BUS)
+        fork_into(-1, 0)?
+    }
+    let .Ok(f) = r else { k.not_before = now_ms() + 5000; return () }
+    if f.pid == 0 {
+        unblock_signals()
+        step_down(BUS_USER, 0) catch { std.os.Errno { code } => { warn("bluetooth", "the message bus: ${errno_text(code)}"); exit(1) } }
+        let _ = try exec("$PROGRAMS/bin/dbus-daemon", ["dbus-daemon", "--config-file=/usr/lib/os/bluetooth/bus.conf", "--nofork", "--nopidfile"], foreign_environment())
+        exit(127)
+    }
+    k.pid = f.pid
+    k.pidfd = f.pidfd
+    let _ = try epoll_add(ep, f.pidfd, TAG_CHILD)
+    while !answers(BUS) && now_ms() - k.started < 3000 { sleep_ms(2) }
+    // A sound server that started before this bus looked for it once, and starts again to find it. At an ordinary start
+    // the bus is first.
+    if !k.known && answers(BUS) {
+        k.known = true
+        for pid in processes_of(OWNER, "wireplumber") { kill(pid, SIGTERM) }
+    }
+}
+
+/// A user's running programs of one name.
+priv fn processes_of(user: u64, name: str) -> Vec<i32> needs { Kernel } {
+    let out: Vec<i32> = []
+    for n in move list_dir("/proc") {
+        let pid = std.num.parse_u64(n) catch { std.Malformed { .. } => continue, std.Overflow { .. } => continue }
+        if (read_text("/proc/$n/comm") ?? "") != name || !(read_text("/proc/$n/status") ?? "").contains("\nUid:\t$user\t") { continue }
+        out.push(pid.to_i32())
+    }
+    out
+}
+
+priv fn start_radio(ep: i32, mut k: Kept) needs { Kernel } {
+    k.started = now_ms()
+    // Keyboards, mice and controllers come in through the first, the buttons on headphones through the second, and the last
+    // tells it when a key on the laptop turned the radio on again.
+    if !exists("/dev/uhid") { load_by_name("uhid") }
+    let r: Result<Forked, std.os.Errno> = try {
+        for d in ["/dev/uhid", "/dev/uinput", "/dev/rfkill"] { if exists(d) { chown(d, 0, BLUETOOTH_USER)?; chmod(d, 0o660)? } }
+        mkdir("/var/lib/bluetooth", 0o700)?
+        chown("/var/lib/bluetooth", BLUETOOTH_USER, BLUETOOTH_USER)?
+        let _ = switch_radios(RADIO_BLUETOOTH, true)
+        fork_into(-1, 0)?
+    }
+    let .Ok(f) = r else { k.not_before = now_ms() + 5000; return () }
+    if f.pid == 0 {
+        unblock_signals()
+        // To bind a low port, to set up the network's Bluetooth part and to speak with the radio itself.
+        step_down(BLUETOOTH_USER, 1 << 10 | 1 << 12 | 1 << 13) catch { std.os.Errno { code } => { warn("bluetooth", "BlueZ: ${errno_text(code)}"); exit(1) } }
+        let _ = try exec("$PROGRAMS/bin/bluetoothd", ["bluetoothd", "--nodetach", "--configfile=/usr/lib/os/bluetooth/main.conf"], foreign_environment())
+        exit(127)
+    }
+    k.pid = f.pid
+    k.pidfd = f.pidfd
+    let _ = try epoll_add(ep, f.pidfd, TAG_CHILD)
+}
+
+/// Lets it say goodbye to what is connected, for at most `patience` milliseconds.
+priv fn stop_radio(mut k: Kept, patience: u64) needs { Kernel } {
+    if k.pid == 0 { return () }
+    pidfd_kill(k.pidfd, SIGTERM)
+    let until = now_ms() + patience
+    let done = false
+    while !done && now_ms() < until {
+        while reap() is .Some((pid, _)) { if pid == k.pid { done = true } }
+        if !done { sleep_ms(5) }
+    }
+    if !done { pidfd_kill(k.pidfd, SIGKILL); let _ = wait_for(k.pid) }
+    close(k.pidfd)
+    k.pid = 0
+    k.pidfd = -1
+    k.crashes = 0
+    k.not_before = 0
+}
+
+/// Says what the owner wants; the service, which hears of it at once, does it. A radio that a key turned off is turned on
+/// here too: for the service nothing changed.
+pub fn switch_bluetooth(on: bool) -> Option<str> needs { Kernel } {
+    if !has_adapter() { return .Some("this machine has no Bluetooth") }
+    if on { let _ = try unlink(BLUETOOTH_OFF) } else {
+        save_file(BLUETOOTH_OFF, "", 0o644) catch { std.os.Errno { code } => return .Some("could not keep it: ${errno_text(code)}") }
+    }
+    if !on || switch_radios(RADIO_BLUETOOTH, true) { .None } else { .Some("the radio did not take it") }
+}
+
+/// Turns every radio of one kind on or off, the way the key on a laptop does (`struct rfkill_event`).
+pub fn switch_radios(kind: u64, on: bool) -> bool needs { Kernel } {
+    let e: [u8; 8] = [0; 8]
+    put_bytes(mut e, 4, [kind.to_u8(), 3u8, if on { 0u8 } else { 1u8 }])
+    let r: Result<(), std.os.Errno> = try {
+        let fd = open("/dev/rfkill", O_WRONLY, 0)?
+        defer close(fd)
+        write_all(fd, e)?
+    }
+    r.is_ok()
+}

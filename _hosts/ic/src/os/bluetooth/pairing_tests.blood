@@ -1,0 +1,100 @@
+namespace ic.os.bluetooth
+
+/// A call BlueZ makes to whoever speaks for the person.
+fn agent(member: str, move body: Vec<dbus_wire.Value>) -> dbus_wire.Message {
+    dbus_wire.Message { kind: dbus_wire.CALL, serial: 900, path: AGENT_PATH, interface: AGENT, member: member.clone(), body }
+}
+
+priv fn keyboard() -> dbus_wire.Value { .Path(path_of(KEYBOARD)) }
+
+test "a code is six digits with its zeros and is asked for as the device wants it" {
+    let at = path_of(KEYBOARD)
+    assert turn_for(agent("DisplayPasskey", [keyboard(), .U32(42917), .U16(0)]), at) == .Show(.Type { code: "042917" })
+    assert turn_for(agent("DisplayPinCode", [keyboard(), .Str("731508")]), at) == .Show(.Type { code: "731508" })
+    assert turn_for(agent("RequestConfirmation", [keyboard(), .U32(7)]), at) == .Wait(.Compare { code: "000007" })
+    for member in ["RequestAuthorization", "AuthorizeService"] { assert turn_for(agent(member, [keyboard()]), at) == .Answer([]) }
+}
+
+test "another device that asks meanwhile is refused whatever it asks" {
+    let at = path_of(KEYBOARD)
+    let other = dbus_wire.Value.Path(path_of("AC:DE:48:00:99:99"))
+    for member in ["RequestConfirmation", "RequestAuthorization", "AuthorizeService", "RequestPinCode", "DisplayPasskey", "RequestPasskey"] {
+        assert turn_for(agent(member, [other.clone(), .U32(1)]), at) == .Refuse
+        assert turn_for(agent(member, []), at) == .Refuse
+    }
+    let elsewhere = agent("RequestConfirmation", [keyboard(), .U32(7)])
+    elsewhere.interface = "org.bluez.Profile1"
+    assert turn_for(elsewhere, at) == .Refuse
+}
+
+/// The replies this program sent: `yes`, or the error's name.
+fn replies() -> Vec<str> needs { ic.os.bus.Service } {
+    [if m.kind == dbus_wire.ERROR { m.error.clone() } else { "yes" } for m in ic.os.bus.Service.asked() if m.kind != dbus_wire.CALL]
+}
+
+/// [[at_the_desk]], where BlueZ takes everything a pairing asks of it.
+fn ready_to_pair() needs { ic.fake.Device } {
+    at_the_desk()
+    for member in ["RegisterAgent", "Set", "Connect", "CancelPairing"] { ic.os.bus.Service.on(member, .Holds([])) }
+}
+
+/// The contract's lines, off the disk a pretended machine does not have.
+fn contract() -> Vec<std.json.Value> needs { std.sys.Fs } { golden("/bluetoothPairing") }
+
+test "a keyboard is paired by typing the code it is shown once" {
+    let says: Vec<std.json.Value> = []
+    provide { std.sys.Host } { says = contract() }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_to_pair()
+        ic.os.bus.Service.at_last("Pair", .Holds([]))
+        for typed in [0u16, 1, 2] { ic.os.bus.Service.says(agent("DisplayPasskey", [keyboard(), .U32(42917), .U16(typed)])) }
+        pair(KEYBOARD, true)?
+        let lines = printed()
+        assert lines.len() == 2 && lines[0] == says[0]
+        assert ic.json.text(lines[1], "/device/address") == .Some(KEYBOARD)
+        let at = path_of(KEYBOARD)
+        assert asked() == ["RegisterAgent /org/bluez", "Pair $at", "Set $at", "Connect $at"]
+    }
+}
+
+test "a device that shows a code is paired once a person says it is the same" {
+    let says: Vec<std.json.Value> = []
+    provide { std.sys.Host } { says = contract() }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_to_pair()
+        ic.os.bus.Service.at_last("Pair", .Holds([]))
+        ic.os.bus.Service.says(agent("RequestConfirmation", [.Path(path_of("AC:DE:48:00:99:99")), .U32(1)]))
+        ic.os.bus.Service.says(agent("RequestConfirmation", [keyboard(), .U32(731508)]))
+        ic.os.events.Happenings.happens(.Line { tag: HAND, text: "yes" })
+        ic.os.events.Happenings.happens(.Ready { tag: CALLS })
+        pair(KEYBOARD, true)?
+        assert printed()[0] == says[1]
+        // The stranger who asked meanwhile was refused before the person had said anything.
+        assert replies() == ["org.bluez.Error.Rejected", "yes"]
+    }
+}
+
+test "a pairing ends with no and with nobody there to compare" {
+    let ends = [
+        (ic.os.events.News.Line { tag: HAND, text: "no" }, "Stopped"), (.Ended { tag: HAND }, "a person has to compare"),
+    ]
+    for (news, said) in ends {
+        provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+            ready_to_pair()
+            ic.os.bus.Service.at_last("Pair", .Holds([]))
+            ic.os.bus.Service.says(agent("RequestConfirmation", [keyboard(), .U32(731508)]))
+            ic.os.events.Happenings.happens(news.clone())
+            assert (try pair(KEYBOARD, true)) is .Err(e) && e.said.contains(said)
+            assert asked().contains("CancelPairing ${path_of(KEYBOARD)}") && replies().is_empty()
+        }
+    }
+}
+
+test "a wrong code is said in words and nothing is trusted" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        ready_to_pair()
+        ic.os.bus.Service.at_last("Pair", .Refused { name: "org.bluez.Error.AuthenticationFailed", said: "Authentication Failed" })
+        assert (try pair(KEYBOARD, true)) is .Err(e) && e.said.contains("did not agree to pair")
+        assert !asked().any({ line => line.starts_with("Set") })
+    }
+}

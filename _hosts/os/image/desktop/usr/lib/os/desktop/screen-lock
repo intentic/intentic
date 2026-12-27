@@ -1,5 +1,15 @@
 #!/bin/sh
 # The lock screen, only while a screen PIN is set (`ic os lock set-pin`): with none, swaylock would lock the screen with
-# nothing that opens it. The session config starts this once at login, and swayidle after the idle time.
+# nothing that opens it. The session starts this once as it begins, and `ic os power serve` before the screen goes dark.
+# It ends when the PIN was typed. A lock screen that dies is started again: sway keeps the screen locked meanwhile.
 [ -s /var/lib/intentic-os/screen-lock/pin ] || exit 0
-exec swaylock -f --config /usr/lib/os/desktop/lock.conf
+room=$XDG_RUNTIME_DIR/rest
+mkdir -p -m 700 "$room"
+exec 9> "$room/locking"
+flock -n 9 || exit 0
+while [ -S "$SWAYSOCK" ]; do
+    # It writes a line once it covers every monitor, so an empty file is a screen that is not locked yet.
+    swaylock --config /usr/lib/os/desktop/lock.conf --ready-fd 3 3> "$room/locked" 9>&- && break
+    sleep 1
+done
+rm -f "$room/locked"

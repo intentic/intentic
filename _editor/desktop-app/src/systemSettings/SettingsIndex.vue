@@ -2,9 +2,11 @@
 import { type IconName, type NavGroup, NavRail, Row, type RowTone, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { bluetooth } from "../device/intenticOs/bluetooth";
 import { cityOf, clock } from "../device/intenticOs/clock";
 import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
 import { onlineOf } from "../device/intenticOs/networkCard";
+import { power } from "../device/intenticOs/power";
 import { screenStatus } from "../device/intenticOs/screen/sandboxWindows";
 import { lock } from "../device/intenticOs/screen/security";
 import { displays, keyboard, network, sound } from "../device/intenticOs/settings";
@@ -46,6 +48,27 @@ const networkNow = computed<Standing>(() => {
             return { icon: `wifi`, now: online.name };
     }
 });
+const bluetoothNow = computed<Standing>(() => {
+    const read = bluetooth.value;
+    if (read === undefined) {
+        return { icon: `bluetooth` };
+    }
+    if (!read.adapter) {
+        return { icon: `bluetooth`, now: t(`desktop.os.settings.now.noBluetooth`) };
+    }
+    const connected = read.devices.filter((device) => device.connected);
+    if (connected.length > 0) {
+        const [only] = connected;
+        return {
+            icon: `bluetooth`,
+            now:
+                connected.length === 1 && only !== undefined
+                    ? only.name
+                    : t(`desktop.os.settings.now.connected`, { count: connected.length }, connected.length),
+        };
+    }
+    return { icon: `bluetooth`, now: read.enabled ? t(`desktop.os.settings.now.bluetoothOn`) : t(`desktop.os.settings.now.bluetoothOff`) };
+});
 const soundNow = computed<Standing>(() =>
     sound.value === undefined
         ? { icon: `volume-up` }
@@ -64,6 +87,14 @@ const displaysNow = computed<Standing>(() => {
         icon: `screen`,
         now: size === undefined || size === null ? undefined : t(`desktop.os.display.size`, { width: size.width, height: size.height }),
     };
+});
+const powerNow = computed(() => {
+    const minutes = power.value?.darkAfterMinutes;
+    return minutes === undefined
+        ? undefined
+        : minutes === null
+          ? t(`desktop.os.settings.now.neverDark`)
+          : t(`desktop.os.settings.now.darkAfter`, { count: minutes }, minutes);
 });
 const windowsNow = computed<Standing>(() => {
     if (screenStatus.value === undefined) {
@@ -90,18 +121,15 @@ const systemNow = computed<Standing>(() => {
 
 const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
     network: networkNow.value,
+    bluetooth: bluetoothNow.value,
     sound: soundNow.value,
     displays: displaysNow.value,
     input: { icon: `pointer`, now: keyboard.value === undefined ? undefined : keyboardNameOf(keyboard.value, undefined) },
+    power: { icon: `battery`, now: powerNow.value },
     clock: { icon: `clock`, now: clock.value === undefined ? undefined : cityOf(clock.value.timezone) },
     lock: {
         icon: `lock`,
-        now:
-            lock.value === undefined
-                ? undefined
-                : lock.value.enabled
-                  ? t(`desktop.os.settings.now.locksAfter`, { count: lock.value.idleMinutes }, lock.value.idleMinutes)
-                  : t(`desktop.os.settings.now.noLock`),
+        now: lock.value === undefined ? undefined : lock.value.enabled ? t(`desktop.os.settings.now.lock`) : t(`desktop.os.settings.now.noLock`),
     },
     windows: windowsNow.value,
     system: systemNow.value,
@@ -111,7 +139,7 @@ const nameOf = (each: SettingsSection): string => t(`desktop.os.settings.section
 </script>
 
 <template>
-    <div class="flex shrink-0 flex-col border-e border-line-subtle" :class="narrow ? `w-14` : `w-60`">
+    <div class="flex shrink-0 flex-col border-e border-line-subtle" :class="narrow ? `w-14` : `w-68`">
         <!-- On one line with the open section's own header (the smaller words sit on the bigger ones' baseline), and as much
              of a title bar. -->
         <div class="flex h-15 shrink-0 items-center px-5 pt-1 select-none" @mousedown="dragWindow">

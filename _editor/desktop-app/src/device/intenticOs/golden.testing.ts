@@ -16,6 +16,7 @@ import {
     IntenticOsWifiListSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import { IntenticOsPowerStateSchema } from "@intentic/sandbox-contract/schemas/intentic-os-power";
 import { IntenticOsPointerStatusSchema } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import type { ZodType } from "zod";
 
@@ -38,6 +39,7 @@ export const GOLDEN = {
     keyboardStatus: read(`keyboardStatus`, IntenticOsKeyboardStatusSchema),
     keyboardLayouts: read(`keyboardLayouts`, IntenticOsKeyboardLayoutsSchema),
     pointerStatus: read(`pointerStatus`, IntenticOsPointerStatusSchema),
+    powerState: read(`powerState`, IntenticOsPowerStateSchema),
     timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
     drives: read(`drives`, IntenticOsDrivesSchema),
     driveImport: read(`driveImport`, IntenticOsDriveImportSchema),

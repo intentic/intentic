@@ -1,8 +1,7 @@
-<!-- THE APPS OF ONE SANDBOX ON A NEW TAB, this PC's own or one the person pinned: its programs, the ones that run first.
+<!-- THE APPS OF ONE SANDBOX THE PERSON PINNED, ON A NEW TAB: its programs, the ones that run first.
      Pressed, one is a tab, or its window where the sandbox runs on this computer. -->
 <script setup lang="ts">
 import { SandboxLogo } from "@intentic/ui";
-import { useT } from "@intentic/ui/i18n";
 import type { LocalBrowserListed } from "../../../app/environments/localHost";
 import { appPath, copyPath } from "../sandboxPaths";
 import AppOnTab from "./AppOnTab.vue";
@@ -14,15 +13,13 @@ const { band, copiesTo = undefined } = defineProps<{
     copiesTo?: LocalBrowserListed | undefined;
 }>();
 const emit = defineEmits<{ go: [path: string] }>();
-
-const t = useT();
 </script>
 
 <template>
-    <section class="flex max-w-full flex-col items-center gap-2" :aria-label="band.box.own ? t(`local.browser.newTab.onThisPc`) : band.box.name">
+    <section class="flex max-w-full flex-col items-center gap-2" :aria-label="band.box.name">
         <span class="flex max-w-full items-center gap-1.5 text-xs text-muted" aria-hidden="true">
             <SandboxLogo :image="band.box.image ?? null" :name="band.box.name" :size="16" class="shrink-0" />
-            <span class="truncate">{{ band.box.own ? t(`local.browser.newTab.onThisPc`) : band.box.name }}</span>
+            <span class="truncate">{{ band.box.name }}</span>
         </span>
         <div class="flex max-w-[52.5rem] flex-wrap justify-center">
             <AppOnTab

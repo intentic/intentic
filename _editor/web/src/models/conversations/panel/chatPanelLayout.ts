@@ -1,5 +1,7 @@
-import { boolPreference } from "@intentic/ui/preference";
+import { boolPreference, definePreference } from "@intentic/ui/preference";
 import { computed, shallowRef } from "vue";
+import { isOwnSandbox } from "../../../app/environments/presence/ownSandbox";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { shownSideTabs } from "../../../workbench/side/sideViews";
 import { chatFullSlot } from "../../../workbench/window/panelSlots";
 import { reviewFocused } from "../../../workbench/window/reviewFocus";
@@ -19,8 +21,24 @@ const floating = useChatFloating();
 export const chatWide = computed(() => floating.floats.value || chatFullSlot.value !== null);
 export const chatInSidePanel = computed(() => !floating.floats.value);
 
-/** Folded into the bookmark on the window's edge (shell/side/ChatTucked.vue): the reader's own choice, kept like its width. */
-export const chatTucked = boolPreference(`ui-chat-tucked`, false);
+// The reader's own choice, kept like its width; none until they fold the chat or open it.
+const tuckChosen = definePreference<boolean | undefined>({
+    key: `ui-chat-tucked`,
+    read: (raw) => (raw === null ? undefined : raw === `1`),
+    write: (tucked) => (tucked === undefined ? null : tucked ? `1` : `0`),
+});
+const { activeSandboxId } = useSandbox();
+/**
+ * Folded into the bookmark on the window's edge (shell/side/ChatTucked.vue). In the sandbox a PC with Intentic OS came with
+ * it starts so (2026-12-27): its person asked for apps and files, and which AI plan they have is the chat's to ask, once they
+ * open it.
+ */
+export const chatTucked = computed({
+    get: () => tuckChosen.value ?? isOwnSandbox(activeSandboxId.value),
+    set: (tucked) => {
+        tuckChosen.value = tucked;
+    },
+});
 export const setChatTucked = (tucked: boolean): void => {
     chatTucked.value = tucked;
 };

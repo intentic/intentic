@@ -59,5 +59,8 @@ export const resetChoices = (facts: ResetFacts, now: number): readonly ResetChoi
     return [...named, ...unnamed]
         .filter(({ at }, index, all) => bookable(at, now) && all.findIndex((other) => sameMinute(other.at, at)) === index)
         .toSorted((left, right) => left.at - right.at)
-        .map(({ at, label }) => ({ label, later: reopen !== undefined && sameMinute(at, reopen) ? { kind: `at`, at, reopen: true } : { kind: `at`, at } }));
+        .map(({ at, label }) => ({
+            label,
+            later: reopen !== undefined && sameMinute(at, reopen) ? { kind: `at`, at, reopen: true } : { kind: `at`, at },
+        }));
 };

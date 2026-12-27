@@ -212,7 +212,13 @@ export const DEVICE_TOOLS = {
     screenshot: { effect: "read", provenance: "outside", deadline: "quick", shows: ["display", "window", "region", "marks"] },
     ui_elements: { effect: "read", provenance: "outside", deadline: "quick", shows: ["window", "query"] },
     // A press can send, buy or delete as surely as a click.
-    ui_act: { effect: "destructive", provenance: "outside", program: typedText("value", "set_value"), deadline: "quick", shows: ["element", "action"] },
+    ui_act: {
+        effect: "destructive",
+        provenance: "outside",
+        program: typedText("value", "set_value"),
+        deadline: "quick",
+        shows: ["element", "action"],
+    },
 
     // adb's listing: serial, state, model, Android version, screen size.
     android_devices: { effect: "read", provenance: "control", deadline: "quick", shows: [] },
@@ -224,7 +230,19 @@ export const DEVICE_TOOLS = {
         provenance: "outside",
         program: typedText("text", "type"),
         deadline: "quick",
-        shows: ["serial", "action", "element", "coordinate", "frame", "to", { argument: "text", inAction: "key" }, "direction", "amount", "ms", "app"],
+        shows: [
+            "serial",
+            "action",
+            "element",
+            "coordinate",
+            "frame",
+            "to",
+            { argument: "text", inAction: "key" },
+            "direction",
+            "amount",
+            "ms",
+            "app",
+        ],
     },
     android_shell: {
         effect: "destructive",
@@ -267,7 +285,11 @@ export const DEVICE_TOOLS = {
     manage_sandbox: { effect: "write", provenance: "outside", shows: ["op", "slug"] },
     // Files and history are kept, and 'rollback' returns the image an update replaced.
     swap_sandbox: { effect: "write", provenance: "outside", shows: ["op", "slug", "hash", "to"] },
-    reshape_sandbox: { effect: "write", provenance: "outside", shows: ["memoryGib", "cpus", "privileged", "gpu", "swapGib", "slug", "when", "forget"] },
+    reshape_sandbox: {
+        effect: "write",
+        provenance: "outside",
+        shows: ["memoryGib", "cpus", "privileged", "gpu", "swapGib", "slug", "when", "forget"],
+    },
     remove_sandbox: {
         effect: "destructive",
         provenance: "control",
@@ -287,7 +309,11 @@ export const DEVICE_TOOLS = {
     stack_action: { effect: "write", provenance: "outside", shows: ["name", "op"] },
     stack_logs: { effect: "read", provenance: "outside", shows: ["name", "tail"] },
     stack_inspect: { effect: "read", provenance: "outside", shows: ["name", "view", "service", "path"] },
-    deploy_stack: { effect: "write", provenance: "outside", shows: ["source", "name", "composeFile", "commit", "mode", "hooks", "health", "pins", "adopt"] },
+    deploy_stack: {
+        effect: "write",
+        provenance: "outside",
+        shows: ["source", "name", "composeFile", "commit", "mode", "hooks", "health", "pins", "adopt"],
+    },
     // Disk, memory and load numbers.
     host_stats: { effect: "read", provenance: "control", shows: [] },
 
@@ -347,6 +373,20 @@ export const DEVICE_TOOLS = {
     os_keyboard_set: { effect: "write", provenance: "control", shows: ["layout", "variant"] },
     os_pointer_status: { effect: "read", provenance: "control", shows: [] },
     os_pointer_set: { effect: "write", provenance: "control", shows: ["device", "tap", "naturalScroll", "speed", "acceleration"] },
+    os_brightness_status: { effect: "read", provenance: "control", shows: [] },
+    os_brightness_set: { effect: "write", provenance: "control", shows: ["percent"] },
+    os_bluetooth_status: { effect: "read", provenance: "outside", shows: [] },
+    os_bluetooth_scan: { effect: "read", provenance: "outside", shows: ["seconds"] },
+    // ic's sentences name the device as it names itself.
+    os_bluetooth_pair: { effect: "write", provenance: "outside", shows: ["address"] },
+    os_bluetooth_connect: { effect: "write", provenance: "outside", shows: ["address"] },
+    os_bluetooth_disconnect: { effect: "write", provenance: "outside", shows: ["address"] },
+    os_bluetooth_forget: { effect: "write", provenance: "outside", shows: ["address"] },
+    os_bluetooth_switch: { effect: "write", provenance: "control", shows: ["on"] },
+    os_power_state: { effect: "read", provenance: "control", shows: [] },
+    os_screen_rest: { effect: "write", provenance: "control", shows: ["screen"] },
+    os_sleep: { effect: "write", provenance: "control", shows: [] },
+    os_power_set: { effect: "write", provenance: "control", shows: ["darkAfterMinutes", "whenLidClosed"] },
     os_clock_status: { effect: "read", provenance: "control", shows: [] },
     os_time_zone_set: { effect: "write", provenance: "control", shows: ["zone"] },
     os_drives_list: { effect: "read", provenance: "outside", shows: [] },
@@ -457,7 +497,10 @@ export const programInCall = (tool: string, args: ProgramArguments, peer: PeerKi
  * The deadline one call runs under on the device: its own `timeoutMs`, else the tool's default, never past the maximum;
  * `quick` for a tool that answers in seconds; undefined for one bound only by the bridge's ceiling.
  */
-export const deviceDeadlineOf = (tool: string, args: DeadlineArguments): "quick" | (Pick<OwnDeadline, "ends"> & { readonly ms: number }) | undefined => {
+export const deviceDeadlineOf = (
+    tool: string,
+    args: DeadlineArguments,
+): "quick" | (Pick<OwnDeadline, "ends"> & { readonly ms: number }) | undefined => {
     const deadline = deviceRowOf(tool)?.deadline;
     if (deadline === undefined || deadline === "quick") {
         return deadline;
@@ -470,7 +513,11 @@ export const deviceDeadlineOf = (tool: string, args: DeadlineArguments): "quick"
 };
 
 const sizeOf = (value: unknown): string =>
-    Array.isArray(value) ? `<${value.length} entries>` : isRecord(value) ? `<${Object.keys(value).length} entries>` : `<${String(value).length} characters>`;
+    Array.isArray(value)
+        ? `<${value.length} entries>`
+        : isRecord(value)
+          ? `<${Object.keys(value).length} entries>`
+          : `<${String(value).length} characters>`;
 
 /** One call's arguments as the computer's audit log records them: what the tool's row shows as it was sent, the rest as how much of it there was. */
 export const auditDetail = (tool: string, args: Readonly<Record<string, unknown>>): string => {

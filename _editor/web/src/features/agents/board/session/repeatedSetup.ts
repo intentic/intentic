@@ -20,7 +20,10 @@ export interface CardSetup {
     readonly account: AccountBadge | undefined;
 }
 
-export const cardSetup = ({ provider, model, account }: Pick<FleetAgent, `provider` | `model` | `account`>, owner: SessionMark | undefined): CardSetup => ({
+export const cardSetup = (
+    { provider, model, account }: Pick<FleetAgent, `provider` | `model` | `account`>,
+    owner: SessionMark | undefined,
+): CardSetup => ({
     model: model === undefined ? providerLabel(provider) : modelLabelFor(provider, model),
     account: sessionLogin(providerAccounts.value[provider] ?? [], account, owner).badge ?? keyBadge(apiKeyName(provider)),
 });

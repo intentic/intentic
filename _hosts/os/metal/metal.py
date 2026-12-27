@@ -479,12 +479,20 @@ def cmd_update(pc, a):
     who = pc.need("target")
     status = json.loads(pc.run("os status"))["Status"]
     before = status["release"]["version"]
-    say(f"sending {version} beside {before}")
-    to = "/var/tmp/metal-update"
-    pc.run(f"mkdir -p {to}")
-    for f in ("release.json", "release.sig", "release.slh.sig", "kernel.efi", "root.img"):
+    to, offered = "/var/tmp/metal-update", ("release.json", "release.sig", "release.slh.sig")
+    for f in offered:
         if not (folder / f).exists():
             raise Wrong(f"{folder} has no {f}: a release is signed (test/make-images.sh)")
+    # The offer without the system first: what the PC has against it, a key it does not know above all, it says of that much,
+    # and the rest is half an hour's copying.
+    pc.run(f"rm -rf {to}-offer; mkdir -p {to} {to}-offer")
+    for f in offered:
+        carry(pc, folder / f, f"{to}-offer/{f}")
+    said = pc.run(f"os stage {to}-offer; mv {to}-offer/* {to}/; rmdir {to}-offer")
+    if "the release has no kernel" not in said:
+        raise Wrong(f"it would be refused: {said}")
+    say(f"sending {version} beside {before}")
+    for f in ("kernel.efi", "root.img"):
         carry(pc, folder / f, f"{to}/{f}")
     said = pc.run(f"os stage {to}; rm -rf {to}", timeout=900)
     if said != '"Done"':

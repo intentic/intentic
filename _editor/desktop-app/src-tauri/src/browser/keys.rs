@@ -11,6 +11,7 @@ pub enum Key {
     PageDown,
     Left,
     Right,
+    F3,
     F5,
     F6,
     F9,
@@ -26,6 +27,7 @@ impl Key {
             0x22 => Key::PageDown,
             0x25 => Key::Left,
             0x27 => Key::Right,
+            0x72 => Key::F3,
             0x74 => Key::F5,
             0x75 => Key::F6,
             0x78 => Key::F9,
@@ -65,6 +67,11 @@ pub enum Chord {
     Dark,
     /// Read this page as a document, or see it as it is (reading.rs).
     Read,
+    /// Look for words in this page (find.rs).
+    Find,
+    /// To the next place they stand at.
+    FindNext,
+    FindPrevious,
 }
 
 /// Whether `key`, pressed for `chord`, is the browser's in a sandbox too, which has uses of its own for the rest: Ctrl+W
@@ -81,6 +88,18 @@ pub fn leaves_a_sandbox(key: Key, chord: Chord) -> bool {
                 | Chord::Nth(_)
                 | Chord::Sandbox(_)
         )
+}
+
+/// Whether the page has the press that asks for `chord` first, and the browser only what the page leaves: many a site looks
+/// for words with a field of its own.
+pub fn is_left_over(chord: Chord) -> bool {
+    matches!(chord, Chord::Find | Chord::FindNext | Chord::FindPrevious)
+}
+
+/// Whether `key`, so held, is such a press.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub fn is_left_by_page(key: Key, held: Held) -> bool {
+    chord(key, held).is_some_and(is_left_over)
 }
 
 /// What a press asks of the browser, or nothing: then it is the page's.
@@ -101,6 +120,9 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         (Key::Char('b'), true, true, false) => Chord::BookmarksBar,
         (Key::Char('d'), false, true, true) => Chord::Dark,
         (Key::F9, false, false, false) => Chord::Read,
+        (Key::Char('f'), true, false, false) => Chord::Find,
+        (Key::Char('g'), true, false, false) | (Key::F3, false, false, false) => Chord::FindNext,
+        (Key::Char('g'), true, true, false) | (Key::F3, false, true, false) => Chord::FindPrevious,
         (Key::Tab | Key::PageDown, true, false, false) => Chord::Along(1),
         (Key::Tab, true, true, false) | (Key::PageUp, true, false, false) => Chord::Along(-1),
         (Key::Char(digit @ '1'..='9'), true, false, false) => Chord::Nth(digit as u8 - b'0'),
@@ -156,6 +178,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_has_the_keys_that_look_for_words_before_the_browser_does() {
+        let shift = Held {
+            shift: true,
+            ..Held::default()
+        };
+        for (key, held, asks) in [
+            (Key::Char('f'), CTRL, Chord::Find),
+            (Key::F3, Held::default(), Chord::FindNext),
+            (Key::F3, shift, Chord::FindPrevious),
+            (Key::Char('g'), CTRL, Chord::FindNext),
+            (Key::Char('g'), CTRL_SHIFT, Chord::FindPrevious),
+        ] {
+            assert_eq!(chord(key, held), Some(asks), "{key:?}");
+            assert!(is_left_over(asks), "{key:?}");
+            // It has a search of its own.
+            assert!(!leaves_a_sandbox(key, asks), "{key:?}");
+        }
+        assert!(!is_left_over(Chord::CloseTab));
+    }
+
+    #[test]
     fn a_sandbox_keeps_every_key_but_those_that_leave_it() {
         for (key, held) in [
             (Key::Char('t'), CTRL),
@@ -206,7 +249,7 @@ mod tests {
                 assert_eq!(chord(key, held), None, "{key:?} {held:?}");
             }
         }
-        for key in ['c', 'v', 'k', 's', 'b', 'f', '0'] {
+        for key in ['c', 'v', 'k', 's', 'b', '0'] {
             assert_eq!(chord(Key::Char(key), CTRL), None, "{key}");
         }
     }

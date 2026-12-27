@@ -7,6 +7,8 @@
 # BASE                     the `base` program
 # PARTS                    a folder laid over the root: Docker, nft, mkfs.xfs, certificates (../nix)
 # OS_FIRMWARE              every firmware file there is; those this kernel's drivers name are taken (left out: none)
+# NVIDIA, NVIDIA_MODULES   NVIDIA's driver: what is laid over the root, and its modules for this kernel (../nix/nvidia.nix,
+#                          ../kernel/build-nvidia.sh; left out: nouveau drives what it can of every NVIDIA card)
 # IC                       the `ic` program (left out: a machine that runs containers and knows nothing of sandboxes)
 # OS_EDITION, OS_VERSION, OS_CHANNEL, OS_REPOSITORY
 # DESKTOP, DESKTOP_PATHS   with OS_EDITION=desktop, its programs and the list of everything they need (../nix/desktop.nix)
@@ -33,6 +35,7 @@ ln -s bin "$root/usr/sbin"; ln -s var/home "$root/home"
 cp -a "$PARTS/." "$root/"
 chmod -R u+w "$root"
 cp -a "$here/root/." "$root/"
+if [ -n "${NVIDIA:-}" ]; then cp -a "$NVIDIA/." "$root/"; chmod -R u+w "$root/usr"; fi
 if [ "${OS_EDITION:-server}" = desktop ]; then
   mkdir -p "$root/nix/store"
   xargs cp -a -t "$root/nix/store" < "$DESKTOP_PATHS"
@@ -66,9 +69,17 @@ if [ -n "${OS_HARNESS:-}" ]; then
 fi
 version=$(ls "$KERNEL_OUT/mods/lib/modules")
 cp -a "$KERNEL_OUT/mods/lib/modules/$version" "$root/usr/lib/modules/"
+if [ -n "${NVIDIA:-}" ]; then
+  install -D -m 0644 -t "$root/usr/lib/modules/$version/kernel/drivers/nvidia" "$NVIDIA_MODULES"/*.ko
+  depmod -b "$root" "$version"
+  # They ask for every card of NVIDIA's. The base gives them those they can drive.
+  sed -i -E '/ nvidia(_[a-z]+)?$/d' "$root/usr/lib/modules/$version/modules.alias"
+  cat "$NVIDIA_MODULES/aliases" >> "$root/usr/lib/modules/$version/modules.alias"
+fi
 # The base reads modules.dep and modules.alias; the rest is for programs that are not here.
 (cd "$root/usr/lib/modules/$version" && rm -rf build source ./*.bin modules.symbols modules.devname modules.builtin.modinfo modules.order)
-[ -z "${OS_FIRMWARE:-}" ] || python3 "$here/firmware.py" "$root/usr/lib/modules/$version" "$OS_FIRMWARE" "$root/usr/lib/firmware"
+[ -z "${OS_FIRMWARE:-}" ] || python3 "$here/firmware.py" "$root/usr/lib/modules/$version" "$OS_FIRMWARE" "$root/usr/lib/firmware" \
+  ${NVIDIA:+'nvidia/(tu|ga|ad|gh|gb)[0-9a-z]+/|nvidia/[0-9]'}
 ln -s /run/os/resolv.conf "$root/etc/resolv.conf"
 ln -s /run/os/machine-id "$root/etc/machine-id"
 ln -s /var/lib/os/localtime "$root/etc/localtime"

@@ -1,0 +1,31 @@
+namespace base
+
+test "every step of the slider is another light, from a dim one to all of it" {
+    for most in [15u64, 100, 255, 937, 24_000, 96_000] {
+        for linear in [true, false] {
+            assert light_for(1, most, linear) > 0 && light_for(100, most, linear) == most
+            for p in 2..101 { assert light_for(p, most, linear) >= light_for(p - 1, most, linear) }
+            // A chip with a hundred steps or more has one for each level.
+            if most >= 24_000 { for p in 1..101 { assert level_of(light_for(p, most, linear), most, linear) == p } }
+        }
+    }
+}
+
+test "half of the slider looks half as bright, which is a quarter of the light" {
+    assert light_for(50, 24_000, true) == 6060
+    assert light_for(50, 24_000, false) == 12_000
+    // As it stood on a laptop a person had set.
+    assert level_of(8376, 24_000, true) == 59
+}
+
+test "no level is black, whatever is asked" {
+    assert light_for(0, 24_000, true) == 240 && light_for(500, 24_000, true) == 24_000
+    assert light_for(1, 15, true) == 1 && light_for(1, 1, true) == 1
+}
+
+test "a screen that is turned down is darker and still lit" {
+    assert dimmed_light(24_000, 24_000) == 8000
+    assert dimmed_light(300, 24_000) == 240
+    // Darker than our own darkest, as firmware may leave it.
+    assert dimmed_light(100, 24_000) == 100
+}

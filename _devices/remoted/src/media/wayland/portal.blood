@@ -138,7 +138,7 @@ pub fn start(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || -
 }
 
 /// Names for the portal's objects of one session.
-priv fn handle(asking: Asking, what: str) -> remoted.media.wayland.dbus.Value { .Str("intentic_${what}_${asking.pid}") }
+priv fn handle(asking: Asking, what: str) -> dbus_wire.Value { .Str("intentic_${what}_${asking.pid}") }
 
 priv fn begin(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || -> bool) -> Session needs { System, std.Log } fails { Refusal } {
     for (interface, member) in [(REQUEST, "Response"), (SESSION, "Closed")] {
@@ -148,7 +148,7 @@ priv fn begin(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || 
     }
     // A program outside a sandbox has no app id the portal can keep its permission under. Where the portal can register one, do.
     let _ = try b.ask(
-        PATH, "org.freedesktop.host.portal.Registry", "Register", [.Str("dev.intentic.Remoted"), remoted.media.wayland.dbus.options([])], is_over,
+        PATH, "org.freedesktop.host.portal.Registry", "Register", [.Str("dev.intentic.Remoted"), dbus_wire.options([])], is_over,
     )
     let .Some(cast_version) = property(mut b, CAST, "version", is_over)? else {
         fail .Failed { why: "the desktop portal has no ScreenCast here (xdg-desktop-portal and its backend for this desktop are needed)" }
@@ -162,32 +162,32 @@ priv fn begin(mut b: remoted.media.wayland.bus.Bus, asking: Asking, is_over: || 
     let through: str = if is_remote { REMOTE } else { CAST }
     let restore: Option<str> = if asking.token_file is .Some(file) { read_token(file) } else { .None }
 
-    let created: remoted.media.wayland.dbus.Value = request(
+    let created: dbus_wire.Value = request(
         mut b, through, "CreateSession", [],
         [("handle_token", handle(asking, "create")), ("session_handle_token", handle(asking, "session"))], is_over,
     )?
     let session: str = if created.at("session_handle") is .Some(v) { v.text() ?? "" } else { "" }
     if !is_path(session) { fail .Failed { why: "the desktop portal made no session" } }
 
-    let lasting: Vec<(str, remoted.media.wayland.dbus.Value)> = []
+    let lasting: Vec<(str, dbus_wire.Value)> = []
     if persists {
         lasting.push(("persist_mode", .U32(PERSIST_UNTIL_REVOKED)))
         if restore is .Some(token) { lasting.push(("restore_token", .Str(token.clone()))) }
     }
     if is_remote {
-        let options: Vec<(str, remoted.media.wayland.dbus.Value)> = [("handle_token", handle(asking, "devices")), ("types", .U32(KEYBOARD_AND_POINTER))]
+        let options: Vec<(str, dbus_wire.Value)> = [("handle_token", handle(asking, "devices")), ("types", .U32(KEYBOARD_AND_POINTER))]
         for one in lasting { options.push(one.clone()) }
         let _ = request(mut b, REMOTE, "SelectDevices", [.Path(session.clone())], options, is_over)?
     }
-    let options: Vec<(str, remoted.media.wayland.dbus.Value)> = [
+    let options: Vec<(str, dbus_wire.Value)> = [
         ("handle_token", handle(asking, "sources")), ("types", .U32(SOURCE_MONITOR)), ("multiple", .Bool(false)), ("cursor_mode", .U32(cursor)),
     ]
     if !is_remote { for one in lasting { options.push(one.clone()) } }
     let _ = request(mut b, CAST, "SelectSources", [.Path(session.clone())], options, is_over)?
-    let begun: std.Result<remoted.media.wayland.dbus.Value, Refusal> = try request(
+    let begun: std.Result<dbus_wire.Value, Refusal> = try request(
         mut b, through, "Start", [.Path(session.clone()), .Str("")], [("handle_token", handle(asking, "start"))], is_over,
     )
-    let started: remoted.media.wayland.dbus.Value = match begun {
+    let started: dbus_wire.Value = match begun {
         .Ok(results) => results.clone(),
         .Err(e) => {
             // A token the portal no longer takes would ask every time: the next try asks once and keeps the new one.
@@ -218,7 +218,7 @@ fn is_path(path: str) -> bool {
 
 /// A number the portal says of itself. None where it does not have it.
 priv fn property(mut b: remoted.media.wayland.bus.Bus, interface: str, name: str, is_over: || -> bool) -> Option<u32> needs { System } fails { Refusal } {
-    let said: std.Result<Vec<remoted.media.wayland.dbus.Value>, remoted.media.wayland.bus.Unanswered> =
+    let said: std.Result<Vec<dbus_wire.Value>, remoted.media.wayland.bus.Unanswered> =
         try b.ask(PATH, "org.freedesktop.DBus.Properties", "Get", [.Str(interface.clone()), .Str(name.clone())], is_over)
     match said {
         .Ok(body) => if !body.is_empty() && body[0] is .Variant(of) && of.len() == 1 { of[0].number() } else { .None },
@@ -230,21 +230,21 @@ priv fn property(mut b: remoted.media.wayland.bus.Bus, interface: str, name: str
 /// Calls a portal method that answers through a Request, and waits for its Response, as long as the person takes to answer a
 /// dialog. What it says, a dictionary.
 priv fn request(
-    mut b: remoted.media.wayland.bus.Bus, interface: str, member: str, before: [remoted.media.wayland.dbus.Value],
-    options: [(str, remoted.media.wayland.dbus.Value)], is_over: || -> bool,
-) -> remoted.media.wayland.dbus.Value needs { System } fails { Refusal } {
+    mut b: remoted.media.wayland.bus.Bus, interface: str, member: str, before: [dbus_wire.Value],
+    options: [(str, dbus_wire.Value)], is_over: || -> bool,
+) -> dbus_wire.Value needs { System } fails { Refusal } {
     b.forget_signals()
-    let body: Vec<remoted.media.wayland.dbus.Value> = [v.clone() for v in before]
-    body.push(remoted.media.wayland.dbus.options([o.clone() for o in options]))
-    let asked: std.Result<Vec<remoted.media.wayland.dbus.Value>, remoted.media.wayland.bus.Unanswered> =
+    let body: Vec<dbus_wire.Value> = [v.clone() for v in before]
+    body.push(dbus_wire.options([o.clone() for o in options]))
+    let asked: std.Result<Vec<dbus_wire.Value>, remoted.media.wayland.bus.Unanswered> =
         try b.ask(PATH, interface, member, body, is_over)
     let path: str = match asked {
         .Ok(said) => if said.is_empty() { "" } else { said[0].text() ?? "" },
         .Err(e) => fail failed(e),
     }
     while true {
-        let heard: std.Result<Option<remoted.media.wayland.dbus.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(is_over)
-        let m: remoted.media.wayland.dbus.Message = match heard {
+        let heard: std.Result<Option<dbus_wire.Message>, remoted.media.wayland.bus.Unanswered> = try b.listen(is_over)
+        let m: dbus_wire.Message = match heard {
             .Ok(.Some(m)) => m.clone(),
             .Ok(.None) => continue,
             .Err(.Lost { .. }) => fail .Failed { why: "the desktop portal never answered $member" },
@@ -261,7 +261,7 @@ priv fn request(
 }
 
 /// `streams`: `a(ua{sv})`, each a PipeWire node and its `position` and `size`.
-fn parse_streams(v: remoted.media.wayland.dbus.Value) -> Vec<Stream> {
+fn parse_streams(v: dbus_wire.Value) -> Vec<Stream> {
     let out: Vec<Stream> = []
     let .Array { items, .. } = v else { return out }
     for item in items {
@@ -273,7 +273,7 @@ fn parse_streams(v: remoted.media.wayland.dbus.Value) -> Vec<Stream> {
     out
 }
 
-priv fn pair_at(of: remoted.media.wayland.dbus.Value, name: str) -> (i32, i32) {
+priv fn pair_at(of: dbus_wire.Value, name: str) -> (i32, i32) {
     if of.at(name) is .Some(v) { v.pair() ?? (0, 0) } else { (0, 0) }
 }
 
@@ -282,7 +282,7 @@ priv fn pair_at(of: remoted.media.wayland.dbus.Value, name: str) -> (i32, i32) {
 /// A PipeWire remote for the session's streams.
 pub fn Session.pipewire(s: Session, mut b: remoted.media.wayland.bus.Bus, is_over: || -> bool) -> std.Result<remoted.media.wayland.bus.Handed, str>
     needs { System } {
-    let body: Vec<remoted.media.wayland.dbus.Value> = [.Path(s.handle.clone()), remoted.media.wayland.dbus.options([])]
+    let body: Vec<dbus_wire.Value> = [.Path(s.handle.clone()), dbus_wire.options([])]
     let asked: std.Result<Option<remoted.media.wayland.bus.Handed>, remoted.media.wayland.bus.Unanswered> =
         try b.ask_fd(PATH, CAST, "OpenPipeWireRemote", body, is_over)
     match move asked {
@@ -296,14 +296,14 @@ pub fn Session.pipewire(s: Session, mut b: remoted.media.wayland.bus.Bus, is_ove
 pub fn Session.close(s: Session, mut b: remoted.media.wayland.bus.Bus) needs { System } { let _ = try b.tell(s.handle, SESSION, "Close", []) }
 
 /// Whether the signal says that the session was closed: the person stopped sharing.
-pub fn Session.is_closed_by(s: Session, m: remoted.media.wayland.dbus.Message) -> bool {
+pub fn Session.is_closed_by(s: Session, m: dbus_wire.Message) -> bool {
     m.interface == SESSION && m.member == "Closed" && m.path == s.handle
 }
 
 /// Passes on what a viewer did, behind what was passed on before: `rest` is what follows the session and the options.
-pub fn Session.notify(s: Session, mut b: remoted.media.wayland.bus.Bus, member: str, rest: [remoted.media.wayland.dbus.Value], is_over: || -> bool)
+pub fn Session.notify(s: Session, mut b: remoted.media.wayland.bus.Bus, member: str, rest: [dbus_wire.Value], is_over: || -> bool)
     needs { System } {
-    let body: Vec<remoted.media.wayland.dbus.Value> = [.Path(s.handle.clone()), remoted.media.wayland.dbus.options([])]
+    let body: Vec<dbus_wire.Value> = [.Path(s.handle.clone()), dbus_wire.options([])]
     for one in rest { body.push(one.clone()) }
     let _ = try b.tell_in_order(PATH, REMOTE, member, body, is_over)
 }

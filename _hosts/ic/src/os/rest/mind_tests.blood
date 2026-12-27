@@ -1,0 +1,144 @@
+namespace ic.os.rest
+
+/// What a mind does about these, a second apart from each other and long after the machine started.
+fn all_of(mut mind: Mind, happened: [Happened]) -> Vec<Vec<Step>> {
+    let steps: Vec<Vec<Step>> = []
+    let at = std.num.max(mind.dark_at, mind.lit_at ?? 0) + 100_000
+    for what in happened {
+        at += 3000
+        steps.push(mind.turn(what, at, NOW + at))
+    }
+    steps
+}
+
+const NOW: u64 = 1_800_000_000_000
+const MINUTE: u64 = 60_000
+const RESTS: [Step; 2] = [.Lock, .Dark]
+
+test "nobody there locks the screen and darkens it and a touch brings it back" {
+    let mind = Mind {}
+    assert mind.watches() is .None
+    assert all_of(mut mind, [.Idle, .Busy]) == [RESTS[..].to_vec(), [.Light]]
+    // The button does the same by hand, and lights it again.
+    assert all_of(mut mind, [.Pressed, .Pressed, .Rest, .Touched]) == [RESTS[..].to_vec(), [.Light], RESTS[..].to_vec(), [.Light]]
+}
+
+test "the hand that turned the screen off does not turn it on again" {
+    let mind = Mind {}
+    let _ = mind.turn(.Rest, 10_000, NOW)
+    assert mind.watches() == .Some(PAUSE_MS)
+    assert mind.turn(.Touched, 11_000, NOW).is_empty() && mind.dark
+    assert mind.turn(.Touched, 12_500, NOW) == [.Light]
+}
+
+test "the button is a key too and one press is one thing" {
+    let mind = Mind {}
+    let _ = mind.turn(.Rest, 10_000, NOW)
+    assert mind.turn(.Touched, 20_000, NOW) == [.Light]
+    assert mind.turn(.Pressed, 20_050, NOW).is_empty()
+    assert mind.turn(.Pressed, 25_000, NOW) == RESTS
+}
+
+test "a lock screen nobody types at goes dark again unless the screen is never to" {
+    let mind = Mind { locked: true }
+    assert mind.watches() == .Some(LOCKED_LIT_MS)
+    assert all_of(mut mind, [.Untouched]) == [RESTS[..].to_vec()]
+    let always = Mind { locked: true, choices: Choices { dark_after: .None } }
+    assert always.watches() is .None
+}
+
+test "a call keeps the screen on until it ends" {
+    let mind = Mind {}
+    assert all_of(mut mind, [.Call { yes: true }, .Idle, .Call { yes: false }]) == [[], [], RESTS[..].to_vec()]
+}
+
+test "the lid darkens the only screen and turns off its own beside another" {
+    let alone = Mind {}
+    assert all_of(mut alone, [.Lid { closed: true, first: false }, .Touched, .Lid { closed: false, first: false }])
+        == [RESTS[..].to_vec(), [], [.Light]]
+    let docked = Mind { docked: true }
+    assert all_of(mut docked, [.Lid { closed: true, first: false }, .Lid { closed: false, first: false }]) == [[.PanelOff], [.PanelOn]]
+    // The cable is pulled with the lid closed: nobody is left with a screen.
+    let pulled = Mind { docked: true }
+    let steps = all_of(mut pulled, [.Lid { closed: true, first: false }, .Docked { yes: false }, .Docked { yes: true }])
+    assert steps == [[.PanelOff], [.PanelOn, .Lock, .Dark], [.PanelOff, .Light]]
+}
+
+test "a monitor that lets go of its cable in the dark comes back with a touch" {
+    let mind = Mind { docked: true }
+    let steps = all_of(mut mind, [.Lid { closed: true, first: false }, .Idle, .Docked { yes: false }, .Touched, .Docked { yes: true }])
+    assert steps == [[.PanelOff], RESTS[..].to_vec(), [.PanelOn], [.Light], [.PanelOff]]
+}
+
+test "the lid puts the machine to sleep only where its owner said so and a person ends that" {
+    let sleeps = Choices { lid_sleeps: true }
+    let mind = Mind { choices: sleeps }
+    let _ = all_of(mut mind, [.Lid { closed: true, first: false }])
+    assert mind.away is .Some(away) && away.by_lid && !away.at_quiet
+    let _ = all_of(mut mind, [.Touched])
+    assert mind.away is .Some(_)
+    let _ = all_of(mut mind, [.Lid { closed: false, first: false }])
+    assert mind.away is .None && !mind.dark
+    let resting = Mind {}
+    let _ = all_of(mut resting, [.Lid { closed: true, first: false }])
+    assert resting.away is .None
+    // One started with its lid closed was started to work.
+    let started = Mind { choices: sleeps }
+    assert all_of(mut started, [.Lid { closed: true, first: true }]) == [RESTS[..].to_vec()]
+    assert started.away is .None
+}
+
+test "a machine its own clock woke stays dark and one a person woke is lit until they touch it" {
+    let mind = Mind {}
+    let _ = all_of(mut mind, [.Sleep { at_quiet: false }])
+    assert mind.woke(false, 200_000, NOW).is_empty() && mind.dark
+    assert mind.away is .Some(away) && away.woke == .Some(NOW)
+    assert mind.woke(true, 300_000, NOW) == [.Light]
+    // Whoever it was may have gone.
+    assert mind.away is .Some(_)
+    let _ = mind.turn(.Touched, 300_100, NOW)
+    assert mind.away is .None
+    // A knock on a closed laptop is nobody.
+    let shut = Mind { choices: Choices { lid_sleeps: true } }
+    let _ = all_of(mut shut, [.Lid { closed: true, first: false }])
+    assert shut.woke(true, 200_000, NOW).is_empty() && shut.dark
+}
+
+test "a sleep that was asked for starts at once and ends ahead of what is due" {
+    let away = Away { since: NOW }
+    assert away.next(NOW, Work {}, false, .None) == .Sleep { until: .None }
+    let busy = Work { working: true, unheard: true, due: .Some(NOW + 60 * MINUTE) }
+    assert away.next(NOW, busy, false, .None) == .Sleep { until: .Some(NOW + 60 * MINUTE - LEAD_MS) }
+    // An agent that asks is at work itself.
+    let polite = Away { since: NOW, at_quiet: true }
+    assert polite.next(NOW, busy, false, .None) == .Wait { ms: LOOK_MS, holds: .Work }
+    assert polite.next(NOW, Work {}, false, .None) == .Sleep { until: .None }
+}
+
+test "nothing sleeps over an update or over what is due in a moment" {
+    let away = Away { since: NOW }
+    assert away.next(NOW, Work { held: true }, false, .None) == .Wait { ms: LOOK_MS, holds: .Update }
+    assert away.next(NOW, Work { due: .Some(NOW + 2 * MINUTE) }, false, .None) is .Wait { holds: .Due, .. }
+    // Due a moment ago, it has the time to begin; long ago, it is over.
+    assert away.next(NOW, Work { due: .Some(NOW - MINUTE) }, false, .None) is .Wait { holds: .Due, .. }
+    assert away.next(NOW, Work { due: .Some(NOW - 10 * MINUTE) }, false, .None) == .Sleep { until: .None }
+}
+
+test "awake by its clock it waits for the work to end and sleeps again" {
+    let away = Away { since: NOW, woke: .Some(NOW) }
+
+    assert away.next(NOW + 0, Work {}, false, .None) == .Wait { ms: AWAKE_MS, holds: .Woken }
+    assert away.next(NOW + 2 * MINUTE, Work { working: true }, false, .None) == .Wait { ms: LOOK_MS, holds: .Work }
+    // A sandbox says nothing for the first minutes after a sleep, and one that never does holds nothing for good.
+    assert away.next(NOW + 2 * MINUTE, Work { unheard: true }, false, .None) == .Wait { ms: LOOK_MS, holds: .Work }
+    assert away.next(NOW + 5 * MINUTE, Work { unheard: true }, false, .None) == .Sleep { until: .None }
+    // Lit, a person may still be coming.
+    assert away.next(NOW + MINUTE, Work {}, true, .None) == .Wait { ms: MINUTE, holds: .Woken }
+}
+
+test "on its battery it is looked at before it can be empty" {
+    let away = Away { since: NOW }
+    assert away.next(NOW, Work {}, false, .Some(80)) == .Sleep { until: .Some(NOW + 240 * MINUTE) }
+    assert away.next(NOW, Work { due: .Some(NOW + 30 * MINUTE) }, false, .Some(15)) == .Sleep { until: .Some(NOW + 30 * MINUTE - LEAD_MS) }
+    assert looks_after(5) < looks_after(15)
+}

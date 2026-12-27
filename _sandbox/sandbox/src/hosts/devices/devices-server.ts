@@ -18,6 +18,9 @@ import { hostSummaries } from "../host-peer.js";
 
 // The argument every devices tool takes, naming the computer by its card id.
 const DEVICE_ARGUMENT = "device";
+// What a tool's own `device` is called here (a USB drive's /dev/sdb1, "touchpad"): two arguments of one name left a schema
+// that requires `device` twice, which the model's API refuses, and os_drive_* and os_pointer_set were in no turn (2026-12-27).
+const OWN_DEVICE_ARGUMENT = "target";
 
 // Agents reach for Bash's `timeout` on run_command, whose deadline is `timeoutMs` (2026-11-16): taken as the same
 // milliseconds here, so a device agent of any version reads it.
@@ -30,7 +33,11 @@ export interface DevicesTarget {
 
 export interface DevicesDeps {
     // One card's own bridge: what a per-card server answered before.
-    readonly device: (target: { readonly kind: "device"; readonly id: string }, message: RpcMessage, call: MountCall) => Promise<RpcMessage | undefined>;
+    readonly device: (
+        target: { readonly kind: "device"; readonly id: string },
+        message: RpcMessage,
+        call: MountCall,
+    ) => Promise<RpcMessage | undefined>;
     // The granted cards with any side holding a socket now, for an error that names where a call could go.
     readonly connected: (ids: readonly string[]) => Promise<readonly string[]>;
     // One line per granted card (its OS and environments), said once in the server's instructions.
@@ -71,8 +78,15 @@ const withDevice = (tool: ListedTool, ids: readonly string[], on: readonly strin
     const device = { type: "string", enum: [...ids], ...opt("description", on.length < ids.length ? `Only on ${on.join(", ")}.` : undefined) };
     const aliased = TIMEOUT_ALIASED.has(tool.name) && schema.properties?.["timeoutMs"] !== undefined;
     const timeout = { type: "integer", exclusiveMinimum: 0, description: "Same as timeoutMs, in milliseconds." };
-    const properties = { [DEVICE_ARGUMENT]: device, ...schema.properties, ...opt("timeout", aliased ? timeout : undefined) };
-    return { ...tool, inputSchema: { type: "object", ...schema, properties, required: [DEVICE_ARGUMENT, ...(schema.required ?? [])] } };
+    const { [DEVICE_ARGUMENT]: ownDevice, ...others } = schema.properties ?? {};
+    const properties = {
+        [DEVICE_ARGUMENT]: device,
+        ...opt(OWN_DEVICE_ARGUMENT, ownDevice),
+        ...others,
+        ...opt("timeout", aliased ? timeout : undefined),
+    };
+    const required = (schema.required ?? []).map((name) => (name === DEVICE_ARGUMENT ? OWN_DEVICE_ARGUMENT : name));
+    return { ...tool, inputSchema: { type: "object", ...schema, properties, required: [DEVICE_ARGUMENT, ...required] } };
 };
 
 // The union of what each device lists, first listing first; a tool only some devices have says which.
@@ -143,7 +157,11 @@ const cardListing = async (deps: DevicesDeps, id: string, message: RpcMessage, c
     const remembered = toolsOf(deps.remembered(id));
     deps.unlisted(id, `${reason}; ${remembered === undefined ? "left out of the listing" : "listed from what it said last"}`);
     const said = "answer" in settled ? settled.answer : undefined;
-    const failure: RpcMessage = said ?? { jsonrpc: "2.0", id: message.id ?? null, error: { code: -32000, message: `"${id}" did not list its tools: ${reason}.` } };
+    const failure: RpcMessage = said ?? {
+        jsonrpc: "2.0",
+        id: message.id ?? null,
+        error: { code: -32000, message: `"${id}" did not list its tools: ${reason}.` },
+    };
     return { id, tools: remembered, failure };
 };
 
@@ -166,28 +184,47 @@ const instructionsOf = (lines: readonly string[]): string =>
     `and it is never docker cp through run_command. A build, a test or a GPU run of this checkout on a computer is \`devices exec <device> -- <command>\`: ` +
     `a mirror of the checkout kept there by content hash, the output streamed back, results brought home with --fetch.\n${lines.map((line) => `- ${line}`).join("\n")}`;
 
-// The call as the named card's bridge reads it: `device` taken out, run_command's `timeout` read as timeoutMs.
-const forwardedCall = (message: RpcMessage, params: z.infer<typeof CallParams>): RpcMessage => {
-    const { [DEVICE_ARGUMENT]: _named, ...rest } = params.arguments ?? {};
+// Whether any card lists this tool with a `device` of its own, which only the listing it last sent says.
+const hasOwnDevice = (deps: DevicesDeps, ids: readonly string[], name: string): boolean =>
+    ids.some(
+        (id) =>
+            toolsOf(deps.remembered(id))?.some((tool) => tool.name === name && tool.inputSchema?.properties?.[DEVICE_ARGUMENT] !== undefined) ===
+            true,
+    );
+
+// The call as the named card's bridge reads it: `device` taken out and the tool's own put back under that name, and
+// run_command's `timeout` read as timeoutMs.
+const forwardedCall = (message: RpcMessage, params: z.infer<typeof CallParams>, ownDevice: boolean): RpcMessage => {
+    const { [DEVICE_ARGUMENT]: _named, ...given } = params.arguments ?? {};
+    const { [OWN_DEVICE_ARGUMENT]: own, ...others } = given;
+    const rest = ownDevice && own !== undefined ? { ...others, [DEVICE_ARGUMENT]: own } : given;
     const { timeout, ...kept } = rest;
-    const args = TIMEOUT_ALIASED.has(params.name) && timeout !== undefined && kept["timeoutMs"] === undefined ? { ...kept, timeoutMs: timeout } : rest;
+    const args =
+        TIMEOUT_ALIASED.has(params.name) && timeout !== undefined && kept["timeoutMs"] === undefined ? { ...kept, timeoutMs: timeout } : rest;
     return { ...message, params: { ...params, arguments: args } };
 };
 
 const callTool = async (deps: DevicesDeps, ids: readonly string[], message: RpcMessage, call: MountCall): Promise<RpcMessage | undefined> => {
     const params = CallParams.safeParse(message.params);
     if (!params.success) {
-        return message.id === undefined ? undefined : { jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "tools/call needs a tool name" } };
+        return message.id === undefined
+            ? undefined
+            : { jsonrpc: "2.0", id: message.id, error: { code: -32602, message: "tools/call needs a tool name" } };
     }
     const named = z.string().safeParse(params.data.arguments?.[DEVICE_ARGUMENT]);
     // Card ids are lower-case slugs; a model's "ROG" means rog.
     const id = named.success ? ids.find((candidate) => candidate.toLowerCase() === named.data.toLowerCase()) : undefined;
     if (id === undefined) {
         const connected = await deps.connected(ids);
-        const said = named.success ? `No connected computer is named "${named.data}".` : `${params.data.name} needs \`${DEVICE_ARGUMENT}\`: which computer to act on.`;
-        return errorResult(message, `${said} Connected now: ${listOf(connected)}${connected.length < ids.length ? `; granted to this turn: ${listOf(ids)}` : ""}.`);
+        const said = named.success
+            ? `No connected computer is named "${named.data}".`
+            : `${params.data.name} needs \`${DEVICE_ARGUMENT}\`: which computer to act on.`;
+        return errorResult(
+            message,
+            `${said} Connected now: ${listOf(connected)}${connected.length < ids.length ? `; granted to this turn: ${listOf(ids)}` : ""}.`,
+        );
     }
-    const answer = await deps.device({ kind: "device", id }, forwardedCall(message, params.data), call);
+    const answer = await deps.device({ kind: "device", id }, forwardedCall(message, params.data, hasOwnDevice(deps, ids, params.data.name)), call);
     if (answer?.error === undefined) {
         return answer;
     }
@@ -195,7 +232,9 @@ const callTool = async (deps: DevicesDeps, ids: readonly string[], message: RpcM
     const connected = await deps.connected(ids);
     const others = connected.filter((other) => other !== id);
     const error = z.looseObject({ message: z.string() }).safeParse(answer.error);
-    return error.success && others.length > 0 ? { ...answer, error: { ...error.data, message: `${error.data.message} Connected now: ${listOf(others)}.` } } : answer;
+    return error.success && others.length > 0
+        ? { ...answer, error: { ...error.data, message: `${error.data.message} Connected now: ${listOf(others)}.` } }
+        : answer;
 };
 
 /** The devices server's endpoint: answers the handshake itself, merges the cards' tool lists, routes each call by `device`. */
@@ -222,7 +261,9 @@ export const createDevicesEndpoint =
                 return { jsonrpc: "2.0", id: message.id ?? null, result: {} };
             default:
                 // Notifications (initialized, cancelled) expect no answer; anything else is not a method this server has.
-                return message.id === undefined ? undefined : { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `no method ${message.method ?? ""}` } };
+                return message.id === undefined
+                    ? undefined
+                    : { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `no method ${message.method ?? ""}` } };
         }
     };
 
@@ -242,7 +283,9 @@ export const hostDevicesDeps = (services: Services, device: DevicesDeps["device"
     },
     unlisted: (id, reason) => services.logger.info({ id, reason }, "devices: a computer's own tool list did not come in time or failed"),
     connected: async (ids) =>
-        (await hostSummaries(services)).filter((summary) => ids.includes(summary.id) && summary.environments.some((side) => side.online)).map((summary) => summary.id),
+        (await hostSummaries(services))
+            .filter((summary) => ids.includes(summary.id) && summary.environments.some((side) => side.online))
+            .map((summary) => summary.id),
     describe: async (ids) => {
         const summaries = await hostSummaries(services);
         return ids.map((id) => {

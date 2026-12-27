@@ -1,0 +1,6 @@
+/// D-Bus messages as bytes, for the programs that speak on a message bus of the desktop. See README.md.
+Package {
+    name: "dbus_wire"
+    src: "src"
+    caps: []
+}

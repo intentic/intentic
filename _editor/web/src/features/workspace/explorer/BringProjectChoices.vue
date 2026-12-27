@@ -4,6 +4,7 @@
 import { computed, ref, watch } from "vue";
 import { type AgentRunChoice, Button } from "@intentic/ui";
 import { useRouter } from "vue-router";
+import { useAudience } from "../../../app/useAudience";
 import { here, page } from "../../../lib/routes/links";
 import { startAgent } from "../../../models/fleet/agentActions";
 import StartAgentButton from "../../../parts/fleet/StartAgentButton.vue";
@@ -40,6 +41,11 @@ watch(failedUrl, (url) => {
 const canClone = computed(() => cloneUrl.value.trim().length > 0);
 const refusedOutright = computed(() => failure.value !== undefined && failure.value.tone !== `info`);
 
+// Open where the address is what most come with, or where one was tried already.
+const { maker } = useAudience();
+const isAddressOpen = ref(failedUrl.value !== undefined);
+const asksAddress = computed(() => !maker.value || isAddressOpen.value);
+
 const submitClone = (): void => {
     if (canClone.value && addRepo(cloneUrl.value)) {
         cloneUrl.value = ``;
@@ -49,7 +55,13 @@ const submitClone = (): void => {
 // Catch-all for code not on a host or this machine: private host setup, tarball, remote checkout.
 // The agent has shell and credentials to fetch it.
 const askAgent = (run: AgentRunChoice | undefined): void => {
-    startAgent(`Help me get my code into this workspace. Ask me where it currently lives before you do anything.`, undefined, run);
+    startAgent(
+        maker.value
+            ? `Help me bring my files in here. Ask me where they are now before you do anything.`
+            : `Help me get my code into this workspace. Ask me where it currently lives before you do anything.`,
+        undefined,
+        run,
+    );
     emit(`done`);
 };
 // A private repository is the one case that needs an account: connect it here, at that point, rather than up front.
@@ -61,8 +73,8 @@ const connectHost = (): void => {
 
 <template>
     <div class="flex w-full flex-col gap-4 text-left">
-        <!-- 1: a repository, the common case. -->
-        <form v-if="clones" class="flex flex-col gap-1.5" @submit.prevent="submitClone">
+        <!-- 1: a repository, the common case; to a reader of plain words the last one, a press away. -->
+        <form v-if="clones && asksAddress" class="flex flex-col gap-1.5" @submit.prevent="submitClone">
             <label class="text-xs font-medium text-content" for="clone-url">{{ t(`workspace.workspaceEmptyState.repositoryAddress`) }}</label>
             <div class="flex items-center gap-2">
                 <input
@@ -76,7 +88,14 @@ const connectHost = (): void => {
                     class="ui-field-box ui-field-sm min-w-0 flex-1"
                     :class="{ 'ui-field-error-box': refusedOutright }"
                 />
-                <Button tier="accent" size="small" type="submit" :disabled="!canClone" :label="t(`workspace.workspaceEmptyState.clone`)" class="shrink-0" />
+                <Button
+                    tier="accent"
+                    size="small"
+                    type="submit"
+                    :disabled="!canClone"
+                    :label="t(`workspace.workspaceEmptyState.clone`)"
+                    class="shrink-0"
+                />
             </div>
             <!-- The field's own error line, in the daemon's words (it knows whether it's a reserved name, an unreachable
                  host or missing credentials), not guessed ahead of it. A refusal that is only news (already cloning) is quiet. -->
@@ -90,7 +109,7 @@ const connectHost = (): void => {
             </p>
         </form>
 
-        <p v-if="clones" class="flex items-center gap-3 text-2xs text-subtle" aria-hidden="true">
+        <p v-if="clones && asksAddress" class="flex items-center gap-3 text-2xs text-subtle" aria-hidden="true">
             <span class="h-px flex-1 bg-line"></span>{{ t(`workspace.bringProject.or`) }}<span class="h-px flex-1 bg-line"></span>
         </p>
 
@@ -114,5 +133,13 @@ const connectHost = (): void => {
                 @run="askAgent"
             />
         </div>
+        <button
+            v-if="clones && !asksAddress"
+            type="button"
+            class="touch-target self-center text-xs text-link hover:underline"
+            @click="isAddressOpen = true"
+        >
+            {{ t(`workspace.workspaceEmptyState.plain.fromAddress`) }}
+        </button>
     </div>
 </template>

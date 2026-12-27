@@ -13,6 +13,7 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
         "network" => Request.Network
         "restart" => Request.Restart
         "off" => Request.PowerOff
+        "sleep" => Request.Suspend { until: if words.len() == 2 { seconds_from_now(words[1]) } else { 0 } }
         "keep" => Request.Keep
         "back" => Request.GoBack
         "stage" => if words.len() == 2 { Request.Stage { folder: words[1].clone() } } else { return usage() }
@@ -30,6 +31,12 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
             "off" => Request.SwitchWifi { on: false }
             _ => return usage()
         } }
+        "brightness" => if words.len() == 1 { Request.Brightness } else {
+            let percent = std.num.parse_u64(words[1]) catch { std.Malformed { .. } => return usage(), std.Overflow { .. } => return usage() }
+            Request.SetBrightness { percent }
+        }
+        "dim" => match on_or_off(words) { .Some(on) => Request.DimScreen { on }, .None => return usage() }
+        "bluetooth" => match on_or_off(words) { .Some(on) => Request.SwitchBluetooth { on }, .None => return usage() }
         "drives" => if words.len() == 1 { Request.Drives } else {
             if words.len() != 3 { return usage() }
             match words[1] { "open" => Request.OpenDrive { device: words[2].clone() }, "eject" => Request.Eject { device: words[2].clone() }, _ => return usage() }
@@ -47,9 +54,20 @@ pub fn client(args: Vec<str>) -> u8 needs { Kernel, std.sys.Env, std.sys.Stdio }
     if answer.starts_with("{\"Refused\"") { 1 } else { 0 }
 }
 
+/// The moment that many seconds away.
+priv fn seconds_from_now(typed: str) -> u64 needs { Kernel } {
+    let seconds = std.num.parse_u64(typed) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if seconds == 0 { 0 } else { clock_ns(0) / 1_000_000 + seconds * 1000 }
+}
+
 priv fn usage() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key|computer]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
+    std.sys.Stdio.eprintln("usage: os [status|services|disks|network|restart|off|keep|back|unlock|recovery-key|computer]\n       os sleep [<seconds>]\n       os stage <folder>\n       os install <disk> --erase [--passphrase]\n       os timezone <Area/City>\n       os wifi [join <network>|forget <network>|on|off]\n       os bluetooth <on|off>\n       os brightness [<1 to 100>]\n       os dim <on|off>\n       os drives [open <device>|eject <device>]\n       os attest <random bytes in hexadecimal>")
     2
+}
+
+priv fn on_or_off(words: Vec<str>) -> Option<bool> {
+    if words.len() != 2 || (words[1] != "on" && words[1] != "off") { return .None }
+    .Some(words[1] == "on")
 }
 
 /// One line of standard input.

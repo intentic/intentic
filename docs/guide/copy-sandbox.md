@@ -11,6 +11,8 @@ Use it on a new computer, so your apps run there as they do on the old one.
 
 The copy goes on with the window closed, and continues by itself after a lost connection. Environment shows how far it is. Files go straight from one sandbox to the other, encrypted.
 
+A new sandbox's chat also offers an AI plan from another one, if it is a Cursor, Devin, Meta or Z.ai plan. Others need a new sign-in.
+
 For a single app, open **Apps**. Apps from your other sandboxes are listed there with a button that copies them here.
 
 ## What can be copied

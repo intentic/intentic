@@ -49,7 +49,7 @@ it(`waits on the wallpaper between a program's updater and its own window`, asyn
     try {
         const place = placeOf({ url: `intentic-window:41`, title: `Discord Updater`, program: `app`, awaits: true }, false);
         // All that is drawn there of its own, which the still picture of a page is not.
-        const own = () => [...place.children].filter((child) => child.tagName !== `CANVAS`).map((child) => child.classList.contains(`os-desktop`));
+        const own = () => [...place.querySelectorAll(`.inset-0:not(canvas)`)].map((drawn) => drawn.classList.contains(`os-desktop`));
         expect([place.classList.contains(`os-desktop`), own()]).toEqual([true, []]);
         jest.advanceTimersByTime(300);
         await nextTick();

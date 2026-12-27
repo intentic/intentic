@@ -39,7 +39,16 @@ import {
     isIntenticOs,
 } from "./intentic-os.js";
 import { IntenticOsClockStatusSchema, IntenticOsTimeZoneSchema, IntenticOsTimeZonesSchema } from "./intentic-os-clock.js";
+import {
+    icOsBluetoothPairArgs,
+    icOsBluetoothScanArgs,
+    IntenticOsBarBluetoothSchema,
+    IntenticOsBluetoothPairingSchema,
+    IntenticOsBluetoothSchema,
+} from "./intentic-os-bluetooth.js";
+import { icOsBrightnessArgs, IntenticOsBrightnessSchema } from "./intentic-os-brightness.js";
 import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
+import { icOsPowerSetArgs, icOsPowerSleepArgs, IntenticOsLockStatusSchema, IntenticOsPowerStateSchema } from "./intentic-os-power.js";
 
 // What `ic os` answers, as examples: golden/intentic-os.json holds a release.json, the shapes `ic os status --json`
 // gives (a quiet box, one with an update staged and a failed boot, one going back at its next start, one whose system did
@@ -109,10 +118,16 @@ test("every settings answer in the golden reads back field for field", () => {
         soundOutputs: IntenticOsSoundOutputsSchema,
         soundInputs: IntenticOsSoundInputsSchema,
         powerStatus: IntenticOsPowerStatusSchema,
+        powerState: IntenticOsPowerStateSchema,
+        lockStatus: IntenticOsLockStatusSchema,
         displayList: IntenticOsDisplayListSchema,
         keyboardStatus: IntenticOsKeyboardStatusSchema,
         keyboardLayouts: IntenticOsKeyboardLayoutsSchema,
         pointerStatus: IntenticOsPointerStatusSchema,
+        brightness: IntenticOsBrightnessSchema,
+        bluetooth: IntenticOsBluetoothSchema,
+        bluetoothPairing: IntenticOsBluetoothPairingSchema,
+        barBluetooth: IntenticOsBarBluetoothSchema,
         clockStatus: IntenticOsClockStatusSchema,
         timeZones: IntenticOsTimeZonesSchema,
         drives: IntenticOsDrivesSchema,
@@ -151,7 +166,11 @@ test("the pointer theme applies to the whole seat and is absent on older images"
 
 test("a screen row reads only a real slug", () => {
     const row = { slug: "home", allowed: true, trusted: true, socket: true };
-    for (const bad of [{ ...row, slug: "../home" }, { ...row, trusted: "yes" }, { ...row, allowed: undefined }]) {
+    for (const bad of [
+        { ...row, slug: "../home" },
+        { ...row, trusted: "yes" },
+        { ...row, allowed: undefined },
+    ]) {
         expect(IntenticOsScreenStatusSchema.safeParse({ available: true, reason: null, sandboxes: [bad] }).success, JSON.stringify(bad)).toBe(false);
     }
 });
@@ -162,13 +181,36 @@ test("a typed name or a negative number never reads as a flag, and a password ne
     expect(icOsWifiForgetArgs("-guest")).toEqual(["os", "network", "wifi", "forget", "--", "-guest"]);
     expect(icOsPointerSetArgs("mouse", { speed: -40 })).toEqual(["os", "pointer", "set", "mouse", "--speed=-40", "--json"]);
     expect(icOsPointerSetArgs("mouse", { acceleration: false })).toEqual(["os", "pointer", "set", "mouse", "--acceleration", "off", "--json"]);
-    expect(icOsDriveFilesArgs("/dev/sda1", "Zdjęcia 2026/wakacje: Hel")).toEqual(["os", "drives", "files", "/dev/sda1", "--path", "Zdjęcia 2026/wakacje: Hel", "--json"]);
+    expect(icOsDriveFilesArgs("/dev/sda1", "Zdjęcia 2026/wakacje: Hel")).toEqual([
+        "os",
+        "drives",
+        "files",
+        "/dev/sda1",
+        "--path",
+        "Zdjęcia 2026/wakacje: Hel",
+        "--json",
+    ]);
 });
 
 test("numbers reach ic as it takes them: a whole volume, a refresh rate to three places and no trailing zeros", () => {
     expect(icOsSoundSetArgs({ volume: 39.6, muted: false })).toEqual(["os", "sound", "set", "--volume", "40", "--unmute", "--json"]);
     expect(displayModeArg({ width: 2256, height: 1504, refresh: 59.9994 })).toBe("2256x1504@59.999");
     expect(displayModeArg({ width: 3840, height: 2160, refresh: 60 })).toBe("3840x2160@60");
+});
+
+test("a screen that never goes dark is said in a word, and an agent's sleep waits for the agents", () => {
+    expect(icOsPowerSetArgs({ darkAfterMinutes: null })).toEqual(["os", "power", "set", "--dark-after", "never", "--json"]);
+    expect(icOsPowerSetArgs({ darkAfterMinutes: 15, whenLidClosed: "sleep" })).toEqual([
+        "os",
+        "power",
+        "set",
+        "--dark-after",
+        "15",
+        "--lid-closed",
+        "sleep",
+        "--json",
+    ]);
+    expect(icOsPowerSleepArgs(true)).toEqual(["os", "power", "sleep", "--when-quiet"]);
 });
 
 test("a value that would reach ic as a flag, a path out, or nothing to change never does", () => {
@@ -208,6 +250,14 @@ test("a value that would reach ic as a flag, a path out, or nothing to change ne
         () => icOsPointerSetArgs("touchpad", { acceleration: false }),
         () => icOsPointerSetArgs("mouse", {}),
         () => icOsPointerSetArgs("mouse", { speed: 140 }),
+        () => icOsBrightnessArgs(0),
+        () => icOsBrightnessArgs(101),
+        () => icOsBluetoothPairArgs("--json"),
+        () => icOsBluetoothPairArgs("ac:de:48:00:11:22"),
+        () => icOsBluetoothScanArgs(0),
+        () => icOsPowerSetArgs({}),
+        () => icOsPowerSetArgs({ darkAfterMinutes: 0 }),
+        () => icOsPowerSetArgs({ darkAfterMinutes: 241 }),
     ];
     for (const [index, call] of refused.entries()) {
         expect(call, String(index)).toThrow();

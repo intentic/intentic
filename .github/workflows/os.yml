@@ -1,5 +1,5 @@
-# INTENTIC OS (_hosts/os): built and run in virtual machines. Nothing publishes it yet: its releases have no key to be
-# signed with (_hosts/os/README.md).
+# INTENTIC OS (_hosts/os): built and run in virtual machines. Nothing is published from here: a release is started by hand
+# (os-release.yml), which runs all of this again and the desktop too.
 #
 # Every change to it, or to the `ic` it carries, builds the kernel, the base and the test images, and runs the whole system
 # through QEMU (_hosts/os/test/system.py): an install, a restart, the disk's key, updates that are good, bad and dead,
@@ -62,7 +62,7 @@ jobs:
       - name: The system, in virtual machines
         run: |
           . "$OS_WORK/inputs"
-          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick cut keys disk signed attest programs drives settings wifi microvm update fetched early bad dead open passphrase welcome
+          python3 _hosts/os/test/system.py "$OS_WORK/vm" "$OS_WORK/images" stick cut keys disk nvidia signed attest programs drives settings wifi microvm update fetched early bad dead open passphrase welcome
 
       - name: What the machines said
         if: failure()

@@ -459,6 +459,17 @@ Its settings have tools of their own too, the same things a person changes in Sy
 | \`mcp__devices__os_keyboard_set\` | Set the layout, and its variant. |
 | \`mcp__devices__os_pointer_status\` | How its touchpad and mouse are set: speed, scroll direction, tap to click. |
 | \`mcp__devices__os_pointer_set\` | Change one of the two. |
+| \`mcp__devices__os_brightness_status\` | How bright a laptop's own screen is, 1 to 100. |
+| \`mcp__devices__os_brightness_set\` | Set it. |
+| \`mcp__devices__os_bluetooth_status\` | Bluetooth: whether it is on, and what is paired, connected and how full each battery is. |
+| \`mcp__devices__os_bluetooth_scan\` | What is near and waits to be paired. |
+| \`mcp__devices__os_bluetooth_pair\` | Pair with one of those, by its \`address\`. A keyboard answers with a code the person types on it. |
+| \`mcp__devices__os_bluetooth_connect\` | Connect a paired one; \`os_bluetooth_disconnect\` lets it go, \`os_bluetooth_forget\` undoes the pairing. |
+| \`mcp__devices__os_bluetooth_switch\` | Turn Bluetooth on or off. |
+| \`mcp__devices__os_power_state\` | Its screen (on, dark, locked), its lid, whether it runs on battery, whether it was told to sleep, when it wakes itself. |
+| \`mcp__devices__os_screen_rest\` | Turn its screen dark (it locks where the owner has a PIN) or back on. Nothing else stops. |
+| \`mcp__devices__os_sleep\` | Put the whole machine to sleep once its agents are done. Every sandbox on it stops until it wakes. |
+| \`mcp__devices__os_power_set\` | When its screen goes dark by itself, and what closing its lid does. |
 | \`mcp__devices__os_clock_status\` | Its time zone, and whether the network sets its clock. |
 | \`mcp__devices__os_time_zone_set\` | Set the time zone. |
 | \`mcp__devices__os_drives_list\` | The USB sticks, disks and memory cards plugged into it. |
@@ -471,12 +482,13 @@ Its settings have tools of their own too, the same things a person changes in Sy
    \`os_display_list\` before a mode, \`os_keyboard_layouts\` before a layout, \`os_drives_list\` before an import or an
    eject. Use these rather than \`wpctl\`, \`swaymsg\` or \`os\` through \`run_command\`.
 2. **Reading takes "Run commands" or "Manage sandboxes on this device"; every change takes "Manage sandboxes on this
-   device"**: Wi-Fi, sound, screens, the keyboard, the pointer, the time zone, and importing or ejecting a drive.
+   device"**: Wi-Fi, sound, screens, the keyboard, the pointer, Bluetooth, the screen's rest, sleep, the time zone, and importing or ejecting a drive.
 3. **Never ask for a Wi-Fi password in chat**: it would stay in the transcript. When a network needs one, ask the owner
    to join it in System settings on the machine's own screen, or to give it to you some way that does not leave it in
    the transcript.
 4. **Get the owner's yes before turning Wi-Fi off or forgetting the network in use.** When Wi-Fi is how the box is
    online, either cuts every sandbox here off, your own model included, and nothing on this side could turn it back on.
+   The same for \`os_sleep\`: it stops every sandbox here too, though not before their agents are done.
 5. **Confirm before ejecting a drive, or importing into a sandbox other than the one asking.** An import lands in
    \`${WORKSPACE_ROOT}/Imports/<label>-<date>\` of the sandbox it names (or in \`path\` inside its \`${WORKSPACE_ROOT}\`), and leaves the drive
    as it was.

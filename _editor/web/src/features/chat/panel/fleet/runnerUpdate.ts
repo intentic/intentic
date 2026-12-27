@@ -32,7 +32,8 @@ export const useRunnerUpdate = () => {
         if (run.state === `running`) {
             return { runner, name, kind: `running` };
         }
-        const text = run.failure === undefined ? t(`chat.fleetAdvice.updateNothingNewer`, { machine: name }) : (run.failure.detail ?? run.failure.title);
+        const text =
+            run.failure === undefined ? t(`chat.fleetAdvice.updateNothingNewer`, { machine: name }) : (run.failure.detail ?? run.failure.title);
         return { runner, name, kind: `ended`, text };
     });
 

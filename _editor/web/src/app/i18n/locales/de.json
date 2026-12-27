@@ -6377,7 +6377,13 @@
         "firstPlans": {
             "title": "Welchen KI-Tarif haben Sie?",
             "line": "Ihre Agenten laufen über den Tarif, den Sie schon haben.",
-            "other": "Anderer Tarif, API-Schlüssel oder lokales Modell"
+            "other": "Anderer Tarif, API-Schlüssel oder lokales Modell",
+            "plain": {
+                "title": "Wählen Sie einen KI-Tarif",
+                "line": "Damit erstellen und ändern Agenten hier Dinge für Sie: Sie sagen nur, was Sie möchten."
+            },
+            "from": "{plan} aus {name} verwenden",
+            "fromFailed": "{plan} ließ sich nicht hierher holen"
         },
         "firstTasks": {
             "title": "Geben Sie Ihrem ersten Agenten eine Aufgabe",
@@ -7398,10 +7404,10 @@
                 "pin": "{name} anheften",
                 "unpin": "{name} lösen",
                 "onThisPc": "Auf diesem PC",
-                "making": "Die Sandbox dieses PCs entsteht",
+                "making": "Dieser PC wird für Apps vorbereitet",
                 "makingFailed": "Die Sandbox dieses PCs ließ sich nicht erstellen",
                 "copyFrom": "Aus {name} kopieren",
-                "getApp": "App holen",
+                "askAgent": "Einen Agenten um etwas bitten",
                 "copyHere": "{app} auf diesen PC kopieren",
                 "openThere": "{app} in {name} öffnen",
                 "openElsewhere": "{app} woanders öffnen"
@@ -7438,6 +7444,7 @@
             "extensionAdd": "Hinzufügen",
             "extensionUpdate": "Update prüfen",
             "extensionSettings": "Einstellungen von {name}",
+            "findInPage": "Auf Seite suchen",
             "extensionRemove": "{name} entfernen",
             "reach": {
                 "everySite": "Liest und ändert jede Website",
@@ -16983,8 +16990,13 @@
             "wired": "Kabelnetzwerk",
             "wifiUnnamed": "WLAN",
             "wifi": "WLAN: {name}",
+            "bluetooth": "Bluetooth",
+            "bluetoothOff": "Bluetooth ist aus",
+            "bluetoothTo": "Bluetooth: {names}",
+            "deviceBattery": "{name} {percent} %",
             "muted": "Ton aus",
             "volume": "Ton {percent} %",
+            "brightness": "Helligkeit {percent} %",
             "battery": "Akku {percent} %",
             "charging": "Lädt, {percent} %",
             "systemSettings": "Systemeinstellungen",
@@ -16994,7 +17006,10 @@
                 "waiting": "{count} braucht dich | {count} brauchen dich",
                 "working": "{count} arbeitet | {count} arbeiten",
                 "none": "Nichts wartet auf dich"
-            }
+            },
+            "batteryLeft": "Akku bei {percent} %",
+            "batteryPlugIn": "Schließe das Ladegerät an.",
+            "batteryStops": "Bei 3 % fährt dieser Computer herunter. Seine Sandboxes machen weiter, wenn er wieder an ist."
         },
         "appDownloads": {
             "downloaded": "Heruntergeladen"
@@ -17244,7 +17259,7 @@
             "untitledConversation": "Gespräch ohne Titel",
             "laneActiveEmpty": "Gerade arbeitet kein Assistent. Beginne ein Gespräch und gib ihm eine Aufgabe.",
             "laneFinishedEmpty": "Fertige Arbeit wartet hier, bis du sie ansiehst.",
-            "laneFinishedFirst": "Fertige Arbeit wartet hier auf dich. Nichts ändert deine Dateien, bevor du es annimmst.",
+            "laneFinishedFirst": "Fertige Arbeit wartet hier, damit du sie dir ansehen kannst.",
             "archiveEmptied": "Archiv geleert. Fertige Gespräche sammeln sich hier nach ein paar ruhigen Tagen von selbst wieder.",
             "archiveNothingYet": "Noch nichts archiviert. Fertige Gespräche landen hier nach ein paar ruhigen Tagen von selbst."
         }
@@ -17956,7 +17971,13 @@
             "filesStayOnSandbox": "Dateien bleiben auf Ihrer Sandbox-Maschine — sonst nirgends",
             "getCodeIn": "Bringen Sie Ihren Code herein",
             "repositoryAddress": "Repository-Adresse",
-            "workspaceAgentsReadEdit": "Das ist der Workspace, den Ihre Agenten lesen und bearbeiten. Bringen Sie etwas herein, und sie haben etwas zu tun."
+            "workspaceAgentsReadEdit": "Das ist der Workspace, den Ihre Agenten lesen und bearbeiten. Bringen Sie etwas herein, und sie haben etwas zu tun.",
+            "plain": {
+                "title": "Ihre Dateien",
+                "line": "Mit dem, was Sie hier hinzufügen, arbeiten Ihre Agenten.",
+                "stayHere": "Ihre Dateien bleiben auf diesem PC",
+                "fromAddress": "Oder von einer Git-Adresse"
+            }
         },
         "workspaceMobile": {
             "addHere": "Dateien oder Ordner hinzufügen",
@@ -18044,7 +18065,8 @@
             "selectionFolders": "{count} Ordner | {count} Ordner",
             "selectionFiles": "{count} Datei | {count} Dateien",
             "selection": "{what} ausgewählt",
-            "selectionWithSize": "{what} ausgewählt · {size}"
+            "selectionWithSize": "{what} ausgewählt · {size}",
+            "noFilesYet": "Noch keine Dateien."
         },
         "useWorkspaceTree": {
             "couldntOpen": "{path} konnte nicht geöffnet werden."
@@ -18443,6 +18465,40 @@
         },
         "ring": {
             "label": "Erste Schritte, {settled} von {total} erledigt"
+        },
+        "plain": {
+            "steps": {
+                "work": {
+                    "title": "Fügen Sie Ihre Dateien hinzu",
+                    "line": "Laden Sie Dateien oder einen Ordner hoch oder fangen Sie bei null an."
+                },
+                "land": {
+                    "title": "Sehen Sie sich das Ergebnis an",
+                    "line": "Öffnen Sie die Karte, um zu sehen, was geändert wurde."
+                }
+            },
+            "hints": {
+                "openWorkspace": "Dateien öffnen",
+                "workRail": {
+                    "title": "Fügen Sie Ihre Dateien hinzu",
+                    "line": "Laden Sie Dateien hoch oder ziehen Sie einen Ordner hierher. Agenten arbeiten mit dem, was da ist."
+                },
+                "workHere": {
+                    "title": "Fügen Sie Ihre Dateien hier hinzu",
+                    "line": "Laden Sie Dateien hoch oder ziehen Sie sie irgendwo auf diese Seite. Noch nichts da? Fangen Sie bei null an und lassen Sie es einen Agenten machen."
+                },
+                "agentComposer": {
+                    "line": "Schreiben Sie, was Sie möchten, und senden Sie es ab. Wenn es fertig ist, sehen Sie, was getan wurde."
+                },
+                "landCard": {
+                    "title": "Sehen Sie sich das Ergebnis an",
+                    "line": "Öffnen Sie die Karte, um zu sehen, was geändert wurde."
+                }
+            },
+            "panel": {
+                "finishedLine": "Das ist schon alles: Bitten Sie Agenten um etwas und sehen Sie sich an, was sie gemacht haben. Mehrere können nebeneinander arbeiten.",
+                "finishedWhere": "Das Ergebnis liegt jetzt in Ihren Dateien."
+            }
         }
     },
     "community": {
@@ -18533,7 +18589,7 @@
                     "title": "Agenten erledigen es in deiner Sandbox",
                     "sandbox": "Sandbox",
                     "agent": "Ein Agent bei der Arbeit",
-                    "files": "Deine Dateien",
+                    "files": "Ihre Dateien",
                     "where": "In unserer Cloud oder auf deinem eigenen Rechner"
                 },
                 "keep": {

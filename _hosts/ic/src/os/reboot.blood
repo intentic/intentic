@@ -12,6 +12,8 @@ namespace ic.os.reboot
 
 /// `ic os record`: which sandboxes run now, written for the next boot.
 pub fn record() needs { ic.Device } fails { ic.Fail } {
+    // What is played through now is called back at the next start. It is no reason to leave the rest unsaid.
+    if (try ic.os.bluetooth.remember(ic.os.Paths.here())) is .Err(e) { ic.ui.Screen.warn("the headphones in use were not noted: ${e.said}") }
     let slugs = running(ic.sandbox.listing.seen()?)
     write_expected(ic.os.Paths.here(), slugs)?
     ic.ui.Screen.done(recorded_sentence(slugs))

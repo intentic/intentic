@@ -1,7 +1,10 @@
 import { IntenticOsSettingsSectionSchema, type IntenticOsSettingsSection } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { loadBluetooth } from "../device/intenticOs/bluetooth";
+import { loadBrightness } from "../device/intenticOs/brightness";
 import { loadClock } from "../device/intenticOs/clock";
 import { loadPointer } from "../device/intenticOs/pointer";
+import { loadPower } from "../device/intenticOs/power";
 import { absent } from "../device/intenticOs/reading";
 import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
 import { loadLock } from "../device/intenticOs/screen/security";
@@ -29,6 +32,12 @@ declare global {
 /** Whether this window is System settings. */
 export const isSystemSettings = (): boolean => window.__INTENTIC_SYSTEM_SETTINGS__ !== undefined;
 
+/** Whether it asks only for the PIN this screen is still to have (system_settings.rs `ask_for_a_pin`). */
+export const asksForPin = (): boolean => {
+    const asked = window.__INTENTIC_SYSTEM_SETTINGS__;
+    return typeof asked === `object` && asked !== null && `pin` in asked && asked.pin === true;
+};
+
 /** The section an ask names; nothing for none, or for one this page does not know. Pure. */
 export const askedSection = (asked: unknown): SettingsSection | undefined => {
     if (typeof asked !== `object` || asked === null || !(`section` in asked)) {
@@ -49,7 +58,7 @@ export const onSectionAsked = (handler: (section: SettingsSection) => void): Pro
 
 /** The index, in blocks: the machine's hardware and clock, who may use its screen, the system itself. */
 export const SECTIONS: readonly (readonly SettingsSection[])[] = [
-    [`network`, `sound`, `displays`, `input`, `clock`],
+    [`network`, `bluetooth`, `sound`, `displays`, `input`, `power`, `clock`],
     [`lock`, `windows`],
     [`system`],
 ];
@@ -57,9 +66,11 @@ export const SECTIONS: readonly (readonly SettingsSection[])[] = [
 /** What each section reads. */
 export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
     network: loadNetwork,
+    bluetooth: loadBluetooth,
     sound: () => Promise.all([loadSound(), loadMicrophone()]),
-    displays: loadDisplays,
+    displays: () => Promise.all([loadDisplays(), loadBrightness()]),
     input: () => Promise.all([loadKeyboard(), loadPointer()]),
+    power: loadPower,
     clock: loadClock,
     lock: loadLock,
     windows: loadScreen,
@@ -67,8 +78,15 @@ export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
 };
 
 // The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to
-// lock, to resize or to hand a sandbox there.
-const NEEDS: Partial<Record<SettingsSection, string>> = { displays: `screens`, input: `keyboard`, lock: `screen lock`, windows: `sandbox windows` };
+// lock, to turn off, to pair with, to resize or to hand a sandbox there.
+const NEEDS: Partial<Record<SettingsSection, string>> = {
+    bluetooth: `bluetooth`,
+    displays: `screens`,
+    input: `keyboard`,
+    power: `screens`,
+    lock: `screen lock`,
+    windows: `sandbox windows`,
+};
 
 /** The index as this computer has it: without the sections ic said there is nothing for. */
 export const sectionsHere = (missing: ReadonlySet<string> = absent): readonly (readonly SettingsSection[])[] =>

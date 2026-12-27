@@ -164,8 +164,8 @@ export const DEMO_STATES = {
     },
     ownSandbox: {
         key: `intentic.demo.ownSandbox`,
-        values: [`making`, `failed`],
-        what: `the sandbox a PC with Intentic OS came with, still being made (mode first, whose account has no other)`,
+        values: [`making`, `failed`, `there`],
+        what: `the sandbox a PC with Intentic OS came with: still being made (mode first, whose account has no other), or the one on screen`,
         at: `ownSandbox.ts`,
     },
     pace: {

@@ -30,7 +30,7 @@ const MOST_HELD: u64 = 256
 
 /// What a sink has to say to the portal: a method of RemoteDesktop, and what follows the session and the options in it.
 @derive(Eq, Show)
-pub struct Notice { pub method: str, pub rest: Vec<remoted.media.wayland.dbus.Value> }
+pub struct Notice { pub method: str, pub rest: Vec<dbus_wire.Value> }
 
 /// A key a viewer holds, as it was pressed.
 @derive(Copy, Eq, Show)
@@ -96,9 +96,9 @@ pub fn Hands.told_of(mut h: Hands, event: cast.input.InputEvent, on: Target) -> 
 
 fn Hands.take(mut h: Hands) -> Vec<Notice> { std.mem.replace(mut h.notices, []) }
 
-priv fn Hands.say(mut h: Hands, method: str, rest: Vec<remoted.media.wayland.dbus.Value>) { h.notices.push(Notice { method: method.clone(), rest: rest.clone() }) }
+priv fn Hands.say(mut h: Hands, method: str, rest: Vec<dbus_wire.Value>) { h.notices.push(Notice { method: method.clone(), rest: rest.clone() }) }
 
-priv fn down_as(is_down: bool) -> remoted.media.wayland.dbus.Value { .U32(if is_down { 1 } else { 0 }) }
+priv fn down_as(is_down: bool) -> dbus_wire.Value { .U32(if is_down { 1 } else { 0 }) }
 
 @overflow(wrap)
 priv fn Hands.press(mut h: Hands, key: Pressed, is_down: bool) {

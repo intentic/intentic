@@ -589,6 +589,9 @@ pub struct Sandboxes {
     account: Option<Account>,
     /// In the person's own order, which Alt+1–9 counts.
     sandboxes: Vec<Listed>,
+    /// The address of this computer's Downloads, on Intentic OS alone: anywhere else the system has its own way there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    downloads: Option<String>,
 }
 
 /// The list the workspace told last, with the computer's `own` sandbox on it from its first moment, which the account may
@@ -631,6 +634,7 @@ fn listed(
         .map(|presence| (presence.id.clone(), presence))
         .collect();
     Sandboxes {
+        downloads: None,
         signed_in: roster.account.is_some(),
         account: roster.account.map(|account| Account {
             email: account.email,
@@ -663,13 +667,29 @@ fn listed(
 
 fn now(app: &AppHandle) -> Sandboxes {
     let own = own_sandbox::own(app);
-    listed(
+    let listed = listed(
         with_own(app.state::<AppState>().roster(), own.as_ref()),
         own,
         crate::presence::local_presence(),
         &pinned::ids(app),
         pinned_apps::all(app),
-    )
+    );
+    Sandboxes {
+        downloads: downloads(app),
+        ..listed
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn downloads(app: &AppHandle) -> Option<String> {
+    super::screen::label()?;
+    let folder = super::downloads::folder(app, false)?;
+    Some(Url::from_directory_path(folder).ok()?.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn downloads(_app: &AppHandle) -> Option<String> {
+    None
 }
 
 /// The browser's windows that say something of the sandboxes: the ones with a strip, and each with one taken out.
@@ -964,6 +984,7 @@ mod tests {
                 pinned_apps::Apps::default()
             ),
             Sandboxes {
+                downloads: None,
                 signed_in: false,
                 account: None,
                 sandboxes: Vec::new()

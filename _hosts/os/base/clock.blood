@@ -28,7 +28,7 @@ pub fn clock_service() needs { Kernel } {
                 let s = ClockState { synced: true, offsetMs: offset / 1_000_000, atMs: now_ms() }
                 let _ = try save_file("/run/os/clock.json", std.json.encode(s), 0o644)
             }
-            sleep_ms(if good < 3 { 64_000 } else { 2_048_000 })
+            wait_or_wake(if good < 3 { 64_000 } else { 2_048_000 })
             continue
         }
         // Not one question got out: there is no network. The kernel says when that changes.
@@ -36,6 +36,20 @@ pub fn clock_service() needs { Kernel } {
         missed += 1
         sleep_ms(if missed < 6 { 1000 << missed } else { 64_000 })
     }
+}
+
+/// Waits that long, and not beyond a sleep of the hardware: the clock it goes by meanwhile is a coarser one.
+priv fn wait_or_wake(ms: u64) needs { Kernel } {
+    // A timer on the wall clock that is called off when something sets that, as the kernel does when it wakes up.
+    let timer = Kernel.w6(283, 0, O_CLOEXEC, 0, 0, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
+    defer close(timer.to_i32())
+    let at = clock_ns(0) + ms * 1_000_000
+    let when = zeros(32)
+    put64(mut when, 16, at / 1_000_000_000)
+    put64(mut when, 24, at % 1_000_000_000)
+    let _ = Kernel.m3(286, timer.to_u64(), 3, mut when, 0, 0) catch { std.os.Errno { .. } => { sleep_ms(ms); return () } }
+    let b = zeros(8)
+    let _ = read(timer.to_i32(), mut b) catch { std.os.Errno { .. } => 0 }
 }
 
 /// How many servers could be asked, and how far off each of those that answered says this clock is, in

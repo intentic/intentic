@@ -148,6 +148,30 @@ describe(`the machine's end of the bar`, () => {
         panel()?.querySelector<HTMLElement>(`.held`)?.click();
         await waitFor(() => expect(sign(`sound`)?.getAttribute(`aria-expanded`)).toBe(`false`));
     });
+
+    it(`keeps the brightness's panel up as its slider reaches the end, and lets its sign go with the panel`, async () => {
+        const { place, sign, panel } = await running();
+        const say = async (brightness: number): Promise<void> => {
+            window.dispatchEvent(
+                new CustomEvent(`intentic-os-status`, { detail: { network: wifi, sound: null, power: null, updateStaged: false, brightness } }),
+            );
+            await nextTick();
+        };
+        await say(100);
+        expect(sign(`brightness`)).toBeNull();
+        await say(60);
+        const mark = sign(`brightness`);
+        if (mark === null) {
+            throw new Error(`no brightness sign at 60%`);
+        }
+        mark.getBoundingClientRect = () => new DOMRect(600, 0, 28, 28);
+        mark.click();
+        await waitFor(() => expect(panel()?.querySelector(`.held`)?.textContent).toBe(`brightness`));
+        await say(100);
+        expect([place.contains(mark), panel()?.querySelector(`.held`)?.textContent]).toEqual([true, `brightness`]);
+        panel()?.querySelector<HTMLElement>(`.held`)?.click();
+        await waitFor(() => expect(sign(`brightness`)).toBeNull());
+    });
 });
 
 describe(`the sandboxes`, () => {

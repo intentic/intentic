@@ -1,8 +1,8 @@
 /// THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 ///
 /// `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true }`. A file that is
-/// missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
+/// key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true }`. A
+/// file that is missing or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 ///
 /// `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
 /// runc: a `--privileged` container can mount the host's disks and load kernel modules. In a Kata microVM it gets a
@@ -65,6 +65,8 @@ pub struct Policy {
     updates: Updates = Updates.Stage
     /// Whether the first to sign in at this machine gets a sandbox on it ([[ic.os.own_sandbox]]).
     own_sandbox: bool = true
+    /// Whether whoever sits at the screen is asked for a PIN ([[ic.os.lock]]).
+    screen_lock: bool = true
 }
 
 /// The defaults with each layer (its file's name, what it holds) laid over them in order, key by key, and a sentence
@@ -87,6 +89,7 @@ pub fn merged(layers: [(str, std.json.Value)], mut said: Vec<str>) -> Policy {
         }
         policy.pair_on_lan = switch_in(layer, "pairOnLan", policy.pair_on_lan, mut said)
         policy.own_sandbox = switch_in(layer, "ownSandbox", policy.own_sandbox, mut said)
+        policy.screen_lock = switch_in(layer, "screenLock", policy.screen_lock, mut said)
         if ic.json.find(layer.1, "/updates") is .Some(value) {
             match value.as_str() ?? "" {
                 "stage" => policy.updates = .Stage,

@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 8;
+pub const SPEAKS: u32 = 9;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -250,10 +250,23 @@ pub enum Order {
         profile: Profile,
         open: Option<Vec<String>>,
     },
-    /// The presses that are the browser's while a web page has the keyboard, and while a sandbox does.
+    /// The presses that are the browser's while a web page has the keyboard, and while a sandbox does; and `after`, those
+    /// a web page may have a use of its own for, which are the browser's once it had none.
     Keys {
         web: Vec<Press>,
         workspace: Vec<Press>,
+        after: Vec<Press>,
+    },
+    /// Marks every `text` in a page and goes to one of them: from what is selected there, or, being what was looked for last,
+    /// on from the one it was at. `back` is towards the start of the page.
+    Find {
+        page: u32,
+        text: String,
+        back: bool,
+    },
+    /// No more of it. The one it was at last stays selected.
+    FindEnd {
+        page: u32,
     },
     Quit,
 }
@@ -457,6 +470,14 @@ pub enum Word {
     Keyboard {
         page: u32,
     },
+    /// How many of what is looked for a page has, and at which of them it is, the first being 1; 0 where that is not known
+    /// yet. More may be said of the same search until it is said `whole`.
+    Found {
+        page: u32,
+        count: u32,
+        at: u32,
+        whole: bool,
+    },
     /// The app's row `row` was chosen in the menu it answered `ask` with.
     Chosen {
         page: u32,
@@ -559,7 +580,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (8, "94abe6b87d5fab22")
+            (9, "a234bc5462de8070")
         );
     }
 

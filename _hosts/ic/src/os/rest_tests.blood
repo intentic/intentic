@@ -1,0 +1,180 @@
+namespace ic.os.rest
+
+/// The contract's examples of `of`.
+fn golden(of: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    ic.json.list(ic.fake.shared("_shared/sandbox-contract/golden/intentic-os.json"), of)
+}
+
+test "every state the contract shows is what this makes of what the machine says" {
+    provide { std.sys.Host } {
+        let serving = r#"{"screen":"dark","locked":true,"sleeping":{"since":1798400000000,"holding":"work"},"answered":"x","refused":null}"#
+        let states = [
+            state_value(
+                ic.fake.json(r#"{"screen":"on","locked":false,"sleeping":null}"#), Choices {}, .Some("open"), false, true,
+                wakes_at(.Some(1_798_426_800_000)),
+            ),
+            state_value(
+                ic.fake.json(serving), Choices { dark_after: .None, lid_sleeps: true }, .Some("closed"), true, true, .None,
+            ),
+            // Nothing serves on a server without a screen, or not yet.
+            state_value(.Null, Choices {}, .None, false, false, .None),
+        ]
+        assert states.to_vec() == golden("/powerState")
+        let locks = [ic.os.lock.Settings { enabled: false, ask: true }, ic.os.lock.Settings { enabled: true, ask: false }]
+        assert [ic.os.lock.settings_value(lock) for lock in locks] == golden("/lockStatus")
+    }
+}
+
+/// The numbers that what we say to sway gives out: the first word of a question, the last of a binding.
+fn given_out(said: Vec<u8>, last: bool) -> Vec<u32> fails { ic.Fail } {
+    let arrived = std.bytes.Bytes.new()
+    arrived.push_bytes(said)
+    let numbers: Vec<u32> = []
+    while ic.os.screen.wayland.take_message(mut arrived)? is .Some(message) {
+        let at = if last { message.arguments.len() - 4 } else { 0 }
+        numbers.push(ic.os.screen.wayland.word_at(message.arguments[..], at) ?? 0)
+    }
+    numbers
+}
+
+test "each thing sway is asked for gets the next number, since it ends a connection that skips one" {
+    let all = given_out(ic.os.rest.idle.greeting(), false)?
+    for number in given_out(ic.os.rest.idle.bindings(7, 9), true)? { all.push(number) }
+    all.push(ic.os.rest.idle.FIRST_FREE)
+    assert all == [2, 3, 4, 5, 6]
+}
+
+test "only a monitor beside the machine's own panel counts as another one" {
+    let alone = ic.fake.json(r#"[{"name":"eDP-1","active":true,"power":false},{"name":"HEADLESS-1","active":true}]"#)
+    assert monitors(alone) == ("eDP-1", false, true)
+    let beside = ic.fake.json(r#"[{"name":"eDP-1","active":true,"power":false},{"name":"DP-2","active":true,"power":true}]"#)
+    assert monitors(beside) == ("eDP-1", true, false)
+    let machine = ic.fake.json(r#"[{"name":"Virtual-1","active":true,"power":true}]"#)
+    assert monitors(machine) == ("Virtual-1", false, false)
+}
+
+test "the time until dark is minutes or never and anything else is as if nothing was chosen" {
+    assert dark_after_in("12\n") == .Some(.Some(12))
+    assert dark_after_in("never\n") == .Some(.None)
+    for bad in ["", "0", "241", "-5", "5m", "Never", "\n12", "99999999999999999999"] { assert dark_after_in(bad) is .None }
+    provide { std.sys.MemFs } {
+        let paths = ic.os.Paths { root: "/os" }
+        assert choices(paths) == Choices {}
+        ic.fake.file("/os/var/lib/intentic-os/screen-lock/idle-minutes", "0\n")
+        ic.fake.file("/os/var/lib/intentic-os/screen-lock/lid", "sleep\n")
+        assert choices(paths) == Choices { dark_after: .Some(DARK_AFTER), lid_sleeps: true }
+    }
+}
+
+test "a choice changes alone and one the machine cannot keep is refused" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        std.sys.Env.Test.set("INTENTIC_OS_ROOT", "/os")
+        let paths = ic.os.Paths.here()
+        set(.Some("never"), .None, true)?
+        assert choices(paths) == Choices { dark_after: .None }
+        assert (try set(.None, .Some(.Sleep), true)) is .Err(e) && e.said == CANNOT_SLEEP
+        ic.fake.file("/os/sys/power/state", "freeze mem disk\n")
+        ic.fake.file("/os/sys/class/rtc/rtc0/wakealarm", "")
+        set(.None, .Some(.Sleep), true)?
+        assert choices(paths) == Choices { dark_after: .None, lid_sleeps: true }
+        for bad in ["0", "soon"] { assert (try set(.Some(bad.clone()), .None, true)) is .Err(e) && e.said.starts_with("Choose between") }
+        assert (try set(.None, .None, true)) is .Err(_)
+    }
+}
+
+test "the state reads as lines for a person" {
+    provide { std.sys.Host } {
+        let states = golden("/powerState")
+        assert told(states[0], 1_798_423_110_000) == [
+            "The screen is on.", "It goes dark after 5 minutes with nobody here. Everything else goes on.",
+            "With the lid closed it keeps working.", "Asleep, it would wake itself in 60 minutes.",
+        ]
+        assert told(states[1], 0) == [
+            "The screen is dark and locked.", "It stays on with nobody here.", "With the lid closed it sleeps.",
+            "It sleeps once its sandboxes are quiet.",
+        ]
+    }
+}
+
+test "what sandboxes promise is the soonest of it and a silent one is waited for" {
+    let now: u64 = 1_800_000_000_000
+    let signal = ic.sandbox.fix.chain.WorkSignal { at: now }
+    assert (Work {}).with(.Some(signal), now) == Work {}
+    assert (Work {}).with(.None, now) == Work { unheard: true }
+    assert (Work {}).with(.Some(ic.sandbox.fix.chain.WorkSignal { at: now - 10 * 60_000, live_turns: 2 }), now) == Work { unheard: true }
+    let busy = ic.sandbox.fix.chain.WorkSignal { at: now, live_turns: 1, next_wake_at: .Some(now + 9_000_000) }
+    let promised = ic.sandbox.fix.chain.WorkSignal { at: now, next_wake_at: .Some(now + 8_000_000), worked_at: .Some(0) }
+    assert (Work {}).with(.Some(busy), now).with(.Some(promised), now) == Work { working: true, due: .Some(now + 8_000_000) }
+    // A person was in it a moment ago, or work just ended.
+    for recent in [
+        ic.sandbox.fix.chain.WorkSignal { at: now, person_at: .Some(now - 60_000) },
+        ic.sandbox.fix.chain.WorkSignal { at: now, worked_at: .Some(now - 60_000) },
+    ] { assert (Work {}).with(.Some(recent), now).working }
+    // One that sleeps by itself is started ahead of its alarm.
+    assert (Work {}).with_sleeper(600_000, now) == Work { due: .Some(now + 600_000) }
+    assert (Work {}).with_sleeper(0, now) == Work { working: true, starts: true }
+    let work = Work { working: true, held: true, due: .Some(7) }
+    assert work_in(jsonx.encode(work_value(work))) == .Some(work)
+    assert work_in("Docker is not here") is .None
+}
+
+test "a monitor beside the panel is one a person sits at and a remote viewer's is not" {
+    let panel = r#"{"name":"eDP-1","active":true,"power":true}"#
+    let away = r#"{"name":"eDP-1","active":false,"power":true}"#
+    let screen = r#"{"name":"DP-2","active":true,"power":false}"#
+    let viewer = r#"{"name":"HEADLESS-1","active":true,"power":true}"#
+    assert monitors(ic.fake.json("[$panel]")) == ("eDP-1", false, false)
+    assert monitors(ic.fake.json("[$panel,$screen]")) == ("eDP-1", true, false)
+    assert monitors(ic.fake.json("[$away,$screen,$viewer]")) == ("eDP-1", true, true)
+    assert monitors(ic.fake.json("[]")) == ("", false, false)
+}
+
+test "only a program that listens to a microphone is a call" {
+    assert in_a_call(r#"[{"index":9,"corked":false,"properties":{"application.name":"Intentic Browser"}}]"#)
+    assert !in_a_call(r#"[{"index":9,"corked":true,"properties":{}}]"#)
+    assert !in_a_call(r#"[{"index":9,"corked":false,"properties":{"stream.monitor":"true"}}]"#)
+    assert !in_a_call("[]") && !in_a_call("Connection failure") && !in_a_call("")
+}
+
+// The serving process, on a machine where a test says what happens.
+
+fn desk() needs { std.sys.Env.TestControl, std.sys.Fs, sway_ipc.Session } {
+    std.sys.Env.Test.set("SWAYSOCK", "/run/sway.sock")
+    std.sys.Env.Test.set("INTENTIC_OS_ROOT", "/os")
+    ic.fake.file("/run/sway.sock", "")
+    ic.fake.file("/os/usr/lib/intentic-os/release.json", "{\"edition\":\"desktop\"}")
+    sway_ipc.Session.on(GET_OUTPUTS, r#"[{"name":"eDP-1","active":true,"power":true}]"#)
+    sway_ipc.Session.on(sway_ipc.RUN_COMMAND, r#"[{"success":true}]"#)
+}
+
+/// The commands sway was given.
+fn commands() -> Vec<str> needs { sway_ipc.Session } {
+    [one.1.clone() for one in sway_ipc.Session.asked() if one.0 == sway_ipc.RUN_COMMAND]
+}
+
+test "nobody at the screen darkens it and a touch lights it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        ic.os.rest.idle.Nobody.tells(ic.os.rest.idle.Told { watch: .Idle, quiet: true })
+        ic.os.events.Happenings.happens(.Ready { tag: PEOPLE })
+        serve()?
+        assert commands() == ["output * power off"]
+        // The five minutes first, and once it is dark the first touch.
+        assert ic.os.rest.idle.Nobody.watched() == ["idle 300000", "input 500"]
+        let left = ic.os.read_json(state_file(room(ic.os.Paths.here()))) ?? .Null
+        assert ic.json.text(left, "/screen") == .Some("dark") && ic.json.flag(left, "/locked") == .Some(false)
+    }
+}
+
+test "a verb is answered once it is done" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk()
+        let room = room(ic.os.Paths.here())
+        // Left by a verb of an earlier run: it was answered then.
+        ic.fake.file(ask_file(room), r#"{"do":"rest","id":"1"}"#)
+        serve()?
+        assert commands().is_empty()
+        let before = ic.os.read_json(state_file(room)) ?? .Null
+        assert ic.json.text(before, "/answered") == .Some("1")
+    }
+}

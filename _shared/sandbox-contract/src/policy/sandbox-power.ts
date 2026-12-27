@@ -262,7 +262,8 @@ const mentionsOf = (command: string, pattern: RegExp, regions: readonly CommandS
         return { verb: (match[1] ?? "").toLowerCase(), rest: command.slice(span.end), span, live: isLive(span, regions) };
     });
 
-const asWritten = <T extends { readonly span: CommandSpan }>(found: readonly T[]): T[] => found.toSorted((left, right) => left.span.start - right.span.start);
+const asWritten = <T extends { readonly span: CommandSpan }>(found: readonly T[]): T[] =>
+    found.toSorted((left, right) => left.span.start - right.span.start);
 
 // How each program spells the operations, and what one does with its operands.
 interface PowerProgram {
@@ -306,6 +307,11 @@ export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => 
 // and keyboard entry points as screen trust.
 const RECOVERY = /(?<![\w.$-])os["']?\s+recovery(?:-key)?(?![\w-])|\/var\/lib\/os\/recovery-key/gi;
 export const touchesOsRecovery = (command: string): boolean => mentionsOf(command, RECOVERY, inertRegions(command)).some((hit) => hit.live);
+
+// The PIN that opens Intentic OS's screen, and whether it has one, are its owner's: the verbs that ask for or change it, and the
+// folder that holds it. When the screen rests is a setting like any other (`ic os power`), and `ic os lock status` stays readable.
+const SCREEN_PIN = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+lock\s+(?:set-pin|off|skip|check)(?![\w-])|\/var\/lib\/intentic-os\/screen-lock(?![\w-])/gi;
+export const touchesScreenPin = (command: string): boolean => mentionsOf(command, SCREEN_PIN, inertRegions(command)).some((hit) => hit.live);
 
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,

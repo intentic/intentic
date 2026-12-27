@@ -16,7 +16,7 @@ fn wifi() -> Reading {
         network: .Some(ic.fake.json(r#"{"connected": true, "kind": "wifi", "name": "Home Fiber", "signal": 72}"#)),
         sound: .Some(ic.fake.json(r#"{"volume": 40, "muted": false, "output": "Speakers"}"#)),
         power: .Some(ic.fake.json(r#"{"battery": false, "percent": null, "charging": null}"#)),
-        lock: .Some(ic.fake.json(r#"{"enabled": false, "idleMinutes": 5}"#)),
+        lock: .Some(ic.fake.json(r#"{"enabled": false, "ask": false}"#)),
     }
 }
 
@@ -26,10 +26,11 @@ test "a reading is the bars shape with the lock beside it" {
         "sound": {"volume": 40, "muted": false, "output": "Speakers"},
         "power": {"battery": false, "percent": null, "charging": null},
         "updateStaged": false,
-        "lock": {"enabled": false, "idleMinutes": 5}
+        "lock": {"enabled": false, "ask": false},
+        "bluetooth": null, "brightness": null
     }"#)
     assert jsonx.encode(Reading {}.value())
-        == "{\"lock\":null,\"network\":null,\"power\":null,\"sound\":null,\"updateStaged\":false}"
+        == "{\"bluetooth\":null,\"brightness\":null,\"lock\":null,\"network\":null,\"power\":null,\"sound\":null,\"updateStaged\":false}"
 }
 
 test "the state reads as a line for a person" {
@@ -37,7 +38,7 @@ test "the state reads as a line for a person" {
     let busy = wifi()
     busy.power = .Some(ic.fake.json(r#"{"battery": true, "percent": 9, "charging": true}"#))
     busy.update_staged = true
-    busy.lock = .Some(ic.fake.json(r#"{"enabled": true, "idleMinutes": 5}"#))
+    busy.lock = .Some(ic.fake.json(r#"{"enabled": true, "ask": false}"#))
     assert human(busy.value())
         == "Wi-Fi Home Fiber (72%) · sound 40% · battery 9%, charging · update ready · screen lock on"
     assert human(Reading {}.value()) == "network unknown · sound unknown"
@@ -56,7 +57,7 @@ test "a waiting update is the bases own word and the lock is read from its files
         let w = Watcher { paths: ic.os.Paths.here(), stale: [.Update, .Lock] }
         w.read()
         assert w.reading.update_staged && w.stale.is_empty()
-        assert w.reading.lock == .Some(ic.fake.json(r#"{"enabled": false, "idleMinutes": 5}"#))
+        assert w.reading.lock == .Some(ic.fake.json(r#"{"enabled": false, "ask": true}"#))
         // Nothing said it changed.
         w.read()
         assert w.reading.update_staged
@@ -89,7 +90,7 @@ test "a line is printed as it starts and each time something changed" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         for name in ["wpctl", "pactl"] { bounded.Script.missing(name) }
         std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
-        ic.fake.file("/os/var/lib/intentic-os/screen-lock/idle-minutes", "7\n")
+        ic.fake.file("/os/var/lib/intentic-os/screen-lock/pin", "x\n")
         for news in [
             ic.os.events.News.Line { tag: PACTL, text: "Event 'new' on client #300" },
             // A folder in which nothing of ours changed prints nothing.
@@ -99,7 +100,7 @@ test "a line is printed as it starts and each time something changed" {
         run(true)?
         let lines = printed(0)
         assert lines.len() == 1
-        assert ic.json.count(lines[0], "/lock/idleMinutes") == .Some(7)
+        assert ic.json.flag(lines[0], "/lock/enabled") == .Some(true)
         assert ic.json.flag(lines[0], "/updateStaged") == .Some(false)
         let asked = ic.os.events.Happenings.asked()
         for source in ["pactl subscribe", "power_supply", "folder /os/run/os", "folder /os/var/lib/os", "/os/var/lib/intentic-os/screen-lock"] {

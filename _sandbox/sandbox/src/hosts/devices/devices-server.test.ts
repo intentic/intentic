@@ -68,16 +68,51 @@ test("routes a call to the named card without the device argument, reading run_c
     );
     expect(textOf(answer)).toContain("ran on omen");
     expect(sent).toEqual([
-        { id: "omen", message: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "run_command", arguments: { command: "ls", timeoutMs: 5000 } } } },
+        {
+            id: "omen",
+            message: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "run_command", arguments: { command: "ls", timeoutMs: 5000 } } },
+        },
     ]);
+});
+
+test("a tool with a device of its own lists it apart from the computer, and is sent it under its own name", async () => {
+    const eject = {
+        name: "os_drive_eject",
+        inputSchema: { type: "object", properties: { device: { type: "string", description: "Like /dev/sdb1." } }, required: ["device"] },
+    };
+    const { deps: bridged, sent } = bridge(["rog"], { rog: [eject, screenshot] });
+    const deps: DevicesDeps = { ...bridged, remembered: () => ({ jsonrpc: "2.0", result: { tools: [eject, screenshot] } }) };
+    const answered = await createDevicesEndpoint(deps)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
+    expect(answered).toMatchObject({
+        result: {
+            tools: [
+                {
+                    inputSchema: {
+                        required: ["device", "target"],
+                        properties: { device: { enum: ["rog", "omen"] }, target: { description: "Like /dev/sdb1." } },
+                    },
+                },
+                {},
+            ],
+        },
+    });
+    const called = { name: "os_drive_eject", arguments: { device: "rog", target: "/dev/sdb1" } };
+    await createDevicesEndpoint(deps)(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: called }, call);
+    expect(sent.at(-1)?.message.params).toEqual({ name: "os_drive_eject", arguments: { device: "/dev/sdb1" } });
 });
 
 test("an unknown or missing device is a tool error naming the connected computers", async () => {
     const { deps, sent } = bridge(["rog"], {});
     const endpoint = createDevicesEndpoint(deps);
-    const unknown = await endpoint(target, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "describe", arguments: { device: "laptop" } } }, call);
+    const unknown = await endpoint(
+        target,
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "describe", arguments: { device: "laptop" } } },
+        call,
+    );
     expect(unknown).toMatchObject({ result: { isError: true } });
-    expect(textOf(unknown)).toContain('No connected computer is named \\"laptop\\". Connected now: \\"rog\\"; granted to this turn: \\"rog\\", \\"omen\\".');
+    expect(textOf(unknown)).toContain(
+        'No connected computer is named \\"laptop\\". Connected now: \\"rog\\"; granted to this turn: \\"rog\\", \\"omen\\".',
+    );
     const missing = await endpoint(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "describe", arguments: {} } }, call);
     expect(textOf(missing)).toContain("describe needs `device`");
     expect(sent).toEqual([]);
@@ -100,7 +135,8 @@ test("a computer that holds its socket but answers nothing is listed from what i
     const unlisted: string[] = [];
     const wedged: DevicesDeps = {
         ...deps,
-        device: async (card, message, asked) => (card.id === "rog" ? await new Promise<never>(() => undefined) : await deps.device(card, message, asked)),
+        device: async (card, message, asked) =>
+            card.id === "rog" ? await new Promise<never>(() => undefined) : await deps.device(card, message, asked),
         remembered: (id) => (id === "rog" ? { jsonrpc: "2.0", result: { tools: [runCommand, screenshot] } } : undefined),
         unlisted: (id, reason) => unlisted.push(`${id}: ${reason}`),
     };
@@ -115,11 +151,14 @@ test("a computer whose bridge throws, with nothing remembered, costs only its ow
     const { deps } = bridge(["rog", "omen"], { omen: [runCommand] });
     const failing: DevicesDeps = {
         ...deps,
-        device: async (card, message, asked) => (card.id === "rog" ? await Promise.reject(new Error("enrollments unreadable")) : await deps.device(card, message, asked)),
+        device: async (card, message, asked) =>
+            card.id === "rog" ? await Promise.reject(new Error("enrollments unreadable")) : await deps.device(card, message, asked),
     };
     const answered = await createDevicesEndpoint(failing, 50)(target, { jsonrpc: "2.0", id: 1, method: "tools/list" }, call);
     // Every computer stays callable by name; a call to rog is answered by rog's bridge, as it would be offline.
-    expect(answered).toMatchObject({ result: { tools: [{ name: "run_command", inputSchema: { properties: { device: { enum: ["rog", "omen"] } } } }] } });
+    expect(answered).toMatchObject({
+        result: { tools: [{ name: "run_command", inputSchema: { properties: { device: { enum: ["rog", "omen"] } } } }] },
+    });
 });
 
 test("with no computer listing in time and none remembered, the listing ends with an error rather than waiting", async () => {

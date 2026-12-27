@@ -1,5 +1,5 @@
-<!-- WHAT THIS COMPUTER IS DOING, on a machine running Intentic OS: an update ready, the network, the sound, the battery, each
-     a press of its own that opens its small panel right under it, where what it says is changed, lit while that is up.
+<!-- WHAT THIS COMPUTER IS DOING, on a machine running Intentic OS: an update ready, the network, Bluetooth, the sound, the
+     brightness, the battery, each a press of its own that opens its small panel right under it, where what it says is changed, lit while that is up.
      Drawn at the right end of the bar (OsBarEnd.vue); nothing until the app has said any. The panels are the bar's they stand
      in (local/browser/strip/barPanels.ts): one up at a time, the pointer moving a pressed one from mark to mark.
      Each is the kit's overlay as its neighbours' are (2026-12-25, the owner: the panels were bare rectangles that did not
@@ -12,6 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 import { type Component, computed, ref } from "vue";
 import { hasSystemSettings, openSystemSettings } from "../../app/environments/osScreen";
 import { joinBar } from "../../local/browser/strip/barPanels";
+import { useBatteryNotice } from "./batteryNotice";
 import { osSignsOf, type OsSignWords, useOsStatus } from "./osStatus";
 
 const { panel } = defineProps<{
@@ -19,12 +20,14 @@ const { panel } = defineProps<{
     panel: Component | undefined;
 }>();
 
-/** The section of System settings with the rest of what a panel is about; the battery has none. */
-const SECTIONS: Readonly<Record<IntenticOsPanel, IntenticOsSettingsSection | undefined>> = {
+/** The section of System settings with the rest of what a panel is about. */
+const SECTIONS: Readonly<Record<IntenticOsPanel, IntenticOsSettingsSection>> = {
     update: `system`,
     network: `network`,
+    bluetooth: `bluetooth`,
     sound: `sound`,
-    power: undefined,
+    brightness: `displays`,
+    power: `power`,
 };
 
 const t = useT();
@@ -35,18 +38,28 @@ const words = computed<OsSignWords>(() => ({
     offline: t(`shell.os.offline`),
     wired: t(`shell.os.wired`),
     wifi: (name) => (name === null || name === `` ? t(`shell.os.wifiUnnamed`) : t(`shell.os.wifi`, { name })),
+    bluetooth: (connected) => {
+        if (connected === null) {
+            return t(`shell.os.bluetoothOff`);
+        }
+        const names = connected.map(({ name, battery }) => (battery === null ? name : t(`shell.os.deviceBattery`, { name, percent: battery })));
+        return names.length === 0 ? t(`shell.os.bluetooth`) : t(`shell.os.bluetoothTo`, { names: names.join(`, `) });
+    },
     muted: t(`shell.os.muted`),
     volume: (percent) => t(`shell.os.volume`, { percent }),
+    brightness: (percent) => t(`shell.os.brightness`, { percent }),
     battery: (percent) => t(`shell.os.battery`, { percent }),
     charging: (percent) => t(`shell.os.charging`, { percent }),
 }));
-const signs = computed(() => osSignsOf(status.value, words.value));
+useBatteryNotice(status);
+// The one that is up.
+const shown = ref<IntenticOsPanel>();
+const signs = computed(() => osSignsOf(status.value, words.value, shown.value));
 
 const row = ref<HTMLElement | null>(null);
 const surface = ref<HTMLElement | null>(null);
-// The one that is up, and what it hangs under: looked for again as the signs change, so one that went (a cable pulled out)
-// takes its panel along.
-const shown = ref<IntenticOsPanel>();
+// What the one that is up hangs under: looked for again as the signs change, so one that went (a cable pulled out) takes its
+// panel along.
 const signOf = (id: IntenticOsPanel): HTMLElement | undefined => row.value?.querySelector<HTMLElement>(`[data-os-sign="${id}"]`) ?? undefined;
 const trigger = computed(() => (shown.value !== undefined && signs.value.some((sign) => sign.id === shown.value) ? signOf(shown.value) : undefined));
 const isOpen = computed({
@@ -75,7 +88,7 @@ const arrivals = new Map(
         joinBar(id, {
             up: () => shown.value === id,
             pressed: () => shown.value === id,
-            // One swapped for another in place: there is one overlay for the four of them.
+            // One swapped for another in place: there is one overlay for all of them.
             swaps: true,
             show: () => (shown.value = id),
             hide: () => {

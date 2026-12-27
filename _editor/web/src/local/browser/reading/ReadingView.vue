@@ -11,6 +11,7 @@ import ReadingBlocks from "./ReadingBlocks.vue";
 import type { ReadingDoc } from "./readingDoc";
 import { provideReading } from "./readingSeam";
 import { placeAt, readTo } from "./readTo";
+import { useReadingFind } from "./useReadingFind";
 
 const { host, tab } = defineProps<{
     host: Pick<LocalBrowserHost, `act` | `readingSource` | `readingPicture`>;
@@ -37,6 +38,14 @@ const toHeld = (): void => {
 const release = (): void => {
     held = undefined;
 };
+const article = useTemplateRef<HTMLElement>(`article`);
+useReadingFind({
+    scroller: () => scroller.value,
+    article: () => article.value,
+    find: () => (tab.reading === undefined ? undefined : tab.find),
+    found: (count, at) => act({ do: `found`, id: tab.id, count, at }),
+    release,
+});
 const SAY_AFTER_MS = 400;
 let saying: ReturnType<typeof setTimeout> | undefined;
 const say = (): void => {
@@ -175,6 +184,7 @@ const about = computed(() => {
     >
         <article
             v-if="shown"
+            ref="article"
             :key="`${shown.id} ${shown.url}`"
             :lang="shown.doc.lang"
             :dir="shown.doc.dir"

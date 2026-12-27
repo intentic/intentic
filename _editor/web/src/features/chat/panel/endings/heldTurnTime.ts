@@ -24,7 +24,9 @@ export const useHeldTurnTime = (view: Pick<ConversationView, "conversation" | "p
     const now = useNow(() => held.value);
     const booked = computed(() => appointmentOf(pickUp.value, view.bookedGroups.value, view.waiting.value));
     // The reset, while it is still ahead: what the turn waits for unless it was given a time.
-    const resetAt = computed(() => (held.value && pickUp.value?.readyAt !== undefined && pickUp.value.readyAt > now.value ? pickUp.value.readyAt : undefined));
+    const resetAt = computed(() =>
+        held.value && pickUp.value?.readyAt !== undefined && pickUp.value.readyAt > now.value ? pickUp.value.readyAt : undefined,
+    );
 
     // A press here needs the sandbox, so one made while it is away waits for it (heldPress.ts).
     const whenThere = (go: (chat: Conversation) => void): void => {
@@ -46,7 +48,9 @@ export const useHeldTurnTime = (view: Pick<ConversationView, "conversation" | "p
     };
     // A Continue booked for the reopen itself is the reset under another name, while the refusal named one.
     const own = computed((): SendLater | undefined =>
-        resetAt.value !== undefined && booked.value?.messages.some((message) => message.reopenOf !== undefined) === true ? undefined : booked.value?.booking,
+        resetAt.value !== undefined && booked.value?.messages.some((message) => message.reopenOf !== undefined) === true
+            ? undefined
+            : booked.value?.booking,
     );
     const book = (later: SendLater): void =>
         whenThere((chat) => {
@@ -73,8 +77,10 @@ export const useHeldTurnTime = (view: Pick<ConversationView, "conversation" | "p
         own,
         resetAt,
         /** When it goes by itself, as the panel marks it: that time, else the reset with the grace after it, else at no time. */
-        goes: computed((): SendLater | undefined =>
-            own.value ?? (resetAt.value !== undefined && limit.armed.value ? { kind: `at`, at: resetAt.value + RESET_GRACE_MS, reopen: true } : undefined),
+        goes: computed(
+            (): SendLater | undefined =>
+                own.value ??
+                (resetAt.value !== undefined && limit.armed.value ? { kind: `at`, at: resetAt.value + RESET_GRACE_MS, reopen: true } : undefined),
         ),
         /** Sends it then: the reset it already waits for takes any time of its own back, any other time takes the reset's place. */
         pick: (later: SendLater): void => (resetAt.value !== undefined && picksReopen(later) ? backToReset() : book(later)),

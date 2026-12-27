@@ -64,13 +64,16 @@ let
 
   fonts = pkgs.makeFontsConf { fontDirectories = with pkgs; [ noto-fonts noto-fonts-color-emoji ]; };
 
+  # An agent works in windows of this screen whether or not anybody looks at it: locked and dark, they go on.
+  sway = pkgs.sway-unwrapped.overrideAttrs (was: { patches = was.patches ++ [ ./sway-unseen.patch ]; });
+
   # The Print Screen key's clipboard and recorder (the app's shell/capture.rs), without what only their packages bring: a
   # wrapper that finds what kind a file is, which the app says itself, and all that ffmpeg can do beyond H.264 and AAC.
   clipboard = pkgs.wl-clipboard.overrideAttrs { postInstall = ""; };
   recorder = pkgs.wf-recorder.override { ffmpeg_8 = pkgs.ffmpeg_8-headless; };
 
   programs = with pkgs; [
-    seatd dbus sway-unwrapped swaybg swaylock swayidle mako grim clipboard recorder
+    seatd dbus sway swaybg swaylock mako grim clipboard recorder
     pipewire wireplumber pulseaudio xdg-desktop-portal xdg-desktop-portal-wlr
     app
   ];
@@ -90,7 +93,25 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
       [ -e "$out/bin/$(basename "$f")" ] || ln -s "$f" "$out/bin/$(basename "$f")"
     done
   done
+  # Its service only: its tools and its file sharing are not wanted here.
+  ln -s ${pkgs.bluez}/libexec/bluetooth/bluetoothd $out/bin/bluetoothd
   ln -s ${graphics} $out/gl
+  # The same with NVIDIA's own beside them, for a computer that has such a card (../base/session.blood). Its files are the
+  # image's, exactly as NVIDIA made them (./nvidia.nix), so they do not say where the libraries are that they need of others:
+  # `needs` has those, and the session names it.
+  mkdir -p $out/gl-nvidia/{needs,lib/gbm,share/glvnd/egl_vendor.d,share/vulkan/icd.d}
+  ln -s ${graphics}/lib/* $out/gl-nvidia/lib/ 2> /dev/null || true
+  ln -s ${pkgs.mesa}/lib/gbm/* $out/gl-nvidia/lib/gbm/
+  ln -s /usr/lib/nvidia/lib/libnvidia-allocator.so.1 $out/gl-nvidia/lib/gbm/nvidia-drm_gbm.so
+  for l in libEGL_nvidia.so.0 libGLX_nvidia.so.0 libGLESv2_nvidia.so.2 libGLESv1_CM_nvidia.so.1 libcuda.so.1 libnvcuvid.so.1 libnvidia-encode.so.1; do
+    ln -s /usr/lib/nvidia/lib/$l $out/gl-nvidia/lib/$l
+  done
+  ln -s ${pkgs.mesa}/share/drirc.d $out/gl-nvidia/share/drirc.d
+  ln -s ${pkgs.mesa}/share/glvnd/egl_vendor.d/* /usr/lib/nvidia/10_nvidia.json $out/gl-nvidia/share/glvnd/egl_vendor.d/
+  ln -s ${pkgs.mesa}/share/vulkan/icd.d/* /usr/lib/nvidia/nvidia_icd.json $out/gl-nvidia/share/vulkan/icd.d/
+  for p in ${toString (map lib.getLib (with pkgs; [ libdrm libgbm wayland libx11 libxext libxcb ]))}; do
+    for f in $p/lib/*.so.*; do case ''${f##*.so.} in *.*) ;; *) ln -s $f $out/gl-nvidia/needs/ ;; esac; done
+  done
   ln -s ${fonts} $out/fonts.conf
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
   ln -s ${pkgs.xkeyboard_config}/share/X11/xkb $out/xkb

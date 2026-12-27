@@ -1,5 +1,5 @@
 #!/bin/bash
-# The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead now"]. Takes what
+# The images system.py wants, out of parts already built: make-images.sh <out dir> ["one two bad dead desktop now"]. Takes what
 # ../image/assemble.sh takes. One after the other: they link their kernels in the same folder.
 # Their releases are signed with keys made here, which only these images accept.
 set -euo pipefail
@@ -43,6 +43,8 @@ channel() { # name image
 want=" ${2:-one two bad dead} "
 case $want in *" one "*) make one 2026.12.1.0 "$PARTS" ;; esac
 case $want in *" two "*) make two 2026.12.2.0 "$PARTS"; channel stable two ;; esac
+# The desktop edition, which wants the desktop's inputs (../build.sh with OS_EDITION=desktop).
+case $want in *" desktop "*) OS_EDITION=desktop make desktop 2026.12.1.0 "$PARTS" ;; esac
 # What is built right now, newer than any before it: for a PC that is given one after the other (../metal).
 case $want in *" now "*) make now "$(date -u +%Y.%-m.%-d.%-H%M)" "$PARTS" ;; esac
 case $want in *" bad "*)

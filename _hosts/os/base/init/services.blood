@@ -4,7 +4,7 @@
 /// loaded or linked to start one. A foreign one is a program from the verified root.
 namespace base
 
-@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog }
+@derive(Copy, std.Eq) pub enum Task { Devices, Memory, Network, Clock, Engine, Control, Welcome, Verdict, Programs, Updates, Buttons, Keys, Session, Ahead, Watchdog, Power, Rest, Brightness, Bluetooth }
 
 pub enum Run { Own(Task), Foreign { path: str, args: Vec<str> } }
 
@@ -55,7 +55,7 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         }
         Service {
             name: "engine"
-            run: .Foreign { path: "/usr/bin/dockerd", args: ["--config-file", "/usr/lib/os/docker.json"] }
+            run: .Own(.Engine)
             need: .Data
             ready: "/run/docker.sock"
         }
@@ -65,6 +65,7 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
         // Connects it to its owner's sandbox after an install, when the stick said to which.
         Service { name: "enroll", run: .Foreign { path: "/usr/bin/busybox", args: ["sh", "/usr/lib/os/enroll"] }, need: .Data, once: true }
         Service { name: "watchdog", run: .Own(.Watchdog), need: .Nothing, once: true }
+        Service { name: "brightness", run: .Own(.Brightness), need: .Data, once: true }
     ]
     // On a desktop it only installs: once there is data, the screen is the session's.
     list.push(Service { name: "welcome", run: .Own(.Welcome), need: .Nothing, once: true })
@@ -72,10 +73,15 @@ pub fn services(edition: str, has: Extras) -> Vec<Service> {
     if edition == "desktop" {
         list.push(Service { name: "ahead", run: .Own(.Ahead), need: .Nothing, once: true })
         list.push(Service { name: "seat", run: .Foreign { path: "/usr/lib/os/programs/bin/seatd", args: ["-g", "intentic"] }, need: .Data, ready: "/run/seatd.sock" })
+        // Before the session, whose sound server looks for the message bus as it starts.
+        list.push(Service { name: "bluetooth", run: .Own(.Bluetooth), need: .Data })
         // What a person sees comes before what the machine does beside it, at a start more than ever.
         list.push(Service { name: "session", run: .Own(.Session), need: .Data, weight: 1000 })
     }
+    list.push(Service { name: "power", run: .Own(.Power), need: .Nothing })
     if has.ic {
+        // The screen's dark, the lock and the machine's sleep.
+        list.push(Service { name: "rest", run: .Own(.Rest), need: .Data })
         // Hands game controllers to the sandboxes that may have them.
         list.push(Service { name: "input", run: .Foreign { path: "/usr/bin/ic", args: ["os", "devices", "serve"] }, need: .Data })
         list.push(Service { name: "updates", run: .Own(.Updates), need: .Data })

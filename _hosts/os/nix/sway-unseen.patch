@@ -1,0 +1,105 @@
+A window goes on drawing under the lock screen and on a dark one, and no program types there or reads what is typed.
+
+--- a/include/sway/output.h
++++ b/include/sway/output.h
+@@ -118,6 +118,9 @@
+ 
+ struct sway_workspace *output_get_active_workspace(struct sway_output *output);
+ 
++// Has the windows go on that a lock or a dark screen hides.
++void output_keep_unseen_drawing(void);
++
+ void output_for_each_workspace(struct sway_output *output,
+ 		void (*f)(struct sway_workspace *ws, void *data), void *data);
+ 
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -374,7 +374,52 @@
+ 	wlr_scene_output_for_each_buffer(output->scene_output, send_frame_done_iterator, &data);
+ }
+ 
++// INTENTIC OS: A WINDOW GOES ON WHILE NOBODY SEES IT BECAUSE THE SCREEN IS LOCKED OR DARK. Sway tells a window to draw again
++// only while an output shows it, and neither the windows under a lock screen nor those of an output that is powered off are
++// shown. A browser that is not told stops its animations and answers no request for a picture, and here an agent may be at
++// work in it. So for as long as either is so, the windows that would be on the screen are told at a screen's usual pace.
++static const int UNSEEN_FRAME_MS = 16;
++
++static void tell_container(struct sway_container *con, void *data) {
++	if (con->view && view_is_visible(con->view)) {
++		view_send_frame_done(con->view);
++	}
++}
++
++static int tell_unseen(void *data) {
++	struct wl_event_source *timer = *(struct wl_event_source **)data;
++	bool locked = server.session_lock.lock != NULL;
++	bool any = false;
++	for (int i = 0; i < root->outputs->length; ++i) {
++		struct sway_output *output = root->outputs->items[i];
++		if (!locked && output->wlr_output->enabled) {
++			continue;
++		}
++		any = true;
++		struct sway_workspace *workspace = output_get_active_workspace(output);
++		if (workspace) {
++			workspace_for_each_container(workspace, tell_container, NULL);
++		}
++	}
++	if (any) {
++		wl_event_source_timer_update(timer, UNSEEN_FRAME_MS);
++	}
++	return 0;
++}
++
++void output_keep_unseen_drawing(void) {
++	static struct wl_event_source *timer = NULL;
++	if (timer == NULL) {
++		timer = wl_event_loop_add_timer(server.wl_event_loop, tell_unseen, &timer);
++	}
++	if (timer != NULL) {
++		wl_event_source_timer_update(timer, 1);
++	}
++}
++
+ void update_output_manager_config(struct sway_server *server) {
++	output_keep_unseen_drawing();
++
+ 	struct wlr_output_configuration_v1 *config =
+ 		wlr_output_configuration_v1_create();
+ 
+--- a/sway/input/keyboard.c
++++ b/sway/input/keyboard.c
+@@ -418,6 +418,10 @@
+  */
+ static struct wlr_input_method_keyboard_grab_v2 *keyboard_get_im_grab(
+ 		struct sway_keyboard *keyboard) {
++	// INTENTIC OS: what is typed at the lock screen is the screen's PIN, and no other program's to read.
++	if (server.session_lock.lock) {
++		return NULL;
++	}
+ 	struct wlr_input_method_v2 *input_method = keyboard->seat_device->
+ 		sway_seat->im_relay.input_method;
+ 	struct wlr_virtual_keyboard_v1 *virtual_keyboard =
+@@ -436,6 +440,12 @@
+ 	struct wlr_seat *wlr_seat = seat->wlr_seat;
+ 	struct wlr_input_device *wlr_device =
+ 		keyboard->seat_device->input_device->wlr_device;
++	// INTENTIC OS: nor a program's to type. A keyboard that a program made is an agent's or a remote viewer's, and says nothing
++	// to a locked screen.
++	if (server.session_lock.lock && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
++			wlr_input_device_get_virtual_keyboard(wlr_device)) {
++		return;
++	}
+ 	char *device_identifier = input_device_get_identifier(wlr_device);
+ 	bool exact_identifier = keyboard->wlr->group != NULL;
+ 	seat_idle_notify_activity(seat, IDLE_SOURCE_KEYBOARD);
+--- a/sway/lock.c
++++ b/sway/lock.c
+@@ -300,6 +300,7 @@
+ 
+ 	wlr_session_lock_v1_send_locked(lock);
+ 	server.session_lock.lock = sway_lock;
++	output_keep_unseen_drawing();
+ 
+ 	// The lock screen covers everything, so check if any active inhibition got
+ 	// deactivated due to lost visibility.

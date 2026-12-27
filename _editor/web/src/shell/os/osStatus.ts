@@ -26,7 +26,7 @@ export interface OsSign {
     /** Drawn beside the glyph: only the battery's level, the one number worth reading at a glance. */
     readonly text?: string;
     readonly label: string;
-    /** Wants the reader: offline, a battery nearly empty. */
+    /** Wants the reader: offline, a battery nearly empty, a connected device's too. */
     readonly warn?: boolean;
 }
 
@@ -35,8 +35,11 @@ export interface OsSignWords {
     readonly offline: string;
     readonly wired: string;
     readonly wifi: (name: string | null) => string;
+    /** Null: switched off. Else what is connected, each with its battery where it says it. */
+    readonly bluetooth: (connected: readonly { readonly name: string; readonly battery: number | null }[] | null) => string;
     readonly muted: string;
     readonly volume: (percent: number) => string;
+    readonly brightness: (percent: number) => string;
     readonly battery: (percent: number) => string;
     readonly charging: (percent: number) => string;
 }
@@ -44,11 +47,17 @@ export interface OsSignWords {
 // A battery this low is worth the reader's eye.
 const BATTERY_LOW = 15;
 
+// A screen as bright as it goes.
+const FULL_BRIGHTNESS = 100;
+
 /**
- * What the corner draws, left to right: a staged update, the network, the sound, the battery. A part the machine did not
- * say (an older ic, no battery) is left out rather than guessed. Pure.
+ * What the corner draws, left to right: a staged update, the network, Bluetooth, the sound, the brightness, the battery. A
+ * part the machine did not say (an older ic, no battery, no adapter) is left out rather than guessed, and so is one with
+ * nothing to say (2026-12-27, the owner): Bluetooth switched off, the brightness at its full. System settings has both. The
+ * one whose panel is up (`open`) stays while it is, since the panel hangs under it: a slider pushed to its end, or a switch
+ * turned off, must not take away the panel it is in. Pure.
  */
-export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords): OsSign[] => {
+export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords, open?: IntenticOsPanel): OsSign[] => {
     if (status === undefined) {
         return [];
     }
@@ -56,7 +65,7 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords): OsS
     if (status.updateStaged) {
         signs.push({ id: `update`, icon: `arrow-circle-up`, label: words.update });
     }
-    const { network, sound, power } = status;
+    const { network, bluetooth, sound, brightness, power } = status;
     if (network !== null) {
         if (!network.connected) {
             signs.push({ id: `network`, icon: `wifi`, label: words.offline, warn: true });
@@ -66,9 +75,21 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords): OsS
             signs.push({ id: `network`, icon: `wifi`, label: words.wifi(network.name) });
         }
     }
+    if (bluetooth && (bluetooth.enabled || open === `bluetooth`)) {
+        const running = bluetooth.connected.some((device) => device.battery !== null && device.battery <= BATTERY_LOW);
+        signs.push({
+            id: `bluetooth`,
+            icon: `bluetooth`,
+            label: words.bluetooth(bluetooth.enabled ? bluetooth.connected : null),
+            warn: running,
+        });
+    }
     if (sound !== null) {
         const silent = sound.muted || sound.volume === 0;
         signs.push({ id: `sound`, icon: silent ? `volume-off` : `volume-up`, label: sound.muted ? words.muted : words.volume(sound.volume) });
+    }
+    if (typeof brightness === `number` && (brightness < FULL_BRIGHTNESS || open === `brightness`)) {
+        signs.push({ id: `brightness`, icon: `sun`, label: words.brightness(brightness) });
     }
     if (power !== null && power.battery && power.percent !== null) {
         const percent = Math.round(power.percent);

@@ -35,7 +35,7 @@ The browser's windows are in a program of their own, `window/`, which the app st
 
 ## Not covered yet
 
-Hardware decoding on NVIDIA, extensions, find in page, hardware-kept sign-in keys, Windows and macOS.
+Hardware decoding on NVIDIA, extensions, hardware-kept sign-in keys, Windows and macOS.
 
 ## Key files
 

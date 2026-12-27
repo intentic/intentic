@@ -30,6 +30,7 @@ pub use page::{stop_fetch, Kind, FILES};
 pub use supply::renew;
 
 use super::drops::{self, Onto};
+use super::find::Way;
 use super::pages::Step;
 use super::{editor, logins, pages, scripts, Browser};
 use intentic_browser_wire::{About, Order, Profile, Reply, Word};
@@ -196,6 +197,20 @@ impl Sheet {
                 Step::Stop => To::Stop,
             };
             send(&self.app, Order::Step { page, step });
+        }
+    }
+
+    /// Marks `text` wherever it stands in it, and goes to one of them: a `step` on from the last, or anew.
+    pub fn find(&self, text: &str, step: Option<Way>) {
+        if let Some(page) = self.id {
+            let (text, back) = (text.to_string(), step == Some(Way::Back));
+            send(&self.app, Order::Find { page, text, back });
+        }
+    }
+
+    pub fn find_end(&self) {
+        if let Some(page) = self.id {
+            send(&self.app, Order::FindEnd { page });
         }
     }
 

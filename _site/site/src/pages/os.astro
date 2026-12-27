@@ -6,20 +6,39 @@ import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
 import PageHero from "../components/content/PageHero.astro";
 import Band from "../components/kit/Band.astro";
+import Flow from "../components/kit/Flow.astro";
+import type { FlowNode } from "../components/kit/kit";
 import SectionHead from "../components/kit/SectionHead.astro";
+import { formatReleaseDate } from "../lib/release";
+import { newestOsRelease, STICK_PATH } from "../lib/worker/os-releases";
 
 /* INTENTIC OS: a spare PC given over to sandboxes. One of the four machines on /where-it-runs/, and this page is its one
-   home. Read top to bottom: that it cannot be downloaded yet, what the machine is, how it differs from your computer, and
-   what is missing. Every line here is what the system does by default, from _hosts/os/README.md. */
+   home. Read top to bottom: the download and how it gets onto a PC, what the machine is, how it differs from your computer,
+   and what is missing. Every line here is what the system does by default, from _hosts/os/README.md. */
+
+// Asked when the page is built, like the app's version on /download/. Without a release there is no button that leads nowhere.
+const release = await newestOsRelease();
+// A version is the moment it was built: 2026.12.27.130 is from 27 December 2026.
+const day = release?.version.split(".").slice(0, 3).map((part) => part.padStart(2, "0")).join("-") ?? "";
+
+const install: FlowNode[] = [
+    { glyph: "download", title: "Get the image", label: "One file" },
+    { glyph: "disk", title: "Write a USB stick", label: "Rufus or balenaEtcher" },
+    { glyph: "restart", title: "Start from it", label: "Secure Boot off" },
+    { glyph: "key", title: "Erase and install", label: "Keep the recovery key" },
+];
 
 // THE SPEC SHEET: what the machine is, one short line each. The docs page (/docs/intentic-os/) holds the how.
 const spec: { label: string; value: string }[] = [
     { label: "Built from", value: "The Linux kernel, one small program of ours, and Docker." },
     { label: "Runs", value: "Docker and several intentic sandboxes." },
+    { label: "NVIDIA cards", value: "GTX 16, RTX 20 and newer, for the sandboxes you give them to." },
     { label: "Isolation", value: "Containers; a Kata microVM for privileged ones, or for all." },
     { label: "Disk", value: "Encrypted when the PC has a TPM 2.0 chip, or with your passphrase." },
     { label: "Updates", value: "Fetched daily; they start only when you restart it." },
     { label: "Rollback", value: "An update whose sandboxes do not come up is left again by itself." },
+    { label: "With nobody there", value: "The screen locks and goes dark; the sandboxes work on." },
+    { label: "Sleep", value: "Only when you choose it. The PC wakes itself for what a sandbox has planned." },
     { label: "Needs", value: "A 64-bit Intel or AMD PC that starts with UEFI." },
 ];
 
@@ -31,7 +50,8 @@ const differs: { what: string; computer: string; os: string }[] = [
     { what: "Privileged sandboxes", computer: "A container", os: "A Kata microVM" },
 ];
 
-const notYet = ["Signed releases", "NVIDIA graphics", "Bluetooth", "Screen brightness", "ARM machines"];
+// Printers and the rest of an office are left for later on purpose.
+const notYet = [...(release === undefined ? ["Signed releases"] : []), "Secure Boot", "Printers", "ARM machines"];
 ---
 
 <BaseLayout breadcrumbs={[{ name: "Where it runs", path: WHERE_IT_RUNS_PATH }, { name: "Intentic OS", path: "/os/" }]}>
@@ -40,13 +60,38 @@ const notYet = ["Signed releases", "NVIDIA graphics", "Bluetooth", "Screen brigh
         <PageHero
             eyebrow="Intentic OS"
             heading="A spare PC, given over to your agents"
-            sub="An operating system that only hosts sandboxes; there is no download yet."
+            sub={release === undefined ? "An operating system that only hosts sandboxes; there is no download yet." : "An operating system that only hosts sandboxes."}
         >
             <div class="mt-8 flex flex-wrap items-center gap-4">
-                <a href={WHERE_IT_RUNS_PATH} class="btn btn-primary">See where intentic runs today</a>
+                {release === undefined ? <a href={WHERE_IT_RUNS_PATH} class="btn btn-primary">See where intentic runs today</a> : <a href={STICK_PATH} class="btn btn-primary">Download the stick image</a>}
                 <a href={`${githubUrl}/tree/main/_hosts/os`} class="btn btn-secondary">Read the source</a>
             </div>
+            {
+                release !== undefined && (
+                    <p class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-subtle">
+                        {release.channel === "beta" && <strong class="font-medium text-muted">Test release</strong>}
+                        <span>{formatReleaseDate(day)}</span>
+                        <a href={`${githubUrl}/releases/tag/os-${release.version}`} class="text-link hover:underline">
+                            Checksums and sources
+                        </a>
+                    </p>
+                )
+            }
         </PageHero>
+
+        {
+            release !== undefined && (
+                <Band ground="wall" labelledby="install-heading">
+                    <SectionHead slot="head" id="install-heading" heading="Onto a PC in four steps" lede="Installing erases the PC's disk." />
+                    <Flow nodes={install} caption="The PC then starts from its own disk, and you sign in." />
+                    <p class="mt-6 text-sm">
+                        <a href="/docs/intentic-os/" class="text-link hover:underline">
+                            Every step, and what to expect
+                        </a>
+                    </p>
+                </Band>
+            )
+        }
 
         <Band ground="plain" labelledby="spec-heading" reveal={false}>
             <SectionHead slot="head" id="spec-heading" heading="What the machine is" />

@@ -1,0 +1,276 @@
+/// THE MACHINE'S MESSAGE BUS, for the one service on it that ic speaks with: BlueZ ([[ic.os.bluetooth]]). The base starts
+/// both once there is a Bluetooth adapter, so on most machines and moments nothing answers here, and that is no fault.
+///
+/// A [[Bus]] is one connection: calls that wait for their reply, calls that do not, and what the service says or asks by
+/// itself, in the order it came. [[Wire]] is the socket under it; a test says what is answered ([[Wire.Scripted]]).
+namespace ic.os.bus
+
+const SOCKET: str = "/run/dbus/system_bus_socket"
+const BUS: str = "org.freedesktop.DBus"
+
+/// How long the bus itself may take. A service's own calls say theirs.
+const PATIENCE: std.time.Duration = std.time.seconds(5)
+
+/// The longest message taken. What BlueZ knows of a room full of devices is some hundred KiB.
+const LONGEST: u64 = 8 << 20
+
+/// Why there is no answer.
+@derive(Eq, Show)
+pub enum Failed {
+    /// Nobody is there: no bus, or no service on it.
+    Absent,
+    Late,
+    /// The service said no: the error's name and its own words.
+    Refused { name: str, said: str },
+    Broken { why: str },
+}
+
+pub fn Failed.words(f: Failed) -> str {
+    match f {
+        .Absent => "Bluetooth is not running right now",
+        .Late => "it did not answer in time",
+        .Refused { name, said } => if said.is_empty() { name.clone() } else { said.clone() },
+        .Broken { why } => why.clone(),
+    }
+}
+
+/// The connection's bytes.
+pub linear struct Line {
+    /// Empty for one that only a test speaks through.
+    priv fds: Vec<std.os.Fd> = []
+    priv arrived: std.bytes.Bytes
+}
+
+pub service Wire default Wire.Live {
+    /// Connects to the socket at `path` and is let in as this user.
+    fn open(path: str) -> Line fails { Failed };
+    fn send(line: Line, m: dbus_wire.Message) fails { Failed };
+    /// The next message, waiting at most `within`; `.None` when none came.
+    fn next(mut line: Line, within: std.time.Duration) -> Option<dbus_wire.Message> fails { Failed };
+    fn close(move line: Line);
+}
+
+pub layer Wire.Live: Wire needs { std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Unix } {
+    fn open(path: str) -> Line fails { Failed } {
+        let fd = try { std.sys.Unix.connect(path)? } catch { _ => fail Failed.Absent }
+        let line = Line { fds: [move fd], arrived: std.bytes.Bytes.new() }
+        errdefer hang_up(move line)
+        let user = "${ic.os.tool.uid() ?? 0}"
+        put(line, std.bytes.of_str("\0AUTH EXTERNAL ${base.hex(std.bytes.of_str(user))}\r\n"))?
+        if !greeting(mut line)?.starts_with("OK ") { fail Failed.Broken { why: "the message bus does not let this user in" } }
+        put(line, std.bytes.of_str("BEGIN\r\n"))?
+        line
+    }
+
+    fn send(line: Line, m: dbus_wire.Message) fails { Failed } { put(line, m.bytes().view_of())? }
+
+    fn next(mut line: Line, within: std.time.Duration) -> Option<dbus_wire.Message> fails { Failed } {
+        let end = std.sys.Clock.now() + within.ns.to_u64()
+        while true {
+            if taken(mut line.arrived)? is .Some(m) { return .Some(m) }
+            if !more(mut line, end.saturating_sub(std.sys.Clock.now()))? { return .None }
+        }
+        .None
+    }
+
+    fn close(move line: Line) { hang_up(move line) }
+}
+
+priv fn hang_up(move line: Line) needs { std.sys.Net } {
+    let Line { fds, .. } = move line
+    for fd in move fds { std.sys.Net.close_quiet(move fd) }
+}
+
+priv fn put(line: Line, bytes: [u8]) needs { std.sys.Net } fails { Failed } {
+    try { std.sys.Net.send(line.fds[0], bytes)? } catch { e => fail Failed.Broken { why: bounded.words(e.kind) } }
+}
+
+/// Reads once, waiting at most `left` nanoseconds. False when nothing came.
+priv fn more(mut line: Line, left: u64) -> bool needs { std.os.Libc, std.sys.Clock } fails { Failed } {
+    let got = try { std.sys.read_fd_within(line.fds[0].borrow().raw_fd(), "the bus", mut line.arrived, left, false)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => return false,
+        e => fail Failed.Broken { why: bounded.words(e.kind) },
+    }
+    if got == 0 { fail Failed.Absent }
+    true
+}
+
+/// The one line the bus answers a greeting with.
+priv fn greeting(mut line: Line) -> str needs { std.os.Libc, std.sys.Clock } fails { Failed } {
+    while line.arrived.len() < 1024 {
+        let bytes = line.arrived.view_of()
+        let end = std.bytes.find_byte(bytes, 0, bytes.len(), '\n')
+        if end < bytes.len() {
+            let said = std.text.from_utf8_lossy(bytes[..end]).trim().clone()
+            line.arrived.consume(end + 1)
+            return said
+        }
+        if !more(mut line, PATIENCE.ns.to_u64())? { fail Failed.Late }
+    }
+    fail Failed.Broken { why: "the message bus does not speak D-Bus" }
+}
+
+/// Takes the first whole message out of what has arrived.
+fn taken(mut arrived: std.bytes.Bytes) -> Option<dbus_wire.Message> fails { Failed } {
+    if arrived.len() < dbus_wire.HEAD { return .None }
+    let .Ok(length) = try dbus_wire.length_of(arrived.view_of()) else { fail Failed.Broken { why: "what came is no message" } }
+    if length > LONGEST { fail Failed.Broken { why: "a message is longer than any should be" } }
+    if arrived.len() < length { return .None }
+    let .Ok(m) = try dbus_wire.parse(arrived.view_range(0, length)) else { fail Failed.Broken { why: "what came is no message" } }
+    arrived.consume(length)
+    .Some(m)
+}
+
+/// One connection to one service.
+pub linear struct Bus {
+    line: Line
+    /// The service, and the program that has its name while there is one.
+    service: str
+    owner: str = ""
+    serial: u32 = 0
+    /// What came while a reply was waited for.
+    waiting: Vec<dbus_wire.Message> = []
+}
+
+/// What is asked of the service.
+pub struct Call { path: str, interface: str, member: str, body: Vec<dbus_wire.Value> = [] }
+
+/// Connects, to speak with `service`. That it is not there yet is no failure: [[Bus.is_there]] says so.
+pub fn open(service: str) -> Bus needs { Wire, std.sys.Clock, std.sys.Env } fails { Failed } {
+    let b = Bus { line: Wire.open(ic.os.Paths.here().at(SOCKET))?, service: service.clone() }
+    errdefer b.close()
+    let _name = b.ask_bus("Hello", [])?
+    b.watch("type='signal',sender='$BUS',member='NameOwnerChanged',arg0='$service'")?
+    // Without one the bus refuses to say who it is, which reads as absent.
+    b.owner = try { text_of(b.ask_bus("GetNameOwner", [.Str(service.clone())])?) } catch { Failed.Refused { .. } | Failed.Absent => "", _ => ? }
+    move b
+}
+
+priv fn text_of(body: Vec<dbus_wire.Value>) -> str { if body.is_empty() { "" } else { body[0].text() ?? "" } }
+
+pub fn Bus.close(move b: Bus) needs { Wire } {
+    let Bus { line, .. } = move b
+    Wire.close(move line)
+}
+
+/// Whether the service runs.
+pub fn Bus.is_there(b: Bus) -> bool { !b.owner.is_empty() }
+
+/// The descriptor its messages come through, for a program that waits on several things at once.
+pub fn Bus.raw(b: Bus) -> Option<i32> { if b.line.fds.is_empty() { .None } else { .Some(b.line.fds[0].borrow().raw_fd()) } }
+
+/// Has the signals that fit `rule` sent here.
+pub fn Bus.watch(mut b: Bus, rule: str) needs { Wire, std.sys.Clock } fails { Failed } {
+    let _ = b.ask_bus("AddMatch", [.Str(rule.clone())])?
+}
+
+priv fn Bus.ask_bus(mut b: Bus, member: str, body: Vec<dbus_wire.Value>) -> Vec<dbus_wire.Value>
+    needs { Wire, std.sys.Clock } fails { Failed }
+{
+    let serial = b.sent(BUS, Call { path: "/org/freedesktop/DBus", interface: BUS, member: member.clone(), body: body.clone() })?
+    b.reply(serial, PATIENCE)?
+}
+
+/// Sends the service a call and does not wait. Its reply is one of what [[Bus.next]] gives, with this serial.
+pub fn Bus.start(mut b: Bus, call: Call) -> u32 needs { Wire } fails { Failed } {
+    if b.owner.is_empty() { fail Failed.Absent }
+    let to = b.owner.clone()
+    b.sent(to, call)?
+}
+
+priv fn Bus.sent(mut b: Bus, to: str, call: Call) -> u32 needs { Wire } fails { Failed } {
+    b.serial = b.serial.wrapping_add(1)
+    if b.serial == 0 { b.serial = 1 }
+    Wire.send(b.line, dbus_wire.Message {
+        kind: dbus_wire.CALL, serial: b.serial, path: call.path.clone(), interface: call.interface.clone(),
+        member: call.member.clone(), to: to.clone(), body: call.body.clone(),
+    })?
+    b.serial
+}
+
+/// Calls the service and waits for what it answers, at most `limit`.
+pub fn Bus.ask(mut b: Bus, call: Call, limit: std.time.Duration) -> Vec<dbus_wire.Value>
+    needs { Wire, std.sys.Clock } fails { Failed }
+{
+    let serial = b.start(call)?
+    b.reply(serial, limit)?
+}
+
+priv fn Bus.reply(mut b: Bus, serial: u32, limit: std.time.Duration) -> Vec<dbus_wire.Value>
+    needs { Wire, std.sys.Clock } fails { Failed }
+{
+    let end = std.sys.Clock.now() + limit.ns.to_u64()
+    while true {
+        let left = std.time.nanos(end.saturating_sub(std.sys.Clock.now()))
+        let .Some(m) = Wire.next(mut b.line, left)? else { fail Failed.Late }
+        if answer_to(m, serial) is .Some(answer) { return answer.ok_or_fail()? }
+        b.keep(m)
+    }
+    fail Failed.Late
+}
+
+/// An answer to one call: what it holds, or how it was refused.
+pub enum Answer { Holds(Vec<dbus_wire.Value>), Refused { name: str, said: str } }
+
+/// The answer in `m` to the call `serial`, when it is that.
+pub fn answer_to(m: dbus_wire.Message, serial: u32) -> Option<Answer> {
+    if m.reply_to != serial { return .None }
+    if m.kind == dbus_wire.REPLY { return .Some(.Holds(m.body.clone())) }
+    if m.kind == dbus_wire.ERROR { return .Some(.Refused { name: m.error.clone(), said: text_of(m.body) }) }
+    .None
+}
+
+priv fn Answer.ok_or_fail(a: Answer) -> Vec<dbus_wire.Value> fails { Failed } {
+    match a {
+        .Holds(body) => body.clone(),
+        .Refused { name, said } => {
+            // The service went between two calls.
+            if name.ends_with(".ServiceUnknown") || name.ends_with(".NameHasNoOwner") { fail Failed.Absent }
+            fail Failed.Refused { name: name.clone(), said: said.clone() }
+        },
+    }
+}
+
+/// Keeps a message for [[Bus.next]], unless it is about nothing here: only the service itself is listened to, and the bus
+/// about who the service is.
+priv fn Bus.keep(mut b: Bus, m: dbus_wire.Message) {
+    if m.from == BUS && m.member == "NameOwnerChanged" && m.body.len() == 3 && m.body[0].text() == .Some(b.service.clone()) {
+        b.owner = m.body[2].text() ?? ""
+        b.waiting.push(m.clone())
+        return
+    }
+    if !b.owner.is_empty() && m.from == b.owner { b.waiting.push(m.clone()) }
+}
+
+/// The next thing the service said, asked or answered by itself, or that it came or went, waiting at most `within`.
+pub fn Bus.next(mut b: Bus, within: std.time.Duration) -> Option<dbus_wire.Message>
+    needs { Wire, std.sys.Clock } fails { Failed }
+{
+    let end = std.sys.Clock.now() + within.ns.to_u64()
+    while true {
+        if !b.waiting.is_empty() { return b.waiting.try_remove(0) }
+        let .Some(m) = Wire.next(mut b.line, std.time.nanos(end.saturating_sub(std.sys.Clock.now())))? else { return .None }
+        b.keep(m)
+    }
+    .None
+}
+
+/// Answers a call the service made here.
+pub fn Bus.answer(mut b: Bus, call: dbus_wire.Message, body: Vec<dbus_wire.Value>) needs { Wire } fails { Failed } {
+    b.back(call, dbus_wire.Message { kind: dbus_wire.REPLY, body: body.clone() })?
+}
+
+/// Refuses one, under the name BlueZ has for it.
+pub fn Bus.refuse(mut b: Bus, call: dbus_wire.Message, name: str) needs { Wire } fails { Failed } {
+    b.back(call, dbus_wire.Message { kind: dbus_wire.ERROR, error: name.clone() })?
+}
+
+priv fn Bus.back(mut b: Bus, call: dbus_wire.Message, m: dbus_wire.Message) needs { Wire } fails { Failed } {
+    if call.flags & dbus_wire.NO_REPLY != 0 { return }
+    b.serial = b.serial.wrapping_add(1)
+    let answer = m.clone()
+    answer.serial = b.serial
+    answer.reply_to = call.serial
+    answer.to = call.from.clone()
+    Wire.send(b.line, answer)?
+}

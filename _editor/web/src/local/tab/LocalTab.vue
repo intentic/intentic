@@ -5,12 +5,13 @@
 <script setup lang="ts">
 import { EmptyState } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { localFace } from "../../app/environments/local";
 import { useExtensionHost } from "../../extension-host/useExtensionHost";
 import FileViewer from "../../features/workspace/viewers/FileViewer.vue";
 import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
 import { useWorkspaceTree } from "../../models/workspace/tree/useWorkspaceTree";
+import { ASKS, ownSearch } from "./ownSearch";
 import TabFiles from "./TabFiles.vue";
 
 const t = useT();
@@ -30,6 +31,14 @@ const alone = computed(() => {
     return file === undefined || second !== undefined ? undefined : first?.kind === `file` ? first.path : file;
 });
 const gone = ref(false);
+
+const asked = (event: Event): void => {
+    if (ownSearch()) {
+        event.preventDefault();
+    }
+};
+document.addEventListener(ASKS, asked);
+onScopeDispose(() => document.removeEventListener(ASKS, asked));
 </script>
 
 <template>

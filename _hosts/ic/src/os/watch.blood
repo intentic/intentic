@@ -1,10 +1,12 @@
 /// `ic os watch [--json]`: THE SYSTEM BAR'S STATE AS IT CHANGES. One long-lived process that prints the whole state as
 /// one line of JSON as it starts, then a line each time any of it changes:
 ///
-///     {"network":{…},"sound":{…},"power":{…},"updateStaged":false,"lock":{"enabled":true,"idleMinutes":5}}
+///     {"network":{…},"sound":{…},"power":{…},"updateStaged":false,"lock":{"enabled":true,"ask":false},
+///      "bluetooth":{"enabled":true,"connected":[…]},"brightness":59}
 ///
 /// `network`, `sound` and `power` are what `ic os network|sound|power status --json` print, `updateStaged` whether an OS
-/// update waits for the next boot, `lock` what `ic os lock status --json` prints; a part whose read failed is null (and
+/// update waits for the next boot, `lock` what `ic os lock status --json` prints, `bluetooth` what is connected (null
+/// without an adapter), `brightness` the built-in screen's level (null without one); a part whose read failed is null (and
 /// said once on stderr). The desktop app's shell (shell/status.rs) runs one and draws the bar from it, and so does the
 /// text bar ([[ic.os.bar]]). Asking the status verbs every 5 s instead would start processes all day on a machine nobody
 /// touches, and a change would take up to 5 s to show.
@@ -17,7 +19,9 @@
 ///   default sink moving, a card's port (headphones plugged in). A sink is there a moment before it is the default, and
 ///   nobody says when it is, so a sound without an output is looked at a few times more;
 /// - the battery on the kernel's power_supply uevents (a charger plugged in or out);
-/// - the lock on its folder (inotify), where `ic os lock` keeps the PIN and the idle time.
+/// - the lock on its folder (inotify), where `ic os lock` keeps the PIN;
+/// - the brightness and the Bluetooth switch on the base's files, and what is connected on BlueZ's own signals, over one
+///   connection that is there while Bluetooth is on.
 ///
 /// Two things drift with no event of their own, the battery's level and a Wi-Fi signal: while there is either, it is read
 /// every 30 s, which starts nothing.
@@ -39,9 +43,9 @@ const LOOKS: u64 = 6
 
 /// A part of the state, read on its own.
 @derive(Copy, Eq, Show)
-enum Part { Network, Sound, Power, Update, Lock }
+enum Part { Network, Sound, Power, Update, Lock, Bluetooth, Brightness }
 
-const PARTS: [Part; 5] = [.Network, .Sound, .Power, .Update, .Lock]
+const PARTS: [Part; 7] = [.Network, .Sound, .Power, .Update, .Lock, .Bluetooth, .Brightness]
 
 /// The sources in this program's hub.
 const PACTL: u32 = 1
@@ -51,6 +55,7 @@ const KEPT: u32 = 3
 const LOCK_FOLDER: u32 = 4
 /// Where the base says how the network is.
 const RUNNING: u32 = 5
+const RADIO: u32 = 6
 
 /// Whether a line of `pactl subscribe` (`Event 'change' on sink #49`) is about what the sound status shows: a sink, the
 /// server (its default sink), a card (its port). A stream starting or a client connecting is not.
@@ -70,12 +75,16 @@ struct Reading {
     power: Option<std.json.Value> = .None
     update_staged: bool = false
     lock: Option<std.json.Value> = .None
+    bluetooth: Option<std.json.Value> = .None
+    brightness: Option<u64> = .None
 }
 
 priv fn or_null(part: Option<std.json.Value>) -> std.json.Value { part.clone() ?? .Null }
 
 fn Reading.value(reading: Reading) -> std.json.Value {
     ic.json.object([
+        ("bluetooth", or_null(reading.bluetooth)),
+        ("brightness", if reading.brightness is .Some(level) { ic.json.num(level) } else { .Null }),
         ("lock", or_null(reading.lock)),
         ("network", or_null(reading.network)),
         ("power", or_null(reading.power)),
@@ -151,6 +160,9 @@ fn Watcher.read(mut w: Watcher) needs { ic.Device } {
             .Power => w.reading.power = .Some(ic.os.power.read_status(w.paths)),
             .Update => w.reading.update_staged = (try ic.os.base.status()) is .Ok(status) && status.waiting.len() > 0,
             .Lock => w.reading.lock = .Some(ic.os.lock.settings_value(ic.os.lock.settings(w.paths))),
+            .Brightness => w.reading.brightness = ic.os.brightness.told(w.paths),
+            // Asked over a connection of its own ([[Watcher.read_bluetooth]]).
+            .Bluetooth => {},
         }
     }
     w.stale.clear()
@@ -162,12 +174,62 @@ fn Watcher.heard(mut w: Watcher, news: ic.os.events.News) needs { ic.ui.Screen }
         .Started { tag: PACTL } => w.mark_sound(),
         .Line { tag: PACTL, text } => if sound_said(text) { w.mark_sound() },
         .Missing { tag: PACTL } => ic.ui.Screen.warn("pactl is not here, so the sound is read once and not followed"),
-        .Changed { tag: SUPPLIES } => w.mark(.Power),
+        .Changed { tag: SUPPLIES } => {
+            w.mark(.Power)
+            // A keyboard's battery is one of the kernel's too.
+            if w.reading.bluetooth is .Some(_) { w.mark(.Bluetooth) }
+        },
         .Changed { tag: KEPT } => w.mark(.Update),
         .Changed { tag: LOCK_FOLDER } => w.mark(.Lock),
-        .Changed { tag: RUNNING } => w.mark(.Network),
+        .Changed { tag: RUNNING } => for part in [Part.Network, .Bluetooth, .Brightness] { w.mark(part) },
         _ => {},
     }
+}
+
+/// Reads Bluetooth again when it is stale: whether it is on from the base's file, and what is connected from BlueZ, over
+/// the one connection of `radio`, which is made here and ends when Bluetooth is turned off.
+fn Watcher.read_bluetooth(mut w: Watcher, mut hub: ic.os.events.Hub, mut radio: Vec<ic.os.bus.Bus>)
+    needs { ic.os.bus.Wire, ic.os.events.Events, std.sys.Clock, std.sys.Env, std.sys.Fs }
+{
+    if !w.stale.contains(.Bluetooth) { return }
+    let switch = ic.os.bluetooth.switch_now(w.paths)
+    if !switch.on { hang_up(mut hub, mut radio) }
+    if switch.on && radio.is_empty() {
+        if (try ic.os.bluetooth.listen()) is .Ok(one) {
+            if one.raw() is .Some(fd) { ic.os.events.Events.readable(mut hub, RADIO, fd) }
+            radio.push(move one)
+        }
+    }
+    w.reading.bluetooth = if switch.adapter { .Some(ic.os.bluetooth.bar_value(switch, mut radio, w.paths)) } else { .None }
+}
+
+/// Takes in what BlueZ said.
+fn Watcher.hear_radio(mut w: Watcher, mut hub: ic.os.events.Hub, mut radio: Vec<ic.os.bus.Bus>)
+    needs { ic.os.bus.Wire, ic.os.events.Events, std.sys.Clock }
+{
+    let .Ok(one) = try radio.pop() else { return }
+    let told = false
+    while true {
+        match try one.next(std.time.nanos(0)) {
+            .Ok(.Some(m)) => if ic.os.bluetooth.tells(m) { told = true },
+            .Ok(.None) => {
+                radio.push(move one)
+                if told { w.mark(.Bluetooth) }
+                return
+            },
+            .Err(_) => break,
+        }
+    }
+    // The bus is gone. The base says when it is back.
+    if one.raw() is .Some(fd) { ic.os.events.Events.forget(mut hub, fd) }
+    one.close()
+    w.mark(.Bluetooth)
+}
+
+priv fn hang_up(mut hub: ic.os.events.Hub, mut radio: Vec<ic.os.bus.Bus>) needs { ic.os.bus.Wire, ic.os.events.Events } {
+    let .Ok(one) = try radio.pop() else { return }
+    if one.raw() is .Some(fd) { ic.os.events.Events.forget(mut hub, fd) }
+    one.close()
 }
 
 /// `ic os watch [--json]`: a line of JSON per state with `--json`, else a line for a person. Ends when whoever reads it
@@ -177,8 +239,11 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
     let hub = ic.os.events.Events.open()?
     defer ic.os.events.Events.close(move hub)
     let w = Watcher { paths: ic.os.Paths.here(), stale: PARTS[..].to_vec() }
+    let radio: Vec<ic.os.bus.Bus> = []
+    defer { for one in move radio { one.close() } }
     // The sources first, so nothing that changes during the first read goes unheard.
     listen(mut hub, w)
+    w.read_bluetooth(mut hub, mut radio)
     w.read()
     if !shown(w.reading, json) { return }
     let (due, look) = (next_drift(w), next_look(w))
@@ -199,8 +264,10 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
         for news in ic.os.events.burst(mut hub, move first, QUIET, BURST_MOST) {
             if news is .Over { return }
             w.heard(news)
+            if news is .Ready { tag: RADIO } { w.hear_radio(mut hub, mut radio) }
         }
         let (level, sound) = (w.stale.contains(.Power), w.stale.contains(.Sound))
+        w.read_bluetooth(mut hub, mut radio)
         w.read()
         if sound { look = next_look(w) }
         // A machine that came to Wi-Fi, or to a battery, only now has something to look at from now on.
@@ -261,6 +328,7 @@ fn human(state: std.json.Value) -> str {
         let charging = if ic.json.flag(state, "/power/charging") == .Some(true) { ", charging" } else { "" }
         parts.push("battery$level$charging")
     }
+    for one in ic.json.list(state, "/bluetooth/connected") { if ic.json.text(one, "/name") is .Some(name) { parts.push(name) } }
     if ic.json.flag(state, "/updateStaged") == .Some(true) { parts.push("update ready") }
     if ic.json.flag(state, "/lock/enabled") == .Some(true) { parts.push("screen lock on") }
     std.text.join(parts, " · ")

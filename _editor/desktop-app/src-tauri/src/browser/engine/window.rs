@@ -231,16 +231,19 @@ fn presses(is_its: impl Fn(keys::Key, keys::Chord) -> bool) -> Vec<Press> {
 }
 
 /// A press of the browser's is taken from the page before anybody could be asked about it, so the engine has them all
-/// beforehand (browser.rs `is_taken`).
+/// beforehand (browser.rs `is_taken`); those a page has first, it says once the page had no use for them.
 pub fn tell_keys(app: &AppHandle) {
     let sandboxes = app.state::<AppState>().roster().sandboxes.len();
     let is_there = |chord: keys::Chord| match chord {
         keys::Chord::Sandbox(digit) => usize::from(digit) <= sandboxes,
         _ => true,
     };
-    let web = presses(|_, chord| is_there(chord));
-    let workspace = presses(|key, chord| is_there(chord) && keys::leaves_a_sandbox(key, chord));
-    send(app, Order::Keys { web, workspace });
+    let order = Order::Keys {
+        web: presses(|_, chord| is_there(chord) && !keys::is_left_over(chord)),
+        workspace: presses(|key, chord| is_there(chord) && keys::leaves_a_sandbox(key, chord)),
+        after: presses(|_, chord| keys::is_left_over(chord)),
+    };
+    send(app, order);
 }
 
 /* WHAT THE ENGINE SAYS OF A WINDOW. */
@@ -566,6 +569,9 @@ mod tests {
         ] {
             assert!(web.contains(&own), "{own:?}");
         }
+        let after = presses(|_, chord| keys::is_left_over(chord));
+        assert!(after.contains(&press(0x46, true, false, false)));
+        assert!(after.contains(&press(0x72, false, true, false)));
         // Ctrl+C, a plain T, and AltGr+1.
         for pages in [
             press(0x43, true, false, false),

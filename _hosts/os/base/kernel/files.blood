@@ -103,6 +103,10 @@ pub fn rmdir(path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel
 pub fn symlink(to: str, path: str) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1p2(88, z(to), z(path), 0)? }
 pub fn chmod(path: str, mode: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(90, z(path), mode, 0, 0)? }
 pub fn chown(path: str, uid: u64, gid: u64) needs { Kernel } fails { std.os.Errno } { let _ = Kernel.p1(92, z(path), uid, gid, 0)? }
+/// A device file, `mode` with the bit that says of which kind.
+pub fn make_device(path: str, mode: u64, major: u64, minor: u64) needs { Kernel } fails { std.os.Errno } {
+    let _ = Kernel.p1(133, z(path), mode, minor & 0xff | (major & 0xfff) << 8 | (minor >> 8) << 20, 0)?
+}
 pub fn exists(path: str) -> bool needs { Kernel } {
     Kernel.p1(21, z(path), 0, 0, 0) catch { std.os.Errno { .. } => return false }
     true

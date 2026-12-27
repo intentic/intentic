@@ -101,7 +101,7 @@ export const runOptions: readonly RunOption[] = [
         whose: "A spare PC",
         price: "Free",
         hours: "None",
-        asks: "Cannot be downloaded yet",
+        asks: "A PC you can erase",
         away: { works: true },
         start: { label: "See Intentic OS", href: "/os/" },
     },

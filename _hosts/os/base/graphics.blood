@@ -1,0 +1,151 @@
+/// NVIDIA's cards: which driver each gets, and what NVIDIA's own needs from the system around it.
+///
+/// On other systems a helper that anybody may run as root makes its device files, udev rules let the card sleep, and a
+/// toolkit tells the container engine what to hand over. Here the base does all three, once the drivers are loaded. A
+/// machine without such a card reads one folder of /sys for it.
+namespace base
+
+/// Everything of the driver that programs use (../nix/nvidia.nix). An image may lack it.
+const NVIDIA: str = "/usr/lib/nvidia"
+/// Here once the driver has a card.
+const NVIDIA_CARDS: str = "/proc/driver/nvidia/gpus"
+/// Where the engine reads what devices there are to hand over (../image/root/usr/lib/os/docker.json).
+const HANDED_OVER: str = "/run/cdi"
+/// How long the engine waits for a card that does not get ready. Everything else works without.
+const CARD_LIMIT_MS: u64 = 30_000
+
+/// A graphics card as the PCI bus shows it.
+pub struct Graphics { vendor: str, firmware_drew_on_it: bool }
+
+pub fn graphics_cards() -> Vec<Graphics> needs { Kernel } {
+    let out: Vec<Graphics> = []
+    for at in list_dir("/sys/bus/pci/devices") {
+        let folder = "/sys/bus/pci/devices/$at"
+        if !(read_text("$folder/class") ?? "").starts_with("0x03") { continue }
+        out.push(Graphics { vendor: read_text("$folder/vendor") ?? "", firmware_drew_on_it: read_text("$folder/boot_vga") == .Some("1") })
+    }
+    out
+}
+
+/// Of the drivers that say they drive a card, the ones to load. NVIDIA's list names only cards it can drive, and nouveau's
+/// every card of that maker.
+pub fn one_driver(wanted: Vec<str>) -> Vec<str> {
+    if !wanted.contains("nvidia_drm") { return [w.clone() for w in wanted] }
+    [w.clone() for w in wanted if w != "nouveau" && w != "nova_core"]
+}
+
+/// What a module is told as it is loaded.
+pub fn module_options(module: str) -> str needs { Kernel } {
+    match module {
+        // It keeps what is in the card's memory through a sleep of the machine by itself.
+        "nvidia" => if second_card_of_a_laptop(graphics_cards(), chassis()) { "NVreg_EnableS0ixPowerManagement=1 NVreg_DynamicPowerManagement=0x02" } else { "NVreg_EnableS0ixPowerManagement=1" }
+        "nvidia_drm" => "modeset=1 fbdev=1"
+        _ => ""
+    }
+}
+
+priv fn chassis() -> str needs { Kernel } { read_text("/sys/class/dmi/id/chassis_type") ?? "" }
+
+/// Whether NVIDIA's card is beside the one a laptop's own screen hangs on: it may be switched off whenever nobody uses it.
+/// Switched off in a desktop computer it would not notice a screen being plugged in.
+pub fn second_card_of_a_laptop(cards: Vec<Graphics>, chassis: str) -> bool {
+    // Portable, laptop, notebook, sub-notebook, convertible, detachable.
+    let portable = match chassis { "8" | "9" | "10" | "14" | "31" | "32" => true, _ => false }
+    let own = false
+    let nvidias = false
+    for c in cards { if c.vendor == "0x10de" { nvidias = true } else { if c.firmware_drew_on_it { own = true } } }
+    portable && own && nvidias
+}
+
+pub fn has_nvidia() -> bool needs { Kernel } { exists("$NVIDIA_CARDS") }
+
+/// Once the drivers are loaded, and again when a card is plugged in: the device files, sleep, and the engine's list.
+pub fn ready_nvidia() needs { Kernel } {
+    if !has_nvidia() { return () }
+    let majors = read_text("/proc/devices") ?? ""
+    make_node("nvidiactl", 195, 255)
+    make_node("nvidia-modeset", 195, 254)
+    if major_of(majors, "nvidia-uvm") is .Some(major) { make_node("nvidia-uvm", major, 0); make_node("nvidia-uvm-tools", major, 1) }
+    let cards: Vec<Lent> = []
+    let sleeps = second_card_of_a_laptop(graphics_cards(), chassis())
+    for at in list_dir(NVIDIA_CARDS) {
+        let .Some(number) = minor_in(read_text("$NVIDIA_CARDS/$at/information") ?? "") else { continue }
+        make_node("nvidia$number", 195, number)
+        let render = ""
+        for name in list_dir("/sys/bus/pci/devices/$at/drm") { if name.starts_with("renderD") { render = name.clone() } }
+        cards.push(Lent { number, render })
+        // Its sound and its USB are parts of the same chip: one that is kept on keeps all of it on.
+        if sleeps { for part in 0..8 { let _ = try_put("/sys/bus/pci/devices/${at[0..at.len() - 1]}$part/power/control", "auto") } }
+    }
+    let .Some(files) = read_text("$NVIDIA/container.json") else { return () }
+    let _ = try mkdir(HANDED_OVER, 0o755)
+    save_file("$HANDED_OVER/nvidia.json", handed_over(cards, files), 0o644) catch { std.os.Errno { code } => warn("devices", "nvidia.json: ${errno_text(code)}") }
+}
+
+/// The driver asks for these to be anybody's, and tries to make them so when they are not.
+priv fn make_node(name: str, major: u64, minor: u64) needs { Kernel } {
+    let path = "/dev/$name"
+    if exists(path) { return () }
+    make_device(path, 0o020666, major, minor) catch { std.os.Errno { code } => { warn("devices", "$path: ${errno_text(code)}"); return () } }
+    // The mode it is made with is less what this process keeps from others.
+    let _ = try chmod(path, 0o666)
+}
+
+/// The number a driver has in `/proc/devices`: `511 nvidia-uvm`.
+pub fn major_of(devices: str, name: str) -> Option<u64> {
+    for line in devices.lines() {
+        let w = words(line.clone())
+        if w.len() == 2 && w[1] == name { return whole(w[0].clone()) }
+    }
+    .None
+}
+
+/// `Device Minor: 	 0` in what the driver says of a card.
+pub fn minor_in(information: str) -> Option<u64> {
+    for line in information.lines() { if line.starts_with("Device Minor:") { return whole(line[13..line.len()].trim()) } }
+    .None
+}
+
+priv fn whole(s: str) -> Option<u64> {
+    let n = std.num.parse_u64(s) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    .Some(n)
+}
+
+/// A card as containers get it: its number, and the file programs draw through.
+pub struct Lent { number: u64, render: str }
+
+/// The engine's list (CDI): each card by its number, and `all`, which is what `--gpus=all` asks for. `files` is what every
+/// one of them comes with, `{"mounts":[…]}`.
+pub fn handed_over(cards: Vec<Lent>, files: str) -> str {
+    let all: Vec<str> = []
+    let devices: Vec<str> = []
+    for c in cards {
+        let nodes: Vec<str> = ["/dev/nvidia${c.number}"]
+        if c.render != "" { nodes.push("/dev/dri/${c.render}") }
+        devices.push(device("${c.number}", nodes))
+        for n in nodes { all.push(n.clone()) }
+    }
+    if cards.len() > 0 { devices.push(device("all", all)) }
+    let shared = node_list(["/dev/nvidiactl", "/dev/nvidia-modeset", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools"])
+    let rest = files[1..files.len()].clone()
+    "{\"cdiVersion\":\"0.5.0\",\"kind\":\"nvidia.com/gpu\",\"devices\":[${std.text.join(devices, ",")}],\"containerEdits\":{\"deviceNodes\":$shared,$rest}"
+}
+
+priv fn device(name: str, nodes: Vec<str>) -> str { "{\"name\":\"$name\",\"containerEdits\":{\"deviceNodes\":${node_list(nodes)}}}" }
+
+priv fn node_list(nodes: Vec<str>) -> str {
+    let each: Vec<str> = []
+    for n in nodes { each.push("{\"path\":\"$n\"}") }
+    "[${std.text.join(each, ",")}]"
+}
+
+/// The container engine. A container that starts with the machine and is to have a card stays down when the card is not
+/// there yet, so the engine waits for one that is coming.
+pub fn engine_service() needs { Kernel } {
+    if exists(NVIDIA) && graphics_cards().any({ c => c.vendor == "0x10de" }) {
+        while !exists("/run/os/devices") && now_ms() < CARD_LIMIT_MS { sleep_ms(5) }
+    }
+    exec("/usr/bin/dockerd", ["dockerd", "--config-file", "/usr/lib/os/docker.json"], foreign_environment()) catch {
+        std.os.Errno { code } => warn("engine", errno_text(code))
+    }
+}

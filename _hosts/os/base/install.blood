@@ -194,6 +194,9 @@ pub fn stage(folder: str) -> Option<str> needs { Kernel } {
     let .Some(slot) = slice_on(root.disk, label) else { return .Some("this disk has no second place for a system") }
     let .Some(boot) = slice_on(root.disk, PART_BOOT) else { return .Some("this disk has no boot partition") }
     if offer.rootBytes % 4096 != 0 || offer.rootBytes > slot.sectors * 512 { return .Some("the system does not fit its place") }
+    // Let go of when this request ends, whichever way: a machine that slept now would wake into half a system.
+    let writing = being_written(true) catch { std.os.Errno { code } => return .Some("could not put it in place: ${errno_text(code)}") }
+    defer close(writing)
     try {
         copy_image("$folder/root.img", "/dev/${slot.node}", offer.rootBytes, "")?
         if !check_slot(slot, offer)? { return .Some("the system is damaged") }

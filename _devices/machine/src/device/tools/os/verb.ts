@@ -4,20 +4,31 @@ import { prettifyError, type z } from "zod";
 import { assertReadable } from "../../policy.js";
 import { type IcRun, runIc } from "../ic-run.js";
 
-// ONE `ic os` VERB, CALLED: what the OS tools (os.ts), the settings tools (settings.ts, pointer.ts, clock.ts) and the drive tools (drives.ts) share. Its exit codes
+// ONE `ic os` VERB, CALLED: what the OS tools (os.ts), the settings tools (settings.ts, pointer.ts, clock.ts,
+// bluetooth.ts, brightness.ts) and the drive tools (drives.ts) share. Its exit codes
 // said in words, what went to its stdin cut out of what comes back, and a read held to the contract's schema.
 
 /** One `ic os` run: a bounded read when `deadlineMs` is set, else a flow left to finish (a download, a reboot).
- *  `input` goes to ic's stdin, for a secret that must not be in its argv (settings.ts, a Wi-Fi password). */
-type OsIc = (args: readonly string[], options: { readonly deadlineMs?: number | undefined; readonly input?: string | undefined }) => Promise<IcRun>;
+ *  `input` goes to ic's stdin, for a secret that must not be in its argv (settings.ts, a Wi-Fi password). `onLine` hears
+ *  each line as ic prints it, for a run that says something a person needs before it ends (bluetooth.ts). */
+type OsIc = (
+    args: readonly string[],
+    options: {
+        readonly deadlineMs?: number | undefined;
+        readonly input?: string | undefined;
+        readonly onLine?: ((line: string) => void) | undefined;
+    },
+) => Promise<IcRun>;
 
-const runOsIc: OsIc = async (args, { deadlineMs, input }) => await runIc(args, () => {}, {}, { deadlineMs, input });
+const runOsIc: OsIc = async (args, { deadlineMs, input, onLine }) => await runIc(args, (line) => onLine?.(line), {}, { deadlineMs, input });
 
 // What `ic os` says on a machine that is not Intentic OS. The tools are not offered there, so this is a release.json
 // that went missing under a running agent.
 const notIntenticOs = (run: IcRun): void => {
     if (run.code === IC_OS_NOT_INTENTIC_OS_EXIT) {
-        throw new Error(`This device is not running Intentic OS (it has no ${INTENTIC_OS_RELEASE_PATH}), so it has no OS for ic to manage.\n\n${run.output}`);
+        throw new Error(
+            `This device is not running Intentic OS (it has no ${INTENTIC_OS_RELEASE_PATH}), so it has no OS for ic to manage.\n\n${run.output}`,
+        );
     }
 };
 
@@ -44,7 +55,11 @@ export const answerOf = <T>(output: string, schema: z.ZodType<T>, verb: string):
 };
 
 // The line ic ended on, which says what it did ("staged 2026.10.14.0", "already up to date").
-const lastLine = (output: string): string | undefined => output.split(/\r?\n/).findLast((line) => line.trim() !== "")?.trim();
+const lastLine = (output: string): string | undefined =>
+    output
+        .split(/\r?\n/)
+        .findLast((line) => line.trim() !== "")
+        ?.trim();
 export const said = (run: IcRun, fallback: string): string => lastLine(run.output) ?? fallback;
 
 export interface OsDeps {
@@ -66,7 +81,7 @@ export interface Refusal {
 export const NO_SCREEN: Refusal = {
     code: IC_OS_NO_SCREEN_EXIT,
     says: (output) =>
-        `This device's edition of Intentic OS has no screen (it is the server edition), so it has no displays, keyboard, touchpad or mouse to read or change.\n\n${output}`,
+        `This device's edition of Intentic OS has no screen (it is the server edition), so it has no displays, keyboard, touchpad, mouse or Bluetooth to read or change.\n\n${output}`,
 };
 
 interface IcAsk {
@@ -77,12 +92,13 @@ interface IcAsk {
     // What did not happen, for a failure ic has no exit code of its own for.
     readonly failed: string;
     readonly refusal?: Refusal;
+    readonly onLine?: (line: string) => void;
 }
 
 // One `ic os` verb, already allowed. What went to ic's stdin is cut out of what comes back, so even an ic that echoed
 // it could not put it into an answer, the chat or the audit log's failure line.
 export const icOs = async (deps: OsDeps, ask: IcAsk): Promise<IcRun> => {
-    const ran = await deps.ic(ask.args, { deadlineMs: ask.deadlineMs, input: ask.input });
+    const ran = await deps.ic(ask.args, { deadlineMs: ask.deadlineMs, input: ask.input, onLine: ask.onLine });
     const run = ask.input === undefined || ask.input === "" ? ran : { ...ran, output: ran.output.replaceAll(ask.input, "<the password>") };
     notIntenticOs(run);
     if (ask.refusal !== undefined && run.code === ask.refusal.code) {

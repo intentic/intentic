@@ -56,7 +56,15 @@ const CALLS: Record<string, Record<string, unknown>> = {
     os_display_set: { output: "DP-2", scale: 1.5 },
     os_keyboard_set: { layout: "de" },
     os_pointer_set: { device: "touchpad", tap: true },
+    os_brightness_set: { percent: 40 },
+    os_bluetooth_switch: { on: false },
+    os_bluetooth_pair: { address: "AC:DE:48:00:11:23" },
+    os_bluetooth_connect: { address: "AC:DE:48:00:11:22" },
+    os_bluetooth_disconnect: { address: "AC:DE:48:00:11:22" },
+    os_bluetooth_forget: { address: "AC:DE:48:00:11:22" },
     os_time_zone_set: { zone: "Europe/Warsaw" },
+    os_screen_rest: { screen: "dark" },
+    os_power_set: { darkAfterMinutes: 10 },
     os_drive_files: { device: "/dev/sda1" },
     os_drive_import: { device: "/dev/sda1", sandbox: "work" },
     os_drive_eject: { device: "/dev/sda1" },
@@ -93,10 +101,17 @@ test("a value that is no name, level or path here is refused before ic is asked,
         ["os_drive_files", { device: "/dev/sda1", path: "../../etc" }],
         ["os_keyboard_set", { layout: "--help" }],
         ["os_time_zone_set", { zone: "../../etc/shadow" }],
+        ["os_brightness_set", { percent: 0 }],
+        ["os_bluetooth_pair", { address: "--json" }],
     ] as const) {
         expect(await tools.get(name)?.call(args, scopes()), name).toMatchObject({ isError: true });
     }
-    for (const [name, args] of [["os_sound_set", {}], ["os_sound_input_set", {}], ["os_display_set", { output: "DP-2" }], ["os_pointer_set", { device: "mouse" }]] as const) {
+    for (const [name, args] of [
+        ["os_sound_set", {}],
+        ["os_sound_input_set", {}],
+        ["os_display_set", { output: "DP-2" }],
+        ["os_pointer_set", { device: "mouse" }],
+    ] as const) {
         await expect(tools.get(name)?.call(args, scopes()), name).rejects.toThrow(/^Nothing was changed/);
     }
     expect(ic.asked).toEqual([]);
@@ -107,7 +122,11 @@ test("a password reaches ic on stdin and nowhere in its argv; without one, ic is
     await wifiConnect("Neighbours 5G", "correct horse battery", scopes(), ic.deps);
     await wifiConnect("-Home Fiber", undefined, scopes(), ic.deps);
     expect(ic.asked).toEqual([
-        { args: ["os", "network", "wifi", "connect", "--password-stdin", "--", "Neighbours 5G"], deadlineMs: 120_000, input: "correct horse battery" },
+        {
+            args: ["os", "network", "wifi", "connect", "--password-stdin", "--", "Neighbours 5G"],
+            deadlineMs: 120_000,
+            input: "correct horse battery",
+        },
         { args: ["os", "network", "wifi", "connect", "--", "-Home Fiber"], deadlineMs: 120_000, input: undefined },
     ]);
 });
@@ -122,12 +141,14 @@ test("a password never comes back in the answer, however ic ended and even from 
     expect(answers[2]).toMatch(/"Office" did not accept that password/);
     expect(answers.join("\n")).not.toContain("hunter22");
     // One it was not given is asked for some way that leaves no copy in the chat.
-    await expect(wifiConnect("Office", undefined, scopes(), fakeIc({ code: 5, output: "" }).deps)).rejects.toThrow(/needs a password.*Do not ask the owner to paste it into chat/);
+    await expect(wifiConnect("Office", undefined, scopes(), fakeIc({ code: 5, output: "" }).deps)).rejects.toThrow(
+        /needs a password.*Do not ask the owner to paste it into chat/,
+    );
 });
 
 test("the server edition says it has no screen", async () => {
     const tools = toolsOver(fakeIc({ code: 4, output: "this edition has no screen" }).deps);
-    for (const { name, call } of tools.filter((entry) => /display|keyboard|pointer/.test(entry.name))) {
+    for (const { name, call } of tools.filter((entry) => /display|keyboard|pointer|brightness|bluetooth_status/.test(entry.name))) {
         await expect(call(CALLS[name] ?? {}, scopes()), name).rejects.toThrow(/has no screen \(it is the server edition\)/);
     }
 });
@@ -137,7 +158,12 @@ test("a microphone is picked before its level is set, so the level is the picked
     const ic = answering((args) => (args[2] === "input" ? ok("") : printed(after)));
     expect(JSON.parse(await soundInputSet({ id: 61, volume: 80, muted: false }, scopes(), ic.deps))).toEqual(after);
     expect(JSON.parse(await soundInputSet({ id: 61 }, scopes(), ic.deps))).toEqual(after);
-    expect(ic.asked.map((asked) => asked.args.slice(2))).toEqual([["input", "61"], ["set-input", "--volume", "80", "--unmute", "--json"], ["input", "61"], ["inputs", "--json"]]);
+    expect(ic.asked.map((asked) => asked.args.slice(2))).toEqual([
+        ["input", "61"],
+        ["set-input", "--volume", "80", "--unmute", "--json"],
+        ["input", "61"],
+        ["inputs", "--json"],
+    ]);
     const gone = fakeIc({ code: 1, output: "error: no microphone 61" });
     await expect(soundInputSet({ id: 61, volume: 80 }, scopes(), gone.deps)).rejects.toThrow("error: no microphone 61");
     expect(gone.asked).toHaveLength(1);
@@ -146,7 +172,14 @@ test("a microphone is picked before its level is set, so the level is the picked
 test("a layout search takes a code typed whole as that code alone, and anything else in every name, case and accents aside", () => {
     const layouts = [
         { layout: "de", name: "German", variants: [{ variant: "nodeadkeys", name: "German (no dead keys)" }] },
-        { layout: "us", name: "English (US)", variants: [{ variant: "dvorak", name: "English (Dvorak)" }, { variant: "intl", name: "English (with dead keys)" }] },
+        {
+            layout: "us",
+            name: "English (US)",
+            variants: [
+                { variant: "dvorak", name: "English (Dvorak)" },
+                { variant: "intl", name: "English (with dead keys)" },
+            ],
+        },
         { layout: "ru", name: "Russian", variants: [] },
         { layout: "fr", name: "French", variants: [{ variant: "bepo", name: "French (BEPO)" }] },
     ];
@@ -176,7 +209,9 @@ describe("os_drive_import", () => {
             'Copied 42 files (117.7 MB) from /dev/sda1 into the sandbox "work", at /work/Imports/KINGSTON-2026-10-16.',
         );
         expect(icInFlight.has("work")).toBe(false);
-        await expect(driveImport(stick, scopes(), watching({ code: 1, output: "docker: no such container" }))).rejects.toThrow("docker: no such container");
+        await expect(driveImport(stick, scopes(), watching({ code: 1, output: "docker: no such container" }))).rejects.toThrow(
+            "docker: no such container",
+        );
         expect(during).toEqual([true, true]);
         expect(icInFlight.has("work")).toBe(false);
     });

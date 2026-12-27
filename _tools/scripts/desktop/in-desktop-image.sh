@@ -123,6 +123,28 @@ if [ -f "$ROOT/.git" ]; then
     case "$gitdir" in "$common"/*) ;; *) mounts+=(-v "$gitdir:$gitdir") ;; esac
 fi
 
+# EVERY CHECKOUT BUILDS AT THE SAME PATH INTO THE SAME VOLUME, and Cargo tells by a file's date whether what it built still
+# holds: a source older than another checkout's build of it counts as built, and that checkout's program came out here
+# without a word. So one builds at a time, and what the last other one made of this repository's own crates goes first: the
+# note it left names it, and a build that leaves none (a checkout with an older copy of this script, or one that was broken
+# off) shows by crates younger than the note. The rest of the volume, some 450 crates of others', is the same for all.
+ours="$(git -C "$ROOT" ls-files '*Cargo.toml' | sed "s#^#$ROOT/#" | xargs sed -n 's/^name = "\([a-z0-9-]*\)"$/\1/p' | sort -u | tr '\n' ' ')"
+# shellcheck disable=SC2016
+of_this_checkout='
+    exec 9> /desktop-target/.checkout-lock
+    flock -n 9 || { echo "==> waiting for the build of another checkout"; flock 9; }
+    note=/desktop-target/.checkout
+    made() { for crate in $ours; do ls -d /desktop-target/{,*/}release/{build/"$crate",{build,.fingerprint}/"$crate"-*} 2>/dev/null; done; }
+    ours=$1; shift
+    if [ "$(cat "$note" 2>/dev/null)" != "$0" ] || [ -n "$(made | xargs -r -I{} find {} -newer "$note" -print -quit)" ]; then
+        echo "==> another checkout built here last: this repository'"'"'s own crates are built anew"
+        made | xargs -r rm -rf
+    fi
+    code=0
+    bash "$@" || code=$?
+    echo "$0" > "$note"
+    exit "$code"
+'
 script_path="$(realpath "$SCRIPT")"
 echo "==> host toolchain is Nix's; running $(realpath --relative-to="$ROOT" "$script_path") in $IMAGE"
 docker run --rm "${mounts[@]}" -w "$ROOT" \
@@ -135,4 +157,4 @@ docker run --rm "${mounts[@]}" -w "$ROOT" \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     -e TURBO_TELEMETRY_DISABLED=1 \
     -e INTENTIC_BROWSER_PROGRAM \
-    "$IMAGE" bash "$script_path" "$@"
+    "$IMAGE" bash -c "$of_this_checkout" "$source_root" "$ours" "$script_path" "$@"

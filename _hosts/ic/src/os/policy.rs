@@ -11,7 +11,7 @@ use super::Paths;
 /* THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 
 `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true }`. A file that is missing
+key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage", "ownSandbox": true, "screenLock": true }`. A file that is missing
 or unreadable counts as saying nothing, so a machine with neither runs on the defaults.
 
 `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
@@ -85,6 +85,8 @@ pub struct Policy {
     pub updates: Updates,
     /// Whether the first to sign in at this machine gets a sandbox on it (own_sandbox.rs).
     pub own_sandbox: bool,
+    /// Whether whoever sits at the screen is asked for a PIN (lock.rs).
+    pub screen_lock: bool,
 }
 
 impl Default for Policy {
@@ -94,6 +96,7 @@ impl Default for Policy {
             pair_on_lan: false,
             updates: Updates::Stage,
             own_sandbox: true,
+            screen_lock: true,
         }
     }
 }
@@ -125,6 +128,7 @@ pub fn merged(layers: &[(String, Value)]) -> (Policy, Vec<String>) {
         for (key, held) in [
             ("pairOnLan", &mut policy.pair_on_lan),
             ("ownSandbox", &mut policy.own_sandbox),
+            ("screenLock", &mut policy.screen_lock),
         ] {
             let Some(value) = layer.get(key) else {
                 continue;
@@ -971,7 +975,9 @@ fn read_line(argv: &[String]) -> Line {
             }
             "gpus" => line
                 .blockers
-                .push(format!("it passes a GPU through (--gpus={value})")),
+                .push(format!(
+                    "it passes a GPU through (--gpus={value}), and only this machine's own kernel has one: trust the sandbox with it (`ic os trust <slug>`), or leave its GPU or its Docker out"
+                )),
             "runtime" => line
                 .blockers
                 .push(format!("its run line already names the {value} runtime")),
@@ -1732,7 +1738,8 @@ mod tests {
                 isolation: Isolation::Vm,
                 pair_on_lan: false,
                 updates: Updates::Stage,
-                own_sandbox: true
+                own_sandbox: true,
+                screen_lock: true
             }
         );
         assert!(said.is_empty());
@@ -1740,12 +1747,12 @@ mod tests {
             layer("defaults", json!({"isolation": "vm"})),
             layer(
                 "owner",
-                json!({"isolation": "container", "updates": "off", "ownSandbox": false}),
+                json!({"isolation": "container", "updates": "off", "ownSandbox": false, "screenLock": false}),
             ),
         ]);
         assert_eq!(policy.isolation, Isolation::Container);
         assert_eq!(policy.updates, Updates::Off);
-        assert!(!policy.own_sandbox);
+        assert!(!policy.own_sandbox && !policy.screen_lock);
     }
 
     #[test]
@@ -1754,11 +1761,11 @@ mod tests {
             layer("defaults", json!({"isolation": "container"})),
             layer(
                 "/etc/intentic/os.json",
-                json!({"isolation": "microvm", "pairOnLan": "yes", "updates": "daily", "ownSandbox": "no"}),
+                json!({"isolation": "microvm", "pairOnLan": "yes", "updates": "daily", "ownSandbox": "no", "screenLock": 1}),
             ),
         ]);
         assert_eq!(policy, Policy::default());
-        assert_eq!(said.len(), 4, "{said:?}");
+        assert_eq!(said.len(), 5, "{said:?}");
         assert!(said[0].contains("/etc/intentic/os.json") && said[0].contains("auto"));
         let (policy, said) = merged(&[layer("owner", json!(["vm"]))]);
         assert_eq!(policy, Policy::default());

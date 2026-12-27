@@ -46,7 +46,7 @@ import { sandboxPath } from "./sandboxPaths";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
 import { provideLocalBrowsing } from "./localBrowsing";
-import { addressShown, fileIconOf, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
+import { addressShown, fileIconOf, hasWords, pageOf, pressedOf, programIconOf, sandboxPressed } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
 import PageLogin from "./PageLogin.vue";
 import PageRestart from "./PageRestart.vue";
@@ -254,6 +254,8 @@ const SHOWS = {
     history: () => library.open(),
     star: () => void star.value?.toggle(),
     bookmarksBar: toggleBookmarksBar,
+    // Once what the app said with it is drawn, the field among it.
+    find: () => void nextTick(() => front.value !== undefined && stage.value?.focusFind(front.value)),
     dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
     downloads: () => downloads.value?.open(),
     window: () => void host.newWindow(),
@@ -278,6 +280,10 @@ const onKey = (event: KeyboardEvent): void => {
     if (pressed === undefined) {
         goInto(wantedBox?.id ?? ``);
     } else if (`act` in pressed) {
+        if (pressed.act.do === `find` && target instanceof Element && target.closest(`[data-find-bar]`) !== null) {
+            SHOWS.find();
+            return;
+        }
         act(pressed.act);
     } else {
         SHOWS[pressed.show]();
@@ -386,7 +392,11 @@ onBeforeUnmount(() => {
                 :dangerous="active?.dangerous"
                 :kind="ownIcon"
                 :place="place"
-                :placeholder="roster?.signedIn ? t(`local.browser.newTab.placeholder`) : t(`browsers.browsers.addressPlaceholder`)"
+                :placeholder="
+                    roster?.signedIn && (state?.screen !== true || roster.sandboxes.length > 1)
+                        ? t(`local.browser.newTab.placeholder`)
+                        : t(`browsers.browsers.addressPlaceholder`)
+                "
                 :engine="engine.engine.value"
                 :tabs="switchable"
                 :places="roster?.sandboxes"
@@ -465,7 +475,10 @@ onBeforeUnmount(() => {
                 :menu="menuTrigger ?? undefined"
             />
             <!-- On a screen the strip says it, by what goes back from them. -->
-            <span v-if="isPrivate && state?.screen !== true" class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content">
+            <span
+                v-if="isPrivate && state?.screen !== true"
+                class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content"
+            >
                 <Icon name="eye-slash" class="text-2xs" />
                 {{ t(`local.browser.private`) }}
             </span>
@@ -499,6 +512,15 @@ onBeforeUnmount(() => {
                         }}</span>
                     </button>
                     <LibraryMenuItems :library="library" @done="menuOpen = false" />
+                    <button
+                        v-if="active && hasWords(active)"
+                        type="button"
+                        :class="MENU_ROW"
+                        @click="fromMenu(() => active && act({ do: `find`, id: active.id }))"
+                    >
+                        <Icon name="search" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.findInPage`) }}</span>
+                    </button>
                     <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
                         <Icon name="download" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>

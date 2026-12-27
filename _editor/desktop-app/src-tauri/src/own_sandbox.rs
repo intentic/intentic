@@ -105,6 +105,10 @@ pub struct Own {
 /// The id it goes by until the platform has given it one.
 const TO_COME: &str = "own";
 
+/// How it runs: its owner asked for none, so nobody was asked who handles the code. Its assistants look after that themselves
+/// (hands-off, which the platform reads from this name: its sandbox/profiles/profiles.ts), and its settings change it.
+const PROFILE: &str = "desk";
+
 const STOPPED: &str = "Setting it up was stopped.";
 
 /// What there is to draw of it for `email`, from how it stands, its setup's `run` and whether the account `lists` it. Pure.
@@ -486,7 +490,7 @@ async fn start(app: &AppHandle) -> Result<(), Stop> {
     };
     // The computer may have started a moment ago, and a code is good for a while only.
     until(crate::scripts::engine_listening, ENGINE_STARTS);
-    let minted = crate::project::mint_code(app, window, &row.id, None)
+    let minted = crate::project::mint_code(app, window, &row.id, Some(PROFILE))
         .await
         .map_err(Stop::Unreached)?;
     let (code, slug) = match crate::project::minted_code(minted) {
@@ -520,7 +524,7 @@ async fn start(app: &AppHandle) -> Result<(), Stop> {
             project: None,
             slug: Some(slug),
             minted_at: None,
-            profile: None,
+            profile: Some(PROFILE.to_string()),
         },
     );
     Ok(())
