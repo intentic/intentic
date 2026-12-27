@@ -12,9 +12,11 @@ export default defineConfig({
     workers: 1,
     // A sign-in that works on the second try is broken on the first, which is the try a person gets.
     retries: 0,
-    // Hang bounds, not latency: the first paint parses the SPA's chunks on a busy runner.
-    timeout: 90_000,
-    expect: { timeout: 20_000 },
+    // Hang bounds, not latency, and longer than the runner's own stalls: omen short of memory froze everything on it for
+    // 26 s (2026-12-27). The editor then shows its outage screen (after 10 s) and leaves it by itself once the platform
+    // answers, so a bound shorter than the stall and that recovery fails a sign-in that works.
+    timeout: 240_000,
+    expect: { timeout: 60_000 },
     reporter: [[`list`]],
     outputDir: RESULTS_DIR,
     use: {
