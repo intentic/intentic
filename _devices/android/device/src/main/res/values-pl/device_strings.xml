@@ -43,6 +43,7 @@
     <string name="device_may_write">Zmieniać pliki w tych folderach</string>
     <string name="device_may_notifications">Czytać powiadomienia</string>
     <string name="device_may_apps">Otwierać aplikacje i linki</string>
+    <string name="device_may_debug">Instalować i debugować aplikacje</string>
     <string name="device_may_destructive">Działania niszczące</string>
     <string name="device_confirm">Pyta przed działaniem</string>
     <string name="device_confirm_sensitive">Przy hasłach, płatnościach i usuwaniu</string>
@@ -168,6 +169,9 @@
     <string name="device_tool_ui_elements">Spojrzeć na aplikację</string>
     <string name="device_tool_ui_act">Działać w aplikacji</string>
     <string name="device_tool_device">Poruszać się po telefonie</string>
+    <string name="device_tool_install_app">Zainstalować aplikację</string>
+    <string name="device_tool_run_app">Uruchomić lub zatrzymać aplikację</string>
+    <string name="device_tool_app_logs">Czytać logi aplikacji</string>
     <!-- Updates (../control update/) -->
     <string name="device_update_to">Zaktualizuj do %1$s</string>
     <string name="device_update_checking">Sprawdzam…</string>
@@ -194,4 +198,26 @@
     <string name="device_act_move">Agent chce przewijać ekran</string>
     <string name="device_act_where">W %1$s. Brak odpowiedzi przez minutę oznacza odmowę.</string>
     <string name="device_act_password">Otwarte jest pole hasła.</string>
+    <!-- ../control debug/ -->
+    <string name="device_debug_title">Pozwolić agentowi instalować i debugować aplikacje?</string>
+    <string name="device_debug_body">Będzie mógł instalować aplikacje, które razem tworzycie, otwierać je i zatrzymywać oraz czytać ich logi. Korzysta z debugowania bezprzewodowego Androida, więc telefon musi być w sieci Wi-Fi.</string>
+    <string name="device_debug_steps">Włącz „Debugowanie bezprzewodowe”. Jeśli Android zapyta o sieć, zaznacz „Zawsze zezwalaj w tej sieci”, inaczej zapyta za każdym razem. Potem dotknij „Sparuj urządzenie przy pomocy kodu parowania” i wpisz kod w powiadomieniu, które się pojawi.</string>
+    <string name="device_debug_developer">Opcje programisty są wyłączone. Dotknij siedem razy „Numer kompilacji” (na telefonie Samsung w Informacjach o oprogramowaniu), a potem wróć tutaj.</string>
+    <string name="device_debug_waiting">Czeka na kod parowania</string>
+    <string name="device_debug_waiting_text">W Opcjach programisty, w „Debugowaniu bezprzewodowym”, dotknij „Sparuj urządzenie przy pomocy kodu parowania”.</string>
+    <string name="device_debug_code">Wpisz tutaj kod parowania</string>
+    <string name="device_debug_code_text">Sześć cyfr, które pokazuje Android. Nie zamykaj tamtego okna.</string>
+    <string name="device_debug_code_enter">Wpisz kod</string>
+    <string name="device_debug_code_hint">Sześć cyfr</string>
+    <string name="device_debug_pairing">Parowanie…</string>
+    <string name="device_debug_done">Agent może instalować i debugować aplikacje</string>
+    <string name="device_debug_wrong">Ten kod się nie zgadza</string>
+    <string name="device_debug_failed">Nie udało się sparować</string>
+    <string name="device_debug_end">Zabronić agentowi instalowania i debugowania aplikacji?</string>
+    <string name="device_debug_end_body">Zainstalowane przez niego aplikacje zostaną.</string>
+    <string name="device_debug_end_yes">Wyłącz</string>
+    <string name="device_debug_ask_install">Agent chce zainstalować %1$s</string>
+    <string name="device_debug_ask_update">Agent chce zaktualizować %1$s</string>
+    <string name="device_debug_ask_stop">Agent chce zatrzymać %1$s</string>
+    <string name="device_debug_ask_text">%1$s. Brak odpowiedzi przez minutę oznacza odmowę.</string>
 </resources>

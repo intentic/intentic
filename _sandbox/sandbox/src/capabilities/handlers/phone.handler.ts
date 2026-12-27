@@ -37,6 +37,7 @@ export const phoneHandler = peerHandler<PhoneConfig>({
         write: phone.write,
         notifications: phone.notifications,
         apps: phone.apps,
+        debug: phone.debug,
         destructive: phone.destructive,
         confirm: phone.confirm,
     }),

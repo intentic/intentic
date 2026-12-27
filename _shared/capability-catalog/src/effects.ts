@@ -252,6 +252,7 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
             ...(input.config["write"] === "on" ? ["change files in them"] : []),
             ...(input.config["notifications"] === "on" ? ["read notifications"] : []),
             ...(input.config["apps"] === "off" ? [] : ["open apps and links"]),
+            ...(input.config["debug"] === "on" ? ["install apps it builds and read their logs"] : []),
         ];
         return [{ kind: "own-phone", platform: String(input.config["platform"] ?? ""), grants }, { kind: "skill", name: input.id }, { kind: "mcp" }];
     },

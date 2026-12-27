@@ -11,8 +11,9 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Nobody can allow this one on the phone: a computer grants it once as a managed phone is set up (README, "Keeping the
-         services on"), and it is used only while the phone is managed, to switch this app's own services back on. -->
+    <!-- Nobody can allow this one on the phone. A computer grants it once as a managed phone is set up (README, "Keeping the
+         services on"), to switch this app's own services back on; or the app takes it itself once it is paired with the
+         phone's wireless debugging (dev.intentic.device.adb), to switch that on for a call and off again. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -36,6 +37,16 @@
         <receiver
             android:name="dev.intentic.device.touch.ConfirmReceiver"
             android:exported="false" />
+
+        <!-- Waits for the code of Android's wireless debugging while its settings are in front, after the person asked to pair. -->
+        <service
+            android:name="dev.intentic.device.debug.PairingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Takes the pairing code of Android's wireless debugging in a notification while Android's settings show it, after the person asked to pair" />
+        </service>
 
         <!-- PHONE RULES (dev.intentic.device.rules): a build with this module alone holds a phone to rules, and carries all of it.
 

@@ -20,16 +20,16 @@ const everyGrant = (): string[] => {
     return [...phrases];
 };
 
-// The phone's pairing draws its six switches as chips found by these phrases: a phrase effects.ts rewords would leave
+// The phone's pairing draws its switches as chips found by these phrases: a phrase effects.ts rewords would leave
 // its chip dim while the switch is on.
-test(`every grant a phone's switches produce lights one of its six chips, and none lights with every switch off`, () => {
+test(`every grant a phone's switches produce lights one of its seven chips, and none lights with every switch off`, () => {
     const phoneGrantsWith = (position: string): readonly string[] => {
-        const config = Object.fromEntries([`screen`, `control`, `files`, `write`, `notifications`, `apps`].map((key) => [key, position]));
+        const config = Object.fromEntries([`screen`, `control`, `files`, `write`, `notifications`, `apps`, `debug`].map((key) => [key, position]));
         const phone = capabilityEffects({ kind: `phone`, id: `phone`, config }).find((effect) => effect.kind === `own-phone`);
         return phone !== undefined && `grants` in phone ? phone.grants : [];
     };
     const all = phoneGrantsWith(`on`);
-    expect(all).toHaveLength(6);
+    expect(all).toHaveLength(7);
     expect(phoneGrantChips(all).map((chip) => [chip.key, chip.on])).toEqual([
         [`screen`, true],
         [`control`, true],
@@ -37,6 +37,7 @@ test(`every grant a phone's switches produce lights one of its six chips, and no
         [`write`, true],
         [`notifications`, true],
         [`apps`, true],
+        [`debug`, true],
     ]);
     expect(phoneGrantsWith(`off`)).toEqual([]);
     expect(phoneGrantChips([]).filter((chip) => chip.on)).toEqual([]);

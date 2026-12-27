@@ -213,13 +213,14 @@ object Graph {
         changes.fire()
     }
 
-    /** The folders and apps the owner allowed, and the requests waiting. Persisted folder permissions go back to Android. */
+    /** The folders and apps the owner allowed, the requests waiting, and what the build adds to them. Persisted folder permissions go back to Android. */
     private fun clearGrants() {
         for (folder in folders.clear()) {
             releaseFolder(folder.uri)
         }
         allowList.clear()
         requests.clear()
+        host.control.clearGrants()
     }
 
     fun releaseFolder(uri: String) {

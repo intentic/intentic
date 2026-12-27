@@ -241,7 +241,7 @@ class FakePhone(val rules: PhoneRules? = null, managed: () -> Boolean = { rules?
 
     fun grant(vararg on: String, confirm: String = "sensitive") {
         val params = JSONObject().put("platform", "android").put("confirm", confirm)
-        for (key in listOf("screen", "control", "files", "write", "notifications", "apps", "destructive")) {
+        for (key in listOf("screen", "control", "files", "write", "notifications", "apps", "debug", "destructive")) {
             params.put(key, if (key in on) "on" else "off")
         }
         call("setScopes", params)

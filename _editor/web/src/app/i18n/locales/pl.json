@@ -2329,7 +2329,8 @@
             "files": "Foldery",
             "write": "Edycja plików",
             "notifications": "Powiadomienia",
-            "apps": "Otwieranie aplikacji"
+            "apps": "Otwieranie aplikacji",
+            "debug": "Instalowanie aplikacji"
         },
         "words": {
             "connectAnyway": "Podłącz mimo to",
@@ -3096,6 +3097,7 @@
             "changeFilesInThem": "zmieniać w nich pliki",
             "clickAndType": "klikać i pisać na nich",
             "handSession": "przekazywać sesję strony do tego sandboxa",
+            "installAppsItBuilds": "instalować aplikacje, które tworzy, i czytać ich logi",
             "openAppsAndLinks": "otwierać aplikacje i linki",
             "readFiles": "odczytywać pliki",
             "readFoldersYouPick": "czytać wybrane przez Ciebie foldery",
@@ -3201,6 +3203,10 @@
                 "control": {
                     "hint": "Działa w aplikacjach, na które pozwolisz na telefonie, przez usługę ułatwień dostępu aplikacji. Aplikacja z Google Play tego nie potrafi.",
                     "label": "Stukanie, przesuwanie i pisanie"
+                },
+                "debug": {
+                    "hint": "Tylko aplikacje, które tworzy twój agent. Trzeba to też skonfigurować w aplikacji na telefonie. Aplikacja z Google Play tego nie potrafi.",
+                    "label": "Instalowanie i debugowanie aplikacji"
                 },
                 "destructive": {
                     "hint": "Wpisanie niszczącego polecenia i działanie w aplikacji, którą oznaczyłeś na telefonie jako wrażliwą.",

@@ -17,6 +17,7 @@ import type { PeerHub } from "../peers/peer-hub.js";
 import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
 import { sealAnswer } from "../peers/seal-answer.js";
+import type { ApkPlaces } from "./apk-tickets.js";
 import { PhoneJsonRpcLink } from "./json-rpc-link.js";
 
 // The user's own phone as a peer door, through the Intentic Device app that dials this sandbox and answers
@@ -161,6 +162,14 @@ export const ownPhoneReach = async (
     };
 };
 
+// Where an APK a call names is read from: the workspace, and the calling conversation's own checkout in place of it.
+const apkPlacesOf = (services: Pick<Services, "workspace" | "agents" | "agentWorktrees">, conversationId: string | undefined): ApkPlaces => {
+    const root = services.workspace.root;
+    return conversationId === undefined || services.agents.entry(conversationId)?.placement.kind !== "worktree"
+        ? { root }
+        : { root, checkout: { root, worktree: services.agentWorktrees.conversationDir(conversationId), mirrors: [] } };
+};
+
 export const phonePeerRoutes = (services: Services) => {
     // Its rules sent and its signals read, once it is greeted and whenever it says there are more (rules/phone-rules.ts).
     const heard = (id: string, work: Promise<void>): void => {
@@ -173,6 +182,7 @@ export const phonePeerRoutes = (services: Services) => {
         client: (socket, id) =>
             createORPCClient(new PhoneJsonRpcLink(socket, () => heard(id, services.phoneRules.drain(id)))) as unknown as PhoneClient,
         onConnected: (id, facts) => heard(id, services.phoneRules.connected(id, facts)),
+        route: async (id, message, { conversationId }) => await services.apkTickets.route(id, message, () => apkPlacesOf(services, conversationId)),
         wake: { send: (id) => services.phoneWake.send(id), waitMs: PHONE_WAKE_WAIT_MS },
         beforeCall: async (payload, call) => {
             const typed = typedOnPhone(payload);

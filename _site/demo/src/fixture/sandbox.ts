@@ -113,7 +113,7 @@ export const demoCapabilities = (): CapabilitySummary[] => [
         id: phone.id,
         kind: `phone`,
         status: { state: `active` },
-        config: { platform: `android`, screen: `off`, control: `off`, files: `off`, write: `off`, notifications: `off`, apps: `off`, destructive: `off`, confirm: `sensitive` },
+        config: { platform: `android`, screen: `off`, control: `off`, files: `off`, write: `off`, notifications: `off`, apps: `off`, debug: `off`, destructive: `off`, confirm: `sensitive` },
         secrets: [],
     })),
     { id: `github`, kind: `cli`, status: { state: `active` }, config: { provider: `github`, git: `on` }, secrets: [`token`] },

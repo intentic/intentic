@@ -43,6 +43,7 @@
     <string name="device_may_write">Cambiar archivos en esas carpetas</string>
     <string name="device_may_notifications">Leer las notificaciones</string>
     <string name="device_may_apps">Abrir aplicaciones y enlaces</string>
+    <string name="device_may_debug">Instalar y depurar aplicaciones</string>
     <string name="device_may_destructive">Acciones destructivas</string>
     <string name="device_confirm">Te pregunta antes de actuar</string>
     <string name="device_confirm_sensitive">Para contraseñas, pagos y borrados</string>
@@ -168,6 +169,9 @@
     <string name="device_tool_ui_elements">Mirar una app</string>
     <string name="device_tool_ui_act">Actuar en una app</string>
     <string name="device_tool_device">Moverse por el teléfono</string>
+    <string name="device_tool_install_app">Instalar una app</string>
+    <string name="device_tool_run_app">Abrir o detener una app</string>
+    <string name="device_tool_app_logs">Leer los registros de una app</string>
     <!-- Updates (../control update/) -->
     <string name="device_update_to">Actualizar a la %1$s</string>
     <string name="device_update_checking">Comprobando…</string>
@@ -194,4 +198,26 @@
     <string name="device_act_move">Tu agente quiere moverse por la pantalla</string>
     <string name="device_act_where">En %1$s. Si no respondes en un minuto, es que no.</string>
     <string name="device_act_password">Hay un campo de contraseña abierto.</string>
+    <!-- ../control debug/ -->
+    <string name="device_debug_title">¿Dejar que tu agente instale y depure aplicaciones?</string>
+    <string name="device_debug_body">Podrá instalar las aplicaciones que creéis juntos, abrirlas, detenerlas y leer sus registros. Usa la depuración inalámbrica de Android, así que el teléfono tiene que estar conectado a una red Wi-Fi.</string>
+    <string name="device_debug_steps">Activa «Depuración inalámbrica». Si Android pregunta por la red, marca «Permitir siempre en esta red»; si no, volverá a preguntar cada vez. Después toca «Emparejar dispositivo con código de sincronización» y escribe el código en la notificación que aparece.</string>
+    <string name="device_debug_developer">Las opciones de desarrollador están desactivadas. Toca siete veces «Número de compilación» (en un Samsung está en Información de software) y vuelve aquí.</string>
+    <string name="device_debug_waiting">Esperando el código de sincronización</string>
+    <string name="device_debug_waiting_text">En las opciones de desarrollador, en «Depuración inalámbrica», toca «Emparejar dispositivo con código de sincronización».</string>
+    <string name="device_debug_code">Escribe aquí el código</string>
+    <string name="device_debug_code_text">Los seis dígitos que muestra Android. Deja esa ventana abierta.</string>
+    <string name="device_debug_code_enter">Introducir código</string>
+    <string name="device_debug_code_hint">Seis dígitos</string>
+    <string name="device_debug_pairing">Vinculando…</string>
+    <string name="device_debug_done">Tu agente puede instalar y depurar aplicaciones</string>
+    <string name="device_debug_wrong">Ese código no coincide</string>
+    <string name="device_debug_failed">No se ha podido vincular</string>
+    <string name="device_debug_end">¿Impedir que tu agente instale y depure aplicaciones?</string>
+    <string name="device_debug_end_body">Las aplicaciones que instaló se quedan.</string>
+    <string name="device_debug_end_yes">Desactivar</string>
+    <string name="device_debug_ask_install">Tu agente quiere instalar %1$s</string>
+    <string name="device_debug_ask_update">Tu agente quiere actualizar %1$s</string>
+    <string name="device_debug_ask_stop">Tu agente quiere detener %1$s</string>
+    <string name="device_debug_ask_text">%1$s. Si no respondes en un minuto, es que no.</string>
 </resources>

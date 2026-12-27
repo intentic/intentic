@@ -48,6 +48,7 @@ class DeviceFacts(
             features = commonFeatures(form) + host.control.features,
             form = if (form == Form.WATCH) form.key else null,
             rules = host.control.rules(form == Form.WATCH)?.facts(),
+            debugging = host.control.debugging(),
         )
 
     /** The tool families every build answers here: a watch has no folders and no notification access to read with. */

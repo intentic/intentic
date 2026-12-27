@@ -121,6 +121,7 @@
           "write": "off",
           "notifications": "off",
           "apps": "on",
+          "debug": "off",
           "destructive": "off",
           "confirm": "sensitive",
           "platform": "android"
@@ -137,6 +138,7 @@
           "write": "off",
           "notifications": "off",
           "apps": "on",
+          "debug": "off",
           "destructive": "off",
           "confirm": "sensitive",
           "platform": "android"

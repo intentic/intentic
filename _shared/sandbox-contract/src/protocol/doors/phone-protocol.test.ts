@@ -5,7 +5,7 @@ import { OkSchema } from "../../schemas/shared.js";
 import { PhoneFactsSchema, PhoneScopesSchema } from "../../schemas/phone.js";
 import { PhonePolicySchema, PhoneSignalsAskSchema, PhoneSignalsBatchSchema } from "../../schemas/phone-rules.js";
 import { PHONE_ERROR, PHONE_SIGNALS_READY, PhoneHelloSchema, PhoneRequestSchema, PhoneResponseSchema, PhoneSignalsReadySchema } from "./phone-protocol.js";
-import { parsePhonePairingCode, phoneConnectUrl, phoneEnrollUrl, phonePairingCode, phonePairingLink, watchPairingLink } from "./phone-links.js";
+import { parsePhonePairingCode, phoneConnectUrl, phoneEnrollUrl, phoneFileUrl, phonePairingCode, phonePairingLink, watchPairingLink } from "./phone-links.js";
 
 // The phone door's wire as examples, spelled once here: golden/phone-wire.json is this file's `wire` as JSON, and both
 // far ends test against it — the daemon's JSON-RPC link (_sandbox/sandbox/src/phones/json-rpc-link.test.ts) sends
@@ -207,7 +207,8 @@ test("a code that is not ours, or carries no usable url or token, is refused rat
     expect(parsePhonePairingCode(phonePairingCode({ url: "https://x", token: "" }))).toBeUndefined();
 });
 
-test("the phone dials and enrolls at the sandbox's own address", () => {
+test("the phone dials, enrolls and collects files at the sandbox's own address", () => {
     expect(phoneConnectUrl("https://sandbox-abc.sbx.intentic.dev/")).toBe("wss://sandbox-abc.sbx.intentic.dev/system/phones/connect");
     expect(phoneEnrollUrl("https://sandbox-abc.sbx.intentic.dev")).toBe("https://sandbox-abc.sbx.intentic.dev/system/phones/enroll");
+    expect(phoneFileUrl("https://sandbox-abc.sbx.intentic.dev/")).toBe("https://sandbox-abc.sbx.intentic.dev/system/phones/file");
 });

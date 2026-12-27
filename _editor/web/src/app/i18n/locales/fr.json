@@ -2382,7 +2382,8 @@
             "files": "Dossiers",
             "write": "Modifier les fichiers",
             "notifications": "Notifications",
-            "apps": "Ouvrir des apps"
+            "apps": "Ouvrir des apps",
+            "debug": "Installer des apps"
         },
         "words": {
             "connectAnyway": "Connecter quand même",
@@ -3096,6 +3097,7 @@
             "changeFilesInThem": "y modifier des fichiers",
             "clickAndType": "y cliquer et saisir du texte",
             "handSession": "transmettre la session d'un site à ce sandbox",
+            "installAppsItBuilds": "installer les applications qu’il crée et lire leurs journaux",
             "openAppsAndLinks": "ouvrir des applications et des liens",
             "readFiles": "lire des fichiers",
             "readFoldersYouPick": "lire les dossiers que vous choisissez",
@@ -3201,6 +3203,10 @@
                 "control": {
                     "hint": "Fonctionne dans les applications que vous autorisez sur le téléphone, via le service d'accessibilité de l'application. L'application de Google Play ne peut pas le faire.",
                     "label": "Toucher, balayer et saisir"
+                },
+                "debug": {
+                    "hint": "Uniquement les applications que crée votre agent. Vous le configurez aussi dans l’app du téléphone. L’app de Google Play ne peut pas le faire.",
+                    "label": "Installer et déboguer des applications"
                 },
                 "destructive": {
                     "hint": "Saisir une commande destructrice, et agir dans une application que vous avez marquée comme sensible sur le téléphone.",

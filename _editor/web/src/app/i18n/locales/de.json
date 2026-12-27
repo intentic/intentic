@@ -2382,7 +2382,8 @@
             "files": "Ordner",
             "write": "Dateien ändern",
             "notifications": "Benachrichtigungen",
-            "apps": "Apps öffnen"
+            "apps": "Apps öffnen",
+            "debug": "Apps installieren"
         },
         "words": {
             "connectAnyway": "Trotzdem verbinden",
@@ -3096,6 +3097,7 @@
             "changeFilesInThem": "Dateien darin ändern",
             "clickAndType": "darauf klicken und tippen",
             "handSession": "die Sitzung einer Website an diese Sandbox übergeben",
+            "installAppsItBuilds": "selbst gebaute Apps installieren und ihre Logs lesen",
             "openAppsAndLinks": "Apps und Links öffnen",
             "readFiles": "Dateien lesen",
             "readFoldersYouPick": "die von Ihnen gewählten Ordner lesen",
@@ -3201,6 +3203,10 @@
                 "control": {
                     "hint": "Funktioniert in den Apps, die Sie auf dem Telefon erlauben, über den Bedienungshilfendienst der App. Die App von Google Play kann das nicht.",
                     "label": "Tippen, wischen und schreiben"
+                },
+                "debug": {
+                    "hint": "Nur Apps, die dein Agent baut. Du richtest es auch in der App auf dem Telefon ein. Die App aus Google Play kann das nicht.",
+                    "label": "Apps installieren und debuggen"
                 },
                 "destructive": {
                     "hint": "Einen destruktiven Befehl eintippen und in einer App handeln, die Sie auf dem Telefon als sensibel markiert haben.",

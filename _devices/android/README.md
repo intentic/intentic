@@ -2,12 +2,14 @@
 
 Intentic Device, the Android app that lets your sandbox's agent work on your phone or Wear OS watch, within the switches you set.
 
-`device/` is what Google Play allows: pairing, the connection, the tools and Passwords. `control/` adds what it does not: touch, phone rules and the updater. `app/` is the app. The [chat app](../../_editor/android-app) includes both libraries.
+`device/` is what Google Play allows: pairing, the connection, the tools and Passwords. `control/` adds what it does not: touch, installing apps the agent builds, phone rules and the updater. `app/` is the app. The [chat app](../../_editor/android-app) includes both libraries.
 
 ## Rules
 
 - The phone enforces every switch itself (`policy/Gate.kt`). Until the sandbox sends them, all count as off.
-- The `play` build has no accessibility service: Google Play forbids an agent acting through it. Only `direct` can touch and type, and hold phone rules.
+- The `play` build has no accessibility service: Google Play forbids an agent acting through it. Only `direct` can touch and type, install apps and hold phone rules.
+- Installing apps runs as Android's shell user, which could do anything to any app. So the agent gets three tools that reach only its own apps, never a command line, and none of them on a managed phone.
+- Wireless debugging opens a port to the Wi-Fi, so the app has it on only while the agent uses it.
 - Phone rules are kept by the phone alone, offline. Pausing stops the agent, never the rules.
 - A managed phone's user cannot pause the agent, and is told so before accepting.
 - Releases are signed with one key that must never change, or installed apps cannot update. Its fingerprint is in [assetlinks.json](../../_site/site/public/.well-known/assetlinks.json), which pairing links rely on.
@@ -20,6 +22,7 @@ Intentic Device, the Android app that lets your sandbox's agent work on your pho
 - [device/src/main/kotlin/dev/intentic/device/DeviceHost.kt](device/src/main/kotlin/dev/intentic/device/DeviceHost.kt): what a carrying app provides.
 - [device/src/main/kotlin/dev/intentic/device/policy/Gate.kt](device/src/main/kotlin/dev/intentic/device/policy/Gate.kt): the one place a call is allowed or refused.
 - [device/src/main/kotlin/dev/intentic/device/link/LinkController.kt](device/src/main/kotlin/dev/intentic/device/link/LinkController.kt): the connection.
+- [control/src/main/kotlin/dev/intentic/device/debug/DebugTools.kt](control/src/main/kotlin/dev/intentic/device/debug/DebugTools.kt): installing, starting and reading the logs of the agent's apps.
 - [control/src/main/kotlin/dev/intentic/device/rules/RuleEngine.kt](control/src/main/kotlin/dev/intentic/device/rules/RuleEngine.kt): what is closed and until when.
 
 ## Commands

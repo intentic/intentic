@@ -2382,7 +2382,8 @@
             "files": "Folders",
             "write": "Edit files",
             "notifications": "Notifications",
-            "apps": "Open apps"
+            "apps": "Open apps",
+            "debug": "Install apps"
         },
         "words": {
             "connectAnyway": "Connect anyway",
@@ -3096,6 +3097,7 @@
             "changeFilesInThem": "change files in them",
             "clickAndType": "click and type on them",
             "handSession": "hand a site's session to this sandbox",
+            "installAppsItBuilds": "install apps it builds and read their logs",
             "openAppsAndLinks": "open apps and links",
             "readFiles": "read files",
             "readFoldersYouPick": "read the folders you pick",
@@ -3201,6 +3203,10 @@
                 "control": {
                     "hint": "Works in the apps you allow on the phone, through the app's accessibility service. The app from Google Play cannot do this.",
                     "label": "Tap, swipe and type"
+                },
+                "debug": {
+                    "hint": "Apps your agent builds, and no others. You also set it up in the app on the phone. The app from Google Play cannot do this.",
+                    "label": "Install and debug apps"
                 },
                 "destructive": {
                     "hint": "Typing a destructive command, and acting in an app you marked sensitive on the phone.",

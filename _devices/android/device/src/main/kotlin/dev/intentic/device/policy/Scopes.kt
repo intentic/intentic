@@ -15,6 +15,7 @@ enum class Switch(val key: String, val label: String) {
     WRITE("write", "Change files in those folders"),
     NOTIFICATIONS("notifications", "Read notifications"),
     APPS("apps", "Open apps and links"),
+    DEBUG("debug", "Install and debug apps"),
     DESTRUCTIVE("destructive", "Destructive actions"),
 }
 

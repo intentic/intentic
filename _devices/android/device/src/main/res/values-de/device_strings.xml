@@ -43,6 +43,7 @@
     <string name="device_may_write">Dateien in diesen Ordnern ändern</string>
     <string name="device_may_notifications">Benachrichtigungen lesen</string>
     <string name="device_may_apps">Apps und Links öffnen</string>
+    <string name="device_may_debug">Apps installieren und debuggen</string>
     <string name="device_may_destructive">Folgenschwere Aktionen</string>
     <string name="device_confirm">Fragt dich vor dem Handeln</string>
     <string name="device_confirm_sensitive">Bei Passwörtern, Zahlungen und Löschen</string>
@@ -168,6 +169,9 @@
     <string name="device_tool_ui_elements">Eine App ansehen</string>
     <string name="device_tool_ui_act">In einer App handeln</string>
     <string name="device_tool_device">Das Telefon bedienen</string>
+    <string name="device_tool_install_app">Eine App installieren</string>
+    <string name="device_tool_run_app">Eine App starten oder beenden</string>
+    <string name="device_tool_app_logs">Die Logs einer App lesen</string>
     <!-- Updates (../control update/) -->
     <string name="device_update_to">Auf %1$s aktualisieren</string>
     <string name="device_update_checking">Wird geprüft…</string>
@@ -194,4 +198,26 @@
     <string name="device_act_move">Dein Agent möchte sich auf dem Bildschirm bewegen</string>
     <string name="device_act_where">In %1$s. Ohne Antwort binnen einer Minute heißt es Nein.</string>
     <string name="device_act_password">Ein Passwortfeld ist offen.</string>
+    <!-- ../control debug/ -->
+    <string name="device_debug_title">Darf dein Agent Apps installieren und debuggen?</string>
+    <string name="device_debug_body">Er kann die Apps installieren, die ihr zusammen baut, sie öffnen und beenden und ihre Logs lesen. Dafür nutzt er Androids Debugging über WLAN, das Telefon muss also im WLAN sein.</string>
+    <string name="device_debug_steps">Schalte „Debugging über WLAN“ ein. Wenn Android nach dem Netzwerk fragt, setze den Haken bei „Immer in diesem Netzwerk zulassen“, sonst fragt es jedes Mal wieder. Tippe dann auf „Gerät über einen Kopplungscode koppeln“ und gib den Code in die Benachrichtigung ein, die erscheint.</string>
+    <string name="device_debug_developer">Die Entwickleroptionen sind aus. Tippe siebenmal auf „Build-Nummer“ (bei Samsung unter Softwareinformationen) und komm dann hierher zurück.</string>
+    <string name="device_debug_waiting">Wartet auf den Kopplungscode</string>
+    <string name="device_debug_waiting_text">Tippe in den Entwickleroptionen unter „Debugging über WLAN“ auf „Gerät über einen Kopplungscode koppeln“.</string>
+    <string name="device_debug_code">Kopplungscode hier eingeben</string>
+    <string name="device_debug_code_text">Die sechs Ziffern, die Android zeigt. Lass das Fenster offen.</string>
+    <string name="device_debug_code_enter">Code eingeben</string>
+    <string name="device_debug_code_hint">Sechs Ziffern</string>
+    <string name="device_debug_pairing">Wird gekoppelt…</string>
+    <string name="device_debug_done">Dein Agent kann Apps installieren und debuggen</string>
+    <string name="device_debug_wrong">Der Code stimmt nicht</string>
+    <string name="device_debug_failed">Das Koppeln ist fehlgeschlagen</string>
+    <string name="device_debug_end">Soll dein Agent keine Apps mehr installieren und debuggen?</string>
+    <string name="device_debug_end_body">Die installierten Apps bleiben.</string>
+    <string name="device_debug_end_yes">Ausschalten</string>
+    <string name="device_debug_ask_install">Dein Agent möchte %1$s installieren</string>
+    <string name="device_debug_ask_update">Dein Agent möchte %1$s aktualisieren</string>
+    <string name="device_debug_ask_stop">Dein Agent möchte %1$s beenden</string>
+    <string name="device_debug_ask_text">%1$s. Ohne Antwort binnen einer Minute heißt es Nein.</string>
 </resources>

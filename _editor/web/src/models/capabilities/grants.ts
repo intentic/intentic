@@ -23,6 +23,7 @@ const GRANT_WORDS: ReadonlyMap<string, () => string> = new Map([
     [`change files in them`, () => t(`capabilities.grants.changeFilesInThem`)],
     [`read notifications`, () => t(`capabilities.grants.readNotifications`)],
     [`open apps and links`, () => t(`capabilities.grants.openAppsAndLinks`)],
+    [`install apps it builds and read their logs`, () => t(`capabilities.grants.installAppsItBuilds`)],
 ]);
 
 /** One grant in the reader's language. */
@@ -39,7 +40,7 @@ export interface GrantChip {
     readonly on: boolean;
 }
 
-// A phone's six switches, in its form's order, each found by the phrase effects.ts grants it with. All six are drawn
+// A phone's switches, in its form's order, each found by the phrase effects.ts grants it with. All seven are drawn
 // whatever is on, so two phones read alike and an off switch is seen to be off rather than missing.
 const PHONE_CHIPS = [
     { key: `screen`, phrase: `see the screen`, icon: `screen`, word: () => t(`capabilities.phoneGrant.screen`) },
@@ -48,8 +49,9 @@ const PHONE_CHIPS = [
     { key: `write`, phrase: `change files in them`, icon: `pencil`, word: () => t(`capabilities.phoneGrant.write`) },
     { key: `notifications`, phrase: `read notifications`, icon: `bell`, word: () => t(`capabilities.phoneGrant.notifications`) },
     { key: `apps`, phrase: `open apps and links`, icon: `external-link`, word: () => t(`capabilities.phoneGrant.apps`) },
+    { key: `debug`, phrase: `install apps it builds and read their logs`, icon: `download`, word: () => t(`capabilities.phoneGrant.debug`) },
 ] as const satisfies readonly { key: string; phrase: string; icon: IconName; word: () => string }[];
 
-/** A phone's grants, as effects.ts lists them, as its six chips. */
+/** A phone's grants, as effects.ts lists them, as its seven chips. */
 export const phoneGrantChips = (grants: readonly string[]): GrantChip[] =>
     PHONE_CHIPS.map((chip) => ({ key: chip.key, icon: chip.icon, word: chip.word(), on: grants.includes(chip.phrase) }));

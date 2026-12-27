@@ -45,6 +45,15 @@ interface DeviceControl {
     /** The rows a watch's screen shows for the touch service. */
     fun accessRows(activity: Activity, ui: Ui, content: LinearLayout) = Unit
 
+    /** Whether the person let the agent install and debug its own apps here, or null where that cannot be given. */
+    fun debugging(): Boolean? = null
+
+    /** Shows the person the way to let it, or to stop it. */
+    fun changeDebugging(activity: Activity) = Unit
+
+    /** What the owner granted under the pairing is taken back: this build's own part of it goes with the folders and apps. */
+    fun clearGrants() = Unit
+
     /** The touch service, which only the person can switch on, in Android's settings. */
     data class Touch(val state: State, /** What Android's settings call it. */ val label: String) {
         enum class State {

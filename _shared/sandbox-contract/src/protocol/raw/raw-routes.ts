@@ -284,6 +284,8 @@ export const RAW_ROUTES = {
     "POST /system/phones/passwords/pair": { auth: "door", control: "never" },
     "POST /system/phones/passwords/capture": { auth: "door", control: "never" },
     "POST /system/phones/passwords/fill": { auth: "door", control: "never" },
+    // An APK the agent asked that phone to install, for a ticket the daemon added to the call (phones/apk-tickets.ts).
+    "POST /system/phones/file": { auth: "door", control: "never", lane: "bulk" },
     "POST /system/runners/enroll": { auth: "door", control: "never" },
     "GET /system/runners/connect": { auth: "door", beforeBoot: true, control: "never" },
     // Every MCP server the daemon hosts for a turn (its browser routers, the machines and browsers it was granted, its

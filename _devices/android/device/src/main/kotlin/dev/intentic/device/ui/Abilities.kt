@@ -46,12 +46,15 @@ object Abilities {
         val reads: Boolean,
         val folders: Int,
         val writable: Int,
+        /** Whether the phone lets the agent install and debug its own apps, or null where it cannot. */
+        val debugging: Boolean?,
     )
 
     fun of(scopes: Scopes, here: Here): List<Ability> =
         Switch.entries
             // Only touching can be destructive, so without it the switch decides nothing.
             .filter { it != Switch.DESTRUCTIVE || (here.touch != null && scopes.allows(Switch.CONTROL)) }
+            .filter { it != Switch.DEBUG || here.debugging != null }
             .map { Ability(it, if (scopes.allows(it)) given(it, here) else Stand.OFF_THERE) }
 
     private fun given(switch: Switch, here: Here): Stand =
@@ -72,6 +75,7 @@ object Abilities {
             Switch.NOTIFICATIONS -> if (here.reads) Stand.ON else Stand.OFF_HERE
             // A managed phone's agent opens things itself; any other's asks for a tap.
             Switch.APPS -> if (here.managed && here.touch == Touch.State.ON) Stand.ON else Stand.ASKS
+            Switch.DEBUG -> if (here.debugging == true) Stand.ON else Stand.OFF_HERE
             Switch.DESTRUCTIVE -> Stand.ON
         }
 }

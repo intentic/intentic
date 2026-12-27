@@ -23,6 +23,14 @@ What an emulator cannot show: run on one Pixel and one Samsung that can be wiped
 - A recovery-menu reset works, and the sandbox reports silence after 12 hours.
 - Note how split screen, pop-up view and picture-in-picture count.
 
+## Installing apps
+
+On an unmanaged phone, pair **Install and debug apps**, first with a wrong code.
+
+- A new app asks, its next build does not. A crash is read back.
+- It works after a restart; a new Wi-Fi asks first.
+- Once Android forgets Intentic, a call says to set up again.
+
 ## Let go
 
 Test each: management off in the sandbox, unpairing the card, and the recovery code offline (five wrong ones first). Afterwards every app opens and `dpm list-owners` says `no owners`.

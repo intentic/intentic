@@ -49,6 +49,7 @@
     <string name="device_may_write">Change files in those folders</string>
     <string name="device_may_notifications">Read notifications</string>
     <string name="device_may_apps">Open apps and links</string>
+    <string name="device_may_debug">Install and debug apps</string>
     <string name="device_may_destructive">Destructive actions</string>
     <string name="device_confirm">Asks you before it acts</string>
     <string name="device_confirm_sensitive">For passwords, payments and deleting</string>
@@ -180,6 +181,9 @@
     <string name="device_tool_ui_elements">Look at an app</string>
     <string name="device_tool_ui_act">Act in an app</string>
     <string name="device_tool_device">Move around the phone</string>
+    <string name="device_tool_install_app">Install an app</string>
+    <string name="device_tool_run_app">Start or stop an app</string>
+    <string name="device_tool_app_logs">Read an app\'s logs</string>
     <!-- Updates (../control update/) -->
     <string name="device_update_to">Update to %1$s</string>
     <string name="device_update_checking">Checking…</string>
@@ -206,4 +210,26 @@
     <string name="device_act_move">Your agent wants to move around the screen</string>
     <string name="device_act_where">In %1$s. No answer within a minute is a no.</string>
     <string name="device_act_password">A password field is open.</string>
+    <!-- Installing and debugging apps (../control debug/). Android's own words for its settings are quoted as Android has them. -->
+    <string name="device_debug_title">Let your agent install and debug apps?</string>
+    <string name="device_debug_body">It can install the apps you build together, open and stop them, and read their logs. It uses Android\'s wireless debugging, so the phone has to be on Wi-Fi.</string>
+    <string name="device_debug_steps">Under Wireless debugging, switch it on. If Android asks about the network, tick “Always allow on this network”, or it asks again each time. Then tap “Pair device with pairing code” and type the code into the notification that appears.</string>
+    <string name="device_debug_developer">Developer options are off. Tap “Build number” seven times (on a Samsung phone it is under Software information), then come back here.</string>
+    <string name="device_debug_waiting">Waiting for the pairing code</string>
+    <string name="device_debug_waiting_text">In Developer options, under Wireless debugging, tap “Pair device with pairing code”.</string>
+    <string name="device_debug_code">Type the pairing code here</string>
+    <string name="device_debug_code_text">The six digits Android shows. Leave that window open.</string>
+    <string name="device_debug_code_enter">Enter code</string>
+    <string name="device_debug_code_hint">Six digits</string>
+    <string name="device_debug_pairing">Pairing…</string>
+    <string name="device_debug_done">Your agent can install and debug apps</string>
+    <string name="device_debug_wrong">That code did not match</string>
+    <string name="device_debug_failed">It did not pair</string>
+    <string name="device_debug_end">Stop your agent installing and debugging apps?</string>
+    <string name="device_debug_end_body">The apps it installed stay.</string>
+    <string name="device_debug_end_yes">Turn off</string>
+    <string name="device_debug_ask_install">Your agent wants to install %1$s</string>
+    <string name="device_debug_ask_update">Your agent wants to update %1$s</string>
+    <string name="device_debug_ask_stop">Your agent wants to stop %1$s</string>
+    <string name="device_debug_ask_text">%1$s. No answer within a minute is a no.</string>
 </resources>

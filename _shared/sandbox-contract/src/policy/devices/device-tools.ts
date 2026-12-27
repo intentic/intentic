@@ -379,6 +379,10 @@ const PHONE_TOOLS = {
     ui_elements: { provenance: "outside" },
     ui_act: { provenance: "outside", program: typedText("text", "type", "set_text") },
     device: { provenance: "outside" },
+    // The app's own name and package, a crash and a log are words of whatever was installed.
+    install_app: { provenance: "outside" },
+    run_app: { provenance: "outside" },
+    app_logs: { provenance: "outside" },
 } as const satisfies Readonly<Record<string, PeerToolRow>>;
 
 const BROWSER_TOOLS = {

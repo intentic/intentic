@@ -26,6 +26,10 @@ export const PhoneScopesSchema = z.object({
     notifications: phoneScope.default("off"),
     // Opening apps, links and the phone's own settings screens.
     apps: phoneScope.default("on"),
+    // Installing an app the agent built, opening and stopping it, and reading what it logs: its own apps and debug builds,
+    // never another's. Off by default, and only the direct-download build carries it: the phone lets the app in through
+    // Android's wireless debugging, which its person pairs once with the code Android shows.
+    debug: phoneScope.default("off"),
     // Typing text the command classifier reads as destructive, and acting in an app the person marked sensitive.
     destructive: phoneScope.default("off"),
     // "sensitive" (default) asks on the phone before a password, payment or delete action; "always" before every
@@ -33,7 +37,7 @@ export const PhoneScopesSchema = z.object({
     confirm: z.enum(["sensitive", "always", "never"]).default("sensitive"),
 });
 export type PhoneScopes = z.infer<typeof PhoneScopesSchema>;
-// What a phone's card is set to as its user accepts being managed (phone-rules.ts): every switch, and no question put on
+// What a phone's card is set to as its user accepts being managed (phone-rules.ts): every switch but debugging, and no question put on
 // the screen of somebody who is not the one to answer it. Whoever manages the phone narrows it on the card afterwards.
 export const MANAGED_PHONE_SWITCHES: PhoneScopes = {
     screen: "on",
@@ -42,6 +46,8 @@ export const MANAGED_PHONE_SWITCHES: PhoneScopes = {
     write: "on",
     notifications: "on",
     apps: "on",
+    // Whoever holds a managed phone could not say no to what is installed on it, so its app refuses this whatever is set.
+    debug: "off",
     destructive: "on",
     confirm: "never",
 };
@@ -91,6 +97,9 @@ export const PhoneFactsSchema = z.object({
         // How a screenshot is taken now: "accessibility" (no prompt), "consent" (the person allows each session) or
         // "none" (screenshots are off on the phone).
         screenCapture: z.string(),
+        // Whether the person let the app install and debug what the agent builds. Absent where they cannot: a store build, a
+        // watch, Android before 11, a managed phone, and an app older than this field.
+        debugging: z.boolean().optional(),
     }),
     folders: z.array(PhoneFolderSchema),
     apps: z.array(PhoneAppGrantSchema),
@@ -130,6 +139,11 @@ export const PhoneSummarySchema = z.object({
 });
 export type PhoneSummary = z.infer<typeof PhoneSummarySchema>;
 export const PhonesListSchema = z.object({ phones: z.array(PhoneSummarySchema) });
+
+// What the phone presents to collect an APK it was asked to install (PHONE_FILE_PATH), and how it is turned away.
+export const PhoneFileRequestSchema = z.object({ ticket: z.string().min(1) });
+export const PhoneFileRefusalSchema = z.object({ error: z.string() });
+export type PhoneFileRefusal = z.infer<typeof PhoneFileRefusalSchema>;
 
 // The editor's half of making a phone wakeable: it registered the phone's token with the platform's push relay,
 // signed in as the owner, and hands the sandbox the channel the relay answered with. `token` is the one it registered,

@@ -19,6 +19,8 @@ This is optional, and separate from following agents.
 2. Open **More ▸ Agent on this phone** and connect.
 3. Press each thing the agent should be able to do. Where the sandbox still has it off, the row says so and takes you to the switch.
 
+To let it install and test an Android app it built, turn on **Install and debug apps** on the phone's card in the sandbox, then press the same row on the phone and follow it. It needs Wi-Fi, and no computer.
+
 A Quick Settings tile pauses the agent. For a Wear OS watch, see https://intentic.dev/watch.
 
 ## Good to know

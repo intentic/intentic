@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.intentic.device.DeviceControl.Touch
 import dev.intentic.device.Graph
@@ -219,6 +220,7 @@ class MainActivity : LookActivity() {
             reads = AccessRows.notificationAccessOn(this),
             folders = folders.size,
             writable = folders.count { it.writable },
+            debugging = Graph.host.control.debugging(),
         )
         val may = scopes?.let { Abilities.of(it, here) }
         // The manager's sandbox is not this phone's user's to open.
@@ -246,6 +248,8 @@ class MainActivity : LookActivity() {
             able.stand == Abilities.Stand.NO_FOLDER -> { { askFolder() } }
             able.switch == Switch.NOTIFICATIONS -> { { askToRead(on = able.stand == Abilities.Stand.ON) } }
             able.switch == Switch.CONTROL && touch != null -> { { askToTouch(touch) } }
+            // Android's pairing code is typed into a notification, so without them there is no way in.
+            able.switch == Switch.DEBUG -> { { if (NotificationManagerCompat.from(this).areNotificationsEnabled()) Graph.host.control.changeDebugging(this) else allowNotifications() } }
             else -> open
         }
 
@@ -257,6 +261,7 @@ class MainActivity : LookActivity() {
             Switch.WRITE -> R.string.device_may_write
             Switch.NOTIFICATIONS -> R.string.device_may_notifications
             Switch.APPS -> R.string.device_may_apps
+            Switch.DEBUG -> R.string.device_may_debug
             Switch.DESTRUCTIVE -> R.string.device_may_destructive
         }
 

@@ -106,6 +106,7 @@ it.each([
     ["webext", { read: "off", act: "off", cookies: "on" }, ["hand a site's session to this sandbox"]],
     ["phone", {}, ["see the screen", "read the folders you pick", "open apps and links"]],
     ["phone", { screen: "off", files: "off", apps: "off", notifications: "on" }, ["read notifications"]],
+    ["phone", { screen: "off", files: "off", apps: "off", debug: "on" }, ["install apps it builds and read their logs"]],
 ] as const)("a %s with switches %j grants exactly what they allow", (kind, config, grants) => {
     expect(capabilityEffects({ kind, id: "laptop", config })[0]).toMatchObject({ grants });
 });

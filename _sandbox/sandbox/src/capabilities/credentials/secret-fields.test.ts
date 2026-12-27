@@ -172,6 +172,7 @@ const SAMPLES: Record<CapabilityKind, readonly Capability[]> = {
                 write: "on",
                 notifications: "on",
                 apps: "on",
+                debug: "on",
                 destructive: "on",
                 confirm: "always",
             },

@@ -77,6 +77,7 @@ class PhoneWireTest {
         assertEquals("wss://sandbox-abc.sbx.intentic.dev/system/phones/connect", PhoneWire.connectUrl("https://sandbox-abc.sbx.intentic.dev/"))
         assertEquals("ws://localhost:3000/system/phones/connect", PhoneWire.connectUrl("http://localhost:3000"))
         assertEquals("https://sandbox-abc.sbx.intentic.dev/system/phones/enroll", PhoneWire.enrollUrl("https://sandbox-abc.sbx.intentic.dev"))
+        assertEquals("https://sandbox-abc.sbx.intentic.dev/system/phones/file", PhoneWire.fileUrl("https://sandbox-abc.sbx.intentic.dev/"))
     }
 
     @Test

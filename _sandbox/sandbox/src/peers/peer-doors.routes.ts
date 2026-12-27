@@ -20,6 +20,7 @@ import { HOST_PEER, hostPeerRoutes } from "../hosts/host-peer.js";
 import type { HostGuardDeps } from "../hosts/host-guard-deps.js";
 import { createDevicesEndpoint, hostDevicesDeps } from "../hosts/devices/devices-server.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
+import { createPhoneFileRoute } from "../phones/phone-file.routes.js";
 import { createPhonePasswordsRoutes } from "../phones/phone-passwords.routes.js";
 import { PHONE_PEER, phonePeerRoutes } from "../phones/phone-peer.js";
 import { RUNNER_PEER, runnerPeerRoutes } from "../runners/runner-peer.js";
@@ -60,6 +61,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
         ...peerRouteTable(PHONE_PEER, phoneRoutes),
         // The phone's autofill, saving to and filling from the owner's keyrings, on its own enrollment token.
         ...createPhonePasswordsRoutes({ phones: services.phones, link: services.keyringLink, pairings: services.phonePairings }),
+        "POST /system/phones/file": createPhoneFileRoute(services),
         ...peerRouteTable(RUNNER_PEER, runnerPeerRoutes(services)),
         // Every MCP server a turn mounted in this daemon, behind one door: its browser routers, the machines and browsers
         // it was granted (their peer bridges), its extension cards' endpoints on the backend host, and the remote MCP

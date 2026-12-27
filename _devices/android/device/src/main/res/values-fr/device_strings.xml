@@ -43,6 +43,7 @@
     <string name="device_may_write">Modifier les fichiers de ces dossiers</string>
     <string name="device_may_notifications">Lire les notifications</string>
     <string name="device_may_apps">Ouvrir des applications et des liens</string>
+    <string name="device_may_debug">Installer et déboguer des applications</string>
     <string name="device_may_destructive">Actions destructrices</string>
     <string name="device_confirm">Vous demande avant d’agir</string>
     <string name="device_confirm_sensitive">Pour mots de passe, paiements et suppressions</string>
@@ -168,6 +169,9 @@
     <string name="device_tool_ui_elements">Regarder une app</string>
     <string name="device_tool_ui_act">Agir dans une app</string>
     <string name="device_tool_device">Naviguer dans le téléphone</string>
+    <string name="device_tool_install_app">Installer une app</string>
+    <string name="device_tool_run_app">Ouvrir ou arrêter une app</string>
+    <string name="device_tool_app_logs">Lire les journaux d’une app</string>
     <!-- Updates (../control update/) -->
     <string name="device_update_to">Passer à la version %1$s</string>
     <string name="device_update_checking">Vérification…</string>
@@ -194,4 +198,26 @@
     <string name="device_act_move">Votre agent veut se déplacer à l’écran</string>
     <string name="device_act_where">Dans %1$s. Sans réponse d’ici une minute, c’est non.</string>
     <string name="device_act_password">Un champ de mot de passe est ouvert.</string>
+    <!-- ../control debug/ -->
+    <string name="device_debug_title">Laisser votre agent installer et déboguer des applications ?</string>
+    <string name="device_debug_body">Il pourra installer les applications que vous créez ensemble, les ouvrir, les arrêter et lire leurs journaux. Il passe par le débogage sans fil d’Android : le téléphone doit être en Wi-Fi.</string>
+    <string name="device_debug_steps">Activez « Débogage sans fil ». Si Android vous interroge sur le réseau, cochez « Toujours autoriser sur ce réseau », sinon il redemandera à chaque fois. Touchez ensuite « Associer l’appareil avec un code d’association » et saisissez le code dans la notification qui apparaît.</string>
+    <string name="device_debug_developer">Les options pour les développeurs sont désactivées. Touchez sept fois « Numéro de build » (sur un Samsung, sous Informations sur le logiciel), puis revenez ici.</string>
+    <string name="device_debug_waiting">En attente du code d’association</string>
+    <string name="device_debug_waiting_text">Dans les options pour les développeurs, sous « Débogage sans fil », touchez « Associer l’appareil avec un code d’association ».</string>
+    <string name="device_debug_code">Saisissez le code ici</string>
+    <string name="device_debug_code_text">Les six chiffres affichés par Android. Laissez cette fenêtre ouverte.</string>
+    <string name="device_debug_code_enter">Saisir le code</string>
+    <string name="device_debug_code_hint">Six chiffres</string>
+    <string name="device_debug_pairing">Association…</string>
+    <string name="device_debug_done">Votre agent peut installer et déboguer des applications</string>
+    <string name="device_debug_wrong">Ce code ne correspond pas</string>
+    <string name="device_debug_failed">L’association a échoué</string>
+    <string name="device_debug_end">Empêcher votre agent d’installer et de déboguer des applications ?</string>
+    <string name="device_debug_end_body">Les applications installées restent.</string>
+    <string name="device_debug_end_yes">Désactiver</string>
+    <string name="device_debug_ask_install">Votre agent veut installer %1$s</string>
+    <string name="device_debug_ask_update">Votre agent veut mettre à jour %1$s</string>
+    <string name="device_debug_ask_stop">Votre agent veut arrêter %1$s</string>
+    <string name="device_debug_ask_text">%1$s. Sans réponse d’ici une minute, c’est non.</string>
 </resources>

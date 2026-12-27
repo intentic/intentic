@@ -42,5 +42,8 @@ object Did {
         "ui_elements" to R.string.device_tool_ui_elements,
         "ui_act" to R.string.device_tool_ui_act,
         "device" to R.string.device_tool_device,
+        "install_app" to R.string.device_tool_install_app,
+        "run_app" to R.string.device_tool_run_app,
+        "app_logs" to R.string.device_tool_app_logs,
     )
 }

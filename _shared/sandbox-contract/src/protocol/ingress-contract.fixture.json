@@ -74,6 +74,7 @@
         "GET /browser/downloads/file",
         "GET /bundles/download",
         "GET /extensions/{id}/bundle",
+        "POST /system/phones/file",
         "POST /system/webext/media",
         "POST /system/webext/file",
         "GET /system/runners/git/{repo}/info/refs",

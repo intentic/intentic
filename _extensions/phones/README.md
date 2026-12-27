@@ -7,6 +7,7 @@ It holds no code. The daemon pairs the device and writes its skill, and the app 
 ## Rules
 
 - The tool list and the rules every phone shares come from the daemon (`PHONE_TOOLS_NOTE`). Each `SKILL.md` adds only what is particular to its device.
+- An agent can install and debug the apps it builds only once the phone's owner paired the app with Android's wireless debugging, from the app itself. A managed phone never offers it.
 - Holding a phone to rules that its user cannot switch off needs the app to own the device. Android allows that only while the phone has no accounts.
 
 ## Managed phone

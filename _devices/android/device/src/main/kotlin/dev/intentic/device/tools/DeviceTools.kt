@@ -66,6 +66,9 @@ class DescribeTool(private val facts: () -> JSONObject, private val scopes: () -
                 else -> "Screen capture: off on this phone."
             }
             lines += "Touch and type (accessibility service): ${if (access?.optBoolean("accessibility") == true) "on" else "off or not in this build"}."
+            if (access?.has("debugging") == true) {
+                lines += "Installing and debugging apps you build: ${if (access.optBoolean("debugging")) "set up" else "not set up on the phone"}."
+            }
             lines += "Notification access: ${if (access?.optBoolean("notifications") == true) "on" else "off"}."
             return lines.joinToString("\n")
         }

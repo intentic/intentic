@@ -48,6 +48,9 @@ dependencies {
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity:1.13.0")
+    // TLS 1.3 with key material out of the session, for pairing with the phone's own debugging daemon (adb/AdbTls.kt). Kept at
+    // the version of the bcprov the :device library brings.
+    implementation("org.bouncycastle:bctls-jdk18on:1.79")
 
     testImplementation("junit:junit:4.13.2")
     // android.jar's org.json is a stub in unit tests; the real library sits ahead of it on the test classpath.

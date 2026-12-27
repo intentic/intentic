@@ -153,6 +153,13 @@ export const PHONE_SCOPE_FIELDS: readonly CapabilityField[] = [
         boolean: true,
     },
     {
+        key: "debug",
+        label: "Install and debug apps",
+        default: "off",
+        boolean: true,
+        hint: "Apps your agent builds, and no others. You also set it up in the app on the phone. The app from Google Play cannot do this.",
+    },
+    {
         key: "destructive",
         label: "Destructive actions",
         default: "off",

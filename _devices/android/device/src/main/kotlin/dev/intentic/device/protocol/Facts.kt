@@ -31,6 +31,8 @@ data class PhoneSnapshot(
     val form: String? = null,
     /** The rules it holds; null in a build that holds none, which then lists no `rules` feature either. */
     val rules: RulesFacts? = null,
+    /** Whether the person let the agent install and debug apps here; null where that cannot be given. */
+    val debugging: Boolean? = null,
 )
 
 object FactsJson {
@@ -46,7 +48,8 @@ object FactsJson {
                 JSONObject()
                     .put("accessibility", snapshot.accessibility)
                     .put("notifications", snapshot.notifications)
-                    .put("screenCapture", snapshot.screenCapture),
+                    .put("screenCapture", snapshot.screenCapture)
+                    .putOpt("debugging", snapshot.debugging),
             )
             .put("folders", JSONArray(snapshot.folders.map { JSONObject().put("name", it.name).put("writable", it.writable) }))
             .put("apps", JSONArray(snapshot.apps.map { JSONObject().put("package", it.pkg).put("label", it.label).put("mode", it.mode.key) }))

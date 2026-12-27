@@ -87,6 +87,9 @@ object PhoneWire {
     /** Where the phone redeems its one-time pairing for its durable token (header [PAIR_HEADER]). */
     fun enrollUrl(sandboxUrl: String): String = "${base(sandboxUrl)}/system/phones/enroll"
 
+    /** Where the phone collects an APK it was asked to install, for the ticket the call carried, on its enrollment token. */
+    fun fileUrl(sandboxUrl: String): String = "${base(sandboxUrl)}/system/phones/file"
+
     /** The first frame on a fresh socket. */
     fun hello(token: String, version: String): String =
         JSONObject().put("type", "hello").put("token", token).put("version", version).toString()

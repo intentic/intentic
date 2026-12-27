@@ -13,8 +13,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AbilitiesTest {
-    private val nothing = Abilities.Here(touch = Touch.State.OFF, managed = false, seesByTouch = true, sharing = false, reads = false, folders = 0, writable = 0)
-    private val everything = nothing.copy(touch = Touch.State.ON, reads = true, folders = 2, writable = 1)
+    private val nothing = Abilities.Here(touch = Touch.State.OFF, managed = false, seesByTouch = true, sharing = false, reads = false, folders = 0, writable = 0, debugging = false)
+    private val everything = nothing.copy(touch = Touch.State.ON, reads = true, folders = 2, writable = 1, debugging = true)
     private val all = Scopes(Switch.entries.toSet(), Confirm.SENSITIVE)
 
     private fun stand(switch: Switch, here: Abilities.Here, scopes: Scopes = all): Stand? = Abilities.of(scopes, here).firstOrNull { it.switch == switch }?.stand
@@ -30,6 +30,7 @@ class AbilitiesTest {
     fun `what the sandbox allows waits for the phone's own half`() {
         assertEquals(Stand.OFF_HERE, stand(Switch.CONTROL, nothing))
         assertEquals(Stand.OFF_HERE, stand(Switch.NOTIFICATIONS, nothing))
+        assertEquals(Stand.OFF_HERE, stand(Switch.DEBUG, nothing))
         assertEquals(Stand.NO_FOLDER, stand(Switch.FILES, nothing))
         assertEquals("a folder to read is none to change", Stand.NO_FOLDER, stand(Switch.WRITE, nothing.copy(folders = 1)))
         assertEquals(Stand.STARTING, stand(Switch.CONTROL, nothing.copy(touch = Touch.State.STARTING)))
@@ -55,6 +56,11 @@ class AbilitiesTest {
         val store = nothing.copy(touch = null)
         assertEquals(Stand.ON, stand(Switch.CONTROL, store))
         assertNull(stand(Switch.DESTRUCTIVE, store))
+    }
+
+    @Test
+    fun `where apps cannot be debugged nothing is said of it`() {
+        assertNull(stand(Switch.DEBUG, everything.copy(debugging = null)))
     }
 
     @Test

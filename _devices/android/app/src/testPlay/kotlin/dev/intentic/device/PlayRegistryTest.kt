@@ -48,6 +48,20 @@ class PlayRegistryTest {
     }
 
     @Test
+    fun `the play build installs and debugs nothing, says nothing of it, and carries none of what it takes`() {
+        assertEquals(null, Distribution.control.debugging())
+        assertFalse(FakePhone().call("describe").getJSONObject("result").getJSONObject("access").has("debugging"))
+        for (name in listOf("debug.InstallAppTool", "debug.PairingService", "adb.AdbConnection", "adb.AdbPairing")) {
+            try {
+                Class.forName("dev.intentic.device.$name")
+                fail("$name is in the play build")
+            } catch (absent: ClassNotFoundException) {
+                // As it should be.
+            }
+        }
+    }
+
+    @Test
     fun `the play build holds no rules, reports none, and carries none of what holding them takes`() {
         assertEquals(null, Distribution.control.rules(watch = false))
         val phone = FakePhone(Distribution.control.rules(watch = false))

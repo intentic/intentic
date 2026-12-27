@@ -1,12 +1,12 @@
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type PhoneFacts, PhoneScopesSchema } from "@intentic/sandbox-contract/schemas/phone";
-import { phoneConnectUrl, phoneEnrollUrl } from "@intentic/sandbox-contract/protocol/doors/phone-links";
+import { phoneConnectUrl, phoneEnrollUrl, phoneFileUrl } from "@intentic/sandbox-contract/protocol/doors/phone-links";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import { WebSocket, WebSocketServer } from "ws";
@@ -15,6 +15,8 @@ import { createTurnMountRoute, type MountEndpoints } from "../agent/tools/turn-m
 import type { Services } from "../composition.js";
 import { createPeerHub } from "../peers/peer-hub.js";
 import { filePeerStore } from "../peers/peer-store.js";
+import { createApkTickets } from "./apk-tickets.js";
+import { createPhoneFileRoute } from "./phone-file.routes.js";
 import { PHONE_PEER, type PhoneAnnounced, type PhoneClient, phonePeerRoutes } from "./phone-peer.js";
 import { filePhoneWake } from "./phone-wake.js";
 
@@ -84,6 +86,9 @@ const stand = async () => {
             return { delivered: true };
         }),
         phoneRules: unstubbed<Services["phoneRules"]>("phoneRules", { connected: async () => {}, dropped: async () => {}, drain: async () => {} }),
+        apkTickets: createApkTickets(),
+        workspace: { root },
+        agents: { entry: () => undefined },
     } as unknown as Services;
     const routes = phonePeerRoutes(services);
     const mounts = createTurnMounts({ baseUrl: () => "http://127.0.0.1:1/mcp" });
@@ -91,6 +96,7 @@ const stand = async () => {
     const app = new Hono()
         .post("/system/phones/enroll", routes.enroll)
         .get("/system/phones/connect", routes.connect)
+        .post("/system/phones/file", createPhoneFileRoute(services))
         .all("/mcp/:mount", createTurnMountRoute(mounts, unstubbed<MountEndpoints>("endpoints", { phone: routes.mcp })));
     const sockets = new WebSocketServer({ noServer: true }) as unknown as WebSocketServerLike;
     const server = createAdaptorServer({ fetch: app.fetch, websocket: { server: sockets } });
@@ -112,6 +118,7 @@ const stand = async () => {
         ).json()) as { result?: { content?: { text?: string }[]; isError?: boolean }; error?: { message: string } };
     return {
         url,
+        root,
         services,
         enroll,
         callTool,
@@ -161,6 +168,33 @@ test("destructive text is refused before it reaches the phone while the card's s
         const answered = await door.callTool("ui_act", { ref: "e3", action: "type", text: "rm -rf ~/" });
         expect(answered.result?.isError).toBe(true);
         expect(answered.result?.content?.[0]?.text).toContain("Destructive actions");
+        expect(phone.asked.length).toBe(before);
+        phone.socket.close();
+    } finally {
+        door.close();
+    }
+});
+
+test("an app the agent installs reaches the phone as a ticket, which it collects the file with; what is no app never does", async () => {
+    const door = await stand();
+    try {
+        const token = await door.enroll();
+        const phone = await dialPhone(door.url, token);
+        await door.services.phoneHub.whenOnline("pixel", 5_000);
+        const apk = Buffer.concat([Buffer.from("PK\u0003\u0004", "latin1"), Buffer.alloc(500_000, 9)]);
+        writeFileSync(join(door.root, "app.apk"), apk);
+        writeFileSync(join(door.root, "notes.txt"), "private");
+
+        const answered = await door.callTool("install_app", { path: "app.apk" });
+        expect(answered.result?.content?.[0]?.text).toContain("did install_app");
+        const { ticket } = (phone.asked.at(-1) as { params: { params: { arguments: { ticket: string } } } }).params.params.arguments;
+        const file = await fetch(phoneFileUrl(door.url), { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ ticket }) });
+        expect(Buffer.from(await file.arrayBuffer()).equals(apk)).toBe(true);
+
+        const before = phone.asked.length;
+        const refused = await door.callTool("install_app", { path: "notes.txt" });
+        expect(refused.result?.isError).toBe(true);
+        expect(refused.result?.content?.[0]?.text).toContain("not an .apk");
         expect(phone.asked.length).toBe(before);
         phone.socket.close();
     } finally {

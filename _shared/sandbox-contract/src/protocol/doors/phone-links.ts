@@ -9,6 +9,19 @@ export const phoneConnectUrl = (sandboxUrl: string): string => `${base(sandboxUr
 // Where the phone redeems its one-time pairing for its durable token (header `x-intentic-pair`).
 export const phoneEnrollUrl = (sandboxUrl: string): string => `${base(sandboxUrl)}/system/phones/enroll`;
 
+// Where the phone collects an APK it was asked to install, on its enrollment token. The daemon recognises calls to the tool
+// on their way to the phone and adds the one-time ticket the file is collected with (the sandbox's phones/apk-tickets.ts),
+// so a phone can never ask for a file on its own say-so.
+export const phoneFileUrl = (sandboxUrl: string): string => `${base(sandboxUrl)}/system/phones/file`;
+export const PHONE_INSTALL_TOOL = "install_app";
+
+// How long a ticket waits to be collected: the phone collects the file before it asks the person anything, and a call may
+// first have to wake it.
+export const PHONE_FILE_TICKET_TTL_MS = 2 * 60_000;
+
+// The largest APK that crosses. Debug builds of games and Flutter apps run past 100 MB; it is streamed on both sides.
+export const PHONE_APK_MAX_BYTES = 300 * 1024 * 1024;
+
 // One code rather than two fields, like the browser extension's: base64url of {url, token}, the prefix versioning the
 // format. `token` is single-use and expires in ten minutes.
 const PAIRING_PREFIX = "ixp1_";

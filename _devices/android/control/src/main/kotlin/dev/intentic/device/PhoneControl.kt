@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.LinearLayout
 import dev.intentic.device.control.R
+import dev.intentic.device.debug.DebugRuntime
 import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.rules.RulesRuntime
 import dev.intentic.device.tools.ScreenPort
@@ -21,15 +22,15 @@ import dev.intentic.device.update.DirectUpdater
 
 /**
  * What a `direct` build (downloaded from intentic.dev) adds to the common app: it updates itself, it carries the touch
- * service behind ui_elements, ui_act and device, with screenshots that need no prompt, and it holds the phone to rules
- * ([RulesRuntime]). Google Play does not allow an agent to drive other apps through an accessibility service, which is why
+ * service behind ui_elements, ui_act and device, with screenshots that need no prompt, it installs and debugs the agent's own
+ * apps ([DebugRuntime]), and it holds the phone to rules ([RulesRuntime]). Google Play does not allow an agent to drive other apps through an accessibility service, which is why
  * a store build does not carry this module.
  */
 object PhoneControl : DeviceControl {
     override val updates: Updates? get() = DirectUpdater
 
     /** The tool families this build answers beyond the common ones. */
-    override val features: List<String> = listOf("touch")
+    override val features: List<String> get() = if (DebugRuntime.supported) listOf("touch", "debug") else listOf("touch")
 
     /** The rules this build holds a phone to. A watch has no feed to scroll and no settings to switch the service on with. */
     override fun rules(watch: Boolean): PhoneRules? = if (watch) null else RulesRuntime
@@ -44,10 +45,21 @@ object PhoneControl : DeviceControl {
             }
         }
         DirectUpdater.start(app)
+        DebugRuntime.start(app)
     }
 
-    /** ui_elements, ui_act and device. They refuse until the person switches the touch service on in Android's settings. */
-    override fun tools(deps: ToolDeps): List<Tool> = TouchRuntime.tools(deps)
+    /**
+     * ui_elements, ui_act and device, which refuse until the person switches the touch service on in Android's settings, then
+     * install_app, run_app and app_logs, which refuse until they pair the app with the phone's wireless debugging.
+     */
+    override fun tools(deps: ToolDeps): List<Tool> = TouchRuntime.tools(deps) + DebugRuntime.tools(deps)
+
+    /** Never on a managed phone: whoever carries it could not say no to what is installed. */
+    override fun debugging(): Boolean? = if (DebugRuntime.supported && Graph.managedBy() == null) DebugRuntime.paired else null
+
+    override fun changeDebugging(activity: Activity) = DebugRuntime.pressed(activity)
+
+    override fun clearGrants() = DebugRuntime.forget()
 
     /** The touch service is switched on and Android has bound it. */
     override fun accessibilityBound(): Boolean = TouchService.instance != null

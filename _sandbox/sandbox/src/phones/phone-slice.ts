@@ -13,6 +13,7 @@ import {
     type PhoneHub,
     type PhoneStore,
 } from "./phone-peer.js";
+import { type ApkTicketDesk, createApkTickets } from "./apk-tickets.js";
 import { filePhonePairings, type PhonePairings } from "./phone-pairings.js";
 import { filePhoneWake, type PhoneWake } from "./phone-wake.js";
 
@@ -23,6 +24,8 @@ export interface PhonesSlice {
     readonly phoneWake: PhoneWake;
     // Which computers' keyrings each phone paired with for Passwords (phone-passwords.routes.ts).
     readonly phonePairings: PhonePairings;
+    // The APKs phones were asked to install and have not collected yet.
+    readonly apkTickets: ApkTicketDesk;
     // Which of the owner's phones a turn may work on, for the prompt, without the agent importing this subsystem.
     readonly phoneReach: (granted: readonly Capability[]) => Promise<OwnPhoneReach | undefined>;
 }
@@ -34,6 +37,7 @@ const createPhonesSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): Ph
         phoneHub,
         phoneWake: filePhoneWake(historyRoot, logger),
         phonePairings: filePhonePairings(historyRoot),
+        apkTickets: createApkTickets(),
         // Held readings only, like hostReach and webextReach: a phone asleep in a pocket costs the turn nothing.
         phoneReach: (granted) => ownPhoneReach({ phoneHub }, granted),
     };
