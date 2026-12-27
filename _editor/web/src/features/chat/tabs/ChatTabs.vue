@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ContextMenu, isOverlayTarget, SandboxLogo, SearchBar, type Tip } from "@intentic/ui";
+import { Button, ContextMenu, isOverlayTarget, SearchBar, type Tip } from "@intentic/ui";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useSettled } from "@intentic/ui/async";
 import { createInlineRename } from "@intentic/ui/inline-rename";
@@ -24,8 +24,6 @@ import PastChatList from "../panel/PastChatList.vue";
 import { computerAgents, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { askConversationShare, shareableChat } from "../../../models/share-links/shareLinkAsk";
-import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { localFace } from "../../../app/environments/local";
 
 // The chat panel's own bar: names the active conversation and drops the full list (ChatTabList) on click, a header over a
 // sheet wherever the chat stands (the Agents board is the standing list of chats). Reads the conversation list from
@@ -122,14 +120,6 @@ const pickNotOpen = (id: string): void => {
     listOpen.value = false;
     emit(`open`, id);
 };
-
-// The open sandbox's logo, half-transparent before the title (2026-12-04, the owner): which sandbox this chat talks to,
-// said by its own picture where the eye already is, in place of the colour a sandbox used to wear on the rail. In a
-// window on a folder of this computer the chat talks to no sandbox, so it wears This computer's own mark, the one its
-// rail tile wears. _(Until 2026-12-08) The folder stood in as a sandbox there, and the title wore its initial, an "L"
-// for `~/intentic/local`._ Read once: a window is on a folder of this computer from its first paint or never.
-const { active: openSandbox } = useSandbox();
-const onThisComputer = localFace() !== undefined;
 
 // The header title renames the chat you're in (F2, double-click); a list card renames itself in place. Both
 // use createInlineRename, so either renames the agent registry entry too.
@@ -322,31 +312,21 @@ onBeforeUnmount(() => {
         />
         <!-- Soft at rest (the bar's quiet ink, regular weight), full ink under the pointer or open: the transcript is what
              the column is for, and its name only has to be findable. The chevron, shown on hover, says it opens a list;
-             `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. With the
-             sandbox's logo before the words, the logo sits 6px in, the hover wash's own inset on the right, so the wash never hugs it. Nothing
-             here is nudged: a centred row is level with its words (utilities.css, "GLYPHS BESIDE WORDS"). -->
+             `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. Which
+             sandbox the chat talks to is said in the composer (ComposerSandboxMark.vue), where it is written to. -->
         <button
             v-else
             type="button"
             data-chat-switcher
-            class="chat-tab group flex h-7 min-w-0 items-center gap-1 rounded-md pr-1.5"
-            :class="[openSandbox || onThisComputer ? `pl-1.5` : `pl-5`, { 'chat-tab-on': listOpen }]"
+            class="chat-tab group flex h-7 min-w-0 items-center gap-1 rounded-md pr-1.5 pl-5"
+            :class="{ 'chat-tab-on': listOpen }"
             :aria-expanded="listOpen"
             aria-haspopup="dialog"
             :aria-label="t(`chat.chatTabs.switchChatOpen`, { count: conversations.length })"
             @click="listOpen = !listOpen"
             @dblclick.prevent.stop="beginRename()"
         >
-            <SandboxLogo
-                v-if="!onThisComputer && openSandbox"
-                :size="14"
-                :image="openSandbox.image"
-                :name="openSandbox.name"
-                class="rounded-sm opacity-50"
-                data-chat-sandbox-logo
-            />
             <span class="flex min-w-0 items-center gap-1 text-[0.8125rem]">
-                <Icon v-if="onThisComputer" name="desktop" class="shrink-0 text-sm opacity-50" data-chat-computer-mark />
                 <span class="min-w-0 truncate" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
                 <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />
             </span>

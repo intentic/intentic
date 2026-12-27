@@ -52,6 +52,7 @@ import ChatContinueStrip from "./ChatContinueStrip.vue";
 import ChatWayOutStrip from "./endings/ChatWayOutStrip.vue";
 import ChatQueue from "../composer/later/ChatQueue.vue";
 import ComposerMentionMarks from "../composer/mentions/ComposerMentionMarks.vue";
+import ComposerSandboxMark from "../composer/ComposerSandboxMark.vue";
 import { provideAskDock } from "./asks/askDock";
 import ChatHeldMessages from "../transcript/held/ChatHeldMessages.vue";
 import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
@@ -703,7 +704,7 @@ defineExpose({ listen: toggleVoice });
                                         v-model="draft"
                                         name="draft"
                                         :placeholder="composerPlaceholder"
-                                        class="field-bare field-sizing-content relative block w-full resize-none overflow-y-auto px-4 pb-3 leading-relaxed md:text-xs"
+                                        class="field-bare field-sizing-content relative block w-full resize-none overflow-y-auto pr-11 pb-3 pl-4 leading-relaxed md:text-xs"
                                         :class="chipRow ? `pt-1` : `pt-3`"
                                         :style="{ maxHeight: `${composerCap}px` }"
                                         @input="onInput"
@@ -712,6 +713,7 @@ defineExpose({ listen: toggleVoice });
                                         @click="syncCaret"
                                         @paste="staging.onPaste"
                                     ></textarea>
+                                    <ComposerSandboxMark :box="conversation.box.value" :class="chipRow ? `top-1` : `top-3`" />
                                 </div>
 
                                 <!-- The control row keeps model controls and actions in separate groups. -->
