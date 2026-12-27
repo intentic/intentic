@@ -283,9 +283,13 @@ priv fn os_pointer_spec() -> ic.cli.Spec {
         """, [
         ic.cli.command("status", """
             The touchpad and the mouse plugged in, and how each moves:
-            {"touchpad":{"tap","naturalScroll","speed"}|null, "mouse":{"naturalScroll","speed"}|null}
+            {"touchpad":{"tap","naturalScroll","speed"}|null, "mouse":{"naturalScroll","speed"}|null, "highVisibility"}
             """, [
             ic.cli.flag("json", "One line of JSON; every human line goes to stderr"),
+        ]),
+        ic.cli.command("high-visibility", "Use the bright Beacon pointer instead of Petal, for all devices", [
+            ic.cli.operand("state", "Use Beacon (on) or Petal (off)").must().one_of(["on", "off"]),
+            ic.cli.flag("json", "Answer with the status after, as one line of JSON"),
         ]),
         ic.cli.command("set", "Change one of them, now and at every start", [
             ic.cli.operand("device", "Which: touchpad or mouse").must().one_of(["touchpad", "mouse"]),

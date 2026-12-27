@@ -82,6 +82,7 @@ fn settings(verb: ic.commands.Os) needs { ic.Device } fails { ic.Fail } {
         },
         .Pointer(pointer) => match pointer {
             .Status { json } => ic.os.pointer.status(json)?,
+            .HighVisibility { on, json } => ic.os.pointer.high_visibility(on, json)?,
             .Set { device, tap, natural_scroll, speed, json } =>
                 ic.os.pointer.set(device, ic.os.pointer.Choice { tap, natural_scroll, speed }, json)?,
         },

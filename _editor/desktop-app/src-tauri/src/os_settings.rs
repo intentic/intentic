@@ -624,6 +624,8 @@ pub struct Mouse {
 pub struct PointerStatus {
     pub touchpad: Option<Touchpad>,
     pub mouse: Option<Mouse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high_visibility: Option<bool>,
 }
 
 impl Answer for PointerStatus {
@@ -1070,6 +1072,20 @@ pub async fn os_pointer_set(
 ) -> Result<Option<PointerStatus>, String> {
     intentic_os()?;
     let args = pointer_set_args(device, tap, natural_scroll, speed)?;
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
+}
+
+/// The cursor is shared by the mouse and touchpad, including devices connected later.
+#[tauri::command]
+pub async fn os_pointer_visibility(on: bool) -> Result<Option<PointerStatus>, String> {
+    intentic_os()?;
+    let args = [
+        "os",
+        "pointer",
+        "high-visibility",
+        if on { "on" } else { "off" },
+        "--json",
+    ];
     off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.answer))).await
 }
 

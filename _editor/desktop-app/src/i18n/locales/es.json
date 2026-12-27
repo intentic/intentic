@@ -670,6 +670,7 @@
             "didntChange": "La distribución del teclado no ha cambiado"
         },
         "pointer": {
+            "highVisibility": "Puntero de alta visibilidad",
             "touchpad": "Panel táctil",
             "mouse": "Ratón",
             "tap": "Tocar para hacer clic",

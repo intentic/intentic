@@ -397,6 +397,7 @@ pub fn run() {
             os_settings::os_keyboard_set,
             os_settings::os_pointer_status,
             os_settings::os_pointer_set,
+            os_settings::os_pointer_visibility,
             os_settings::os_clock_status,
             os_settings::os_time_zones,
             os_settings::os_time_zone_set,

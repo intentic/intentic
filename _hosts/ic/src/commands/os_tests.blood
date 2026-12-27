@@ -129,6 +129,8 @@ test "os settings verbs parse as their callers spell them" {
             ("keyboard layouts --json", .Keyboard(.Layouts { json: true })),
             ("keyboard set de --variant nodeadkeys", .Keyboard(.Set { layout: "de", variant: .Some("nodeadkeys") })),
             ("pointer status --json", .Pointer(.Status { json: true })),
+            ("pointer high-visibility on --json", .Pointer(.HighVisibility { on: true, json: true })),
+            ("pointer high-visibility off", .Pointer(.HighVisibility { on: false, json: false })),
             (
                 "pointer set touchpad --tap on --natural-scroll off --speed=-35 --json",
                 .Pointer(.Set {
@@ -162,6 +164,7 @@ test "os settings verbs parse as their callers spell them" {
             "os pointer set trackball",
             "os pointer set mouse --speed 101",
             "os pointer set touchpad --tap yes",
+            "os pointer high-visibility maybe",
             "os clock set-timezone",
             "os display set",
             "os keyboard set",

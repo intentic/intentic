@@ -469,9 +469,18 @@ enum OsDisplayCommand {
 #[derive(Subcommand)]
 enum OsPointerCommand {
     /// The touchpad and the mouse plugged in, and how each moves: {"touchpad":{"tap","naturalScroll","speed"}|null,
-    /// "mouse":{"naturalScroll","speed"}|null}
+    /// "mouse":{"naturalScroll","speed"}|null, "highVisibility"}
     Status {
         /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Use the bright Beacon pointer instead of Petal, for all devices
+    HighVisibility {
+        /// Use Beacon (on) or Petal (off)
+        #[arg(value_enum)]
+        state: Switch,
+        /// Answer with the status after, as one line of JSON
         #[arg(long)]
         json: bool,
     },
@@ -2537,6 +2546,9 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         },
         OsCommand::Pointer(command) => match command {
             OsPointerCommand::Status { json } => os::pointer::status(json),
+            OsPointerCommand::HighVisibility { state, json } => {
+                os::pointer::high_visibility(state == Switch::On, json)
+            }
             OsPointerCommand::Set {
                 device,
                 tap,
@@ -3590,6 +3602,13 @@ mod tests {
             OsCommand::Pointer(OsPointerCommand::Status { json: true })
         ));
         assert!(matches!(
+            os(&["pointer", "high-visibility", "on", "--json"]),
+            OsCommand::Pointer(OsPointerCommand::HighVisibility {
+                state: Switch::On,
+                json: true
+            })
+        ));
+        assert!(matches!(
             os(&[
                 "pointer",
                 "set",
@@ -3699,6 +3718,7 @@ mod tests {
             &["os", "pointer", "set", "trackball"],
             &["os", "pointer", "set", "mouse", "--speed", "101"],
             &["os", "pointer", "set", "touchpad", "--tap", "yes"],
+            &["os", "pointer", "high-visibility", "maybe"],
             &["os", "clock", "set-timezone"],
             &["os", "display", "set"],
             &["os", "keyboard", "set"],

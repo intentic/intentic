@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="576" viewBox="0 0 128 192" stroke-linecap="round" stroke-linejoin="round">
+    <defs>
+        <filter id="sh" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+            <feGaussianBlur in="SourceAlpha" stdDeviation=".82" result="blur"/>
+            <feOffset in="blur" dx="0" dy=".84" result="offset"/>
+            <feFlood flood-color="#080c17" flood-opacity=".28"/>
+            <feComposite in2="offset" operator="in"/>
+            <feMerge>
+                <feMergeNode/>
+                <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+        </filter>
+        <g id="tip">
+            <g transform="translate(.5 -.15)">
+                <path fill="#fffaf0" stroke="#171522" stroke-width="2" d="M4 3.65Q15 8.62 24.95 17.53C26.18 18.66 25.86 19.7 24.1 19.65C17.28 19.4 15.29 21.42 13.34 28.04Q12.83 29.75 11.77 28.12Q6.36 19.12 4 3.65Z"/>
+                <path fill="#ffbd50" d="M5.57 7.04Q11.83 15.16 16.85 19.94Q13.98 21.52 12.51 27.38Q7.74 19.01 5.57 7.04Z"/>
+            </g>
+        </g>
+        <g id="beam">
+            <g transform="translate(16 16) scale(0.88) translate(-16 -16)">
+                <g>
+                    <path fill="none" stroke="#171522" stroke-width="4.96" d="M10.75 4.85Q16 4.85 16 8.88Q16 4.85 21.25 4.85M16 8V24M10.75 27.15Q16 27.15 16 23.12Q16 27.15 21.25 27.15"/>
+                    <path fill="none" stroke="#fffaf0" stroke-width="2" d="M10.75 4.85Q16 4.85 16 8.88Q16 4.85 21.25 4.85M16 8V24M10.75 27.15Q16 27.15 16 23.12Q16 27.15 21.25 27.15"/>
+                    <path fill="none" stroke="#ffbd50" stroke-width="1.9" d="M11 27Q16 26.96 16 23.26 16 26.96 21 27"/>
+                </g>
+            </g>
+        </g>
+        <g id="resize">
+            <g transform="translate(16 16) scale(0.87) translate(-16 -16)">
+                <g>
+                    <path fill="none" stroke="#171522" stroke-width="6.9" d="M4 16H28M10 9.85 3.85 16 10 22.15M22 9.85 28.15 16 22 22.15"/>
+                    <path fill="none" stroke="#fffaf0" stroke-width="3.3" d="M4 16H28M10 9.85 3.85 16 10 22.15M22 9.85 28.15 16 22 22.15"/>
+                    <path fill="none" stroke="#ffbd50" stroke-width="3.1" d="M13.5 16H18.5"/>
+                </g>
+            </g>
+        </g>
+        <g id="split">
+            <g transform="translate(16 16) scale(0.9) translate(-16 -16)">
+                <g>
+                    <path fill="none" stroke="#171522" stroke-width="5.09" d="M13 6V26M19 6V26"/>
+                    <path fill="none" stroke="#fffaf0" stroke-width="2.25" d="M13 6V26M19 6V26"/>
+                    <path fill="#ffbd50" stroke="#171522" stroke-width="1.6" d="M2 16 8.18 10.7V21.3ZM30 16 23.82 21.3V10.7Z"/>
+                </g>
+            </g>
+        </g>
+    </defs>
+    <g id="default" transform="translate(0 0)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <use href="#tip"/>
+    </g>
+    <g id="pointer" transform="translate(32 0)" data-hotspot="12.5 3.5" filter="url(#sh)">
+        <path fill="#fffaf0" stroke="#171522" stroke-width="2" d="M10.25 16.4V5.95C10.25 2.85 14.75 2.85 14.75 5.95V11.18C14.75 8.82 18.75 8.92 18.75 11.6V12.2C18.75 10.02 22.75 10.29 22.75 12.96V13.8C22.75 11.88 26.5 12.03 26.5 14.57V19.34C26.5 22.93 24.44 24.05 24.44 26.18Q24.44 27.5 23.14 27.5H14.13C12.13 27.5 12.83 26.02 10.22 23.73L5.5 18.44C3.45 15.92 6.27 13.45 8.45 15.1Z"/>
+        <path fill="none" stroke="#171522" stroke-width="1.62" d="M14.75 10.9V14.6M18.75 11.9V15M22.75 13.5V15.85"/>
+        <path fill="#ffbd50" d="M12.15 24.36H23.86L23.39 26.5H13.61Z"/>
+    </g>
+    <g id="text" transform="translate(64 0)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#beam"/>
+    </g>
+    <g id="progress" transform="translate(96 0)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <g transform="translate(1.08 .84) scale(.76)">
+            <use href="#tip"/>
+        </g>
+        <circle cx="23" cy="23" r="7.35" fill="#171522"/>
+        <circle cx="23" cy="23" r="5.3" fill="none" stroke="#fffaf0" stroke-width="2.7"/>
+        <g data-spin="23 23">
+            <path fill="none" stroke="#ffbd50" stroke-width="2.7" d="M23 17.7A5.3 5.3 0 0 1 28.3 23"/>
+        </g>
+    </g>
+    <g id="grab" transform="translate(0 32)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.83) translate(-16 -16)">
+            <path fill="#fffaf0" stroke="#171522" stroke-width="2" d="M9.38 17.11 5.32 9.74C3.68 6.66 7.51 4.9 9.08 7.31L12.21 12.64 9.93 5.92C8.86 2.59 13.31 1.42 14.29 4.49L16.75 11.47 16.56 5.65C16.48 2.5 20.86 2.24 21.11 5.29L21.68 12.92 23.36 8.35C24.38 5.71 28.57 6.98 27.67 10.09L26.14 16.59C25.31 20.46 26.82 21.85 24.7 25.06Q24.01 26.14 24.14 27.22Q24.19 28.1 23.05 28.22L14.34 29.12Q12.86 29.31 12.34 28.24C11.57 26.59 8.38 25.61 6.1 22.45L2.65 17.74C.75 15 3.73 12.49 6.03 14.36Z"/>
+            <path fill="#ffbd50" d="M11.29 25.82 23.74 24.75 23.06 27.23 13.46 28.22Z"/>
+        </g>
+    </g>
+    <g id="grabbing" transform="translate(32 32)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.86) translate(-16 -16)">
+            <path fill="#fffaf0" stroke="#171522" stroke-width="2" d="M6.38 15.58 5.9 11.06C5.62 7.81 10.21 7 10.88 9.72 10.42 6.21 15.4 5.42 15.96 8.55 15.74 5.83 20.69 5.89 21.03 9.23 21.21 6.65 25.45 7 25.95 10.32L26.87 17.14C27.54 21.45 24.62 22.17 24.62 24.86Q24.62 26.08 23.45 26.24L13.77 27.2Q12 27.46 11.42 26.26C10.59 24.59 8.16 24.14 6.24 21.91L3.2 17.29C1.92 14.94 4.52 12.75 6.38 15.58Z"/>
+            <path fill="none" stroke="#171522" stroke-width="1.72" d="M10.82 9.46 11.38 13.7M15.94 8.33 16.65 13.23M21 8.75 21.59 13.39M6.29 15.45 9.46 13.95C12.29 12.62 13.78 15.94 11.45 17.68L9.92 18.97"/>
+            <path fill="#ffbd50" d="M10.89 23.81 24.34 22.42 23.46 25.21 12.65 26.34Z"/>
+        </g>
+    </g>
+    <g id="move" transform="translate(64 32)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.9) translate(-16 -16)">
+            <path fill="none" stroke="#171522" stroke-width="5.54" d="M16 4.5V27.5M4.5 16H27.5M12 8.5 16 4.5 20 8.5M12 23.5 16 27.5 20 23.5M8.5 12 4.5 16 8.5 20M23.5 12 27.5 16 23.5 20"/>
+            <path fill="none" stroke="#fffaf0" stroke-width="2.7" d="M16 4.5V27.5M4.5 16H27.5M12 8.5 16 4.5 20 8.5M12 23.5 16 27.5 20 23.5M8.5 12 4.5 16 8.5 20M23.5 12 27.5 16 23.5 20"/>
+            <circle cx="16" cy="16" r="2.4" fill="#ffbd50"/>
+        </g>
+    </g>
+    <g id="copy" transform="translate(96 32)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <g transform="translate(4.5 3.5) scale(.92) translate(-4.5 -3.5)">
+            <g transform="translate(1.08 .84) scale(.76)">
+                <use href="#tip"/>
+            </g>
+            <path fill="#ffbd50" stroke="#171522" stroke-width="2" d="M19 15H26Q30 15 30 19V26Q30 30 26 30H19Q15 30 15 26V19Q15 15 19 15Z"/>
+            <path fill="none" stroke="#171522" stroke-width="2.4" d="M22.5 18.6V26.4M18.6 22.5H26.4"/>
+        </g>
+    </g>
+    <g id="ew-resize" transform="translate(0 64)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#resize"/>
+    </g>
+    <g id="ns-resize" transform="translate(32 64)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#resize" transform="rotate(90 16 16)"/>
+    </g>
+    <g id="nwse-resize" transform="translate(64 64)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#resize" transform="rotate(45 16 16)"/>
+    </g>
+    <g id="nesw-resize" transform="translate(96 64)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#resize" transform="rotate(-45 16 16)"/>
+    </g>
+    <g id="crosshair" transform="translate(0 96)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.89) translate(-16 -16)">
+            <path fill="none" stroke="#171522" stroke-width="5.17" d="M16 3V10M16 22V29M3 16H10M22 16H29"/>
+            <path fill="none" stroke="#fffaf0" stroke-width="2.45" d="M16 3V10M16 22V29M3 16H10M22 16H29"/>
+            <circle cx="16" cy="16" r="1.18" fill="#ffbd50" stroke="#171522" stroke-width="1.22"/>
+        </g>
+    </g>
+    <g id="zoom-in" transform="translate(32 96)" data-hotspot="13 13" filter="url(#sh)">
+        <g transform="translate(13 13) scale(0.86) translate(-13 -13)">
+            <path fill="none" stroke="#171522" stroke-width="7.45" d="M20 20 27.25 27.25"/>
+            <path fill="none" stroke="#ffbd50" stroke-width="3.95" d="M20 20 27.25 27.25"/>
+            <circle cx="13" cy="13" r="9.13" fill="none" stroke="#171522" stroke-width="5.7"/>
+            <circle cx="13" cy="13" r="9.13" fill="none" stroke="#fffaf0" stroke-width="2.45"/>
+            <path fill="none" stroke="#171522" stroke-width="4.04" d="M9.8 13H16.2M13 9.8V16.2"/>
+            <path fill="none" stroke="#fffaf0" stroke-width="1.8" d="M9.8 13H16.2M13 9.8V16.2"/>
+        </g>
+    </g>
+    <g id="zoom-out" transform="translate(64 96)" data-hotspot="13 13" filter="url(#sh)">
+        <g transform="translate(13 13) scale(0.86) translate(-13 -13)">
+            <path fill="none" stroke="#171522" stroke-width="7.45" d="M20 20 27.25 27.25"/>
+            <path fill="none" stroke="#ffbd50" stroke-width="3.95" d="M20 20 27.25 27.25"/>
+            <circle cx="13" cy="13" r="9.13" fill="none" stroke="#171522" stroke-width="5.7"/>
+            <circle cx="13" cy="13" r="9.13" fill="none" stroke="#fffaf0" stroke-width="2.45"/>
+            <path fill="none" stroke="#171522" stroke-width="4.04" d="M9.8 13H16.2"/>
+            <path fill="none" stroke="#fffaf0" stroke-width="1.8" d="M9.8 13H16.2"/>
+        </g>
+    </g>
+    <g id="cell" transform="translate(96 96)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.87) translate(-16 -16)">
+            <path fill="none" stroke="#171522" stroke-width="6.65" d="M16 4V28M4 16H28"/>
+            <path fill="none" stroke="#fffaf0" stroke-width="3.25" d="M16 4V28M4 16H28"/>
+            <circle cx="16" cy="16" r="2.46" fill="#ffbd50"/>
+        </g>
+    </g>
+    <g id="wait" transform="translate(0 128)" data-hotspot="16 16" filter="url(#sh)">
+        <g transform="translate(16 16) scale(0.9) translate(-16 -16)">
+            <g data-spin="16 16">
+                <g transform="rotate(0 16 16)">
+                    <path fill="#ffbd50" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+                <g transform="rotate(60 16 16)">
+                    <path fill="#fffaf0" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+                <g transform="rotate(120 16 16)">
+                    <path fill="#fffaf0" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+                <g transform="rotate(180 16 16)">
+                    <path fill="#fffaf0" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+                <g transform="rotate(240 16 16)">
+                    <path fill="#fffaf0" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+                <g transform="rotate(300 16 16)">
+                    <path fill="#fffaf0" stroke="#171522" stroke-width="1.63" d="M16 2.75C20.1 7.3 19.86 11.1 16 13.45 12.14 11.1 11.9 7.3 16 2.75Z"/>
+                </g>
+            </g>
+        </g>
+    </g>
+    <g id="not-allowed" transform="translate(32 128)" data-hotspot="16 16" filter="url(#sh)">
+        <circle cx="16" cy="16" r="8.1" fill="none" stroke="#171522" stroke-width="5.75"/>
+        <path fill="none" stroke="#171522" stroke-width="5.75" d="M10.25 10.25 21.75 21.75"/>
+        <circle cx="16" cy="16" r="8.1" fill="none" stroke="#fffaf0" stroke-width="2.65"/>
+        <path fill="none" stroke="#fffaf0" stroke-width="2.65" d="M10.25 10.25 21.75 21.75"/>
+    </g>
+    <g id="help" transform="translate(64 128)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <g transform="translate(4.5 3.5) scale(.92) translate(-4.5 -3.5)">
+            <g transform="translate(1.08 .84) scale(.76)">
+                <use href="#tip"/>
+            </g>
+            <circle cx="23" cy="22" r="7.8" fill="#fffaf0" stroke="#171522" stroke-width="2"/>
+            <path fill="none" stroke="#171522" stroke-width="2.08" d="M20.48 19.88C20.8 16.2 26.53 16.71 25.54 20.14C25.12 21.61 23 21.17 23 23.28"/>
+            <circle cx="23" cy="26.35" r="1.22" fill="#171522"/>
+        </g>
+    </g>
+    <g id="alias" transform="translate(96 128)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <g transform="translate(4.5 3.5) scale(.92) translate(-4.5 -3.5)">
+            <g transform="translate(1.08 .84) scale(.76)">
+                <use href="#tip"/>
+            </g>
+            <path fill="#ffbd50" stroke="#171522" stroke-width="2" d="M19 15H26Q30 15 30 19V26Q30 30 26 30H19Q15 30 15 26V19Q15 15 19 15Z"/>
+            <path fill="none" stroke="#171522" stroke-width="2.1" d="M18.7 25.9Q19 20.9 24.9 20.9H26M23.35 18.5 26.4 20.9 23.6 23.55"/>
+        </g>
+    </g>
+    <g id="col-resize" transform="translate(0 160)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#split"/>
+    </g>
+    <g id="row-resize" transform="translate(32 160)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#split" transform="rotate(90 16 16)"/>
+    </g>
+    <g id="vertical-text" transform="translate(64 160)" data-hotspot="16 16" filter="url(#sh)">
+        <use href="#beam" transform="rotate(90 16 16)"/>
+    </g>
+    <g id="context-menu" transform="translate(96 160)" data-hotspot="4.5 3.5" filter="url(#sh)">
+        <g transform="translate(4.5 3.5) scale(.92) translate(-4.5 -3.5)">
+            <g transform="translate(1.08 .84) scale(.76)">
+                <use href="#tip"/>
+            </g>
+            <path fill="#fffaf0" stroke="#171522" stroke-width="2" d="M19 15H26Q30 15 30 19V26Q30 30 26 30H19Q15 30 15 26V19Q15 15 19 15Z"/>
+            <path fill="none" stroke="#171522" stroke-width="1.8" d="M19 19H26M19 22.5H26M19 26H26"/>
+        </g>
+    </g>
+</svg>

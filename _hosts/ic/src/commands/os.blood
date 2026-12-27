@@ -197,12 +197,14 @@ pub fn OsDisplay.read(m: ic.cli.Matches, at: u64) -> OsDisplay fails { Unread } 
 @derive(Copy, Eq, Show)
 pub enum OsPointer {
     Status { json: bool },
+    HighVisibility { on: bool, json: bool },
     Set { device: PointerDevice, tap: Option<bool>, natural_scroll: Option<bool>, speed: Option<i8>, json: bool },
 }
 
 pub fn OsPointer.read(m: ic.cli.Matches, at: u64) -> OsPointer fails { Unread } {
     match m.word(at) {
         "status" => .Status { json: m.on("json") },
+        "high-visibility" => .HighVisibility { on: m.must("state") == "on", json: m.on("json") },
         "set" => .Set {
             device: PointerDevice.read(m.must("device")),
             tap: m.switch("tap"),

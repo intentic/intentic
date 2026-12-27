@@ -45,6 +45,7 @@
         "allow-os-keyboard-set",
         "allow-os-pointer-status",
         "allow-os-pointer-set",
+        "allow-os-pointer-visibility",
         "allow-os-clock-status",
         "allow-os-time-zones",
         "allow-os-time-zone-set"

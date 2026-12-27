@@ -39,7 +39,7 @@ import {
     isIntenticOs,
 } from "./intentic-os.js";
 import { IntenticOsClockStatusSchema, IntenticOsTimeZoneSchema, IntenticOsTimeZonesSchema } from "./intentic-os-clock.js";
-import { icOsPointerSetArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
+import { icOsPointerSetArgs, icOsPointerVisibilityArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
 
 // What `ic os` answers, as examples: golden/intentic-os.json holds a release.json, the shapes `ic os status --json`
 // gives (a quiet box, one with an update staged and a failed boot, one going back at its next start, one whose system did
@@ -141,6 +141,12 @@ test("the screen and devices answers of an ic from before trust, graphics memory
     expect(screen.gpuMemory).toBeUndefined();
     const power = { available: true, reason: null };
     expect(IntenticOsDevicesStatusSchema.parse({ controllers: power, kvm: power, sandboxes: [] }).ntsync).toBeUndefined();
+});
+
+test("the pointer theme applies to the whole seat and is absent on older images", () => {
+    expect(IntenticOsPointerStatusSchema.parse({ mouse: null, touchpad: null }).highVisibility).toBeUndefined();
+    expect(icOsPointerVisibilityArgs(true)).toEqual(["os", "pointer", "high-visibility", "on", "--json"]);
+    expect(icOsPointerVisibilityArgs(false)).toEqual(["os", "pointer", "high-visibility", "off", "--json"]);
 });
 
 test("a screen row reads only a real slug", () => {

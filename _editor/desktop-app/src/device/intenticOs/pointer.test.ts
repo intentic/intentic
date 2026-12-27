@@ -19,11 +19,14 @@ beforeEach(() => {
         if (command === `os_pointer_status`) {
             return both;
         }
-        if (command === `os_pointer_set`) {
+        if (command === `os_pointer_set` || command === `os_pointer_visibility`) {
             // SAFETY: the command sends the device and its change by name.
             calls.push(args as Record<string, unknown>);
             if (refuse) {
                 throw new Error(`sway did not take it`);
+            }
+            if (command === `os_pointer_visibility`) {
+                return { ...both, highVisibility: true };
             }
         }
         return null;
@@ -67,4 +70,18 @@ it(`says a change ic refused, and shows what is still true`, async () => {
     expect(pointer.pointer.value?.touchpad?.tap).toBe(false);
     await waitFor(() => expect(pointer.pointerError.value).toContain(`sway did not take it`));
     await waitFor(() => expect(pointer.pointer.value?.touchpad?.tap).toBe(true));
+});
+
+it(`changes visibility once for the whole seat and restores the previous value on failure`, async () => {
+    const pointer = await load();
+    expect(pointer.pointer.value?.highVisibility).toBe(false);
+    refuse = true;
+    pointer.setHighVisibility(true);
+    await waitFor(() => expect(pointer.pointer.value?.highVisibility).toBe(false));
+    expect(pointer.pointerError.value).toContain(`sway did not take it`);
+    refuse = false;
+    pointer.setHighVisibility(true);
+    expect(calls.at(-1)).toEqual({ on: true });
+    await waitFor(() => expect(pointer.pointer.value).toEqual({ ...both, highVisibility: true }));
+    expect(pointer.pointerError.value).toBeUndefined();
 });

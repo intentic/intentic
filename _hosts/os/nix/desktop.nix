@@ -3,7 +3,7 @@
 # /nix/store inside the verified root, and nothing of them is on the path the machine starts by.
 #
 # `deb` is the app's package. It is not named here: ../build.sh takes OS_APP, or the newest release.
-{ pkgs, deb }:
+{ pkgs, cursors, deb }:
 let
   inherit (pkgs) lib;
 
@@ -67,7 +67,7 @@ let
 
   share = pkgs.buildEnv {
     name = "intentic-os-desktop-share";
-    paths = programs ++ (with pkgs; [ adwaita-icon-theme hicolor-icon-theme shared-mime-info gsettings-desktop-schemas gtk3 ]);
+    paths = programs ++ [ cursors ] ++ (with pkgs; [ adwaita-icon-theme hicolor-icon-theme shared-mime-info gsettings-desktop-schemas gtk3 ]);
     pathsToLink = [ "/share/icons" "/share/applications" "/share/dbus-1" "/share/xdg-desktop-portal" "/share/mime" ];
     ignoreCollisions = true;
   };
@@ -85,6 +85,8 @@ pkgs.runCommand "intentic-os-desktop" { passthru = { inherit app engine fonts pr
   ln -s ${pkgs.alsa-ucm-conf}/share/alsa $out/alsa
   ln -s ${pkgs.xkeyboard_config}/share/X11/xkb $out/xkb
   ln -s ${pkgs.dbus}/share/dbus-1 $out/dbus
+  ln -s ${lib.getBin pkgs.glib}/bin/gsettings $out/bin/gsettings
+  ln -s ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/*/glib-2.0/schemas $out/schemas
   ln -s ${share}/share $out/share
 
   # What a session loads until its app is on the screen, about in that order, for `os` to read ahead until a machine has

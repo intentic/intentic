@@ -670,6 +670,7 @@
             "didntChange": "Die Tastaturbelegung wurde nicht geändert"
         },
         "pointer": {
+            "highVisibility": "Gut sichtbarer Mauszeiger",
             "touchpad": "Touchpad",
             "mouse": "Maus",
             "tap": "Zum Klicken tippen",

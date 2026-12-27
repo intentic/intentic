@@ -176,9 +176,9 @@
     }
   ],
   "pointerStatus": [
-    { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0 } },
-    { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40 } },
-    { "touchpad": null, "mouse": null }
+    { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0 }, "highVisibility": false },
+    { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40 }, "highVisibility": true },
+    { "touchpad": null, "mouse": null, "highVisibility": false }
   ],
   "clockStatus": [
     { "timezone": "Europe/Warsaw", "synced": true },

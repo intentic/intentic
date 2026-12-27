@@ -670,6 +670,7 @@
             "didntChange": "The keyboard layout didn't change"
         },
         "pointer": {
+            "highVisibility": "High-visibility pointer",
             "touchpad": "Touchpad",
             "mouse": "Mouse",
             "tap": "Tap to click",

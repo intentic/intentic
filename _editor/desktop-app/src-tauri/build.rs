@@ -234,6 +234,7 @@ const COMMANDS: &[&str] = &[
     "os_keyboard_set",
     "os_pointer_status",
     "os_pointer_set",
+    "os_pointer_visibility",
     "os_clock_status",
     "os_time_zones",
     "os_time_zone_set",

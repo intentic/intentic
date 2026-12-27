@@ -3,6 +3,10 @@
 # ends (../../../../../../base/session.blood, which also says where everything is).
 export INTENTIC_KIOSK=1 FONTCONFIG_FILE=/usr/lib/os/programs/fonts.conf
 export XDG_DATA_DIRS=/usr/lib/os/programs/share XDG_DESKTOP_PORTAL_DIR=/usr/lib/os/programs/share/xdg-desktop-portal/portals
+# Sway sets XCURSOR_THEME and XCURSOR_SIZE for its children. The themes live in the desktop's own share.
+export XCURSOR_PATH=$XDG_DATA_DIRS/icons
+# GTK on Wayland gets its cursor from GSettings. No dconf service runs in this session.
+export GSETTINGS_BACKEND=keyfile GSETTINGS_SCHEMA_DIR=/usr/lib/os/programs/schemas
 # A machine without a graphics driver of its own still gets a picture, drawn by the processor.
 export WLR_RENDERER_ALLOW_SOFTWARE=1
 cd "$HOME" || exit 1

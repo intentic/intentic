@@ -141,9 +141,16 @@ priv fn is_on(device: std.json.Value, path: str) -> std.json.Value {
     ic.json.bool(ic.json.text(device, path) == .Some("enabled"))
 }
 
+/// The shape is shared by every pointing device, even one plugged in later.
+fn cursor_path() -> str needs { std.sys.Env } { ic.files.join(ic.os.sway.settings_dir(ic.os.Paths.here()), "46-cursor.conf") }
+
+fn theme(on: bool) -> str { if on { "Intentic-Beacon" } else { "Intentic-Petal" } }
+
+fn cursor_command(on: bool) -> str { "seat * xcursor_theme ${theme(on)} 32" }
+
 /// `ic os pointer status --json`.
-fn status_value(inputs: std.json.Value) -> std.json.Value {
-    let devices: Vec<(str, std.json.Value)> = []
+fn status_value(inputs: std.json.Value, high_visibility: bool) -> std.json.Value {
+    let devices: Vec<(str, std.json.Value)> = [("highVisibility", ic.json.bool(high_visibility))]
     for device in [ic.commands.PointerDevice.Mouse, .Touchpad] {
         let says: std.json.Value = .Null
         if plugged(inputs, device) is .Some(found) {
@@ -160,10 +167,12 @@ fn status_value(inputs: std.json.Value) -> std.json.Value {
 }
 
 priv fn read_status() -> std.json.Value needs { bounded.Programs, std.sys.Env, std.sys.Fs } fails { ic.Fail } {
-    status_value(ic.os.sway.get(ic.os.sway.require_socket()?, "get_inputs")?)
+    let cursor = (ic.files.text(cursor_path()) ?? "").trim()
+    status_value(ic.os.sway.get(ic.os.sway.require_socket()?, "get_inputs")?, cursor == cursor_command(true))
 }
 
 priv fn show(status: std.json.Value) needs { ic.ui.Screen } {
+    ic.ui.Screen.done("Pointer: ${theme(ic.json.flag(status, "/highVisibility") == .Some(true))}.")
     for name in ["touchpad", "mouse"] {
         let .Some(speed) = ic.json.integer(status, "/$name/speed") else {
             ic.ui.Screen.quiet("No $name is plugged in.")
@@ -184,6 +193,19 @@ priv fn tell(status: std.json.Value, json: bool) needs { ic.ui.Screen, std.sys.S
 pub fn status(json: bool) needs { ic.Device } fails { ic.Fail } {
     if json { ic.ui.Screen.human_to_stderr() }
     ic.os.sway.require_screen()?
+    tell(read_status()?, json)
+}
+
+/// `ic os pointer high-visibility on|off`. GTK draws client-side cursors. Run its change inside the owner's session.
+pub fn high_visibility(on: bool, json: bool) needs { ic.Device } fails { ic.Fail } {
+    if json { ic.ui.Screen.human_to_stderr() }
+    ic.os.sway.require_screen()?
+    let command = cursor_command(on)
+    let path = cursor_path()
+    let folder = ic.os.alone_in(ic.os.sway.settings_dir(ic.os.Paths.here()))
+    defer ic.os.let_go(move folder)
+    ic.os.sway.command(ic.os.sway.require_socket()?, [command.clone(), "exec /usr/lib/os/desktop/cursor-gtk ${theme(on)}"])?
+    ic.os.write_atomic(path, std.bytes.of_str("$command\n"))?
     tell(read_status()?, json)
 }
 

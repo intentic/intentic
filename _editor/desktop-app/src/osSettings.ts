@@ -96,6 +96,8 @@ export const osKeyboardLayouts = async (): Promise<IntenticOsKeyboardLayouts | n
 export const osKeyboardSet = (layout: string, variant?: string): Promise<void> => invoke(`os_keyboard_set`, { layout, variant: variant ?? null });
 /** The touchpad and the mouse, each null while none is plugged in. */
 export const osPointerStatus = async (): Promise<IntenticOsPointerStatus | null> => (await invoke<IntenticOsPointerStatus | null>(`os_pointer_status`)) ?? null;
+export const osPointerVisibility = async (on: boolean): Promise<IntenticOsPointerStatus | null> =>
+    (await invoke<IntenticOsPointerStatus | null>(`os_pointer_visibility`, { on })) ?? null;
 /** Both after the change, or null where ic printed none the app could read. */
 export const osPointerSet = async (device: IntenticOsPointerDevice, change: IntenticOsPointerChange): Promise<IntenticOsPointerStatus | null> =>
     (await invoke<IntenticOsPointerStatus | null>(`os_pointer_set`, {

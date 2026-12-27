@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run as the session owner, including when root's ic changes the theme through swaymsg.
+set -eu
+gsettings set org.gnome.desktop.interface cursor-size 32
+exec gsettings set org.gnome.desktop.interface cursor-theme "${1:-${XCURSOR_THEME:-Intentic-Petal}}"

@@ -175,10 +175,11 @@ fn plugged(inputs: &Value, device: Device) -> Option<&Value> {
 }
 
 /// `ic os pointer status --json`. Pure.
-pub fn status_value(inputs: &Value) -> Value {
+pub fn status_value(inputs: &Value, high_visibility: bool) -> Value {
     let speed = |device: &Value| percent(device["accel_speed"].as_f64().unwrap_or(0.0));
     let natural = |device: &Value| device["natural_scroll"] == "enabled";
     json!({
+        "highVisibility": high_visibility,
         "touchpad": plugged(inputs, Device::Touchpad).map(|device| json!({
             "tap": device["tap"] == "enabled",
             "naturalScroll": natural(device),
@@ -191,14 +192,35 @@ pub fn status_value(inputs: &Value) -> Value {
     })
 }
 
+fn cursor_path() -> PathBuf {
+    sway::settings_dir(&Paths::here()).join("46-cursor.conf")
+}
+
+fn theme(on: bool) -> &'static str {
+    if on {
+        "Intentic-Beacon"
+    } else {
+        "Intentic-Petal"
+    }
+}
+
+fn cursor_command(on: bool) -> String {
+    format!("seat * xcursor_theme {} 32", theme(on))
+}
+
 fn read_status() -> Result<Value> {
-    Ok(status_value(&sway::get(
-        &sway::require_socket()?,
-        "get_inputs",
-    )?))
+    let cursor = std::fs::read_to_string(cursor_path()).unwrap_or_default();
+    Ok(status_value(
+        &sway::get(&sway::require_socket()?, "get_inputs")?,
+        cursor.trim() == cursor_command(true),
+    ))
 }
 
 fn show(status: &Value) {
+    crate::ui::done(&format!(
+        "Pointer: {}.",
+        theme(status["highVisibility"] == true)
+    ));
     for device in [Device::Touchpad, Device::Mouse] {
         let read = &status[device.said()];
         if read.is_null() {
@@ -229,6 +251,24 @@ pub fn status(json: bool) -> Result<()> {
         show(&status);
     }
     Ok(())
+}
+
+/// The shape is shared by every pointing device, even one plugged in later.
+pub fn high_visibility(on: bool, json: bool) -> Result<()> {
+    if json {
+        crate::ui::send_human_to_stderr();
+    }
+    sway::require_screen()?;
+    let command = cursor_command(on);
+    sway::command(
+        &sway::require_socket()?,
+        &[
+            command.clone(),
+            format!("exec /usr/lib/os/desktop/cursor-gtk {}", theme(on)),
+        ],
+    )?;
+    super::write_atomic(&cursor_path(), format!("{command}\n").as_bytes())?;
+    status(json)
 }
 
 /// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed N] [--json]`: applied to the
@@ -302,13 +342,13 @@ mod tests {
     fn every_status_the_contract_shows_is_what_the_mapping_makes() {
         let golden = golden();
         let statuses = golden["pointerStatus"].as_array().expect("examples");
-        assert_eq!(status_value(&inputs()), statuses[0]);
+        assert_eq!(status_value(&inputs(), false), statuses[0]);
         let mut desktop = inputs();
         desktop.as_array_mut().unwrap().remove(1);
         desktop[1]["libinput"]["accel_speed"] = json!(-0.4);
-        assert_eq!(status_value(&desktop), statuses[1]);
+        assert_eq!(status_value(&desktop, true), statuses[1]);
         // A headless box, a virtual pointer its only one.
-        assert_eq!(status_value(&json!([inputs()[0]])), statuses[2]);
+        assert_eq!(status_value(&json!([inputs()[0]]), false), statuses[2]);
     }
 
     #[test]

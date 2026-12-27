@@ -14,6 +14,8 @@ export type IntenticOsMouse = z.infer<typeof IntenticOsMouseSchema>;
 export const IntenticOsPointerStatusSchema = z.object({
     touchpad: IntenticOsTouchpadSchema.nullable(),
     mouse: IntenticOsMouseSchema.nullable(),
+    // Shared by both devices. Images from before the cursor themes omit it.
+    highVisibility: z.boolean().optional(),
 });
 export type IntenticOsPointerStatus = z.infer<typeof IntenticOsPointerStatusSchema>;
 export const IntenticOsPointerDeviceSchema = z.enum(["touchpad", "mouse"]);
@@ -26,6 +28,7 @@ export interface IntenticOsPointerChange {
 }
 
 export const icOsPointerStatusArgs = (): string[] => ["os", "pointer", "status", "--json"];
+export const icOsPointerVisibilityArgs = (on: boolean): string[] => ["os", "pointer", "high-visibility", on ? "on" : "off", "--json"];
 // Answers with the status after (`--json`). A speed goes as one word (`--speed=-20`), or a negative one would read as a flag.
 export const icOsPointerSetArgs = (device: IntenticOsPointerDevice, change: IntenticOsPointerChange): string[] => {
     const args = ["os", "pointer", "set", IntenticOsPointerDeviceSchema.parse(device)];

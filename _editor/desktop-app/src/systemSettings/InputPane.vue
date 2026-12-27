@@ -4,7 +4,7 @@ import { Picker, Row, RowGroup, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted } from "vue";
 import { layoutOf, layoutOptionsOf, STANDARD, variantOptionsOf } from "../device/intenticOs/keyboardCard";
-import { pointer, pointerError, setNaturalScroll, setPointerSpeed, setTapToClick } from "../device/intenticOs/pointer";
+import { pointer, pointerError, setHighVisibility, setNaturalScroll, setPointerSpeed, setTapToClick } from "../device/intenticOs/pointer";
 import { keyboard, keyboardChanging, keyboardError, keyboardLayouts, loadKeyboardLayouts, setKeyboard } from "../device/intenticOs/settings";
 import SettingFailure from "./SettingFailure.vue";
 
@@ -98,6 +98,13 @@ const slid = (device: IntenticOsPointerDevice, event: Event): void => {
         </RowGroup>
 
         <SettingFailure v-model="pointerError" :title="t(`desktop.os.pointer.didntChange`)" />
+        <RowGroup v-if="pointer?.highVisibility !== undefined">
+            <Row as="label" :title="t(`desktop.os.pointer.highVisibility`)">
+                <template #control>
+                    <ToggleSwitch class="ui-switch-sm" :model-value="pointer.highVisibility" @update:model-value="setHighVisibility" />
+                </template>
+            </Row>
+        </RowGroup>
         <RowGroup v-for="{ device, set, tap } in pointers" :key="device" :label="t(`desktop.os.pointer.${device}`)" :data-pointer="device">
             <Row v-if="tap !== undefined" as="label" :title="t(`desktop.os.pointer.tap`)">
                 <template #control><ToggleSwitch class="ui-switch-sm" :model-value="tap" @update:model-value="setTapToClick" /></template>

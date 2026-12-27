@@ -30,7 +30,7 @@ test "every status the contract shows is what the mapping makes" {
         ]
         let statuses = ic.json.list(golden, "/pointerStatus")
         assert statuses.len() == 3
-        for i in 0..3 { assert status_value(ic.fake.json(seen[i])) == statuses[i] }
+        for i in 0..3 { assert status_value(ic.fake.json(seen[i]), i == 1) == statuses[i] }
     }
 }
 
@@ -94,7 +94,21 @@ test "a change is applied and then kept beside what was chosen before" {
         let shown = std.sys.Stdio.Capture.stdout_text()?
         assert shown.contains("The touchpad: speed 25, natural scrolling, tap to click.")
         assert shown.contains("The mouse: speed 0.")
-        assert shown.ends_with("{\"mouse\":{\"naturalScroll\":false,\"speed\":0},\"touchpad\":{\"naturalScroll\":true,\"speed\":25,\"tap\":true}}\n")
+        assert shown.ends_with("{\"highVisibility\":false,\"mouse\":{\"naturalScroll\":false,\"speed\":0},\"touchpad\":{\"naturalScroll\":true,\"speed\":25,\"tap\":true}}\n")
+    }
+}
+
+test "the pointer theme applies to the whole seat and persists only after sway accepts it" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        desk("[$VIRTUAL]")
+        let line = "swaymsg -s /run/sway.sock -r seat * xcursor_theme"
+        bounded.Script.on("$line Intentic-Beacon 32; exec /usr/lib/os/desktop/cursor-gtk Intentic-Beacon", bounded.said(r#"[{"success":true},{"success":true}]"#))
+        bounded.Script.on("$line Intentic-Petal 32; exec /usr/lib/os/desktop/cursor-gtk Intentic-Petal", bounded.said(r#"[{"success":false,"error":"refused"}]"#))
+        high_visibility(true, true)?
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"highVisibility\":true")
+        assert (try high_visibility(false, true)) is .Err(e) && e.said == "refused"
+        assert ic.files.text(cursor_path()) == .Some("seat * xcursor_theme Intentic-Beacon 32\n")
+        assert !ic.files.exists(FILE)
     }
 }
 

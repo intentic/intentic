@@ -670,6 +670,7 @@
             "didntChange": "Układ klawiatury nie został zmieniony"
         },
         "pointer": {
+            "highVisibility": "Wskaźnik o wysokiej widoczności",
             "touchpad": "Touchpad",
             "mouse": "Mysz",
             "tap": "Dotknij, aby kliknąć",

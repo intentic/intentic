@@ -4,7 +4,7 @@ import type {
     IntenticOsPointerStatus,
 } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { ref } from "vue";
-import { osPointerSet, osPointerStatus } from "../../osSettings";
+import { osPointerSet, osPointerStatus, osPointerVisibility } from "../../osSettings";
 import { readInto } from "./reading";
 
 // THE TOUCHPAD AND THE MOUSE (src-tauri/src/os_settings.rs runs `ic os pointer`), as System settings' Keyboard and pointer
@@ -34,12 +34,12 @@ let sending = 0;
 const resting = new Map<IntenticOsPointerDevice, ReturnType<typeof setTimeout>>();
 const pending = (): boolean => sending > 0 || resting.size > 0;
 
-const send = async (device: IntenticOsPointerDevice, change: IntenticOsPointerChange): Promise<void> => {
+const send = async (apply: () => Promise<IntenticOsPointerStatus | null>): Promise<void> => {
     sending += 1;
     pointerError.value = undefined;
     let after: IntenticOsPointerStatus | null = null;
     try {
-        after = await osPointerSet(device, change);
+        after = await apply();
     } catch (error) {
         pointerError.value = String(error);
     } finally {
@@ -69,14 +69,22 @@ const show = (device: IntenticOsPointerDevice, change: IntenticOsPointerChange):
     }
 };
 
+export const setHighVisibility = (on: boolean): void => {
+    if (pointer.value?.highVisibility === undefined) {
+        return;
+    }
+    pointer.value = { ...pointer.value, highVisibility: on };
+    void send(() => osPointerVisibility(on));
+};
+
 export const setTapToClick = (tap: boolean): void => {
     show(`touchpad`, { tap });
-    void send(`touchpad`, { tap });
+    void send(() => osPointerSet(`touchpad`, { tap }));
 };
 
 export const setNaturalScroll = (device: IntenticOsPointerDevice, naturalScroll: boolean): void => {
     show(device, { naturalScroll });
-    void send(device, { naturalScroll });
+    void send(() => osPointerSet(device, { naturalScroll }));
 };
 
 /** The slider moved: sent once it rests. */
@@ -85,7 +93,7 @@ export const setPointerSpeed = (device: IntenticOsPointerDevice, speed: number):
     clearTimeout(resting.get(device));
     const timer = setTimeout(() => {
         resting.delete(device);
-        void send(device, { speed });
+        void send(() => osPointerSet(device, { speed }));
     }, POINTER_SETTLE_MS);
     resting.set(device, timer);
 };

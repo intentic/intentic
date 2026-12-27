@@ -670,6 +670,7 @@
             "didntChange": "La disposition du clavier n'a pas changé"
         },
         "pointer": {
+            "highVisibility": "Pointeur haute visibilité",
             "touchpad": "Pavé tactile",
             "mouse": "Souris",
             "tap": "Toucher pour cliquer",

@@ -194,7 +194,12 @@ rec {
     rm -rf $out/usr/share/zoneinfo/{right,posix}
   '';
 
-  desktop = import ./desktop.nix { inherit pkgs; deb = app; };
+  cursors = pkgs.runCommand "intentic-cursors" {
+    nativeBuildInputs = with pkgs; [ python3 resvg xcursorgen ];
+  } ''
+    python3 ${../cursors}/build.py "$out/share/icons"
+  '';
+  desktop = import ./desktop.nix { inherit pkgs cursors; deb = app; };
 
   firmware = "${pkgs.linux-firmware}/lib/firmware";
 
