@@ -122,5 +122,5 @@ const reset = computed(() => (props.lane.resetsAt === undefined ? undefined : fo
     </span>
     <span class="text-right text-2xs font-medium whitespace-nowrap tabular-nums" :class="tone" :style="tint" aria-hidden="true">{{ figure }}</span>
     <!-- Drawn empty with nothing to say, since it holds its column. -->
-    <span class="text-right text-3xs leading-4 whitespace-nowrap text-subtle tabular-nums" aria-hidden="true">{{ reset }}</span>
+    <span class="pl-1.5 text-right text-3xs leading-4 whitespace-nowrap text-subtle tabular-nums" aria-hidden="true">{{ reset }}</span>
 </template>
