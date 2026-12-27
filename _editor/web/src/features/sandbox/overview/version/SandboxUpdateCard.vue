@@ -19,13 +19,14 @@ import ComposeRebuild from "../../environment/rebuild/ComposeRebuild.vue";
 import DevRebuild from "../../environment/rebuild/DevRebuild.vue";
 import HostedRebuild from "../../environment/rebuild/HostedRebuild.vue";
 import HostRecreate from "../../../capabilities/connect/hosts/HostRecreate.vue";
+import { SWAP } from "../../../capabilities/connect/hosts/sandboxSwap";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useTier } from "../../../../client/sandbox/useTier";
 import HostedRollbackDialog from "./HostedRollbackDialog.vue";
 import RunCommand from "../../../../components/RunCommand.vue";
-import UpdateDownloadProgress from "./download/UpdateDownloadProgress.vue";
+import UpdateDownloadProgress from "../../../../parts/sandbox/UpdateDownloadProgress.vue";
 import UpdateAutoStatus from "./UpdateAutoStatus.vue";
 import UpdateAutoSwitch from "./UpdateAutoSwitch.vue";
 import UpdateBrings from "./UpdateBrings.vue";
@@ -36,7 +37,8 @@ import UpdateWhatsNew from "./UpdateWhatsNew.vue";
 import { useAutoUpdate } from "./useAutoUpdate";
 import { useUpdateBrings } from "./updateBrings";
 import { useBackgroundDownload } from "./download/backgroundDownload";
-import { type DownloadState, downloadPercent, downloadPollMs, downloadStep, downloading } from "./download/updateDownload";
+import { type DownloadState, downloadPollMs, downloading } from "./download/updateDownload";
+import { downloadPercent, downloadStep } from "../../../../models/sandbox/preparingUpdate";
 import { updateCardPlan } from "./updateOutcome";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
@@ -44,7 +46,7 @@ import { REBUILD_ANCHOR } from "../../../../models/sandbox/environment/rebuildAn
 import { here, page } from "../../../../lib/routes/links";
 import { apiClient } from "../../../../lib/useApi";
 import { useStepLanding } from "../../../../workbench/hub/stepLanding";
-import { type RestartQuiet, useOperation } from "../../../../workbench/operations/operations";
+import { operationAt, type RestartQuiet, useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import CheckoutFreshnessRow from "./CheckoutFreshnessRow.vue";
@@ -234,7 +236,11 @@ const retryLabel = computed(() =>
 
 // What goes in beside the release, and what would be left behind by it.
 const { recipe, hash: recipeHash, names: bringsNames, adds, asking, waiting, credentialsFile } = useUpdateBrings();
-const askingHere = computed(() => asking.value && canShip.value);
+// The container being swapped, wherever it was pressed. What is only true before the press goes while it runs: that the
+// update is ready, that a change could still join it, when it would install by itself, and which agents to wait for.
+const swap = computed(() => (slug.value === undefined ? undefined : operationAt(SWAP(slug.value))));
+const swapping = computed(() => swap.value?.state === `running`);
+const askingHere = computed(() => asking.value && canShip.value && !swapping.value);
 
 // What is new takes the card's right half on a wide card, so the offer lays itself out by whether there is any.
 const hasNotes = computed(() => updateNotes.value.length > 0);
@@ -273,6 +279,16 @@ const download = computed((): DownloadState => ({
     starting: starting.value,
 }));
 const isDownloading = computed(() => downloading(download.value));
+const offerStanding = computed(() => {
+    // A rollback or a rebuild swaps it too, and neither is this update.
+    if (swapping.value && swap.value?.progress?.run?.verb === `update`) {
+        return t(`sandbox.sandboxUpdateCard.updateRunning`);
+    }
+    if (updateStaged.value) {
+        return t(`sandbox.sandboxUpdateCard.updateReady`);
+    }
+    return isDownloading.value ? t(`sandbox.sandboxUpdateCard.updateDownloading`) : t(`sandbox.sandboxUpdateCard.updateAvailable`);
+});
 // The daemon's own word on what it pushes: a download starting or ending reaches this card as it happens where it does.
 watchEffect(() => {
     poll.value = downloadPollMs(download.value, pushesDomain(`update-download`));
@@ -379,16 +395,10 @@ const finePrint = computed(
                             <!-- The card's eyebrow is the kit's header over the offer: a ready update heads itself in the done state's ink. -->
                             <SectionHeader
                                 density="dense"
-                                :tone="updateStaged ? `success` : `neutral`"
-                                :label="
-                                    updateStaged
-                                        ? t(`sandbox.sandboxUpdateCard.updateReady`)
-                                        : isDownloading
-                                          ? t(`sandbox.sandboxUpdateCard.updateDownloading`)
-                                          : t(`sandbox.sandboxUpdateCard.updateAvailable`)
-                                "
+                                :tone="updateStaged && !swapping ? `success` : `neutral`"
+                                :label="offerStanding"
                             >
-                                <template v-if="updateStaged" #mark><Icon name="check-circle" class="text-2xs text-success" aria-hidden="true" /></template>
+                                <template v-if="updateStaged && !swapping" #mark><Icon name="check-circle" class="text-2xs text-success" aria-hidden="true" /></template>
                             </SectionHeader>
                             <h2 class="text-xl font-semibold leading-tight tracking-tight text-content [overflow-wrap:anywhere]">
                                 {{ t(`sandbox.sandboxUpdateCard.offerTitle`, { version: latest }) }}
@@ -435,7 +445,7 @@ const finePrint = computed(
                             </template>
                             <!-- Downloaded already, the gold button is the restart; otherwise it downloads, builds and restarts.
                                  While the download runs there is nothing to press, and its progress is drawn under this row. -->
-                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" :hash="recipeHash" action="Update" :ready="updateStaged" :brings="bringsNames" gilded bare keeps-said :label="retryLabel" :output-to="`#${runSeat}`" />
+                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" :hash="recipeHash" action="Update" :ready="updateStaged" :brings="bringsNames" gilded bare keeps-said :label="retryLabel" :version="latest" :output-to="`#${runSeat}`" />
 
                             <!-- In a row under the button while it has the card's width; a short list once it is a column. -->
                             <ul class="flex flex-wrap gap-x-5 gap-y-1.5 @xl/update:flex-col">
@@ -453,11 +463,11 @@ const finePrint = computed(
                     <!-- WHERE IT STANDS, under the row rather than squeezed into the button's side of it: the download the
                          card turns to the restart by itself once it is in, and, when updates take themselves, when this one
                          will and what it is politely waiting for. -->
-                    <UpdateDownloadProgress v-if="isDownloading" :step="downloadStep(preparing)" :percent="downloadPercent(preparing)" :version="latest" />
-                    <UpdateAutoStatus v-if="(throughIc && (isDownloading || slug)) || hosted" :downloading="isDownloading" />
+                    <UpdateDownloadProgress v-if="isDownloading" class="rounded-lg border border-line-subtle bg-canvas/40 p-3.5" :step="downloadStep(preparing)" :percent="downloadPercent(preparing)" :version="latest" />
+                    <UpdateAutoStatus v-if="!swapping && ((throughIc && (isDownloading || slug)) || hosted)" :downloading="isDownloading" />
                     <!-- Only the restart costs a turn, and only a press starts one: never said under a download that interrupts
                          nothing, nor when the update takes itself, which lists the agents it waits for and never cuts them. -->
-                    <p v-if="midTurn > 0 && !isDownloading && !autoOn" class="flex items-start gap-1.5 text-2xs text-warning">
+                    <p v-if="midTurn > 0 && !isDownloading && !autoOn && !swapping" class="flex items-start gap-1.5 text-2xs text-warning">
                         <Icon name="exclamation-triangle" class="shrink-0" aria-hidden="true" />
                         <span>
                             {{ t(`sandbox.sandboxUpdateCard.midTurnRestart`, { count: midTurn }, midTurn) }}

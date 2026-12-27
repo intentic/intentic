@@ -3,6 +3,7 @@ import { t } from "@intentic/ui/i18n";
 import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { type DeviceSandboxPayload, swapServingSandbox } from "../../../../models/sandbox/devices/useDevices";
+import { type DeviceUpdateRun, foldUpdateLine, settleUpdateRun, type StagedVerb, startUpdateRun } from "../../../../models/sandbox/devices/work/deviceUpdateStages";
 import { quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
 import type { RunningSandbox, SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
 import { noticeFrom, type NoticeModel } from "@intentic/ui/async";
@@ -17,7 +18,16 @@ import { answering, swapStanding } from "./swapLanding";
 /** How a swap run from here ended well: the device answered in words, or the sandbox answers on what it was swapped onto. */
 export type SwapEnd = { readonly said: string } | { readonly landed: true };
 
-export const SWAP = operationKey<SwapEnd, NoticeModel, ReturnAt>()((slug: string) => `sandbox/${slug}/swap`);
+/**
+ * Where a swap stands: what its computer says of it, as the steps every surface draws (DeviceUpdateProgress.vue), and the
+ * restart it ends in. `run` is absent for one the sandbox started by itself, whose computer narrates to the daemon alone.
+ */
+export interface SwapAt {
+    readonly run?: DeviceUpdateRun | undefined;
+    readonly at?: ReturnAt | undefined;
+}
+
+export const SWAP = operationKey<SwapEnd, NoticeModel, SwapAt>()((slug: string) => `sandbox/${slug}/swap`);
 
 /** A follow that stopped waiting, carrying the words for not knowing at that point: its restart may still come. */
 class SwapGaveUp extends RestartUnsettled {}
@@ -71,9 +81,9 @@ export const followSwap = (overlay: string | undefined, on: Pick<Parameters<type
     return { ...follow, landed };
 };
 
-const OP: Record<RecreateAction, DeviceSandboxOp> = { Update: `update`, Rebuild: `rebuild`, "Roll back": `rollback` };
+const OP: Record<RecreateAction, StagedVerb & DeviceSandboxOp> = { Update: `update`, Rebuild: `rebuild`, "Roll back": `rollback` };
 // An update handed a recipe goes in as that recipe's rebuild, on the release the computer already downloaded.
-const opOf = (action: RecreateAction, hash: string | undefined): DeviceSandboxOp => (action === `Update` && hash !== undefined ? OP.Rebuild : OP[action]);
+const opOf = (action: RecreateAction, hash: string | undefined): StagedVerb & DeviceSandboxOp => (action === `Update` && hash !== undefined ? OP.Rebuild : OP[action]);
 export const isAction = (tag: string | undefined): tag is RecreateAction => tag !== undefined && Object.hasOwn(OP, tag);
 
 interface SwapRequest {
@@ -94,7 +104,7 @@ export const swapRequest = ({
     resumeTurns,
     withdraw,
     refresh,
-}: SwapRequest): RunOptions<SwapEnd, NoticeModel, ReturnAt> => {
+}: SwapRequest): RunOptions<SwapEnd, NoticeModel, SwapAt> => {
     const sandbox = activeSandboxId.value;
     const here = (): boolean => activeSandboxId.value === sandbox;
     const { reachable } = useSandbox();
@@ -103,6 +113,7 @@ export const swapRequest = ({
     return {
         what,
         tag: action,
+        progress: { run: startUpdateRun(opOf(action, hash), Date.now()) },
         // Said for the whole op, not just its restart: the machine gives no sign of which minute the swap falls in, and an
         // expectation costs nothing while the sandbox is still answering. The stream dying with no answer may be the
         // cutover, and this is what every other surface reads the silence by until the sandbox is back.
@@ -114,8 +125,14 @@ export const swapRequest = ({
             if (sandbox === undefined || !here()) {
                 throw new Error(didnt);
             }
+            // One more thing known of its steps, folded into where the swap stands.
+            const stepped = (next: (run: DeviceUpdateRun) => DeviceUpdateRun): void =>
+                report.progress((was) => ({ ...was, run: was?.run === undefined ? undefined : next(was.run) }));
             // What this press is made on, read before the swap can move it.
-            const follow = followSwap(hash, { reachable: () => (here() ? reachable.value : undefined), moved: report.progress });
+            const follow = followSwap(hash, {
+                reachable: () => (here() ? reachable.value : undefined),
+                moved: (at) => report.progress((was) => ({ ...was, at })),
+            });
             try {
                 if (withdraw !== undefined) {
                     // a wait that could not be withdrawn is one this rebuild replaces anyway; its restart ends it
@@ -126,8 +143,9 @@ export const swapRequest = ({
                 }
                 const payload: DeviceSandboxPayload = {
                     ...(hash === undefined ? {} : { hash }),
-                    onLine: (line) => {
-                        report.line(line);
+                    onLine: (text, event) => {
+                        report.line(text);
+                        stepped((run) => foldUpdateLine(run, { text, event }, Date.now()));
                         follow.heard();
                     },
                 };
@@ -142,6 +160,7 @@ export const swapRequest = ({
                     follow.landed,
                 ]);
                 if (first !== undefined && `said` in first) {
+                    stepped((run) => settleUpdateRun(run, true, false, Date.now()));
                     return first;
                 }
                 if (first === undefined) {
@@ -154,6 +173,10 @@ export const swapRequest = ({
                     void refresh();
                 }
                 return { landed: true };
+            } catch (error) {
+                // Given up on is not known to have failed: its steps stay where they were last heard of.
+                stepped((run) => settleUpdateRun(run, error instanceof SwapGaveUp, true, Date.now()));
+                throw error;
             } finally {
                 follow.stop();
             }

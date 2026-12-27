@@ -81,6 +81,12 @@ export const DEMO_STATES = {
         what: `a newer release waiting for this sandbox`,
         at: `daemon/machine/release.ts`,
     },
+    swap: {
+        key: `intentic.demo.swap`,
+        values: [`starting`, `download`, `check`, `restart`, `fails`],
+        what: `where an update or a rebuild of this sandbox stops and stays once pressed (mode full, which has the computer running it)`,
+        at: `daemon/machine/deviceFlows.ts`,
+    },
     backup: {
         key: `intentic.demo.backup`,
         values: [

@@ -1,4 +1,5 @@
 import type { PreparingUpdate } from "@intentic/sandbox-contract/schemas/system";
+import { downloadPercent } from "../../../../../models/sandbox/preparingUpdate";
 
 // THE NEXT UPDATE'S DOWNLOAD, AS THE UPDATE CARD FOLLOWS IT. The machine that runs a sandbox downloads its next update
 // by itself (the machine agent's timer, `ic sandbox prepare --auto`), and the editor asks for that same download as soon
@@ -86,16 +87,3 @@ export const downloadPollMs = (state: DownloadState, pushed: boolean): number | 
 
 /** Whether this release's download may be asked for again, given when it last was (in this browser). */
 export const mayStart = (lastAsked: number | undefined, now: number): boolean => lastAsked === undefined || now - lastAsked >= START_AGAIN_MS;
-
-/** The step a download is on, in the card's words; a step a newer `ic` names reads as the download itself. */
-export type DownloadStep = `starting` | `download` | `build` | `check`;
-export const downloadStep = (preparing: PreparingUpdate | undefined): DownloadStep => {
-    if (preparing === undefined) {
-        return `starting`;
-    }
-    return preparing.phase === `build` || preparing.phase === `check` ? preparing.phase : `download`;
-};
-
-/** A percent only while pulling and only when the machine measured one: every other step is a bar without an end. */
-export const downloadPercent = (preparing: PreparingUpdate | undefined): number | undefined =>
-    preparing !== undefined && downloadStep(preparing) === `download` && preparing.percent !== undefined ? Math.round(preparing.percent) : undefined;

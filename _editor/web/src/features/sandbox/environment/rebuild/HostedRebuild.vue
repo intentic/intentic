@@ -2,13 +2,14 @@
 import { HOSTED_REBUILD_HOST } from "@intentic/sandbox-contract/schemas/environment";
 import { Button, Code, Notice, timeAgo } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { computed } from "vue";
+import { computed, type VNode } from "vue";
 import { useHostedBuild } from "../../secrets/useHostedBuild";
 import { hostedBuildPhase } from "@intentic/sandbox-contract/models/needs-you/hosted-build-phase";
 import { useHostedRebuildStart } from "./hostedRebuildStart";
 import { useT } from "@intentic/ui/i18n";
 import { environmentBuildFix } from "./buildFix";
 import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
+import StepRow from "../../../../parts/sandbox/StepRow.vue";
 import RebuildWait from "../../../capabilities/connect/hosts/RebuildWait.vue";
 import { useRebuildWhenIdle } from "../../../capabilities/connect/hosts/useRebuildWhenIdle";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
@@ -34,6 +35,10 @@ const props = defineProps<{
     update?: boolean;
     // The update card's own gold button, as HostRecreate casts it there.
     gilded?: boolean;
+}>();
+const slots = defineSlots<{
+    /** What the build does, at the start of the button's line (StepLead.vue), as DeviceApplyStep takes it. */
+    lead?: () => VNode[];
 }>();
 
 const { build, applied, rebuild } = useHostedBuild(() => props.sandboxId);
@@ -85,6 +90,9 @@ const buildFix = (error: string | undefined, log: string | undefined) =>
 
 <template>
     <div class="flex flex-col gap-2">
+        <StepRow v-if="slots.lead && (phase.kind === `building` || phase.kind === `switching`)">
+            <template #lead><slot name="lead" /></template>
+        </StepRow>
         <template v-if="phase.kind === `building`">
             <p class="text-xs text-content">
                 {{ t(`sandbox.hostedRebuild.buildingEnvironmentOnMachine`) }}
@@ -109,25 +117,24 @@ const buildFix = (error: string | undefined, log: string | undefined) =>
                  is waiting. Wraps without shrinking the button: in a narrow column the sentence drops below it instead
                  of squeezing the label. -->
             <RebuildWait :wait="wait" :update="update" :starting="phase.kind === `failed` ? undefined : t(`sandbox.hostedRebuild.starting`)" @stop="stopWaiting" />
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <div class="shrink-0">
-                    <Button
-                        :label="label"
-                        :size="gilded ? undefined : `small`"
-                        :tier="gilded ? `loud` : text ? `quiet` : `accent`"
-                        :gilded="gilded"
-                        :loading="busy"
-                        @click="start"
-                    >
-                        <template v-if="!text" #icon><Icon :name="update ? `arrow-circle-up` : `bolt`" /></template>
-                    </Button>
-                </div>
+            <StepRow>
+                <template v-if="slots.lead" #lead><slot name="lead" /></template>
+                <Button
+                    :label="label"
+                    :size="gilded ? undefined : `small`"
+                    :tier="gilded ? `loud` : text ? `quiet` : `accent`"
+                    :gilded="gilded"
+                    :loading="busy"
+                    @click="start"
+                >
+                    <template v-if="!text" #icon><Icon :name="update ? `arrow-circle-up` : `bolt`" /></template>
+                </Button>
                 <Button v-if="offerWait" :label="t(`capabilities.hostRecreate.whenIdle`, {}, working)" size="small" tier="boring" @click="waitForIdle">
                     <template #icon><Icon name="clock" /></template>
                 </Button>
-                <!-- The one fact worth stating: build time counts against this sandbox's awake hours. -->
-                <p class="text-2xs text-subtle">{{ t(`sandbox.hostedRebuild.buildMinutesCountAgainst`) }}</p>
-            </div>
+            </StepRow>
+            <!-- The one fact worth stating: build time counts against this sandbox's awake hours. -->
+            <p class="text-2xs text-subtle">{{ t(`sandbox.hostedRebuild.buildMinutesCountAgainst`) }}</p>
         </template>
         <Notice v-if="notice" :of="notice" />
         <Notice v-if="whenIdleFailure" :of="whenIdleFailure" />

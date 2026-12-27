@@ -103,7 +103,7 @@ jest.doMock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
     default: defineComponent({
         props: { deferred: { type: Boolean, default: false } },
         render(): ReturnType<typeof h> {
-            return h(`div`, { "data-executor": `host`, "data-deferred": String(this.deferred) });
+            return h(`div`, { "data-executor": `host`, "data-deferred": String(this.deferred) }, this.$slots[`lead`]?.());
         },
     }),
 }));
@@ -122,8 +122,10 @@ jest.doMock(`../../../models/sandbox/environment/useOneSwap`, () => ({ useOneSwa
 // Whether the approved change can go in without a restart (useLiveApply reads the daemon's verdict and the machine's
 // features); false is every sandbox before live apply, and every change that edits or removes a step.
 const liveOffered = ref(false);
+// The container being replaced right now, by an update or a rebuild pressed anywhere.
+const swapping = ref(false);
 // allow(editor-module-mock): the live verdict reads the machines list and the sandbox's rebuild wait off the network; this suite is about the words the card picks from it.
-jest.doMock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: ref(undefined) }) }));
+jest.doMock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: ref(undefined), swapping }) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: EnvironmentCard } = await import("./EnvironmentCard.vue");
@@ -139,6 +141,7 @@ const mount = (): HTMLElement => {
 
 afterEach(() => {
     liveOffered.value = false;
+    swapping.value = false;
     oneSwap.value = undefined;
     pending.value = undefined;
     proposal.value = undefined;
@@ -218,7 +221,7 @@ it(`keeps Approve disabled until the proposed contents have loaded and names the
     await nextTick();
     await nextTick();
     expect(approve.disabled).toBe(false);
-    expect(el.textContent).toContain(`Approve the proposed environment changes.`);
+    expect(el.textContent).toContain(`Proposed environment changes`);
 });
 
 // A proposal that arrives while the card is open, over rows already settled: those rows were read before it and cannot
@@ -307,11 +310,42 @@ it(`asks for the update instead of a rebuild while a newer release waits for the
     const el = mount();
     expect(el.textContent).toContain(`Pending update`);
     expect(el.textContent).not.toContain(`rebuild`);
-    const line = el.querySelector(`[data-environment-arriving]`)!;
-    expect(line.textContent?.trim()).toBe(`Goes in with the update to 1.54.0`);
+    const step = el.querySelector(`[data-executor="host"]`)!;
+    expect(step.textContent).toContain(`Update to 1.54.0`);
+    expect(step.textContent).toContain(`Brings your approved environment changes`);
     // What the release itself changes is told on Overview, a link away.
-    const news = [...line.parentElement!.querySelectorAll(`a`)].find((link) => link.textContent === `What's new`);
+    const news = [...step.querySelectorAll(`a`)].find((link) => link.textContent === `What's new`);
     expect(news?.getAttribute(`href`)).toContain(`#sandbox-update-action`);
+});
+
+it(`names what the step adds, in its title where it is a rebuild and under the version where it is an update`, async () => {
+    pending.value = { content: OVERLAY, hash: `new` };
+    contentsGroups.value = [
+        { origin: `custom`, label: `Added for this workspace`, items: [{ id: `custom:sox`, name: `sox`, origin: `custom`, state: `after-rebuild`, tools: [], block: `sox` }] },
+    ];
+    const el = mount();
+    const step = (): string => el.querySelector(`[data-executor="host"]`)?.textContent ?? ``;
+    expect(step()).toContain(`Add sox`);
+    expect(step()).toContain(`You keep working while it builds`);
+    oneSwap.value = `update`;
+    await nextTick();
+    expect(step()).toContain(`Update to 1.54.0`);
+    expect(step()).toContain(`Adds sox`);
+});
+
+// The badge went on asking for an update that was already running under it, beside an offer for something else to start.
+it(`says nothing over a change going in, which its own step shows, and offers nothing else meanwhile`, async () => {
+    pending.value = { content: OVERLAY, hash: `new` };
+    oneSwap.value = `update`;
+    state.value = { ...environment, nixMigration: { blocks: [`sox`] } };
+    const el = mount();
+    expect(el.textContent).toContain(`Pending update`);
+    expect(el.querySelector(`[data-nix-migration]`)).not.toBeNull();
+    swapping.value = true;
+    await nextTick();
+    expect(el.textContent).not.toContain(`Pending update`);
+    expect(el.textContent).not.toContain(`Awaiting review`);
+    expect(el.querySelector(`[data-nix-migration]`)).toBeNull();
 });
 
 it(`tells the platform's build it is the update, where the platform runs the sandbox`, () => {

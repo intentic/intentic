@@ -3,7 +3,7 @@ import { advance, type Progress, type SetupStep, setupSteps, startProgress, tick
 import { t } from "@intentic/ui/i18n";
 import { setupRunView } from "../../../../components/progress/phasedRunView";
 import type { ProgressStatus, ProgressStep } from "../../../../components/progress/stagedSteps";
-import { type DeviceUpdateRun, foldUpdateLine, settleUpdateRun, startUpdateRun } from "./deviceUpdateStages";
+import { type DeviceUpdateRun, foldUpdateLine, settleUpdateRun, startUpdateRun } from "../../../../models/sandbox/devices/work/deviceUpdateStages";
 import type { RunnerOp } from "./runnerFailure";
 
 // A RUNNER BEING ADDED, UPDATED OR REMOVED, READ OFF WHAT ITS MACHINE STREAMS, so the runners list draws its long runs

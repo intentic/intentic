@@ -7,6 +7,7 @@ import { connectLines, redeem, STEPS_TO_CHECK_IN } from "../../world/machines";
 import { addDemoRunner, forgetRunner } from "./peers";
 import { environmentLanded } from "./environment";
 import { releaseLanded, releaseStaged } from "./release";
+import { demoState } from "../../states";
 
 // A paired machine's verbs, streamed as the machine sends them: progress lines, then its own sentence, paced so a
 // press is watchable rather than over before the row has drawn its log.
@@ -107,6 +108,14 @@ const UPDATE_LINES = (slug: string): string[] => [
     `intentic: sandbox updated to ghcr.io/intentic/sandbox:stable (channel stable).`,
     `          Roll back with: ic sandbox rollback ${slug}`,
 ];
+const BUILD_LINES: readonly string[] = [
+    `#5 [1/3] FROM ghcr.io/intentic/sandbox:stable`,
+    `#6 [2/3] RUN apt-get update && apt-get install -y imagemagick`,
+    `#6 4.107 Setting up imagemagick (8:7.1.1.43+dfsg1-1) ...`,
+    `#6 DONE 6.1s`,
+    `#8 exporting to image`,
+    `#8 DONE 2.3s`,
+];
 // What `ic runner up` streams (runner.rs): the setup's own phase markers, docker's pull, and the parent's approved overlay
 // built by BuildKit, so the runners list draws a runner being added from the words a real machine sends.
 const RUNNER_UP_LINES = (name: string): string[] => [
@@ -145,6 +154,9 @@ const flowLines = (slug: string, op: string): string[] => {
             return [`[${slug}] listening on :8080`, `[${slug}] GET /health 200 2ms`];
         case `update`:
             return UPDATE_LINES(slug);
+        // The approved recipe on the image already there, as recreate/target.blood builds it.
+        case `rebuild`:
+            return [`intentic: building intentic-sandbox-env-${slug}:1f4c9ab2d0e3 from the approved overlay…`, ...BUILD_LINES, ...RECREATE_LINES(slug)];
         case `rollback`:
             return [
                 `intentic: rolling back to intentic-sandbox-pin-${slug}:1.320.0…`,
@@ -192,9 +204,46 @@ const createFlow = (slug: string, setupCode: string): Frames<DeviceFlowLine> =>
 // The page's own container, as the devices fixture lists it.
 const OWN_SLUG = `sandbox`;
 
+// `?swap=`: how many of the lines are said before the run stops where it was asked to, for a look at a step that is
+// over in seconds. `starting` hears nothing yet; `restart` loses its stream to the cutover; `fails` is refused mid-download.
+const HELD = demoState(`swap`);
+const SWAPS: ReadonlySet<string> = new Set([`update`, `rebuild`, `rollback`]);
+const heldAt = (lines: readonly string[]): number => {
+    const upTo = (words: RegExp): number => Math.max(0, lines.findIndex((line) => words.test(line)));
+    switch (HELD) {
+        case `starting`:
+            return 0;
+        case `check`:
+            return upTo(/pre-flighting/) + 1;
+        case `restart`:
+            return lines.length;
+        default:
+            return Math.ceil(upTo(/pre-flighting/) / 2);
+    }
+};
+const heldFlow = (lines: readonly string[]): Frames<DeviceFlowLine> =>
+    new Frames((sink) => {
+        for (const text of lines.slice(0, heldAt(lines))) {
+            sink.emit({ kind: `line`, text });
+        }
+        if (HELD === `fails`) {
+            sink.emit({ kind: `error`, message: `docker pull: no space left on device` });
+        }
+        if (HELD === `fails` || HELD === `restart`) {
+            sink.close();
+        }
+        return () => undefined;
+    });
+
 // A runner op lands in the runners list (peers.ts) on the machine it was asked of, `host`.
-export const sandboxFlow = (slug: string, op: string, setupCode?: string, host?: string): Frames<DeviceFlowLine> =>
-    op === `create` && setupCode !== undefined ? createFlow(slug, setupCode) : paced({
+export const sandboxFlow = (slug: string, op: string, setupCode?: string, host?: string): Frames<DeviceFlowLine> => {
+    if (op === `create` && setupCode !== undefined) {
+        return createFlow(slug, setupCode);
+    }
+    if (HELD !== undefined && slug === OWN_SLUG && SWAPS.has(op)) {
+        return heldFlow(flowLines(slug, op));
+    }
+    return paced({
         lines: flowLines(slug, op),
         result: isRunnerOp(op) ? RUNNER_DONE[op](slug) : `${SANDBOX_DONE[op] ?? `Ran ${op} on`} sandbox "${slug}".`,
         after: () => {
@@ -219,3 +268,4 @@ export const sandboxFlow = (slug: string, op: string, setupCode?: string, host?:
             }
         },
     });
+};

@@ -2085,11 +2085,9 @@
             "rollBackVerb": "Cofnij",
             "rollingSandboxBack": "Cofanie tego sandboxa",
             "running": "{action} w toku…",
-            "runningOnDeviceKeeps": "Działa na tamtym urządzeniu: idzie dalej, nawet jeśli opuścisz tę stronę.",
             "runsHereOnDevice": "Działa tutaj, na tym urządzeniu. {cost}",
             "runsOnDeviceHosting": "Działa na urządzeniu, które gości ten sandbox. {cost}",
             "skipTerminalNextTime": "Następnym razem pomiń terminal:",
-            "startingOnDevice": "Uruchamianie na tamtym urządzeniu…",
             "updateVerb": "Zaktualizuj",
             "workingRebuild": "Przebudowa tego sandboxa",
             "workingRollBack": "Cofanie tego sandboxa",
@@ -2116,7 +2114,9 @@
             "costRestartOnlyShort": "Jest już pobrana, więc zostaje tylko restart: jakieś pół minuty.",
             "costBuildThenRestartShort": "Najpierw pobiera i buduje, co niczego nie przerywa, a potem restartuje Twój sandbox na jakieś pół minuty.",
             "runInTerminal": "Uruchom to w terminalu na komputerze, na którym działa Twój sandbox:",
-            "startedWithCompose": "Ten sandbox został uruchomiony przez Docker Compose? Uruchom to zamiast tego w folderze z jego docker-compose.yml, żeby Compose zachował swój kontener:"
+            "startedWithCompose": "Ten sandbox został uruchomiony przez Docker Compose? Uruchom to zamiast tego w folderze z jego docker-compose.yml, żeby Compose zachował swój kontener:",
+            "updatingTo": "Aktualizowanie do {version}",
+            "stoppedAt": "Tu się zatrzymało"
         },
         "normalize": {
             "applicationFromToken": "Identyfikator aplikacji odczytany z tokenu: {value}. Z niego powstaje link zaproszenia na połączonej karcie.",
@@ -8764,8 +8764,8 @@
             "noRebuildHere": "Kontener tego sandboxa nie został uruchomiony przez instalator intentic, więc nie da się go stąd przebudować. Przebuduj go tam, gdzie działa, według przepisu z zakładki Przepis.",
             "onlySandboxMaintainerDecide": "Tylko opiekun sandboxa może decydować o zmianach środowiska.",
             "onlySandboxOwnerApprove": "Tylko właściciel sandboxa albo opiekun może zatwierdzić albo odrzucić tę zmianę.",
-            "proposalAdds": "Zatwierdź zmiany dotyczące: {names}.",
-            "proposalChanges": "Zatwierdź proponowane zmiany środowiska.",
+            "proposalAdds": "Proponowane zmiany: {names}",
+            "proposalChanges": "Proponowane zmiany środowiska",
             "onlySandboxOwnerRebuild": "Tylko właściciel sandboxa może go przebudować.",
             "overlayDockerfileBuilt": "Dockerfile nakładki, z którego jest budowane",
             "pendingRebuild": "oczekuje na przebudowę",
@@ -8786,21 +8786,23 @@
             "updated": "Środowisko sandboxa zaktualizowane",
             "removeManyHeader": "Usunąć narzędzia ({count}) ze środowiska?",
             "removeMany": "{names} wypadają z przepisu. To, co już jest zainstalowane, zostaje do najbliższej przebudowy tego sandboxa, a prośba, która wciąż czeka, przepada. Jeśli agent znów będzie czegoś z tego potrzebować, będzie musiał poprosić o to ponownie.",
-            "arrivesWithRebuild": "Przyjdzie z przebudową:",
-            "arrivesWithUpdate": "Przyjdzie z aktualizacją do {version}:",
-            "goesInWithUpdate": "Przyjdzie z aktualizacją do {version}",
-            "arrivesWhenApplied": "Przyjdzie po zastosowaniu:",
             "applyNow": "Zastosuj teraz",
             "rebuildInstead": "Zamiast tego przebuduj",
             "applyCost": "Nic się nie restartuje. Już otwarte terminale zachowują stare zmienne środowiskowe.",
-            "applyingFor": "Stosowanie · {elapsed}",
             "applyingNow": "Stosowanie środowiska",
             "applyDidntGoThrough": "Nie udało się zastosować zmiany",
             "applyFailed": "Nie udało się zastosować bez restartu",
             "nixTitle": "Szybsze aktualizacje z Nix",
             "nixFaster": "Aktualizacje nie instalują już od nowa {count} narzędzia | Aktualizacje nie instalują już od nowa {count} narzędzi | Aktualizacje nie instalują już od nowa {count} narzędzi",
             "nixLive": "Zmieniaj narzędzia bez przebudowy",
-            "nixMove": "Przenieś do Nix"
+            "nixMove": "Przenieś do Nix",
+            "updateTitle": "Aktualizacja do {version}",
+            "addTitle": "Dodaj {names}",
+            "approvedTitle": "Zatwierdzone zmiany środowiska",
+            "bringsApproved": "Wnosi zatwierdzone zmiany środowiska",
+            "rebuildCost": "Pracujesz dalej podczas budowania, potem sandbox się restartuje.",
+            "updatingBadge": "aktualizacja w toku",
+            "applyingNames": "Stosowanie: {names}"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "zatwierdzone, jeszcze nie wprowadzone",
@@ -10420,6 +10422,7 @@
             "developerChanges": "Jedna zmiana dla programistów i integracji | {count} zmiany dla programistów i integracji | {count} zmian dla programistów i integracji",
             "developerChangesLead": "Jeśli Twój skrypt, integracja albo ustawienie polega na którejś z nich, sprawdź to przed aktualizacją. Twoje pliki (w /work) i tak zostają, a potem możesz się cofnąć:",
             "updateDownloading": "Pobieranie aktualizacji",
+            "updateRunning": "Aktualizacja w toku",
             "downloadStarting": "Rozpoczynanie pobierania {version} w tle",
             "downloadPulling": "Pobieranie {version} w tle",
             "downloadBuilding": "Budowanie Twojego środowiska na {version}",
@@ -11497,13 +11500,15 @@
             "refused": "Sandbox odmówił ({status})."
         },
         "deviceUpdateStages": {
-            "downloadLabel": "Pobieranie nowej wersji",
+            "downloadLabel": "Pobieranie",
             "downloadNote": "Sandbox w tym czasie działa dalej",
-            "checkLabel": "Sprawdzanie i kopia zapasowa danych",
+            "checkLabel": "Kopia zapasowa",
             "checkNote": "Tylko odczyt: jeszcze nic się nie zmienia",
-            "swapLabel": "Restart na nowym obrazie",
+            "swapLabel": "Restart",
             "swapNote": "Sandbox znika na około minutę",
-            "layersOf": "{done} z {total} warstwy | {done} z {total} warstw | {done} z {total} warstw"
+            "layersOf": "{done} z {total} warstwy | {done} z {total} warstw | {done} z {total} warstw",
+            "buildLabel": "Budowanie",
+            "buildNote": "Sandbox w tym czasie działa dalej"
         },
         "runnerStages": {
             "pullingImageLabel": "Pobieranie obrazu sandboxa",
@@ -11533,7 +11538,9 @@
             "rolledBackIn": "Cofnięto w {elapsed}.",
             "showLog": "Pokaż wyjście",
             "hideLog": "Ukryj wyjście",
-            "outputOn": "Działa na {machine}: idzie dalej, nawet jeśli opuścisz tę stronę."
+            "outputOn": "Działa na {machine}: idzie dalej, nawet jeśli opuścisz tę stronę.",
+            "rebuilding": "Przebudowywanie {name}",
+            "rebuiltIn": "Przebudowano w {elapsed}."
         },
         "devRebuildStages": {
             "compileLabel": "Kompilowanie Twoich pakietów",

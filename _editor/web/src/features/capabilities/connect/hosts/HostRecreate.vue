@@ -3,13 +3,14 @@ import {
     Button,
     ui,
     ConfirmDialog,
-    DeviceRunLog,
     type IconName,
     Notice,
     type CommandOs,
 } from "@intentic/ui";
 import { computed, ref, type VNode, watch } from "vue";
-import { useHostRunning } from "../../../../models/sandbox/devices/useDevices";
+import { useHostLabel, useHostRunning } from "../../../../models/sandbox/devices/useDevices";
+import { awayForSwap } from "../../../../models/sandbox/devices/work/deviceUpdateStages";
+import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -18,11 +19,12 @@ import { isAction, SWAP, swapRequest } from "./sandboxSwap";
 import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
 import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import ComposeUpdateHint from "../../../../parts/sandbox/ComposeUpdateHint.vue";
+import DeviceUpdateProgress from "../../../../parts/sandbox/DeviceUpdateProgress.vue";
 import { desktopVersion } from "../../../../app/environments/desktop";
 import AppRecreateButton from "./AppRecreateButton.vue";
 import RebuildWait from "./RebuildWait.vue";
 import RecreateConfirmBody from "./RecreateConfirmBody.vue";
-import { quietOf, type RecreateAction, verbOf } from "./recreateWords";
+import { quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
 import { DESKTOP_DOWNLOADS } from "../../../../app/environments/desktopDownloads";
 import { bashCommand, oneLiner, psCommand } from "../../../../app/environments/scriptCommand";
 import RunCommand from "../../../../components/RunCommand.vue";
@@ -37,8 +39,13 @@ import { useT } from "@intentic/ui/i18n";
 //
 // Every caller hands it the slug of the sandbox serving this page (read off its own /environment), so every swap run
 // from here is relayed by the very daemon it replaces: the stream dies at the cutover. That is the swap happening, not
-// contact lost, so the button waits for the sandbox to come back and then gets out of the way; what the swap did is
+// contact lost, so the run waits for the sandbox to come back and then gets out of the way; what the swap did is
 // read off the sandbox that answered (the update card's `lastUpdate`).
+//
+// WHILE IT RUNS, THE RUN IS THE CONTROL (2026-12-27). There used to be four things saying it at once: the button, spinning
+// and dead ("Update running…"), docker's raw lines in a box, a second spinner under them ("Running on that device…") and
+// the caller's own sentence still offering the update. Now the button gives way to one picture of the run, its steps at
+// the caller's full width with the lines a press away (DeviceUpdateProgress.vue), and comes back if the run stops short.
 
 const t = useT();
 
@@ -76,8 +83,10 @@ const props = defineProps<{
     // Only the command on a machine this page cannot reach: no explanation, label, cost or app pitch around it. For a
     // caller that already names the step (the rollback panel's title) and keeps its cost in a hover card.
     terse?: boolean;
-    // A selector for a seat the caller laid out elsewhere: what runs under the button (the log, how it ended, the folded
-    // command) is drawn there instead, so a caller can keep the button in a narrow column and give the output the width.
+    // The release an update goes to, for the run's own heading ("Updating to 1.480.0").
+    version?: string | undefined;
+    // A selector for a seat the caller laid out elsewhere: what the button sets running (its steps, how it ended, the folded
+    // command) is drawn there instead, so a caller can keep the button in a narrow column and give the run the width.
     outputTo?: string;
 }>();
 // The sandbox answered again after a swap this ran: the caller's moment to say how it went.
@@ -129,24 +138,44 @@ const cost = computed(() => {
 // who comes back after it ended finds how it went.
 const swap = useOperation(() => SWAP(props.slug));
 const busy = swap.busy;
-// Which of the three is running, by the run's own word: an update pressed on Overview reads as an update here too.
-const runningAction = computed<Action>(() => {
+// Which of the three it is, by the run's own word: an update pressed on Overview reads as an update here too.
+const ranAs = computed<Action>(() => {
     const tag = swap.operation.value?.tag;
-    return busy.value && isAction(tag) ? tag : props.action;
+    return isAction(tag) ? tag : props.action;
 });
-// The device's stream is still being read: the download and build before the cutover, which the button names.
-const streaming = computed(() => busy.value && swap.progress.value?.work === `heard`);
 // The device answered in words: nothing was swapped out from under this page, or it says why not.
 const done = computed(() => {
     const end = swap.value.value;
     return end !== undefined && `said` in end ? end.said : undefined;
 });
-// Landed: the log described a container that is gone, and how the swap went is the answering sandbox's to say.
+// Landed: the steps described a container that is gone, and how the swap went is the answering sandbox's to say.
 const landed = computed(() => {
     const end = swap.value.value;
     return end !== undefined && `landed` in end;
 });
-const lines = computed(() => (landed.value ? [] : swap.lines.value));
+// The cutover, not the build's before it: once the stream has ended, or while the sandbox is out of reach.
+const awaySince = computed(() => {
+    const at = busy.value ? swap.progress.value?.at : undefined;
+    return at !== undefined && (at.work === `over` || at.phase === `away`) ? at.since : undefined;
+});
+// The run as its steps; none for a rebuild the sandbox started by itself, whose device narrates to the daemon alone.
+const run = computed(() => {
+    const told = landed.value ? undefined : swap.progress.value?.run;
+    return told === undefined || awaySince.value === undefined ? told : awayForSwap(told, awaySince.value);
+});
+const heading = computed(() => {
+    // The notice over it says what failed and why; the steps are left to say where.
+    if (run.value?.phase === `failed`) {
+        return t(`capabilities.hostRecreate.stoppedAt`);
+    }
+    return ranAs.value === `Update` && props.version !== undefined
+        ? t(`capabilities.hostRecreate.updatingTo`, { version: props.version })
+        : workingWords(ranAs.value);
+});
+// Whose run it is and where, for the line saying what it costs meanwhile.
+const { active } = useSandbox();
+const name = computed(() => active.value?.name ?? props.slug);
+const machine = useHostLabel(() => hostId.value);
 // The sandbox answered on what a swap aimed at while this card is open: the caller's moment to say how it went.
 watch(landed, (now) => {
     if (now) {
@@ -221,15 +250,17 @@ const confirmHeader = computed(() =>
         : t(`capabilities.hostRecreate.actionHeader`, { action: verb.value }),
 );
 
-// The spinner line is the cutover's, not the build's before it: once the stream has ended or the sandbox gone quiet.
-const awaiting = computed(() => {
-    const now = busy.value ? swap.progress.value : undefined;
-    return now !== undefined && (now.work === `over` || now.wentDown);
-});
 const failure = computed(() => (idleWait.value?.phase === `failed` ? undefined : swap.failure.value) ?? whenIdle.failure.value);
 
-// What the lines under a waiting button say: the restart this is, and that the page picks it up by itself.
-const comingBack = computed(() => t(`capabilities.hostRecreate.comingBack`, { what: quietOf(runningAction.value).title }));
+// Going, whoever started it: the run stands where the button did.
+const working = computed(() => busy.value || idleWait.value?.phase === `rebuilding`);
+// A run with no steps to draw, in one line.
+const said = computed(() => {
+    if (awaySince.value !== undefined) {
+        return t(`capabilities.hostRecreate.comingBack`, { what: quietOf(ranAs.value).title });
+    }
+    return idleWait.value?.phase === `rebuilding` ? t(`capabilities.hostRecreate.rebuildingNowIdle`) : heading.value;
+});
 
 const execute = async (): Promise<void> => {
     confirming.value = false;
@@ -267,43 +298,33 @@ const command = (os: CommandOs): string => {
 </script>
 
 <template>
-    <div :class="gilded ? `flex flex-col gap-3` : bare ? undefined : `flex flex-col gap-2`">
+    <!-- Nothing of its own while it runs into a caller's seat, and then no box either: an empty one is a gap in the caller's column. -->
+    <div class="empty:hidden" :class="gilded ? `flex flex-col gap-3` : bare ? undefined : `flex flex-col gap-2`">
         <!-- Machine is reachable from here, so this is a button wherever you're reading it, even a phone elsewhere. -->
         <template v-if="hostId">
-            <div :class="row">
-                <!-- Named for what runs through the whole swap, the cutover included, never "Update now" over a run. -->
+            <div v-if="!working" :class="row">
                 <Button
-                    :label="
-                        busy
-                            ? t(`capabilities.hostRecreate.running`, { action: verbOf(runningAction) })
-                            : (label ?? t(`capabilities.hostRecreate.now`, { action: verb }))
-                    "
+                    :label="label ?? t(`capabilities.hostRecreate.now`, { action: verb })"
                     :size="gilded ? undefined : `small`"
                     :tier="gilded ? `loud` : text ? `quiet` : `accent`"
                     :gilded="gilded"
-                    :loading="busy || awaiting || idleWait?.phase === `rebuilding`"
                     @click="runOnMachine"
                 >
                     <template v-if="!text" #icon><Icon :name="icon" /></template>
                 </Button>
                 <slot name="beside" />
             </div>
-            <p v-if="!bare && !gilded" class="text-2xs text-subtle">{{ t(`capabilities.hostRecreate.runsOnDeviceHosting`, { cost }) }}</p>
+            <p v-if="!working && !bare && !gilded" class="text-2xs text-subtle">{{ t(`capabilities.hostRecreate.runsOnDeviceHosting`, { cost }) }}</p>
             <Teleport :to="outputTo" :disabled="!outputTo" defer>
-                <DeviceRunLog
-                    v-if="streaming || lines.length > 0"
-                    :lines="lines"
-                    :running="streaming"
-                    :empty="t(`capabilities.hostRecreate.startingOnDevice`)"
-                    :note="t(`capabilities.hostRecreate.runningOnDeviceKeeps`)"
-                />
-                <!-- The cutover, said as the restart it is rather than as the connection it cost. No spinner of its own: the
-                     button above is already spinning for it, and two read as two things under way. -->
-                <p v-if="awaiting" class="text-2xs text-muted" role="status">{{ comingBack }}</p>
-                <Notice v-else-if="failure" :of="failure" />
+                <!-- Why it stopped, over the steps that say where; the button above it is the way to take it again. -->
+                <Notice v-if="failure" :of="failure" />
+                <DeviceUpdateProgress v-if="run" :run="run" :heading="heading" :name="name" :machine="machine" self :outcome="done" @dismiss="swap.dismiss()" />
+                <p v-else-if="working" class="flex items-center gap-2 text-xs text-muted" role="status">
+                    <Icon name="spinner" spin class="shrink-0 text-accent" aria-hidden="true" />{{ said }}
+                </p>
                 <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
 
-                <RebuildWait :wait="idleWait" :update="action === `Update`" :starting="awaiting ? undefined : t(`capabilities.hostRecreate.rebuildingNowIdle`)" @stop="stopWaiting" />
+                <RebuildWait :wait="idleWait" :update="action === `Update`" @stop="stopWaiting" />
             </Teleport>
 
             <!-- Not destructive: every action here keeps the sandbox's files and just moves it to another image. -->
@@ -337,7 +358,7 @@ const command = (os: CommandOs): string => {
 
         <!-- Desktop deep link covers all three swaps including rollback, followed through the app's own report of it. -->
         <template v-else-if="desktop">
-            <AppRecreateButton :slug="slug" :hash="hash" :action="action" :label="label" :gilded="gilded" :icon="icon" :row="row">
+            <AppRecreateButton :slug="slug" :hash="hash" :action="action" :label="label" :gilded="gilded" :icon="icon" :row="row" :output-to="outputTo">
                 <template #beside><slot name="beside" /></template>
                 <template v-if="!bare && !gilded" #cost>
                     <p class="text-2xs text-subtle">{{ t(`capabilities.hostRecreate.runsHereOnDevice`, { cost }) }}</p>

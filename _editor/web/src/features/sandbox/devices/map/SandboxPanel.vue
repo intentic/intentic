@@ -51,7 +51,7 @@ import { environmentTitle } from "../machineEnvironments";
 import { rollbackChoices } from "../rollbackChoices";
 import DeviceOpFailure from "../runners/DeviceOpFailure.vue";
 import DeviceOpOutcome from "../runners/DeviceOpOutcome.vue";
-import DeviceUpdateProgress from "../runners/DeviceUpdateProgress.vue";
+import DeviceUpdateProgress from "../../../../parts/sandbox/DeviceUpdateProgress.vue";
 import DeviceVerbLog from "../runners/DeviceVerbLog.vue";
 import type { DeviceOps } from "../runners/deviceOps";
 import { verbStartedAt } from "../runners/deviceOpKeys";

@@ -57,7 +57,7 @@ export const startIdleRebuildWatch = (): void => {
                         work: `silent`,
                         moved: (at) => {
                             down = at.wentDown;
-                            report.progress(at);
+                            report.progress({ at });
                         },
                     });
                     finish = (failure) => {

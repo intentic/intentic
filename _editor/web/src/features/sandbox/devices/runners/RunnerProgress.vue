@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import StagedProgress from "../../../../components/progress/StagedProgress.vue";
 import { useProgress } from "../../../../components/progress/useProgress";
-import DeviceUpdateProgress from "./DeviceUpdateProgress.vue";
+import DeviceUpdateProgress from "../../../../parts/sandbox/DeviceUpdateProgress.vue";
 import { type RunnerFlow, runnerRunView } from "./runnerStages";
 
 // A RUNNER BEING ADDED, UPDATED OR REMOVED, drawn with the card every long run on a machine gets (<StagedProgress>):

@@ -26,5 +26,5 @@ export function useOneSwap() {
     const downloading = computed(
         () => swap.value !== undefined && hosted.value === undefined && state.value?.manager !== `compose` && !updateStaged.value && preparing.value !== undefined,
     );
-    return { swap, hash, version: latest, staged: updateStaged, downloading };
+    return { swap, hash, version: latest, staged: updateStaged, downloading, preparing };
 }

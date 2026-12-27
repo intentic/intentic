@@ -10,32 +10,34 @@ import { t } from "@intentic/ui/i18n";
 /** The three things `ic sandbox update` does, in the order it does them. A rollback skips the first. */
 export type DeviceUpdateStage = UpdateStage;
 
-/** The two verbs drawn as steps: the ones that recreate a sandbox onto another image and take minutes doing it. */
-export type StagedVerb = "update" | "rollback";
+/** The verbs drawn as steps: the ones that recreate a sandbox onto another image and take minutes doing it. */
+export type StagedVerb = "update" | "rebuild" | "rollback";
 
 // Words are getters, so each read says them in the language active at that moment.
-const step = (key: DeviceUpdateStage, weight: number): ProgressStep<DeviceUpdateStage> => ({
+const step = (key: DeviceUpdateStage, weight: number, says: DeviceUpdateStage | "build" = key): ProgressStep<DeviceUpdateStage> => ({
     key,
     get label() {
-        return t(`sandbox.deviceUpdateStages.${key}Label`);
+        return t(`sandbox.deviceUpdateStages.${says}Label`);
     },
     get note() {
-        return t(`sandbox.deviceUpdateStages.${key}Note`);
+        return t(`sandbox.deviceUpdateStages.${says}Note`);
     },
     weight,
 });
 
 // Weights are a real update's: the download is most of it, the read-only pre-flight and the backup are seconds to a
 // minute, and the swap is the half-minute the sandbox is away plus its first answer. A rollback downloads nothing —
-// its image is already on the machine — so its checks and its swap are the whole of it.
+// its image is already on the machine — so its checks and its swap are the whole of it. A rebuild's first step, which ic
+// calls by the same name, is building the approved recipe on the image already there.
 const STEPS: Readonly<Record<StagedVerb, readonly ProgressStep<DeviceUpdateStage>[]>> = {
     update: [step(`download`, 0.6), step(`check`, 0.15), step(`swap`, 0.25)],
+    rebuild: [step(`download`, 0.6, `build`), step(`check`, 0.15), step(`swap`, 0.25)],
     rollback: [step(`check`, 0.4), step(`swap`, 0.6)],
 };
 
 export const stagedSteps = (verb: StagedVerb): readonly ProgressStep<DeviceUpdateStage>[] => STEPS[verb];
 
-export const isStagedVerb = (verb: string): verb is StagedVerb => verb === `update` || verb === `rollback`;
+export const isStagedVerb = (verb: string): verb is StagedVerb => Object.hasOwn(STEPS, verb);
 
 const RANK: Record<DeviceUpdateStage, number> = { download: 0, check: 1, swap: 2 };
 
@@ -172,6 +174,15 @@ export const settleUpdateRun = (run: DeviceUpdateRun, ok: boolean, severing: boo
         return { ...run, phase: `severed`, endedAt: at };
     }
     return { ...run, phase: `done`, endedAt: at, fraction: run.stage === stagedSteps(run.verb).at(-1)!.key ? 1 : run.fraction };
+};
+
+/** The run while its machine can say nothing more: the sandbox relaying it is the one being replaced, which is the last step. */
+export const awayForSwap = (run: DeviceUpdateRun, at: number): DeviceUpdateRun => {
+    if (run.phase !== `running` || run.stage === `swap`) {
+        return run;
+    }
+    const next = { ...run, stage: `swap` as const, stageAt: { ...run.stageAt, swap: at }, said: undefined };
+    return { ...next, fraction: Math.max(run.fraction, fractionOf(next)) };
 };
 
 /** What the running step is on, said for a reader: docker's layer count while it downloads, else `ic`'s sentence. */

@@ -2089,11 +2089,9 @@
             "rollBackVerb": "Zurückrollen",
             "rollingSandboxBack": "Diese Sandbox wird zurückgerollt",
             "running": "{action} läuft…",
-            "runningOnDeviceKeeps": "Läuft auf diesem Gerät: es macht weiter, auch wenn Sie diese Seite verlassen.",
             "runsHereOnDevice": "Läuft hier, auf diesem Gerät. {cost}",
             "runsOnDeviceHosting": "Läuft auf dem Gerät, das diese Sandbox beherbergt. {cost}",
             "skipTerminalNextTime": "Das Terminal beim nächsten Mal überspringen:",
-            "startingOnDevice": "Wird auf diesem Gerät gestartet…",
             "updateVerb": "Aktualisieren",
             "workingRebuild": "Diese Sandbox wird neu gebaut",
             "workingRollBack": "Diese Sandbox wird zurückgerollt",
@@ -2120,7 +2118,9 @@
             "costRestartOnlyShort": "Sie ist bereits heruntergeladen, es ist also nur der Neustart: etwa eine halbe Minute.",
             "costBuildThenRestartShort": "Zuerst wird heruntergeladen und gebaut, was nichts unterbricht, dann startet Ihre Sandbox für etwa eine halbe Minute neu.",
             "runInTerminal": "Führen Sie dies in einem Terminal auf dem Computer aus, auf dem Ihre Sandbox läuft:",
-            "startedWithCompose": "Diese Sandbox mit Docker Compose gestartet? Führe stattdessen das hier im Ordner mit ihrer docker-compose.yml aus, damit Compose seinen Container behält:"
+            "startedWithCompose": "Diese Sandbox mit Docker Compose gestartet? Führe stattdessen das hier im Ordner mit ihrer docker-compose.yml aus, damit Compose seinen Container behält:",
+            "updatingTo": "Update auf {version} läuft",
+            "stoppedAt": "Wo es angehalten hat"
         },
         "normalize": {
             "applicationFromToken": "Anwendungs-ID aus dem Token gelesen: {value}. Daraus entsteht der Einladungslink auf der verbundenen Karte.",
@@ -9699,8 +9699,8 @@
             "noRebuildHere": "Der Container dieser Sandbox wurde nicht vom Installer von intentic gestartet, deshalb kann er nicht von hier aus neu gebaut werden. Bauen Sie ihn dort neu, wo er läuft, nach dem Rezept unter „Rezept“.",
             "onlySandboxMaintainerDecide": "Nur ein Sandbox-Maintainer kann über Umgebungsänderungen entscheiden.",
             "onlySandboxOwnerApprove": "Nur der Eigentümer der Sandbox oder ein Maintainer kann diese Änderung genehmigen oder ablehnen.",
-            "proposalAdds": "Änderungen an {names} genehmigen.",
-            "proposalChanges": "Die vorgeschlagenen Umgebungsänderungen genehmigen.",
+            "proposalAdds": "Vorgeschlagene Änderungen an {names}",
+            "proposalChanges": "Vorgeschlagene Umgebungsänderungen",
             "onlySandboxOwnerRebuild": "Nur der Eigentümer der Sandbox kann sie neu bauen.",
             "overlayDockerfileBuilt": "Das Overlay-Dockerfile, aus dem sie gebaut wird",
             "pendingRebuild": "Neubau ausstehend",
@@ -9721,21 +9721,23 @@
             "updated": "Die Umgebung der Sandbox ist aktualisiert",
             "removeManyHeader": "{count} Werkzeuge aus der Umgebung entfernen?",
             "removeMany": "{names} verlassen das Rezept. Was schon installiert ist, bleibt bis zum nächsten Neubau dieser Sandbox, und eine noch wartende Anfrage wird verworfen. Braucht ein Agent eines davon wieder, muss er erneut danach fragen.",
-            "arrivesWithRebuild": "Kommt mit dem Neuaufbau:",
-            "arrivesWithUpdate": "Kommt mit dem Update auf {version}:",
-            "goesInWithUpdate": "Kommt mit dem Update auf {version}",
-            "arrivesWhenApplied": "Kommt beim Anwenden:",
             "applyNow": "Jetzt anwenden",
             "rebuildInstead": "Stattdessen neu bauen",
             "applyCost": "Nichts startet neu. Bereits offene Terminals behalten ihre alten Umgebungsvariablen.",
-            "applyingFor": "Wird angewendet · {elapsed}",
             "applyingNow": "Umgebung wird angewendet",
             "applyDidntGoThrough": "Das Anwenden hat nicht geklappt",
             "applyFailed": "Ließ sich nicht ohne Neustart anwenden",
             "nixTitle": "Schnellere Updates mit Nix",
             "nixFaster": "Updates installieren {count} Werkzeug nicht mehr neu | Updates installieren {count} Werkzeuge nicht mehr neu",
             "nixLive": "Werkzeuge ohne Neubau ändern",
-            "nixMove": "Nach Nix verschieben"
+            "nixMove": "Nach Nix verschieben",
+            "updateTitle": "Update auf {version}",
+            "addTitle": "{names} hinzufügen",
+            "approvedTitle": "Genehmigte Umgebungsänderungen",
+            "bringsApproved": "Bringt Ihre genehmigten Umgebungsänderungen mit",
+            "rebuildCost": "Sie arbeiten während des Baus weiter, danach startet die Sandbox neu.",
+            "updatingBadge": "wird aktualisiert",
+            "applyingNames": "{names} wird angewendet"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "genehmigt, noch nicht drin",
@@ -11490,6 +11492,7 @@
             "developerChanges": "Eine Änderung für Entwickler und Integrationen | {count} Änderungen für Entwickler und Integrationen",
             "developerChangesLead": "Wenn ein Skript, eine Integration oder eine Einstellung von Ihnen auf eine davon angewiesen ist, prüfen Sie das vor dem Update. Ihre Dateien (in /work) bleiben so oder so erhalten, und Sie können danach zurückrollen:",
             "updateDownloading": "Update wird heruntergeladen",
+            "updateRunning": "Update läuft",
             "downloadStarting": "Download von {version} im Hintergrund wird gestartet",
             "downloadPulling": "{version} wird im Hintergrund heruntergeladen",
             "downloadBuilding": "Ihre Umgebung wird auf {version} gebaut",
@@ -12475,13 +12478,15 @@
             "refused": "Die Sandbox hat abgelehnt ({status})."
         },
         "deviceUpdateStages": {
-            "downloadLabel": "Die neue Version wird heruntergeladen",
+            "downloadLabel": "Herunterladen",
             "downloadNote": "Die Sandbox arbeitet währenddessen weiter",
-            "checkLabel": "Daten werden geprüft und gesichert",
+            "checkLabel": "Sichern",
             "checkNote": "Nur lesend: Noch ändert sich nichts",
-            "swapLabel": "Neustart mit der neuen Version",
+            "swapLabel": "Neustart",
             "swapNote": "Die Sandbox ist etwa eine Minute nicht erreichbar",
-            "layersOf": "{done} von {total} Schicht | {done} von {total} Schichten"
+            "layersOf": "{done} von {total} Schicht | {done} von {total} Schichten",
+            "buildLabel": "Bauen",
+            "buildNote": "Die Sandbox arbeitet währenddessen weiter"
         },
         "runnerStages": {
             "pullingImageLabel": "Das Sandbox-Image wird heruntergeladen",
@@ -12511,7 +12516,9 @@
             "rolledBackIn": "In {elapsed} zurückgerollt.",
             "showLog": "Ausgabe anzeigen",
             "hideLog": "Ausgabe ausblenden",
-            "outputOn": "Läuft auf {machine}: es geht weiter, auch wenn Sie diese Seite verlassen."
+            "outputOn": "Läuft auf {machine}: es geht weiter, auch wenn Sie diese Seite verlassen.",
+            "rebuilding": "{name} wird neu gebaut",
+            "rebuiltIn": "In {elapsed} neu gebaut."
         },
         "devRebuildStages": {
             "compileLabel": "Ihre Pakete werden kompiliert",

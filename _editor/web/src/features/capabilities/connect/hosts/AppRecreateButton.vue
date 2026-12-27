@@ -21,6 +21,8 @@ const props = defineProps<{
     icon: IconName;
     /** The button row's classes, shared with the caller's `beside` step. */
     row: string;
+    /** Where the lines under the button are drawn instead, as HostRecreate's own are. */
+    outputTo?: string | undefined;
 }>();
 defineSlots<{
     beside?: () => VNode[];
@@ -87,13 +89,15 @@ const showRun = (): void => {
         <slot name="beside" />
     </div>
     <slot name="cost" />
-    <p v-if="app.busy.value" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted" role="status" data-app-recreate>
-        <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />
-        <span>{{ status }}</span>
-        <button v-if="app.live.value && app.run.value" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` })" @click="showRun">
-            {{ t(`capabilities.hostRecreate.appShowProgress`) }}
-        </button>
-    </p>
-    <Notice v-else-if="failure" :of="failure" />
-    <p v-else-if="app.silent.value" class="text-2xs text-muted" role="status">{{ t(`capabilities.hostRecreate.appSilent`) }}</p>
+    <Teleport :to="outputTo" :disabled="!outputTo" defer>
+        <!-- No spinner of its own: the button is already spinning for it, and two read as two things under way. -->
+        <p v-if="app.busy.value" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted" role="status" data-app-recreate>
+            <span>{{ status }}</span>
+            <button v-if="app.live.value && app.run.value" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` })" @click="showRun">
+                {{ t(`capabilities.hostRecreate.appShowProgress`) }}
+            </button>
+        </p>
+        <Notice v-else-if="failure" :of="failure" />
+        <p v-else-if="app.silent.value" class="text-2xs text-muted" role="status">{{ t(`capabilities.hostRecreate.appSilent`) }}</p>
+    </Teleport>
 </template>

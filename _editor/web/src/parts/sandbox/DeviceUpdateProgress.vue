@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { formatElapsed } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
-import StagedProgress from "../../../../components/progress/StagedProgress.vue";
-import type { ProgressStatus } from "../../../../components/progress/stagedSteps";
-import { useProgress } from "../../../../components/progress/useProgress";
-import { type DeviceUpdateRun, stagedSteps, updateDetail } from "./deviceUpdateStages";
+import StagedProgress from "../../components/progress/StagedProgress.vue";
+import type { ProgressStatus } from "../../components/progress/stagedSteps";
+import { useProgress } from "../../components/progress/useProgress";
+import { type DeviceUpdateRun, stagedSteps, type StagedVerb, updateDetail } from "../../models/sandbox/devices/work/deviceUpdateStages";
 import { useT } from "@intentic/ui/i18n";
 
-// AN UPDATE OR A ROLLBACK ON ONE ROW OF THE DEVICES PAGE, drawn as the steps `ic` takes rather than as the wall of
-// docker and `intentic:` lines it prints: the same card the checkout rebuild draws (<StagedProgress>). The lines are
-// one press away, and open by themselves when the run fails, where they are the answer. A refusal's own notice and the
-// line to type on the machine stay under the row (<DeviceOpFailure>), so this card says nothing about why.
+// AN UPDATE, A REBUILD OR A ROLLBACK, drawn as the steps `ic` takes rather than as the wall of docker and `intentic:`
+// lines it prints: the same card the checkout rebuild draws (<StagedProgress>). One picture of it wherever it was pressed:
+// a row of the Devices page, the Environment card, the update card, a need's card in the chat (HostRecreate.vue). The lines
+// are one press away, and open by themselves when the run fails, where they are the answer. Why it was refused is its
+// caller's to say, so this card says nothing about why.
 
 const t = useT();
 
@@ -34,6 +35,9 @@ const live = computed(() => props.run.phase === `running`);
 const steps = computed(() => stagedSteps(props.run.verb));
 const lastStep = computed(() => steps.value.at(-1)?.key);
 
+const DOING = { update: `updating`, rebuild: `rebuilding`, rollback: `rollingBack` } as const satisfies Record<StagedVerb, string>;
+const DONE_IN = { update: `updatedIn`, rebuild: `rebuiltIn`, rollback: `rolledBackIn` } as const satisfies Record<StagedVerb, string>;
+
 const STATUS = {
     running: `running`,
     done: `done`,
@@ -52,10 +56,12 @@ const heading = computed(() => {
     if (props.heading !== undefined) {
         return props.heading;
     }
-    return props.run.verb === `update`
-        ? t(`sandbox.deviceUpdateProgress.updating`, { name: props.name })
-        : t(`sandbox.deviceUpdateProgress.rollingBack`, { name: props.name });
+    return t(`sandbox.deviceUpdateProgress.${DOING[props.run.verb]}`, { name: props.name });
 });
+
+// What the running step is on this second, while it counts something: the layers in, or what is being built. The other two
+// are over in seconds, their columns are too narrow for a sentence of ic's, and what they cost is the line under the steps.
+const detail = computed(() => (props.run.stage === `download` ? (updateDetail(props.run) ?? ``) : ``));
 
 // The one sentence about what the run costs right now, which flips at the swap: up to it the sandbox works as before.
 const cost = computed(() => {
@@ -76,10 +82,7 @@ const ended = computed(() => {
         return {
             icon: `check-circle` as const,
             tone: `text-success`,
-            text:
-                props.run.verb === `update`
-                    ? t(`sandbox.deviceUpdateProgress.updatedIn`, { elapsed: at })
-                    : t(`sandbox.deviceUpdateProgress.rolledBackIn`, { elapsed: at }),
+            text: t(`sandbox.deviceUpdateProgress.${DONE_IN[props.run.verb]}`, { elapsed: at }),
         };
     }
     if ((props.run.phase === `done` || props.run.phase === `severed`) && props.outcome !== undefined) {
@@ -115,7 +118,7 @@ watch(
         :ended-at="run.endedAt"
         :status="STATUS[run.phase]"
         :live="live"
-        :detail="updateDetail(run)"
+        :detail="detail"
         :lines="run.lines"
         :empty-log="t(`sandbox.devicePage.startingOnDevice`)"
         :show-log-label="t(`sandbox.deviceUpdateProgress.showLog`)"

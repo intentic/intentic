@@ -2089,11 +2089,9 @@
             "rollBackVerb": "Roll back",
             "rollingSandboxBack": "Rolling this sandbox back",
             "running": "{action} running…",
-            "runningOnDeviceKeeps": "Running on that device: it keeps going even if you leave this page.",
             "runsHereOnDevice": "Runs here, on this device. {cost}",
             "runsOnDeviceHosting": "Runs on the device hosting this sandbox. {cost}",
             "skipTerminalNextTime": "Skip the terminal next time:",
-            "startingOnDevice": "Starting on that device…",
             "updateVerb": "Update",
             "workingRebuild": "Rebuilding this sandbox",
             "workingRollBack": "Rolling this sandbox back",
@@ -2120,7 +2118,9 @@
             "costRestartOnlyShort": "It is already downloaded, so this is just the restart: about half a minute.",
             "costBuildThenRestartShort": "It downloads and builds first, which interrupts nothing, then restarts your sandbox for about half a minute.",
             "runInTerminal": "Run this in a terminal on the computer that runs your sandbox:",
-            "startedWithCompose": "Started this sandbox with Docker Compose? Run this in the folder holding its docker-compose.yml instead, so Compose keeps its container:"
+            "startedWithCompose": "Started this sandbox with Docker Compose? Run this in the folder holding its docker-compose.yml instead, so Compose keeps its container:",
+            "updatingTo": "Updating to {version}",
+            "stoppedAt": "Where it stopped"
         },
         "normalize": {
             "applicationFromToken": "Read the application ID from the token: {value}. The connected card's invite link is built from it.",
@@ -9699,8 +9699,8 @@
             "noRebuildHere": "This sandbox's container wasn't started by intentic's installer, so it can't be rebuilt from here. Rebuild it where it runs, from the recipe under Recipe.",
             "onlySandboxMaintainerDecide": "Only a sandbox maintainer can decide on environment changes.",
             "onlySandboxOwnerApprove": "Only the sandbox's owner or a maintainer can approve or reject this change.",
-            "proposalAdds": "Approve changes to {names}.",
-            "proposalChanges": "Approve the proposed environment changes.",
+            "proposalAdds": "Proposed changes to {names}",
+            "proposalChanges": "Proposed environment changes",
             "onlySandboxOwnerRebuild": "Only the sandbox owner can rebuild it.",
             "overlayDockerfileBuilt": "The overlay Dockerfile it is built from",
             "pendingRebuild": "pending rebuild",
@@ -9721,21 +9721,23 @@
             "updated": "The sandbox's environment is updated",
             "removeManyHeader": "Remove {count} tools from the environment?",
             "removeMany": "{names} leave the recipe. What is already installed stays until this sandbox is next rebuilt, and a request still waiting is dropped. If an agent needs one again, it will have to ask for it again.",
-            "arrivesWithRebuild": "Arrives with the rebuild:",
-            "arrivesWithUpdate": "Arrives with the update to {version}:",
-            "goesInWithUpdate": "Goes in with the update to {version}",
-            "arrivesWhenApplied": "Arrives when applied:",
             "applyNow": "Apply now",
             "rebuildInstead": "Rebuild instead",
             "applyCost": "Nothing restarts. Terminals already open keep their old environment variables.",
-            "applyingFor": "Applying · {elapsed}",
             "applyingNow": "Applying the environment",
             "applyDidntGoThrough": "The apply didn't go through",
             "applyFailed": "Couldn't apply it without a restart",
             "nixTitle": "Faster updates with Nix",
             "nixFaster": "Updates stop reinstalling {count} tool | Updates stop reinstalling {count} tools",
             "nixLive": "Change tools without a rebuild",
-            "nixMove": "Move to Nix"
+            "nixMove": "Move to Nix",
+            "updateTitle": "Update to {version}",
+            "addTitle": "Add {names}",
+            "approvedTitle": "Approved environment changes",
+            "bringsApproved": "Brings your approved environment changes",
+            "rebuildCost": "You keep working while it builds, then the sandbox restarts.",
+            "updatingBadge": "updating",
+            "applyingNames": "Applying {names}"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "approved, not in yet",
@@ -11490,6 +11492,7 @@
             "developerChanges": "One change for developers and integrations | {count} changes for developers and integrations",
             "developerChangesLead": "If a script, integration or setting of yours relies on one of these, check it before you update. Your files (in /work) are kept either way, and you can roll back afterwards:",
             "updateDownloading": "Downloading update",
+            "updateRunning": "Update under way",
             "downloadStarting": "Starting to download {version} in the background",
             "downloadPulling": "Downloading {version} in the background",
             "downloadBuilding": "Building your environment on {version}",
@@ -12475,13 +12478,15 @@
             "refused": "The sandbox refused ({status})."
         },
         "deviceUpdateStages": {
-            "downloadLabel": "Downloading the new version",
+            "downloadLabel": "Downloading",
             "downloadNote": "The sandbox keeps working meanwhile",
-            "checkLabel": "Checking and backing up its data",
+            "checkLabel": "Backing up",
             "checkNote": "Read-only: nothing changes yet",
-            "swapLabel": "Restarting onto it",
+            "swapLabel": "Restarting",
             "swapNote": "The sandbox is away for about a minute",
-            "layersOf": "{done} of {total} layer | {done} of {total} layers"
+            "layersOf": "{done} of {total} layer | {done} of {total} layers",
+            "buildLabel": "Building",
+            "buildNote": "The sandbox keeps working meanwhile"
         },
         "runnerStages": {
             "pullingImageLabel": "Downloading the sandbox image",
@@ -12511,7 +12516,9 @@
             "rolledBackIn": "Rolled back in {elapsed}.",
             "showLog": "Show the output",
             "hideLog": "Hide the output",
-            "outputOn": "Running on {machine}: it keeps going even if you leave this page."
+            "outputOn": "Running on {machine}: it keeps going even if you leave this page.",
+            "rebuilding": "Rebuilding {name}",
+            "rebuiltIn": "Rebuilt in {elapsed}."
         },
         "devRebuildStages": {
             "compileLabel": "Compiling your packages",

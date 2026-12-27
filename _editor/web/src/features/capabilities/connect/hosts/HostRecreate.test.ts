@@ -12,6 +12,7 @@ import { mounting } from "../../../../testing/mounting";
 import * as useDevicesOriginal from "../../../../models/sandbox/devices/useDevices";
 import { DEV_SANDBOX_IMAGE } from "@intentic/sandbox-contract/policy/overlay-lint";
 import type { RunningSandbox } from "@intentic/sandbox-contract/state/sandbox-build";
+import type { IcEvent } from "@intentic/sandbox-run/ic-events";
 import * as swapLandingOriginal from "./swapLanding";
 
 const fleet = ref<{ id: string; title: string; status: string }[]>([]);
@@ -36,7 +37,7 @@ const swapServingSandbox = jest.fn(async (_hostId: string, _slug: string, _op: s
 // Imported statically and spread: a module loaded inside a mock factory deadlocks bun's link of the graph naming it.
 // The machine this page can ask directly; undefined is one it cannot reach, where the command is the way.
 const hostRunning = ref<string | undefined>(`host-1`);
-jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning }));
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning, useHostLabel: () => ref(`rog`) }));
 jest.doMock(`../../../../parts/sandbox/ConnectDeviceHint.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // The rebuild the sandbox holds for idle agents, and whether it can: off, as an older sandbox answers.
 const idleWait = ref<EnvironmentRebuildWait | undefined>(undefined);
@@ -88,6 +89,10 @@ const leave = (): void => {
 // A button by its words, the dialog's included: it teleports past the mount, so the last one of that name.
 const buttonNamed = (words: string): HTMLButtonElement | undefined =>
     [...document.body.querySelectorAll(`button`)].findLast((candidate) => candidate.textContent?.trim() === words);
+
+// The card's own button by its words, past a confirmation still on its way out that says the same.
+const offered = (words: string): boolean =>
+    [...document.body.querySelectorAll(`button`)].some((candidate) => candidate.textContent?.trim() === words && candidate.closest(`[role$="dialog"]`) === null);
 
 // The press and its confirmation: the dialog teleports past the mount, so its button is the last one of that name.
 // `flush` lets the op settle; `beforeConfirm` reads the dialog while it is open. A hash makes it a rebuild of that overlay.
@@ -149,22 +154,26 @@ afterEach(() => {
 it(`waits out the cutover as the restart it is, and steps aside once the sandbox is back`, async () => {
     await press();
     expect(swapServingSandbox).toHaveBeenCalledWith(`host-1`, `work`, `update`, { onLine: expect.any(Function) });
-    expect(shown()).toContain(`Restarting onto the update. This page picks it up again by itself once it's back.`);
+    expect(shown()).toContain(`This sandbox is restarting on the new image. This page reconnects on its own.`);
     expect(shown()).not.toContain(`Lost contact`);
+    // The run stands where the button did: nothing to press, and one thing moving.
+    expect(offered(`Update now`)).toBe(false);
+    expect(document.body.querySelectorAll(`[role="progressbar"]`)).toHaveLength(1);
     // Every other surface reads the silence by this until the sandbox answers again.
     expect(restartExpected(`sb1`)?.id).toMatch(/\/swap$/);
 
     swappedOnto();
     await cutover();
     expect(backs).toBe(1);
-    expect(shown()).not.toContain(`Restarting onto the update`);
+    expect(shown()).not.toContain(`This sandbox is restarting`);
     expect(shown()).not.toContain(`Lost contact`);
+    expect(offered(`Update now`)).toBe(true);
 });
 
 it(`calls it lost contact only when the sandbox never went quiet after the stream died`, async () => {
     jest.useFakeTimers();
     await press({ flush: settleFaked });
-    expect(shown()).toContain(`Restarting onto the update.`);
+    expect(shown()).toContain(`This sandbox is restarting on the new image.`);
     await advanceTimersByTimeAsync(60_000);
     await nextTick();
     expect(shown()).toContain(`Lost contact with that device before this sandbox restarted.`);
@@ -175,13 +184,13 @@ it(`calls it lost contact only when the sandbox never went quiet after the strea
 it(`ends a rebuild once the sandbox answers on the approved overlay, though the swap's stream never ends`, async () => {
     neverEnds();
     await press({ hash: `approved` });
-    expect(shown()).toContain(`Rebuild running…`);
-    expect(shown()).not.toContain(`Restarting onto the rebuilt environment`);
+    expect(shown()).toContain(`Rebuilding this sandbox`);
+    expect(shown()).toContain(`work keeps working until the restart. This runs on rog`);
 
     swappedOnto(`approved`);
     await cutover();
     expect(backs).toBe(1);
-    expect(shown()).not.toContain(`Rebuild running…`);
+    expect(shown()).not.toContain(`Rebuilding this sandbox`);
     expect(shown()).toContain(`Rebuild now`);
 });
 
@@ -202,7 +211,9 @@ it(`keeps waiting when the sandbox the press was made on answers again`, async (
     await press();
     await cutover();
     expect(backs).toBe(0);
-    expect(shown()).toContain(`Update running…`);
+    expect(shown()).toContain(`Updating this sandbox`);
+    // Back in reach mid-download, it is the download again and not the restart.
+    expect(shown()).toContain(`keeps working until the restart`);
 });
 
 // A release build is told by its digest: a new boot on the digest it was pressed on is the swap come back without taking,
@@ -229,7 +240,7 @@ it(`stops waiting with words to refresh when the sandbox went quiet and never ca
     await advanceTimersByTimeAsync(3 * 60_000);
     await nextTick();
     expect(shown()).toContain(`Stopped waiting for the sandbox to come back.`);
-    expect(shown()).not.toContain(`Rebuild running…`);
+    expect(offered(`Rebuild now`)).toBe(true);
     expect(backs).toBe(0);
 });
 
@@ -383,18 +394,39 @@ it(`keeps the restart named when the page is left mid-swap, and ends it once the
 it(`shows a swap still running to a card opened after it was pressed, and refuses a second one`, async () => {
     neverEnds();
     await press({ hash: `approved` });
-    const heard = swapServingSandbox.mock.calls[0]?.[3] as { onLine: (line: string) => void } | undefined;
-    heard?.onLine(`building layer 3/7`);
+    const heard = swapServingSandbox.mock.calls[0]?.[3] as { onLine: (line: string, event?: IcEvent) => void } | undefined;
+    heard?.onLine(`intentic: building the approved overlay…`, { event: `stage`, stage: `download`, said: `building the approved overlay…` });
+    heard?.onLine(`#6 [2/3] RUN apt-get install -y imagemagick`);
     leave();
 
     mount();
     await nextTick();
-    expect(shown()).toContain(`Rebuild running…`);
-    expect(shown()).toContain(`building layer 3/7`);
-    buttonNamed(`Rebuild running…`)?.click();
+    expect(shown()).toContain(`Rebuilding this sandbox`);
+    expect(shown()).toContain(`Building`);
+    // Its lines are a press away, not the picture.
+    expect(shown()).not.toContain(`apt-get install`);
+    document.body.querySelector<HTMLButtonElement>(`button[aria-label="Show the output"]`)?.click();
     await nextTick();
-    expect(buttonNamed(`Update now`)).toBeUndefined();
+    expect(shown()).toContain(`#6 [2/3] RUN apt-get install -y imagemagick`);
+    expect(offered(`Update now`)).toBe(false);
     expect(swapServingSandbox).toHaveBeenCalledTimes(1);
+});
+
+// The button is the way to take it again, over the step it stopped at with its lines open.
+it(`gives the button back over the step a refused swap stopped at, with the device's reason and its lines`, async () => {
+    swapServingSandbox.mockImplementationOnce(async (_host, _slug, _op, payload) => {
+        const { onLine } = payload as { onLine: (line: string, event?: IcEvent) => void };
+        onLine(`intentic: pulling the image…`, { event: `stage`, stage: `download`, said: `pulling the image…` });
+        throw new Error(`no space left on device`);
+    });
+    await press();
+    expect(offered(`Update now`)).toBe(true);
+    expect(shown()).toContain(`no space left on device`);
+    expect(shown()).toContain(`Where it stopped`);
+    expect(shown()).toContain(`intentic: pulling the image…`);
+    document.body.querySelector<HTMLButtonElement>(`button[aria-label="Dismiss"]`)?.click();
+    await nextTick();
+    expect(shown()).not.toContain(`no space left on device`);
 });
 
 // The reader who left before the swap gave up comes back to the words for not knowing, not to a fresh button.

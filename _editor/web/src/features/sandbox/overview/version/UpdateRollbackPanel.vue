@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { Button, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import HostRecreate from "../../../capabilities/connect/hosts/HostRecreate.vue";
 
 const t = useT();
@@ -21,6 +21,8 @@ const props = defineProps<{
 
 // The platform asks its own question for a hosted sandbox (HostedRollbackDialog), which the card owns.
 const emit = defineEmits<{ hostedRollback: [] }>();
+// The rollback's own steps take the panel's width, under its name, rather than the button's corner.
+const seat = `rollback-${useId()}`;
 
 const tip = computed(
     (): Tip => ({
@@ -58,6 +60,7 @@ const spoken = computed(() =>
             </Button>
         </div>
         <!-- On a machine this page cannot reach, the command alone takes the row under the name. -->
-        <HostRecreate v-else-if="slug" class="max-w-full" :slug="slug" action="Roll back" bare terse />
+        <HostRecreate v-else-if="slug" class="max-w-full" :slug="slug" action="Roll back" bare terse :output-to="`#${seat}`" />
+        <div :id="seat" class="flex min-w-0 basis-full flex-col gap-3 empty:hidden" />
     </div>
 </template>

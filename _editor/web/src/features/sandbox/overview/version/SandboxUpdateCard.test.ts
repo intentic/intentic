@@ -97,6 +97,7 @@ jest.doMock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
 const recipe = ref<Environment[`approved`]>(undefined);
 const adds = ref<EnvironmentItem[]>([]);
 const waiting = ref<{ variant: `warning`; label: string } | undefined>(undefined);
+const asking = ref(false);
 // what waits is read off /environment, /info and the platform, and which swap brings both is the contract's own suite (one-swap.test.ts); this one is about what the offer draws from it.
 jest.doMock(`./updateBrings`, () => ({
     useUpdateBrings: () => ({
@@ -104,7 +105,7 @@ jest.doMock(`./updateBrings`, () => ({
         hash: ref(undefined),
         names: computed(() => (recipe.value === undefined ? undefined : adds.value.map((item) => item.name).join(`, `))),
         adds,
-        asking: ref(false),
+        asking,
         waiting,
         credentialsFile: ref(undefined),
     }),
@@ -171,7 +172,9 @@ const { PLANNED_DAEMON_FLOOR, setDaemonVersion } = await import("../../../../cli
 // Route drift reads as no evidence until the contract lands (daemon/contract.ts), so the drift cases below load it first.
 const contract = await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
-const { forgetOperations } = await import("../../../../workbench/operations/operations");
+const { forgetOperations, runOperation } = await import("../../../../workbench/operations/operations");
+const { SWAP } = await import("../../../capabilities/connect/hosts/sandboxSwap");
+const { startUpdateRun } = await import("../../../../models/sandbox/devices/work/deviceUpdateStages");
 
 const HOUR = 60 * 60_000;
 const outcome = (over: Partial<UpdateOutcome> & Pick<UpdateOutcome, `result`>): UpdateOutcome => ({
@@ -217,6 +220,7 @@ afterEach(() => {
     recipe.value = undefined;
     adds.value = [];
     waiting.value = undefined;
+    asking.value = false;
     skipVersion.mockClear();
     active.value = { id: `sb1`, tier: `owner` };
     useOsPreference().cmdOs.value = `unix`;
@@ -248,6 +252,22 @@ it(`draws a download the machine is running in place of the buttons, and turns t
     await nextTick();
     expect(recreates(el)).toEqual([`Update`]);
     expect(el.querySelector(`[role="status"]`)).toBeNull();
+});
+
+// Under way, what was only true before the press is gone: ready to apply, and a change that could still join it.
+it(`says an update is under way while it runs, with nothing left to approve into it`, async () => {
+    stagedPlan.value = { ok: true, steps: [] };
+    asking.value = true;
+    const el = mount();
+    expect(el.textContent).toContain(`Update ready to apply`);
+    expect(el.textContent).toContain(`Review it`);
+    const over = Promise.withResolvers<{ landed: true }>();
+    void runOperation(SWAP(`demo`), { what: `Updating demo`, failed: `Failed`, progress: { run: startUpdateRun(`update`, Date.now()) }, task: () => over.promise });
+    await nextTick();
+    expect(el.textContent).toContain(`Update under way`);
+    expect(el.textContent).not.toContain(`Update ready to apply`);
+    expect(el.textContent).not.toContain(`Review it`);
+    over.resolve({ landed: true });
 });
 
 it(`follows the ask for this sandbox's download only while the update is on offer through its own machine`, async () => {

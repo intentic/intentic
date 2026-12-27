@@ -9,7 +9,7 @@ import { batchPressed } from "../batch/deviceBatchRun";
 import { LIST, listKeyOf, opsScope, ROW } from "./deviceOpKeys";
 import { agentFallback, sandboxFallback, syncFallback } from "./deviceFallback";
 import { agentRefusal, type AgentRun, agentRunAsked, agentRunDoing, type LinksAsked } from "../../../../models/sandbox/devices/agentRun";
-import { type DeviceUpdateRun, foldUpdateLine, isStagedVerb, settleUpdateRun, startUpdateRun } from "./deviceUpdateStages";
+import { type DeviceUpdateRun, foldUpdateLine, isStagedVerb, settleUpdateRun, startUpdateRun } from "../../../../models/sandbox/devices/work/deviceUpdateStages";
 import { agentInFlight, agentRunOf, dismissAgentRun, pressAgent } from "../../../../models/sandbox/devices/work/agentPress";
 import { machineCalling, sandboxesWorking } from "../../../../models/sandbox/devices/work/deviceWork";
 import { canSetShape, type ShapeIntent, shapeFlow, shapeSevers, tooOldToSave } from "../../../../models/sandbox/devices/shapeFlow";

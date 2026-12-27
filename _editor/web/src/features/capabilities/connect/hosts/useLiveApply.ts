@@ -36,11 +36,13 @@ export function useLiveApply(slug: () => string | undefined) {
     );
     // The ask itself, kept in the operations ledger so a refusal of the ask (not of the apply) is said beside the button.
     const asking = useOperation(() => `sandbox/${slug() ?? ``}/live-apply`);
-    // A rebuild already on its way, pressed (HostRecreate's swap, shared by every surface) or held for idle agents: the
-    // apply steps aside rather than racing the container it would put the change into.
-    const rebuilding = computed(
-        () => operationRunning(SWAP(slug() ?? ``).key) || (idle.wait.value?.live !== true && (idle.wait.value?.phase === `waiting` || idle.wait.value?.phase === `rebuilding`)),
-    );
+    // The container is being replaced right now: a swap pressed anywhere (HostRecreate's, shared by every surface), or one
+    // the sandbox started by itself. There is nothing to press until it lands.
+    const held = computed(() => (idle.wait.value?.live === true ? undefined : idle.wait.value?.phase));
+    const swapping = computed(() => operationRunning(SWAP(slug() ?? ``).key) || held.value === `rebuilding`);
+    // A rebuild already on its way, going or held for idle agents: the apply steps aside rather than racing the container it
+    // would put the change into.
+    const rebuilding = computed(() => swapping.value || held.value === `waiting`);
     const apply = async (hash: string, what: string, failed: string): Promise<void> => {
         const id = host.value;
         if (id === undefined || asking.busy.value) {
@@ -55,5 +57,5 @@ export function useLiveApply(slug: () => string | undefined) {
     // Whether the step on offer is an apply, for the words around it (the card's badge, the need's line, the rail's row): a
     // refused one, or a rebuild already on its way, leaves the rebuild as the step.
     const applies = computed(() => offered.value && wait.value?.phase !== `failed` && !rebuilding.value);
-    return { offered, applies, wait, asking, rebuilding, apply, dismiss };
+    return { offered, applies, wait, asking, swapping, rebuilding, apply, dismiss };
 }

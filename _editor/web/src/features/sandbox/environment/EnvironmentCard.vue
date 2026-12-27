@@ -20,6 +20,8 @@ import { useStepLanding } from "../../../workbench/hub/stepLanding";
 import { environmentVisual, runtimeInstallVisual } from "./environmentVisual";
 import EnvironmentContents from "./EnvironmentContents.vue";
 import NixMigrationOffer from "./NixMigrationOffer.vue";
+import StepLead, { type StepText } from "../../../parts/sandbox/StepLead.vue";
+import StepRow from "../../../parts/sandbox/StepRow.vue";
 import RuntimeInstalls from "./RuntimeInstalls.vue";
 import DiffToolbar from "../../workspace/viewers/DiffToolbar.vue";
 import DiffView from "../../workspace/viewers/DiffView.vue";
@@ -105,7 +107,7 @@ watch(
     { immediate: true },
 );
 const reviewed = computed(() => proposal.value !== undefined && reviewedHash.value === proposal.value.hash);
-// What approving changes, said beside the button: the blocks Contents marks as awaiting it.
+// What approving changes, said beside the buttons: the blocks Contents marks as awaiting it.
 const proposedItems = computed(() => groups.value.flatMap((group) => group.items).filter((item) => item.state === `awaiting-approval`));
 const proposalSummary = computed(() =>
     proposedItems.value.length > 0
@@ -225,20 +227,45 @@ const remove = (): Promise<void> => {
 // a checkout rebuilds on the Sandbox tab only, since the same button on two tabs read as two different actions.
 // Where the change can go into the running sandbox without a restart the step is an apply, and with a newer release
 // waiting as well it is the update that brings both, each in its own words throughout (environmentStanding.ts).
-const { route, hosted, liveStep, withUpdate, version, badge } = useEnvironmentStanding();
-const arrives = computed(() => {
+const { route, hosted, liveStep, underway, withUpdate, version, badge } = useEnvironmentStanding();
+// THE STEP IN TWO LINES: what taking it does, by name, and the one fact that decides whether to take it now. It was one
+// sentence with its button under it ("Goes in with the update to 1.480.0"), which said when but not what goes in, and left
+// the rest of the card's width empty (2026-12-27).
+const stepTitle = computed(() => {
     if (withUpdate.value) {
-        return arriving.value === `` ? t(`sandbox.environmentCard.goesInWithUpdate`, { version: version.value }) : t(`sandbox.environmentCard.arrivesWithUpdate`, { version: version.value });
+        return t(`sandbox.environmentCard.updateTitle`, { version: version.value ?? `` });
     }
-    if (arriving.value === ``) {
-        return undefined;
-    }
-    return liveStep.value ? t(`sandbox.environmentCard.arrivesWhenApplied`) : t(`sandbox.environmentCard.arrivesWithRebuild`);
+    return arriving.value === `` ? t(`sandbox.environmentCard.approvedTitle`) : t(`sandbox.environmentCard.addTitle`, { names: arriving.value });
 });
+const stepDetail = computed(() => {
+    // Both waiting: deciding first folds the proposal into the one restart, so the order is said, and the step drops a tier.
+    if (proposal.value !== undefined) {
+        return withUpdate.value ? t(`sandbox.environmentCard.decideFirstUpdate`) : t(`sandbox.environmentCard.decideFirst`);
+    }
+    if (route.value === `owner-only`) {
+        return withUpdate.value ? t(`sandbox.sandboxUpdateCard.ownerRestartsHosted`) : t(`sandbox.environmentCard.onlySandboxOwnerRebuild`);
+    }
+    // A container the installer did not start: nothing here can rebuild it, and the recipe is what to take.
+    if (route.value === `elsewhere`) {
+        return t(`sandbox.environmentCard.noRebuildHere`);
+    }
+    if (withUpdate.value) {
+        return arriving.value === `` ? t(`sandbox.environmentCard.bringsApproved`) : t(`capabilities.hostRecreate.stepAdds`, { names: arriving.value });
+    }
+    return liveStep.value ? t(`sandbox.environmentCard.applyCost`) : t(`sandbox.environmentCard.rebuildCost`);
+});
+// With the release's own news a link away where the step brings one.
+const stepText = computed((): StepText => ({
+    title: stepTitle.value,
+    detail: stepDetail.value,
+    link: withUpdate.value
+        ? { label: t(`sandbox.sandboxUpdateCard.whatsNew`), to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })) }
+        : undefined,
+}));
 // The way from the image's hand-written steps to the Nix profile (NixMigrationOffer.vue): for whoever may decide on the
-// environment, and not over a proposal waiting for its decision, which is this card's first business. Named and marked as
+// environment, and not over a proposal waiting for its decision or a change going in, which is this card's first business. Named and marked as
 // their chips are once Contents has read them.
-const nixBlocks = computed(() => (canOperate.value && proposal.value === undefined ? (state.value?.nixMigration?.blocks ?? []) : []));
+const nixBlocks = computed(() => (canOperate.value && proposal.value === undefined && !underway.value ? (state.value?.nixMigration?.blocks ?? []) : []));
 const nixTools = computed(() => {
     const items = groups.value.flatMap((group) => group.items);
     return nixBlocks.value.map((block) => {
@@ -246,9 +273,6 @@ const nixTools = computed(() => {
         return { name: item?.name ?? block, visual: item === undefined ? runtimeInstallVisual(block, ``) : environmentVisual(item) };
     });
 });
-
-// Whether the first row has anything to hold: a proposal to decide, or the rebuild and what stands in for it.
-const step = computed(() => proposal.value !== undefined || route.value !== undefined);
 
 // ARRIVING ON THE BANNER'S LINK (`#sandbox-rebuild`) lands on the step rather than the top of the page.
 const rebuildStep = ref<HTMLElement>();
@@ -262,9 +286,10 @@ useStepLanding(REBUILD_ANCHOR, rebuildStep);
             <div class="flex flex-wrap items-center justify-end gap-2">
                 <SegmentedControl v-if="advanced" v-model="view" :options="VIEWS" />
                 <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" />
-                <StatusBadge v-else-if="pending && !proposal" v-bind="badge" />
+                <!-- Going in now, the step right under it says so and how far; a badge saying it too would be a second loader. -->
+                <StatusBadge v-else-if="pending && !proposal && !underway" v-bind="badge" />
                 <!-- A decision waiting on whoever may take it: the one state of this card that asks for a hand. -->
-                <StatusBadge v-else variant="warning" :label="t(`sandbox.environmentCard.awaitingReview`)" :loud="canOperate" />
+                <StatusBadge v-else-if="proposal || !pending" variant="warning" :label="t(`sandbox.environmentCard.awaitingReview`)" :loud="canOperate" />
                 <button
                     type="button"
                     :class="ui.iconButton()"
@@ -272,101 +297,80 @@ useStepLanding(REBUILD_ANCHOR, rebuildStep);
                     v-tooltip.top="t(`ui.action.refresh`)"
                     @click="load"
                 >
-                    <!-- Uses `isFetching`, not `query.isFetching`: destructuring breaks the ref's auto-unwrap in templates, leaving the icon spin permanently true. -->
-                    <Icon name="refresh" class="text-sm" :spin="isFetching" />
+                    <!-- Uses `isFetching`, not `query.isFetching`: destructuring breaks the ref's auto-unwrap in templates, leaving the icon spin permanently true.
+                         Still while a change goes in: the re-reads that follow it are not the reader's, and the step has its own progress. -->
+                    <Icon name="refresh" class="text-sm" :spin="isFetching && !underway" />
                 </button>
             </div>
         </template>
 
         <!-- THE NEXT STEP LEADS THE CARD, under the badge that names it. It used to trail the longest list here, where
              it sat under "Installed at runtime" and read as an action on those rows, which have decisions of their
-             own. No sentences around the buttons: the badge says what is waiting, the rows say what arrives, and
-             each button's confirmation says what it costs. -->
-        <RowNote v-if="step" variant="block" class="flex flex-col gap-3">
-            <!-- Deciding comes first: approving changes what the rebuild builds, so it is the step that goes before.
-                 Spinning only for its own press: a runtime install dismissed at the foot of the card holds these too,
-                 but a wait drawn up here would be pinned to the wrong button. -->
-            <template v-if="proposal">
-                <p class="text-xs wrap-break-word text-content">{{ proposalSummary }}</p>
-                <div v-if="canOperate" class="flex flex-wrap items-center gap-2">
+             own. Each step is a row like the rest of the card's: what it does at the start, its press at the end.
+
+             Deciding comes first: approving changes what the rebuild builds, so it is the step that goes before.
+             Spinning only for its own press: a runtime install dismissed at the foot of the card holds these too,
+             but a wait drawn up here would be pinned to the wrong button. -->
+        <RowNote v-if="proposal || (actionNotice && decidedAt === `step`)" variant="block" class="flex flex-col gap-3">
+            <StepRow v-if="proposal">
+                <template #lead><StepLead :title="proposalSummary" :detail="canOperate ? undefined : t(`sandbox.environmentCard.onlySandboxOwnerApprove`)" /></template>
+                <template v-if="canOperate" #default>
                     <Button tier="accent" :label="t(`ui.action.approve`)" size="small" :disabled="busy || !reviewed" :loading="busy && decidedAt === `step`" @click="approve">
                         <template #icon><Icon name="check" /></template>
                     </Button>
-                    <Button
-                        :label="t(`sandbox.environmentCard.reject`)"
-                        size="small"
-                        tier="quiet" tone="danger"
-                        :disabled="busy"
-                        :loading="busy && decidedAt === `step`"
-                        @click="reject"
-                    >
+                    <Button :label="t(`sandbox.environmentCard.reject`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="reject">
                         <template #icon><Icon name="times" /></template>
                     </Button>
-                </div>
-                <p v-else class="text-2xs text-subtle">{{ t(`sandbox.environmentCard.onlySandboxOwnerApprove`) }}</p>
-            </template>
+                </template>
+            </StepRow>
+            <Notice v-if="actionNotice && decidedAt === `step`" :of="actionNotice" />
+        </RowNote>
 
-            <!-- The rebuild, or the sentence standing in for it: the banner's link lands here, so it is never empty.
-                 Focusable itself for the lanes that are a sentence, so arriving on one is read out rather than lost. -->
-            <div v-if="route" :id="REBUILD_ANCHOR" ref="rebuildStep" tabindex="-1" class="flex flex-col gap-2 outline-none">
-                <!-- Both waiting: deciding first folds the proposal into the one rebuild, so the order is said, and the
-                     rebuild below drops a tier. -->
-                <p v-if="proposal && pending" class="text-2xs text-subtle">
-                    {{ withUpdate ? t(`sandbox.environmentCard.decideFirstUpdate`) : t(`sandbox.environmentCard.decideFirst`) }}
-                </p>
-                <!-- ONE LINE: what the step brings, with the release's own news a link away where it brings one, and, for a checkout, the way to it, since that rebuild is the Sandbox
-                     tab's. The link names the block's mark, not the tab: landing on a mark opens Advanced, and a Simple
-                     overview does not draw the block at all. -->
-                <p v-if="arrives || route === `checkout`" class="text-xs text-content">
-                    <span v-if="arrives" data-environment-arriving>
-                        {{ arrives }}
-                        <span v-if="arriving" class="font-medium">{{ arriving }}</span>
-                    </span>
-                    <template v-if="withUpdate">
-                        ·
-                        <RouterLink :to="here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR }))" class="font-medium text-link hover:underline">{{
-                            t(`sandbox.sandboxUpdateCard.whatsNew`)
-                        }}</RouterLink>
-                    </template>
-                    <template v-if="route === `checkout`">
-                        <template v-if="arrives"> · </template>
-                        <RouterLink
-                            :to="here(page.sandboxSettings(undefined, { hash: settingHash(`overview-rebuild`) }))"
-                            class="font-medium text-link hover:underline"
-                            data-executor="checkout"
-                            >{{ t(`sandbox.environmentCard.goToRebuild`) }}</RouterLink
-                        >
-                    </template>
-                </p>
+        <!-- The rebuild, or the sentence standing in for it: the banner's link lands here, so it is never empty.
+             Focusable itself for the lanes that are a sentence, so arriving on one is read out rather than lost. -->
+        <RowNote v-if="route" variant="block">
+            <div :id="REBUILD_ANCHOR" ref="rebuildStep" tabindex="-1" class="flex flex-col gap-3 outline-none">
+                <!-- Applied live where it can be, with the rebuild a quiet alternative beside it; the rebuild alone anywhere
+                     else; and how far it is once pressed (DeviceApplyStep.vue, drawn alike on the need's card in the chat). -->
+                <DeviceApplyStep v-if="route === `device` && pending && slug" :slug="slug" :hash="pending.hash" :names="arriving" :deferred="proposal !== undefined">
+                    <template #lead><StepLead v-bind="stepText" /></template>
+                </DeviceApplyStep>
                 <!-- The platform builds it, for the sandbox's owner alone (sandbox.routes.ts `hostedRebuild`): a maintainer, who
-                     may approve the change above, still sees the build with no button rather than one answered "sandbox not found". -->
+                     may approve the change above, still sees the step with no button rather than one answered "sandbox not found". -->
                 <HostedRebuild
-                    v-if="route === `hosted` && pending && hosted"
+                    v-else-if="route === `hosted` && pending && hosted"
                     :sandbox-id="hosted"
                     :hash="pending.hash"
                     :content="pending.content"
                     :text="proposal !== undefined"
                     :update="withUpdate"
-                />
-                <p v-else-if="route === `owner-only`" class="text-2xs text-subtle">
-                    {{ withUpdate ? t(`sandbox.sandboxUpdateCard.ownerRestartsHosted`) : t(`sandbox.environmentCard.onlySandboxOwnerRebuild`) }}
-                </p>
-                <!-- Compose owns the container: the edit to its file and Compose's redeploy, never the `ic` one-liner. -->
-                <ComposeRebuild
-                    v-else-if="route === `compose` && pending"
-                    :hash="pending.hash"
-                    :content="pending.content"
-                    :credentials-file="state?.composeCredentials"
-                    :update="withUpdate"
-                />
-                <!-- Applied live where it can be, with the rebuild a quiet alternative in the same row; the rebuild alone
-                     anywhere else (DeviceApplyStep.vue, drawn alike on the need's card in the chat). -->
-                <DeviceApplyStep v-else-if="route === `device` && pending && slug" :slug="slug" :hash="pending.hash" :names="arriving" :deferred="proposal !== undefined" />
-                <!-- A container the installer did not start: nothing here can rebuild it, and the recipe is what to take. -->
-                <p v-else-if="route === `elsewhere`" class="text-xs text-content">{{ t(`sandbox.environmentCard.noRebuildHere`) }}</p>
+                >
+                    <template #lead><StepLead v-bind="stepText" /></template>
+                </HostedRebuild>
+                <template v-else>
+                    <StepRow>
+                        <template #lead><StepLead v-bind="stepText" /></template>
+                        <!-- That rebuild is the Sandbox tab's. The link names the block's mark, not the tab: landing on a mark
+                             opens Advanced, and a Simple overview does not draw the block at all. -->
+                        <template v-if="route === `checkout`" #default>
+                            <RouterLink
+                                :to="here(page.sandboxSettings(undefined, { hash: settingHash(`overview-rebuild`) }))"
+                                class="text-xs font-medium text-link hover:underline"
+                                data-executor="checkout"
+                                >{{ t(`sandbox.environmentCard.goToRebuild`) }}</RouterLink
+                            >
+                        </template>
+                    </StepRow>
+                    <!-- Compose owns the container: the edit to its file and Compose's redeploy, never the `ic` one-liner. -->
+                    <ComposeRebuild
+                        v-if="route === `compose` && pending"
+                        :hash="pending.hash"
+                        :content="pending.content"
+                        :credentials-file="state?.composeCredentials"
+                        :update="withUpdate"
+                    />
+                </template>
             </div>
-
-            <Notice v-if="actionNotice && decidedAt === `step`" :of="actionNotice" />
         </RowNote>
 
         <RowNote v-if="nixBlocks.length > 0" variant="block">

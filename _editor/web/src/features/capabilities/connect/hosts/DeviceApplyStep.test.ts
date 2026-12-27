@@ -9,18 +9,21 @@ import { mounting } from "../../../../testing/mounting";
 
 const offered = ref(true);
 const wait = ref<EnvironmentRebuildWait | undefined>(undefined);
+// The container being replaced right now, by a swap pressed anywhere.
+const swapping = ref(false);
 const dismiss = jest.fn(async (): Promise<void> => {});
 // the live verdict and the sandbox's wait are read off the machines list and /environment; how the step draws each state is this suite's subject.
 jest.doMock(`./useLiveApply`, () => ({
-    useLiveApply: () => ({ offered, wait, asking: { busy: ref(false), failure: ref(undefined) }, rebuilding: ref(false), apply: jest.fn(), dismiss }),
+    useLiveApply: () => ({ offered, wait, asking: { busy: ref(false), failure: ref(undefined) }, swapping, rebuilding: swapping, apply: jest.fn(), dismiss }),
 }));
 // A newer release waiting for the same restart: the one swap that brings both, and whether the release is still on its way.
 const swap = ref<`update` | `rebuild` | undefined>(undefined);
 const swapHash = ref<string | undefined>(undefined);
 const downloading = ref(false);
+const preparing = ref<{ phase: string; percent?: number } | undefined>(undefined);
 // what is on offer is read off /info; which swap brings both is the contract's own suite (one-swap.test.ts).
 jest.doMock(`../../../../models/sandbox/environment/useOneSwap`, () => ({
-    useOneSwap: () => ({ swap, hash: swapHash, staged: ref(true), downloading }),
+    useOneSwap: () => ({ swap, hash: swapHash, version: ref(`1.54.0`), staged: ref(true), downloading, preparing }),
 }));
 // the rebuild itself is HostRecreate's own suite; here only how the step asks it to look.
 jest.doMock(`./HostRecreate.vue`, () => ({
@@ -51,6 +54,8 @@ afterEach(() => {
     swap.value = undefined;
     swapHash.value = undefined;
     downloading.value = false;
+    preparing.value = undefined;
+    swapping.value = false;
 });
 
 it(`says why an apply was refused and lights the rebuild as the way on, beside a way to dismiss it`, async () => {
@@ -100,13 +105,32 @@ it(`is the update alone while a newer release waits too, handed the recipe only 
     expect(buttons()[0]?.dataset[`hash`]).toBe(`sha256:abc`);
 });
 
-it(`has nothing to press while the release that brings it is still downloading`, () => {
+it(`has nothing to press while the release that brings it is still downloading, and says how far it is`, () => {
     offered.value = false;
     swap.value = `update`;
     downloading.value = true;
+    preparing.value = { phase: `download`, percent: 43 };
     const el = mount();
-    const waiting = el.querySelector<HTMLButtonElement>(`[data-step="downloading"]`);
-    expect(waiting?.textContent).toContain(`Downloading update`);
-    expect(waiting?.disabled).toBe(true);
-    expect(el.querySelector(`[data-executor="update"], [data-executor="rebuild"]`)).toBeNull();
+    const waiting = el.querySelector(`[data-step="downloading"]`);
+    expect(waiting?.textContent).toContain(`Downloading 1.54.0`);
+    expect(waiting?.textContent).toContain(`43%`);
+    expect(el.querySelector(`button`)).toBeNull();
+});
+
+it(`gives the step's place to an apply under way, with its time and nothing else to press`, () => {
+    wait.value = { hash: `sha256:abc`, host: `rog`, requestedAt: Date.now() - 65_000, phase: `rebuilding`, waitingOn: [], live: true };
+    const el = mount();
+    expect(el.querySelector(`[data-step="applying"]`)?.textContent).toMatch(/Applying Grok build.*1m 5s.*Nothing restarts/s);
+    expect(el.querySelector(`[data-executor="rebuild"], [data-step="apply"]`)).toBeNull();
+});
+
+// The button is what draws the run in the seat under the line, so it is hidden with the line and not taken out.
+it(`gives the step's line to a swap under way, whose button draws it below`, async () => {
+    offered.value = false;
+    const el = mount();
+    const line = (): Element | null | undefined => el.querySelector(`[data-executor="rebuild"]`)?.closest(`.flex-wrap.gap-x-6`);
+    expect(line()?.classList.contains(`hidden`)).toBe(false);
+    swapping.value = true;
+    await nextTick();
+    expect(line()?.classList.contains(`hidden`)).toBe(true);
 });

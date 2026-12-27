@@ -2089,11 +2089,9 @@
             "rollBackVerb": "Revenir en arrière",
             "rollingSandboxBack": "Retour en arrière de ce sandbox",
             "running": "{action} en cours…",
-            "runningOnDeviceKeeps": "En cours sur cet appareil : cela continue même si vous quittez cette page.",
             "runsHereOnDevice": "Tourne ici, sur cet appareil. {cost}",
             "runsOnDeviceHosting": "Tourne sur l'appareil qui héberge ce sandbox. {cost}",
             "skipTerminalNextTime": "Sautez le terminal la prochaine fois :",
-            "startingOnDevice": "Démarrage sur cet appareil…",
             "updateVerb": "Mettre à jour",
             "workingRebuild": "Reconstruction de ce sandbox",
             "workingRollBack": "Retour en arrière de ce sandbox",
@@ -2120,7 +2118,9 @@
             "costRestartOnlyShort": "Elle est déjà téléchargée : il ne reste que le redémarrage, environ une demi-minute.",
             "costBuildThenRestartShort": "Elle est d'abord téléchargée et construite, sans rien interrompre, puis votre sandbox redémarre pendant environ une demi-minute.",
             "runInTerminal": "Exécutez ceci dans un terminal sur l'ordinateur qui fait tourner votre sandbox :",
-            "startedWithCompose": "Vous avez lancé ce sandbox avec Docker Compose ? Exécutez plutôt ceci dans le dossier de son docker-compose.yml, pour que Compose garde son conteneur :"
+            "startedWithCompose": "Vous avez lancé ce sandbox avec Docker Compose ? Exécutez plutôt ceci dans le dossier de son docker-compose.yml, pour que Compose garde son conteneur :",
+            "updatingTo": "Mise à jour vers {version}",
+            "stoppedAt": "Là où ça s'est arrêté"
         },
         "normalize": {
             "applicationFromToken": "ID d'application lu dans le jeton : {value}. Le lien d'invitation de la carte connectée en est tiré.",
@@ -9699,8 +9699,8 @@
             "noRebuildHere": "Le conteneur de ce sandbox n'a pas été lancé par l'installateur d'intentic, il ne peut donc pas être reconstruit d'ici. Reconstruisez-le là où il tourne, à partir de la recette sous Recette.",
             "onlySandboxMaintainerDecide": "Seul un mainteneur du sandbox peut décider des changements d'environnement.",
             "onlySandboxOwnerApprove": "Seul le propriétaire du sandbox ou un mainteneur peut approuver ou refuser ce changement.",
-            "proposalAdds": "Approuver les modifications de {names}.",
-            "proposalChanges": "Approuver les modifications d'environnement proposées.",
+            "proposalAdds": "Modifications proposées pour {names}",
+            "proposalChanges": "Modifications d'environnement proposées",
             "onlySandboxOwnerRebuild": "Seul le propriétaire du sandbox peut le reconstruire.",
             "overlayDockerfileBuilt": "Le Dockerfile de surcouche à partir duquel il est construit",
             "pendingRebuild": "reconstruction en attente",
@@ -9721,21 +9721,23 @@
             "updated": "L'environnement du sandbox est à jour",
             "removeManyHeader": "Retirer {count} outils de l'environnement ?",
             "removeMany": "{names} quittent la recette. Ce qui est déjà installé reste jusqu'à la prochaine reconstruction de ce sandbox, et une demande encore en attente est abandonnée. Si un agent en a de nouveau besoin, il devra le redemander.",
-            "arrivesWithRebuild": "Arrive avec la reconstruction :",
-            "arrivesWithUpdate": "Arrive avec la mise à jour vers {version} :",
-            "goesInWithUpdate": "Arrive avec la mise à jour vers {version}",
-            "arrivesWhenApplied": "Arrive une fois appliqué :",
             "applyNow": "Appliquer maintenant",
             "rebuildInstead": "Reconstruire plutôt",
             "applyCost": "Rien ne redémarre. Les terminaux déjà ouverts gardent leurs anciennes variables d'environnement.",
-            "applyingFor": "Application · {elapsed}",
             "applyingNow": "Application de l'environnement",
             "applyDidntGoThrough": "L'application n'a pas abouti",
             "applyFailed": "Impossible de l'appliquer sans redémarrage",
             "nixTitle": "Des mises à jour plus rapides avec Nix",
             "nixFaster": "Les mises à jour ne réinstallent plus {count} outil | Les mises à jour ne réinstallent plus {count} outils",
             "nixLive": "Modifiez vos outils sans reconstruction",
-            "nixMove": "Passer à Nix"
+            "nixMove": "Passer à Nix",
+            "updateTitle": "Mettre à jour vers {version}",
+            "addTitle": "Ajouter {names}",
+            "approvedTitle": "Modifications d'environnement approuvées",
+            "bringsApproved": "Apporte vos modifications d'environnement approuvées",
+            "rebuildCost": "Vous continuez à travailler pendant la construction, puis le sandbox redémarre.",
+            "updatingBadge": "mise à jour en cours",
+            "applyingNames": "Application de {names}"
         },
         "environmentContents": {
             "arrivesAfterRebuild": "approuvé, pas encore installé",
@@ -11490,6 +11492,7 @@
             "developerChanges": "Un changement pour les développeurs et les intégrations | {count} changements pour les développeurs et les intégrations",
             "developerChangesLead": "Si un script, une intégration ou un réglage de votre part dépend de l'un d'eux, vérifiez-le avant de mettre à jour. Vos fichiers (dans /work) sont conservés dans tous les cas, et vous pouvez revenir en arrière ensuite :",
             "updateDownloading": "Téléchargement de la mise à jour",
+            "updateRunning": "Mise à jour en cours",
             "downloadStarting": "Début du téléchargement de {version} en arrière-plan",
             "downloadPulling": "Téléchargement de {version} en arrière-plan",
             "downloadBuilding": "Construction de votre environnement sur {version}",
@@ -12475,13 +12478,15 @@
             "refused": "Le sandbox a refusé ({status})."
         },
         "deviceUpdateStages": {
-            "downloadLabel": "Téléchargement de la nouvelle version",
+            "downloadLabel": "Téléchargement",
             "downloadNote": "Le sandbox continue de fonctionner pendant ce temps",
-            "checkLabel": "Vérification et sauvegarde de ses données",
+            "checkLabel": "Sauvegarde",
             "checkNote": "En lecture seule : rien ne change encore",
-            "swapLabel": "Redémarrage sur la nouvelle version",
+            "swapLabel": "Redémarrage",
             "swapNote": "Le sandbox est indisponible pendant environ une minute",
-            "layersOf": "{done} couche sur {total} | {done} couches sur {total}"
+            "layersOf": "{done} couche sur {total} | {done} couches sur {total}",
+            "buildLabel": "Construction",
+            "buildNote": "Le sandbox continue de fonctionner pendant ce temps"
         },
         "runnerStages": {
             "pullingImageLabel": "Téléchargement de l'image du sandbox",
@@ -12511,7 +12516,9 @@
             "rolledBackIn": "Retour en arrière effectué en {elapsed}.",
             "showLog": "Afficher la sortie",
             "hideLog": "Masquer la sortie",
-            "outputOn": "S'exécute sur {machine} : l'opération continue même si vous quittez cette page."
+            "outputOn": "S'exécute sur {machine} : l'opération continue même si vous quittez cette page.",
+            "rebuilding": "Reconstruction de {name}",
+            "rebuiltIn": "Reconstruit en {elapsed}."
         },
         "devRebuildStages": {
             "compileLabel": "Compilation de vos paquets",

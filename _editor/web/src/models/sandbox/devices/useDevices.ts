@@ -305,6 +305,12 @@ export function useHostRunning(slug: () => string | undefined): ComputedRef<stri
     return computed(() => hostRunningSandbox(devices.value, slug()));
 }
 
+/** A connected computer's name, as its page titles it; the id it connected under until the list has said. */
+export function useHostLabel(id: () => string | undefined): ComputedRef<string> {
+    const { devices } = useDevices({ poll: false });
+    return computed(() => devices.value.find((device) => device.hostId === id())?.label ?? id() ?? ``);
+}
+
 // The same question for a command written for a PATH out there — the dev checkout, the log beside it — where the one
 // above answers for the container alone. A PC's Windows side and the distro on it report the same containers, so only
 // the path picks between their doors; the daemon reads the same rule and sends the crossing with the command, so a PC
