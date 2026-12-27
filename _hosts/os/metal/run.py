@@ -6,9 +6,10 @@
     run.py <pc> --fresh    erases the PC's disk and installs it anew. The PC connects itself to its sandbox when it has a
                            key file (metal.py enroll)
 
-The PC was set up once with metal.py. The build is kept in $METAL/build and the image in $METAL/images/now; Nix has to be
-there. The first run compiles for the better part of an hour, the next ones take about 15 minutes. While it works, and
-until it is stopped, a page at $PORT says how far it is; what the tools say is in the terminal, and only there.
+Everything on it is from this checkout, the app included: a release would lack what landed since. Nix and Docker have to be
+here, and the PC was set up once with metal.py. The build is kept in $METAL/build and the image in $METAL/images/now. The
+first run compiles for the better part of an hour, the next ones take about 20 minutes. While it works, and until it is
+stopped, a page at $PORT says how far it is; what the tools say is in the terminal, and only there.
 """
 import argparse, html, http.server, os, pathlib, shutil, signal, subprocess, sys, threading, time
 
@@ -24,9 +25,16 @@ p.add_argument("pc")
 p.add_argument("--fresh", action="store_true")
 a = p.parse_args()
 
+APP = """
+set -euo pipefail
+export INTENTIC_BROWSER_PROGRAM=_editor/browser-engine/dist/program
+bash _editor/browser-engine/scripts/program.sh "$INTENTIC_BROWSER_PROGRAM"
+bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only
+"""
 BUILD = """
 set -euo pipefail
 export IC=$REPO/_hosts/ic/dist-bin/ic-linux-amd64 OS_WORK=$METAL/build OS_EDITION=desktop
+export OS_APP=$REPO/_editor/desktop-app/dist-bin/Intentic-0.0.0-amd64.deb
 mkdir -p "$OS_WORK" "$METAL/images"
 OS_ONLY=inputs "$OS/build.sh" "$METAL/images"
 . "$OS_WORK/inputs"
@@ -40,6 +48,7 @@ image = str(METAL / "images/now")
 steps = [
     ("Look for the PC", [*metal, "status"]),
     ("Build ic", ["bash", str(REPO / "_tools/scripts/build/build-ic.sh"), "linux-x64"]),
+    ("Build the app", ["bash", "-c", APP]),
     ("Build the system", ["flock", str(METAL / "build.lock"), "bash", "-c", BUILD]),
     ("Erase the disk and install it" if a.fresh else "Put it beside what runs, and try it", [*metal, "install" if a.fresh else "update", image]),
     # An install leaves the PC waiting in the rescue at every start, and this one is somebody's.

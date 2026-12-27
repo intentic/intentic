@@ -2,7 +2,7 @@
 # whose Intentic Browser is the screen. They are ordinary packages with their libraries beside them, so they sit in
 # /nix/store inside the verified root, and nothing of them is on the path the machine starts by.
 #
-# `deb` is the app's package. It is not named here: ../build.sh takes the newest release.
+# `deb` is the app's package. It is not named here: ../build.sh takes OS_APP, or the newest release.
 { pkgs, deb }:
 let
   inherit (pkgs) lib;
