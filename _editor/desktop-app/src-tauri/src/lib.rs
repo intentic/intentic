@@ -411,6 +411,8 @@ pub fn run() {
             // The plugins are up, the single-instance handoff among them: this launch is the copy that runs.
             launch::reached(launch::Stage::Ready);
             app.manage(state::AppState::load(app.handle())?);
+            #[cfg(target_os = "linux")]
+            windows::toolkit::wear(app.handle());
             app.manage(auth::PendingAuth::default());
             app.manage(update::UpdateState::default());
             app.manage(local::LocalFiles::default());

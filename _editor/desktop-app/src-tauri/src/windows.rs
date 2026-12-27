@@ -3,7 +3,6 @@ use self::chrome::{
     arm_frame_fallback, fit_decorations, screen_drawn_within, screen_follows, screen_is_drawn,
 };
 use self::hosted::{app_origin, page_webview, watch_leaving};
-use self::mode::settle_face_background;
 use self::present::Press;
 use self::scripts::open_in_place;
 use self::warmth::WARM;
@@ -29,6 +28,8 @@ pub(crate) mod rebuild;
 pub(crate) mod scripts;
 pub(crate) mod setup;
 pub(crate) mod system_settings;
+#[cfg(target_os = "linux")]
+pub(crate) mod toolkit;
 pub(crate) mod unsaved;
 pub(crate) mod warmth;
 
@@ -443,8 +444,6 @@ fn build_workspace(app: &AppHandle, url: Url) -> Option<Webview> {
     // The microphone for the wake word, and with the camera and the screen for a call, granted to the workspace's own page
     // and to nothing else (microphone.rs).
     crate::microphone::allow(&face, &origin);
-    // Out of sight until `swap_in`, so the OS's own light still lands before this face is on screen.
-    settle_face_background(&face, app.state::<AppState>().ui_mode());
     arm_frame_fallback(app, WORKSPACE);
     Some(face)
 }

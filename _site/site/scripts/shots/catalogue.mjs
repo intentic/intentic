@@ -1,6 +1,6 @@
-// EVERY PICTURE OF THE APP that the site and the README show: which page, in what state, in what window. shots.mjs takes
-// them. To add one to the site: an entry in SITE_SHOTS, `pnpm -C _site/site shots <name>`, and a ProductShot on the page. To
-// the README: an entry in README_SHOTS and a scene in compose.mjs. From then on the nightly keeps it current.
+// EVERY PICTURE OF THE APP that the site, the README and the press kit show: which page, in what state, in what window.
+// shots.mjs takes them. To add one to the site: an entry in SITE_SHOTS, `pnpm -C _site/site shots <name>`, and a ProductShot
+// on the page. To the README: an entry in README_SHOTS and a scene in compose.mjs. From then on the nightly keeps it current.
 //
 // All are of the demo (`_site/demo`), the real app over a recording served quiet, so no busy moment's marks reach a page:
 // a cooling cache, a teammate's reactions, a failing pipeline.
@@ -12,7 +12,7 @@ export const LOOKS = {
     paper: { scheme: "light", skin: "none", wallpaper: "mist" },
 };
 
-/** The look the app opens in, and so the README's. */
+/** The look the app opens in, and so the README's and the press kit's. */
 export const APP_LOOK = "sunset";
 
 /**
@@ -150,4 +150,42 @@ export const README_SHOTS = [
         storage: { ...LARGE, ...TUCKED },
         extensions: ["intentic.automations"],
     },
+];
+
+// The windows are drawn larger than the picture and at twice its pixels, in the shape of the picture.
+const KIT_WINDOW = { width: 1380, height: 865 };
+const KIT_SIZE = { width: 1500, height: 940 };
+
+/** The press kit's (docs/marketing/press-kit), each in the exact `size` upload forms take. Its cover is a scene of compose.mjs. */
+export const KIT_SHOTS = [
+    {
+        name: "screenshot-1-fleet-board",
+        size: KIT_SIZE,
+        path: BOARD,
+        openFirst: PLANNING,
+        waitFor: ["text=ATTENTION", PLAN_WAITING],
+        viewport: KIT_WINDOW,
+        storage: chatOf(400),
+    },
+    {
+        name: "screenshot-2-review-a-diff",
+        size: KIT_SIZE,
+        path: "/s/demo/workspace?panel=changes",
+        openFirst: PLANNING,
+        waitFor: ["text=CheckoutPanel.tsx"],
+        click: ['button:has-text("CheckoutPanel.tsx")'],
+        viewport: KIT_WINDOW,
+        storage: TUCKED,
+    },
+    {
+        name: "screenshot-3-capabilities",
+        size: KIT_SIZE,
+        path: "/s/demo/connections?category=all",
+        waitFor: ['text="GitLab"'],
+        // Ends between two shelves of the catalogue.
+        viewport: { width: 1316, height: 825 },
+        storage: TUCKED,
+        extensions: ["intentic.connectors", "intentic.discord", "intentic.slack"],
+    },
+    { name: "screenshot-4-phone", size: PHONE.viewport, path: BOARD, openFirst: PLANNING, mode: "default", waitFor: ["text=ATTENTION"], ...PHONE },
 ];

@@ -38,6 +38,9 @@ const system = ref<ColorScheme>(darkQuery?.matches === true ? `dark` : `light`);
 darkQuery?.addEventListener(`change`, (event) => {
     system.value = event.matches ? `dark` : `light`;
 });
+/** What System is where nothing stands around the app to follow, whatever the engine says: set by web's skins/useSkin.ts on
+ *  Intentic OS. */
+const ownSystem = ref<ColorScheme>();
 
 // A SCHEME THE WINDOW IS HANDED rather than one this page keeps. The desktop app's own faces (its setup card, its close
 // question) are handed the workspace's scheme by the binary before they paint (`face_init_script` in windows.rs), and
@@ -62,7 +65,7 @@ const choice = computed(() => stored.value ?? fallback.value);
 /** The scheme actually on screen; `system` resolved, and read-only because the way to change it is `set`. */
 const scheme: ComputedRef<ColorScheme> = computed(() => {
     const asked = given.value ?? choice.value;
-    return asked === `system` ? system.value : asked;
+    return asked === `system` ? (ownSystem.value ?? system.value) : asked;
 });
 
 /** The scheme the window was handed, undefined while the setting decides. */
@@ -87,5 +90,5 @@ const toggle = (): void => {
 };
 
 export function useTheme() {
-    return { scheme, choice, storedChoice, fallback, handed, set, hand, toggle, skinVersion };
+    return { scheme, choice, storedChoice, fallback, ownSystem, handed, set, hand, toggle, skinVersion };
 }

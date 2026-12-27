@@ -216,7 +216,7 @@ macro_rules! hosted_page {
             // longest on the launch that has no HTTP cache to open from. The two local faces have always had this;
             // the windows that wait on a network were the ones without it. In the scheme the page was last seen in,
             // never a fixed one: this window used to open on near-black under a reader who had chosen daylight.
-            .background_color(face_background(state.ui_mode()))
+            .background_color(face_background(state.worn()))
             // Windows uses either Tauri drag-drop or HTML5 drag-drop, never both.
             .disable_drag_drop_handler()
             // The windows this is actually for — see BROWSER_ARGS, and `loopbackUngated` in the init script, which

@@ -36,8 +36,10 @@ impl crate::seams::Browser for Answers {
         super::faces_changed(app);
     }
 
-    fn mode_changed(&self, app: &AppHandle) {
-        looks::mode_changed(app);
+    fn look_changed(&self, app: &AppHandle) {
+        looks::app_changed(app);
+        #[cfg(target_os = "linux")]
+        super::engine::tell_shades(app);
     }
 
     fn prefs_changed(&self, app: &AppHandle, before: &Values, changed: &Values) {

@@ -146,7 +146,7 @@ fn ensure(app: &AppHandle) -> Option<Window> {
 }
 
 fn build(app: &AppHandle) -> Option<Window> {
-    let mode = app.state::<AppState>().ui_mode();
+    let worn = app.state::<AppState>().worn();
     let screen = crate::windows::bounds::work_area(app);
     let (size, min) = crate::windows::bounds::opening_bounds(screen.map(|screen| screen.size));
     let title = if crate::machine::kiosk() {
@@ -163,7 +163,7 @@ fn build(app: &AppHandle) -> Option<Window> {
         .decorations(false)
         .shadow(true)
         // What shows before the first face has painted, in the light that face will paint in.
-        .background_color(crate::windows::mode::face_background(mode))
+        .background_color(crate::windows::mode::face_background(worn))
         // Shown with the first face (`show`), placed first, so it never appears where the platform cascaded it.
         .visible(false)
         .build();
@@ -179,7 +179,6 @@ fn build(app: &AppHandle) -> Option<Window> {
     let _ = frame.set_resizable(true);
     // Before it is first shown: the taskbar reads a window's id when it makes the window's button.
     crate::badge::own_taskbar_button(app, &frame);
-    crate::windows::mode::settle_background(&frame, mode);
     watch(app, &frame);
     if let Some(screen) = screen {
         crate::windows::bounds::place_in_work_area(&frame, screen, size);

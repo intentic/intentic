@@ -7,6 +7,7 @@
 
 use crate::client::{self, Shut};
 use crate::profiles;
+use crate::shades;
 use crate::ui::{later, on_ui};
 use crate::wire::{Area, Pane, Place, Profile, Step, Word, say};
 use cef::*;
@@ -477,12 +478,20 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let Some(window) = window {
+                shades::opened(window);
                 opened(&self.made, window);
             }
         }
 
-        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+        fn on_window_destroyed(&self, window: Option<&mut Window>) {
+            if let Some(window) = window {
+                shades::closed(window);
+            }
             closed(&self.made.label);
+        }
+
+        fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
+            shades::colour(window);
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, _active: i32) {

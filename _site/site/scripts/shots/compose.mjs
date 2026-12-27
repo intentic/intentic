@@ -1,6 +1,6 @@
-// The README's pictures: photographs of the app in a window or a phone, and drawn diagrams, each a small HTML page in the
-// app's Sunset colours, rendered at 2x. One set for both of GitHub's colour schemes, as the app and the site open in
-// Sunset whatever a reader's system says.
+// The README's pictures and the press kit's cover: photographs of the app in a window or a phone, and drawn diagrams, each a
+// small HTML page in the app's Sunset colours, rendered at 2x. One set for both of GitHub's colour schemes, as the app and the
+// site open in Sunset whatever a reader's system says.
 import { ORG_HEADLINE, ORG_PITCH } from "@intentic/site-content/site";
 import { chromium } from "playwright";
 import sharp from "sharp";
@@ -62,6 +62,27 @@ const framed = (name) => ({
     selector: ".pad",
 });
 
+/** The product in one picture, for a link to it: the lotus, the headline, and the board running off the edge before the dusk. */
+const card = ({ width, height, ...scene }) => ({
+    ...scene,
+    of: ["hero-app"],
+    resize: { width, height },
+    selector: ".card",
+    css: `
+      .card { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background-size: cover; }
+      /* The words stand on the sky's own dark, not on the sun. */
+      .card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(9 12 21 / 0.86), rgb(9 12 21 / 0.7) 42%, transparent 72%); }
+      .words { position: absolute; left: 72px; top: 92px; width: 500px; }
+      .brand { display: flex; align-items: center; gap: 12px; color: var(--ember-ink); font: 600 40px/1 "Baloo 2"; }
+      .brand .lotus { width: 46px; height: 46px; }
+      .line { margin-top: 40px; font: 600 52px/1.12 "Public Sans"; letter-spacing: -0.025em; }
+      .sub { margin-top: 24px; font: 400 22px/1.45 "Public Sans"; color: #d9ccb6; }
+      .shot { position: absolute; left: ${width / 2}px; top: 96px; }`,
+    html: async ({ raw }) => `<div class="card" style="background-image:url('${await dusk(width, height)}')">
+        <div class="words"><div class="brand"><span class="lotus">${LOTUS}</span>intentic</div><div class="line">${ORG_HEADLINE}</div><div class="sub">${ORG_PITCH}</div></div>
+        <div class="shot">${await windowFrame({ raw, name: "hero-app", width: 900 })}</div></div>`,
+});
+
 /** `of` names the photographs a scene is made of. */
 export const SCENES = [
     // The board and a plan waiting for a yes, and the same board on a phone, in front of the app's own dusk.
@@ -78,26 +99,9 @@ export const SCENES = [
             <div class="hand">${await phoneFrame({ raw, name: "phone-board", width: 236 })}</div></div>`,
     },
     // The repository's social preview, which GitHub takes by hand only (Settings, Social preview) and in no WebP.
-    {
-        name: "social",
-        of: ["hero-app"],
-        format: "jpg",
-        resize: { width: 1280, height: 640 },
-        selector: ".card",
-        css: `
-          .card { position: relative; width: 1280px; height: 640px; overflow: hidden; background-size: cover; }
-          /* The words stand on the sky's own dark, not on the sun. */
-          .card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(9 12 21 / 0.86), rgb(9 12 21 / 0.7) 42%, transparent 72%); }
-          .words { position: absolute; left: 72px; top: 92px; width: 500px; }
-          .brand { display: flex; align-items: center; gap: 12px; color: var(--ember-ink); font: 600 40px/1 "Baloo 2"; }
-          .brand .lotus { width: 46px; height: 46px; }
-          .line { margin-top: 40px; font: 600 52px/1.12 "Public Sans"; letter-spacing: -0.025em; }
-          .sub { margin-top: 24px; font: 400 22px/1.45 "Public Sans"; color: #d9ccb6; }
-          .shot { position: absolute; left: 640px; top: 96px; }`,
-        html: async ({ raw }) => `<div class="card" style="background-image:url('${await dusk(1280, 640)}')">
-            <div class="words"><div class="brand"><span class="lotus">${LOTUS}</span>intentic</div><div class="line">${ORG_HEADLINE}</div><div class="sub">${ORG_PITCH}</div></div>
-            <div class="shot">${await windowFrame({ raw, name: "hero-app", width: 900 })}</div></div>`,
-    },
+    card({ name: "social", format: "jpg", width: 1280, height: 640 }),
+    // The press kit's cover, for the field a directory shows at the head of a listing.
+    card({ name: "cover-1200x630", format: "png", width: 1200, height: 630, kit: true }),
     // Three phones: the board, an agent's report, the changes. One line a caption, so all three stand on one baseline.
     {
         name: "phones",

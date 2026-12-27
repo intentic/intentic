@@ -6,13 +6,15 @@
 //! A frame is two lengths (little endian, four bytes each), a line of JSON, and bytes that are not worth being JSON: a
 //! file, a picture, a message of the DevTools protocol.
 
+mod gtk;
+
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 4;
+pub const SPEAKS: u32 = 5;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -81,6 +83,21 @@ pub struct Press {
     pub ctrl: bool,
     pub shift: bool,
     pub alt: bool,
+}
+
+/// What the engine draws of its own wears, its menus and its dialogs: each as `0xAARRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shades {
+    pub plate: u32,
+    /// A row that is pointed at, and a button.
+    pub picked: u32,
+    pub ink: u32,
+    /// Words no press does anything on.
+    pub faint: u32,
+    pub line: u32,
+    /// The button that is pressed by Return, and its words.
+    pub main: u32,
+    pub on_main: u32,
 }
 
 /// A row of a page's menu, as the app puts it together.
@@ -215,6 +232,10 @@ pub enum Order {
         ask: u64,
         #[serde(flatten)]
         reply: Reply,
+    },
+    /// In every window there is and each that comes.
+    Wear {
+        shades: Shades,
     },
     /// Whether the app is asked about each thing a web page asks for.
     Judge {
@@ -513,7 +534,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (4, "b0467aafe1920fa8")
+            (5, "1fff36dd727ec058")
         );
     }
 

@@ -11,6 +11,7 @@ mod client;
 mod menu;
 mod popup;
 mod profiles;
+mod shades;
 mod ui;
 mod windows;
 mod wire;
@@ -76,6 +77,8 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
     let screen = if is_wayland { "wayland" } else { "x11" };
     vec![
         ("ozone-platform", Some(screen.to_string())),
+        // The one the app draws with, and whose sheet it says its colours in (shades.rs); a desktop may prefer GTK 4.
+        ("gtk-version", Some("3".to_string())),
         // A page that waits behind the one before it has to draw, or it would never be seen.
         ("disable-backgrounding-occluded-windows", None),
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
@@ -406,6 +409,7 @@ fn carry_out(order: Order, bytes: &[u8]) {
                 client::inspect(browser, Some(Point { x, y }))
             });
         }
+        Order::Wear { shades } => shades::wear(shades),
         Order::Judge { on } => client::judge(on),
         Order::Others { profile, open } => profiles::others(profile, open),
         Order::Keys { web, workspace } => client::take_keys(web, workspace),

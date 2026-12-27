@@ -39,8 +39,22 @@ export const resolveLook = (scheme: string | null, skin: string | null): ThemeLo
     return { scheme: scheme === `light` || scheme === `dark` ? scheme : `system`, skin: choice };
 };
 
-export const wornSkin = (scheme: ColorScheme, skin: SkinChoice): Skin =>
-    isDarkSkin(skin) ? skin : scheme === `dark` ? LOOKS.dark.skin : LOOKS.light.skin;
+/** Whether the app is the whole screen, on Intentic OS: its own word, as it says it before a page loads. */
+export const onOwnScreen = (): boolean => window[`__INTENTIC_DESKTOP__`]?.osScreen === true;
+
+/** On Intentic OS (`own`) System is the system's own look, Sunset: the app is the whole of it, with no light of another's to
+ *  follow. The app says the same of what it draws itself (state.rs `own_look`). */
+export const systemScheme = (dark: boolean, own: boolean): ColorScheme => (own || dark ? `dark` : `light`);
+
+export const wornSkin = (scheme: ColorScheme, skin: SkinChoice, own = false): Skin => {
+    if (isDarkSkin(skin)) {
+        return skin;
+    }
+    if (scheme === `light`) {
+        return LOOKS.light.skin;
+    }
+    return own && skin === `system` ? LOOKS.sunset.skin : LOOKS.dark.skin;
+};
 
 export const themeRowValue = (scheme: SchemeChoice, choice: SkinChoice, skin: Skin): ThemeRow => {
     if (scheme === `system` && choice === `system`) {

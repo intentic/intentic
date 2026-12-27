@@ -2,6 +2,7 @@
 //! draws its frame, and its title says whose page is in it.
 
 use crate::client::asked_area;
+use crate::shades;
 use crate::ui::{lent, text};
 use crate::wire::Area;
 use cef::*;
@@ -32,6 +33,7 @@ wrap_window_delegate! {
             let (Some(window), Some(view)) = (window, self.view.borrow().clone()) else {
                 return;
             };
+            shades::opened(window);
             window.set_to_fill_layout();
             window.add_child_view(Some(&mut View::from(&view)));
             window.center_window(Some(&size(&self.area)));
@@ -39,8 +41,15 @@ wrap_window_delegate! {
             view.request_focus();
         }
 
-        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+        fn on_window_destroyed(&self, window: Option<&mut Window>) {
+            if let Some(window) = window {
+                shades::closed(window);
+            }
             self.view.take();
+        }
+
+        fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
+            shades::colour(window);
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {

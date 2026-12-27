@@ -9,7 +9,7 @@ use crate::setup_link::{Source, WindowVerb};
 use crate::state::AppState;
 use crate::windows::bounds::Frame;
 use crate::windows::scripts::PageIn;
-use crate::windows::{bounds, chrome, close, hosted, local_pages, mode};
+use crate::windows::{bounds, chrome, close, hosted, local_pages, mode, toolkit};
 use intentic_browser_wire::{Area, Order, Pane, Place, Press, Reply};
 use tauri::{AppHandle, Manager, PhysicalSize, Url, WindowEvent};
 
@@ -161,9 +161,13 @@ pub fn close(app: &AppHandle, label: &str) {
 
 /// What is seen of a window before its page has drawn, in the light that page will draw in.
 pub fn ground(app: &AppHandle) -> u32 {
-    let tauri::window::Color(red, green, blue, _) =
-        mode::face_background(app.state::<AppState>().ui_mode());
-    u32::from_be_bytes([0xFF, red, green, blue])
+    0xFF00_0000 | mode::palette(app.state::<AppState>().worn()).canvas
+}
+
+/// The engine draws a page's menu and its dialogs itself, so it is told what the reader's look is made of.
+pub fn tell_shades(app: &AppHandle) {
+    let shades = toolkit::shades(app.state::<AppState>().worn());
+    send(app, Order::Wear { shades });
 }
 
 /// Lays the pages of window `label` as the stage has them (stage.rs).

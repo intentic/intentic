@@ -15,6 +15,11 @@
 /* THE ENTRY SKIN — what /setup was wearing when it handed this window the install. */
 @import "../../../_shared/entry-css/entry.css";
 
+/* THE LOOKS a card is handed (windows/mode.rs), as the editor under it wears them. */
+@import "../../web/src/skins/sanctum.css";
+@import "../../web/src/skins/sunset.css";
+@import "../../web/src/skins/silver.css";
+
 /* Both trees named explicitly: the kit lives outside this app, and this app's own sources are scanned from more
    than one vite root (the launcher's, and preview/'s). */
 @source "../../../_editor/ui/src/**/*.{ts,html,vue}";

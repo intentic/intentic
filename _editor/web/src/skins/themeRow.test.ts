@@ -1,5 +1,5 @@
 import type { SchemeChoice } from "@intentic/ui";
-import { type SkinChoice, THEME_ROW, type ThemeRow, themeRowLook, themeRowValue, wornSkin } from "./themeRow";
+import { type SkinChoice, systemScheme, THEME_ROW, type ThemeRow, themeRowLook, themeRowValue, wornSkin } from "./themeRow";
 
 const rowFor = (scheme: SchemeChoice, skin: SkinChoice, os: "light" | "dark" = `light`): ThemeRow =>
     themeRowValue(scheme, skin, wornSkin(scheme === `system` ? os : scheme, skin));
@@ -31,5 +31,14 @@ describe(`what a press stores`, () => {
             expect(rowFor(scheme, skin, `light`)).toBe(row);
             expect(rowFor(scheme, skin, `dark`)).toBe(row);
         }
+    });
+});
+
+describe(`System on Intentic OS`, () => {
+    it(`is Sunset, and still reads as System in the row`, () => {
+        const scheme = systemScheme(false, true);
+        expect(scheme).toBe(`dark`);
+        expect(wornSkin(scheme, `system`, true)).toBe(`sanctum-sunset`);
+        expect(themeRowValue(`system`, `system`, wornSkin(scheme, `system`, true))).toBe(`system`);
     });
 });

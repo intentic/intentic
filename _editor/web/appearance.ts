@@ -1,17 +1,22 @@
 // Runs before stylesheets and Vue. Vite inlines only the branches for this page (vite.appearance.ts).
 import { isLocale, LOCALE_KEY, negotiate } from "@intentic/ui/locales";
 import { deviceKey, peekSetting, removeStoredValue, storedValue, storeValue } from "@intentic/ui/storage";
-import { lookName, resolveLook, themeRowLook, wornSkin, type ThemeRow } from "./src/skins/themeRow";
+import { lookName, onOwnScreen, resolveLook, systemScheme, themeRowLook, wornSkin, type ThemeRow } from "./src/skins/themeRow";
 
-declare const APPEARANCE_PAGE: "web" | "local" | "browser" | "sandbox" | "copy" | "offline" | "demo";
+// `card` is a card of the desktop app's own (its index.html), which is handed what it wears and keeps nothing.
+declare const APPEARANCE_PAGE: "web" | "local" | "browser" | "sandbox" | "copy" | "offline" | "demo" | "card";
 declare global {
     interface Window {
         __INTENTIC_LOOK__?: unknown;
+        __INTENTIC_MODE__?: unknown;
+        /** Paints a card that is up again, in what the app has just set (windows/mode.rs `wear_script`). */
+        __INTENTIC_WEAR__?: () => void;
     }
 }
 
 const root = document.documentElement;
 const hero = APPEARANCE_PAGE === `demo` && window.name === `intentic-demo-hero`;
+const ownScreen = onOwnScreen();
 const profileKey = deviceKey(`ui-profile`);
 const schemeKey = `ui-color-scheme`;
 const skinKey = `ui-skin`;
@@ -107,6 +112,9 @@ const initialLook = () => {
     let scheme = peekSetting(schemeKey);
     let skin = peekSetting(skinKey);
     const desktop = lookName(window[`__INTENTIC_LOOK__`]);
+    if (APPEARANCE_PAGE === `card`) {
+        return desktop ? themeRowLook(desktop) : resolveLook(null, null);
+    }
     if (desktop && APPEARANCE_PAGE !== `demo` && APPEARANCE_PAGE !== `copy`) {
         if (APPEARANCE_PAGE === `offline`) {
             return themeRowLook(desktop);
@@ -119,7 +127,10 @@ const initialLook = () => {
             !skin.fromAccount &&
             (scheme.value === undefined || scheme.value === `light`) &&
             (skin.value === undefined || skin.value === `none`);
-        if ((scheme.value === undefined && skin.value === undefined) || seeded) {
+        // The default is kept as nobody's choice, or the next one would never reach this page. So is System, which was the
+        // default until 2026-12-26 and which the app may hold from then.
+        const picked = desktop !== `system` && desktop !== `sunset`;
+        if ((picked && scheme.value === undefined && skin.value === undefined) || seeded) {
             saveLook(desktop);
             // Storage can be read-only. Paint what the running editor will read.
             scheme = peekSetting(schemeKey);
@@ -129,11 +140,16 @@ const initialLook = () => {
     return resolveLook(scheme.value ?? null, skin.value ?? null);
 };
 
-const look = initialLook();
+let look = initialLook();
 const os = window.matchMedia?.(`(prefers-color-scheme: dark)`);
+/** What System is now: as the app says on a card, else as the system does. */
+const systemMode = () => {
+    const said = APPEARANCE_PAGE === `card` ? window[`__INTENTIC_MODE__`] : undefined;
+    return said === `dark` || said === `light` ? said : systemScheme(os?.matches === true, ownScreen);
+};
 const paint = (): void => {
-    const mode = look.scheme === `system` ? (os?.matches ? `dark` : `light`) : look.scheme;
-    const skin = wornSkin(mode, look.skin);
+    const mode = look.scheme === `system` ? systemMode() : look.scheme;
+    const skin = wornSkin(mode, look.skin, ownScreen);
     if (APPEARANCE_PAGE === `offline`) {
         root.setAttribute(`data-look`, skin === `none` ? `light` : skin);
         return;
@@ -155,6 +171,12 @@ const paint = (): void => {
     }
 };
 paint();
+if (APPEARANCE_PAGE === `card`) {
+    window[`__INTENTIC_WEAR__`] = () => {
+        look = initialLook();
+        paint();
+    };
+}
 if (APPEARANCE_PAGE === `offline` && look.scheme === `system`) {
     os?.addEventListener?.(`change`, paint);
 }

@@ -338,6 +338,13 @@ pub fn tell_blocker(app: &AppHandle) {
     }
 }
 
+/// What the engine draws itself, told again where the reader's look changed.
+pub fn tell_shades(app: &AppHandle) {
+    if is_running(app) {
+        window::tell_shades(app);
+    }
+}
+
 /// The keys that are the browser's, told again where a sandbox came or went (keys.rs, `is_taken`).
 pub fn tell_keys(app: &AppHandle) {
     if is_running(app) {

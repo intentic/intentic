@@ -198,6 +198,7 @@ pub fn came_up(app: &AppHandle, chromium: &str, speaks: u32) {
     }
     process.changed.notify_all();
     super::window::tell_keys(app);
+    super::window::tell_shades(app);
     super::tell_blocker(app);
 }
 

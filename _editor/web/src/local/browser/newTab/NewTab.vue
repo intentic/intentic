@@ -123,9 +123,15 @@ const width = computed(() => {
 </template>
 
 <style scoped>
-/* Words standing on the picture carry a halo of the scheme's own ground, as the board's do (skins/wallpapers.css). */
+/* Words standing on the picture carry a halo of the scheme's own ground, and each is a step up in ink, as a lane's are on
+   the board (skins/wallpapers.css, skins/sunset.css `.lane-words`). A glyph on a plate of its own keeps its ink. */
 .new-tab {
+    --color-muted: var(--role-content);
     text-shadow: var(--wallpaper-ink-shadow, none);
+}
+
+.new-tab :deep(.bg-card) {
+    --color-muted: var(--role-muted);
 }
 
 .new-tab :deep(.p-button) {

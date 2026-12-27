@@ -11,9 +11,9 @@ use super::super::{Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{answer, answer_with, moved, protocol, send, window, with_page};
 use crate::setup_link::Source;
-use crate::state::AppState;
+use crate::state::{AppState, Worn};
 use crate::windows::scripts::PageIn;
-use crate::windows::{hosted, local_pages};
+use crate::windows::{hosted, local_pages, mode};
 use intentic_browser_wire as wire;
 use intentic_browser_wire::{Order, Profile, Reply, Word};
 use serde_json::{json, Value};
@@ -872,8 +872,8 @@ fn come_to(
     });
 }
 
-/// What is shown where no page came: which one, and what the engine calls the reason. Pure.
-fn nothing_came(url: &str, reason: &str) -> String {
+/// What is shown where no page came: which one, and what the engine calls the reason, in the reader's look. Pure.
+fn nothing_came(url: &str, reason: &str, worn: Worn) -> String {
     let safe = |text: &str| {
         text.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -891,11 +891,20 @@ fn nothing_came(url: &str, reason: &str) -> String {
         }
         _ => "The page could not be opened.",
     };
+    let mode::Palette {
+        canvas,
+        ink,
+        muted,
+        picked,
+        ..
+    } = mode::palette(worn);
     format!(
-        "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><title>{host}</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem}}h1{{font-size:1.25rem;font-weight:600}}\
-         p{{opacity:.75}}code{{font-size:.8rem;opacity:.6}}button{{font:inherit;padding:.4rem 1rem;border-radius:.5rem;border:1px solid;background:none;color:inherit;cursor:pointer}}</style>\
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"{scheme}\"><title>{host}</title>\
+         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;background:#{canvas:06x};color:#{ink:06x}}}\
+         h1{{font-size:1.25rem;font-weight:600}}p,code{{color:#{muted:06x}}}code{{font-size:.8rem}}\
+         button{{font:inherit;padding:.4rem 1rem;border-radius:.5rem;border:0;background:#{picked:06x};color:#{ink:06x};cursor:pointer}}</style>\
          <h1>{host}</h1><p>{why}</p><p><button onclick=\"location.reload()\">Try again</button></p><code>{reason}</code>",
+        scheme = worn.mode.id(),
         host = safe(&host),
         reason = safe(reason),
     )
@@ -903,7 +912,10 @@ fn nothing_came(url: &str, reason: &str) -> String {
 
 /// The engine draws nothing where no page came.
 fn failed(app: &AppHandle, id: u32, url: &str, reason: &str) {
-    let (app, html) = (app.clone(), nothing_came(url, reason));
+    let (app, html) = (
+        app.clone(),
+        nothing_came(url, reason, app.state::<AppState>().worn()),
+    );
     tauri::async_runtime::spawn(async move {
         if let Ok(frame) = document(&app, id, PAGE).await {
             let given = json!({ "frameId": frame, "html": html });
@@ -1175,6 +1187,7 @@ pub fn downloads(app: &AppHandle, ask: u64, id: u32, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::{Look, Mode};
 
     #[test]
     fn a_ground_is_the_colour_it_says() {
@@ -1185,9 +1198,13 @@ mod tests {
     /// The address is a site's to choose, and so is the reason a page of its own might be made to read.
     #[test]
     fn nothing_of_an_address_is_read_as_a_page() {
-        let page = nothing_came("https://a.test/<script>", "<b>");
+        let worn = Worn {
+            look: Look::Sunset,
+            mode: Mode::Dark,
+        };
+        let page = nothing_came("https://a.test/<script>", "<b>", worn);
         assert!(!page.contains("<script>") && !page.contains("<b>"));
-        let odd = nothing_came("weird:<img src=x onerror=alert(1)>", "ERR_FAILED");
+        let odd = nothing_came("weird:<img src=x onerror=alert(1)>", "ERR_FAILED", worn);
         assert!(!odd.contains("<img"), "{odd}");
     }
 

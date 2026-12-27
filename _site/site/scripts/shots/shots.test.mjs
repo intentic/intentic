@@ -37,6 +37,20 @@ describe("keep", () => {
         expect(await keep(await picture({ width: 260, height: 60 }, { width: 1440, height: 880 }), target)).toBe(true);
         expect(await keep(await picture({ width: 260, height: 60 }, { width: 1440, height: 880 }), target, { force: true })).toBe(true);
     });
+
+    it("keeps an upload form's PNG in all its colours, and lets a larger change go by where told to", async () => {
+        const kit = join(folder, "kit", "board.png");
+        const sky = await sharp({ create: { width: 512, height: 64, channels: 3, noise: { type: "gaussian", mean: 128, sigma: 30 }, background: "#000000" } })
+            .png()
+            .toBuffer();
+        expect(await keep(sky, kit)).toBe(true);
+        expect(await sharp(kit).metadata()).toMatchObject({ format: "png", isPalette: false });
+
+        const board = join(folder, "kit", "fleet.png");
+        await keep(await picture({ width: 200, height: 60 }), board);
+        expect(await keep(await picture({ width: 260, height: 60 }), board, { share: 0.02 })).toBe(false);
+        expect(await keep(await picture({ width: 900, height: 60 }), board, { share: 0.02 })).toBe(true);
+    });
 });
 
 describe("pictureTime", () => {

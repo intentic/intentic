@@ -19,11 +19,11 @@
  * One card at a time: a second link while one is up opens in that card, which comes to the front. */
 
 use super::bounds::center_window_over;
-use super::mode::{face_background, face_init_script};
+use super::mode::{face_background, face_edge, face_init_script};
 use super::scripts::launch_id_script;
 use super::shown_face;
 use crate::setup_link::Source;
-use crate::state::Mode;
+use crate::state::Worn;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, PoisonError};
 use tauri::webview::{
@@ -131,14 +131,6 @@ fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
             CARD_HEIGHT.min((over.height - SMALLER_BY).max(LEAST.1)),
         ),
         None => LogicalSize::new(CARD_WIDTH, CARD_HEIGHT),
-    }
-}
-
-/// The line round the card ([`EDGE`]): a shade off the canvas the strip paints, in either light.
-fn edge_colour(mode: Option<Mode>) -> tauri::window::Color {
-    match mode {
-        Some(Mode::Dark) => tauri::window::Color(62, 57, 50, 255),
-        _ => tauri::window::Color(206, 199, 189, 255),
     }
 }
 
@@ -282,7 +274,7 @@ pub fn link_card_act(webview: Webview, act: Act) {
 }
 
 fn build(app: &AppHandle, page: Url) -> Result<(), String> {
-    let mode = app.state::<crate::state::AppState>().ui_mode();
+    let worn = app.state::<crate::state::AppState>().worn();
     let parent = shown_face(app);
     let size = size_within(super::room_over(app, parent.as_ref()));
     let builder = WindowBuilder::new(app, LINK_CARD)
@@ -295,7 +287,7 @@ fn build(app: &AppHandle, page: Url) -> Result<(), String> {
         .maximizable(false)
         .minimizable(false)
         .skip_taskbar(true)
-        .background_color(edge_colour(mode))
+        .background_color(face_edge(worn))
         .visible(false);
     // Transient for the frame, so sway floats it over the app (close.rs `owned_by`, for a window with no page).
     #[cfg(target_os = "linux")]
@@ -314,7 +306,7 @@ fn build(app: &AppHandle, page: Url) -> Result<(), String> {
     });
     let strip = window
         .add_child(
-            strip_webview(&page, mode),
+            strip_webview(&page, worn),
             LogicalPosition::new(0.0, 0.0),
             LogicalSize::new(size.width, STRIP_HEIGHT),
         )
@@ -336,12 +328,12 @@ fn build(app: &AppHandle, page: Url) -> Result<(), String> {
 }
 
 /// The strip: the app's own bundle, told what the card shows before it paints, and again once it has loaded.
-fn strip_webview(page: &Url, mode: Option<Mode>) -> WebviewBuilder<Wry> {
+fn strip_webview(page: &Url, worn: Worn) -> WebviewBuilder<Wry> {
     WebviewBuilder::new(LINK_STRIP, WebviewUrl::App("index.html".into()))
-        .background_color(face_background(mode))
+        .background_color(face_background(worn))
         .focused(false)
         .initialization_script(launch_id_script())
-        .initialization_script(face_init_script(mode))
+        .initialization_script(face_init_script(worn))
         .initialization_script(format!(
             "window.__INTENTIC_LINK__ = {};",
             serde_json::to_string(&Shown::opening(page)).unwrap_or_else(|_| "null".into())

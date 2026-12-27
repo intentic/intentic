@@ -74,8 +74,8 @@ pub trait Browser: Sync {
     fn sandboxes_changed(&self, _app: &AppHandle) {}
     /// Another of the frame's faces came up.
     fn faces_changed(&self, _app: &AppHandle) {}
-    /// The app is drawn light or dark from now on.
-    fn mode_changed(&self, _app: &AppHandle) {}
+    /// The app is in another look from now on, or in another light.
+    fn look_changed(&self, _app: &AppHandle) {}
     /// The person's preferences `changed`, from what they were before.
     fn prefs_changed(&self, _app: &AppHandle, _before: &Values, _changed: &Values) {}
     /// An update is about to replace the app, which comes up `again` after it or not.

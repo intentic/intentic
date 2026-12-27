@@ -474,6 +474,22 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await press(300, 600);
         await check("a press below it is the page's", async () => (await app.run(7, "pressed")) === 1);
         app.lay(7, true);
+        await check("a page's own menu, which GTK paints, is in the app's colours", async () => {
+            const [plate, other] = [0xff123456, 0xff654321];
+            app.send({ do: "wear", shades: { plate, picked: other, ink: other, faint: other, line: other, main: other, on_main: other } });
+            await pause(300);
+            spawnSync("xdotool", ["mousemove", String(AREA.x + 300), String(AREA.y + 300), "click", "3"], { env: { ...process.env, ...env } });
+            await pause(900);
+            const ground = seen(306, 305);
+            // GTK mixes in fractions, so a part may come out one lower.
+            const off = [0, 2, 4].map((from) => Math.abs(Number.parseInt(ground.slice(from, from + 2), 16) - Number.parseInt("123456".slice(from, from + 2), 16)));
+            spawnSync("xdotool", ["key", "Escape"], { env: { ...process.env, ...env } });
+            await pause(300);
+            if (off.some((by) => by > 1)) {
+                throw new Error(ground);
+            }
+            return true;
+        });
         app.send({ do: "keys", web: [{ code: 0x54, ctrl: true, shift: false, alt: false }], workspace: [] });
         app.send({ do: "keysTo", page: 7 });
         await pause(300);

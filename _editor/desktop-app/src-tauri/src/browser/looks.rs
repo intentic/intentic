@@ -118,16 +118,7 @@ fn on(when: When, dark: bool) -> bool {
 /// Whether a site nothing was said of is shown in the dark now.
 fn all(app: &AppHandle) -> bool {
     let when = app.state::<Browser>().looks().when();
-    let dark = match app.state::<AppState>().ui_mode() {
-        Some(mode) => mode == Mode::Dark,
-        // Nothing announced yet: as the system is, which Tauri says of a window alone.
-        None => app
-            .windows()
-            .values()
-            .next()
-            .is_some_and(|window| matches!(window.theme(), Ok(tauri::Theme::Dark))),
-    };
-    on(when, dark)
+    on(when, app.state::<AppState>().worn().mode == Mode::Dark)
 }
 
 /// What a page's script is told: the package's `Settings`.
@@ -136,9 +127,8 @@ fn settings(app: &AppHandle, private: bool) -> Value {
     json!({ "dark": { "on": all(app), "sites": sites } })
 }
 
-/// The colours a page at `address` is told its reader likes: what a site with two looks goes by. None leaves it the
-/// system's.
-pub(super) fn scheme(app: &AppHandle, address: &str, private: bool) -> Option<&'static str> {
+/// Whether the page at `address` is to be shown in the dark; none where neither its site nor every site was said so of.
+fn dark(app: &AppHandle, address: &str, private: bool) -> Option<bool> {
     let site = site_of(address)?;
     let told = app
         .state::<Browser>()
@@ -146,9 +136,16 @@ pub(super) fn scheme(app: &AppHandle, address: &str, private: bool) -> Option<&'
         .chosen
         .sites
         .of(&site, private);
-    match told {
+    told.or_else(|| all(app).then_some(true))
+}
+
+/// The colours a page at `address` is told its reader likes: what a site with two looks goes by. None leaves it the
+/// system's, which on Intentic OS's screen is this app's own light.
+pub(super) fn scheme(app: &AppHandle, address: &str, private: bool) -> Option<&'static str> {
+    match dark(app, address, private) {
         Some(dark) => Some(if dark { "dark" } else { "light" }),
-        None => all(app).then_some("dark"),
+        None if crate::machine::kiosk() => Some(app.state::<AppState>().worn().mode.id()),
+        None => None,
     }
 }
 
@@ -157,7 +154,7 @@ const GROUND: &str = "#1f1f1f";
 
 /// The colour the page at `address` comes on, where it is to be shown in the dark: what is seen there until it has.
 pub fn ground(app: &AppHandle, address: &str, private: bool) -> Option<&'static str> {
-    (scheme(app, address, private) == Some("dark")).then_some(GROUND)
+    (dark(app, address, private) == Some(true)).then_some(GROUND)
 }
 
 /// The script as a page begun now runs it. None where the app is served by the dev server, which its bundle is not in.
@@ -232,11 +229,11 @@ fn retell(app: &AppHandle) {
     }
 }
 
-/// Intentic itself turned light or dark.
-pub fn mode_changed(app: &AppHandle) {
+/// Intentic itself is in another look, light or dark.
+pub fn app_changed(app: &AppHandle) {
     let follows = app
         .try_state::<Browser>()
-        .is_some_and(|browser| browser.looks().when() == When::App);
+        .is_some_and(|browser| browser.looks().when() == When::App || crate::machine::kiosk());
     if follows {
         retell(app);
     }

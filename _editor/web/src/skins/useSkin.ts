@@ -1,9 +1,13 @@
 import { computed, ref, watch } from "vue";
 import { definePreference } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
-import { resolveLook, themeRowLook, themeRowValue, wornSkin, type SkinChoice, type ThemeRow } from "./themeRow";
+import { onOwnScreen, resolveLook, systemScheme, themeRowLook, themeRowValue, wornSkin, type SkinChoice, type ThemeRow } from "./themeRow";
 
 const theme = useTheme();
+const ownScreen = onOwnScreen();
+if (ownScreen) {
+    theme.ownSystem.value = systemScheme(false, ownScreen);
+}
 const stored = definePreference<string | null>({
     key: `ui-skin`,
     read: (raw) => raw,
@@ -24,7 +28,7 @@ watch(
 const given = ref<SkinChoice>();
 const handed = computed(() => given.value);
 const choice = computed(() => look.value.skin);
-const skin = computed(() => wornSkin(theme.scheme.value, given.value ?? choice.value));
+const skin = computed(() => wornSkin(theme.scheme.value, given.value ?? choice.value, ownScreen));
 const row = computed(() => themeRowValue(theme.handed.value ?? theme.choice.value, given.value ?? choice.value, skin.value));
 
 watch(

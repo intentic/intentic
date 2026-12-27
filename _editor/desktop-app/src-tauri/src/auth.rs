@@ -376,13 +376,6 @@ fn finish(
         attempt.asked_in.is_some() && in_browser.is_none(),
         via,
     );
-    // The profile decides the page's scheme before it paints (web index.html), so the app's own faces can
-    // be drawn in that light from here on rather than waiting for the page to announce it. Unless the app has seen
-    // the reader's look: the page adopts that one over the profile's (windows.rs `look_init_script`).
-    let look = app.state::<crate::state::AppState>().ui_look();
-    if let Some(mode) = early_mode(profile, look) {
-        crate::windows::mode::apply_mode(app, mode);
-    }
     // Redeemed by the workspace's page where it stands, the frame left as the reader has it: on screen, its own sign-in
     // dialog takes it in place (the web's signInDialog.ts); out of sight, it routes there out of sight. _(2026-10-26)
     // This put the workspace in the frame whatever the reader was doing, and remembered it as the face in use._
@@ -425,29 +418,6 @@ fn complete_path(
         path.push_str("&via=platform");
     }
     path
-}
-
-/// What each profile paints in — `@intentic/constants` profile.ts, `PROFILES`, whose scheme is the half of
-/// a profile this app can draw itself. `default` names no scheme of its own: it hands the browser back to the
-/// OS's, which the page reads for itself and announces a moment later, so there is nothing to apply early.
-fn mode_of_profile(profile: Option<&str>) -> Option<crate::state::Mode> {
-    match profile? {
-        "desk" => Some(crate::state::Mode::Light),
-        _ => None,
-    }
-}
-
-/// The light to draw the app's faces in before the signed-in page has said, as the profile names it: none once a page
-/// has announced the reader's look, which the page then wears instead of the profile's, so drawing the profile's
-/// daylight under it would only be a flash of the wrong light (2026-10-25).
-fn early_mode(
-    profile: Option<&str>,
-    look: Option<crate::state::Look>,
-) -> Option<crate::state::Mode> {
-    if look.is_some() {
-        return None;
-    }
-    mode_of_profile(profile)
 }
 
 #[cfg(test)]
@@ -566,31 +536,6 @@ mod tests {
             complete_path("h", "v", Some("desk"), false, Via::Link),
             "/desktop-auth/complete?handoff=h&verifier=v&profile=desk"
         );
-        assert_eq!(
-            mode_of_profile(Some("desk")),
-            Some(crate::state::Mode::Light)
-        );
-        // `default` follows the OS, which only the page can read: nothing for the binary to paint early.
-        assert_eq!(mode_of_profile(Some("default")), None);
-        assert_eq!(mode_of_profile(None), None);
-    }
-
-    /* A LOOK THE READER WAS SEEN IN OUTRANKS THE PROFILE'S, so its daylight is never painted early under sanctum. */
-    #[test]
-    fn a_seen_look_keeps_the_profiles_light_off_the_app() {
-        assert_eq!(
-            early_mode(Some("desk"), None),
-            Some(crate::state::Mode::Light)
-        );
-        assert_eq!(
-            early_mode(Some("desk"), Some(crate::state::Look::Sanctum)),
-            None
-        );
-        assert_eq!(
-            early_mode(Some("desk"), Some(crate::state::Look::System)),
-            None
-        );
-        assert_eq!(early_mode(None, None), None);
     }
 
     /* THE FRESH-INSTALL SIGN-IN (2026-11-20): Google finished in the browser eleven minutes after the press, and the

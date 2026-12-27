@@ -88,25 +88,20 @@ Competitors to name where a site asks, each with a matching `/compare/` page on 
 
 ## Assets
 
-Pre-sized for upload forms, in [`press-kit/`](press-kit/). Every file is the app in its **Light** look, so the
-kit, the card and the listing page all read as one product.
+Pre-sized for upload forms, in [`press-kit/`](press-kit/). Every file is the app in **Sunset**, its default look and the
+site's (owner's call, 2026-12-27).
 
 | File | Size | For |
 | --- | --- | --- |
 | `logo-512.png` | 512×512 | the square logo/icon field every directory has |
-| `cover-1200x630.png` | 1200×628 | OG card, cover image, "featured image" |
+| `cover-1200x630.png` | 1200×630 | OG card, cover image, "featured image" |
 | `screenshot-1-fleet-board.png` | 1500×940 | the fleet board: lead with this one |
 | `screenshot-2-review-a-diff.png` | 1500×940 | the Changes panel and a side-by-side diff |
 | `screenshot-3-capabilities.png` | 1500×940 | the capability catalogue |
 | `screenshot-4-phone.png` | 430×932 | the fleet board on a phone |
 
-**Light, not the dark skin the site defaults to.** A directory listing and a social feed are both mostly white
-paper, and the dark app reads there as a hole rather than a product. Owner's call, 2026-09-17.
-
-To recapture: `pnpm -C _site/demo dev --port 47148`, then in the browser set `ui-color-scheme=light` and
-`ui-skin=none` in `localStorage` and reload (see the `seeing-the-app` skill). Two things have to be out of any
-shot: the demo's own mode switcher (`#demo-switcher`) and the rail tooltip, which is
-`.ui-tooltip-body` and survives moving the pointer, so hide it with a stylesheet rule rather than chasing it.
+The nightly retakes the cover and the screenshots when the app has visibly changed. A listing keeps what was uploaded to it.
+By hand: `pnpm -C _site/site shots <name>`, from `KIT_SHOTS` in `_site/site/scripts/shots/catalogue.mjs`.
 
 ## Ranked targets
 

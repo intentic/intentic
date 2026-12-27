@@ -15,7 +15,7 @@
 
 use super::bounds::{card_gutter, center_over};
 use super::close::{card_background, card_edge_script, own_shadow, owned_by};
-use super::mode::{face_init_script, settle_background};
+use super::mode::face_init_script;
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::shown_face;
 use crate::setup_link::SettingsSection;
@@ -135,7 +135,7 @@ fn refit_command(pid: u32, size: LogicalSize<f64>) -> String {
 }
 
 fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), String> {
-    let mode = app.state::<crate::state::AppState>().ui_mode();
+    let worn = app.state::<crate::state::AppState>().worn();
     let size = size_within(super::room_over(app, parent));
     let handed = serde_json::to_string(&asked).map_err(|error| error.to_string())?;
     let mut builder =
@@ -149,10 +149,10 @@ fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), S
             .maximizable(false)
             .minimizable(false)
             .skip_taskbar(true)
-            .background_color(card_background(mode))
+            .background_color(card_background(worn))
             .transparent(own_shadow())
             .initialization_script(launch_id_script())
-            .initialization_script(face_init_script(mode))
+            .initialization_script(face_init_script(worn))
             .initialization_script(card_edge_script())
             .initialization_script(format!("window.__INTENTIC_SYSTEM_SETTINGS__ = {handed};"))
             .additional_browser_args(BROWSER_ARGS)
@@ -162,9 +162,6 @@ fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), S
             .map_err(|error| format!("it could not be owned by the app's window: {error}"))?;
     }
     let window = builder.build().map_err(|error| error.to_string())?;
-    if !own_shadow() {
-        settle_background(&window.as_ref().window(), mode);
-    }
     center_over(&window, parent, size);
     let _ = window.show();
     let _ = window.set_focus();

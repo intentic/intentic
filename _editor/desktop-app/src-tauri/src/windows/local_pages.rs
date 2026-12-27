@@ -2,7 +2,7 @@ use super::bounds::{opening_bounds, place_in_work_area, work_area};
 use super::chrome::{announce_frame, arm_frame_fallback, forget_chrome};
 use super::close::quit_with_last_window;
 use super::hosted::open_in_browser;
-use super::mode::{face_background, look_init_script, settle_face_background};
+use super::mode::{face_background, look_init_script};
 use super::present::Press;
 use super::scripts::{update_told, workspace_init_script, PageIn, BROWSER_ARGS};
 use super::unsaved::{ask_here, ask_page, forget_unsaved, page_started, CloseTurn, UNSAVED};
@@ -48,7 +48,7 @@ macro_rules! bundle_page {
         let state = app.state::<AppState>();
         let [told, look, prefs] = init_scripts(app, $at);
         $builder
-            .background_color(face_background(state.ui_mode()))
+            .background_color(face_background(state.worn()))
             // Drops land in the page: the explorer copies a dragged file into the folder, as the workspace does.
             .disable_drag_drop_handler()
             .additional_browser_args(BROWSER_ARGS)
@@ -306,7 +306,6 @@ pub fn show_home_face(
     let face = crate::frame::add_face(app, HOME, builder)
         .ok_or_else(|| format!("the window for {title} did not open"))?;
     crate::frame::set_title(app, HOME, title);
-    settle_face_background(&face, app.state::<AppState>().ui_mode());
     arm_frame_fallback(app, HOME);
     // Built for work it runs out of sight (local.rs `open_home_hidden_later`), it stays where `add_face` put it. Asked for,
     // it is drawn once its page has drawn something, when that would replace the workspace on screen (`when_drawn`).

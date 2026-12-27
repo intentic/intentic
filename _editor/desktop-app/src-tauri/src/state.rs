@@ -80,12 +80,7 @@ impl Mode {
     }
 }
 
-/// The scheme to draw the app's own windows in ([`AppState::ui_mode`]). Pure.
-fn opening_mode(announced: Option<Mode>, kiosk: bool) -> Option<Mode> {
-    announced.or(kiosk.then_some(Mode::Dark))
-}
-
-/// The look the reader keeps, as the editor's Theme row names it (web `skins/themeRow.ts`): one of four,
+/// The look the reader keeps, as the editor's Theme row names it (web `skins/themeRow.ts`): one of five,
 /// where [`Mode`] is only the light it resolves to. Kept because the app's pages live on different origins — the
 /// workspace on the platform's, every local window and the sandbox face on the app's own bundle — and each origin has
 /// a storage of its own: a look chosen in one was nothing to the next, so a first sandbox opened in the light of an
@@ -126,6 +121,38 @@ impl Look {
             Look::Sunset => "sunset",
         }
     }
+}
+
+/// What the app draws of its own beside the reader's pages: the look, and the light it resolves to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Worn {
+    pub look: Look,
+    pub mode: Mode,
+}
+
+/// `look` where the app is the whole system (`kiosk`, Intentic OS's screen): there System is the system's own look, Sunset,
+/// with no light of another's to follow. The editor's pages have the same rule (web `skins/themeRow.ts`). Pure.
+fn own_look(look: Look, kiosk: bool) -> Look {
+    if kiosk && look == Look::System {
+        Look::Sunset
+    } else {
+        look
+    }
+}
+
+/// What is worn where a page last announced `mode` and `look`: until one has, Sunset, which every page opens in. Pure.
+fn worn(mode: Option<Mode>, look: Option<Look>) -> Worn {
+    let look = match look {
+        Some(look) => look,
+        None if mode == Some(Mode::Light) => Look::Light,
+        None => Look::Sunset,
+    };
+    let mode = match look {
+        Look::System => mode.unwrap_or(Mode::Light),
+        Look::Light => Mode::Light,
+        Look::Dark | Look::Sanctum | Look::Silver | Look::Sunset => Mode::Dark,
+    };
+    Worn { look, mode }
 }
 
 /// Which of the app's two faces the user was last seen choosing: the workspace (the hosted editor) or Home (the
@@ -542,10 +569,10 @@ impl AppState {
         self.owners.lock().unwrap().clone()
     }
 
-    /// The announced scheme. On Intentic OS's own screen, before any page has said, the dark of Sunset: every page opens
-    /// in that look, and no desktop around the app has a light of its own to follow.
-    pub fn ui_mode(&self) -> Option<Mode> {
-        opening_mode(*self.ui_mode.lock().unwrap(), crate::machine::kiosk())
+    /// What the app's own windows are drawn in ([`worn`]).
+    pub fn worn(&self) -> Worn {
+        let mode = *self.ui_mode.lock().unwrap();
+        worn(mode, self.ui_look())
     }
 
     /// Remember the scheme the workspace announced. Written only when it changed: the page says it on every
@@ -560,8 +587,10 @@ impl AppState {
         true
     }
 
+    /// The look a page last announced, which the next page built is handed ([`own_look`]).
     pub fn ui_look(&self) -> Option<Look> {
-        *self.ui_look.lock().unwrap()
+        let held = *self.ui_look.lock().unwrap();
+        held.map(|look| own_look(look, crate::machine::kiosk()))
     }
 
     /// Remember the look a page announced beside its scheme. Written only when it changed, as the scheme is.
@@ -980,24 +1009,49 @@ mod tests {
     }
 
     #[test]
-    fn intentic_os_opens_dark_until_a_page_says_otherwise() {
-        assert_eq!(opening_mode(None, true), Some(Mode::Dark));
-        assert_eq!(opening_mode(Some(Mode::Light), true), Some(Mode::Light));
-        assert_eq!(opening_mode(None, false), None, "elsewhere the system says");
+    fn what_no_page_has_said_is_sunset_and_a_picked_look_is_itself() {
+        let is = |look, mode| Worn { look, mode };
+        assert_eq!(worn(None, None), is(Look::Sunset, Mode::Dark));
+        assert_eq!(
+            worn(Some(Mode::Light), Some(Look::System)),
+            is(Look::System, Mode::Light)
+        );
+        assert_eq!(
+            worn(Some(Mode::Dark), Some(Look::Silver)),
+            is(Look::Silver, Mode::Dark)
+        );
+        assert_eq!(
+            worn(Some(Mode::Light), None),
+            is(Look::Light, Mode::Light),
+            "a page that names no look is light in Light"
+        );
+    }
+
+    /* A COMPUTER SET UP WHILE SYSTEM WAS THE DEFAULT still holds it, and Intentic OS has no system but the app. */
+    #[test]
+    fn system_on_intentic_os_is_its_own_look() {
+        assert_eq!(own_look(Look::System, true), Look::Sunset);
+        assert_eq!(own_look(Look::System, false), Look::System);
+        assert_eq!(own_look(Look::Light, true), Look::Light);
+        assert_eq!(
+            worn(Some(Mode::Light), Some(own_look(Look::System, true))).mode,
+            Mode::Dark,
+            "whatever light the page resolved it to then"
+        );
     }
 
     #[test]
     fn the_ui_mode_is_kept_across_launches_and_written_only_on_change() {
         let dir = std::env::temp_dir().join(format!("intentic-mode-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("temp config dir");
-        assert_eq!(state_in(&dir).ui_mode(), None);
+        assert_eq!(state_in(&dir).worn().mode, Mode::Dark);
         let state = state_in(&dir);
         assert!(state.remember_ui_mode(Mode::Light));
         assert!(
             !state.remember_ui_mode(Mode::Light),
             "same answer, nothing to write"
         );
-        assert_eq!(state_in(&dir).ui_mode(), Some(Mode::Light));
+        assert_eq!(state_in(&dir).worn().mode, Mode::Light);
         assert_eq!(Mode::parse("dark"), Some(Mode::Dark));
         assert_eq!(Mode::parse("sepia"), None);
         let _ = std::fs::remove_dir_all(&dir);

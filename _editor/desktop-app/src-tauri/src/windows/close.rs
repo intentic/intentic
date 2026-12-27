@@ -1,5 +1,5 @@
 use super::bounds::{card_gutter, center_over, confirm_window, window_on_screen};
-use super::mode::{face_background, face_init_script, settle_background};
+use super::mode::{face_background, face_init_script};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::unsaved::forget_unsaved;
 use super::{folder_window_on_screen, shown_face};
@@ -119,7 +119,7 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
     } else {
         face.filter(window_on_screen)
     };
-    let mode = app.state::<crate::state::AppState>().ui_mode();
+    let worn = app.state::<crate::state::AppState>().worn();
     let opening = confirm_window();
     let mut builder =
         WebviewWindowBuilder::new(app, CONFIRM_CLOSE, WebviewUrl::App("index.html".into()))
@@ -140,10 +140,10 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             // The frame between "window mapped" and "webview painted", which is white by default and reads as
             // a flash on a dark dialog — the exact impression of malfunction this whole change is about. Clear
             // where the card draws its own shadow: nothing is drawn until the card is.
-            .background_color(card_background(mode))
+            .background_color(card_background(worn))
             .transparent(own_shadow())
             .initialization_script(launch_id_script())
-            .initialization_script(face_init_script(mode))
+            .initialization_script(face_init_script(worn))
             .initialization_script(card_edge_script())
             .initialization_script(card)
             // Nothing here reaches loopback. It carries the arguments so every window in this process agrees
@@ -166,9 +166,6 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             super::quit_card::gone();
         }
     });
-    if !own_shadow() {
-        settle_background(&window.as_ref().window(), mode);
-    }
     center_over(&window, parent.as_ref(), opening);
     let _ = window.show();
     let _ = window.set_focus();
@@ -196,11 +193,11 @@ pub(super) fn card_edge_script() -> &'static str {
 
 /// What the card's window shows before its page paints: the canvas the card will paint, or nothing at all where the
 /// window is transparent around a card that draws its own shadow.
-pub(super) fn card_background(mode: Option<crate::state::Mode>) -> tauri::window::Color {
+pub(super) fn card_background(worn: crate::state::Worn) -> tauri::window::Color {
     if own_shadow() {
         tauri::window::Color(0, 0, 0, 0)
     } else {
-        face_background(mode)
+        face_background(worn)
     }
 }
 

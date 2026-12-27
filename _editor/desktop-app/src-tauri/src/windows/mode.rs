@@ -1,18 +1,18 @@
 use super::close::CONFIRM_CLOSE;
-use crate::state::{AppState, Look, Mode};
-use tauri::{AppHandle, Manager, Webview, Window};
+use crate::state::{AppState, Look, Mode, Worn};
+use tauri::window::Color;
+use tauri::{AppHandle, Manager};
 
-/* THE APP'S OWN FACES ARE DRAWN IN THE WORKSPACE'S LIGHT. */
+/* THE APP'S OWN WINDOWS WEAR THE READER'S LOOK. */
 
-/// What the two local pages read before they paint (their index.html): the scheme the workspace was last
-/// seen in, or nothing, in which case the page follows the OS. Absent rather than defaulted on purpose — a
-/// binary that always said "dark" is how a reader who chose the light look got a dark card in the middle
-/// of a light workspace.
-pub(super) fn face_init_script(mode: Option<Mode>) -> String {
-    match mode {
-        Some(mode) => format!("window.__INTENTIC_MODE__ = \"{}\";", mode.id()),
-        None => String::new(),
-    }
+/// What a card of the app's reads before it paints (index.html, whose script is the web's appearance.ts): the look, and
+/// the light that look is in now.
+pub(super) fn face_init_script(worn: Worn) -> String {
+    format!(
+        "window.__INTENTIC_MODE__ = \"{}\"; window.__INTENTIC_LOOK__ = \"{}\";",
+        worn.mode.id(),
+        worn.look.id()
+    )
 }
 
 /// What every page of the editor the app builds reads before it paints (web index.html, the app's local.html and
@@ -25,96 +25,150 @@ pub(super) fn look_init_script(look: Option<Look>) -> String {
     }
 }
 
-/// The frame between "window mapped" and the page's first paint, in the same light the page will paint in.
-/// Mirrors `--color-canvas` (@intentic/ui semantic-colors.css) in each scheme. Nothing announced means light,
-/// the same answer the pages themselves reach when the OS will not say — and [`settle_background`] corrects it
-/// to the OS's own before the window is ever shown.
-pub(crate) fn face_background(mode: Option<Mode>) -> tauri::window::Color {
-    match mode {
-        Some(Mode::Dark) => tauri::window::Color(15, 13, 10, 255),
-        _ => tauri::window::Color(244, 241, 236, 255),
+/// The colours of a look, each `0xRRGGBB`, for what no sheet of the web's reaches: the frame of a window before its page
+/// paints, the engine's own menus and dialogs, and what stands where no page came. They are what the sheets resolve to
+/// (web `skins/*.css`, over @intentic/ui semantic-colors.css).
+pub(crate) struct Palette {
+    /// `--color-canvas`.
+    pub canvas: u32,
+    /// `--color-line-strong` on it.
+    pub edge: u32,
+    /// A menu or a dialog, and on it: a row that is pointed at, and a hairline.
+    pub plate: u32,
+    pub picked: u32,
+    pub line: u32,
+    pub ink: u32,
+    pub muted: u32,
+    /// What cannot be pressed now.
+    pub faint: u32,
+    /// The one button a dialog is about, and its words.
+    pub main: u32,
+    pub on_main: u32,
+}
+
+pub(crate) fn palette(worn: Worn) -> Palette {
+    match (worn.look, worn.mode) {
+        (Look::Sunset, _) => Palette {
+            canvas: 0x090c15,
+            edge: 0x252937,
+            plate: 0x1e2433,
+            picked: 0x2f3649,
+            line: 0x363d50,
+            ink: 0xefe3cd,
+            muted: 0xb7a68d,
+            faint: 0x8d816e,
+            main: 0xcfc3ae,
+            on_main: 0x1d160e,
+        },
+        (Look::Silver, _) => Palette {
+            canvas: 0x18191a,
+            edge: 0x2f3031,
+            plate: 0x2f3032,
+            picked: 0x3d3e40,
+            line: 0x444546,
+            ink: 0xe0e1e2,
+            muted: 0xb3b4b6,
+            faint: 0x7f8183,
+            main: 0xdbdcde,
+            on_main: 0x18191b,
+        },
+        (_, Mode::Dark) => Palette {
+            canvas: 0x0f0d0a,
+            edge: 0x342a1a,
+            plate: 0x282421,
+            picked: 0x37332e,
+            line: 0x483c2c,
+            ink: 0xefe3cd,
+            muted: 0xb7a68d,
+            faint: 0x8b7c67,
+            main: 0xcfc3ae,
+            on_main: 0x1d160e,
+        },
+        (_, Mode::Light) => Palette {
+            canvas: 0xf5ede7,
+            edge: 0xc7c1be,
+            plate: 0xfaf2ec,
+            picked: 0xe9e2db,
+            line: 0xded9d6,
+            ink: 0x29201a,
+            muted: 0x62564e,
+            faint: 0x9a8c81,
+            main: 0xe48233,
+            on_main: 0x29201a,
+        },
     }
 }
 
-/// The OS's light, which Tauri answers only per WINDOW — there is no system-wide getter, so the true answer
-/// does not exist until a window has been built. The frame and every local window are built hidden and placed before
-/// they are shown, so re-pointing the pre-paint frame here still lands before anything is on screen. Only consulted
-/// when the workspace has announced no scheme of its own: what it announced outranks the OS, since the card
-/// stands in the middle of that workspace.
-pub(crate) fn settle_background(window: &Window, mode: Option<Mode>) {
-    if os_says_dark(window, mode) {
-        let _ = window.set_background_color(Some(face_background(Some(Mode::Dark))));
-    }
+fn opaque(colour: u32) -> Color {
+    let [_, red, green, blue] = colour.to_be_bytes();
+    Color(red, green, blue, 255)
 }
 
-/// [`settle_background`] for a face, whose webview paints its own background over the frame's until its page has.
-pub(super) fn settle_face_background(face: &Webview, mode: Option<Mode>) {
-    if os_says_dark(&face.window(), mode) {
-        let _ = face.set_background_color(Some(face_background(Some(Mode::Dark))));
-    }
+/// The frame between "window mapped" and the page's first paint, in the ground the page will paint.
+pub(crate) fn face_background(worn: Worn) -> Color {
+    opaque(palette(worn).canvas)
 }
 
-fn os_says_dark(window: &Window, mode: Option<Mode>) -> bool {
-    mode.is_none() && matches!(window.theme(), Ok(tauri::Theme::Dark))
+/// The line round a window of the app's that has neither a shadow nor room for one, as the cards draw it themselves
+/// (styles.css `data-card-edge`).
+pub(super) fn face_edge(worn: Worn) -> Color {
+    opaque(palette(worn).edge)
 }
 
-/// A page announced its scheme and, from a page that knows it, the look it is in: the look is what the next page built
-/// adopts (`look_init_script`), the scheme what the app's own faces are drawn in.
+/// A page announced its scheme and, from a page that knows it, the look it is in: remembered for the next page built,
+/// which adopts it (`look_init_script`), and put on what of the app's own is up: the close question and the system
+/// settings, which stand over that very window.
 pub(super) fn announced(app: &AppHandle, mode: Mode, look: Option<Look>) {
+    let state = app.state::<AppState>();
+    let before = state.worn();
     if let Some(look) = look {
-        app.state::<AppState>().remember_ui_look(look);
+        state.remember_ui_look(look);
     }
-    apply_mode(app, mode);
-}
-
-/// The page announced its scheme, or the sign-in handoff implied one: remember it, and repaint the close question and
-/// the system settings if they are up, since they are built from the app's own bundle and drawn in the light of the
-/// window they stand over.
-pub fn apply_mode(app: &AppHandle, mode: Mode) {
-    let state = app.state::<crate::state::AppState>();
-    if !state.remember_ui_mode(mode) {
+    state.remember_ui_mode(mode);
+    let worn = state.worn();
+    if worn == before {
         return;
     }
-    crate::seams::browser().mode_changed(app);
+    crate::seams::browser().look_changed(app);
+    #[cfg(target_os = "linux")]
+    super::toolkit::wear(app);
     for label in [CONFIRM_CLOSE, crate::labels::SYSTEM_SETTINGS] {
         if let Some(window) = app.get_webview_window(label) {
-            let _ = window.set_background_color(Some(super::close::card_background(Some(mode))));
-            let _ = window.eval(mode_script(mode));
+            let _ = window.set_background_color(Some(super::close::card_background(worn)));
+            let _ = window.eval(wear_script(worn));
         }
     }
 }
 
-/// What the running page does with a scheme that arrived after it painted — the same attribute its own
-/// pre-paint script sets, flipped in place.
-fn mode_script(mode: Mode) -> String {
-    match mode {
-        Mode::Dark => "document.documentElement.setAttribute('data-mode', 'dark');".to_string(),
-        Mode::Light => "document.documentElement.removeAttribute('data-mode');".to_string(),
-    }
+/// What a card that is up does with a look that came after it painted: its own script paints again (appearance.ts).
+fn wear_script(worn: Worn) -> String {
+    format!("{} window.__INTENTIC_WEAR__?.();", face_init_script(worn))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /* WHAT THE LOCAL PAGES READ BEFORE THEY PAINT, and what flips them afterwards. */
+    const SUNSET: Worn = Worn {
+        look: Look::Sunset,
+        mode: Mode::Dark,
+    };
+    const PAPER: Worn = Worn {
+        look: Look::System,
+        mode: Mode::Light,
+    };
+
+    /* WHAT THE CARDS READ BEFORE THEY PAINT, and what changes them afterwards. */
     #[test]
-    fn a_known_mode_is_handed_to_the_page_and_an_unknown_one_leaves_it_to_the_os() {
+    fn a_card_is_handed_the_look_and_its_light() {
         assert_eq!(
-            face_init_script(Some(Mode::Light)),
-            "window.__INTENTIC_MODE__ = \"light\";"
+            face_init_script(SUNSET),
+            "window.__INTENTIC_MODE__ = \"dark\"; window.__INTENTIC_LOOK__ = \"sunset\";"
         );
         assert_eq!(
-            face_init_script(Some(Mode::Dark)),
-            "window.__INTENTIC_MODE__ = \"dark\";"
+            wear_script(PAPER),
+            "window.__INTENTIC_MODE__ = \"light\"; window.__INTENTIC_LOOK__ = \"system\"; window.__INTENTIC_WEAR__?.();"
         );
-        assert_eq!(
-            face_init_script(None),
-            "",
-            "nothing said means the page asks the OS"
-        );
-        assert!(mode_script(Mode::Dark).contains("setAttribute('data-mode', 'dark')"));
-        assert!(mode_script(Mode::Light).contains("removeAttribute('data-mode')"));
     }
 
     /* THE LOOK EVERY EDITOR PAGE IS HANDED: the name its pre-paint script and the Theme row both use. */
@@ -132,19 +186,18 @@ mod tests {
     }
 
     #[test]
-    fn the_frame_behind_a_face_is_the_canvas_it_will_paint() {
-        assert_eq!(
-            face_background(Some(Mode::Dark)),
-            tauri::window::Color(15, 13, 10, 255)
-        );
-        assert_eq!(
-            face_background(Some(Mode::Light)),
-            tauri::window::Color(244, 241, 236, 255)
-        );
-        assert_eq!(
-            face_background(None),
-            face_background(Some(Mode::Light)),
-            "nothing said means light, the same answer the page reaches when the OS will not say"
-        );
+    fn the_frame_behind_a_face_is_the_canvas_of_its_look() {
+        assert_eq!(face_background(SUNSET), Color(9, 12, 21, 255));
+        assert_eq!(face_background(PAPER), Color(245, 237, 231, 255));
+        // System in the dark is Sanctum, as Dark is.
+        let dark = |look| {
+            face_background(Worn {
+                look,
+                mode: Mode::Dark,
+            })
+        };
+        assert_eq!(dark(Look::System), dark(Look::Dark));
+        assert_eq!(dark(Look::Sanctum), dark(Look::Dark));
+        assert_ne!(dark(Look::Silver), dark(Look::Dark));
     }
 }

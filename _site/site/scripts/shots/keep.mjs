@@ -13,6 +13,15 @@ const SHRINK = 3;
 const SEEN = 20;
 const SHARE = 0.001;
 
+/** What a target's extension asks for. PNG is only for upload forms, which take no WebP. */
+const encode = (image, target) => {
+    if (target.endsWith(".jpg")) {
+        return sharp(image).jpeg({ quality: 88, mozjpeg: true });
+    }
+    // An `effort` would cut it down to 256 colours, and a sky needs more.
+    return target.endsWith(".png") ? sharp(image).png({ compressionLevel: 9 }) : sharp(image).webp({ quality: QUALITY, effort: 6 });
+};
+
 const pixels = async (file, width, height) =>
     sharp(file).resize(width, height, { fit: "fill" }).flatten({ background: "#808080" }).raw().toBuffer();
 
@@ -34,10 +43,10 @@ const changedShare = async (before, after) => {
     return changed / (width * height);
 };
 
-/** Encodes `image` for `target` by its extension and writes it unless what is there still shows the same. */
-export const keep = async (image, target, { force = false } = {}) => {
-    const encoded = await (target.endsWith(".jpg") ? sharp(image).jpeg({ quality: 88, mozjpeg: true }) : sharp(image).webp({ quality: QUALITY, effort: 6 })).toBuffer();
-    if (!force && existsSync(target) && (await changedShare(readFileSync(target), encoded)) < SHARE) {
+/** Encodes `image` for `target` by its extension and writes it unless what is there still shows the same, but for `share` of it. */
+export const keep = async (image, target, { force = false, share = SHARE } = {}) => {
+    const encoded = await encode(image, target).toBuffer();
+    if (!force && existsSync(target) && (await changedShare(readFileSync(target), encoded)) < share) {
         return false;
     }
     mkdirSync(dirname(target), { recursive: true });

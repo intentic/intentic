@@ -18,4 +18,5 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - [src/main.rs](src/main.rs): the socket and what each order does.
 - [src/windows.rs](src/windows.rs): windows, pages, where they lie and who has the keyboard.
 - [src/client.rs](src/client.rs): what the engine says of a page.
+- [src/shades.rs](src/shades.rs): the app's colours, on a page's menu and its dialogs.
 - [src/assets.rs](src/assets.rs): the app's own page, served over the socket.

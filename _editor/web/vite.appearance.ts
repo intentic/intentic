@@ -4,7 +4,7 @@ import { bundleRuntimeConfig } from "./vite.runtime-config.ts";
 
 // Inline before Vite hashes the desktop page's scripts. A module or a separate request would arrive after first paint.
 const entry = fileURLToPath(new URL(`./appearance.ts`, import.meta.url));
-const marker = /<!-- intentic:appearance (web|local|browser|sandbox|copy|offline|demo) -->/u;
+const marker = /<!-- intentic:appearance (web|local|browser|sandbox|copy|offline|demo|card) -->/u;
 
 const inlineAppearance = async (html: string): Promise<string> => {
     const page = marker.exec(html)?.[1];

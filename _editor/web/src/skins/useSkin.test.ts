@@ -206,3 +206,23 @@ describe(`starting without a saved theme`, () => {
         expect(row.value).toBe(`sunset`);
     });
 });
+
+describe(`System on Intentic OS`, () => {
+    it(`is Sunset, whatever light the engine says after Light was worn`, async () => {
+        stubGlobal(`__INTENTIC_DESKTOP__`, { osScreen: true });
+        const { useSkin } = await load();
+        useSkin().setLook(`system`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
+        expect(useSkin().row.value).toBe(`system`);
+
+        useSkin().setLook(`light`);
+        expect(root().hasAttribute(`data-skin`)).toBe(false);
+        systemIs(`dark`);
+        systemIs(`light`);
+
+        useSkin().setLook(`system`);
+        expect(root().getAttribute(`data-mode`)).toBe(`dark`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-sunset`);
+        useTheme().ownSystem.value = undefined;
+    });
+});

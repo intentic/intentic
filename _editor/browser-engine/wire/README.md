@@ -10,3 +10,4 @@ What the desktop app and the program Intentic Browser's windows are in say to ea
 ## Key files
 
 - [src/lib.rs](src/lib.rs): `Order` is what the app says, `Word` what the windows say back, `About` what they need answered.
+- [src/gtk.rs](src/gtk.rs): the look as a sheet of GTK's, which both sides lay over their menus.
