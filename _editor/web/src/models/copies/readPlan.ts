@@ -36,6 +36,9 @@ export class SourceTooOld extends Error {}
 /** The other sandbox gave no answer: off, offline, or still on its way up after a wake. */
 export class SourceSilent extends Error {}
 
+/** This sandbox gave none: its own computer went offline meanwhile, which says nothing of the other one. */
+export class HereSilent extends Error {}
+
 /** Where a reading stands, for the one line that says so. */
 export type ReadingStep = `waking` | `reading`;
 
@@ -51,6 +54,11 @@ const refusalOf = (error: unknown): unknown =>
           ? new SourceTooOld(error.message, { cause: error })
           : error;
 
+const fromHere = <T>(call: Promise<T>): Promise<T> =>
+    call.catch((error: unknown) => {
+        throw error instanceof SandboxHttpError ? error : new HereSilent(errorMessage(error), { cause: error });
+    });
+
 /**
  * Reads what `source` has and how it compares with here. `asleep`: the platform says it sleeps, so it is woken, and its
  * silence is waited out for as long as a wake takes.
@@ -62,7 +70,7 @@ export const readPlan = async (
     step: (at: ReadingStep) => void,
     now: () => number = Date.now,
 ): Promise<CopyPlan> => {
-    const request = await calls.request();
+    const request = await fromHere(calls.request());
     step(source.asleep ? `waking` : `reading`);
     const until = now() + (source.asleep ? WAKE_FAST_RETRY_MS : 0);
     if (source.asleep) {
@@ -83,5 +91,5 @@ export const readPlan = async (
     };
     const offer = await offered();
     step(`reading`);
-    return calls.plan(offer, { sandboxId: source.id, name: source.name });
+    return fromHere(calls.plan(offer, { sandboxId: source.id, name: source.name }));
 };

@@ -15429,6 +15429,7 @@
             "tooOldThere": "Auf {name} läuft eine ältere Version, aus der noch nicht kopiert werden kann.",
             "updateThere": "{name} aktualisieren",
             "noAnswer": "{name} antwortet nicht. Läuft sie auf einem deiner Computer, prüfe, ob er eingeschaltet ist.",
+            "noAnswerHere": "Diese Sandbox antwortet gerade nicht.",
             "couldntRead": "Was {name} hat, ließ sich nicht lesen",
             "askedMissing": "Was du holen wolltest, hat {name} nicht. Das hier ist da.",
             "whatToCopy": "Was kopiert wird",

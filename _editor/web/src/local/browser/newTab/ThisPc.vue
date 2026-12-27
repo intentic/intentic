@@ -7,10 +7,12 @@ import { useT } from "@intentic/ui/i18n";
 import type { LocalBrowserListed } from "../../../app/environments/localHost";
 import { copyPath, getAppsPath, sandboxPath } from "../sandboxPaths";
 
-const { box, like } = defineProps<{
+const { box, like, others } = defineProps<{
     box: LocalBrowserListed;
-    /** The sandbox it can be made like; none for a person who has no other. */
+    /** The sandbox it is most likely wanted like; none where that is a guess. */
     like: LocalBrowserListed | undefined;
+    /** Whether the person has another at all. */
+    others: boolean;
 }>();
 const emit = defineEmits<{ go: [path: string] }>();
 
@@ -26,13 +28,13 @@ const t = useT();
             </span>
             <span class="flex flex-wrap items-center justify-center gap-2">
                 <Button
-                    v-if="like"
+                    v-if="others"
                     size="small"
                     tier="boring"
-                    :label="t(`local.browser.newTab.copyFrom`, { name: like.name })"
-                    @click="emit(`go`, copyPath(box.id, { from: like.id }))"
+                    :label="like ? t(`local.browser.newTab.copyFrom`, { name: like.name }) : t(`sandbox.copy.title`)"
+                    @click="emit(`go`, copyPath(box.id, { from: like?.id }))"
                 >
-                    <template #icon><SandboxLogo :image="like.image ?? null" :name="like.name" :size="16" /></template>
+                    <template v-if="like" #icon><SandboxLogo :image="like.image ?? null" :name="like.name" :size="16" /></template>
                 </Button>
                 <Button size="small" tier="boring" :label="t(`local.browser.newTab.getApp`)" @click="emit(`go`, getAppsPath(box.id))" />
             </span>

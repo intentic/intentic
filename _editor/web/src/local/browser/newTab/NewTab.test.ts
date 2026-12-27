@@ -108,6 +108,13 @@ it(`offers a PC with no apps yet what the person has elsewhere, or a new one`, (
     expect(tab.place.querySelector(`[aria-label="Pin Office PC"]`)).toBeNull();
 });
 
+it(`names no sandbox to copy from where that would be a guess`, () => {
+    const several = newTab({ sandboxes: [{ id: `shop`, name: `Shop` }, { ...MARTA, pinned: false }, OWN] });
+    several.press(`Copy from another sandbox`);
+    expect(several.went).toEqual([`/s/own1/settings/copy`]);
+    expect(newTab({ sandboxes: [OWN] }).place.textContent).not.toContain(`Copy from`);
+});
+
 it(`offers an app that is here once, from here, with the other one a press away`, () => {
     // Another source's key, the same program.
     const tab = newTab({ sandboxes: [MARTA, { ...OWN, apps: [{ ...program(`x`, `discord`), key: `flatpak:com.discordapp.Discord` }] }] });

@@ -1,10 +1,15 @@
 import type { CopyPlan } from "@intentic/sandbox-contract/schemas/sandbox-copies";
 import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
-import { type CopyCalls, readPlan, type ReadingStep, SourceSilent, SourceTooOld } from "./readPlan";
+import { type CopyCalls, HereSilent, readPlan, type ReadingStep, SourceSilent, SourceTooOld } from "./readPlan";
 
 const PLAN = { token: `plan-1` } as CopyPlan;
 
-const reading = (offers: (() => Promise<string>)[], asleep = false, paused = (_given: AbortController): void => undefined) => {
+const reading = (
+    offers: (() => Promise<string>)[],
+    asleep = false,
+    paused = (_given: AbortController): void => undefined,
+    here: Partial<CopyCalls> = {},
+) => {
     const given = new AbortController();
     const said: string[] = [];
     const steps: ReadingStep[] = [];
@@ -24,6 +29,7 @@ const reading = (offers: (() => Promise<string>)[], asleep = false, paused = (_g
             clock += ms;
             paused(given);
         },
+        ...here,
     };
     return {
         said,
@@ -66,6 +72,14 @@ describe(`reading what another sandbox has`, () => {
         const { said, answer } = reading([silent], true, (given) => given.abort());
         await expect(answer).rejects.toMatchObject({ name: `AbortError` });
         expect(said.filter((line) => line.startsWith(`offer`))).toHaveLength(1);
+    });
+
+    it(`says it is this sandbox that went silent, before the other one is asked or after`, async () => {
+        const before = reading([async () => `sealed`], false, undefined, { request: silent });
+        await expect(before.answer).rejects.toBeInstanceOf(HereSilent);
+        expect(before.said).toEqual([]);
+        await expect(reading([async () => `sealed`], false, undefined, { plan: silent }).answer).rejects.toBeInstanceOf(HereSilent);
+        await expect(reading([async () => `sealed`], false, undefined, { plan: refused(400) }).answer).rejects.toBeInstanceOf(SandboxHttpError);
     });
 
     it(`tells a sandbox from before copying apart, and passes a refusal on in its own words`, async () => {

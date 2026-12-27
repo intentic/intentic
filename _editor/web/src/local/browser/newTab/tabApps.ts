@@ -52,8 +52,11 @@ export const appBands = (boxes: readonly LocalBrowserListed[]): readonly AppBand
     return bands.filter((band) => band.apps.length > 0);
 };
 
-/** The sandbox a new one on this PC is offered to be made like: the first the person pinned, else the first in their order. */
+/**
+ * The sandbox a new one on this PC is offered to be made like: the first the person pinned, or the only other one. Among
+ * several with no pin any name is a guess, and the copy page asks which.
+ */
 export const likeOf = (boxes: readonly LocalBrowserListed[]): LocalBrowserListed | undefined => {
     const others = boxes.filter((box) => box.own !== true);
-    return others.find((box) => box.pinned === true) ?? others[0];
+    return others.find((box) => box.pinned === true) ?? (others.length === 1 ? others[0] : undefined);
 };

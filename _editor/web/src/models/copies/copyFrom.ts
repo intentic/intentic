@@ -1,6 +1,5 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { page, type PageLink } from "../../lib/routes/links";
-import { orderedSandboxes } from "../home/homeFacts";
 import { switchableSandboxes } from "../sandbox/live/roster";
 
 // WHICH SANDBOX TO COPY FROM, and the address that says so: `settings/copy?from=<sandbox>&pick=app:discord`. Every door to
@@ -15,17 +14,12 @@ export const copySources = (rows: readonly SandboxSummary[], here: string | unde
     switchableSandboxes(rows).filter((row) => row.id !== here && (row.daemonUrl ?? ``) !== `` && (row.tier === `owner` || row.tier === `maintainer`));
 
 /**
- * The one a new sandbox is offered to be made like: the first the person pinned, else the first of their own in the order
- * they keep them. Never one that is not theirs.
+ * The one a new sandbox is offered to be made like: the first the person pinned, or the only other one of theirs. Among
+ * several with no pin any name is a guess, and the copy page asks which.
  */
-export const usualSource = (
-    rows: readonly SandboxSummary[],
-    here: string | undefined,
-    pinned: readonly string[],
-    arranged: readonly string[],
-): SandboxSummary | undefined => {
+export const usualSource = (rows: readonly SandboxSummary[], here: string | undefined, pinned: readonly string[]): SandboxSummary | undefined => {
     const own = copySources(rows, here).filter((row) => row.tier === `owner`);
-    return pinned.map((id) => own.find((row) => row.id === id)).find((row) => row !== undefined) ?? orderedSandboxes(own, arranged)[0];
+    return pinned.map((id) => own.find((row) => row.id === id)).find((row) => row !== undefined) ?? (own.length === 1 ? own[0] : undefined);
 };
 
 export interface CopyAsk {

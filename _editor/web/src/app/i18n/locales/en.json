@@ -15429,6 +15429,7 @@
             "tooOldThere": "{name} runs an older version that cannot be copied from.",
             "updateThere": "Update {name}",
             "noAnswer": "{name} does not answer. If it is on a computer of yours, check that the computer is on.",
+            "noAnswerHere": "This sandbox does not answer right now.",
             "couldntRead": "Couldn't read what {name} has",
             "askedMissing": "{name} does not have what you came for. Here is what it has.",
             "whatToCopy": "What to copy",

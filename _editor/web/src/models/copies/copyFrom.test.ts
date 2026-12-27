@@ -18,12 +18,13 @@ describe(`the sandboxes to copy from`, () => {
         expect(copySources(rows, `here`).map((each) => each.id)).toEqual([`home`, `team`]);
     });
 
-    it(`offers a new sandbox the one the person pinned first, else the first in their order`, () => {
-        const rows = [row(`here`), row(`b`), row(`a`), row(`team`, { tier: `maintainer` })];
-        expect(usualSource(rows, `here`, [`gone`, `b`], [])?.id).toBe(`b`);
-        expect(usualSource(rows, `here`, [`team`], [])?.id).toBe(`a`);
-        expect(usualSource(rows, `here`, [], [`b`, `a`])?.id).toBe(`b`);
-        expect(usualSource([row(`here`)], `here`, [], [])).toBeUndefined();
+    it(`offers a new sandbox the one the person pinned first, or their only other one, and guesses among none`, () => {
+        const team = row(`team`, { tier: `maintainer` });
+        const rows = [row(`here`), row(`b`), row(`a`), team];
+        expect(usualSource(rows, `here`, [`gone`, `b`])?.id).toBe(`b`);
+        expect(usualSource(rows, `here`, [`team`])).toBeUndefined();
+        expect(usualSource([row(`here`), row(`a`), team], `here`, [])?.id).toBe(`a`);
+        expect(usualSource([row(`here`), team], `here`, [])).toBeUndefined();
     });
 });
 

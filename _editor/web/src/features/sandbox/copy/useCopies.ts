@@ -11,7 +11,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { currentJob, jobGoing, lastEnded } from "../../../models/copies/copyJob";
 import { planStale } from "../../../models/copies/copyPlan";
-import { type CopyCalls, daemonCopyCalls, readPlan, type ReadingStep, SourceSilent, SourceTooOld } from "../../../models/copies/readPlan";
+import { type CopyCalls, daemonCopyCalls, HereSilent, readPlan, type ReadingStep, SourceSilent, SourceTooOld } from "../../../models/copies/readPlan";
 import { useOperation, useOperations } from "../../../workbench/operations/operations";
 
 // THE COPY PAGE'S ONE READ AND ITS PRESSES. The read is the daemon's whole answer (the plan being looked at, the copies,
@@ -32,6 +32,9 @@ const readingFailed =
     (error: unknown): ReadingFailure => {
         if (error instanceof SourceTooOld) {
             return { tooOld: true, notice: { tone: `warning`, title: t(`sandbox.copy.tooOldThere`, { name }) } };
+        }
+        if (error instanceof HereSilent) {
+            return { tooOld: false, notice: { tone: `danger`, title: t(`sandbox.copy.noAnswerHere`) } };
         }
         return {
             tooOld: false,

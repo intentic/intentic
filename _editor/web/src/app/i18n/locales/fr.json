@@ -15429,6 +15429,7 @@
             "tooOldThere": "{name} a une version plus ancienne, dont on ne peut pas encore copier.",
             "updateThere": "Mettre à jour {name}",
             "noAnswer": "{name} ne répond pas. S'il est sur un de vos ordinateurs, vérifiez que cet ordinateur est allumé.",
+            "noAnswerHere": "Ce sandbox ne répond pas pour le moment.",
             "couldntRead": "Impossible de lire ce que contient {name}",
             "askedMissing": "{name} n'a pas ce que vous veniez chercher. Voici ce qu'il a.",
             "whatToCopy": "Quoi copier",

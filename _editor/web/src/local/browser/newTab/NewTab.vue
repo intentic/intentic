@@ -57,7 +57,7 @@ const width = computed(() => {
 <template>
     <div class="os-desktop new-tab absolute inset-0 overflow-y-auto">
         <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center gap-10 px-6 py-10">
-            <ThisPc v-if="own && !ownHasApps" :box="own" :like="likeOf(boxes)" @go="(path) => emit(`go`, path)" />
+            <ThisPc v-if="own && !ownHasApps" :box="own" :like="likeOf(boxes)" :others="boxes.length > 1" @go="(path) => emit(`go`, path)" />
             <PinnedApps
                 v-for="band in bands"
                 :key="band.box.id"

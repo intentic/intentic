@@ -15,6 +15,7 @@ test "a computer is called what stands on its lid" {
     assert model_name("LENOVO\n", "21F6CTO1WW\n", "ThinkPad T14s Gen 4\n") == "ThinkPad T14s Gen 4"
     assert model_name("HP\n", "HP EliteBook 840 14 inch G10 Notebook PC with more\n", "") == "HP EliteBook 840 14 inch G10 Notebook PC"
     assert model_name("ASUS", "ROG  Strix (G16)\n", "") == "ROG Strix G16"
+    assert model_name("ASUSTeK COMPUTER INC.\n", "ROG Strix G731GV_G731GV\n", "1.0\n") == "ROG Strix G731GV"
 }
 
 test "one whose maker named nothing has no name" {

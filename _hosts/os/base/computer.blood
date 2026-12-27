@@ -39,17 +39,20 @@ fn maker_said(file: str) -> str needs { Kernel } { read_text("/sys/class/dmi/id/
 const NO_MODEL: [str; 10] = ["o.e.m", "oem", "product name", "system version", "default", "not applicable", "not specified", "invalid", "none", "standard pc"]
 
 /// A machine's name as it stands on its lid, of at most 40 plain characters, or empty where its maker gave none. Lenovo
-/// writes an order number where the others have the name, and the name beside it.
+/// writes an order number where the others have the name, and the name beside it; Asus ends in the model twice,
+/// `ROG Strix G731GV_G731GV`.
 pub fn model_name(vendor: str, name: str, version: str) -> str {
-    let plain = std.bytes.Bytes.with_capacity(name.len() + version.len())
-    let gap = false
-    for b in std.bytes.of_str(if vendor.trim().lower() == "lenovo" { version } else { name }) {
-        if !std.text.is_ascii_alnum(b) && b != '.' && b != '_' && b != '-' { gap = true; continue }
-        if gap && plain.len() > 0 { plain.push_byte(' ') }
-        gap = false
-        plain.push_byte(b)
+    let said = if vendor.trim().lower() == "lenovo" { version } else { name }
+    let words: Vec<str> = []
+    let word = std.bytes.Bytes.with_capacity(said.len())
+    // The space ends the last one.
+    for b in std.bytes.of_str("$said ") {
+        if std.text.is_ascii_alnum(b) || b == '.' || b == '-' { word.push_byte(b); continue }
+        let whole = word.to_str() ?? ""
+        word.clear()
+        if whole != "" && (words.len() == 0 || words[words.len() - 1] != whole) { words.push(whole) }
     }
-    let model = plain.to_str() ?? ""
+    let model = std.text.join(words, " ")
     if model.len() > 40 { model = model[0..40].trim().clone() }
     let low = model.lower()
     for word in NO_MODEL { if low.contains(word) { return "" } }
