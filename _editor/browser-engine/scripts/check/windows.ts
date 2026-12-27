@@ -207,7 +207,16 @@ class App {
 
     async run(page: number, expression: string): Promise<unknown> {
         const params = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
-        return (await this.ask(page, "Runtime.evaluate", params))?.result?.value;
+        // A page on its way to its next document runs nothing, and says so. It is asked again once it is there.
+        for (const until = Date.now() + ANSWER_MS; ; await pause(50)) {
+            try {
+                return (await this.ask(page, "Runtime.evaluate", params))?.result?.value;
+            } catch (error) {
+                if (!String(error).includes("Cannot find default execution context") || Date.now() > until) {
+                    throw error;
+                }
+            }
+        }
     }
 
     /** What a page's DevTools tell next under `method`, which nobody asked for. */
@@ -883,6 +892,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
                 throw new Error(said.map(({ say }) => say).join(", "));
             }
         }
+        await app.until("the last one's page", ({ say, page, url }) => say === "address" && page === 8 && url === `${at}/again4`);
         return (await app.run(8, "location.pathname")) === "/again4";
     });
     app.stop();
