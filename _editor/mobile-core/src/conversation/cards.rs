@@ -4,20 +4,18 @@
 //! themselves are the app's (`CardButtons`), drawn under the row or in the dock over the composer.
 
 use super::layout::Context;
-use super::row::{PART_CARD, glyph, mono};
+use super::row::{HANG, PART_CARD, chevron, cut, folds, glyph, mono};
 use crate::render::catalog as w;
 use crate::render::words::{Arg, Word};
 use crate::render::{
-    ACT_FOLD, Builder, META, SPAN_END, SPAN_PRESS, SPAN_SIZE, SPAN_TITLE, SPAN_TONE, TONE_ACCENT,
-    TONE_CONTENT, TONE_LINK, TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS, press,
+    Builder, META, ROOM_UNDER, SPAN_END, SPAN_SIZE, SPAN_TITLE, SPAN_TONE, TONE_ACCENT,
+    TONE_CONTENT, TONE_LINK, TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS,
 };
 use crate::wire::cards::{Card, CardKind, CardStatus};
 use crate::wire::transcript::TranscriptRow;
 use serde_json::Value;
 
-const HANG: i32 = 22;
-/// A settled card's body past this many lines folds behind its header, a press away.
-const SETTLED_LINES: usize = 6;
+const QUESTION_CHARS: usize = 72;
 
 fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
     value.get(name)?.as_str()
@@ -186,8 +184,11 @@ pub fn card(
         );
         builder.span(end, builder.utf16(), SPAN_SIZE, META);
     }
-    let header_end = builder.utf16();
-    // What it asks. A settled card's long body folds behind its header, a press away.
+    // A settled card opens only if its question differs from its outcome.
+    let paid = payload
+        .get("receipt")
+        .filter(|receipt| field(receipt, "outcome") == Some("paid"))
+        .and_then(|receipt| field(receipt, "amountUsd"));
     let mut body = Builder::default();
     match kind {
         CardKind::Plan => {
@@ -222,11 +223,7 @@ pub fn card(
                     body.toned(text.trim(), TONE_MUTED);
                 }
             }
-            let receipt = payload.get("receipt");
-            if let Some(amount) = receipt
-                .filter(|receipt| field(receipt, "outcome") == Some("paid"))
-                .and_then(|receipt| field(receipt, "amountUsd"))
-            {
+            if let Some(amount) = paid {
                 body.line();
                 let at = body.utf16();
                 body.say(
@@ -260,42 +257,76 @@ pub fn card(
         }
         CardKind::PageAsk => {}
     }
-    let body = body.finish();
+    let mut body = body.finish();
+    if !live {
+        let mut out = Builder::default();
+        if let Some(amount) = paid {
+            out.say(
+                &w::CHAT_CHAT_MESSAGE_VIEW_PAID,
+                &[("amount", Arg::S(amount))],
+            );
+        } else if kind == CardKind::Question {
+            answers(&mut out, &payload, questions);
+        }
+        let out = out.finish();
+        let opens = !body.text.trim().is_empty() && body.text != out.text;
+        let open = opens && context.is_open(PART_CARD);
+        if opens {
+            builder.push(" ");
+            chevron(builder, open);
+            folds(builder, start, PART_CARD);
+        }
+        if !open {
+            body = out;
+        }
+    }
+    builder.hung(start, 2);
     if body.text.trim().is_empty() {
-        builder.span(start, header_end, SPAN_SIZE, 100);
+        builder.span(start, builder.utf16(), SPAN_SIZE, 100);
         return;
     }
-    let long = body.text.lines().count() > SETTLED_LINES;
-    let folds = !live && long;
-    let open = !folds || context.is_open(PART_CARD);
-    if folds {
-        builder.push(" ");
-        builder.icon(
-            if open {
-                glyph::CHEVRON_UP
-            } else {
-                glyph::CHEVRON_DOWN
-            },
-            TONE_SUBTLE,
-        );
-        builder.trim_space();
-        builder.span(
-            start,
-            builder.utf16(),
-            SPAN_PRESS,
-            press(ACT_FOLD, PART_CARD as i32),
-        );
-    }
-    if open {
-        builder.push("\n\n");
-        builder.append(body, HANG);
+    builder.room(ROOM_UNDER);
+    builder.append(body, HANG);
+}
+
+fn picks<'a>(payload: &'a Value, question: &str) -> Vec<&'a str> {
+    payload
+        .get("answers")
+        .and_then(|answers| answers.get(question))
+        .and_then(Value::as_array)
+        .map(|picks| picks.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
+
+/// Several questions share the title, so each answer names its question.
+fn answers(body: &mut Builder, payload: &Value, questions: &[Value]) {
+    for question in questions {
+        let text = field(question, "question").unwrap_or("");
+        let chosen = picks(payload, text);
+        if chosen.is_empty() {
+            continue;
+        }
+        if questions.len() > 1 {
+            body.line();
+            let at = body.utf16();
+            body.toned(
+                &cut(
+                    field(question, "header").unwrap_or(text).trim(),
+                    QUESTION_CHARS,
+                ),
+                TONE_SUBTLE,
+            );
+            body.span(at, body.utf16(), SPAN_SIZE, META);
+        }
+        for label in chosen {
+            choice(body, label, true, None);
+        }
     }
 }
 
 /// A question card's questions: each one's words (its header over it where there are several), its options, and once
 /// answered what was chosen.
 fn question_body(body: &mut Builder, payload: &Value, questions: &[Value]) {
-    let answers = payload.get("answers");
     let several = questions.len() > 1;
     for (index, question) in questions.iter().enumerate() {
         if index > 0 {
@@ -311,54 +342,48 @@ fn question_body(body: &mut Builder, payload: &Value, questions: &[Value]) {
             }
             body.toned(text.trim(), TONE_CONTENT);
         }
-        let chosen: Vec<&str> = answers
-            .and_then(|answers| answers.get(text))
-            .and_then(Value::as_array)
-            .map(|picks| picks.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+        let chosen = picks(payload, text);
+        let mut offered = std::collections::HashSet::new();
         for option in question
             .get("options")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
         {
             let label = field(option, "label").unwrap_or("");
-            body.line();
-            let at = body.utf16();
-            let picked = chosen.contains(&label);
-            body.icon(
-                if picked {
-                    glyph::CHECK_CIRCLE
-                } else {
-                    glyph::CIRCLE
-                },
-                if picked { TONE_SUCCESS } else { TONE_SUBTLE },
+            offered.insert(label);
+            choice(
+                body,
+                label,
+                chosen.contains(&label),
+                field(option, "description"),
             );
-            body.toned(label, if picked { TONE_CONTENT } else { TONE_MUTED });
-            if let Some(description) = field(option, "description").filter(|text| !text.is_empty())
-            {
-                body.toned(" — ", TONE_SUBTLE);
-                body.toned(description, TONE_SUBTLE);
-            }
-            body.span(at, body.utf16(), SPAN_SIZE, META);
         }
-        // An answer in the person's own words, which no option holds.
-        let labels: Vec<&str> = question
-            .get("options")
-            .and_then(Value::as_array)
-            .map(|options| {
-                options
-                    .iter()
-                    .filter_map(|option| field(option, "label"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        for own in chosen.iter().filter(|pick| !labels.contains(pick)) {
-            body.line();
-            let at = body.utf16();
-            body.icon(glyph::CHECK_CIRCLE, TONE_SUCCESS);
-            body.toned(own, TONE_CONTENT);
-            body.span(at, body.utf16(), SPAN_SIZE, META);
+        // A person can answer in their own words.
+        for own in chosen {
+            if !offered.contains(own) {
+                choice(body, own, true, None);
+            }
         }
     }
+}
+
+fn choice(body: &mut Builder, label: &str, picked: bool, description: Option<&str>) {
+    body.line();
+    let at = body.utf16();
+    body.icon(
+        if picked {
+            glyph::CHECK_CIRCLE
+        } else {
+            glyph::CIRCLE
+        },
+        if picked { TONE_SUCCESS } else { TONE_SUBTLE },
+    );
+    body.toned(label, if picked { TONE_CONTENT } else { TONE_MUTED });
+    if let Some(description) = description.filter(|text| !text.is_empty()) {
+        body.toned(" — ", TONE_SUBTLE);
+        body.toned(description, TONE_SUBTLE);
+    }
+    body.span(at, body.utf16(), SPAN_SIZE, META);
+    body.hung(at, 2);
 }

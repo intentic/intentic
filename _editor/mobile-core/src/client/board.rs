@@ -7,7 +7,9 @@ use crate::bridge::{
     AutoApproveMark, BoardCard, BoardLane, CardReaction, FailureKind, LandFailed, Ring, RingSeal,
     Standing,
 };
-use crate::wire::agents::{AgentNext, AgentStatus, AgentSummary, AutoApprove, BoardWhy};
+use crate::wire::agents::{
+    AgentNext, AgentStatus, AgentSummary, AutoApprove, BoardWhy, LeftOpenKind,
+};
 use crate::wire::lanes::{Fold, Lane, fold};
 
 /// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card
@@ -102,6 +104,9 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         failure_own: agent.failure_own == Some(true),
         land_failure,
         land_said: land_said.flatten(),
+        asked: (standing == Some(Standing::LeftOpen))
+            .then(|| asked(agent))
+            .flatten(),
         ring: ring(agent, own_lane),
         started_at: agent
             .turn_working()
@@ -138,6 +143,15 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         effort: agent.effort.clone(),
         continues: super::chrome::continues(agent).then_some(true),
     }
+}
+
+/// The first of what its last reply left that only the person can answer or do.
+fn asked(agent: &AgentSummary) -> Option<String> {
+    let left = agent.left_open.as_ref()?;
+    left.items
+        .iter()
+        .find(|item| item.kind == Some(LeftOpenKind::Owner))
+        .map(|item| item.text.clone())
 }
 
 fn board_lane(lane: Lane) -> BoardLane {
@@ -534,6 +548,16 @@ mod tests {
             (card.lane, card.standing),
             (BoardLane::Attention, Some(Standing::LeftOpen))
         );
+        assert_eq!(card.asked, None);
+        // The card says what it asks for, and never what it only offers to do.
+        left.left_open = Some(
+            serde_json::from_value(serde_json::json!({ "at": 900, "run": "r1", "items": [
+                { "id": "o1", "text": "Add an index.", "kind": "work" },
+                { "id": "q1", "text": "Sign in to staging.", "kind": "owner" },
+            ] }))
+            .unwrap(),
+        );
+        assert_eq!(one(&left).asked.as_deref(), Some("Sign in to staging."));
     }
 
     /// Work left open read "Needs you", and offered an answer to nothing: the port of the rule had no word for it.

@@ -13,6 +13,9 @@ import dev.intentic.app.core.BoardLane
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
 import dev.intentic.app.core.EventSandboxesInner
+import dev.intentic.app.core.LeftItem
+import dev.intentic.app.core.LeftKind
+import dev.intentic.app.core.LeftOver
 import dev.intentic.app.core.NotifyLevel
 import dev.intentic.app.core.OutcomeSessionFactsInner
 import dev.intentic.app.core.Placement
@@ -28,6 +31,7 @@ import dev.intentic.app.core.RequestFixtureAsksInner
 import dev.intentic.app.core.RequestOpenFixtureInner
 import dev.intentic.app.core.RequestOpenSpecimenInner
 import org.json.JSONObject
+import java.io.File
 
 /** The conversation the previews show, which the core opens and streams itself. */
 internal const val FIXTURE = "soft-deletes.json"
@@ -43,10 +47,12 @@ internal const val FIXTURE = "soft-deletes.json"
  *
  * With `--ez specimen true` it shows the core's specimen instead (`_editor/mobile-core/fixtures/specimen.json`): one of
  * every kind of row a transcript has, to look at in light and dark. `--ez odd true` shows words that break layouts
- * ([PreviewOdd]) the same way.
+ * ([PreviewOdd]) the same way, and `--es file /tmp/rows.json` the rows of a file this app can read: a recorded chat, drawn
+ * on this computer.
  *
  * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
- * header has its ring and `+64 −12`, and `ready` puts the land row in the deck.
+ * header has its ring and `+64 −12`, and `ready` puts the land row in the deck. `--es left one` (or `open`, `errand`,
+ * `offers`, `several`) has its last reply leave that for the reader, which the deck answers.
  */
 class PreviewConversation : ConversationActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +60,7 @@ class PreviewConversation : ConversationActivity() {
         if (!intent.hasExtra(EXTRA_AGENT)) intent.putExtra(EXTRA_AGENT, FIXTURE_AGENT)
         // No sandbox answers here, so the composer's model picker reads this list instead.
         if (Catalog.providers.isEmpty()) Catalog.providers = PreviewModels.PROVIDERS
+        if (intent.hasExtra("left") && !intent.hasExtra("state")) intent.putExtra("state", "idle")
         intent.getStringExtra("state")?.let { state ->
             board(state)
             // The core's first words (no one signed in) forget every board; the made-up one is said again after them.
@@ -94,18 +101,43 @@ class PreviewConversation : ConversationActivity() {
     }
 
     override fun readFacts(agent: String, read: (Outcome) -> Unit) {
+        val left = intent.getStringExtra("left")?.let(::leftOver)
         val state = intent.getStringExtra("state") ?: return super.readFacts(agent, read)
         val running = state == "running"
         read(Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
             title = TITLE, status = state, writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
-            notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(),
+            notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left,
         ))))
+    }
+
+    // What the last reply left (`--es left one|open|errand|offers|several`), said as long as real ones are.
+    private fun leftOver(which: String): LeftOver {
+        val one = LeftItem("q1", "Should the retired rows be deleted for good after 90 days, or kept for the audit log?", LeftKind.YesNo)
+        val open = LeftItem("q2", "Which customers should get the new export first?", LeftKind.Open)
+        val errand = LeftItem("q3", "Sign in to the staging database once, so the nightly check can read it.", LeftKind.Errand)
+        val offers = listOf(
+            LeftItem("o1", "Move the remaining three callers of `allUsers()` over to `liveUsers()`.", LeftKind.Offer),
+            LeftItem("o2", "Add an index on `deleted_at`, which the nightly export would use.", LeftKind.Offer),
+            LeftItem("o3", "Write the change up for the release notes.", LeftKind.Offer),
+        )
+        return LeftOver("run-$which", when (which) {
+            "one" -> listOf(one)
+            "open" -> listOf(open)
+            "errand" -> listOf(errand)
+            "offers" -> offers
+            else -> listOf(one, open, errand) + offers
+        })
     }
 
     override fun open(agent: String, failed: (String) -> Unit) {
         val odd = intent.getBooleanExtra("odd", false)
-        if (odd || intent.getBooleanExtra("specimen", false)) {
-            val specimen = if (odd) PreviewOdd.rows() else assets.open(SPECIMEN).use { it.readBytes().decodeToString() }
+        val file = intent.getStringExtra("file")
+        if (odd || file != null || intent.getBooleanExtra("specimen", false)) {
+            val specimen = when {
+                file != null -> File(file).readText()
+                odd -> PreviewOdd.rows()
+                else -> assets.open(SPECIMEN).use { it.readBytes().decodeToString() }
+            }
             Calls.send(Request.OpenSpecimen(RequestOpenSpecimenInner(agent = agent, json = specimen))) { outcome ->
                 if (outcome is Outcome.Failed) Log.e(TAG, "the specimen did not open: ${outcome.content.message}")
             }

@@ -1,25 +1,24 @@
-//! What an agent's row thought and did before its words, as the web's phone transcript draws it
-//! (`transcript/asides/ChatTurnAsides.vue`, `tools/*`): folded under one line ("Show thinking and 3 steps") that opens
-//! in place, or, with "Always show steps" on, one row per call with the thought folded to its latest line. A call's row
-//! is its glyph, its name and what it acted on, with its result's phrase at the far edge ("3 matches", "+12 −3",
-//! "exit 2"); pressed, it opens to its output, its diff, or the subagent's own calls. Consecutive calls of one tool on
-//! one target fold into one row ("Read ×3").
+//! A stretch of work folds under one line. Each step opens to its thought, command, output, diff or nested calls.
+//! Consecutive calls of one tool on one target fold into one line ("Read ×3").
 
 use super::layout::Context;
 use super::row::{
-    PART_STEPS, PART_THINKING, PART_TOOLS, cut, elapsed, glyph, mono, more, thinking_line,
+    HANG, PART_STEPS, PART_TOOLS, clock, cut, elapsed, folds, glyph, latest, mono, more, opener,
     thinking_whole,
 };
+use super::stretch::{self, KINDS, Steps, Stretch, Tally, thought_key};
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
     ACT_FOLD, ACT_STEPS, ACT_TARGET, Builder, META, SPAN_DIFF, SPAN_END, SPAN_INDENT, SPAN_OUTPUT,
-    SPAN_PRESS, SPAN_SIZE, SPAN_TONE, TONE_ACCENT, TONE_DANGER, TONE_MUTED, TONE_SUBTLE, press,
+    SPAN_PRESS, SPAN_SIZE, SPAN_THINKING, SPAN_TONE, TONE_ACCENT, TONE_DANGER, TONE_MUTED,
+    TONE_SUBTLE, press,
 };
-use crate::wire::transcript::{Tool, ToolContent, ToolKind, ToolStatus, TranscriptRow};
+use crate::wire::transcript::{BackgroundJob, Tool, ToolContent, ToolKind, ToolStatus};
 
-/// How far a call's opened material hangs in from its row, and each level of a delegation's calls under it, in dp.
-const HANG: i32 = 22;
+const NOW_CHARS: usize = 48;
+const THOUGHT_CHARS: usize = 84;
+const KINDS_SAID: usize = 3;
 const NEST: i32 = 16;
 /// How deep a delegation's nested calls are drawn before they are counted instead.
 const TOOL_DEPTH: usize = 2;
@@ -34,109 +33,132 @@ const FILE_ROWS: usize = 50;
 /// How many lines are drawn either side of a change in a diff; the rest are left out.
 const AROUND: usize = 2;
 
-pub fn steps(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
-    let thinking = row
-        .thinking
-        .as_deref()
-        .map(str::trim)
-        .filter(|thinking| !thinking.is_empty());
-    let tools = row.tools.as_deref().unwrap_or_default();
-    if thinking.is_none() && tools.is_empty() {
+pub fn steps(builder: &mut Builder, context: &Context) {
+    let Steps::Here(stretch) = &context.steps else {
         return;
-    }
-    if context.steps {
-        // Every call a row of its own; the thought still a line that opens.
-        if let Some(thinking) = thinking {
-            builder.block(false);
-            thought(builder, thinking, context);
-        }
-        if !tools.is_empty() {
-            builder.block(false);
-            let mut index = 0;
-            rows(builder, tools, context, 0, &mut index);
-            builder.line();
-            switch(builder, false);
-        }
-        return;
-    }
-    let failed = tools
-        .iter()
-        .filter(|tool| tool.status == ToolStatus::Failed)
-        .count();
-    let running = tools.iter().rev().find(|tool| running(tool));
-    let open = context.is_open(PART_STEPS);
-    builder.block(false);
-    let start = builder.utf16();
-    builder.icon(
-        if open {
-            glyph::CHEVRON_DOWN
-        } else {
-            glyph::CHEVRON_RIGHT
-        },
-        TONE_SUBTLE,
-    );
-    let label = builder.utf16();
-    match (open, tools.len()) {
-        (true, 0) | (false, 0) => builder.say(&w::CHAT_CHAT_TURN_ASIDES_THINKING, &[]),
-        (true, count) => builder.count(&w::CHAT_CHAT_TURN_ASIDES_STEPS, count as i64, &[]),
-        (false, count) if thinking.is_some() => builder.count(
-            &w::CHAT_CHAT_TURN_ASIDES_SHOW_THINKING_AND_STEPS,
-            count as i64,
-            &[],
-        ),
-        (false, count) => builder.count(&w::CHAT_CHAT_TURN_ASIDES_SHOW_STEPS, count as i64, &[]),
-    }
-    let tone = if context.live && running.is_some() {
-        TONE_ACCENT
-    } else {
-        TONE_SUBTLE
     };
-    builder.span(label, builder.utf16(), SPAN_TONE, tone);
-    if failed > 0 {
+    builder.block(false);
+    let open = context.always_steps || context.is_open(PART_STEPS);
+    if !context.always_steps {
+        band(builder, stretch, open);
+    }
+    if !open {
+        return;
+    }
+    let mut index = 0;
+    for row in &stretch.rows {
+        if let Some(thinking) = stretch::thought(row) {
+            thought(
+                builder,
+                thinking,
+                context.toggled(thought_key(thinking)),
+                &mut index,
+            );
+        }
+        if let Some(started) = &row.background_job {
+            job(builder, started, context, &mut index);
+        }
+        rows(
+            builder,
+            row.tools.as_deref().unwrap_or_default(),
+            context,
+            0,
+            &mut index,
+        );
+    }
+    builder.line();
+    switch(builder, !context.always_steps);
+}
+
+/// Leave a whole second line for what the agent is doing now.
+fn band(builder: &mut Builder, stretch: &Stretch, open: bool) {
+    let t = &stretch.tally;
+    let start = builder.utf16();
+    opener(builder, open);
+    if stretch.live {
+        builder.icon(glyph::SPINNER, TONE_ACCENT);
+    }
+    let label = builder.utf16();
+    let thoughts = t.calls == 0 && t.kinds[2] == 0;
+    if thoughts {
+        builder.say(&w::CHAT_CHAT_TURN_ASIDES_THINKING, &[]);
+    } else {
+        builder.count(&w::CHAT_CHAT_TURN_ASIDES_STEPS, t.steps, &[]);
+    }
+    builder.span(label, builder.utf16(), SPAN_TONE, TONE_MUTED);
+    if t.failed > 0 {
         builder.toned(" · ", TONE_SUBTLE);
         let at = builder.utf16();
         builder.say(
             &w::CHAT_CHAT_JOB_ROW_FAILURES,
-            &[("count", Arg::N(failed as i64))],
+            &[("count", Arg::N(t.failed))],
         );
-        builder.span(at, builder.utf16(), SPAN_TONE, TONE_DANGER);
+        let stopped = t.failing && !stretch.live && !stretch.led;
+        builder.span(
+            at,
+            builder.utf16(),
+            SPAN_TONE,
+            if stopped { TONE_DANGER } else { TONE_SUBTLE },
+        );
     }
-    // While the run streams, what it is doing now, as the shut band's breathing says on the web.
-    if context.live && !open {
-        if let Some(tool) = running {
-            builder.toned(" · ", TONE_SUBTLE);
-            let at = builder.utf16();
-            builder.push(&tool.name);
-            if let Some(target) = tool.target.as_deref().filter(|target| !target.is_empty()) {
-                builder.push(" ");
-                mono(builder, &cut(target, TARGET_CHARS));
-            }
-            builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
-        } else if let Some(thinking) = thinking {
-            builder.push("\n");
-            thinking_line(builder, thinking);
+    if !thoughts {
+        kinds(builder, t);
+    }
+    if stretch.live && !open {
+        doing(builder, t);
+    }
+    folds(builder, start, PART_STEPS);
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+}
+
+fn kinds(builder: &mut Builder, tally: &Tally) {
+    let several = tally
+        .kinds
+        .iter()
+        .any(|&count| count > 0 && count < tally.steps);
+    builder.push("\t");
+    let end = builder.utf16();
+    for (i, (icon, count)) in KINDS
+        .into_iter()
+        .zip(tally.kinds)
+        .filter(|(_, count)| *count > 0)
+        .take(KINDS_SAID)
+        .enumerate()
+    {
+        if i > 0 {
+            builder.push("  ");
+        }
+        builder.icon(icon, TONE_SUBTLE);
+        if several {
+            builder.number(count);
+        } else {
+            builder.trim_space();
         }
     }
-    builder.span(
-        start,
-        builder.utf16(),
-        SPAN_PRESS,
-        press(ACT_FOLD, PART_STEPS as i32),
-    );
-    builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    if !open {
+    builder.span(end, builder.utf16(), SPAN_END, 0);
+    builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+}
+
+fn doing(builder: &mut Builder, t: &Tally) {
+    if t.thought.is_empty() && t.name.is_empty() {
         return;
     }
-    if let Some(thinking) = thinking {
-        thinking_whole(builder, thinking, HANG);
+    builder.push("\n");
+    let at = builder.utf16();
+    if !t.thought.is_empty() {
+        builder.styled(&cut(&t.thought, NOW_CHARS), SPAN_THINKING, 0);
+    } else if t.command {
+        mono(builder, &cut(command_line(&t.target), NOW_CHARS));
+    } else {
+        builder.push(&cut(&t.name, NOW_CHARS));
+        if !t.target.is_empty() {
+            builder.push("  ");
+            let room = NOW_CHARS.saturating_sub(t.name.chars().take(NOW_CHARS).count());
+            mono(builder, &cut(t.target.lines().next().unwrap_or(""), room));
+        }
     }
-    if !tools.is_empty() {
-        builder.line();
-        let mut index = 0;
-        rows(builder, tools, context, 0, &mut index);
-    }
-    builder.line();
-    switch(builder, true);
+    builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+    builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
 }
 
 /// The one press that keeps every run's steps shown in every chat, or folds them all again.
@@ -158,35 +180,73 @@ fn switch(builder: &mut Builder, show: bool) {
     );
 }
 
-/// The thought as a line that opens to the whole of it.
-fn thought(builder: &mut Builder, thinking: &str, context: &Context) {
-    let open = context.is_open(PART_THINKING);
+fn thought(builder: &mut Builder, thinking: &str, open: bool, index: &mut u32) {
+    let part = PART_TOOLS + *index;
+    *index += 1;
+    builder.line();
     let start = builder.utf16();
-    builder.icon(
-        if open {
-            glyph::CHEVRON_DOWN
-        } else {
-            glyph::CHEVRON_RIGHT
-        },
-        TONE_SUBTLE,
-    );
+    builder.icon(glyph::SPARKLES, TONE_SUBTLE);
     if open {
-        let at = builder.utf16();
-        builder.say(&w::CHAT_CHAT_TURN_ASIDES_THINKING, &[]);
-        builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+        builder.styled_say(&w::CHAT_CHAT_TURN_ASIDES_THINKING, TONE_MUTED);
     } else {
-        thinking_line(builder, thinking);
+        builder.styled(&cut(&latest(thinking), THOUGHT_CHARS), SPAN_THINKING, 0);
     }
-    builder.span(
-        start,
-        builder.utf16(),
-        SPAN_PRESS,
-        press(ACT_FOLD, PART_THINKING as i32),
-    );
-    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    close_line(builder, start, 0, Some(part));
     if open {
         thinking_whole(builder, thinking, HANG);
+        builder.push("\n");
     }
+}
+
+/// A background job opens to its command. The dock shows its live state.
+fn job(builder: &mut Builder, job: &BackgroundJob, context: &Context, index: &mut u32) {
+    let part = PART_TOOLS + *index;
+    *index += 1;
+    builder.line();
+    let start = builder.utf16();
+    builder.icon(glyph::TERMINAL, TONE_SUBTLE);
+    let at = builder.utf16();
+    if job.command.starts_with(job.label.trim()) {
+        mono(builder, &cut(command_line(&job.label), COMMAND_CHARS));
+    } else {
+        builder.push(&cut(
+            job.label.trim().lines().next().unwrap_or(""),
+            COMMAND_CHARS,
+        ));
+    }
+    builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
+    builder.push("\t");
+    let end = builder.utf16();
+    clock(builder, job.started_at.0, context.clock_offset);
+    builder.span(end, builder.utf16(), SPAN_END, 0);
+    builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+    close_line(builder, start, 0, Some(part));
+    if context.toggled(key(&job.id, true)) {
+        let at = builder.utf16();
+        builder.toned("$ ", TONE_SUBTLE);
+        builder.push(job.command.trim());
+        builder.span(at, builder.utf16(), SPAN_OUTPUT, 0);
+        builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
+        builder.push("\n");
+    }
+}
+
+/// Skip the folder most commands go to first, when another command follows.
+pub fn command_line(command: &str) -> &str {
+    let whole = command.trim();
+    let first = whole.lines().next().unwrap_or("");
+    let Some(dir) = whole.strip_prefix("cd ") else {
+        return first;
+    };
+    let Some(end) = dir.find([' ', ';', '&', '\n']) else {
+        return first;
+    };
+    let rest = dir[end..].trim();
+    rest.strip_prefix("&&")
+        .or_else(|| rest.strip_prefix(';'))
+        .or_else(|| dir[end..].starts_with('\n').then_some(rest))
+        .and_then(|what| what.trim().lines().next())
+        .unwrap_or(first)
 }
 
 fn running(tool: &Tool) -> bool {
@@ -232,14 +292,8 @@ pub fn key(id: &str, group: bool) -> u64 {
     if group { !hash } else { hash }
 }
 
-/// The key of the call (or group) a row's press `n` named: the same walk [`rows`] numbers them by, every call counted
-/// whether or not it is drawn, so a number names one call whatever is open.
-pub fn key_at(tools: &[Tool], n: u32) -> Option<u64> {
-    let mut index = 0;
-    walk(tools, n, &mut index)
-}
-
-fn walk(tools: &[Tool], n: u32, index: &mut u32) -> Option<u64> {
+/// Number every call, even when its group is closed.
+pub fn walk(tools: &[Tool], n: u32, index: &mut u32) -> Option<u64> {
     let mut at = 0;
     while at < tools.len() {
         let key = group_key(&tools[at]);
@@ -280,14 +334,6 @@ fn group(builder: &mut Builder, tools: &[Tool], context: &Context, depth: usize,
     *index += 1;
     let open = context.toggled(key(&first.id, true));
     let start = line_start(builder, depth);
-    builder.icon(
-        if open {
-            glyph::CHEVRON_DOWN
-        } else {
-            glyph::CHEVRON_RIGHT
-        },
-        TONE_SUBTLE,
-    );
     let failed = tools.iter().any(|tool| tool.status == ToolStatus::Failed);
     builder.icon(icon(first), if failed { TONE_DANGER } else { TONE_SUBTLE });
     let name = builder.utf16();
@@ -336,6 +382,7 @@ fn line_start(builder: &mut Builder, _depth: usize) -> usize {
 /// Ends a call's line: the meta tier, its indent, and the press that opens it.
 fn close_line(builder: &mut Builder, start: usize, depth: usize, part: Option<u32>) {
     let end = builder.utf16();
+    builder.hung(start, 2);
     builder.span(start, end, SPAN_SIZE, META);
     builder.span(start, end, SPAN_INDENT, NEST * depth as i32);
     if let Some(part) = part {
@@ -345,7 +392,7 @@ fn close_line(builder: &mut Builder, start: usize, depth: usize, part: Option<u3
 }
 
 /// Whether a call started a subagent, whichever door it came through (toolPresentation.ts `delegates`).
-fn delegates(tool: &Tool) -> bool {
+pub fn delegates(tool: &Tool) -> bool {
     tool.subagent.is_some()
         || matches!(tool.name.to_ascii_lowercase().as_str(), "agent" | "task")
         || tool.name == "mcp__subagents__spawn"
@@ -371,7 +418,7 @@ fn icon(tool: &Tool) -> i32 {
         ToolKind::Delete => glyph::TRASH,
         ToolKind::Move => glyph::FORWARD,
         ToolKind::Search => glyph::SEARCH,
-        ToolKind::Execute => glyph::CODE,
+        ToolKind::Execute => glyph::TERMINAL,
         ToolKind::Think => glyph::SPARKLES,
         ToolKind::Fetch => glyph::GLOBE,
         _ => glyph::COG,
@@ -602,17 +649,7 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
     let default_open = running(tool) || failed;
     let open = has_content && (default_open != context.toggled(key(&tool.id, false)));
     let start = line_start(builder, depth);
-    if has_content {
-        builder.icon(
-            if open {
-                glyph::CHEVRON_DOWN
-            } else {
-                glyph::CHEVRON_RIGHT
-            },
-            TONE_SUBTLE,
-        );
-    }
-    let (status, tone) = if running(tool) && context.live {
+    let (status, tone) = if running(tool) && context.steps_live() {
         (glyph::SPINNER, TONE_ACCENT)
     } else if running(tool) {
         (glyph::CLOCK, TONE_SUBTLE)
@@ -624,10 +661,7 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
     if let Some(command) = command {
         // A command's row is its command line, the name said nothing more (ChatToolCard's `commandLine`).
         let at = builder.utf16();
-        mono(
-            builder,
-            &cut(command.lines().next().unwrap_or(command), COMMAND_CHARS),
-        );
+        mono(builder, &cut(command_line(command), COMMAND_CHARS));
         builder.span(at, builder.utf16(), SPAN_TONE, ink);
     } else {
         let at = builder.utf16();
@@ -666,7 +700,8 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
     }
     // A subagent still working says what it does now and what it spent.
     let live_subagent = subagent.filter(|subagent| {
-        context.live && matches!(subagent.status.as_str(), "running" | "pending" | "blocked")
+        context.steps_live()
+            && matches!(subagent.status.as_str(), "running" | "pending" | "blocked")
     });
     if let Some(subagent) = live_subagent {
         if subagent.background == Some(true) {
@@ -703,7 +738,7 @@ fn tool(builder: &mut Builder, tool: &Tool, context: &Context, depth: usize, ind
             said = true;
         }
     } else {
-        said = summary(builder, tool, &text, context.live);
+        said = summary(builder, tool, &text, context.steps_live());
     }
     if let (Some(started), Some(ended)) = (tool.started_at, tool.ended_at)
         && let took = ended.0.saturating_sub(started.0)

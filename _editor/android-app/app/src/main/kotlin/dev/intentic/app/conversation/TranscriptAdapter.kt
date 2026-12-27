@@ -1,5 +1,7 @@
 package dev.intentic.app.conversation
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -37,6 +39,28 @@ class TranscriptAdapter(
     /** A long press: the row, its top on the list as the finger went down, and where on the row it did. */
     private class Press(var position: Int, val top: Int, val x: Float, val y: Float)
 
+    /** A card or a page: its words and its buttons in a frame, and over the frame the steps that [lead] to it. */
+    @SuppressLint("ViewConstructor")
+    private class Framed(context: Context, look: RowLook, ui: Ui) : LinearLayout(context) {
+        val lead = RowView(context, look)
+        val words = RowView(context, look, bubbled = false)
+        val answers = LinearLayout(context).apply { orientation = VERTICAL }
+
+        init {
+            orientation = VERTICAL
+            val side = look.dp(SIDE)
+            addView(lead.apply { setPadding(side, 0, side, 0) })
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = ui.surface(R.color.card, radius = 12, stroke = R.color.line)
+                val inset = look.dp(RowCache.CARD_PADDING)
+                setPadding(inset, look.dp(4f), inset, look.dp(8f))
+                addView(words)
+                addView(answers)
+            }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(side, look.dp(RowView.GAP), side, look.dp(RowView.GAP)) })
+        }
+    }
+
     class Holder(view: View) : RecyclerView.ViewHolder(view)
 
     override fun getItemCount(): Int = count
@@ -51,27 +75,19 @@ class TranscriptAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val view: View = when (viewType) {
             SELECTING -> SelectableRow(parent.context, look) { unselect() }
-            CARD -> LinearLayout(parent.context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = ui.surface(R.color.card, radius = 12, stroke = R.color.line)
-                val inset = look.dp(RowCache.CARD_PADDING)
-                setPadding(inset, look.dp(4f), inset, inset)
-                addView(RowView(parent.context, look, bubbled = false))
-                addView(LinearLayout(parent.context).apply { orientation = LinearLayout.VERTICAL })
-            }
+            CARD -> Framed(parent.context, look, ui)
             else -> RowView(parent.context, look).apply { setPadding(side, 0, side, 0) }
         }
-        view.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (viewType == CARD) setMargins(side, look.dp(RowView.GAP), side, look.dp(RowView.GAP))
-        }
+        view.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         val holder = Holder(view)
-        val tapped = (view as? RowView) ?: ((view as? LinearLayout)?.getChildAt(0) as? RowView)
-        tapped?.onPress = { action, value -> holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }?.let { pressed(it, action, value) } }
+        val press = { action: Int, value: Int -> holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }?.let { pressed(it, action, value) } ?: Unit }
+        val drawn = (view as? RowView) ?: (view as? Framed)?.words
+        drawn?.onPress = press
+        (view as? Framed)?.lead?.onPress = press
         // Long press, set once per holder: what the row offers (its menu), selecting its text in place among them.
-        val drawn = (view as? RowView) ?: ((view as? LinearLayout)?.getChildAt(0) as? RowView)
         drawn?.setOnLongClickListener {
             val position = holder.bindingAdapterPosition
-            val x = drawn.touchX + (if (view === drawn) 0 else view.paddingLeft)
+            val x = drawn.touchX + (if (view === drawn) 0 else side + look.dp(RowCache.CARD_PADDING))
             val y = drawn.touchY
             if (position != RecyclerView.NO_POSITION) {
                 val top = view.top - (view.layoutParams as RecyclerView.LayoutParams).topMargin + drawn.gone
@@ -88,9 +104,11 @@ class TranscriptAdapter(
         when (val view = holder.itemView) {
             is SelectableRow -> view.bind(row, side, touchX, touchY)
             is RowView -> view.show(row, position)
-            is LinearLayout -> {
-                (view.getChildAt(0) as RowView).show(row, position)
-                buttons.fill(view.getChildAt(1) as LinearLayout, row.card, page = row.kind == Spans.VIEW_PAGE, pageId = row.pageId)
+            is Framed -> {
+                view.lead.visibility = if (row.lead == null) View.GONE else View.VISIBLE
+                view.lead.show(row.lead ?: row, position)
+                view.words.show(row, position)
+                buttons.fill(view.answers, row.card, page = row.kind == Spans.VIEW_PAGE, pageId = row.pageId)
             }
         }
         cache().buildAhead(position - AHEAD, position + AHEAD)

@@ -1,10 +1,10 @@
 //! Text turned into what a text view draws: one string and its styles as flat `[start, end, kind, arg]` quads, offsets
 //! in UTF-16 code units (what a Kotlin `String` and a Swift `NSString` index by). Markdown is parsed with
-//! pulldown-cmark, fenced code is highlighted with syntect, and tables become aligned monospace text. A row assembler
+//! pulldown-cmark, fenced code is highlighted with syntect, and wide tables of words read row by row. A row assembler
 //! (a transcript row, a board card) appends its own pieces to a [`Builder`] around the markdown it renders.
 
 use pulldown_cmark::{
-    CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeStream,
+    CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset,
 };
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
@@ -53,7 +53,7 @@ pub const SPAN_TONE: i32 = 18;
 pub const SPAN_SIZE: i32 = 19;
 /// The code face, with no background: a path, a command.
 pub const SPAN_MONO: i32 = 20;
-/// The lines it covers start `arg` dp in: what a row's opened material hangs from.
+/// The lines it covers start `arg` sp in: what a row's opened material hangs from.
 pub const SPAN_INDENT: i32 = 21;
 /// A tool's output: monospace on the theme's inset, scrolled sideways rather than wrapped, like a code block.
 pub const SPAN_OUTPUT: i32 = 22;
@@ -68,6 +68,10 @@ pub const SPAN_SYNTAX: i32 = 25;
 pub const SPAN_DAY: i32 = 26;
 /// A prompt's own words, apart from its files, notes and clock: what the app pins above the turn.
 pub const SPAN_SAID: i32 = 27;
+/// Wrapped lines stand under their words, past the mark at the start. `arg` is a [`hang`].
+pub const SPAN_HANG: i32 = 28;
+/// The steps above a card or page, followed by a newline before its frame.
+pub const SPAN_LEAD: i32 = 29;
 
 // What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
 // and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing
@@ -106,6 +110,19 @@ pub const ACT_STEPS: i32 = 3;
 pub const fn press(action: i32, value: i32) -> i32 {
     (action << 16) | (value & 0xFFFF)
 }
+
+/// A line starts `lead` sp in, with `above` sp over it. Its mark occupies `column` sp up to a tab, or the first `marks` characters.
+pub const fn hang(lead: i32, column: i32, above: i32, marks: i32) -> i32 {
+    lead | (column << 8) | (above << 16) | (marks << 24)
+}
+
+// Room between blocks, in percent of a line.
+pub const ROOM: i32 = 55;
+pub const ROOM_LIST: i32 = 38;
+pub const ROOM_SECTION: i32 = 105;
+pub const ROOM_HEADING: i32 = 90;
+pub const ROOM_LEAD: i32 = 75;
+pub const ROOM_UNDER: i32 = 30;
 
 // The theme's inks (`SPAN_TONE`, and an icon's colour).
 pub const TONE_CONTENT: i32 = 0;
@@ -254,7 +271,7 @@ impl Builder {
         (self.targets.len() - 1) as i32
     }
 
-    /// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` dp
+    /// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` sp
     /// in, its links and presses still naming its own targets.
     pub fn append(&mut self, piece: Rendered, indent: i32) {
         let base = self.utf16 as i32;
@@ -372,19 +389,72 @@ impl Builder {
         }
     }
 
-    /// Starts a block on a line of its own, with a blank line before it unless it is a list item.
+    /// Starts a block on its own line. List items follow one another without a blank line.
     pub fn block(&mut self, tight: bool) {
-        if self.text.is_empty() {
+        if tight { self.line() } else { self.room(ROOM) }
+    }
+
+    /// Keep a blank line when copied, but draw it smaller, especially under a heading.
+    pub fn room(&mut self, room: i32) {
+        if self.is_empty() || self.text.ends_with("\n\n") {
             return;
         }
-        let wanted = if tight { "\n" } else { "\n\n" };
-        while !self.text.ends_with(wanted) {
-            if tight && self.text.ends_with('\n') {
-                break;
-            }
-            self.push("\n");
+        let room = if self.headed() { ROOM_UNDER } else { room };
+        self.line();
+        self.styled("\n", SPAN_SIZE, room);
+    }
+
+    fn headed(&self) -> bool {
+        let [.., start, end, kind, _] = self.spans[..] else {
+            return false;
+        };
+        if !matches!(kind, SPAN_HEADING | SPAN_TITLE | SPAN_BOLD) {
+            return false;
+        }
+        // A label's colon may be outside the bold.
+        if end as usize != self.utf16
+            && !(self.text.ends_with(':') && end as usize + 1 == self.utf16)
+        {
+            return false;
+        }
+        kind != SPAN_BOLD
+            || self
+                .text
+                .rsplit('\n')
+                .next()
+                .unwrap_or("")
+                .encode_utf16()
+                .count()
+                == self.utf16 - start as usize
+    }
+
+    pub fn hung(&mut self, start: usize, marks: i32) {
+        self.span(start, self.utf16, SPAN_HANG, hang(0, 0, 0, marks));
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            byte: self.text.len(),
+            at: self.utf16,
         }
     }
+
+    /// A break inside a list item starts the next line under the words.
+    fn item(&mut self, from: Place, lead: i32, column: i32, above: i32) {
+        if from.byte >= self.text.len() {
+            return;
+        }
+        let first = self.text[from.byte..].split('\n').next().unwrap_or("");
+        let end = from.at + first.encode_utf16().count();
+        self.span(from.at, end, SPAN_HANG, hang(lead, column, above, 0));
+        self.span(end + 1, self.utf16, SPAN_HANG, hang(lead + column, 0, 0, 0));
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Place {
+    byte: usize,
+    at: usize,
 }
 
 /// How long the web address at the start of `text` is, `host` being where its host starts: up to white space or what an
@@ -532,7 +602,24 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
 const ALIGNED: usize = 1 << 20;
 
 /// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
-const DEEPEST: usize = 32;
+const DEEPEST: usize = 8;
+const ITEM_ABOVE: i32 = 4;
+
+fn mark_room(number: Option<u64>) -> i32 {
+    if number.is_some() { 22 } else { 16 }
+}
+
+fn lead(lists: &[Option<u64>]) -> i32 {
+    lists.iter().take(DEEPEST).copied().map(mark_room).sum()
+}
+
+fn is_label(text: &str) -> bool {
+    let line = text.trim_end_matches(|c: char| c.is_ascii_whitespace() || c == ':');
+    line.len() >= 5
+        && line.starts_with("**")
+        && line[2..].find("**") == Some(line.len() - 4)
+        && !line.contains('\n')
+}
 
 /// Whether `text` holds words read from the right: Hebrew, Arabic and the scripts beside them.
 fn from_the_right(text: &str) -> bool {
@@ -542,51 +629,101 @@ fn from_the_right(text: &str) -> bool {
     })
 }
 
-/// A table as lines of text, its columns lined up by spaces.
-fn table(builder: &mut Builder, rows: &[Vec<String>]) {
+/// Measure the plain words first. Only records keep their inline styles and links.
+#[derive(Default)]
+struct Cell<'a> {
+    words: String,
+    inline: Vec<Event<'a>>,
+}
+
+const ACROSS: usize = 44;
+const WORDY: usize = 20;
+
+fn table(builder: &mut Builder, rows: Vec<Vec<Cell>>) {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut widths = vec![0usize; columns];
-    for row in rows {
+    for row in &rows {
         for (column, cell) in row.iter().enumerate() {
-            widths[column] = widths[column].max(cell.chars().count());
+            widths[column] = widths[column].max(cell.words.chars().count());
         }
     }
-    let aligned = widths
+    let across = widths.iter().sum::<usize>();
+    let width = across + 3 * columns.saturating_sub(1);
+    if width > ACROSS && widths.iter().any(|w| *w > WORDY) && rows.len() > 1 && columns > 1 {
+        records(builder, rows);
+        return;
+    }
+    let aligned = across.saturating_mul(rows.len()) <= ALIGNED;
+    // End the run of right-to-left words between cells so each stays in its own column.
+    let gap = if rows
         .iter()
-        .sum::<usize>()
-        .checked_mul(rows.len())
-        .is_some_and(|size| size <= ALIGNED);
-    // Two cells of Hebrew beside each other are one run of words read from the right, bar and all, which a line draws the
-    // second of first. A left-to-right mark at the bar ends the run: each cell stays in its column.
-    let bar = if rows.iter().flatten().any(|cell| from_the_right(cell)) {
-        " \u{200E}│ "
+        .flatten()
+        .any(|cell| from_the_right(&cell.words))
+    {
+        "  \u{200E} "
     } else {
-        " │ "
+        "   "
     };
     let start = builder.utf16;
     for (index, row) in rows.iter().enumerate() {
         let line_start = builder.utf16;
         for (column, width) in widths.iter().enumerate() {
             if column > 0 {
-                builder.push(bar);
+                builder.push(gap);
             }
-            let cell = row.get(column).map_or("", String::as_str);
+            let cell = row.get(column).map_or("", |cell| cell.words.as_str());
             builder.push(cell);
-            if aligned {
+            if aligned && column + 1 < columns {
                 builder.push(&" ".repeat(width - cell.chars().count()));
             }
         }
         if index == 0 {
             builder.span(line_start, builder.utf16, SPAN_BOLD, 0);
             builder.push("\n");
-            let rule: Vec<String> = widths.iter().map(|width| "─".repeat(*width)).collect();
-            builder.push(&rule.join("─┼─"));
+            builder.toned(&"─".repeat(width), TONE_SUBTLE);
         }
         if index + 1 < rows.len() {
             builder.push("\n");
         }
     }
     builder.span(start, builder.utf16, SPAN_TABLE, 0);
+}
+
+/// Wide sentences read down the page. A pair of column names needs saying only once.
+fn records(builder: &mut Builder, rows: Vec<Vec<Cell>>) {
+    let mut rows = rows.into_iter();
+    let Some(header) = rows.next() else { return };
+    let pairs = header.len() == 2;
+    if pairs {
+        let at = builder.utf16;
+        builder.push(&header[0].words);
+        if !header[0].words.is_empty() && !header[1].words.is_empty() {
+            builder.push(" → ");
+        }
+        builder.push(&header[1].words);
+        builder.span(at, builder.utf16, SPAN_TONE, TONE_MUTED);
+        builder.span(at, builder.utf16, SPAN_SIZE, META);
+    }
+    for (index, row) in rows.enumerate() {
+        builder.room(if index == 0 { ROOM_UNDER } else { ROOM_LIST });
+        for (column, cell) in row.into_iter().enumerate() {
+            if column > 0 {
+                if cell.words.is_empty() {
+                    continue;
+                }
+                builder.line();
+                if !pairs && !header[column].words.is_empty() {
+                    builder.toned(&header[column].words, TONE_MUTED);
+                    builder.toned(": ", TONE_MUTED);
+                }
+            }
+            let at = builder.utf16;
+            builder.inline(cell.inline);
+            if column == 0 {
+                builder.span(at, builder.utf16, SPAN_BOLD, 0);
+            }
+        }
+    }
 }
 
 /// `text` as one string and its spans.
@@ -602,6 +739,7 @@ fn is_words(event: &Event) -> bool {
     matches!(
         event,
         Event::Text(_)
+            | Event::TaskListMarker(_)
             | Event::Code(_)
             | Event::InlineHtml(_)
             | Event::SoftBreak
@@ -626,165 +764,236 @@ impl Builder {
     /// [`Builder::markdown`] of a `text` that may start at the next item of a list begun before it, whose number `list`
     /// holds unless it is one of bullets. Returns the number the last list's next item would have.
     fn blocks(&mut self, text: &str, mut list: Option<Option<u64>>) -> Option<u64> {
-        let builder = self;
         let mut next = None;
-        let mut lists: Vec<Option<u64>> = Vec::new();
-        let mut code: Option<(String, String)> = None;
-        let mut cells: Option<Vec<Vec<String>>> = None;
-        // The text's length after the last list marker, which the item's first words follow on its line.
-        let mut marker = usize::MAX;
-        // How many links these words are in.
-        let mut links = 0;
-        // The last event was part of a run of words. A tight item's come without a paragraph around them.
-        let mut inline = false;
-        let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-        // Merged, since the parser cuts text at every character that could have started something, inside addresses too.
-        for event in TextMergeStream::new(Parser::new_ext(text, options)) {
-            let words = is_words(&event);
-            if words
-                && !inline
-                && !lists.is_empty()
-                && cells.is_none()
-                && code.is_none()
-                && builder.utf16 != marker
-            {
-                builder.block(true);
-            }
-            inline = words || matches!(event, Event::Start(Tag::Paragraph | Tag::Heading { .. }));
-            if let Some(rows) = cells.as_mut() {
-                match event {
-                    Event::Start(Tag::TableHead | Tag::TableRow) => rows.push(Vec::new()),
-                    Event::Start(Tag::TableCell) => {
-                        if let Some(row) = rows.last_mut() {
-                            row.push(String::new());
-                        }
-                    }
-                    Event::Text(text) | Event::Code(text) => {
-                        if let Some(cell) = rows.last_mut().and_then(|row| row.last_mut()) {
-                            cell.push_str(&text);
-                        }
-                    }
-                    Event::End(TagEnd::Table) => {
-                        let rows = cells.take().unwrap_or_default();
-                        table(builder, &rows);
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-            if let Some((_, body)) = code.as_mut() {
-                match event {
-                    Event::Text(text) => body.push_str(&text),
-                    Event::End(TagEnd::CodeBlock) => {
-                        let (fence, body) = code.take().unwrap_or_default();
-                        code_block(builder, &fence, &body);
-                    }
-                    _ => {}
-                }
-                continue;
-            }
+        let mut lists = Vec::new();
+        let mut above = ITEM_ABOVE;
+        let mut marker = None;
+        let options =
+            Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+        // The parser cuts text at every character that might have started something, inside addresses too.
+        let mut events =
+            TextMergeWithOffset::new(Parser::new_ext(text, options).into_offset_iter()).peekable();
+        while let Some((event, range)) = events.next() {
             match event {
-                Event::Start(Tag::Paragraph | Tag::HtmlBlock) => {
-                    if builder.utf16 != marker {
-                        builder.block(!lists.is_empty());
-                    }
-                }
-                Event::End(TagEnd::HtmlBlock) => builder.trim_newlines(),
-                Event::Start(Tag::Heading { level: heading, .. }) => {
-                    if builder.utf16 != marker {
-                        builder.block(false);
-                    }
-                    builder.open(SPAN_HEADING, level(heading));
-                }
-                Event::End(TagEnd::Heading(_)) => builder.close(SPAN_HEADING),
-                Event::Start(Tag::BlockQuote(_)) => {
-                    if builder.utf16 != marker {
-                        builder.block(false);
-                    }
-                    builder.open(SPAN_QUOTE, 0);
-                }
-                Event::End(TagEnd::BlockQuote(_)) => builder.close(SPAN_QUOTE),
-                Event::Start(Tag::CodeBlock(kind)) => {
-                    builder.block(!lists.is_empty());
-                    let fence = match kind {
-                        CodeBlockKind::Fenced(fence) => {
-                            fence.split_whitespace().next().unwrap_or("").to_owned()
-                        }
-                        CodeBlockKind::Indented => String::new(),
-                    };
-                    code = Some((fence, String::new()));
-                }
-                Event::Start(Tag::List(first)) => match list.take() {
-                    Some(number) => lists.push(number),
-                    None => {
+                Event::Start(Tag::List(first)) => {
+                    let number = list.take().unwrap_or_else(|| {
                         if lists.is_empty() {
-                            builder.block(false);
+                            self.room(ROOM_LIST);
+                            above = 0;
                         }
-                        lists.push(first);
-                    }
-                },
+                        first
+                    });
+                    lists.push(number);
+                    continue;
+                }
                 Event::End(TagEnd::List(_)) => {
                     next = lists.pop().flatten();
-                    // An empty last item leaves its line to nothing that comes after the list.
-                    marker = usize::MAX;
+                    marker = None;
+                    continue;
                 }
                 Event::Start(Tag::Item) => {
-                    builder.block(true);
-                    let depth = lists.len().saturating_sub(1);
-                    builder.push(&"    ".repeat(depth.min(DEEPEST - 1)));
-                    match lists.last_mut() {
-                        Some(Some(number)) => {
-                            builder.push(&format!("{number}. "));
-                            *number += 1;
-                        }
-                        _ => builder.push("•  "),
+                    self.line();
+                    let line = self.place();
+                    let depth = lists.len();
+                    let Some((number, outer)) = lists.split_last_mut() else {
+                        continue;
+                    };
+                    if let Some(n) = number {
+                        self.push(&format!("{n}.\t"));
+                        *n += 1;
+                    } else {
+                        self.push(if depth % 2 == 1 { "•\t" } else { "◦\t" });
                     }
-                    marker = builder.utf16;
+                    // An empty item still has its mark. Extend the span when its words come.
+                    self.item(line, lead(outer), mark_room(*number), above);
+                    marker = Some((line, above));
+                    above = ITEM_ABOVE;
+                    continue;
+                }
+                Event::Start(Tag::BlockQuote(_)) => {
+                    if marker.is_none() {
+                        self.block(!lists.is_empty());
+                    }
+                    self.open(SPAN_QUOTE, 0);
+                    continue;
+                }
+                Event::End(TagEnd::BlockQuote(_)) => {
+                    self.close(SPAN_QUOTE);
+                    continue;
+                }
+                Event::Rule => {
+                    self.block(false);
+                    self.push("———");
+                    marker = None;
+                    continue;
+                }
+                Event::Start(
+                    Tag::Paragraph
+                    | Tag::Heading { .. }
+                    | Tag::HtmlBlock
+                    | Tag::Table(_)
+                    | Tag::CodeBlock(_),
+                ) => {}
+                _ if is_words(&event) => {}
+                _ => continue,
+            }
+
+            let item = if let Some((number, outer)) = lists.split_last() {
+                if let Some((line, above)) = marker.take() {
+                    self.spans.truncate(self.spans.len() - 4);
+                    Some((line, lead(outer), mark_room(*number), above))
+                } else {
+                    self.line();
+                    Some((self.place(), lead(&lists), 0, ITEM_ABOVE))
+                }
+            } else {
+                self.room(match event {
+                    Event::Start(Tag::Heading { level, .. }) if level < HeadingLevel::H3 => {
+                        ROOM_SECTION
+                    }
+                    Event::Start(Tag::Heading { .. }) => ROOM_HEADING,
+                    Event::Start(Tag::Paragraph) if is_label(&text[range.clone()]) => ROOM_LEAD,
+                    _ => ROOM,
+                });
+                None
+            };
+            match event {
+                Event::Start(Tag::CodeBlock(kind)) => {
+                    self.line();
+                    let fence = match &kind {
+                        CodeBlockKind::Fenced(fence) => {
+                            fence.split_whitespace().next().unwrap_or("")
+                        }
+                        CodeBlockKind::Indented => "",
+                    };
+                    let mut body = String::new();
+                    for (event, _) in events.by_ref() {
+                        match event {
+                            Event::Text(text) => body.push_str(&text),
+                            Event::End(TagEnd::CodeBlock) => break,
+                            _ => {}
+                        }
+                    }
+                    code_block(self, fence, &body);
+                }
+                Event::Start(Tag::HtmlBlock) => {
+                    for (event, _) in events.by_ref() {
+                        match event {
+                            Event::Html(text) => self.push(&text),
+                            Event::End(TagEnd::HtmlBlock) => break,
+                            _ => {}
+                        }
+                    }
+                    self.trim_newlines();
                 }
                 Event::Start(Tag::Table(_)) => {
-                    builder.block(false);
-                    cells = Some(Vec::new());
-                }
-                Event::Start(Tag::Emphasis) => builder.open(SPAN_ITALIC, 0),
-                Event::End(TagEnd::Emphasis) => builder.close(SPAN_ITALIC),
-                Event::Start(Tag::Strong) => builder.open(SPAN_BOLD, 0),
-                Event::End(TagEnd::Strong) => builder.close(SPAN_BOLD),
-                Event::Start(Tag::Strikethrough) => builder.open(SPAN_STRIKE, 0),
-                Event::End(TagEnd::Strikethrough) => builder.close(SPAN_STRIKE),
-                Event::Start(Tag::Link { dest_url, .. }) => {
-                    links += 1;
-                    let target = builder.target(dest_url.into_string());
-                    builder.open(SPAN_LINK, target);
-                    builder.open(SPAN_PRESS, press(ACT_TARGET, target));
-                }
-                Event::End(TagEnd::Link) => {
-                    links -= 1;
-                    builder.close(SPAN_PRESS);
-                    builder.close(SPAN_LINK);
-                }
-                Event::Code(text) => {
-                    let start = builder.utf16;
-                    builder.push(&text);
-                    builder.span(start, builder.utf16, SPAN_CODE, 0);
-                }
-                Event::Text(text) => {
-                    if links > 0 {
-                        builder.push(&text);
-                    } else {
-                        builder.linkified(&text);
+                    self.line();
+                    let mut rows = Vec::new();
+                    let mut cell = Cell::default();
+                    let mut unfinished = false;
+                    for (event, source) in events.by_ref() {
+                        match event {
+                            Event::Start(Tag::TableHead | Tag::TableRow) => {
+                                // A last bare bar is a row still on its way.
+                                rows.push(Vec::new());
+                                unfinished = text[source].trim() == "|";
+                            }
+                            Event::End(TagEnd::TableCell) => {
+                                if let Some(row) = rows.last_mut() {
+                                    row.push(std::mem::take(&mut cell));
+                                }
+                            }
+                            Event::End(TagEnd::Table) => break,
+                            _ if is_words(&event) => {
+                                if let Event::Text(words) | Event::Code(words) = &event {
+                                    cell.words.push_str(words);
+                                }
+                                cell.inline.push(event);
+                            }
+                            _ => {}
+                        }
+                    }
+                    if unfinished {
+                        rows.pop();
+                    }
+                    table(self, rows);
+                    // The parser can also return a last bare bar as a separate paragraph.
+                    if let Some((Event::Start(Tag::Paragraph), source)) = events.peek()
+                        && range.end == source.start
+                        && text[source.start..].trim() == "|"
+                    {
+                        for (event, _) in events.by_ref() {
+                            if event == Event::End(TagEnd::Paragraph) {
+                                break;
+                            }
+                        }
                     }
                 }
-                Event::Html(text) | Event::InlineHtml(text) => builder.push(&text),
-                Event::SoftBreak => builder.push(" "),
-                Event::HardBreak => builder.push("\n"),
-                Event::Rule => {
-                    builder.block(false);
-                    builder.push("———");
+                _ => {
+                    let heading = matches!(event, Event::Start(Tag::Heading { .. }));
+                    if let Event::Start(Tag::Heading { level: heading, .. }) = &event {
+                        self.open(SPAN_HEADING, level(*heading));
+                    }
+                    // Tight items have no paragraph around their words.
+                    let first = is_words(&event).then_some(event);
+                    let rest = std::iter::from_fn(|| {
+                        events
+                            .next_if(|(event, _)| is_words(event))
+                            .map(|(event, _)| event)
+                    });
+                    self.inline(first.into_iter().chain(rest));
+                    if heading {
+                        self.close(SPAN_HEADING);
+                    }
                 }
-                _ => {}
+            }
+            if let Some((line, lead, column, above)) = item {
+                self.item(line, lead, column, above);
             }
         }
         next
+    }
+
+    fn inline<'a>(&mut self, words: impl IntoIterator<Item = Event<'a>>) {
+        let mut links = 0;
+        for event in words {
+            match event {
+                Event::Start(Tag::Emphasis) => self.open(SPAN_ITALIC, 0),
+                Event::End(TagEnd::Emphasis) => self.close(SPAN_ITALIC),
+                Event::Start(Tag::Strong) => self.open(SPAN_BOLD, 0),
+                Event::End(TagEnd::Strong) => self.close(SPAN_BOLD),
+                Event::Start(Tag::Strikethrough) => self.open(SPAN_STRIKE, 0),
+                Event::End(TagEnd::Strikethrough) => self.close(SPAN_STRIKE),
+                Event::Start(Tag::Link { dest_url, .. }) => {
+                    links += 1;
+                    let target = self.target(dest_url.into_string());
+                    self.open(SPAN_LINK, target);
+                    self.open(SPAN_PRESS, press(ACT_TARGET, target));
+                }
+                Event::End(TagEnd::Link) => {
+                    links -= 1;
+                    self.close(SPAN_PRESS);
+                    self.close(SPAN_LINK);
+                }
+                Event::Code(text) => {
+                    let start = self.utf16;
+                    self.push(&text);
+                    self.span(start, self.utf16, SPAN_CODE, 0);
+                }
+                Event::Text(text) => {
+                    if links > 0 {
+                        self.push(&text);
+                    } else {
+                        self.linkified(&text);
+                    }
+                }
+                Event::Html(text) | Event::InlineHtml(text) => self.push(&text),
+                Event::SoftBreak => self.push(" "),
+                Event::HardBreak => self.push("\n"),
+                Event::TaskListMarker(done) => self.push(if done { "[x] " } else { "[ ] " }),
+                _ => {}
+            }
+        }
     }
 }
 
@@ -792,13 +1001,23 @@ impl Builder {
 mod tests {
     use super::*;
 
-    fn spans_of(rendered: &Rendered, kind: i32) -> Vec<String> {
+    fn spans_with_args(rendered: &Rendered, kind: i32) -> impl Iterator<Item = (String, i32)> {
         let units: Vec<u16> = rendered.text.encode_utf16().collect();
         rendered
             .spans
             .chunks(4)
-            .filter(|quad| quad[2] == kind)
-            .map(|quad| String::from_utf16_lossy(&units[quad[0] as usize..quad[1] as usize]))
+            .filter(move |quad| quad[2] == kind)
+            .map(move |quad| {
+                (
+                    String::from_utf16_lossy(&units[quad[0] as usize..quad[1] as usize]),
+                    quad[3],
+                )
+            })
+    }
+
+    fn spans_of(rendered: &Rendered, kind: i32) -> Vec<String> {
+        spans_with_args(rendered, kind)
+            .map(|(line, _)| line)
             .collect()
     }
 
@@ -817,7 +1036,7 @@ mod tests {
         let rendered = markdown("| שם | עיר |\n| - | - |\n| דנה | 12 |\n");
         assert_eq!(
             rendered.text,
-            "שם  \u{200E}│ עיר\n────┼────\nדנה \u{200E}│ 12 "
+            "שם   \u{200E} עיר\n─────────\nדנה  \u{200E} 12"
         );
         let drawn = |cell| markdown(&format!("| a | {cell} |\n| - | - |\n")).text;
         assert!(drawn("مرحبا").contains('\u{200E}'));
@@ -831,7 +1050,7 @@ mod tests {
         );
         assert_eq!(
             spans_of(&rendered, SPAN_TABLE),
-            ["file      │ change\n──────────┼───────\nschema.ts │ +3    "]
+            ["file        change\n──────────────────\nschema.ts   +3"]
         );
         assert_eq!(spans_of(&rendered, SPAN_BLOCK), ["const a = 1;"]);
         assert_eq!(syntax_of(&rendered, SYNTAX_KEYWORD), ["const"]);
@@ -890,7 +1109,7 @@ mod tests {
         builder.push("◌ Read");
         builder.span(start, builder.utf16(), SPAN_TOOL, 0);
         let rendered = builder.finish();
-        assert_eq!(rendered.text, "1. one\n2. two\n◌ Read");
+        assert_eq!(rendered.text, "1.\tone\n2.\ttwo\n◌ Read");
         assert_eq!(spans_of(&rendered, SPAN_TOOL), ["◌ Read"]);
     }
 
@@ -918,11 +1137,14 @@ mod tests {
     #[test]
     fn an_items_words_go_on_its_markers_line() {
         let drawn = |text: &str| markdown(text).text;
-        assert_eq!(drawn("1. one\n\n2. two\n\n   more"), "1. one\n2. two\nmore");
-        assert_eq!(drawn("- # Head\n- > said"), "•  Head\n•  said");
+        assert_eq!(
+            drawn("1. one\n\n2. two\n\n   more"),
+            "1.\tone\n2.\ttwo\nmore"
+        );
+        assert_eq!(drawn("- # Head\n- > said"), "•\tHead\n•\tsaid");
         // Words after a block inside an item start a line of their own.
-        assert_eq!(drawn("- a\n  ```\n  b\n  ```\n  c"), "•  a\nb\nc");
-        assert_eq!(drawn("- [x] done\n- [ ] not"), "•  [x] done\n•  [ ] not");
+        assert_eq!(drawn("- a\n  ```\n  b\n  ```\n  c"), "•\ta\nb\nc");
+        assert_eq!(drawn("- [x] done\n- [ ] not"), "•\t[x] done\n•\t[ ] not");
     }
 
     #[test]
@@ -965,5 +1187,100 @@ mod tests {
             .chunks(4)
             .filter(|quad| quad[2] == kind)
             .count()
+    }
+
+    #[test]
+    fn a_bar_in_a_tables_code_ends_the_cell() {
+        assert_eq!(
+            markdown("|a|b|\n|-|-|\n|`x | y`|z|\n|\\|| w\n|q").text,
+            "a    b\n───────\n`x   y`\n|    w\nq    "
+        );
+        assert_eq!(
+            markdown("|a|b|\n|-|-|\n|1|2|\n|").text,
+            "a   b\n─────\n1   2"
+        );
+    }
+
+    #[test]
+    fn an_items_lines_stand_under_its_words() {
+        fn hung(text: &str) -> Vec<(String, i32, i32, i32)> {
+            let r = markdown(text);
+            spans_with_args(&r, SPAN_HANG)
+                .map(|(line, arg)| (line, arg & 255, (arg >> 8) & 255, (arg >> 16) & 255))
+                .collect()
+        }
+        assert_eq!(
+            hung("- a **b**\n- c\n  - d\n\n    e"),
+            [
+                ("•\ta b".into(), 0, 16, 0),
+                ("•\tc".into(), 0, 16, 4),
+                ("◦\td".into(), 16, 16, 4),
+                ("e".into(), 32, 0, 4),
+            ]
+        );
+        assert_eq!(
+            hung("7. a\\\n   b"),
+            [("7.\ta".into(), 0, 22, 0), ("b".into(), 22, 0, 0)]
+        );
+        assert_eq!(
+            hung("- a\n-"),
+            [("•\ta".into(), 0, 16, 0), ("•\t".into(), 0, 16, 4)]
+        );
+    }
+
+    #[test]
+    fn a_heading_stands_nearer_what_it_is_over_than_what_it_follows() {
+        fn rooms(text: &str) -> Vec<i32> {
+            let r = markdown(text);
+            spans_with_args(&r, SPAN_SIZE)
+                .filter_map(|(line, arg)| (line == "\n").then_some(arg))
+                .collect()
+        }
+        assert_eq!(
+            rooms("a\n\nb\n\n## C\n\nd\n\n### E\n\n- f\n- g\n\nh"),
+            [
+                ROOM,
+                ROOM_SECTION,
+                ROOM_UNDER,
+                ROOM_HEADING,
+                ROOM_UNDER,
+                ROOM
+            ]
+        );
+        assert_eq!(rooms("a\n\n**B:**\n\n- c"), [ROOM_LEAD, ROOM_UNDER]);
+        assert_eq!(rooms("a\n\n**B**:\n\nc"), [ROOM_LEAD, ROOM_UNDER]);
+        assert_eq!(
+            rooms("a\n\n**B:** c\n\nd **e**\n\n- f"),
+            [ROOM, ROOM, ROOM_LIST]
+        );
+        assert_eq!(rooms("**a** b **c**\n\nd"), [ROOM]);
+    }
+
+    #[test]
+    fn a_table_of_words_reads_down_the_column_but_values_stay_lined_up() {
+        let pairs = markdown(
+            "| Your idea | Instead |\n| - | - |\n| Can't be removed | The PC always **keeps** one, and says which it is |\n| Shared | |",
+        );
+        assert_eq!(
+            pairs.text,
+            "Your idea → Instead\n\nCan't be removed\nThe PC always keeps one, and says which it is\n\nShared"
+        );
+        assert_eq!(
+            spans_of(&pairs, SPAN_BOLD),
+            ["Can't be removed", "keeps", "Shared"]
+        );
+        assert!(spans_of(&pairs, SPAN_TABLE).is_empty());
+        let several = markdown(
+            "| | Live | Copy |\n| - | - | - |\n| What | Your code, both ways, as it changes | `state` alone |",
+        );
+        assert_eq!(
+            several.text,
+            "What\nLive: Your code, both ways, as it changes\nCopy: state alone"
+        );
+        assert_eq!(spans_of(&several, SPAN_CODE), ["state"]);
+        let numbers = markdown(
+            "| aaaaaaaaaa | bbbbbbbbbb | cccccccccc | dddddddddd |\n| - | - | - | - |\n| 1 | 2 | 3 | 4 |",
+        );
+        assert_eq!(spans_of(&numbers, SPAN_TABLE).len(), 1);
     }
 }

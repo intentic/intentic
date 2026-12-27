@@ -4,9 +4,6 @@
 /// app's (`CardButtons`), drawn under the row or in the dock over the composer.
 namespace mobile.conversation
 
-/// A settled card's body past this many lines folds behind its header, a press away.
-priv const SETTLED_LINES: u64 = 6
-
 /// Text field `name` of field `of` of the card.
 priv fn within(held: mobile.wire.Card, of: str, name: str) -> view str {
     let .Some(value) = held.payload.get_view(of) else { return "" }
@@ -126,26 +123,59 @@ fn card(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.w
         far_edge(mut b, end, if done { mobile.render.TONE_SUCCESS } else { mobile.render.TONE_SUBTLE })
         b.span(end, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     }
-    // What it asks. A settled card's long body folds behind its header, a press away.
-    let body: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
-    asks(mut body, kind, held)
-    let body: mobile.render.Rendered = body.finish()
+    // What it asks. A settled card says how it came out, and what it asked is a press away.
+    let asked: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
+    asks(mut asked, kind, held)
+    let body: mobile.render.Rendered = asked.finish()
+    if !live {
+        let out: mobile.render.Builder = mobile.render.Builder.new(c.settings.locale)
+        came_to(mut out, kind, held)
+        let out: mobile.render.Rendered = out.finish()
+        // What it came to may be all there is to it.
+        if has_words(body.text) && body.text != out.text {
+            let open: bool = c.pressed.is_open(PART_CARD)
+            b.push(" ")
+            chevron(mut b, open)
+            folds(mut b, start, PART_CARD)
+            if !open { body = out }
+        } else {
+            body = out
+        }
+    }
+    b.hung(start, 2)
     if !has_words(body.text) {
         b.span(start, b.at(), mobile.render.SPAN_SIZE, 100)
         return
     }
-    let open: bool = true
-    if !live && std.text.lines_views(body.text).len() > SETTLED_LINES {
-        open = c.pressed.is_open(PART_CARD)
-        b.push(" ")
-        chevron(mut b, open)
-        folds(mut b, start, PART_CARD)
+    b.room(mobile.render.ROOM_UNDER)
+    b.append(body, HANG)
+}
+
+/// What a settled card came to: what was chosen, what was paid.
+priv fn came_to(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
+    if within(held, "receipt", "outcome") == "paid" && paid(held) is .Some(amount) {
+        b.fill(mobile.words.CHAT_CHAT_MESSAGE_VIEW_PAID, .None) { b, _name => b.push(amount) }
+        return
     }
-    if open {
-        b.push("\n\n")
-        b.append(body, HANG)
+    if kind != .Question { return }
+    let .Some(all) = questions_of(held) else { return }
+    for i in 0..all.len() {
+        let .Some(asked) = all.at_view(i) else { break }
+        let chosen: Vec<str> = picks(held, mobile.wire.text_in(asked, "question") ?? "")
+        if chosen.len() == 0 { continue }
+        // Several questions share the card's title: each answer says which it is to.
+        if all.len() > 1 {
+            b.line()
+            let at: i32 = b.at()
+            b.toned(cut(trimmed(mobile.wire.text_in(asked, "header") ?? (mobile.wire.text_in(asked, "question") ?? "")), QUESTION_CHARS), mobile.render.TONE_SUBTLE)
+            b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        }
+        for one in chosen { choice(mut b, one, true, "") }
     }
 }
+
+/// How much of a question names its answer.
+priv const QUESTION_CHARS: u64 = 72
 
 priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mobile.wire.Card) {
     match kind {
@@ -306,4 +336,5 @@ priv fn choice(mut b: mobile.render.Builder, label: str, picked: bool, descripti
         b.toned(description, mobile.render.TONE_SUBTLE)
     }
     b.span(at, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.hung(at, 2)
 }

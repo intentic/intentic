@@ -124,6 +124,51 @@ pub struct AgentSummary {
     @jsonx.Json(omit: true) pub press: Option<AgentPress> = .None
     /// How many turns in a row ended on the same failure before the model answered; absent below two.
     @jsonx.Json(omit: true) pub failure_repeats: Option<u32> = .None
+    /// What its last reply asked of a person and what it offered to do besides, each answered where it is read (`left.blood`).
+    @jsonx.Json(omit: true) pub left_open: Option<LeftOpen> = .None
+}
+
+/// What a turn said it left undone (`LeftOpenSchema`), read by the daemon off its closing words.
+@derive(jsonx.Json, Eq)
+pub struct LeftOpen {
+    /// When the turn that said it ended.
+    pub at: Millis
+    pub run: str
+    pub items: Vec<LeftOpenItem>
+}
+
+@derive(jsonx.Json, Eq)
+pub struct LeftOpenItem {
+    /// Names it within its conversation, for setting it aside.
+    pub id: str
+    pub text: str
+    /// Absent where no model sorted it: work it could do.
+    @jsonx.Json(omit: true) pub kind: Option<LeftOpenKind> = .None
+    /// Set on an owner's item that is a question; absent on something only a person can do.
+    @jsonx.Json(omit: true) pub asks: Option<LeftOpenAsks> = .None
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "lowercase")
+pub enum LeftOpenKind {
+    /// Something it did not do, or found and left.
+    Work
+    /// A decision or an act only a person can take.
+    Owner
+    /// Finished work that waited for a deploy: shown to nobody since 2026-12-22.
+    Rollout
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
+}
+
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "kebab-case")
+pub enum LeftOpenAsks {
+    YesNo
+    /// It takes the person's own choice or words.
+    Open
+    /// A value this build does not know, kept as it was sent.
+    @jsonx.Json(untagged: true) Other(str)
 }
 
 /// The daemon's one reading of where a card belongs (`BoardPlaceSchema`), which `lanes.blood` draws the board from.

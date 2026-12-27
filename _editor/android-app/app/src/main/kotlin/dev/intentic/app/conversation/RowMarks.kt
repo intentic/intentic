@@ -51,17 +51,20 @@ data class Inks(
 
 /**
  * One style over `[start, end)` of a row's text: what the core's span kinds become, before any Android span exists. An
- * [Style.ICON]'s value is its glyph and its [ink] the colour it is drawn in; an [Style.INDENT]'s value is in dp.
+ * [Style.ICON]'s value is its glyph and its [ink] the colour it is drawn in; an [Style.INDENT]'s value is in sp, and a
+ * [Style.HANG]'s is the span's own argument.
  */
 data class Mark(val start: Int, val end: Int, val style: Style, val value: Int = 0, val scale: Float = 1f, val ink: Int = 0)
 
-enum class Style { BOLD, ITALIC, MONO, BACKGROUND, BLOCK, INK, UNDERLINE, SCALE, STRIKE, QUOTE, ICON, INDENT, LINE, END }
+enum class Style { BOLD, ITALIC, MONO, BACKGROUND, BLOCK, INK, UNDERLINE, SCALE, STRIKE, QUOTE, ICON, INDENT, HANG, LINE, END }
 
 /** How strongly a diff line's colour washes its background, out of 255. */
 private const val DIFF_WASH = 0x2E
 
 private val HEADING_SCALES = floatArrayOf(1f, 1.4f, 1.25f, 1.12f, 1.05f, 1f, 1f)
 private const val CODE_SCALE = 0.88f
+/** Inline code beside the words it stands in: the code face is the wider of the two. */
+private const val INLINE_SCALE = 0.92f
 private const val TOOL_SCALE = 0.9f
 
 /**
@@ -92,6 +95,7 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
         Spans.ITALIC -> mark(Style.ITALIC)
         Spans.CODE -> {
             mark(Style.MONO)
+            mark(Style.SCALE, scale = INLINE_SCALE)
             mark(Style.BACKGROUND, inks.code)
         }
         Spans.BLOCK -> {
@@ -118,7 +122,10 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
             mark(Style.SCALE, scale = TOOL_SCALE)
         }
         Spans.STRIKE -> mark(Style.STRIKE)
-        Spans.QUOTE -> mark(Style.QUOTE, inks.subtle)
+        Spans.QUOTE -> {
+            mark(Style.QUOTE, inks.subtle)
+            mark(Style.INK, inks.muted)
+        }
         Spans.THINKING -> {
             mark(Style.INK, inks.muted)
             mark(Style.ITALIC)
@@ -138,6 +145,7 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
         Spans.SIZE -> mark(Style.SCALE, scale = arg / 100f)
         Spans.MONO -> mark(Style.MONO)
         Spans.INDENT -> mark(Style.INDENT, arg)
+        Spans.HANG -> mark(Style.HANG, arg)
         // An output reads as a code block does, on the inset, and is laid out unwrapped (RowCache).
         Spans.OUTPUT -> {
             mark(Style.MONO)

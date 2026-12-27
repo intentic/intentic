@@ -1,5 +1,5 @@
 use super::*;
-use crate::conversation::layout;
+use crate::conversation::{layout, stretch};
 use crate::render::words::in_locale;
 use crate::render::{
     ACT_STEPS, SPAN_DIFF, SPAN_END, SPAN_ICON, SPAN_LINK, SPAN_OUTPUT, SPAN_TONE, TONE_DANGER,
@@ -23,6 +23,12 @@ fn drawn(rows: &[TranscriptRow], index: usize, open: u128) -> (i32, Rendered) {
 
 fn alone(row: TranscriptRow) -> (i32, Rendered) {
     drawn(&[row], 0, 0)
+}
+
+fn call_open(answer: &TranscriptRow, index: u32) -> Context {
+    let rows = std::slice::from_ref(answer);
+    let key = stretch::key_in(rows, 0, index).unwrap();
+    layout::context(rows, 0, 1 << PART_STEPS, &[key], None)
 }
 
 fn spans_of(rendered: &Rendered, kind: i32) -> Vec<(String, i32)> {
@@ -83,18 +89,22 @@ fn draws_a_prompt_with_its_files_its_time_and_a_fold_past_a_screenful() {
         "{text}"
     );
     assert!(
-        text.contains("line 12 ◇") && !text.contains("line 13"),
+        text.contains("line 12\n") && !text.contains("line 13"),
         "cut at twelve lines: {text}"
     );
     // 1760870700000 ms is 10:45 UTC.
-    assert!(text.ends_with("\n10:45"), "{text}");
+    assert!(text.ends_with("\n10:45 ◇"), "{text}");
     assert_eq!(
         rendered.targets,
         ["file:uploads/shot.png", "file:uploads/notes.txt"]
     );
-    assert!(presses(&rendered).contains(&("◇".into(), ACT_FOLD, PART_PROMPT as i32)));
+    assert!(presses(&rendered).contains(&(
+        text[text.find("line 1").unwrap()..].to_owned(),
+        ACT_FOLD,
+        PART_PROMPT as i32
+    )));
     let opened = drawn(&[prompt], 0, 1 << PART_PROMPT).1;
-    assert!(shown(&opened).contains("line 20 ◇"));
+    assert!(shown(&opened).contains("line 20\n10:45 ◇"));
     // What the pin says: the words, without the files before them or the clock after.
     let said = texts_of(&rendered, SPAN_SAID);
     assert!(
@@ -143,32 +153,38 @@ fn folds_thinking_and_steps_under_one_line_that_opens_to_each_call() {
     }));
     let (kind, rendered) = alone(answer.clone());
     assert_eq!(kind, KIND_ASSISTANT);
-    assert_eq!(
-        shown(&rendered),
-        "◇ Show thinking and 2 steps · 1 failed\n\nDone."
-    );
+    assert_eq!(shown(&rendered), "◇ 3 steps · 1 failed\t◇ 1  ◇ 1\n\nDone.");
     assert_eq!(
         presses(&rendered),
         [(
-            "◇ Show thinking and 2 steps · 1 failed".into(),
+            "◇ 3 steps · 1 failed\t◇ 1  ◇ 1".into(),
             ACT_FOLD,
             PART_STEPS as i32
         )]
     );
-    let opened = drawn(&[answer], 0, 1 << PART_STEPS).1;
+    assert_eq!(texts_of(&rendered, SPAN_END), ["◇ 1  ◇ 1"]);
+    assert!(
+        spans_of(&rendered, SPAN_TONE)
+            .iter()
+            .all(|(_, tone)| *tone != TONE_DANGER)
+    );
+    let opened = drawn(std::slice::from_ref(&answer), 0, 1 << PART_STEPS).1;
     let text = shown(&opened);
     assert!(
-        text.starts_with("◇ 2 steps · 1 failed\nFirst idea.\n\nNow checking the schema\n"),
+        text.starts_with("◇ 3 steps · 1 failed\t◇ 1  ◇ 1\n◇ Now checking the schema\n"),
         "{text}"
     );
-    assert!(text.contains("◇ ◇ Grep  softDelete\t3 matches\n"), "{text}");
+    assert!(text.contains("◇ Grep  softDelete\t3 matches\n"), "{text}");
     // A failed command opens by itself, to its command and what it printed.
     assert!(
-        text.contains("◇ ◇ pnpm test\texit 2\n$ pnpm test\n\n1 failed\n"),
+        text.contains("◇ pnpm test\texit 2\n$ pnpm test\n\n1 failed\n"),
         "{text}"
     );
     assert!(text.contains("Always show steps"), "{text}");
-    assert_eq!(texts_of(&opened, SPAN_END), ["3 matches", "exit 2"]);
+    assert_eq!(
+        texts_of(&opened, SPAN_END),
+        ["◇ 1  ◇ 1", "3 matches", "exit 2"]
+    );
     assert_eq!(texts_of(&opened, SPAN_OUTPUT), ["$ pnpm test\n\n1 failed"]);
     assert!(
         presses(&opened)
@@ -177,11 +193,16 @@ fn folds_thinking_and_steps_under_one_line_that_opens_to_each_call() {
                 && *action == ACT_STEPS
                 && *value == 1)
     );
-    // The grep's row presses open (its part after the band's), the failed one too.
+    for n in 0..3 {
+        assert!(
+            presses(&opened)
+                .iter()
+                .any(|(_, action, value)| *action == ACT_FOLD && *value == (PART_TOOLS + n) as i32)
+        );
+    }
     assert!(
-        presses(&opened)
-            .iter()
-            .any(|(_, action, value)| *action == ACT_FOLD && *value == PART_TOOLS as i32)
+        shown(&render(&answer, &call_open(&answer, 0)).1)
+            .contains("◇ Thinking\nFirst idea.\n\nNow checking the schema\n")
     );
 }
 
@@ -192,11 +213,12 @@ fn shows_every_step_when_always_show_is_on() {
         "tools": [tool(serde_json::json!({"target": "a.ts", "content": [{"type": "text", "text": "one\ntwo"}]}))],
     }));
     let context = layout::Context {
-        steps: true,
+        always_steps: true,
+        steps: stretch::steps_of(std::slice::from_ref(&answer), 0, None, true),
         ..layout::Context::default()
     };
     let rendered = render(&answer, &context).1;
-    assert_eq!(shown(&rendered), "◇ ◇ Read  a.ts\t2 lines\n◇ Fold steps");
+    assert_eq!(shown(&rendered), "◇ Read  a.ts\t2 lines\n◇ Fold steps");
 }
 
 #[test]
@@ -208,18 +230,13 @@ fn groups_a_run_of_one_call_on_one_target() {
     let answer = row(serde_json::json!({"role": "assistant", "text": "", "tools": reads}));
     let opened = drawn(std::slice::from_ref(&answer), 0, 1 << PART_STEPS).1;
     let text = shown(&opened);
-    assert!(text.contains("◇ ◇ Read  a.ts\t×3\n"), "{text}");
+    assert!(text.contains("◇ Read  a.ts\t×3\n"), "{text}");
     assert!(
-        !text.contains("◇ ◇ Read  a.ts\n"),
+        !text.contains("◇ Read  a.ts\n"),
         "its members stay folded: {text}"
     );
     // Pressed open (a call is opened by its id, which the press's number names), its members show under it.
-    let key = steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap();
-    let context = layout::Context {
-        open: 1 << PART_STEPS,
-        keys: vec![key],
-        ..layout::Context::default()
-    };
+    let context = call_open(&answer, 0);
     let text = shown(&render(&answer, &context).1);
     assert_eq!(text.matches("Read  a.ts").count(), 4, "{text}");
 }
@@ -232,15 +249,10 @@ fn opens_an_edit_to_its_diff() {
             "locations": [{"path": "src/a.ts", "line": 3}],
             "content": [{"type": "diff", "path": "a.ts", "oldText": "keep\nold\nkeep2", "newText": "keep\nnew\nkeep2"}]}))],
     }));
-    let key = steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap();
-    let context = layout::Context {
-        open: 1 << PART_STEPS,
-        keys: vec![key],
-        ..layout::Context::default()
-    };
+    let context = call_open(&answer, 0);
     let rendered = render(&answer, &context).1;
     let text = shown(&rendered);
-    assert!(text.contains("◇ ◇ Edit  a.ts\t+1 −1\n"), "{text}");
+    assert!(text.contains("◇ Edit  a.ts\t+1 −1\n"), "{text}");
     assert_eq!(texts_of(&rendered, SPAN_DIFF), ["- old", "+ new"]);
     assert!(rendered.targets.contains(&"file:src/a.ts:3".to_owned()));
 }
@@ -257,11 +269,7 @@ fn a_diff_far_longer_than_what_is_drawn_of_it_takes_no_time() {
                     "oldText": format!("{same}{}", "old\n".repeat(60_000)),
                     "newText": format!("{same}{}", "new\n".repeat(60_000))}]}))],
         }));
-        let context = layout::Context {
-            open: 1 << PART_STEPS,
-            keys: vec![steps::key_at(answer.tools.as_deref().unwrap(), 0).unwrap()],
-            ..layout::Context::default()
-        };
+        let context = call_open(&answer, 0);
         sent.send(texts_of(&render(&answer, &context).1, SPAN_DIFF))
             .ok();
     });
@@ -283,11 +291,13 @@ fn a_calls_numbers_may_be_as_large_as_they_like() {
         inner = tool(serde_json::json!({"id": id, "nested": u64::MAX, "children": [inner]}));
     }
     let answer = row(serde_json::json!({"role": "assistant", "text": "", "tools": [inner]}));
-    let context = layout::Context {
-        open: 1 << PART_STEPS,
-        keys,
-        ..layout::Context::default()
-    };
+    let context = layout::context(
+        std::slice::from_ref(&answer),
+        0,
+        1 << PART_STEPS,
+        &keys,
+        None,
+    );
     assert!(shown(&render(&answer, &context).1).contains("Read"));
 }
 
@@ -327,7 +337,7 @@ fn draws_a_turns_checklist_in_full_first_and_last_and_what_moved_between() {
     ];
     assert_eq!(shown(&drawn(&rows, 1, 0).1), "◇ Task 0\n◇ Task 1\n◇ Task 2");
     let middle = drawn(&rows, 2, 0).1;
-    assert_eq!(shown(&middle), "◇ Task 0 ◇ ◇ Task 1\t0→1 of 3");
+    assert_eq!(shown(&middle), "◇ Task 0\t0→1 of 3\n◇ Task 1");
     assert_eq!(
         spans_of(&middle, SPAN_ICON)
             .into_iter()
@@ -335,7 +345,6 @@ fn draws_a_turns_checklist_in_full_first_and_last_and_what_moved_between() {
             .collect::<Vec<_>>(),
         [
             (glyph::CHECK_CIRCLE, TONE_SUCCESS),
-            (glyph::ARROW_RIGHT, TONE_SUBTLE),
             (glyph::CIRCLE_FILL, crate::render::TONE_LINK)
         ]
     );
@@ -396,11 +405,11 @@ fn opens_what_a_fresh_session_was_told_from_the_line_saying_it_started() {
     }));
     assert_eq!(
         shown(&alone(started.clone()).1),
-        "◇ Started fresh, as you asked, from a summary.\n◇ Map of this project\n◇ Summary of the conversation so far"
+        "◇ Started fresh, as you asked, from a summary.\n◇ Map of this project +1 ◇"
     );
     assert!(
         shown(&drawn(&[started], 0, 1 << PART_NOTES).1)
-            .ends_with("\n◇ Summary of the conversation so far\nThe parser is twice as fast.")
+            .ends_with("\nSummary of the conversation so far\nThe parser is twice as fast.")
     );
 }
 
@@ -464,7 +473,7 @@ fn draws_a_report_as_one_line_that_opens_to_its_words() {
     assert_eq!(kind, KIND_BOX);
     assert_eq!(
         shown(&rendered),
-        "◇ Subagent report  Lighter pnpm dev\tCheck failing  10:45 ◇"
+        "◇ Subagent report\tCheck failing  10:45 ◇\nLighter pnpm dev"
     );
     let opened = drawn(&rows, 0, 1 << PART_ARRIVAL).1;
     let text = shown(&opened);
@@ -490,7 +499,7 @@ fn draws_another_sandboxs_words_as_what_arrived_from_it() {
     assert_eq!(kind, KIND_BOX);
     assert_eq!(
         shown(&folded),
-        "◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays."
+        "◇ Task from sandbox\t10:45 ◇\nresearch-desk\nSummarise last week's delays."
     );
     // The whole of it is the press, the words under the name included.
     assert_eq!(
@@ -501,7 +510,7 @@ fn draws_another_sandboxs_words_as_what_arrived_from_it() {
     let text = shown(&opened);
     assert!(
         text.starts_with(
-            "◇ Task from sandbox  research-desk\t10:45 ◇\nSummarise last week's delays."
+            "◇ Task from sandbox\t10:45 ◇\nresearch-desk\nSummarise last week's delays."
         ) && text.ends_with("\nlab.example.com"),
         "{text}"
     );
@@ -516,11 +525,11 @@ fn draws_a_sandboxs_files_alone_as_how_many_it_left() {
     );
     assert_eq!(
         shown(&alone(note.clone()).1),
-        "◇ Message from sandbox  ada-laptop\t10:45 ◇\n2 files"
+        "◇ Message from sandbox\t10:45 ◇\nada-laptop\n2 files"
     );
     assert_eq!(
         shown(&drawn(&[note], 0, 1 << PART_ARRIVAL).1),
-        "◇ Message from sandbox  ada-laptop\t10:45 ◇\nfor ada@example.com  2 files"
+        "◇ Message from sandbox\t10:45 ◇\nada-laptop\nfor ada@example.com  2 files"
     );
 }
 
@@ -540,7 +549,7 @@ fn draws_reports_that_arrived_back_to_back_as_one_block() {
         "{text}"
     );
     assert!(
-        text.contains("\n◇ one  Did one.\t10:45 ◇\n◇ two  Broke two.\t10:45 ◇"),
+        text.contains("\n◇ one\t10:45 ◇\nDid one.\n◇ two\t10:45 ◇\nBroke two."),
         "{text}"
     );
     let opened = shown(&drawn(&rows, 1, 1 << (PART_MEMBERS + 1)).1);
@@ -596,7 +605,7 @@ fn draws_news_of_a_subagent_and_a_watch_that_fired() {
     let rows = vec![watch];
     assert_eq!(
         shown(&drawn(&rows, 0, 0).1),
-        "◇ Watch  CI passes  fired\t10:45 ◇"
+        "◇ Watch · fired\t10:45 ◇\nCI passes"
     );
     assert_eq!(
         texts_of(&drawn(&rows, 0, 1 << PART_ARRIVAL).1, SPAN_OUTPUT),
@@ -636,7 +645,7 @@ fn draws_other_words_of_the_sandbox_as_one_line() {
     assert_eq!(kind, KIND_NOTICE);
     assert_eq!(
         shown(&rendered),
-        "◇ ↳ From the sandbox · Capacity is back on claude: the account Work can serve again (it was spent). ◇"
+        "◇ From the sandbox · Capacity is back on claude: the account Work can serve again (it was spent). ◇"
     );
     let person = row(
         serde_json::json!({"role": "user", "speaker": {"kind": "person", "email": "a@b.c"}, "text": "Capacity is back."}),
@@ -652,7 +661,7 @@ fn names_an_errand_and_an_answered_need_in_one_line() {
     assert_eq!(kind, KIND_NOTICE);
     assert_eq!(
         shown(&rendered),
-        "◇ ↳ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
+        "◇ Fixing a failed CI run · Sent by the sandbox, from a failed CI run ◇"
     );
     let unknown =
         row(serde_json::json!({"role": "user", "text": "Hello", "errand": "future-kind"}));
@@ -672,11 +681,12 @@ fn names_an_errand_and_an_answered_need_in_one_line() {
 fn says_how_a_settled_card_ended_in_its_own_word() {
     let plan = row(serde_json::json!({"role": "assistant", "text": "",
         "plan": {"requestId": "p", "status": "approved", "text": "# Soft deletes\n\n1. Add the column"}}));
-    let (kind, rendered) = alone(plan);
+    let (kind, rendered) = alone(plan.clone());
     assert_eq!(kind, KIND_CARD);
+    assert_eq!(shown(&rendered), "◇ Soft deletes\tApproved ◇");
     assert_eq!(
-        shown(&rendered),
-        "◇ Soft deletes\tApproved\n\n1. Add the column"
+        shown(&drawn(&[plan], 0, 1 << PART_CARD).1),
+        "◇ Soft deletes\tApproved ◇\n\n1.\tAdd the column"
     );
     assert_eq!(texts_of(&rendered, SPAN_TITLE), ["Soft deletes"]);
     let permission = row(serde_json::json!({"role": "assistant", "text": "",
@@ -776,14 +786,15 @@ fn ends_an_answer_on_its_job_review_and_documents() {
         "backgroundJob": {"id": "j", "label": "dev server", "command": "pnpm dev", "startedAt": 1_760_870_700_000_i64},
         "review": {"id": "r", "source": "claude", "findings": [{"file": "src/a.ts", "line": 4, "summary": "Off by one", "priority": 1}]},
     }));
-    let text = shown(&alone(answer).1);
+    let text = shown(&alone(answer.clone()).1);
     assert!(
         text.contains("◇ Code review\t1 finding\n◇ P1 Off by one\na.ts:4"),
         "{text}"
     );
+    assert!(text.starts_with("◇ 2 steps\t"));
     assert!(
-        text.contains("◇ dev server\nBackground job · started 10:45 ◇"),
-        "{text}"
+        shown(&drawn(&[answer], 0, 1 << PART_STEPS).1)
+            .contains("◇ dev server\t10:45\n◇ Write  report.pdf\n")
     );
     assert!(text.ends_with("◇ report.pdf  PDF"), "{text}");
 }
@@ -797,6 +808,32 @@ fn draws_a_page_by_its_title() {
     assert_eq!(kind, KIND_PAGE);
     assert_eq!(rendered.text, "Dashboard");
     assert_eq!(page_id(&page).as_deref(), Some("pg1"));
+}
+
+#[test]
+fn a_cards_or_pages_steps_stand_above_its_frame() {
+    let permission = |call| {
+        row(serde_json::json!({
+            "role":"assistant", "text":"", "tools":[tool(serde_json::json!({}))],
+            "permission":{"requestId":"q", "status":"allowed", "toolName":"Read", "call":call}
+        }))
+    };
+    let page = row(serde_json::json!({
+        "role":"assistant", "text":"", "tools":[tool(serde_json::json!({}))],
+        "page":{"id":"p", "title":"Dashboard"}
+    }));
+    for (row, expected) in [(permission("other"), KIND_CARD), (page, KIND_PAGE)] {
+        let (kind, rendered) = alone(row);
+        assert_eq!(kind, expected);
+        assert_eq!(texts_of(&rendered, SPAN_LEAD), ["◇ 1 step\t◇"]);
+        assert!(shown(&rendered).starts_with("◇ 1 step\t◇\n"));
+    }
+
+    // A permission for this very call is already recorded by the step.
+    let (kind, rendered) = alone(permission("t"));
+    assert_eq!(kind, KIND_ASSISTANT);
+    assert_eq!(shown(&rendered), "◇ 1 step\t◇");
+    assert!(texts_of(&rendered, SPAN_LEAD).is_empty());
 }
 
 /// A row as the golden file holds it: the day it opens, its text with each glyph named, then where its presses go.
@@ -867,4 +904,110 @@ fn draws_the_specimen_as_its_golden_file_says() {
         golden == drawing,
         "the specimen draws differently from {path}; GOLDEN=write cargo test writes it"
     );
+}
+
+#[test]
+fn a_failure_the_work_got_over_is_said_without_alarm() {
+    let failed = row(
+        serde_json::json!({"role": "assistant", "text": "", "tools": [
+            tool(serde_json::json!({"name":"Bash", "category":"execute", "status":"failed", "target":"pnpm test"}))
+        ]}),
+    );
+    let stopped = alone(failed.clone()).1;
+    assert!(shown(&stopped).starts_with("◇ 1 step · 1 failed"));
+    assert!(spans_of(&stopped, SPAN_TONE).contains(&("1 failed".into(), TONE_DANGER)));
+    let retry = row(
+        serde_json::json!({"role": "assistant", "text": "", "tools": [
+            tool(serde_json::json!({"id":"b", "name":"Bash", "category":"execute", "target":"pnpm test"}))
+        ]}),
+    );
+    let continued = drawn(&[failed, retry], 0, 0).1;
+    assert!(spans_of(&continued, SPAN_TONE).contains(&("1 failed".into(), TONE_SUBTLE)));
+}
+
+#[test]
+fn a_turn_names_each_document_once_at_its_last_words() {
+    let wrote = |text| {
+        row(
+            serde_json::json!({"role":"assistant", "text":text, "tools":[
+                tool(serde_json::json!({"name":"Write", "category":"edit", "target":"out/report.pdf", "locations":[{"path":"out/report.pdf"}]}))
+            ]}),
+        )
+    };
+    let rows = [
+        row(serde_json::json!({"role":"user","text":"go"})),
+        wrote("A draft."),
+        wrote("The rest."),
+    ];
+    assert!(!shown(&drawn(&rows, 1, 0).1).contains("report.pdf"));
+    assert_eq!(
+        shown(&drawn(&rows, 2, 0).1).matches("report.pdf").count(),
+        1
+    );
+}
+
+#[test]
+fn opening_the_documents_shows_the_remaining_files_and_only_the_pages_delivered() {
+    let answer = row(serde_json::json!({
+        "role":"assistant", "text":"Open results.html.", "tools":[
+            tool(serde_json::json!({"category":"edit", "locations":[
+                {"path":"a.pdf"}, {"path":"b.pdf"}, {"path":"c.pdf"}, {"path":"d.pdf"},
+                {"path":"src/index.html"}, {"path":"out/results.html"}
+            ]}))
+        ]
+    }));
+    let rows = [answer];
+    let shut = drawn(&rows, 0, 0).1;
+    assert_eq!(shut.targets, ["file:a.pdf", "file:b.pdf", "file:c.pdf"]);
+    assert!(
+        presses(&shut)
+            .iter()
+            .any(|(label, action, part)| label.starts_with("+2")
+                && *action == ACT_FOLD
+                && *part == PART_DOCUMENTS as i32)
+    );
+    let open = drawn(&rows, 0, 1 << PART_DOCUMENTS).1;
+    assert_eq!(
+        open.targets,
+        [
+            "file:a.pdf",
+            "file:b.pdf",
+            "file:c.pdf",
+            "file:d.pdf",
+            "file:out/results.html"
+        ]
+    );
+}
+
+#[test]
+fn a_waiting_sandbox_names_the_job_and_how_long_it_ran() {
+    let said = row(
+        serde_json::json!({"role":"user", "speaker":{"kind":"sandbox","source":"jobs"},
+        "text":"[sandbox: background job j1 (\"Tests\") still running after 12m; it wakes you when it ends]"}),
+    );
+    assert_eq!(shown(&alone(said).1), "◇ From the sandbox · Tests · 12m ◇");
+}
+
+#[test]
+fn a_settled_question_shows_what_was_chosen() {
+    let asked = row(serde_json::json!({"role":"assistant","text":"","question":{
+        "requestId":"q", "status":"answered", "answers":{"Which one?":["B"]},
+        "questions":[{"question":"Which one?","options":[{"label":"A"},{"label":"B"}]}]
+    }}));
+    assert_eq!(
+        shown(&alone(asked.clone()).1),
+        "◇ Which one?\tAnswered ◇\n\n◇ B"
+    );
+    assert!(shown(&drawn(&[asked], 0, 1 << PART_CARD).1).contains("◇ A\n◇ B"));
+}
+
+#[test]
+fn a_commands_line_starts_at_what_it_runs() {
+    use steps::command_line;
+    assert_eq!(command_line("cd /work/app && pnpm test"), "pnpm test");
+    assert_eq!(command_line("cd /work/app; git log -3\nls"), "git log -3");
+    assert_eq!(command_line("cd /work/app\ngit status"), "git status");
+    assert_eq!(command_line("  ls -la\npwd"), "ls -la");
+    assert_eq!(command_line("cd /work/app"), "cd /work/app");
+    assert_eq!(command_line("cd \"my app\" && ls"), "cd \"my app\" && ls");
 }

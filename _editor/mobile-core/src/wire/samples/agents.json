@@ -133,6 +133,14 @@
             "fresh": { "of": "cnv_rename", "kind": "review", "at": 1760858000000 },
             "board": { "lane": "attention", "why": "leftOpen", "rides": { "under": "cnv_rename", "asks": "attention" } },
             "updatedAt": 1760859100000,
+            "leftOpen": {
+                "at": 1760859100000,
+                "run": "run_left",
+                "items": [
+                    { "id": "q1", "text": "Should retired rows go after 90 days?", "kind": "work", "asks": "yes-no" },
+                    { "id": "o1", "text": "Index `deleted_at` for the export.", "kind": "rollout" }
+                ]
+            },
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false, "leftOpen": true }
         },
         "a marked child with a workflow run, answered before it failed": {

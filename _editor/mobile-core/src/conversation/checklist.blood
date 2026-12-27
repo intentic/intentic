@@ -1,6 +1,6 @@
 /// The agent's checklist as the web's transcript draws it (`transcript/ChatTodoList.vue`): a turn's first snapshot and its
-/// last that moved anything draw the whole list; every other one draws one line of what moved since the snapshot before it
-/// ("✓ Write it → ◐ Test it · 2→3 of 5"), which a press opens to the list as it stood.
+/// last that moved anything draw the whole list; every other one draws what moved since the snapshot before it, a line for what was
+/// finished and one for what was started, which a press opens to the list as it stood.
 namespace mobile.conversation
 
 /// What a snapshot moved since the one before it (transcript.ts `deltaOf`), matched by subject. A task is its place in the
@@ -63,66 +63,94 @@ fn checklist(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
     }
     let d: Delta = delta(before, todos)
     let start: i32 = b.at()
+    // A line for each thing that moved, the count at the far edge of the first: a phone has no room for them on one.
+    let line: i32 = start
+    let first: bool = true
     if d.finished.len() > 0 {
         b.icon(glyph.CHECK_CIRCLE, mobile.render.TONE_SUCCESS)
         b.toned(todos[d.finished[0]].content, mobile.render.TONE_MUTED)
-        if d.finished.len() > 1 {
-            b.push(" ")
-            let at: i32 = b.at()
-            b.push("+")
-            b.number(d.finished.len().to_i64() - 1)
-            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
-        }
+        others(mut b, d.finished.len())
+        end_moved(mut b, mut line, mut first, d, todos.len())
     }
     if d.started.len() > 0 {
-        if d.finished.len() > 0 {
-            b.push(" ")
-            b.icon(glyph.ARROW_RIGHT, mobile.render.TONE_SUBTLE)
-        }
-        let first: view mobile.wire.TodoItem = todos[d.started[0]]
-        mark(mut b, first, c.live)
-        b.toned(words(first, c.live), mobile.render.TONE_CONTENT)
+        next_moved(mut b, mut line)
+        let begun: view mobile.wire.TodoItem = todos[d.started[0]]
+        mark(mut b, begun, c.live)
+        b.toned(words(begun, c.live), mobile.render.TONE_CONTENT)
+        others(mut b, d.started.len())
+        end_moved(mut b, mut line, mut first, d, todos.len())
     }
     if d.parked.len() > 0 {
-        b.push("  ")
+        next_moved(mut b, mut line)
         b.icon(glyph.CLOCK, mobile.render.TONE_SUBTLE)
         let at: i32 = b.at()
         b.fill(mobile.words.CHAT_CHAT_TODO_LIST_STILL_OPEN, .None) { b, _name => b.push(todos[d.parked[0]].content) }
-        if d.parked.len() > 1 {
-            b.push(" +")
-            b.number(d.parked.len().to_i64() - 1)
-        }
         b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        others(mut b, d.parked.len())
+        end_moved(mut b, mut line, mut first, d, todos.len())
     }
-    // Tasks entering or leaving the list mid-turn: the one change the finished/started pair cannot say.
-    if d.added > 0 || d.dropped > 0 {
-        b.push("  ")
-        let at: i32 = b.at()
-        if d.added > 0 {
-            b.push("+")
-            b.number(d.added)
-        }
-        if d.dropped > 0 {
-            b.push(if d.added > 0 { " −" } else { "−" })
-            b.number(d.dropped)
-        }
-        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
-    }
-    // The advance, pinned to the far edge: the one number worth keeping when the line is cut.
-    if d.done != d.done_before {
-        b.push("\t")
-        let at: i32 = b.at()
-        b.fill(mobile.words.CHAT_CHAT_TODO_LIST_ADVANCE, .None) { b, name =>
-            b.number(if name == "before" { d.done_before } else if name == "done" { d.done } else { todos.len().to_i64() })
-        }
-        far_edge(mut b, at, mobile.render.TONE_SUBTLE)
+    // Tasks that came or went and nothing else.
+    if first {
+        b.icon(glyph.LIST_CHECK, mobile.render.TONE_SUBTLE)
+        b.trim_space()
+        end_moved(mut b, mut line, mut first, d, todos.len())
     }
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     folds(mut b, start, PART_CHECKLIST)
     if c.pressed.is_open(PART_CHECKLIST) {
-        b.push("\n")
+        b.block(false)
         list(mut b, todos, c.live)
     }
+}
+
+/// Starts the next line of what moved, where one ended before it.
+priv fn next_moved(mut b: mobile.render.Builder, mut line: i32) {
+    if b.at() == line { return }
+    b.push("\n")
+    line = b.at()
+}
+
+/// Ends a line of what moved: the first says how many tasks came or went, and at its far edge how far the list is.
+priv fn end_moved(mut b: mobile.render.Builder, mut line: i32, mut first: bool, d: Delta, all: u64) {
+    if first {
+        if d.added > 0 || d.dropped > 0 {
+            b.push("  ")
+            let at: i32 = b.at()
+            if d.added > 0 {
+                b.push("+")
+                b.number(d.added)
+            }
+            if d.dropped > 0 {
+                b.push(if d.added > 0 { " −" } else { "−" })
+                b.number(d.dropped)
+            }
+            b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        }
+        b.push("\t")
+        let at: i32 = b.at()
+        if d.done == d.done_before {
+            b.number(d.done)
+            b.push("/")
+            b.number(all.to_i64())
+        } else {
+            b.fill(mobile.words.CHAT_CHAT_TODO_LIST_ADVANCE, .None) { b, name =>
+                b.number(if name == "before" { d.done_before } else if name == "done" { d.done } else { all.to_i64() })
+            }
+        }
+        far_edge(mut b, at, mobile.render.TONE_SUBTLE)
+        first = false
+    }
+    b.hung(line, 2)
+}
+
+/// `+2` for the tasks a line stands for beside the one it names.
+priv fn others(mut b: mobile.render.Builder, count: u64) {
+    if count < 2 { return }
+    b.push(" ")
+    let at: i32 = b.at()
+    b.push("+")
+    b.number(count.to_i64() - 1)
+    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
 }
 
 /// The list in full: a row per task, its state's glyph, and three inks for three states.
@@ -130,12 +158,14 @@ priv fn list(mut b: mobile.render.Builder, todos: [mobile.wire.TodoItem], live: 
     let start: i32 = b.at()
     for i in 0..todos.len() {
         if i > 0 { b.push("\n") }
+        let line: i32 = b.at()
         mark(mut b, todos[i], live)
         b.toned(words(todos[i], live), match todos[i].status {
             .Completed => mobile.render.TONE_SUBTLE,
             .InProgress => mobile.render.TONE_CONTENT,
             _ => mobile.render.TONE_MUTED,
         })
+        b.hung(line, 2)
     }
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
 }

@@ -13,6 +13,7 @@ mod counts;
 mod daemon;
 mod drafts;
 mod google;
+mod left;
 mod lines;
 mod link;
 mod listed;
@@ -694,8 +695,11 @@ impl Client {
             Request::StopFamily { agent } => {
                 return self.stop_family(agent).await.unwrap_or_else(failed);
             }
-            Request::StopWatching { agent } => {
-                return self.stop_watching(agent).await.unwrap_or_else(failed);
+            Request::StopWatching { agent, watch } => {
+                return self
+                    .stop_watching(agent, watch)
+                    .await
+                    .unwrap_or_else(failed);
             }
             Request::SearchAgents { query, match_case } => {
                 return self
@@ -772,6 +776,16 @@ impl Client {
                     .unwrap_or_else(failed);
             }
             // Area 4 (conversation chrome): chrome.rs.
+            Request::AnswerLeft {
+                agent,
+                answers,
+                options,
+            } => {
+                return self
+                    .answer_left(agent, answers, options)
+                    .await
+                    .unwrap_or_else(failed);
+            }
             Request::SessionFacts { .. }
             | Request::SessionDefaults
             | Request::SetAutoLand { .. }

@@ -1,0 +1,401 @@
+package dev.intentic.app.conversation
+
+import android.annotation.SuppressLint
+import android.graphics.Paint
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import dev.intentic.app.R
+import dev.intentic.app.core.LeftAnswer
+import dev.intentic.app.core.LeftItem
+import dev.intentic.app.core.LeftKind
+import dev.intentic.app.core.LeftOver
+import dev.intentic.app.core.LeftPick
+import dev.intentic.app.ui.Ui
+
+/** The answers begun to what replies left, by run and item: a card built again, or a chat come back to, has them still. */
+object LeftDrafts {
+    data class Draft(val pick: LeftPick? = null, val words: String = "") {
+        val answered: Boolean get() = pick != null || words.isNotBlank()
+    }
+
+    private val held = HashMap<String, Draft>()
+
+    operator fun get(run: String, item: LeftItem): Draft = held["$run/${item.id}"] ?: Draft()
+
+    operator fun set(run: String, item: LeftItem, draft: Draft) {
+        if (draft == Draft()) held.remove("$run/${item.id}") else held["$run/${item.id}"] = draft
+    }
+
+    fun forget(run: String) {
+        held.keys.removeAll { it.startsWith("$run/") }
+    }
+}
+
+/** What answering reaches. */
+interface LeftCallbacks {
+    /** Sends [answers]; [done] gets the core's message when it refused them, null once it took them. */
+    fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit)
+
+    /** Puts the caret in the composer, for an answer in the reader's own words. */
+    fun writeAnswer()
+}
+
+/**
+ * What the last reply left for the reader, answered where it is read (the web's `ChatLeftOpen`): the questions it only wrote into
+ * its closing and the steps only they can take, then the work it offers to do besides. One thing is its words over its presses, each
+ * of which answers at once. Several are a list in which a press only chooses, and go as one message; the offers of a reply that also
+ * asks wait folded under what it asks, since nobody has to answer them.
+ */
+@SuppressLint("ViewConstructor")
+class LeftOverView(private val ui: Ui, private val over: LeftOver, private val callbacks: LeftCallbacks) : LinearLayout(ui.context) {
+    private val asked = over.items.filter { it.kind != LeftKind.Offer }
+    private val offered = over.items.filter { it.kind == LeftKind.Offer }
+    private val presses = ArrayList<View>()
+    private val status = ui.text("", Ui.Type.META, R.color.danger).apply {
+        maxWidth = ui.dp(280)
+        visibility = View.GONE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+
+    /** What sends the answers, for a holder that keeps it in reach under what scrolls. */
+    val foot: LinearLayout = ui.column().apply {
+        clipChildren = false
+        clipToPadding = false
+    }
+    private var refresh: () -> Unit = {}
+
+    init {
+        orientation = VERTICAL
+        clipChildren = false
+        clipToPadding = false
+        foot.addView(ui.spaced(status, top = 4))
+        val only = over.items.singleOrNull()
+        if (only != null) one(only) else several()
+    }
+
+    // --- One thing ------------------------------------------------------------------------------------------------------
+
+    // Its words over what one press answers, the likeliest last; the composer right under it takes anything longer.
+    private fun one(item: LeftItem) {
+        addView(words(item))
+        val presses = PICKS.getValue(item.kind).reversed().filter { it != LeftPick.Skip }.map { pick ->
+            val bright = item.kind != LeftKind.Offer && item.kind != LeftKind.Open && pick == PICKS.getValue(item.kind).first()
+            press(word(pick), if (bright) Ui.Tier.ACCENT else Ui.Tier.BORING) { send(listOf(LeftAnswer(item.id, pick, ""))) }
+        }
+        val own = if (item.kind != LeftKind.Open) null else press(context.getString(R.string.chat_chat_left_open_own_words), Ui.Tier.ACCENT) { callbacks.writeAnswer() }
+        foot(press(word(LeftPick.Skip), Ui.Tier.QUIET) { send(listOf(LeftAnswer(item.id, LeftPick.Skip, ""))) }, presses + listOfNotNull(own))
+    }
+
+    // --- Several --------------------------------------------------------------------------------------------------------
+
+    private fun several() {
+        asked.forEachIndexed { at, item -> question(item, first = at == 0) }
+        if (offered.isNotEmpty()) {
+            val rows = ui.column(*offered.map(::offer).toTypedArray()).apply { clipChildren = false }
+            if (asked.isNotEmpty()) addView(offersHead(rows))
+            addView(rows)
+        }
+        val skipAll = press(context.getString(R.string.chat_chat_left_open_skip_all), Ui.Tier.QUIET) {
+            send(over.items.map { LeftAnswer(it.id, LeftPick.Skip, "") })
+        }
+        val go = ui.button(context.getString(R.string.chat_chat_left_open_do_all), if (asked.isEmpty()) Ui.Tier.BORING else Ui.Tier.ACCENT) {
+            val given = given()
+            // Offers nobody picked from are taken up together.
+            send(given.ifEmpty { if (asked.isEmpty()) offered.map { LeftAnswer(it.id, LeftPick.Do, "") } else return@button })
+        }
+        foot(skipAll, listOf(go))
+        refresh = {
+            val given = given()
+            val label = when {
+                given.isEmpty() && asked.isEmpty() -> context.getString(R.string.chat_chat_left_open_do_all)
+                given.isNotEmpty() && given.all { it.pick == LeftPick.Skip } -> context.getString(R.string.chat_chat_left_open_skip_count, given.size.toString())
+                else -> given.size.coerceAtLeast(1).let { context.resources.getQuantityString(R.plurals.chat_chat_left_open_send, it, it.toString()) }
+            }
+            if (go.text.toString() != label) go.text = label
+            go.isEnabled = given.isNotEmpty() || asked.isEmpty()
+            go.alpha = if (go.isEnabled) 1f else 0.5f
+            skipAll.visibility = if (given.isEmpty()) View.VISIBLE else View.INVISIBLE
+        }
+        refresh()
+    }
+
+    private fun given(): List<LeftAnswer> =
+        over.items.mapNotNull { item -> LeftDrafts[over.run, item].takeIf { it.answered }?.let { LeftAnswer(item.id, it.pick, it.words.trim()) } }
+
+    // A question or an errand: its words, and under them the answers one press gives, a pencil for the reader's own.
+    private fun question(item: LeftItem, first: Boolean) {
+        addView(ui.spaced(words(item), top = if (first) 0 else 10))
+        val field = field(item)
+        val chips = PICKS.getValue(item.kind).map { pick -> pick to Chip(word(pick)) }
+        val pencil = Chip(context.getString(R.string.chat_chat_left_open_own_words), icon = R.drawable.glyph_pencil.takeIf { item.kind != LeftKind.Open })
+        fun show(writing: Boolean) {
+            val draft = LeftDrafts[over.run, item]
+            chips.forEach { (pick, chip) -> chip.on = draft.pick == pick }
+            pencil.on = writing || draft.words.isNotBlank()
+            field.visibility = if (pencil.on) View.VISIBLE else View.GONE
+            refresh()
+        }
+        for ((pick, chip) in chips) chip.press {
+            val draft = LeftDrafts[over.run, item]
+            LeftDrafts[over.run, item] = draft.copy(pick = pick.takeIf { it != draft.pick })
+            show(field.visibility == View.VISIBLE)
+        }
+        pencil.press {
+            val writing = field.visibility != View.VISIBLE
+            if (!writing) field.setText("")
+            show(writing)
+            if (writing) typeIn(field)
+        }
+        addView(Flow(ui, chips.map { it.second.view } + pencil.view))
+        addView(ui.spaced(field, bottom = 6))
+        show(false)
+    }
+
+    // An offer: a press anywhere on it takes it up, the cross at its end says it is not needed.
+    private fun offer(item: LeftItem): View {
+        val mark = ImageView(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LayoutParams(ui.dp(18), ui.dp(18)).apply {
+                marginEnd = ui.dp(10)
+                topMargin = ui.dp(15)
+            }
+        }
+        val words = words(item).apply {
+            setPadding(0, ui.dp(14), 0, ui.dp(14))
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val drop = ImageView(context).apply {
+            contentDescription = "${context.getString(R.string.chat_chat_left_open_skip)}, ${plain(item)}"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(ui.dp(15), ui.dp(15), ui.dp(15), ui.dp(15))
+            background = ui.ripple()
+            layoutParams = LayoutParams(ui.dp(44), ui.dp(48)).apply { marginEnd = -ui.dp(8) }
+        }
+        val row = ui.row(mark, words, drop).apply {
+            gravity = Gravity.TOP
+            background = ui.ripple()
+            isClickable = true
+            isFocusable = true
+        }
+        fun show() {
+            val pick = LeftDrafts[over.run, item].pick
+            val (wanted, dropped) = (pick == LeftPick.Do) to (pick == LeftPick.Skip)
+            mark.setImageDrawable(if (wanted) ui.icon(R.drawable.ic_check, R.color.link) else null)
+            mark.background = if (wanted) null else ui.surface(R.color.card, radius = 3, stroke = R.color.line_strong)
+            mark.alpha = if (dropped) 0.4f else 1f
+            words.setTextColor(ui.color(if (dropped) R.color.subtle else R.color.content))
+            words.paintFlags = if (dropped) words.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else words.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+            drop.setImageDrawable(ui.icon(R.drawable.glyph_times, if (dropped) R.color.content else R.color.subtle))
+            checked(row, wanted, android.widget.CheckBox::class.java.name)
+            checked(drop, dropped, android.widget.ToggleButton::class.java.name)
+            refresh()
+        }
+        fun turn(pick: LeftPick) {
+            LeftDrafts[over.run, item] = LeftDrafts.Draft(pick.takeIf { it != LeftDrafts[over.run, item].pick })
+            show()
+        }
+        row.setOnClickListener { turn(LeftPick.Do) }
+        drop.setOnClickListener { turn(LeftPick.Skip) }
+        presses += listOf(row, drop)
+        show()
+        return row
+    }
+
+    // The offers under what waits on the reader: the first of them and how many more, opened by a press.
+    private fun offersHead(rows: View): View {
+        val title = ui.text(context.getString(R.string.chat_chat_left_open_could_also), Ui.Type.META.weighted(500), R.color.muted)
+        val first = ui.text(plain(offered.first()), Ui.Type.META, R.color.subtle).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) }
+        }
+        val more = ui.text("+${offered.size - 1}", Ui.Type.META, R.color.subtle).apply { layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) } }
+        val chevron = ImageView(context).apply { layoutParams = LayoutParams(ui.dp(12), ui.dp(12)).apply { marginStart = ui.dp(8) } }
+        val head = ui.row(title, first, more, chevron).apply {
+            minimumHeight = ui.dp(44)
+            background = ui.ripple()
+            isClickable = true
+            isFocusable = true
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) }
+        }
+        fun show(open: Boolean) {
+            rows.visibility = if (open) View.VISIBLE else View.GONE
+            first.visibility = if (open) View.INVISIBLE else View.VISIBLE
+            more.visibility = if (open || offered.size == 1) View.GONE else View.VISIBLE
+            chevron.setImageDrawable(ui.icon(if (open) R.drawable.glyph_chevron_up else R.drawable.glyph_chevron_down, R.color.subtle))
+        }
+        // Out from the start where one of them is answered already.
+        show(offered.any { LeftDrafts[over.run, it].answered })
+        head.setOnClickListener { show(rows.visibility != View.VISIBLE) }
+        return head
+    }
+
+    // --- What they share ------------------------------------------------------------------------------------------------
+
+    private fun words(item: LeftItem): TextView = ui.text(ui.coded(item.text), Ui.Type.ITEM)
+
+    private fun word(pick: LeftPick): String = context.getString(WORDS.getValue(pick))
+
+    private fun press(label: String, tier: Ui.Tier, onClick: () -> Unit): TextView = ui.button(label, tier, onClick = onClick).also(presses::add)
+
+    private fun foot(near: TextView, answers: List<View>) {
+        near.setPadding(0, 0, ui.dp(8), 0)
+        foot.addView(ui.spaced(AnswerFoot(ui, near, answers), top = 4))
+        presses += answers
+    }
+
+    private fun send(answers: List<LeftAnswer>) {
+        presses.forEach { it.isEnabled = false }
+        callbacks.answer(answers) { failed ->
+            presses.forEach { it.isEnabled = true }
+            refresh()
+            status.visibility = if (failed == null) View.GONE else View.VISIBLE
+            status.text = failed
+            if (failed == null) LeftDrafts.forget(over.run)
+        }
+    }
+
+    private fun field(item: LeftItem): EditText =
+        ui.field(context.getString(R.string.chat_chat_left_open_own_words), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES).apply {
+            isSingleLine = false
+            maxLines = 4
+            setText(LeftDrafts[over.run, item].words)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+
+                override fun afterTextChanged(text: Editable?) {
+                    LeftDrafts[over.run, item] = LeftDrafts[over.run, item].copy(words = text?.toString().orEmpty())
+                    refresh()
+                }
+            })
+        }
+
+    // The caret in [field] and the keyboard up, once it is laid out: focus alone brings no keyboard.
+    private fun typeIn(field: EditText) {
+        field.requestFocus()
+        field.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
+    /** An answer to choose: its plate ringed until it is picked, then tinted. [label] is its words, or what [icon] alone says. */
+    private inner class Chip(private val label: String, private val icon: Int? = null) {
+        val view: TextView = ui.text(if (icon == null) label else "", Ui.Type.BUTTON).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            height = ui.dp(44)
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            contentDescription = label
+            isClickable = true
+            isFocusable = true
+        }.also(presses::add)
+
+        var on: Boolean = false
+            set(value) {
+                field = value
+                val ink = if (value) R.color.link else R.color.muted
+                view.setTextColor(ui.color(ink))
+                icon?.let { view.setCompoundDrawablesRelative(ui.icon(it, ink).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null) }
+                val face = if (value) ui.surface(R.color.primary_tint, radius = CHIP, stroke = R.color.link) else ui.surface(R.color.card, radius = CHIP, stroke = R.color.line_strong)
+                view.background = ui.press(face, CHIP.toFloat(), insetY = 6)
+                checked(view, value, android.widget.ToggleButton::class.java.name)
+            }
+
+        fun press(onClick: () -> Unit) = view.setOnClickListener { onClick() }
+    }
+
+    // Said as picked or not, as the control it stands for.
+    private fun checked(view: View, on: Boolean, control: String) {
+        ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
+            // isChecked's replacement, setChecked(int), is API 36.
+            @Suppress("DEPRECATION")
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = control
+                info.isCheckable = true
+                info.isChecked = on
+            }
+        })
+    }
+
+    /** Its children one after another, on as many lines as their words need. */
+    @SuppressLint("ViewConstructor")
+    private class Flow(ui: Ui, views: List<View>) : ViewGroup(ui.context) {
+        private val gap = ui.dp(6)
+
+        init {
+            views.forEach(::addView)
+        }
+
+        // Where each child stands in [room], and how tall they all are.
+        private fun stand(room: Int, put: (View, Int, Int) -> Unit): Int {
+            var x = 0
+            var y = 0
+            var tall = 0
+            for (index in 0 until childCount) {
+                val child = getChildAt(index)
+                if (x > 0 && x + child.measuredWidth > room) {
+                    x = 0
+                    y += tall
+                    tall = 0
+                }
+                put(child, x, y)
+                x += child.measuredWidth + gap
+                tall = maxOf(tall, child.measuredHeight)
+            }
+            return y + tall
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val room = MeasureSpec.getSize(widthMeasureSpec)
+            val most = MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST)
+            for (index in 0 until childCount) getChildAt(index).measure(most, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            setMeasuredDimension(room, stand(room) { _, _, _ -> })
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+            stand(width) { child, x, y ->
+                val from = if (rtl) width - x - child.measuredWidth else x
+                child.layout(from, y, from + child.measuredWidth, y + child.measuredHeight)
+            }
+        }
+    }
+
+    companion object {
+        /** An item said on one line, where its code runs are words like the rest. */
+        fun plain(item: LeftItem): String = item.text.replace("`", "")
+
+        private const val CHIP = 9
+
+        /** The answers one press gives, the likeliest first (the web's `leftAnswers.ts`). */
+        private val PICKS = mapOf(
+            LeftKind.YesNo to listOf(LeftPick.Yes, LeftPick.No, LeftPick.Decide),
+            LeftKind.Open to listOf(LeftPick.Decide),
+            LeftKind.Errand to listOf(LeftPick.Done, LeftPick.DoIt),
+            LeftKind.Offer to listOf(LeftPick.Do, LeftPick.Skip),
+        )
+
+        private val WORDS = mapOf(
+            LeftPick.Yes to R.string.chat_chat_left_open_yes,
+            LeftPick.No to R.string.chat_chat_left_open_no,
+            LeftPick.Decide to R.string.chat_chat_left_open_you_decide,
+            LeftPick.Done to R.string.chat_chat_left_open_done,
+            LeftPick.DoIt to R.string.chat_chat_left_open_you_do_it,
+            LeftPick.Do to R.string.chat_chat_left_open_do_it,
+            LeftPick.Skip to R.string.chat_chat_left_open_skip,
+        )
+    }
+}

@@ -178,6 +178,8 @@ class PreviewBoard : Activity() {
                 .copy(standing = Standing.Question, ring = ring(active = 1, asking = true), ask = asks.getValue("n1").board),
             card("o1", "Charge annual plans in test mode", BoardLane.Attention, 27 * minute, "awaiting")
                 .copy(standing = Standing.SetupNeeded, ring = ring(active = 1, asking = true)),
+            card("lo", "Retire deleted users", BoardLane.Attention, 28 * minute, "idle")
+                .copy(standing = Standing.LeftOpen, asked = "Should the retired rows be deleted for good after 90 days, or kept for the audit log?"),
             card("a3", "Retry with backoff in the upload client", BoardLane.Attention, 30 * minute, "error")
                 .copy(standing = Standing.Held, failure = "The workspace copy can't be set up", failureKind = FailureKind.Held),
             card("w1", "Bridge the conversation rows", BoardLane.Active, 0.5 * minute, "working")

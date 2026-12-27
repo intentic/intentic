@@ -78,6 +78,10 @@ fn board() {
         (rides.under.as_str(), rides.asks),
         ("cnv_rename", Lane::Attention)
     );
+    let open = left.left_open.as_ref().unwrap();
+    assert_eq!(open.run, "run_left");
+    assert_eq!(open.items[0].asks, Some(agents::LeftOpenAsks::YesNo));
+    assert_eq!(open.items[1].kind, Some(agents::LeftOpenKind::Rollout));
     let running = card("running");
     assert!(!running.unread() && running.status == AgentStatus::Running);
     assert!(!card("a spent allowance").unread() && card("a child that stopped").unread());

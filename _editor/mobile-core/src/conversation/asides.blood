@@ -3,6 +3,16 @@
 /// made.
 namespace mobile.conversation
 
+/// What the sandbox says of a job it still waits for (`[sandbox: background job <id> ("<name>") still running after 12m; …]`): the
+/// job's name and how long it has run.
+priv fn waiting_for(text: str) -> Option<str> {
+    if !text.starts_with("[sandbox: background job ") { return .None }
+    let .Ok(from) = try text.find("(\"") else { return .None }
+    let .Ok(to) = try text.find_from("\") still running after ", from) else { return .None }
+    let .Ok(end) = try text.find_from(";", to) else { return .None }
+    .Some("${cut(trimmed(text[from + 2..to]), NAME_CHARS)} · ${text[to + 23..end]}")
+}
+
 /// How much of the sandbox's own words a line says before its words are opened.
 priv const OPENING_CHARS: u64 = 120
 
@@ -16,6 +26,7 @@ fn need_wake(mut b: mobile.render.Builder, need: mobile.wire.NeedWake) {
     b.push("  ")
     b.say_toned(if met { mobile.words.CHAT_NOTICE_PARTS_GIVEN } else { mobile.words.CHAT_NOTICE_PARTS_DECLINED }, tone)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.hung(start, 2)
 }
 
 /// Whether this sandbox itself spoke a row.
@@ -76,12 +87,11 @@ fn errand(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Conte
     let known: Option<Errand> = errand_of(row.errand ?? "")
     // Said by its opening sentence where no errand names it, code marks dropped.
     let first: str = "${first_sentence(first_line(trimmed(row.text)))}"
-    let opening: str = first.replace("`", "")
+    let opening: str = waiting_for(trimmed(row.text)) ?? first.replace("`", "")
     if known is .None && (!is_sandbox(row) || opening.len() == 0) { return false }
     let start: i32 = b.at()
     b.icon(if known is .Some(e) { e.icon } else { glyph.SERVER }, mobile.render.TONE_SUBTLE)
     let at: i32 = b.at()
-    b.push("↳ ")
     if known is .Some(e) {
         b.say(e.label)
         b.push(" · ")
@@ -95,6 +105,7 @@ fn errand(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Conte
     chevron(mut b, c.pressed.is_open(PART_PROMPT))
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.hung(start, 2)
     folds(mut b, start, PART_PROMPT)
     if c.pressed.is_open(PART_PROMPT) {
         b.push("\n")
@@ -150,6 +161,7 @@ fn review(mut b: mobile.render.Builder, found: std.json.Value) {
             mobile.wire.text_in(finding, "title") ?? (mobile.wire.text_in(finding, "summary") ?? ""),
             mobile.render.TONE_CONTENT,
         )
+        b.hung(start, 2)
         if mobile.wire.text_in(finding, "file") is .Some(file) {
             b.push("\n")
             let at: i32 = b.at()
@@ -167,42 +179,14 @@ fn review(mut b: mobile.render.Builder, found: std.json.Value) {
 /// A whole number field of a payload.
 priv fn whole_in(value: std.json.Value, name: str) -> Option<i64> { value.get_view(name)?.as_i64() }
 
-/// A background job the agent started (ChatJobRow.vue): its label, and when it started; a press shows its command. Its live
-/// state (running, finished, its ports) is the daemon's job record, which this build does not read.
-fn job(mut b: mobile.render.Builder, started: mobile.wire.BackgroundJob, c: Context) {
-    let open: bool = c.pressed.is_open(PART_DETAILS)
-    let start: i32 = b.at()
-    b.icon(glyph.TERMINAL, mobile.render.TONE_SUBTLE)
-    b.toned(started.label, mobile.render.TONE_CONTENT)
-    b.push("\n")
-    let at: i32 = b.at()
-    b.fill(mobile.words.CHAT_CHAT_JOB_ROW_UNTRACKED, .None) { b, _name =>
-        clock(mut b, started.started_at.at, c.settings.clock_offset)
-    }
-    b.push(" ")
-    chevron(mut b, open)
-    b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
-    b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
-    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-    folds(mut b, start, PART_DETAILS)
-    if open {
-        b.push("\n")
-        let at: i32 = b.at()
-        b.toned("$$ ", mobile.render.TONE_SUBTLE)
-        b.push(trimmed(started.command))
-        b.span(at, b.at(), mobile.render.SPAN_OUTPUT, 0)
-        b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
-    }
-}
-
 /// Something the agent asked a person for, as it was raised: its glyph and its title. Its live state and its answer are the
-/// needs panel's.
-fn need(mut b: mobile.render.Builder, asked: std.json.Value) {
+/// needs panel's. `false` for one that names nothing.
+fn need(mut b: mobile.render.Builder, asked: std.json.Value) -> bool {
     let subject: view std.json.Value = asked.get_view("subject") ?? asked
     let title: Option<view str> = mobile.wire.text_in(asked, "title")
     if title is .None { title = mobile.wire.text_in(subject, "name") }
     if title is .None { title = mobile.wire.text_in(subject, "entry") }
-    let .Some(words) = title else { return }
+    let .Some(words) = title else { return false }
     let start: i32 = b.at()
     b.icon(match mobile.wire.text_in(subject, "kind") ?? "" {
         "secret" => glyph.KEY,
@@ -212,23 +196,55 @@ fn need(mut b: mobile.render.Builder, asked: std.json.Value) {
     }, mobile.render.TONE_WARNING)
     b.toned(words, mobile.render.TONE_CONTENT)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.hung(start, 2)
+    true
 }
 
-/// The documents a turn made (ChatTurnDeliverables.vue): each a chip a press opens, named by its kind.
-fn documents(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
+/// How many documents a turn lists before the rest fold.
+priv const DOCUMENTS: u64 = 3
+
+/// The documents a turn made (deliverables.ts): what a person opens rather than reads as code. A web page counts once the turn made
+/// it or its last words name it, for one it only changed is code.
+fn documents_of(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) -> Vec<str> {
     let paths: Vec<str> = []
-    for tool in row.tools ?? [] {
-        if !(tool.status is .Completed) || !(tool.category is .Edit | .Execute) { continue }
-        for place in tool.locations ?? [] { add_document(mut paths, place.path) }
-        if !(tool.category is .Edit) { continue }
-        for content in tool.content ?? [] { if content is .Diff { path, .. } { add_document(mut paths, path) } }
+    let last: str = ""
+    for at in start..end { if rows[at].role is .Assistant && has_words(rows[at].text) { last = rows[at].text.clone() } }
+    for at in start..end {
+        for tool in rows[at].tools ?? [] {
+            if !(tool.status is .Completed) || !(tool.category is .Edit | .Execute) { continue }
+            let made: Vec<str> = []
+            if tool.category is .Edit {
+                for content in tool.content ?? [] { if content is .Diff { path, old_text, .. } && old_text is .None { made.push(path.clone()) } }
+            }
+            for place in tool.locations ?? [] {
+                if !is_page(place.path) || made.contains(place.path) || last.contains(file_name(place.path)) { add_document(mut paths, place.path) }
+            }
+            if !(tool.category is .Edit) { continue }
+            for content in tool.content ?? [] {
+                if content is .Diff { path, .. } && (!is_page(path) || made.contains(path) || last.contains(file_name(path))) { add_document(mut paths, path) }
+            }
+        }
     }
+    paths
+}
+
+priv fn is_page(path: str) -> bool {
+    let lower: str = std.text.ascii_lower_str(path)
+    lower.ends_with(".html") || lower.ends_with(".htm")
+}
+
+/// The documents under a turn's last words (ChatTurnDeliverables.vue): a line each that opens it, named by its kind, those past
+/// the first few behind one that says how many.
+fn documents(mut b: mobile.render.Builder, c: Context) {
+    let paths: view Vec<str> = c.documents
     if paths.len() == 0 { return }
     b.block(false)
-    for i in 0..paths.len() {
+    let open: bool = c.pressed.is_open(PART_DOCUMENTS)
+    let shown: u64 = if open || paths.len() <= DOCUMENTS + 1 { paths.len() } else { DOCUMENTS }
+    for i in 0..shown {
         let path: view str = paths[i]
         let .Some(kind) = document_kind(path) else { continue }
-        if i > 0 { b.push("\n") }
+        b.line()
         let start: i32 = b.at()
         b.icon(if std.text.ascii_lower_str("$path").ends_with(".pdf") { glyph.FILE_PDF } else { glyph.FILE }, mobile.render.TONE_LINK)
         b.styled(file_name(path), mobile.render.SPAN_BOLD, 0)
@@ -236,7 +252,18 @@ fn documents(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
         b.say_toned(kind, mobile.render.TONE_SUBTLE)
         goes_to(mut b, start, "file:$path")
         b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+        b.hung(start, 2)
     }
+    if shown == paths.len() { return }
+    b.push("\n")
+    let start: i32 = b.at()
+    b.push("+")
+    b.number((paths.len() - shown).to_i64())
+    b.push(" ")
+    chevron(mut b, false)
+    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    folds(mut b, start, PART_DOCUMENTS)
 }
 
 priv fn add_document(mut paths: Vec<str>, path: str) {

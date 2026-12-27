@@ -103,6 +103,7 @@ test "docks each pending card whole and leaves answered ones" {
         assert asks.len() == 3
         assert asks[0].label == "Add soft deletes"
         let plan = asks[0].body.clone() ?? ""
+        assert plan.contains("1. ") && !plan.contains("\t")
         assert plan.contains("deleted_at")
         assert !plan.contains("Add soft deletes")
         assert asks[1].label == "Run the invoice migration on the staging database"

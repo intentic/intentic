@@ -1,4 +1,5 @@
-/// Markdown into a row: the blocks and inlines `md` reads, tables as aligned monospace text, fenced code coloured by role.
+/// Markdown into a row: the blocks and inlines `md` reads, lists hung under their marks, tables that fit a phone's column or read
+/// down it, fenced code coloured by role.
 namespace mobile.render
 
 /// Where a document's blocks are at.
@@ -7,6 +8,9 @@ struct Flow {
     lists: Vec<Option<u64>> = []
     /// The text's length after the last list marker, which the item's first words follow on its line.
     marker: i32 = -1
+    /// Where that marker's line starts, and the room over it.
+    line: Place = Place { at: 0, byte: 0 }
+    above: i32 = 0
     /// The text starts at the next item of a list begun before it: its number, `.None` for one of bullets.
     list: Option<Option<u64>> = .None
     /// The number the next item of the last list ended would have.
@@ -14,7 +18,21 @@ struct Flow {
 }
 
 /// How deep a list's items are still set further in: a line of ten thousand markers is a list ten thousand deep.
-priv const DEEPEST: u64 = 32
+priv const DEEPEST: u64 = 8
+/// What the marks of a list stand in, in sp: a bullet, a number of two digits.
+priv const BULLETS: i32 = 16
+priv const NUMBERS: i32 = 22
+/// The room over an item, and over a block of its own inside one, in sp.
+priv const ITEM_ABOVE: i32 = 4
+
+/// How far in the items of the lists around stand.
+fn Flow.lead(flow: Flow, lists: u64) -> i32 {
+    let lead: i32 = 0
+    for i in 0..(if lists > DEEPEST { DEEPEST } else { lists }) { lead += mark_room(flow.lists[i]) }
+    lead
+}
+
+priv fn mark_room(number: Option<u64>) -> i32 { if number is .Some(_) { NUMBERS } else { BULLETS } }
 
 pub fn markdown(text: str, locale: mobile.words.Locale) -> Rendered needs { mobile.syntax.Colours } {
     let b: Builder = Builder.new(locale)
@@ -44,22 +62,48 @@ fn blocks(mut b: Builder, text: str, list: Option<Option<u64>>) -> Option<u64> n
     flow.next
 }
 
-/// Starts a block, except where a list marker has just been written: an item's first words go on its line.
-priv fn start(mut b: Builder, flow: Flow, tight: bool) { if b.at() != flow.marker { b.block(tight) } }
+/// Starts a block, `room` under the last one, except in an item: its blocks go on a line each, the first on its marker's.
+priv fn start(mut b: Builder, flow: Flow, room: i32) {
+    if b.at() == flow.marker { return }
+    if flow.lists.len() > 0 { b.line() } else { b.room(room) }
+}
 
+/// A block of the text, set in under its item's words where it is in a list.
 priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlines: md.Inlines) needs { mobile.syntax.Colours } {
+    let holds: bool = batch.events[i] is .Heading { .. } | .Para { .. } | .Code { .. } | .Raw { .. } | .Table { .. }
+    let lists: u64 = flow.lists.len()
+    if !holds || lists == 0 { return written(mut b, mut flow, batch, i, mut inlines) }
+    let was: Place = b.place()
+    if was.at == flow.marker {
+        // The mark was hung alone, as an item of no words is.
+        b.spans.truncate(b.spans.len() - 4)
+        written(mut b, mut flow, batch, i, mut inlines)
+        b.item(flow.line, flow.lead(lists - 1), mark_room(flow.lists[lists - 1]), flow.above)
+        return
+    }
+    b.line()
+    let from: Place = b.place()
+    written(mut b, mut flow, batch, i, mut inlines)
+    b.item(from, flow.lead(lists), 0, ITEM_ABOVE)
+}
+
+priv fn written(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlines: md.Inlines) needs { mobile.syntax.Colours } {
     match batch.events[i] {
         .Quote { count } => for _ in 0..count {
-            start(mut b, flow, false)
+            start(mut b, flow, ROOM)
             b.begin(SPAN_QUOTE, 0)
         },
         .EndQuote { count } => for _ in 0..count { b.end(SPAN_QUOTE) },
         .Item { kind, position, task } => {
+            flow.above = ITEM_ABOVE
             if position is .First { .. } {
                 if std.mem.take(mut flow.list) is .Some(number) {
                     flow.lists.push(number)
                 } else {
-                    if flow.lists.len() == 0 { b.block(false) }
+                    if flow.lists.len() == 0 {
+                        b.room(ROOM_LIST)
+                        flow.above = 0
+                    }
                     flow.lists.push(if kind is .Ordered { start } { .Some(start) } else { .None })
                 }
             }
@@ -74,13 +118,13 @@ priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlin
             flow.marker = -1
         },
         .Heading { level, text } => {
-            start(mut b, flow, false)
+            start(mut b, flow, if level < 3 { ROOM_SECTION } else { ROOM_HEADING })
             b.begin(SPAN_HEADING, level.to_i32())
             inline(mut b, mut inlines, text.slice(batch.text))
             b.end(SPAN_HEADING)
         },
         .Para { text, .. } => {
-            start(mut b, flow, flow.lists.len() > 0)
+            start(mut b, flow, if is_label(text.slice(batch.text)) { ROOM_LEAD } else { ROOM })
             inline(mut b, mut inlines, text.slice(batch.text))
         },
         .Rule => {
@@ -88,34 +132,43 @@ priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlin
             b.push("———")
         },
         .Code { info, text } => {
-            b.block(flow.lists.len() > 0)
+            if flow.lists.len() > 0 { b.line() } else { b.room(ROOM) }
             code(mut b, fence(mut inlines, info.slice(batch.text)), text.slice(batch.text))
         },
         .Raw { text } => {
-            start(mut b, flow, flow.lists.len() > 0)
+            start(mut b, flow, ROOM)
             b.push_bytes(text.slice(batch.text))
             b.trim_newlines()
         },
         .Table { text, layout } => {
-            b.block(false)
-            table(mut b, rows(batch.columns, text.slice(batch.text), layout, mut inlines))
+            if flow.lists.len() > 0 { b.line() } else { b.room(ROOM) }
+            table(mut b, rows(batch.columns, text.slice(batch.text), layout, mut inlines), mut inlines)
         },
     }
 }
 
-/// Starts a list's next item: its marker, under its parent's.
+/// Whether a paragraph is one label in bold, which stands over what follows it as a heading does.
+priv fn is_label(text: [u8]) -> bool {
+    let end: u64 = text.len()
+    while end > 0 && (blank(text[end - 1]) || text[end - 1] == ':') { end -= 1 }
+    if end < 5 || !text.starts_with(b"**") || !text[..end].ends_with(b"**") { return false }
+    std.bytes.find(text, 2, end, b"**") == end - 2 && std.bytes.find_byte(text, 0, end, '\n') == end
+}
+
+/// Starts a list's next item: its mark, and the tab its words stand after.
 priv fn item(mut b: Builder, mut flow: Flow) {
-    b.block(true)
+    b.line()
     let depth: u64 = flow.lists.len()
     if depth == 0 { return }
-    for _ in 1..(if depth > DEEPEST { DEEPEST } else { depth }) { b.push("    ") }
+    flow.line = b.place()
     if flow.lists[depth - 1] is .Some(n) {
         b.number(n.to_i64())
-        b.push(". ")
+        b.push(".\t")
         flow.lists[depth - 1] = .Some(n + 1)
     } else {
-        b.push("•  ")
+        b.push(if depth % 2 == 1 { "•\t" } else { "◦\t" })
     }
+    b.item(flow.line, flow.lead(depth - 1), mark_room(flow.lists[depth - 1]), flow.above)
 }
 
 /// The words of a run of text. They come in pieces, and an address may run over several, so they are kept until
@@ -282,21 +335,27 @@ fn end_code(mut b: Builder, start: i32, spans: u64) {
 /// The most cells a table's short rows are filled up with, as the parsers of this dialect bound it.
 priv const FILLED: u64 = 262144
 
-/// Every row's cells as text, the header first, each row as wide as the header.
-priv fn rows(columns: [md.TableColumn], text: [u8], layout: md.TableLayout, mut inlines: md.Inlines) -> Vec<Vec<str>> {
-    let header: Vec<str> = []
+/// What a table's cell says, and as it was written.
+struct Cell {
+    source: std.bytes.Bytes = std.bytes.Bytes.new()
+    words: str = ""
+}
+
+/// Every row's cells, the header first, each row as wide as the header.
+priv fn rows(columns: [md.TableColumn], text: [u8], layout: md.TableLayout, mut inlines: md.Inlines) -> Vec<Vec<Cell>> {
+    let header: Vec<Cell> = []
     for column in columns[layout.start..layout.end] { header.push(cell(mut inlines, column.cell.slice(text))) }
     let width: u64 = header.len()
-    let all: Vec<Vec<str>> = [move header]
+    let all: Vec<Vec<Cell>> = [move header]
     let filled: u64 = 0
     let from: u64 = layout.body
     while from < text.len() {
         let to: u64 = std.bytes.find_byte(text, from, text.len(), '\n')
-        let row: Vec<str> = row(text[from..to], width, mut inlines)
+        let row: Vec<Cell> = row(text[from..to], width, mut inlines)
         // A last row of a bare `|` is one whose cells are still on their way.
         if row.len() == 0 && to + 1 >= text.len() { break }
         filled += width - row.len()
-        if filled <= FILLED { while row.len() < width { row.push("") } }
+        if filled <= FILLED { while row.len() < width { row.push(Cell {}) } }
         all.push(move row)
         from = to + 1
     }
@@ -304,8 +363,8 @@ priv fn rows(columns: [md.TableColumn], text: [u8], layout: md.TableLayout, mut 
 }
 
 /// The first `width` cells of a row. A `|` ends a cell wherever it stands, in code too, unless a `\` is before it.
-priv fn row(line: [u8], width: u64, mut inlines: md.Inlines) -> Vec<str> {
-    let cells: Vec<str> = []
+priv fn row(line: [u8], width: u64, mut inlines: md.Inlines) -> Vec<Cell> {
+    let cells: Vec<Cell> = []
     let from: u64 = 0
     while from < line.len() && blank(line[from]) { from += 1 }
     if from < line.len() && line[from] == '|' { from += 1 }
@@ -322,8 +381,8 @@ priv fn row(line: [u8], width: u64, mut inlines: md.Inlines) -> Vec<str> {
 
 priv fn blank(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
 
-/// A cell's words, without their styles.
-priv fn cell(mut inlines: md.Inlines, text: [u8]) -> str {
+/// A cell, and its words without their styles.
+priv fn cell(mut inlines: md.Inlines, text: [u8]) -> Cell {
     // A `|` that ends no cell is written `\|`, and is one before anything else is read.
     let source: std.bytes.Bytes = std.bytes.Bytes.new()
     let end: u64 = text.len()
@@ -337,7 +396,7 @@ priv fn cell(mut inlines: md.Inlines, text: [u8]) -> str {
             _ => (),
         }
     }
-    words.into_str_lossy()
+    Cell { source, words: words.into_str_lossy() }
 }
 
 /// How many scalars a cell holds, which is what its column is measured in.
@@ -365,42 +424,91 @@ priv fn from_the_right(text: str) -> bool {
     false
 }
 
-/// A table as lines of text, its columns lined up by spaces.
-fn table(mut b: Builder, rows: Vec<Vec<str>>) {
+/// What a phone's column holds of a line of code, in characters: a table no wider stands in it whole.
+priv const ACROSS: u64 = 44
+/// A cell longer than this holds words to read, not a value to compare down its column.
+priv const WORDY: u64 = 20
+
+/// A table: its columns lined up, where they fit a phone's column or hold values alone. One of words is read row by row instead,
+/// each a paragraph of its own: lined up, every sentence is one line that runs off the screen.
+fn table(mut b: Builder, rows: Vec<Vec<Cell>>, mut inlines: md.Inlines) {
     let widths: Vec<u64> = []
+    let longest: u64 = 0
     for row in rows {
         for i in 0..row.len() {
             if i == widths.len() { widths.push(0) }
-            let w: u64 = wide(row[i])
+            let w: u64 = wide(row[i].words)
             if w > widths[i] { widths[i] = w }
+            if w > longest { longest = w }
         }
     }
     let across: u64 = 0
+    for w in widths { across += w + 3 }
+    if across > ACROSS + 3 && longest > WORDY && rows.len() > 1 && widths.len() > 1 {
+        records(mut b, rows, mut inlines)
+    } else {
+        lined_up(mut b, rows, widths)
+    }
+}
+
+/// A table row by row: what it is about in bold, then what each of the other columns says of it, after the column's name. With
+/// one other column its name would only repeat, so both are said once over them all.
+priv fn records(mut b: Builder, rows: Vec<Vec<Cell>>, mut inlines: md.Inlines) {
+    let header: view Vec<Cell> = rows[0]
+    let pairs: bool = header.len() == 2
+    if pairs && header[0].words.len() + header[1].words.len() > 0 {
+        let at: i32 = b.at()
+        b.push(header[0].words)
+        if header[0].words.len() > 0 && header[1].words.len() > 0 { b.push(" → ") }
+        b.push(header[1].words)
+        b.span(at, b.at(), SPAN_TONE, TONE_MUTED)
+        b.span(at, b.at(), SPAN_SIZE, META)
+    }
+    for r in 1..rows.len() {
+        let row: view Vec<Cell> = rows[r]
+        b.room(if r == 1 { ROOM_UNDER } else { ROOM_LIST })
+        let at: i32 = b.at()
+        inline(mut b, mut inlines, row[0].source.view_of())
+        b.span(at, b.at(), SPAN_BOLD, 0)
+        for i in 1..row.len() {
+            if row[i].words.len() == 0 { continue }
+            b.line()
+            if !pairs && header[i].words.len() > 0 {
+                b.toned(header[i].words, TONE_MUTED)
+                b.toned(": ", TONE_MUTED)
+            }
+            inline(mut b, mut inlines, row[i].source.view_of())
+        }
+    }
+}
+
+/// A table as lines of code, its columns lined up by spaces.
+priv fn lined_up(mut b: Builder, rows: Vec<Vec<Cell>>, widths: Vec<u64>) {
+    let across: u64 = 0
     for w in widths { across += w }
     let aligned: bool = across * rows.len() <= ALIGNED
-    // Two cells of Hebrew beside each other are one run of words read from the right, bar and all, which a line draws the second
-    // of first. A left-to-right mark at the bar ends the run: each cell stays in its column.
+    // Two cells of Hebrew beside each other are one run of words read from the right, room and all, which a line draws the second
+    // of first. A left-to-right mark between them ends the run: each cell stays in its column.
     let turned: bool = false
-    for row in rows { for cell in row { turned = turned || from_the_right(cell) } }
+    for row in rows { for cell in row { turned = turned || from_the_right(cell.words) } }
     let start: i32 = b.at()
     for r in 0..rows.len() {
         let line: i32 = b.at()
         for i in 0..widths.len() {
-            if i > 0 { b.push(if turned { " \u{200E}│ " } else { " │ " }) }
+            if i > 0 { b.push(if turned { "  \u{200E} " } else { "   " }) }
             let filled: u64 = 0
             if i < rows[r].len() {
-                b.push(rows[r][i])
-                filled = wide(rows[r][i])
+                b.push(rows[r][i].words)
+                filled = wide(rows[r][i].words)
             }
-            if aligned { for _ in filled..widths[i] { b.push(" ") } }
+            if aligned && i + 1 < widths.len() { for _ in filled..widths[i] { b.push(" ") } }
         }
         if r == 0 {
             b.span(line, b.at(), SPAN_BOLD, 0)
             b.push("\n")
-            for i in 0..widths.len() {
-                if i > 0 { b.push("─┼─") }
-                for _ in 0..widths[i] { b.push("─") }
-            }
+            let rule: i32 = b.at()
+            for i in 0..widths.len() { for _ in 0..widths[i] + (if i > 0 { 3 } else { 0 }) { b.push("─") } }
+            b.span(rule, b.at(), SPAN_TONE, TONE_SUBTLE)
         }
         if r + 1 < rows.len() { b.push("\n") }
     }

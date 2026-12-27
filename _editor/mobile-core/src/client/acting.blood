@@ -292,9 +292,9 @@ fn stop_family(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.brid
     .FamilyStopped { turn: stopped.turn, agents: stopped.agents, runs: stopped.runs }
 }
 
-fn stop_watching(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+fn stop_watching(core: Core, agent: str, watch: Option<str>, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
     let sandbox = open_sandbox(core)?
-    let answer = to_agent<mobile.wire.StopAnswer>(core, sandbox, mobile.wire.STOP_WATCHING, agent, "{}", errand)?
+    let answer = to_agent<mobile.wire.StopAnswer>(core, sandbox, mobile.wire.STOP_WATCHING, agent, jsonx.encode(mobile.wire.AgentStopWatching { id: agent.clone(), watch_id: watch.clone() }), errand)?
     cards_answered(core, sandbox, [answer.card], errand)
     .Done
 }

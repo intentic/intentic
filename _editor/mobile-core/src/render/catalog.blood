@@ -2044,3 +2044,93 @@ pub const CHAT_CHAT_TURN_DELIVERABLES_RTF: Word = Word {
     fr: "Document texte (RTF)"
     pl: "Dokument tekstowy (RTF)"
 }
+
+/// `chat.chatLeftOpen.yes`
+pub const CHAT_CHAT_LEFT_OPEN_YES: Word = Word {
+    en: "Yes"
+    de: "Ja"
+    es: "Sí"
+    fr: "Oui"
+    pl: "Tak"
+}
+
+/// `chat.chatLeftOpen.no`
+pub const CHAT_CHAT_LEFT_OPEN_NO: Word = Word {
+    en: "No"
+    de: "Nein"
+    es: "No"
+    fr: "Non"
+    pl: "Nie"
+}
+
+/// `chat.chatLeftOpen.youDecide`
+pub const CHAT_CHAT_LEFT_OPEN_YOU_DECIDE: Word = Word {
+    en: "You decide"
+    de: "Entscheide du"
+    es: "Decide tú"
+    fr: "À toi de décider"
+    pl: "Ty zdecyduj"
+}
+
+/// `chat.chatLeftOpen.done`
+pub const CHAT_CHAT_LEFT_OPEN_DONE: Word = Word {
+    en: "Done"
+    de: "Erledigt"
+    es: "Hecho"
+    fr: "C'est fait"
+    pl: "Zrobione"
+}
+
+/// `chat.chatLeftOpen.youDoIt`
+pub const CHAT_CHAT_LEFT_OPEN_YOU_DO_IT: Word = Word {
+    en: "You do it"
+    de: "Mach du es"
+    es: "Hazlo tú"
+    fr: "Fais-le toi-même"
+    pl: "Ty to zrób"
+}
+
+/// `chat.chatLeftOpen.doIt`
+pub const CHAT_CHAT_LEFT_OPEN_DO_IT: Word = Word {
+    en: "Do it"
+    de: "Machen"
+    es: "Hacerlo"
+    fr: "Le faire"
+    pl: "Zrób to"
+}
+
+/// `chat.chatLeftOpen.skip`
+pub const CHAT_CHAT_LEFT_OPEN_SKIP: Word = Word {
+    en: "Skip"
+    de: "Weglassen"
+    es: "Omitir"
+    fr: "Passer"
+    pl: "Pomiń"
+}
+
+/// `chat.chatLeftOpen.noAnswerYet`
+pub const CHAT_CHAT_LEFT_OPEN_NO_ANSWER_YET: Word = Word {
+    en: "No answer yet."
+    de: "Noch keine Antwort."
+    es: "Aún sin respuesta."
+    fr: "Pas encore de réponse."
+    pl: "Jeszcze bez odpowiedzi."
+}
+
+/// `chat.chatLeftOpen.doWith`
+pub const CHAT_CHAT_LEFT_OPEN_DO_WITH: Word = Word {
+    en: "Do this too:\u{a}{items}"
+    de: "Erledige auch das:\u{a}{items}"
+    es: "Haz también esto:\u{a}{items}"
+    fr: "Fais aussi ceci :\u{a}{items}"
+    pl: "Zrób też to:\u{a}{items}"
+}
+
+/// `chat.chatLeftOpen.leaveOut`
+pub const CHAT_CHAT_LEFT_OPEN_LEAVE_OUT: Word = Word {
+    en: "Not needed:\u{a}{items}"
+    de: "Nicht nötig:\u{a}{items}"
+    es: "No hace falta:\u{a}{items}"
+    fr: "Pas utile :\u{a}{items}"
+    pl: "Niepotrzebne:\u{a}{items}"
+}

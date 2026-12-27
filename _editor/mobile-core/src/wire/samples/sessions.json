@@ -419,5 +419,12 @@
         }
       ]
     }
+  },
+  "AgentSetAsideLeftOpenSchema": {
+    "a question answered and an offer skipped": {
+      "id": "cnv_session",
+      "items": ["q1", "o1"],
+      "answers": { "q1": { "pick": "yes", "words": "After 90 days." }, "o1": { "pick": "skip" } }
+    }
   }
 }

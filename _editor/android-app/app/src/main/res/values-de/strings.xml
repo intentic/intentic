@@ -312,6 +312,22 @@
     <string name="chat_ask_dock_approve_with_notes">Mit diesen Anmerkungen freigeben</string>
     <string name="chat_ask_dock_keep_planning">Weiter planen</string>
     <string name="chat_ask_dock_open_page">Seite öffnen</string>
+    <string name="chat_chat_left_open_could_also">Könnte noch</string>
+    <string name="chat_chat_left_open_yes">Ja</string>
+    <string name="chat_chat_left_open_no">Nein</string>
+    <string name="chat_chat_left_open_you_decide">Entscheide du</string>
+    <string name="chat_chat_left_open_done">Erledigt</string>
+    <string name="chat_chat_left_open_you_do_it">Mach du es</string>
+    <string name="chat_chat_left_open_do_it">Machen</string>
+    <string name="chat_chat_left_open_do_all">Alle machen</string>
+    <string name="chat_chat_left_open_skip">Weglassen</string>
+    <string name="chat_chat_left_open_skip_all">Alle weglassen</string>
+    <string name="chat_chat_left_open_skip_count">%1$s weglassen</string>
+    <plurals name="chat_chat_left_open_send">
+        <item quantity="one">Antwort senden</item>
+        <item quantity="other">%1$s Antworten senden</item>
+    </plurals>
+    <string name="chat_chat_left_open_own_words">In eigenen Worten</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Frage</string>
     <string name="chat_ask_dock_kind_permission">Berechtigung</string>

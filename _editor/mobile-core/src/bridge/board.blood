@@ -42,6 +42,8 @@ pub struct BoardCard {
     pub land_failure: Option<LandFailed> = .None
     /// The sandbox's own sentence for it, where `land_failure` is `Said`.
     pub land_said: Option<str> = .None
+    /// What its last reply asks of the person first, where that is what its corner calls them for (`Standing.LeftOpen`).
+    pub asked: Option<str> = .None
     /// The progress ring around its tile.
     pub ring: Ring
     /// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.

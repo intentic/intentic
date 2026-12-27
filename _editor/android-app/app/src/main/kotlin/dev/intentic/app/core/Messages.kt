@@ -545,6 +545,8 @@ data class BoardCard (
 	val landFailure: LandFailed? = null,
 	/// The sandbox's own sentence for it, where `land_failure` is `Said`.
 	val landSaid: String? = null,
+	/// What its last reply asks of the person first, where that is what its corner calls them for (`Standing.LeftOpen`).
+	val asked: String? = null,
 	/// The progress ring around its tile.
 	val ring: Ring,
 	/// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
@@ -660,6 +662,69 @@ data class ForkOf (
 	/// How many of that conversation's recorded messages it copies in before its first turn.
 	val keep: UInt,
 	val files: ForkFiles
+)
+
+@Serializable
+enum class LeftPick(val string: String) {
+	@SerialName("Yes")
+	Yes("Yes"),
+	@SerialName("No")
+	No("No"),
+	/// "You decide".
+	@SerialName("Decide")
+	Decide("Decide"),
+	@SerialName("Done")
+	Done("Done"),
+	/// "You do it".
+	@SerialName("DoIt")
+	DoIt("DoIt"),
+	/// An offer taken up.
+	@SerialName("Do")
+	Do("Do"),
+	/// Not needed: said of anything.
+	@SerialName("Skip")
+	Skip("Skip"),
+}
+
+/// The answer to one item: a press, the person's own words, or both.
+@Serializable
+data class LeftAnswer (
+	val id: String,
+	val pick: LeftPick? = null,
+	val words: String? = null
+)
+
+/// What an item wants of the person, which says the answers one press gives.
+@Serializable
+enum class LeftKind(val string: String) {
+	/// Yes, No or You decide.
+	@SerialName("YesNo")
+	YesNo("YesNo"),
+	/// The person's own words, or You decide.
+	@SerialName("Open")
+	Open("Open"),
+	/// A step only the person can take: Done, or You do it.
+	@SerialName("Errand")
+	Errand("Errand"),
+	/// Work it offers: Do it, or Skip. Nobody has to answer it.
+	@SerialName("Offer")
+	Offer("Offer"),
+}
+
+@Serializable
+data class LeftItem (
+	val id: String,
+	val text: String,
+	val kind: LeftKind
+)
+
+/// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
+@Serializable
+data class LeftOver (
+	/// The run whose reply said it: answers begun belong to that one.
+	val run: String,
+	/// What waits on the person first, then what the agent offers. A message on its way names none of them.
+	val items: List<LeftItem>
 )
 
 /// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
@@ -1035,7 +1100,10 @@ data class SessionFacts (
 	/// What Continue does now, when it does anything.
 	val press: SessionPress? = null,
 	/// A failure the same turn keeps hitting, where Continue would only fail again.
-	val wayOut: WayOut? = null
+	val wayOut: WayOut? = null,
+	/// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
+	/// reply says it anew.
+	val left: LeftOver? = null
 )
 
 /// A daemon session as the web client keeps one (`{token, expiresAt, email}`), for the sandbox it opens.
@@ -1757,7 +1825,8 @@ data class RequestStopFamilyInner (
 /// Generated type representing the anonymous struct variant `StopWatching` of the `Request` Rust enum
 @Serializable
 data class RequestStopWatchingInner (
-	val agent: String
+	val agent: String,
+	val watch: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `SearchAgents` of the `Request` Rust enum
@@ -1845,6 +1914,16 @@ data class RequestDiscardInner (
 data class RequestStopJobInner (
 	val agent: String,
 	val job: String
+)
+
+/// Generated type representing the anonymous struct variant `AnswerLeft` of the `Request` Rust enum
+@Serializable
+data class RequestAnswerLeftInner (
+	val agent: String,
+	/// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
+	val answers: List<LeftAnswer>,
+	/// The composer's choices for the message, where there is one.
+	val options: SendOptions? = null
 )
 
 /// Generated type representing the anonymous struct variant `Continue` of the `Request` Rust enum
@@ -2103,7 +2182,7 @@ sealed class Request {
 	@Serializable
 	@SerialName("StopFamily")
 	data class StopFamily(val content: RequestStopFamilyInner): Request()
-	/// Disarms every outside condition a conversation watches.
+	/// Disarms every outside condition a conversation watches, or `watch` alone.
 	@Serializable
 	@SerialName("StopWatching")
 	data class StopWatching(val content: RequestStopWatchingInner): Request()
@@ -2177,6 +2256,12 @@ sealed class Request {
 	@Serializable
 	@SerialName("StopJob")
 	data class StopJob(val content: RequestStopJobInner): Request()
+	/// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
+	/// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
+	/// Done.
+	@Serializable
+	@SerialName("AnswerLeft")
+	data class AnswerLeft(val content: RequestAnswerLeftInner): Request()
 	/// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
 	/// agent is told to continue. Nothing of the person's is added.
 	@Serializable

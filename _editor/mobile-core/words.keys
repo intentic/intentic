@@ -244,3 +244,15 @@ chat.chatTurnDeliverables.odt
 chat.chatTurnDeliverables.ods
 chat.chatTurnDeliverables.odp
 chat.chatTurnDeliverables.rtf
+
+# The message that answers what a reply left for the person.
+chat.chatLeftOpen.yes
+chat.chatLeftOpen.no
+chat.chatLeftOpen.youDecide
+chat.chatLeftOpen.done
+chat.chatLeftOpen.youDoIt
+chat.chatLeftOpen.doIt
+chat.chatLeftOpen.skip
+chat.chatLeftOpen.noAnswerYet
+chat.chatLeftOpen.doWith
+chat.chatLeftOpen.leaveOut

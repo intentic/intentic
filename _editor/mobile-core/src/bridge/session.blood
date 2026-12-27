@@ -33,6 +33,61 @@ pub struct SessionFacts {
     pub press: Option<SessionPress> = .None
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut> = .None
+    /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
+    /// reply says it anew.
+    pub left: Option<LeftOver> = .None
+}
+
+/// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct LeftOver {
+    /// The run whose reply said it: answers begun belong to that one.
+    pub run: str
+    /// What waits on the person first, then what the agent offers. A message on its way names none of them.
+    pub items: Vec<LeftItem>
+}
+
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct LeftItem {
+    pub id: str
+    pub text: str
+    pub kind: LeftKind
+}
+
+/// What an item wants of the person, which says the answers one press gives.
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum LeftKind {
+    /// Yes, No or You decide.
+    YesNo
+    /// The person's own words, or You decide.
+    Open
+    /// A step only the person can take: Done, or You do it.
+    Errand
+    /// Work it offers: Do it, or Skip. Nobody has to answer it.
+    Offer
+}
+
+/// The answer to one item: a press, the person's own words, or both.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct LeftAnswer {
+    pub id: str
+    pub pick: Option<LeftPick> = .None
+    @jsonx.Json(default: true) pub words: str = ""
+}
+
+@derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)
+pub enum LeftPick {
+    Yes
+    No
+    /// "You decide".
+    Decide
+    Done
+    /// "You do it".
+    DoIt
+    /// An offer taken up.
+    Do
+    /// Not needed: said of anything.
+    Skip
 }
 
 @derive(jsonx.Json, jsonx.Schema, Copy, Eq, Show)

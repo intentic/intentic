@@ -1,14 +1,13 @@
-//! The agent's checklist as the web's transcript draws it (`transcript/ChatTodoList.vue`): a turn's first snapshot and
-//! its last that moved anything draw the whole list; every other one draws one line of what moved since the snapshot
-//! before it ("✓ Write it → ◐ Test it · 2→3 of 5"), which a press opens to the list as it stood.
+//! A turn's first and last changed checklists draw in full. The others show what moved, a line for each change.
+//! A press opens the whole list as it stood.
 
 use super::layout::Context;
-use super::row::{PART_CHECKLIST, glyph};
+use super::row::{PART_CHECKLIST, folds, glyph};
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
-    ACT_FOLD, Builder, META, SPAN_END, SPAN_PRESS, SPAN_SIZE, SPAN_TONE, TONE_CONTENT, TONE_LINK,
-    TONE_MUTED, TONE_SUBTLE, TONE_SUCCESS, press,
+    Builder, META, SPAN_END, SPAN_SIZE, SPAN_TONE, TONE_CONTENT, TONE_LINK, TONE_MUTED,
+    TONE_SUBTLE, TONE_SUCCESS,
 };
 use crate::wire::transcript::{TodoItem, TodoStatus, TranscriptRow};
 
@@ -85,43 +84,58 @@ pub fn checklist(builder: &mut Builder, row: &TranscriptRow, context: &Context) 
         return;
     };
     let delta = delta(before, todos);
-    let open = context.is_open(PART_CHECKLIST);
     let start = builder.utf16();
     if let Some(first) = delta.finished.first() {
         builder.icon(glyph::CHECK_CIRCLE, TONE_SUCCESS);
         builder.toned(&first.content, TONE_MUTED);
-        if delta.finished.len() > 1 {
-            builder.push(" ");
-            let at = builder.utf16();
-            builder.push("+");
-            builder.number(delta.finished.len() as i64 - 1);
-            builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
-        }
+        end_moved(builder, start, start, &delta, delta.finished.len());
     }
     if let Some(first) = delta.started.first() {
-        if !delta.finished.is_empty() {
-            builder.push(" ");
-            builder.icon(glyph::ARROW_RIGHT, TONE_SUBTLE);
-        }
+        builder.line();
+        let line = builder.utf16();
         let (glyph, tone) = mark(first, context.live);
         builder.icon(glyph, tone);
         builder.toned(words(first, context.live), TONE_CONTENT);
+        end_moved(builder, start, line, &delta, delta.started.len());
     }
     if let Some(first) = delta.parked.first() {
-        builder.push("  ");
+        builder.line();
+        let line = builder.utf16();
         builder.icon(glyph::CLOCK, TONE_SUBTLE);
         let at = builder.utf16();
         builder.say(
             &w::CHAT_CHAT_TODO_LIST_STILL_OPEN,
             &[("content", Arg::S(&first.content))],
         );
-        if delta.parked.len() > 1 {
-            builder.push(" +");
-            builder.number(delta.parked.len() as i64 - 1);
-        }
         builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+        end_moved(builder, start, line, &delta, delta.parked.len());
     }
-    // Tasks entering or leaving the list mid-turn: the one change the finished/started pair cannot say.
+    if builder.utf16() == start {
+        builder.icon(glyph::LIST_CHECK, TONE_SUBTLE);
+        builder.trim_space();
+        end_moved(builder, start, start, &delta, 0);
+    }
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    folds(builder, start, PART_CHECKLIST);
+    if context.is_open(PART_CHECKLIST) {
+        builder.block(false);
+        list(builder, todos, context.live);
+    }
+}
+
+fn end_moved(builder: &mut Builder, start: usize, line: usize, delta: &Delta, count: usize) {
+    if count > 1 {
+        builder.push(" ");
+        builder.toned(&format!("+{}", count - 1), TONE_SUBTLE);
+    }
+    if line == start {
+        progress(builder, delta);
+    }
+    builder.hung(line, 2);
+}
+
+/// Only the first line carries the counts.
+fn progress(builder: &mut Builder, delta: &Delta) {
     if delta.added > 0 || delta.dropped > 0 {
         builder.push("  ");
         let at = builder.utf16();
@@ -138,10 +152,11 @@ pub fn checklist(builder: &mut Builder, row: &TranscriptRow, context: &Context) 
         }
         builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     }
-    // The advance, pinned to the far edge: the one number worth keeping when the line is cut.
-    if delta.done != delta.done_before {
-        builder.push("\t");
-        let at = builder.utf16();
+    builder.push("\t");
+    let at = builder.utf16();
+    if delta.done == delta.done_before {
+        builder.push(&format!("{}/{}", delta.done, delta.total));
+    } else {
         builder.say(
             &w::CHAT_CHAT_TODO_LIST_ADVANCE,
             &[
@@ -150,20 +165,9 @@ pub fn checklist(builder: &mut Builder, row: &TranscriptRow, context: &Context) 
                 ("total", Arg::N(delta.total as i64)),
             ],
         );
-        builder.span(at, builder.utf16(), SPAN_END, 0);
-        builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     }
-    builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    builder.span(
-        start,
-        builder.utf16(),
-        SPAN_PRESS,
-        press(ACT_FOLD, PART_CHECKLIST as i32),
-    );
-    if open {
-        builder.push("\n");
-        list(builder, todos, context.live);
-    }
+    builder.span(at, builder.utf16(), SPAN_END, 0);
+    builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
 }
 
 /// The list in full: a row per task, its state's glyph, and three inks for three states.
@@ -173,6 +177,7 @@ fn list(builder: &mut Builder, todos: &[TodoItem], live: bool) {
         if index > 0 {
             builder.push("\n");
         }
+        let line = builder.utf16();
         let (glyph, tone) = mark(todo, live);
         builder.icon(glyph, tone);
         let ink = match todo.status {
@@ -181,6 +186,7 @@ fn list(builder: &mut Builder, todos: &[TodoItem], live: bool) {
             _ => TONE_MUTED,
         };
         builder.toned(words(todo, live), ink);
+        builder.hung(line, 2);
     }
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
 }

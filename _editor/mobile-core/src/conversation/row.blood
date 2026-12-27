@@ -19,7 +19,8 @@ pub const KIND_HIDDEN: i32 = 6
 
 // The parts of a row a press opens or folds. A tool's part is `PART_TOOLS` plus its place among the row's calls, depth first.
 pub const PART_STEPS: u32 = 0
-pub const PART_THINKING: u32 = 1
+/// The documents past the first few.
+pub const PART_DOCUMENTS: u32 = 1
 pub const PART_PROMPT: u32 = 2
 pub const PART_CHECKLIST: u32 = 3
 pub const PART_RECEIPT: u32 = 4
@@ -34,10 +35,9 @@ pub const PART_TOOLS: u32 = 32
 /// How long a prompt stays before it folds behind its chevron, as the web clamps a long one.
 priv const PROMPT_LINES: u64 = 12
 priv const PROMPT_CHARS: u64 = 600
-priv const THINKING_CHARS: u64 = 120
 
-/// How far an opened part hangs in under the line that opened it, in dp.
-const HANG: i32 = 22
+/// How far what a line opens to hangs in under it, in sp: under its words, past the glyph it starts with.
+const HANG: i32 = 15
 
 /// A row as drawn: the view it goes in, and what the view draws.
 @derive(Eq)
@@ -56,11 +56,13 @@ fn render(row: mobile.wire.TranscriptRow, c: Context) -> Drawn needs { mobile.sy
 }
 
 priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) -> i32 needs { mobile.syntax.Colours } {
-    if row.card() is .Some(kind) {
+    if row.card() is .Some(kind) && !allowed_as_step(row) {
+        lead(mut b, c)
         if row.card_of(kind) is .Some(held) { card(mut b, kind, held, c) }
         return KIND_CARD
     }
     if row.page is .Some(page) {
+        lead(mut b, c)
         titled(mut b, mobile.wire.text_in(page, "title") ?? "Page")
         if has_words(row.text) {
             b.block(false)
@@ -87,12 +89,21 @@ priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
             KIND_USER
         },
         .Notice => {
+            if row.need is .Some(asked) && need(mut b, asked) { return KIND_NOTICE }
+            if c.steps is .Here(_) | .Elsewhere {
+                steps(mut b, c)
+                return KIND_ASSISTANT
+            }
             if c.receipt is .None {
                 notice(mut b, row)
                 // A conversation that started fresh holds here what its fresh session was told, summary and all.
                 if has_notes(row) {
                     b.push("\n")
+                    let start: i32 = b.at()
                     notes(mut b, row, c)
+                    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+                    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+                    told_before(mut b, row, c)
                 }
             }
             KIND_NOTICE
@@ -104,8 +115,16 @@ priv fn body(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Co
     }
 }
 
-/// A person's prompt: what it carried (each file a chip), what the sandbox put before it, and the words, folded behind a
-/// chevron past a screenful, then when it was sent.
+/// The steps that led to a card or a page, which stand over its frame.
+priv fn lead(mut b: mobile.render.Builder, c: Context) {
+    if !(c.steps is .Here(_)) { return }
+    steps(mut b, c)
+    b.span(0, b.at(), mobile.render.SPAN_LEAD, 0)
+    b.push("\n")
+}
+
+/// A person's prompt: what it carried (each file on a line of its own), the words, cut past a screenful, and one quiet line under
+/// them.
 priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
     for path in row.attachments ?? [] {
         let start: i32 = b.at()
@@ -114,10 +133,7 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
         b.push(name)
         goes_to(mut b, start, "file:$path")
         b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-        b.push("\n")
-    }
-    if has_notes(row) {
-        notes(mut b, row, c)
+        b.hung(start, 2)
         b.push("\n")
     }
     let text: str = "${trimmed_end(row.text)}"
@@ -136,40 +152,59 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
         b.linkified(text)
     }
     b.span(said, b.at(), mobile.render.SPAN_SAID, 0)
+    // Under them, one quiet line: when it was sent, what the sandbox told the model with it, and what opens the rest.
+    if row.sent_at is .None && !has_notes(row) && !long { return }
+    b.line()
+    let start: i32 = b.at()
+    if row.sent_at is .Some(sent) { clock(mut b, sent.at, c.settings.clock_offset) }
     if long {
         b.push(" ")
-        let start: i32 = b.at()
         chevron(mut b, open)
-        folds(mut b, start, PART_PROMPT)
+        folds(mut b, said, PART_PROMPT)
     }
-    if row.sent_at is .Some(sent) {
-        b.push("\n")
-        let start: i32 = b.at()
-        clock(mut b, sent.at, c.settings.clock_offset)
-        b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
-        b.span(start, b.at(), mobile.render.SPAN_SIZE, 80)
+    if has_notes(row) {
+        if b.at() > start { b.push("   ") }
+        notes(mut b, row, c)
     }
+    b.span(start, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, CLOCK)
+    told_before(mut b, row, c)
 }
 
-priv fn has_notes(row: mobile.wire.TranscriptRow) -> bool { row.notes is .Some(notes) && !notes.is_empty() }
+/// The size of the line under a prompt's words.
+priv const CLOCK: i32 = 80
+/// How much of a note's title the line that opens the notes says.
+priv const NOTE_CHARS: u64 = 36
 
-/// What the sandbox put before a message: one quiet line each, opening to what the model was told.
+fn has_notes(row: mobile.wire.TranscriptRow) -> bool { row.notes is .Some(notes) && !notes.is_empty() }
+
+/// What the sandbox put before a message: the first note's name and how many more there are, opening to what the model was told
+/// ([[told_before]]).
 priv fn notes(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
-    let first = true
+    let .Some(notes) = row.notes else { return }
+    let start: i32 = b.at()
+    b.icon(glyph.INFO_CIRCLE, mobile.render.TONE_SUBTLE)
+    b.push(cut(notes[0].title, NOTE_CHARS))
+    if notes.len() > 1 {
+        b.push(" +")
+        b.number(notes.len().to_i64() - 1)
+    }
+    b.push(" ")
+    chevron(mut b, c.pressed.is_open(PART_NOTES))
+    folds(mut b, start, PART_NOTES)
+}
+
+/// The notes [[notes]] opens: each one's name, and what it said under it.
+priv fn told_before(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) {
+    if !c.pressed.is_open(PART_NOTES) { return }
     for note in row.notes ?? [] {
-        if !first { b.push("\n") }
-        first = false
+        b.block(false)
         let start: i32 = b.at()
-        b.icon(glyph.INFO_CIRCLE, mobile.render.TONE_SUBTLE)
-        b.toned(note.title, mobile.render.TONE_SUBTLE)
-        folds(mut b, start, PART_NOTES)
+        b.toned(note.title, mobile.render.TONE_MUTED)
+        b.span(start, b.at(), mobile.render.SPAN_BOLD, 0)
+        b.push("\n")
+        b.toned(trimmed(note.text), mobile.render.TONE_MUTED)
         b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-        if c.pressed.is_open(PART_NOTES) {
-            b.push("\n")
-            let start: i32 = b.at()
-            b.toned(trimmed(note.text), mobile.render.TONE_MUTED)
-            b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
-        }
     }
 }
 
@@ -182,13 +217,14 @@ priv fn is_picture(name: str) -> bool {
 /// The agent's row, in the web's order: what it thought and did (folded under one line), its checklist, its words, a note
 /// that a person wrote them, a review's findings, a background job it started, and the documents it made.
 priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: Context) needs { mobile.syntax.Colours } {
-    steps(mut b, row, c)
+    steps(mut b, c)
+    let steps: i32 = b.at()
     if has_todos(row) && !c.unmoved {
-        b.block(false)
+        under(mut b, steps)
         checklist(mut b, row, c)
     }
     if has_words(row.text) {
-        b.block(false)
+        under(mut b, steps)
         if c.settled is .Some(settled) { b.markdown_after(settled, row.text) } else { b.markdown(row.text) }
     }
     if row.placed == .Some(true) {
@@ -200,27 +236,25 @@ priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
         b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     }
     if row.review is .Some(found) {
-        b.block(false)
+        under(mut b, steps)
         review(mut b, found)
     }
-    if row.background_job is .Some(started) {
-        b.block(false)
-        job(mut b, started, c)
-    }
     if row.need is .Some(asked) {
-        b.block(false)
-        need(mut b, asked)
+        under(mut b, steps)
+        let _ = need(mut b, asked)
     }
-    documents(mut b, row)
+    documents(mut b, c)
 }
 
-/// One line of the agent's reasoning: the latest paragraph's start, which is what it is thinking about now.
-fn thinking_line(mut b: mobile.render.Builder, thinking: str) {
-    let latest: str = if (try thinking.rfind("\n\n")) is .Ok(at) { "${thinking[at + 2..]}" } else { "$thinking" }
-    let start: i32 = b.at()
-    let line: str = latest.replace("\n", " ")
-    b.push(cut(trimmed(line), THINKING_CHARS))
-    b.span(start, b.at(), mobile.render.SPAN_THINKING, 0)
+/// Starts the next part of an answer. Under its steps, which end at `steps`, it stands as far as the words of the next row do.
+priv fn under(mut b: mobile.render.Builder, steps: i32) { if b.at() == steps { b.room(ROOM_STEPS) } else { b.block(false) } }
+
+priv const ROOM_STEPS: i32 = 80
+
+/// What a reasoning is about now: its latest paragraph, on one line.
+fn latest(thinking: str) -> str {
+    let last: str = if (try trimmed_end(thinking).rfind("\n\n")) is .Ok(at) { "${thinking[at + 2..]}" } else { "$thinking" }
+    "${trimmed(last.replace("\n", " "))}"
 }
 
 /// The whole of a reasoning, hung under the line that opened it.

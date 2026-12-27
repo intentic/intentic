@@ -84,7 +84,7 @@ object Growth {
      * Where a row of [length] characters is cut into pieces: `[start, end, run, open]` for each, top to bottom. [runs] are
      * the whole lines that are laid out unwrapped (`RowCache.wideRuns`), each a piece, or more for a code block of a row
      * that [grows]; `run` is the piece's own among them, -1 for the prose between. `open` is 1 for a piece cut after a
-     * newline, which another goes on from.
+     * newline, whose empty last line is not its own.
      */
     fun cuts(text: CharSequence, runs: IntArray, grows: Boolean): IntArray {
         var cuts = IntArray(32)
@@ -97,7 +97,7 @@ object Growth {
             cuts[count + 3] = if (open) 1 else 0
             count += QUAD
         }
-        fun cut(from: Int, until: Int, run: Int, small: Boolean) {
+        fun cut(from: Int, until: Int, run: Int, small: Boolean, open: Boolean = false) {
             var start = from
             while (small) {
                 val end = cutAfter(text, start, until)
@@ -105,20 +105,25 @@ object Growth {
                 add(start, end, run, open = true)
                 start = end
             }
-            add(start, until, run, open = false)
+            add(start, until, run, open)
         }
         var at = 0
         for (run in 0 until runs.size / QUAD) {
             val start = runs[run * QUAD]
             val end = runs[run * QUAD + 1]
-            // The newline before a run and the one after it end the lines around it: no piece draws them.
-            if (start > at) cut(at, start - 1, -1, grows)
+            // The newline before a run and the one after it end the lines around it: no piece draws them. Nor an empty line
+            // before it, which is the run's own room ([apart]).
+            val apart = apart(text, start)
+            if (start > (if (apart) at + 1 else at)) cut(at, start - 1, -1, grows, apart)
             cut(start, end, run, grows && runs[run * QUAD + 2] == 1)
             at = end + 1
         }
         if (at < text.length || count == 0) cut(at, text.length, -1, grows)
         return cuts.copyOf(count)
     }
+
+    /** Whether an empty line parts the run that starts at [start] from the words over it. */
+    fun apart(text: CharSequence, start: Int): Boolean = start > 1 && text[start - 1] == '\n' && text[start - 2] == '\n'
 
     /**
      * Where the lines `[start, end)` are cut first: after the first newline at least [PIECE] characters on, or [end].

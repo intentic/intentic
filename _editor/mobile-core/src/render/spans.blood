@@ -35,7 +35,7 @@ pub const SPAN_TONE: i32 = 18
 pub const SPAN_SIZE: i32 = 19
 /// The code face, with no background: a path, a command.
 pub const SPAN_MONO: i32 = 20
-/// The lines it covers start `arg` dp in: what a row's opened material hangs from.
+/// The lines it covers start `arg` sp in: what a row's opened material hangs from.
 pub const SPAN_INDENT: i32 = 21
 /// A tool's output: monospace on the theme's inset, scrolled sideways rather than wrapped, like a code block.
 pub const SPAN_OUTPUT: i32 = 22
@@ -50,6 +50,10 @@ pub const SPAN_SYNTAX: i32 = 25
 pub const SPAN_DAY: i32 = 26
 /// A prompt's own words, apart from its files, notes and clock: what the app pins above the turn.
 pub const SPAN_SAID: i32 = 27
+/// One line that starts with a mark: the lines it wraps to stand under its words, not under the mark. `arg` is a [[hang]].
+pub const SPAN_HANG: i32 = 28
+/// What a card's or a page's row says over its frame, from the row's start: the steps that led to it. A newline ends it.
+pub const SPAN_LEAD: i32 = 29
 
 // What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
 // and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing
@@ -69,6 +73,23 @@ pub const ACT_STEPS: i32 = 3
 
 /// A press span's `arg`.
 pub fn press(action: i32, value: i32) -> i32 { (action << 16) | (value & 0xffff) }
+
+/// A hung line's `arg`, in sp: it starts `lead` in, its words `column` further, and it stands `above` off the line over it. With
+/// a `column` the mark ends at the line's first tab and is set against its words; with none it is the line's first `marks`
+/// characters, and the words go on right after them.
+pub fn hang(lead: i32, column: i32, above: i32, marks: i32) -> i32 { lead | (column << 8) | (above << 16) | (marks << 24) }
+
+// The room between two blocks, in percent of a line: an empty line of text is more than a phone's column has to spare.
+/// Between two paragraphs.
+pub const ROOM: i32 = 55
+/// Over a list, which the words before it introduce.
+pub const ROOM_LIST: i32 = 38
+/// Over a heading that starts a section, one under it, and a paragraph that is one line in bold.
+pub const ROOM_SECTION: i32 = 105
+pub const ROOM_HEADING: i32 = 90
+pub const ROOM_LEAD: i32 = 75
+/// Under any of them: a heading stands nearer what it is over than what it follows.
+pub const ROOM_UNDER: i32 = 30
 
 // The theme's inks (`SPAN_TONE`, and an icon's colour).
 pub const TONE_CONTENT: i32 = 0

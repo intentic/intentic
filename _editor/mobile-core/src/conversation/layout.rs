@@ -3,8 +3,9 @@
 //! its own, the notices its turn's receipt counts, and the reports that arrived right after it. Worked out under the
 //! conversation's lock as a row is read, from the turn it sits in only, so a streamed frame costs one turn's scan.
 
+use super::stretch::{self, Steps};
 use crate::render::settled::Settled;
-use crate::wire::transcript::{Role, TodoItem, TranscriptRow};
+use crate::wire::transcript::{Role, Speaker, TodoItem, TranscriptRow};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -47,7 +48,11 @@ pub struct Context {
     /// The row is in the run still streaming.
     pub live: bool,
     /// Every run shows its steps rather than folding them under one line.
-    pub steps: bool,
+    pub always_steps: bool,
+    /// The steps drawn here, including those from later rows.
+    pub steps: Steps,
+    /// The documents listed under the last answer of the turn.
+    pub documents: Vec<String>,
     pub clock_offset: i32,
     /// Drawn elsewhere: counted on its turn's receipt, or in the group an earlier row draws.
     pub hidden: bool,
@@ -67,6 +72,10 @@ pub struct Context {
 }
 
 impl Context {
+    pub fn steps_live(&self) -> bool {
+        matches!(&self.steps, Steps::Here(s) if s.live)
+    }
+
     /// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered
     /// again with every word. One that has just ended goes on from what it had a last time, read like any words that came
     /// since: they may say where a link in it goes.
@@ -140,6 +149,61 @@ pub fn starts_turn(row: &TranscriptRow) -> bool {
         || row.role == Role::User && !is_arrival(row) && row.need_wake.is_none() && !is_news(row)
 }
 
+/// Short replies that continue the preceding request (turnFold.ts).
+const GO_AHEADS: [&str; 31] = [
+    "continue",
+    "please continue",
+    "continue please",
+    "keep going",
+    "go",
+    "go on",
+    "go ahead",
+    "go for it",
+    "carry on",
+    "proceed",
+    "resume",
+    "next",
+    "do it",
+    "do that",
+    "yes",
+    "yes please",
+    "y",
+    "yep",
+    "yeah",
+    "ok",
+    "okay",
+    "k",
+    "sure",
+    "sounds good",
+    "lgtm",
+    "ship it",
+    "approved",
+    "+1",
+    "👍",
+    "yes, continue",
+    "ok, continue",
+];
+
+pub fn is_request(row: &TranscriptRow) -> bool {
+    if !starts_turn(row)
+        || from_sandbox(row)
+        || matches!(row.speaker, Some(Speaker::Sandbox { .. }))
+        || row.errand.is_some()
+    {
+        return false;
+    }
+    row.attachments
+        .as_ref()
+        .is_some_and(|files| !files.is_empty())
+        || !GO_AHEADS.contains(
+            &row.text
+                .trim()
+                .trim_end_matches(['.', '!'])
+                .to_ascii_lowercase()
+                .as_str(),
+        )
+}
+
 /// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.
 pub const FAILURE_CODES: [&str; 11] = [
     "retrying",
@@ -202,7 +266,8 @@ fn receipt_holder(rows: &[TranscriptRow], start: usize, end: usize) -> Option<us
         .find(|&at| folds_into_receipt(&rows[at]))?;
     let last = end.checked_sub(1)?;
     let row = &rows[last];
-    let carries = row.role == Role::Assistant && row.card().is_none() && row.page.is_none();
+    let carries = row.role == Role::Assistant && row.card().is_none() && row.page.is_none()
+        || stretch::only_steps(row);
     Some(if carries { last } else { last_folded })
 }
 
@@ -230,7 +295,7 @@ pub fn context(
         open,
         keys: keys.to_vec(),
         live: live_from.is_some_and(|from| index >= from),
-        steps: STEPS.load(Ordering::Relaxed),
+        always_steps: STEPS.load(Ordering::Relaxed),
         clock_offset: CLOCK_OFFSET.load(Ordering::Relaxed),
         ..Context::default()
     };
@@ -263,7 +328,28 @@ pub fn context(
     if holder == Some(index) {
         context.receipt = Some(receipt(rows, start, end, &context, live_from));
     }
+    context.steps = stretch::steps_of(
+        rows,
+        index,
+        live_from,
+        context.always_steps || context.is_open(super::row::PART_STEPS),
+    );
+    if matches!(context.steps, Steps::Elsewhere)
+        && stretch::only_steps(row)
+        && context.receipt.is_none()
+    {
+        context.hidden = true;
+    }
+    if !context.live && closes(rows, index, end) {
+        context.documents = super::notices::documents_of(&rows[start..end], &row.text);
+    }
     context
+}
+
+/// Only the last words of the turn carry the documents it made.
+fn closes(rows: &[TranscriptRow], index: usize, end: usize) -> bool {
+    let says = |row: &TranscriptRow| row.role == Role::Assistant && !row.text.trim().is_empty();
+    says(&rows[index]) && !rows[index + 1..end].iter().any(says)
 }
 
 /// When a row was sent or opened, in epoch milliseconds.
@@ -384,15 +470,19 @@ pub fn dependents(rows: &[TranscriptRow], index: usize) -> Vec<usize> {
     if rows.is_empty() {
         return Vec::new();
     }
-    let (start, end) = turn_of(rows, index.min(rows.len() - 1));
-    (start..end)
-        .filter(|&at| {
-            let row = &rows[at];
-            at != index
-                && (at + 2 >= end
-                    || folds_into_receipt(row)
-                    || family(row) != 0
-                    || row.todos.as_ref().is_some_and(|todos| !todos.is_empty()))
-        })
-        .collect()
+    let index = index.min(rows.len() - 1);
+    let (start, end) = turn_of(rows, index);
+    let mut found = stretch::beside(rows, index);
+    for (at, row) in rows.iter().enumerate().take(end).skip(start) {
+        if at != index
+            && !found.contains(&at)
+            && (at + 2 >= end
+                || folds_into_receipt(row)
+                || family(row) != 0
+                || row.todos.as_ref().is_some_and(|todos| !todos.is_empty()))
+        {
+            found.push(at);
+        }
+    }
+    found
 }

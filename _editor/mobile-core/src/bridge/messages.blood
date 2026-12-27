@@ -147,9 +147,10 @@ pub enum Request {
     StopFamily {
         agent: str
     }
-    /// Disarms every outside condition a conversation watches.
+    /// Disarms every outside condition a conversation watches, or `watch` alone.
     StopWatching {
         agent: str
+        watch: Option<str> = .None
     }
     /// What was said, searched in the live fleet and the archive together (two characters at least):
     /// [`Outcome::AgentHits`].
@@ -227,6 +228,16 @@ pub enum Request {
     StopJob {
         agent: str
         job: str
+    }
+    /// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
+    /// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
+    /// Done.
+    AnswerLeft {
+        agent: str
+        /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
+        answers: Vec<LeftAnswer>
+        /// The composer's choices for the message, where there is one.
+        @jsonx.Json(default: true) options: SendOptions
     }
     /// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
     /// agent is told to continue. Nothing of the person's is added.

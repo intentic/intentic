@@ -9,6 +9,7 @@ pub mod layout;
 mod notices;
 pub mod row;
 mod steps;
+mod stretch;
 
 use crate::render::{Rendered, settled::Settled};
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};
@@ -135,8 +136,7 @@ impl Conversation {
     pub fn fold(&mut self, index: usize, part: u32) -> Option<Change> {
         let pressed = self.rows.get(index)?;
         let key = if part >= row::PART_TOOLS && !layout::in_blocks(pressed) {
-            let tools = pressed.tools.as_deref().unwrap_or_default();
-            steps::key_at(tools, part - row::PART_TOOLS)?
+            stretch::key_in(&self.rows, index, part - row::PART_TOOLS)?
         } else if part < u128::BITS {
             self.rendered.get_mut(index)?.open ^= 1u128 << part;
             return self.changed(index);
@@ -291,6 +291,7 @@ impl Conversation {
         self.live = false;
         let (before, after) = (end - start, rows.len());
         let both = before.min(after);
+        let mut moved = Vec::new();
         let mut rows = rows.into_iter();
         for (index, row) in (start..).zip(rows.by_ref().take(both)) {
             let same = self.rows[index] == row;
@@ -300,6 +301,10 @@ impl Conversation {
             }
             self.rows[index] = row;
             changes.extend(self.changed(index));
+            moved.push(index);
+        }
+        if before != after {
+            moved.push(start + both);
         }
         if before > both {
             for _ in both..before {
@@ -318,6 +323,20 @@ impl Conversation {
                 at: start + both,
                 count: after - both,
             });
+        }
+        // A changed row's steps can also change the band that draws them.
+        let mut seen: HashSet<_> = moved.iter().copied().collect();
+        for at in moved {
+            for other in stretch::beside(&self.rows, at) {
+                if other < start + both && seen.insert(other) {
+                    changes.extend(self.changed(other));
+                }
+            }
+        }
+        // The last row kept may have counted the steps of those that went.
+        let last = start + both - 1;
+        if before > both && stretch::holds_steps(&self.rows[last]) && seen.insert(last) {
+            changes.extend(self.changed(last));
         }
         changes
     }
@@ -500,8 +519,27 @@ impl Conversation {
             *start += count;
         }
         let mut changes = vec![Change::Inserted { at: 0, count }];
-        if count > 0 {
-            changes.extend(self.changed(count));
+        if count == 0 || count == self.rows.len() {
+            return changes;
+        }
+        changes.extend(self.changed(count));
+        // A stretch continuing from the page above stays open on its new first row.
+        let mut joined = stretch::beside(&self.rows, count);
+        joined.push(count);
+        for at in joined {
+            let head = stretch::drawn_in(&self.rows, at);
+            if at < count || head >= count {
+                continue;
+            }
+            // The steps alone: a card in the row stays as open as it was.
+            let open = self.rendered[at].open & (1 << row::PART_STEPS);
+            self.rendered[at].open ^= open;
+            self.rendered[head].open |= open;
+            let keys = std::mem::take(&mut self.rendered[at].keys);
+            self.rendered[head].keys.extend(keys);
+            if at > count {
+                changes.extend(self.changed(at));
+            }
         }
         changes
     }
@@ -550,12 +588,24 @@ impl Conversation {
                 count: before - after,
             });
         }
+        changes.extend(self.above(start));
         changes
+    }
+
+    /// A row above the run can draw its first steps.
+    fn above(&mut self, start: usize) -> Option<Change> {
+        self.rows.get(start)?;
+        let head = stretch::drawn_in(&self.rows, start);
+        if head < start {
+            self.changed(head)
+        } else {
+            None
+        }
     }
 
     /// The run ended: every frame has been delivered. Its rows are drawn again as settled (a call left running reads
     /// interrupted, the checklist's present tense goes).
-    pub fn ended(&mut self) -> Change {
+    pub fn ended(&mut self) -> Vec<Change> {
         self.live = false;
         let start = self
             .run
@@ -565,10 +615,12 @@ impl Conversation {
         for index in start..self.rows.len() {
             self.changed(index);
         }
-        Change::Changed {
+        let mut changes = vec![Change::Changed {
             at: start,
             count: self.rows.len() - start,
-        }
+        }];
+        changes.extend(self.above(start));
+        changes
     }
 
     /// Applies one patch of the live run: what it changed, in order. Nothing when it changed nothing a list shows
@@ -581,7 +633,7 @@ impl Conversation {
             TranscriptPatch::Append { .. }
                 | TranscriptPatch::Replace { .. }
                 | TranscriptPatch::Drop { .. }
-        );
+        ) || self.turns(&patch);
         let mut changes = match &patch {
             TranscriptPatch::Append { row } if row.message_id.is_some() => {
                 self.settle(&self.come_with(std::slice::from_ref(row)))
@@ -599,22 +651,48 @@ impl Conversation {
                 Change::Reset => None,
             };
             if let Some(at) = at.filter(|_| !self.rows.is_empty()) {
+                // The row above one that went may have counted its steps.
+                if matches!(change, Change::Removed { .. }) && stretch::holds_steps(&self.rows[at])
+                {
+                    changes.extend(self.changed(at));
+                }
                 changes.extend(self.neighbours(at));
             }
+        } else if let Change::Changed { at, .. } = change {
+            changes.extend(self.above(at));
         }
         changes
+    }
+
+    /// A row's first words or first step can split or join stretches.
+    fn turns(&self, patch: &TranscriptPatch) -> bool {
+        let index = match patch {
+            TranscriptPatch::Text { index, .. }
+            | TranscriptPatch::Thinking { index, .. }
+            | TranscriptPatch::Tool { index, .. } => *index,
+            _ => return false,
+        };
+        let Some(at) = self.at(index) else {
+            return false;
+        };
+        if matches!(patch, TranscriptPatch::Text { .. }) {
+            self.rows[at].text.trim().is_empty()
+        } else {
+            !stretch::holds_steps(&self.rows[at])
+        }
+    }
+
+    /// A run's patches cannot change messages waiting after it.
+    fn at(&self, index: u64) -> Option<usize> {
+        let start = self.run.as_ref()?.1;
+        let index = usize::try_from(index).ok()?;
+        (index < self.run_rows && index < self.rows.len().saturating_sub(start))
+            .then(|| start + index)
     }
 
     fn patch(&mut self, patch: TranscriptPatch) -> Option<Change> {
         let start = self.run.as_ref()?.1;
         let held = self.run_rows.min(self.rows.len().saturating_sub(start));
-        // The row a run's index names, if the run has it: what waits after its rows is not the run's to change.
-        let at = |index: u64| {
-            usize::try_from(index)
-                .ok()
-                .filter(|index| *index < held)
-                .map(|index| start + index)
-        };
         match patch {
             TranscriptPatch::Append { row } => {
                 // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
@@ -624,12 +702,12 @@ impl Conversation {
                 Some(Change::Inserted { at, count: 1 })
             }
             TranscriptPatch::Replace { index, row } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 self.rows[index] = sandbox_words::read(*row);
                 self.changed(index)
             }
             TranscriptPatch::Drop { index } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 self.take(index);
                 self.run_rows -= 1;
                 Some(Change::Removed {
@@ -638,12 +716,12 @@ impl Conversation {
                 })
             }
             TranscriptPatch::Text { index, text } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 self.rows[index].text.push_str(&text);
                 self.changed(index)
             }
             TranscriptPatch::Thinking { index, text } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 self.rows[index]
                     .thinking
                     .get_or_insert_default()
@@ -651,7 +729,7 @@ impl Conversation {
                 self.changed(index)
             }
             TranscriptPatch::ToolThinking { index, id, text } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 let tools = self.rows[index].tools.as_mut()?;
                 let way = way_to(tools, &id, 0)?;
                 tool_at(tools, &way)?
@@ -665,7 +743,7 @@ impl Conversation {
                 tool,
                 parent,
             } => {
-                let index = at(index)?;
+                let index = self.at(index)?;
                 let tools = self.rows[index].tools.get_or_insert_default();
                 put_tool(tools, *tool, parent.as_deref());
                 self.changed(index)
@@ -699,17 +777,12 @@ impl Conversation {
         self.rows.get(index)
     }
 
-    // Redesign area 4 (conversation): the prompt a conversation pins over the turn being read.
-    /// The person's message that starts the turn holding row `index`; `None` when the turn has none here (the page
-    /// opens partway into it, or another sandbox's words opened it: the pin is the owner's bubble) or the row is not
-    /// there. Read apart from a row's drawing, as the list scrolls.
+    /// The latest request at or above the row. A go-ahead keeps the preceding request pinned.
     pub fn turn_start(&self, index: usize) -> Option<usize> {
-        if index >= self.rows.len() {
-            return None;
-        }
-        let (start, _) = layout::turn_of(&self.rows, index);
-        let opening = &self.rows[start];
-        (layout::starts_turn(opening) && !layout::from_sandbox(opening)).then_some(start)
+        self.rows
+            .get(..=index)?
+            .iter()
+            .rposition(layout::is_request)
     }
 
     /// Row `index` drawn: its view kind (`row::KIND_*`) and its text and spans, rendered once per change.

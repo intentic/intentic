@@ -7,8 +7,8 @@
 
 use super::layout::{Context, Receipt, notice_code};
 use super::row::{
-    PART_ARRIVAL, PART_DETAILS, PART_MEMBERS, PART_PROMPT, PART_RECEIPT, clock, cut, elapsed,
-    glyph, mono,
+    HANG, PART_ARRIVAL, PART_DOCUMENTS, PART_MEMBERS, PART_PROMPT, PART_RECEIPT, chevron, clock,
+    cut, elapsed, folds, glyph, mono,
 };
 use crate::render::catalog as w;
 use crate::render::words::{Arg, Word};
@@ -23,8 +23,7 @@ use crate::wire::transcript::{
 };
 use serde_json::{Map, Value};
 
-/// How far a block's opened words hang in under its line, in dp.
-const HANG: i32 = 22;
+const SUBJECT_CHARS: usize = 120;
 const GIST_CHARS: usize = 72;
 const NAME_CHARS: usize = 48;
 // How much of the sandbox's own words a line says before its words are opened.
@@ -401,11 +400,7 @@ fn land_tone(code: &str) -> Option<i32> {
 }
 
 /// A notice in the column: its glyph, then its line in the meta tier.
-pub fn notice(builder: &mut Builder, row: &TranscriptRow, _context: &Context) {
-    line(builder, row, 0);
-}
-
-fn line(builder: &mut Builder, row: &TranscriptRow, indent: i32) {
+pub fn notice(builder: &mut Builder, row: &TranscriptRow) {
     let (icon, tone) = look(row);
     let start = builder.utf16();
     builder.icon(icon, tone);
@@ -415,9 +410,7 @@ fn line(builder: &mut Builder, row: &TranscriptRow, indent: i32) {
     }
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    if indent > 0 {
-        builder.span(start, builder.utf16(), SPAN_INDENT, indent);
-    }
+    builder.hung(start, 2);
 }
 
 /// A turn's receipt at its foot (NoticeReceipt.vue): how it ended and how long it ran, where its work went, and how many
@@ -512,7 +505,7 @@ pub fn receipt(builder: &mut Builder, receipt: &Receipt, context: &Context) {
     if open {
         for row in &receipt.notices {
             builder.push("\n");
-            line(builder, row, 0);
+            notice(builder, row);
         }
     }
 }
@@ -663,8 +656,7 @@ fn verification(builder: &mut Builder, state: &str) {
     builder.styled_say(word, tone);
 }
 
-/// What arrived for the agent (NoticeArrival.vue): one line saying what kind of thing came in, whose it is and when, a
-/// press opening its words in place; reports that arrived back to back, one block with a line per sender.
+/// An arrival has its subject under its kind and time. Consecutive reports share a block.
 pub fn arrival(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     if context.group.is_empty() {
         single(builder, row, context);
@@ -683,10 +675,6 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let at = builder.utf16();
     builder.say(kind_of(row), &[]);
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
-    builder.push("  ");
-    let at = builder.utf16();
-    builder.push(&cut(parts.subject, NAME_CHARS));
-    builder.span(at, builder.utf16(), SPAN_BOLD, 0);
     // A plain finish is the green tick, and a peer's "sent a message" is what its kind already says.
     if let Some(outcome) = parts.outcome.filter(|_| {
         parts.tone != TONE_SUCCESS
@@ -695,7 +683,7 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
                 .as_ref()
                 .is_none_or(|words| words.kind != "peer")
     }) {
-        builder.push("  ");
+        builder.toned(" · ", TONE_SUBTLE);
         builder.styled_say(outcome, parts.tone);
     }
     builder.push("\t");
@@ -729,7 +717,11 @@ fn single(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.span(end, builder.utf16(), SPAN_END, 0);
         builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     }
-    builder.span(start, builder.utf16(), SPAN_SIZE, 92);
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    builder.push("\n");
+    let at = builder.utf16();
+    builder.styled(&cut(parts.subject, SUBJECT_CHARS), SPAN_BOLD, 0);
+    builder.span(at, builder.utf16(), SPAN_SIZE, 92);
     let sandbox = row
         .agent_words
         .as_ref()
@@ -974,44 +966,27 @@ fn group(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.icon(parts.icon, parts.tone);
         let name = parts.subject.get(lead.len()..).unwrap_or(parts.subject);
         builder.toned(&cut(name, NAME_CHARS), TONE_CONTENT);
-        if !open {
-            let gist = body.as_ref().map(|body| gist(&body.said));
-            let failed = member
-                .agent_words
-                .as_ref()
-                .is_some_and(|words| words.failed == Some(true));
-            match gist {
-                Some(Some(gist)) => {
-                    builder.push("  ");
-                    builder.toned(
-                        &cut(&gist, GIST_CHARS),
-                        if failed { TONE_DANGER } else { TONE_SUBTLE },
-                    );
-                }
-                Some(None) => {
-                    builder.push("  ");
-                    builder.styled_say(&w::CHAT_NOTICE_ARRIVAL_NO_REPORT, TONE_SUBTLE);
-                }
-                None => {}
-            }
-        }
         builder.push("\t");
         let end = builder.utf16();
         if let Some(at) = member.opened_at {
             clock(builder, at.0, context.clock_offset);
             builder.push(" ");
         }
-        builder.icon(
-            if open {
-                glyph::CHEVRON_UP
-            } else {
-                glyph::CHEVRON_DOWN
-            },
-            TONE_SUBTLE,
-        );
-        builder.trim_space();
+        chevron(builder, open);
         builder.span(end, builder.utf16(), SPAN_END, 0);
         builder.span(end, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+        builder.hung(start, 2);
+        if !open && let Some(words) = &body {
+            builder.push("\n");
+            let at = builder.utf16();
+            if let Some(line) = gist(&words.said) {
+                builder.push(&cut(&line, GIST_CHARS));
+            } else {
+                builder.say(&w::CHAT_NOTICE_ARRIVAL_NO_REPORT, &[]);
+            }
+            builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+            builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
+        }
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
         builder.span(
             start,
@@ -1341,6 +1316,17 @@ pub fn need_wake(builder: &mut Builder, row: &TranscriptRow) {
         if met { TONE_SUCCESS } else { TONE_DANGER },
     );
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    builder.hung(start, 2);
+}
+
+/// Keep just the job's name and elapsed time from a sandbox reminder.
+fn waiting_for(text: &str) -> Option<String> {
+    let (_, named) = text
+        .strip_prefix("[sandbox: background job ")?
+        .split_once("(\"")?;
+    let (name, rest) = named.split_once("\") still running after ")?;
+    let (elapsed, _) = rest.split_once(';')?;
+    Some(format!("{} · {elapsed}", cut(name.trim(), NAME_CHARS)))
 }
 
 /// A prompt the sandbox or the app composed (errands.ts): one quiet line naming what it is for and who sent it, the
@@ -1389,7 +1375,9 @@ pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> 
             _ => return false,
         };
     // Said by its opening sentence where no errand names it, code marks dropped.
-    let opening = first_sentence(row.text.trim().lines().next().unwrap_or("")).replace('`', "");
+    let opening = waiting_for(row.text.trim()).unwrap_or_else(|| {
+        first_sentence(row.text.trim().lines().next().unwrap_or("")).replace('`', "")
+    });
     if detail.is_none() && opening.is_empty() {
         return false;
     }
@@ -1397,7 +1385,6 @@ pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> 
     let start = builder.utf16();
     builder.icon(icon, TONE_SUBTLE);
     let at = builder.utf16();
-    builder.push("↳ ");
     builder.say(label, &[]);
     builder.push(" · ");
     match detail {
@@ -1405,23 +1392,11 @@ pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> 
         None => builder.push(&cut(&opening, OPENING_CHARS)),
     }
     builder.push(" ");
-    builder.icon(
-        if open {
-            glyph::CHEVRON_UP
-        } else {
-            glyph::CHEVRON_DOWN
-        },
-        TONE_SUBTLE,
-    );
-    builder.trim_space();
+    chevron(builder, open);
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    builder.span(
-        start,
-        builder.utf16(),
-        SPAN_PRESS,
-        press(ACT_FOLD, PART_PROMPT as i32),
-    );
+    builder.hung(start, 2);
+    folds(builder, start, PART_PROMPT);
     if open {
         builder.push("\n");
         let at = builder.utf16();
@@ -1482,6 +1457,7 @@ pub fn review(builder: &mut Builder, review: &Value) {
             field("title").or_else(|| field("summary")).unwrap_or(""),
             TONE_CONTENT,
         );
+        builder.hung(start, 2);
         if let Some(file) = field("file") {
             builder.push("\n");
             let at = builder.utf16();
@@ -1503,59 +1479,9 @@ pub fn review(builder: &mut Builder, review: &Value) {
     }
 }
 
-/// A background job the agent started (ChatJobRow.vue): its label, and when it started; a press shows its command. Its
-/// live state (running, finished, its ports) is the daemon's job record, which this build does not read.
-pub fn job(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
-    let Some(job) = &row.background_job else {
-        return;
-    };
-    let open = context.is_open(PART_DETAILS);
-    let start = builder.utf16();
-    builder.icon(glyph::TERMINAL, TONE_SUBTLE);
-    builder.toned(&job.label, TONE_CONTENT);
-    builder.push("\n");
-    let at = builder.utf16();
-    let started = job.started_at.0;
-    let offset = context.clock_offset;
-    builder.say(
-        &w::CHAT_CHAT_JOB_ROW_UNTRACKED,
-        &[(
-            "clock",
-            Arg::W(&|builder: &mut Builder| clock(builder, started, offset)),
-        )],
-    );
-    builder.push(" ");
-    builder.icon(
-        if open {
-            glyph::CHEVRON_UP
-        } else {
-            glyph::CHEVRON_DOWN
-        },
-        TONE_SUBTLE,
-    );
-    builder.trim_space();
-    builder.span(at, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
-    builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
-    builder.span(start, builder.utf16(), SPAN_SIZE, META);
-    builder.span(
-        start,
-        builder.utf16(),
-        SPAN_PRESS,
-        press(ACT_FOLD, PART_DETAILS as i32),
-    );
-    if open {
-        builder.push("\n");
-        let at = builder.utf16();
-        builder.toned("$ ", TONE_SUBTLE);
-        builder.push(job.command.trim());
-        builder.span(at, builder.utf16(), SPAN_OUTPUT, 0);
-        builder.span(at, builder.utf16(), SPAN_INDENT, HANG);
-    }
-}
-
 /// Something the agent asked a person for, as it was raised: its glyph and its title. Its live state and its answer
 /// are the needs panel's.
-pub fn need(builder: &mut Builder, need: &Value) {
+pub fn need(builder: &mut Builder, need: &Value) -> bool {
     let field =
         |value: &Value, name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     let subject = need.get("subject").unwrap_or(need);
@@ -1563,7 +1489,7 @@ pub fn need(builder: &mut Builder, need: &Value) {
         .or_else(|| field(subject, "name"))
         .or_else(|| field(subject, "entry"));
     let Some(title) = title else {
-        return;
+        return false;
     };
     let icon = match subject.get("kind").and_then(Value::as_str) {
         Some("secret") => glyph::KEY,
@@ -1575,12 +1501,14 @@ pub fn need(builder: &mut Builder, need: &Value) {
     builder.icon(icon, TONE_WARNING);
     builder.toned(&title, TONE_CONTENT);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    builder.hung(start, 2);
+    true
 }
 
-/// The documents a turn made (ChatTurnDeliverables.vue): each a chip a press opens, named by its kind.
-pub fn documents(builder: &mut Builder, row: &TranscriptRow) {
-    let mut paths: Vec<&str> = Vec::new();
-    for tool in row.tools.iter().flatten() {
+/// A web page is a deliverable only when the turn made it or named it in its last words.
+pub fn documents_of(rows: &[TranscriptRow], last: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    for tool in rows.iter().flat_map(|row| row.tools.iter().flatten()) {
         if tool.status != ToolStatus::Completed
             || !matches!(tool.category, ToolKind::Edit | ToolKind::Execute)
         {
@@ -1591,30 +1519,51 @@ pub fn documents(builder: &mut Builder, row: &TranscriptRow) {
             .iter()
             .flatten()
             .filter_map(|content| match content {
-                ToolContent::Diff { path, .. } if tool.category == ToolKind::Edit => {
-                    Some(path.as_str())
+                ToolContent::Diff { path, old_text, .. } if tool.category == ToolKind::Edit => {
+                    Some((path.as_str(), old_text.is_none()))
                 }
                 _ => None,
             });
+        let made: Vec<_> = diffs
+            .clone()
+            .filter_map(|(path, new)| new.then_some(path))
+            .collect();
         let locations = tool
             .locations
             .iter()
             .flatten()
             .map(|location| location.path.as_str());
-        for path in locations.chain(diffs) {
-            if document_kind(path).is_some() && !paths.contains(&path) {
-                paths.push(path);
+        for path in locations.chain(diffs.map(|(path, _)| path)) {
+            let lower = path.to_ascii_lowercase();
+            if (lower.ends_with(".html") || lower.ends_with(".htm"))
+                && !made.contains(&path)
+                && !last.contains(path.rsplit('/').next().unwrap_or(path))
+            {
+                continue;
+            }
+            if document_kind(path).is_some() && !paths.iter().any(|held| held == path) {
+                paths.push(path.to_owned());
             }
         }
     }
+    paths
+}
+
+const DOCUMENTS: usize = 3;
+
+pub fn documents(builder: &mut Builder, context: &Context) {
+    let paths = &context.documents;
     if paths.is_empty() {
         return;
     }
     builder.block(false);
-    for (index, path) in paths.iter().enumerate() {
-        if index > 0 {
-            builder.push("\n");
-        }
+    let shown = if context.is_open(PART_DOCUMENTS) || paths.len() <= DOCUMENTS + 1 {
+        paths.len()
+    } else {
+        DOCUMENTS
+    };
+    for path in &paths[..shown] {
+        builder.line();
         let Some(kind) = document_kind(path) else {
             continue;
         };
@@ -1640,7 +1589,20 @@ pub fn documents(builder: &mut Builder, row: &TranscriptRow) {
             press(ACT_TARGET, target),
         );
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
+        builder.hung(start, 2);
     }
+    if shown == paths.len() {
+        return;
+    }
+    builder.push("\n");
+    let start = builder.utf16();
+    builder.push("+");
+    builder.number((paths.len() - shown) as i64);
+    builder.push(" ");
+    chevron(builder, false);
+    builder.span(start, builder.utf16(), SPAN_TONE, TONE_MUTED);
+    builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    folds(builder, start, PART_DOCUMENTS);
 }
 
 /// The kind a document's extension names, for the extensions a turn's deliverables are (deliverables.ts).

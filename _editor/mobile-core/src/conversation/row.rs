@@ -5,13 +5,17 @@
 //! WebView are the app's; here a card is its title, its words and how it ended.
 
 use super::layout::{Context, is_arrival};
-use super::{cards, checklist, notices, steps};
+use super::{
+    cards, checklist, notices, steps,
+    stretch::{Steps, allowed_as_step},
+};
 use crate::bridge::{CardOption, CardQuestion, CardRow, CardRowKind};
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
-    ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_DAY, SPAN_INDENT, SPAN_MONO, SPAN_PRESS,
-    SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, TONE_MUTED, TONE_SUBTLE, press,
+    ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_BOLD, SPAN_DAY, SPAN_INDENT, SPAN_LEAD,
+    SPAN_MONO, SPAN_PRESS, SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, SPAN_TONE, TONE_MUTED,
+    TONE_SUBTLE, press,
 };
 use crate::wire::cards::CardKind;
 use crate::wire::transcript::{Role, Speaker, TranscriptRow};
@@ -32,7 +36,7 @@ pub const KIND_HIDDEN: i32 = 6;
 // The parts of a row a press opens or folds, one bit each of a slot's `open`. A tool's part is `PART_TOOLS` plus its
 // place among the row's calls, depth first.
 pub const PART_STEPS: u32 = 0;
-pub const PART_THINKING: u32 = 1;
+pub const PART_DOCUMENTS: u32 = 1;
 pub const PART_PROMPT: u32 = 2;
 pub const PART_CHECKLIST: u32 = 3;
 pub const PART_RECEIPT: u32 = 4;
@@ -124,17 +128,21 @@ pub mod glyph {
 /// How long a prompt stays before it folds behind its chevron, as the web clamps a long one.
 const PROMPT_LINES: usize = 12;
 const PROMPT_CHARS: usize = 600;
-const THINKING_CHARS: usize = 120;
+pub const HANG: i32 = 15;
+const ROOM_STEPS: i32 = 80;
+const NOTE_CHARS: usize = 36;
 
 pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
     let mut builder = Builder::with_capacity(row.text.len() + 64);
     if context.hidden {
         return (KIND_HIDDEN, builder.finish());
     }
-    let kind = if let Some((kind, card)) = row.card() {
+    let kind = if let Some((kind, card)) = row.card().filter(|_| !allowed_as_step(row)) {
+        lead(&mut builder, context);
         cards::card(&mut builder, row, kind, card, context);
         KIND_CARD
     } else if row.page.is_some() {
+        lead(&mut builder, context);
         let title = row
             .page
             .as_ref()
@@ -167,13 +175,29 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
                 user(&mut builder, row, context);
                 KIND_USER
             }
+            Role::Notice
+                if row
+                    .need
+                    .as_ref()
+                    .is_some_and(|need| notices::need(&mut builder, need)) =>
+            {
+                KIND_NOTICE
+            }
+            Role::Notice if !matches!(context.steps, Steps::None) => {
+                steps::steps(&mut builder, context);
+                KIND_ASSISTANT
+            }
             Role::Notice => {
                 if context.receipt.is_none() {
-                    notices::notice(&mut builder, row, context);
+                    notices::notice(&mut builder, row);
                     // A conversation that started fresh holds here what its fresh session was told, summary and all.
                     if has_notes(row) {
                         builder.push("\n");
+                        let start = builder.utf16();
                         notes(&mut builder, row, context);
+                        builder.span(start, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+                        builder.span(start, builder.utf16(), SPAN_SIZE, META);
+                        told_before(&mut builder, row, context);
                     }
                 }
                 KIND_NOTICE
@@ -193,8 +217,16 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
     (kind, builder.finish())
 }
 
-/// A person's prompt: what it carried (each file a chip), what the sandbox put before it, and the words, folded behind
-/// a chevron past a screenful, then when it was sent.
+/// The steps above the frame of a card or page.
+fn lead(builder: &mut Builder, context: &Context) {
+    if matches!(context.steps, Steps::Here(_)) {
+        steps::steps(builder, context);
+        builder.span(0, builder.utf16(), SPAN_LEAD, 0);
+        builder.push("\n");
+    }
+}
+
+/// A prompt's attachments, the words, then one line for the clock and notes.
 fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     for path in row.attachments.iter().flatten() {
         let name = path.rsplit('/').next().unwrap_or(path);
@@ -216,10 +248,7 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
             press(ACT_TARGET, target),
         );
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
-        builder.push("\n");
-    }
-    if has_notes(row) {
-        notes(builder, row, context);
+        builder.hung(start, 2);
         builder.push("\n");
     }
     let text = row.text.trim_end();
@@ -237,67 +266,95 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.linkified(text);
     }
     builder.span(said, builder.utf16(), SPAN_SAID, 0);
+    if row.sent_at.is_none() && !has_notes(row) && !long {
+        return;
+    }
+    builder.line();
+    let start = builder.utf16();
+    if let Some(sent) = row.sent_at {
+        clock(builder, sent.0, context.clock_offset);
+    }
     if long {
         builder.push(" ");
-        let start = builder.utf16();
-        builder.icon(
-            if opened {
-                glyph::CHEVRON_UP
-            } else {
-                glyph::CHEVRON_DOWN
-            },
-            TONE_SUBTLE,
-        );
-        builder.trim_space();
-        builder.span(
-            start,
-            builder.utf16(),
-            SPAN_PRESS,
-            press(ACT_FOLD, PART_PROMPT as i32),
-        );
+        chevron(builder, opened);
+        folds(builder, said, PART_PROMPT);
     }
-    if let Some(sent) = row.sent_at {
-        builder.push("\n");
-        let start = builder.utf16();
-        clock(builder, sent.0, context.clock_offset);
-        builder.span(
-            start,
-            builder.utf16(),
-            crate::render::SPAN_TONE,
-            TONE_SUBTLE,
-        );
-        builder.span(start, builder.utf16(), SPAN_SIZE, 80);
+    if has_notes(row) {
+        if builder.utf16() > start {
+            builder.push("   ");
+        }
+        notes(builder, row, context);
     }
+    builder.span(start, builder.utf16(), SPAN_TONE, TONE_SUBTLE);
+    builder.span(start, builder.utf16(), SPAN_SIZE, 80);
+    told_before(builder, row, context);
 }
 
-fn has_notes(row: &TranscriptRow) -> bool {
+pub fn has_notes(row: &TranscriptRow) -> bool {
     row.notes.as_ref().is_some_and(|notes| !notes.is_empty())
 }
 
-/// What the sandbox put before a message: one quiet line each, opening to what the model was told.
 fn notes(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
-    let opened = context.is_open(PART_NOTES);
-    for (index, note) in row.notes.iter().flatten().enumerate() {
-        if index > 0 {
-            builder.push("\n");
-        }
-        let start = builder.utf16();
-        builder.icon(glyph::INFO_CIRCLE, TONE_SUBTLE);
-        builder.toned(&note.title, TONE_SUBTLE);
-        builder.span(
-            start,
-            builder.utf16(),
-            SPAN_PRESS,
-            press(ACT_FOLD, PART_NOTES as i32),
-        );
-        builder.span(start, builder.utf16(), SPAN_SIZE, META);
-        if opened {
-            builder.push("\n");
-            let start = builder.utf16();
-            builder.toned(note.text.trim(), TONE_MUTED);
-            builder.span(start, builder.utf16(), SPAN_SIZE, META);
-        }
+    let notes = row.notes.as_deref().unwrap_or_default();
+    let Some(first) = notes.first() else { return };
+    let start = builder.utf16();
+    builder.icon(glyph::INFO_CIRCLE, TONE_SUBTLE);
+    builder.push(&cut(&first.title, NOTE_CHARS));
+    if notes.len() > 1 {
+        builder.push(" +");
+        builder.number(notes.len() as i64 - 1);
     }
+    builder.push(" ");
+    chevron(builder, context.is_open(PART_NOTES));
+    folds(builder, start, PART_NOTES);
+}
+
+/// What the sandbox put before the message, under each note's title.
+fn told_before(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
+    if !context.is_open(PART_NOTES) {
+        return;
+    }
+    for note in row.notes.iter().flatten() {
+        builder.block(false);
+        let start = builder.utf16();
+        builder.toned(&note.title, TONE_MUTED);
+        builder.span(start, builder.utf16(), SPAN_BOLD, 0);
+        builder.push("\n");
+        builder.toned(note.text.trim(), TONE_MUTED);
+        builder.span(start, builder.utf16(), SPAN_SIZE, META);
+    }
+}
+
+pub fn chevron(builder: &mut Builder, open: bool) {
+    builder.icon(
+        if open {
+            glyph::CHEVRON_UP
+        } else {
+            glyph::CHEVRON_DOWN
+        },
+        TONE_SUBTLE,
+    );
+    builder.trim_space();
+}
+
+pub fn opener(builder: &mut Builder, open: bool) {
+    builder.icon(
+        if open {
+            glyph::CHEVRON_DOWN
+        } else {
+            glyph::CHEVRON_RIGHT
+        },
+        TONE_SUBTLE,
+    );
+}
+
+pub fn folds(builder: &mut Builder, start: usize, part: u32) {
+    builder.span(
+        start,
+        builder.utf16(),
+        SPAN_PRESS,
+        press(ACT_FOLD, part as i32),
+    );
 }
 
 fn is_picture(name: &str) -> bool {
@@ -307,16 +364,23 @@ fn is_picture(name: &str) -> bool {
         .any(|extension| lower.ends_with(extension))
 }
 
-/// The agent's row, in the web's order: what it thought and did (folded under one line), its checklist, its words, a
-/// note that a person wrote them, a review's findings, a background job it started, and the documents it made.
+/// Leave more room under the steps so the answer stands apart from the work that led to it.
 fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
-    steps::steps(builder, row, context);
+    steps::steps(builder, context);
+    let steps = builder.utf16();
+    let under = |builder: &mut Builder| {
+        if builder.utf16() == steps {
+            builder.room(ROOM_STEPS);
+        } else {
+            builder.block(false);
+        }
+    };
     if row.todos.as_ref().is_some_and(|todos| !todos.is_empty()) && !context.unmoved {
-        builder.block(false);
+        under(builder);
         checklist::checklist(builder, row, context);
     }
     if !row.text.trim().is_empty() {
-        builder.block(false);
+        under(builder);
         match &context.settled {
             Some(settled) => builder.markdown_after(settled, &row.text),
             None => builder.markdown(&row.text),
@@ -336,30 +400,26 @@ fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
         builder.span(start, builder.utf16(), SPAN_SIZE, META);
     }
     if let Some(review) = &row.review {
-        builder.block(false);
+        under(builder);
         notices::review(builder, review);
     }
-    if row.background_job.is_some() {
-        builder.block(false);
-        notices::job(builder, row, context);
-    }
     if let Some(need) = &row.need {
-        builder.block(false);
+        under(builder);
         notices::need(builder, need);
     }
-    notices::documents(builder, row);
+    notices::documents(builder, context);
 }
 
-/// One line of the agent's reasoning: the latest paragraph's start, which is what it is thinking about now.
-pub fn thinking_line(builder: &mut Builder, thinking: &str) {
-    let latest = thinking
+/// A thought's latest paragraph on one line.
+pub fn latest(thinking: &str) -> String {
+    thinking
+        .trim_end()
         .rsplit("\n\n")
         .next()
-        .unwrap_or(thinking)
-        .replace('\n', " ");
-    let start = builder.utf16();
-    builder.push(&cut(latest.trim(), THINKING_CHARS));
-    builder.span(start, builder.utf16(), SPAN_THINKING, 0);
+        .unwrap_or("")
+        .replace('\n', " ")
+        .trim()
+        .to_owned()
 }
 
 /// The whole of a reasoning, hung under the line that opened it.
@@ -526,6 +586,9 @@ pub fn muted(builder: &mut Builder, text: &str) {
 
 /// `text` cut to `chars` characters, an ellipsis standing for the rest.
 pub fn cut(text: &str, chars: usize) -> String {
+    if chars == 0 && !text.is_empty() {
+        return "…".into();
+    }
     match text.char_indices().nth(chars.saturating_sub(1)) {
         Some((at, _)) if text[at..].chars().nth(1).is_some() => {
             let mut cut = text[..at].to_owned();

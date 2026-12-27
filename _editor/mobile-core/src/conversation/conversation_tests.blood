@@ -178,6 +178,8 @@ test "a row that streams in leaves the other rows drawn" {
     let _ = c.attached("r", [of_run(.User, "go"), of_run(.Assistant, "")])
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {
+            // Its first words make it another kind of row, which its turn's others read.
+            let _ = c.apply(.Text { index: 1, text: "a " })
             let _ = c.rendered(0)
             for _ in 0..KEPT + 40 {
                 let _ = c.apply(.Text { index: 1, text: "a " })
@@ -196,19 +198,20 @@ test "a press opens a part that stays open as its row streams on" {
     let _ = c.attached("r", [answer])
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {
-            assert drawn_text(mut c, 0).contains("Show thinking and 1 step")
+            assert drawn_text(mut c, 0).contains(" 2 steps\t")
             assert c.fold(0, PART_STEPS) == .Some(.Changed { at: 0, count: 1 })
-            // A call's press names it by its place and holds it by its id, so another call arriving leaves it as it was.
-            let _ = c.fold(0, PART_TOOLS)
+            // A call's press names it by its place, the thought before it the first, and holds it by its id, so another call
+            // arriving leaves it as it was.
+            let _ = c.fold(0, PART_TOOLS + 1)
             let _ = c.apply(.Text { index: 0, text: "Done" })
-            assert drawn_text(mut c, 0).contains("1 step\n")
+            assert drawn_text(mut c, 0).contains("\nAlways show steps\n")
         }
     }
     assert c.slots[0].pressed.toggled(key_of("t1", false))
     let _ = c.apply(call_patch("t0", .Completed, .None))
     assert c.slots[0].pressed.toggled(key_of("t1", false))
     // Pressed again, it folds.
-    let _ = c.fold(0, PART_TOOLS)
+    let _ = c.fold(0, PART_TOOLS + 1)
     assert !c.slots[0].pressed.toggled(key_of("t1", false))
     // A part of a row that is not there, and a call past the last.
     assert c.fold(1, PART_STEPS) is .None
@@ -241,7 +244,7 @@ test "a row arriving redraws the rows of its turn that read it" {
         provide { mobile.syntax.Colours.Own } {
             assert drawn_text(mut c, 1) == "Done."
             // The run ends: its rows are drawn again as settled, the receipt now saying how the turn ended.
-            assert c.ended() == .Changed { at: 0, count: 3 }
+            assert c.ended() == [.Changed { at: 0, count: 3 }]
             let receipt: str = drawn_text(mut c, 2)
             assert receipt.contains("Done") && receipt.contains("Landed")
         }
@@ -267,7 +270,7 @@ test "another sandbox's words are read as its own however they come in" {
     assert is_from_sandbox(c, 3)
 }
 
-test "another sandbox's words open a turn and pin nothing over it" {
+test "another sandbox's words open a turn and leave the prompt before them pinned" {
     let c: Conversation = Conversation.new(Settings {})
     let _ = c.reset(page([
         row(.User, "first", .Some("r1"))
@@ -278,7 +281,7 @@ test "another sandbox's words open a turn and pin nothing over it" {
     assert turn_of(c.rows[..], 1) == (0, 2)
     assert turn_of(c.rows[..], 3) == (2, 4)
     assert c.turn_start(1) == .Some(0)
-    assert c.turn_start(3) == .None
+    assert c.turn_start(3) == .Some(0)
 }
 
 /// The prompt pinned over the turn being read.

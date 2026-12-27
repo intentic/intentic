@@ -1,0 +1,217 @@
+/// A stretch of work: rows that hold nothing but what the agent thought and did, one after another, and the calls that lead the
+/// words they ended in. The daemon opens a row for every message of a model and for every job it starts, so a long piece of work
+/// is dozens of rows; drawn each for itself it was a wall of "Show 2 steps". The first of them draws the band for them all, and
+/// the rest draw no steps, as the web's step groups do (`transcript/steps/stepGroups.ts`).
+namespace mobile.conversation
+
+/// Where a row's steps are drawn.
+enum Steps {
+    /// It has none.
+    None
+    /// In the first row of its stretch.
+    Elsewhere
+    /// Here, with those of the rest of its stretch.
+    Here(Stretch)
+}
+
+struct Stretch {
+    /// The rows, this one first: kept only while the steps are open.
+    rows: Vec<mobile.wire.TranscriptRow> = []
+    tally: Tally = Tally {}
+    /// It is still being written.
+    live: bool = false
+    /// It led to words, so whatever failed in it was got over.
+    led: bool = false
+}
+
+/// What the steps of a stretch come to.
+struct Tally {
+    steps: i64 = 0
+    calls: i64 = 0
+    failed: i64 = 0
+    /// The last of its calls failed.
+    failing: bool = false
+    /// How many of each kind, in the order of [[KINDS]].
+    kinds: Vec<i64> = [0, 0, 0, 0, 0, 0, 0]
+    /// What the last call acted on, and whether it is a command: said while the stretch is being written.
+    name: str = ""
+    target: str = ""
+    command: bool = false
+    /// Its last thought, where that came after the last call.
+    thought: str = ""
+}
+
+/// What a step did, what changed the world first and what only looked at it last (`tools/toolRun.ts`): each by the glyph its own
+/// line wears.
+const KINDS: [i32; 7] = [glyph.USERS, glyph.FILE_EDIT, glyph.TERMINAL, glyph.GLOBE, glyph.SEARCH, glyph.FILE, glyph.COG]
+
+priv fn kind_of_call(tool: mobile.wire.Tool) -> u64 {
+    if delegates(tool) || (tool.nested ?? 0) > 0 { return 0 }
+    if tool.children is .Some(children) && children.len() > 0 { return 0 }
+    // A command that carried a diff changed a file, whatever its category says.
+    for content in tool.content ?? [] { if content is .Diff { .. } { return 1 } }
+    if tool.category is .Fetch || std.text.ascii_lower_str(tool.name).starts_with("browser ") { return 3 }
+    match tool.category {
+        .Edit | .Delete | .Move => 1,
+        .Execute => 2,
+        .Search => 4,
+        .Read => 5,
+        _ => 6,
+    }
+}
+
+fn Tally.add(mut t: Tally, row: mobile.wire.TranscriptRow, live: bool) {
+    if row.thinking is .Some(thinking) && has_words(thinking) {
+        t.steps += 1
+        if live { t.thought = latest(thinking) }
+    }
+    if row.background_job is .Some(job) {
+        t.steps += 1
+        t.kinds[2] += 1
+        t.failing = false
+        if live {
+            t.name = job.label.clone()
+            t.target = ""
+            t.command = false
+            t.thought = ""
+        }
+    }
+    for tool in row.tools ?? [] {
+        t.steps += 1
+        t.calls += 1
+        t.kinds[kind_of_call(tool)] += 1
+        t.failing = tool.status is .Failed
+        if t.failing { t.failed += 1 }
+        if live {
+            t.name = tool.name.clone()
+            t.target = tool.target.clone() ?? ""
+            t.command = tool.category is .Execute && !delegates(tool)
+            t.thought = ""
+        }
+    }
+}
+
+/// How much of a thought tells it from another.
+priv const THOUGHT_KEYED: u64 = 48
+
+/// A row that thought or did something: thoughts, calls, a job started in the background.
+fn holds_steps(row: mobile.wire.TranscriptRow) -> bool {
+    if !(row.role is .Assistant | .Notice) { return false }
+    if row.background_job is .Some(_) { return true }
+    if row.tools is .Some(tools) && tools.len() > 0 { return true }
+    if row.thinking is .Some(thinking) { has_words(thinking) } else { false }
+}
+
+/// A call allowed on a card that names it, whose own step stands in the same row: the step is the record of it, and the card
+/// goes (transcript.ts `allowedAsStep`).
+fn allowed_as_step(row: mobile.wire.TranscriptRow) -> bool {
+    let .Some(card) = row.permission else { return false }
+    if !(card.status is .Allowed | .Always | .Everything) { return false }
+    let .Some(call) = card.text("call") else { return false }
+    for tool in row.tools ?? [] { if tool.id == call { return true } }
+    false
+}
+
+/// A row that draws nothing but its steps.
+fn only_steps(row: mobile.wire.TranscriptRow) -> bool {
+    if !holds_steps(row) || has_notes(row) || has_todos(row) || row.placed == .Some(true) { return false }
+    if row.page is .Some(_) || row.review is .Some(_) || row.need is .Some(_) { return false }
+    if row.card() is .Some(_) && !allowed_as_step(row) { return false }
+    // A job's notice says in words what its step says.
+    if row.role is .Notice { return row.background_job is .Some(_) }
+    row.role is .Assistant && !has_words(row.text)
+}
+
+/// The row that draws the steps of row `index`: the first of its stretch, in its turn. Itself, where it has none. Steps go on over
+/// what the receipt counts, which is not drawn where it stands.
+fn drawn_in(rows: [mobile.wire.TranscriptRow], index: u64) -> u64 {
+    if !holds_steps(rows[index]) { return index }
+    let first: u64 = index
+    let at: u64 = index
+    while at > 0 && !starts_turn(rows[at]) {
+        at -= 1
+        if only_steps(rows[at]) { first = at } else if !folds_into_receipt(rows[at]) { break }
+    }
+    first
+}
+
+/// The rows whose steps row `index` draws, itself first; none where it has none or another draws them.
+priv fn stretch_from(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if !holds_steps(rows[index]) || drawn_in(rows, index) != index { return found }
+    found.push(index)
+    if !only_steps(rows[index]) { return found }
+    for at in index + 1..rows.len() {
+        if folds_into_receipt(rows[at]) { continue }
+        if only_steps(rows[at]) {
+            found.push(at)
+            continue
+        }
+        // The words the stretch led to: their own calls came before them.
+        if !starts_turn(rows[at]) && holds_steps(rows[at]) { found.push(at) }
+        break
+    }
+    found
+}
+
+/// The steps of row `index` as [[Context]] has them. `open` keeps the rows, to be drawn one by one.
+fn steps_of(rows: [mobile.wire.TranscriptRow], index: u64, live_from: Option<u64>, open: bool) -> Steps {
+    if !holds_steps(rows[index]) { return .None }
+    let members: Vec<u64> = stretch_from(rows, index)
+    if members.len() == 0 { return .Elsewhere }
+    let last: u64 = members[members.len() - 1]
+    let s: Stretch = Stretch { live: live_from is .Some(from) && last >= from && is_last(rows, last), led: has_words(rows[last].text) && rows[last].role is .Assistant }
+    for at in members {
+        s.tally.add(rows[at], s.live)
+        if open { s.rows.push(rows[at].clone()) }
+    }
+    .Here(s)
+}
+
+/// Whether the run has nothing after row `index` but what the receipt counts: a message this phone sent waits below it with no run
+/// of its own.
+priv fn is_last(rows: [mobile.wire.TranscriptRow], index: u64) -> bool {
+    for at in index + 1..rows.len() {
+        if starts_turn(rows[at]) && rows[at].run is .None { return true }
+        if !folds_into_receipt(rows[at]) { return false }
+    }
+    true
+}
+
+/// The rows a stretch may be drawn anew in when row `index` came, went or changed what it is: those beside it, which it joins or
+/// parts, and the first of theirs.
+fn beside(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if rows.len() == 0 { return found }
+    let index: u64 = std.num.min(index, rows.len() - 1)
+    let from: u64 = index.saturating_sub(1)
+    while from > 0 && folds_into_receipt(rows[from]) { from -= 1 }
+    let to: u64 = std.num.min(index + 1, rows.len() - 1)
+    while to + 1 < rows.len() && folds_into_receipt(rows[to]) { to += 1 }
+    for at in from..to + 1 {
+        if !holds_steps(rows[at]) { continue }
+        for one in [drawn_in(rows, at), at] { if one != index && !found.contains(one) { found.push(one) } }
+    }
+    found
+}
+
+/// The key of what a press on place `n` of row `index`'s steps turns over: the walk [[steps]] numbers them by.
+fn key_in(rows: [mobile.wire.TranscriptRow], index: u64, n: u32) -> Option<u64> {
+    let at: u32 = 0
+    for member in stretch_from(rows, index) {
+        let row: view mobile.wire.TranscriptRow = rows[member]
+        if row.thinking is .Some(thinking) && has_words(thinking) {
+            if at == n { return .Some(thought_key(thinking)) }
+            at += 1
+        }
+        if row.background_job is .Some(job) {
+            if at == n { return .Some(key_of(job.id, true)) }
+            at += 1
+        }
+        if walk((row.tools ?? [])[..], n, mut at) is .Some(found) { return .Some(found) }
+    }
+    .None
+}
+
+/// The key of a thought, by how it starts: it has no id of its own.
+fn thought_key(thinking: str) -> u64 { key_of(cut(trimmed(thinking), THOUGHT_KEYED), true) }

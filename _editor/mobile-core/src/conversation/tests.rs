@@ -255,20 +255,23 @@ fn a_press_opens_a_part_that_stays_open_as_its_row_streams_on() {
             .unwrap()
             .1
             .text
-            .contains("Show thinking and 1 step")
+            .contains(" 2 steps\t")
     );
     assert_eq!(
         conversation.fold(0, row::PART_STEPS),
         Some(Change::Changed { at: 0, count: 1 })
     );
     // A call's press names it by its place and holds it by its id, so another call arriving leaves it as it was.
-    conversation.fold(0, row::PART_TOOLS);
+    conversation.fold(0, row::PART_TOOLS + 1);
     conversation.apply(TranscriptPatch::Text {
         index: 0,
         text: "Done".into(),
     });
     let text = conversation.rendered(0).unwrap().1.text.clone();
-    assert!(text.contains("1 step\n"), "the band stays open: {text}");
+    assert!(
+        text.contains("\nAlways show steps\n"),
+        "the band stays open: {text}"
+    );
     assert_eq!(conversation.rendered[0].keys.len(), 1);
     conversation.apply(TranscriptPatch::Tool {
         index: 0,
@@ -278,7 +281,7 @@ fn a_press_opens_a_part_that_stays_open_as_its_row_streams_on() {
     let key = steps::key("t1", false);
     assert_eq!(conversation.rendered[0].keys, [key]);
     // Pressed again, it folds.
-    conversation.fold(0, row::PART_TOOLS);
+    conversation.fold(0, row::PART_TOOLS + 1);
     assert!(conversation.rendered[0].keys.is_empty());
 }
 
@@ -307,7 +310,7 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
     );
     assert_eq!(conversation.rendered(1).unwrap().1.text, "Done.");
     // The run ends: its rows are drawn again as settled, the receipt now saying how the turn ended.
-    assert_eq!(conversation.ended(), Change::Changed { at: 0, count: 3 });
+    assert_eq!(conversation.ended(), [Change::Changed { at: 0, count: 3 }]);
     let receipt = conversation.rendered(2).unwrap().1.text.clone();
     assert!(
         receipt.contains("Done") && receipt.contains("Landed"),
@@ -343,7 +346,7 @@ fn another_sandboxs_words_are_read_as_its_own_however_they_come_in() {
 }
 
 #[test]
-fn another_sandboxs_words_open_a_turn_and_pin_nothing_over_it() {
+fn another_sandboxs_words_open_a_turn_and_leave_the_previous_prompt_pinned() {
     let mut conversation = Conversation::default();
     conversation.reset(page(
         vec![
@@ -358,7 +361,7 @@ fn another_sandboxs_words_open_a_turn_and_pin_nothing_over_it() {
     assert_eq!(layout::turn_of(&conversation.rows, 1), (0, 2));
     assert_eq!(layout::turn_of(&conversation.rows, 3), (2, 4));
     assert_eq!(conversation.turn_start(1), Some(0));
-    assert_eq!(conversation.turn_start(3), None);
+    assert_eq!(conversation.turn_start(3), Some(0));
 }
 
 // Redesign area 4 (conversation): the prompt pinned over the turn being read.
@@ -446,6 +449,11 @@ fn a_row_that_streams_in_leaves_the_other_rows_drawn() {
             row(Role::Assistant, "", Some("r")),
         ],
     );
+    // Its first words can change the rows that draw the work before it.
+    conversation.apply(TranscriptPatch::Text {
+        index: 1,
+        text: "a ".into(),
+    });
     let first = conversation.rendered(0).unwrap();
     for _ in 0..KEPT + 40 {
         conversation.apply(TranscriptPatch::Text {
@@ -727,4 +735,236 @@ fn an_answer_that_ends_with_where_its_links_go_has_them_all() {
     let drawn = conversation.rendered(0).unwrap();
     assert_eq!(drawn.1.targets, ["https://docs.dev"]);
     assert_eq!(drawn, whole.rendered(0).unwrap());
+}
+
+fn worked(id: &str, category: &str, target: &str, text: &str) -> TranscriptRow {
+    serde_json::from_value(serde_json::json!({
+        "role": "assistant", "text": text, "run": "r", "tools": [{
+            "id": id, "name": "Bash", "category": category, "status": "completed", "target": target
+        }]
+    }))
+    .unwrap()
+}
+
+fn job_started(id: &str) -> TranscriptRow {
+    serde_json::from_value(serde_json::json!({
+        "role": "notice", "text": "Started in the background: Tests", "run": "r",
+        "backgroundJob": {"id": id, "label": "Tests", "command": "pnpm test", "startedAt": 1_760_870_700_000_i64}
+    })).unwrap()
+}
+
+fn shown(c: &mut Conversation, index: usize) -> String {
+    c.rendered(index).unwrap().1.text.replace('\u{FFFC}', "◇")
+}
+
+#[test]
+fn work_over_many_rows_is_one_line_with_the_jobs_and_calls_before_the_answer() {
+    let mut c = Conversation::default();
+    let mut compacted = row(Role::Notice, "Context compacted to free up space.", None);
+    compacted.notice_code = Some(serde_json::json!({"code":"compacted"}));
+    c.local(vec![
+        row(Role::User, "go", Some("r")),
+        worked("a", "read", "a.ts", ""),
+        job_started("j"),
+        compacted,
+        worked("b", "execute", "pnpm test", ""),
+        worked("c", "edit", "a.ts", "Done."),
+    ]);
+    assert_eq!(shown(&mut c, 1), "◇ 4 steps\t◇ 1  ◇ 2  ◇ 1");
+    for at in [2, 3, 4] {
+        assert_eq!(c.rendered(at).unwrap().0, row::KIND_HIDDEN);
+    }
+    assert!(shown(&mut c, 5).starts_with("Done.\n"));
+    c.fold(1, row::PART_STEPS);
+    assert!(
+        shown(&mut c, 1).contains("\n◇ Bash  a.ts\n◇ Tests\t10:45\n◇ pnpm test\n◇ Bash  a.ts\n")
+    );
+}
+
+#[test]
+fn words_and_prompts_part_the_work_around_them() {
+    let mut c = Conversation::default();
+    c.local(vec![
+        worked("a", "read", "a.ts", ""),
+        worked("b", "read", "b.ts", "First."),
+        worked("c", "read", "c.ts", ""),
+        row(Role::User, "and now?", Some("r")),
+        worked("d", "read", "d.ts", ""),
+    ]);
+    assert_eq!(shown(&mut c, 0), "◇ 2 steps\t◇");
+    assert_eq!(shown(&mut c, 1), "First.");
+    assert_eq!(shown(&mut c, 2), "◇ 1 step\t◇");
+    assert_eq!(shown(&mut c, 4), "◇ 1 step\t◇");
+}
+
+#[test]
+fn work_under_way_says_what_it_does_now() {
+    let mut c = Conversation::default();
+    c.attached(
+        "r".into(),
+        vec![
+            row(Role::User, "go", Some("r")),
+            worked("a", "read", "a.ts", ""),
+        ],
+    );
+    let changes = c.apply(TranscriptPatch::Append {
+        row: Box::new(worked("b", "execute", "pnpm test", "")),
+    });
+    assert!(changes.contains(&Change::Inserted { at: 2, count: 1 }));
+    assert!(changes.contains(&Change::Changed { at: 1, count: 1 }));
+    assert!(shown(&mut c, 1).ends_with("\npnpm test"));
+    let changes = c.apply(TranscriptPatch::Thinking {
+        index: 2,
+        text: "Now the export".into(),
+    });
+    assert!(changes.contains(&Change::Changed { at: 1, count: 1 }));
+    assert!(shown(&mut c, 1).contains(" 3 steps\t"));
+    c.ended();
+    assert!(!shown(&mut c, 1).contains("pnpm test"));
+}
+
+#[test]
+fn a_band_above_the_run_changes_as_it_attaches_and_ends() {
+    let mut c = Conversation::default();
+    let mut first = worked("a", "read", "a.ts", "");
+    first.run = None;
+    c.reset(page(vec![first], 0, false));
+    assert_eq!(shown(&mut c, 0), "◇ 1 step\t◇");
+    let second = worked("b", "execute", "pnpm test", "");
+    let head = Change::Changed { at: 0, count: 1 };
+    assert_eq!(
+        c.attached("r".into(), vec![second]),
+        [Change::Inserted { at: 1, count: 1 }, head]
+    );
+    assert!(shown(&mut c, 0).ends_with("\npnpm test"));
+    let member = Change::Changed { at: 1, count: 1 };
+    assert_eq!(c.ended(), [member, head]);
+    assert_eq!(shown(&mut c, 0), "◇ 2 steps\t◇ 1  ◇ 1");
+
+    // A newer page can change a call in the same band without holding its first row.
+    let changed = worked("b", "read", "b.ts", "");
+    assert_eq!(c.renewed(page(vec![changed], 1, true)), [member, head]);
+    assert_eq!(shown(&mut c, 0), "◇ 2 steps\t◇");
+}
+
+#[test]
+fn a_press_on_a_step_of_a_later_row_opens_it_in_the_first() {
+    let mut c = Conversation::default();
+    c.local(vec![
+        worked("a", "execute", "ls", ""),
+        job_started("j"),
+        worked("b", "execute", "pwd", ""),
+    ]);
+    c.fold(0, row::PART_STEPS);
+    for n in [1, 2] {
+        assert_eq!(
+            c.fold(0, row::PART_TOOLS + n),
+            Some(Change::Changed { at: 0, count: 1 })
+        );
+    }
+    assert_eq!(
+        c.rendered[0].keys,
+        [steps::key("j", true), steps::key("b", false)]
+    );
+    let text = shown(&mut c, 0);
+    assert!(
+        text.contains("\n$ pnpm test\n") && text.contains("\n$ pwd\n") && !text.contains("$ ls")
+    );
+}
+
+#[test]
+fn a_page_above_takes_in_the_work_that_goes_on_from_it() {
+    let mut c = Conversation::default();
+    c.reset(page(
+        vec![
+            worked("c", "read", "c.ts", ""),
+            worked("d", "read", "d.ts", "Done."),
+        ],
+        2,
+        true,
+    ));
+    c.fold(0, row::PART_STEPS);
+    let changes = c.older(page(
+        vec![
+            row(Role::User, "go", Some("r")),
+            worked("a", "read", "a.ts", ""),
+        ],
+        0,
+        false,
+    ));
+    assert_eq!(
+        changes,
+        [
+            Change::Inserted { at: 0, count: 2 },
+            Change::Changed { at: 2, count: 1 },
+            Change::Changed { at: 3, count: 1 },
+        ]
+    );
+    assert!(c.context(1).is_open(row::PART_STEPS));
+    assert!(!c.context(2).is_open(row::PART_STEPS));
+    assert!(shown(&mut c, 1).contains(" 3 steps\t"));
+    assert_eq!(shown(&mut c, 2), "");
+    assert_eq!(shown(&mut c, 3), "Done.");
+    let mut first = Conversation::default();
+    assert_eq!(
+        first.older(page(vec![row(Role::User, "go", Some("r"))], 0, false)),
+        [Change::Inserted { at: 0, count: 1 }]
+    );
+}
+
+/// A row that goes is no longer counted by the one that drew its steps, dropped by the run or missing from the page read
+/// again.
+#[test]
+fn work_taken_back_leaves_the_count_of_what_stays() {
+    let rows = || {
+        vec![
+            row(Role::User, "go", Some("r")),
+            worked("a", "read", "a.ts", ""),
+            worked("b", "read", "b.ts", ""),
+        ]
+    };
+    let mut c = Conversation::default();
+    c.attached("r".to_owned(), rows());
+    assert!(shown(&mut c, 1).contains(" 2 steps\t"));
+    let changes = c.apply(TranscriptPatch::Drop { index: 2 });
+    assert!(changes.contains(&Change::Changed { at: 1, count: 1 }));
+    assert!(shown(&mut c, 1).contains(" 1 step"));
+    let mut read = Conversation::default();
+    read.reset(page(rows(), 0, false));
+    assert!(shown(&mut read, 1).contains(" 2 steps\t"));
+    let mut fewer = rows();
+    fewer.pop();
+    assert_eq!(
+        read.renewed(page(fewer, 0, false)),
+        [
+            Change::Removed { at: 2, count: 1 },
+            Change::Changed { at: 1, count: 1 },
+        ]
+    );
+    assert!(shown(&mut read, 1).contains(" 1 step"));
+}
+
+#[test]
+fn a_page_above_that_takes_the_steps_in_leaves_a_card_open() {
+    let mut c = Conversation::default();
+    c.reset(page(vec![worked("c", "read", "c.ts", "")], 1, true));
+    c.fold(0, row::PART_STEPS);
+    c.fold(0, row::PART_CARD);
+    c.older(page(vec![worked("a", "read", "a.ts", "")], 0, false));
+    assert!(c.context(0).is_open(row::PART_STEPS) && !c.context(0).is_open(row::PART_CARD));
+    assert!(!c.context(1).is_open(row::PART_STEPS) && c.context(1).is_open(row::PART_CARD));
+}
+
+#[test]
+fn a_go_ahead_leaves_the_prompt_before_it_pinned() {
+    let mut c = Conversation::default();
+    c.local(vec![
+        row(Role::User, "Add soft deletes", Some("r")),
+        row(Role::Assistant, "One.", Some("r")),
+        row(Role::User, "Continue.", Some("r")),
+        row(Role::Assistant, "Two.", Some("r")),
+        row(Role::User, "Now the export", Some("r")),
+    ]);
+    assert_eq!(c.turn_start(3), Some(0));
+    assert_eq!(c.turn_start(4), Some(4));
 }

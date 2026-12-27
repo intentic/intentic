@@ -9,6 +9,7 @@
 use super::endpoint::Endpoint;
 use super::lenient::open_enum;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// [`AgentAutoLand`] in, the conversation's card (`AgentSummary`) out.
 pub const AUTO_LAND: Endpoint = Endpoint::post("/agents/{id}/auto-land");
@@ -20,6 +21,8 @@ pub const NOTIFY: Endpoint = Endpoint::post("/agents/{id}/notify");
 pub const DISCARD: Endpoint = Endpoint::post("/agents/{id}/discard");
 /// [`AgentStopJob`] in; the answer (whether anything stopped, and why not) is not read.
 pub const STOP_JOB: Endpoint = Endpoint::post("/agents/{id}/stop-job");
+/// [`AgentSetAsideLeftOpen`] in, the card out: what its last reply left open, less the items named.
+pub const SET_ASIDE_LEFT_OPEN: Endpoint = Endpoint::post("/agents/{id}/left-open/set-aside");
 /// [`RewindTurn`] in, [`RewindResult`] out. CONFLICT while a turn runs, NOT_FOUND without a saved state,
 /// PRECONDITION_FAILED when the position holds another message by now.
 pub const REWIND: Endpoint = Endpoint::post("/agent/rewind");
@@ -64,6 +67,40 @@ pub struct AgentId {
 pub struct AgentStopJob {
     pub id: String,
     pub job_id: String,
+}
+
+/// `AgentSetAsideLeftOpenSchema`: the items off the record, and how each was answered, which the daemon keeps so a later
+/// reply that only mentions one does not ask it again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSetAsideLeftOpen {
+    pub id: String,
+    pub items: Vec<String>,
+    pub answers: BTreeMap<String, LeftOpenAnswer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftOpenAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<LeftOpenPick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+/// `LeftOpenPickSchema`: the answers one press gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LeftOpenPick {
+    Yes,
+    No,
+    /// The question handed back: "You decide".
+    Decide,
+    Done,
+    /// The errand handed back: "You do it".
+    DoIt,
+    /// An offer taken up.
+    Do,
+    /// Not needed.
+    Skip,
 }
 
 /// `RewindTurnSchema`: the message's place in the record (its row's `rewindIndex`) and its id, so a transcript that moved

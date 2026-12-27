@@ -312,6 +312,22 @@
     <string name="chat_ask_dock_approve_with_notes">Approve with these notes</string>
     <string name="chat_ask_dock_keep_planning">Keep planning</string>
     <string name="chat_ask_dock_open_page">Open page</string>
+    <string name="chat_chat_left_open_could_also">Could also do</string>
+    <string name="chat_chat_left_open_yes">Yes</string>
+    <string name="chat_chat_left_open_no">No</string>
+    <string name="chat_chat_left_open_you_decide">You decide</string>
+    <string name="chat_chat_left_open_done">Done</string>
+    <string name="chat_chat_left_open_you_do_it">You do it</string>
+    <string name="chat_chat_left_open_do_it">Do it</string>
+    <string name="chat_chat_left_open_do_all">Do all</string>
+    <string name="chat_chat_left_open_skip">Skip</string>
+    <string name="chat_chat_left_open_skip_all">Skip all</string>
+    <string name="chat_chat_left_open_skip_count">Skip %1$s</string>
+    <plurals name="chat_chat_left_open_send">
+        <item quantity="one">Send answer</item>
+        <item quantity="other">Send %1$s answers</item>
+    </plurals>
+    <string name="chat_chat_left_open_own_words">In your own words</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Question</string>
     <string name="chat_ask_dock_kind_permission">Permission</string>

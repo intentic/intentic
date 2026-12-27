@@ -147,7 +147,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val text = row?.height ?: 0
         val height = when {
             row?.kind == Spans.VIEW_HIDDEN -> 0
-            inBubble -> dated() + text + 2 * paddingY + 2 * gap
+            inBubble -> above() + text + 2 * paddingY + 2 * gap
             boxed -> dated() + text + 2 * boxPadding + 2 * gap
             else -> dated() + text + 2 * gap
         }
@@ -164,8 +164,11 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     // The room its date takes above the row.
     private fun dated(): Int = if (row?.day == null) 0 else look.dayHeight
 
+    // And what a prompt has over it.
+    private fun above(): Int = dated() + if (inBubble) look.dp(PROMPT_ROOM) else 0
+
     /** Where the row's text starts under its top. */
-    fun top(): Int = dated() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
+    fun top(): Int = above() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
 
     private fun column(): Int = width - paddingLeft - paddingRight - if (boxed) 2 * boxPadding else 0
 
@@ -176,7 +179,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val row = row ?: return
         if (row.kind == Spans.VIEW_HIDDEN) return
         row.day?.let { look.drawDay(canvas, it, width) }
-        val above = dated() + gap
+        val above = above() + gap
         if (inBubble) {
             val right = width - paddingRight
             bounds.set((right - row.bubbleWidth - 2 * padding).toFloat(), above.toFloat(), right.toFloat(), (height - gap).toFloat())
@@ -489,6 +492,8 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
 
     companion object {
         const val GAP = 6f
+        /** What is over a prompt beside that: a turn starts there, and reads apart from the one above it. */
+        const val PROMPT_ROOM = 12f
         const val BOX_RADIUS = 10f
         /** The reader's bubble: round on three corners, tight on the one toward their edge (the web's 1.125 and 0.375rem). */
         const val BUBBLE_RADIUS = 19.8f

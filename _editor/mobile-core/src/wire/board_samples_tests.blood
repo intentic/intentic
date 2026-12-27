@@ -48,6 +48,7 @@ test "board" {
         let left: view AgentSummary = named(cards, "work its last turn left undone")
         assert left.lane() == .Attention
         assert left.board is .Some(place) && place.rides is .Some(rides) && rides.under == "cnv_rename" && rides.asks == .Attention
+        assert left.left_open is .Some(open) && open.run == "run_left" && open.items[0].asks == .Some(.YesNo) && open.items[1].kind == .Some(.Rollout)
         let running: view AgentSummary = named(cards, "running")
         assert !running.unread() && running.status == .Running
         assert !named(cards, "a spent allowance").unread() && named(cards, "a child that stopped").unread()

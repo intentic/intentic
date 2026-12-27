@@ -1,0 +1,133 @@
+/// What a reply left for the person: the questions it only wrote into its closing, the steps only they can take, and the work it
+/// offers to do besides, as the web's dock line answers them (`features/chat/panel/leftOpen`). Answered where it is read, all of
+/// it is one message that sets each answer beside what it answers, as the reader would have typed it.
+namespace mobile.left
+
+/// What a message on its way already names is not offered again: a second press would say it twice.
+pub fn left_over(summary: mobile.wire.AgentSummary, carried: [str]) -> Option<mobile.bridge.LeftOver> {
+    let .Some(left) = summary.left_open else { return .None }
+    // The turn under way says it anew at its end.
+    if summary.status is .Running | .Resuming | .Landing { return .None }
+    let items: Vec<mobile.bridge.LeftItem> = []
+    for wanted in [false, true] {
+        for item in left.items {
+            if item.kind is .Some(.Rollout) || names(carried, item.text) { continue }
+            let kind = kind_of(item)
+            if (kind == .Offer) == wanted { items.push(mobile.bridge.LeftItem { id: item.id.clone(), text: item.text.clone(), kind }) }
+        }
+    }
+    if items.is_empty() { .None } else { .Some(mobile.bridge.LeftOver { run: left.run.clone(), items }) }
+}
+
+priv fn names(messages: [str], text: str) -> bool {
+    for one in messages { if one.contains(text) { return true } }
+    false
+}
+
+priv fn kind_of(item: mobile.wire.LeftOpenItem) -> mobile.bridge.LeftKind {
+    if !(item.kind is .Some(.Owner)) { return .Offer }
+    match item.asks {
+        .Some(.YesNo) => .YesNo
+        .Some(_) => .Open
+        // A sandbox older than 1.474.0 says only that it is the reader's, not that it is a question.
+        .None => if mobile.conversation.trimmed(item.text).ends_with("?") { .Open } else { .Errand }
+    }
+}
+
+/// An item with the answer it stands at.
+priv struct Given {
+    item: mobile.bridge.LeftItem
+    pick: Option<mobile.bridge.LeftPick>
+    words: str
+}
+
+fn Given.is_answered(g: Given) -> bool { g.pick is .Some(_) || g.words.len() > 0 }
+
+/// Turned down: it comes off the record, and by itself is nothing to send a message about.
+fn Given.is_skipped(g: Given) -> bool { g.pick is .Some(.Skip) }
+
+/// What answering it comes to: the message, if there is anything to tell the agent, and what goes off the record.
+pub struct Answered {
+    pub message: Option<str>
+    pub set_aside: mobile.wire.AgentSetAsideLeftOpen
+}
+
+/// `None` where none of `answers` is to anything still left.
+pub fn answered(agent: str, left: mobile.bridge.LeftOver, answers: [mobile.bridge.LeftAnswer], locale: mobile.words.Locale) -> Option<Answered> {
+    let given: Vec<Given> = []
+    let any: bool = false
+    for item in left.items {
+        let one: Given = Given { item: item.clone(), pick: .None, words: "" }
+        for answer in answers {
+            if answer.id != item.id { continue }
+            one.pick = answer.pick
+            one.words = "${mobile.conversation.trimmed(answer.words)}"
+        }
+        any = any || one.is_answered()
+        given.push(one)
+    }
+    if !any { return .None }
+    let aside: mobile.wire.AgentSetAsideLeftOpen = mobile.wire.AgentSetAsideLeftOpen { id: agent.clone(), items: [], answers: std.BTreeMap.new() }
+    for one in given {
+        // An offer taken up stays on the record: the next reply says whether it was done.
+        if !one.is_answered() || one.item.kind == .Offer && !one.is_skipped() { continue }
+        aside.items.push(one.item.id.clone())
+        aside.answers.insert(one.item.id.clone(), mobile.wire.LeftOpenAnswer {
+            pick: if one.pick is .Some(pick) { .Some(wire_pick(pick)) } else { .None }
+            words: if one.words.len() > 0 { .Some(one.words.clone()) } else { .None }
+        })
+    }
+    .Some(Answered { message: message(given[..], locale), set_aside: aside })
+}
+
+/// Each question with its answer under it, one still unanswered said to be, so the agent can ask again; then the offers to take up
+/// and the ones not to. An offer left alone is not named. `None` where all that was said is what is not needed.
+priv fn message(given: [Given], locale: mobile.words.Locale) -> Option<str> {
+    let parts: Vec<str> = []
+    let tells: bool = false
+    for one in given {
+        tells = tells || one.is_answered() && !one.is_skipped()
+        if one.item.kind != .Offer { parts.push("${one.item.text}\n→ ${said(one, locale)}") }
+    }
+    if !tells { return .None }
+    for (skipped, word) in [(false, mobile.words.CHAT_CHAT_LEFT_OPEN_DO_WITH), (true, mobile.words.CHAT_CHAT_LEFT_OPEN_LEAVE_OUT)] {
+        let lines: Vec<str> = []
+        for one in given {
+            if one.item.kind != .Offer || !one.is_answered() || one.is_skipped() != skipped { continue }
+            lines.push(if one.words.len() > 0 { "- ${one.item.text} → ${one.words}" } else { "- ${one.item.text}" })
+        }
+        if lines.is_empty() { continue }
+        let listed: str = std.text.join(lines, "\n")
+        parts.push(mobile.render.said(locale, word, .None) { b, _name => b.push(listed) })
+    }
+    .Some(std.text.join(parts, "\n\n"))
+}
+
+/// The press's word and the reader's own: "Yes. Keep the export though."
+priv fn said(one: Given, locale: mobile.words.Locale) -> str {
+    let .Some(pick) = one.pick else { return if one.words.len() > 0 { one.words.clone() } else { word(mobile.words.CHAT_CHAT_LEFT_OPEN_NO_ANSWER_YET, locale) } }
+    let pressed: str = word(match pick {
+        .Yes => mobile.words.CHAT_CHAT_LEFT_OPEN_YES
+        .No => mobile.words.CHAT_CHAT_LEFT_OPEN_NO
+        .Decide => mobile.words.CHAT_CHAT_LEFT_OPEN_YOU_DECIDE
+        .Done => mobile.words.CHAT_CHAT_LEFT_OPEN_DONE
+        .DoIt => mobile.words.CHAT_CHAT_LEFT_OPEN_YOU_DO_IT
+        .Do => mobile.words.CHAT_CHAT_LEFT_OPEN_DO_IT
+        .Skip => mobile.words.CHAT_CHAT_LEFT_OPEN_SKIP
+    }, locale)
+    if one.words.len() > 0 { "$pressed. ${one.words}" } else { "$pressed." }
+}
+
+priv fn word(word: mobile.words.Word, locale: mobile.words.Locale) -> str { mobile.render.said(locale, word, .None) { _b, _name => () } }
+
+priv fn wire_pick(pick: mobile.bridge.LeftPick) -> mobile.wire.LeftOpenPick {
+    match pick {
+        .Yes => .Yes
+        .No => .No
+        .Decide => .Decide
+        .Done => .Done
+        .DoIt => .DoIt
+        .Do => .Do
+        .Skip => .Skip
+    }
+}

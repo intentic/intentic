@@ -1,0 +1,204 @@
+/// Work drawn once, however many rows it came in: what the web's transcript folds, the phone folds with it.
+namespace mobile.conversation
+
+/// An answer that ran one call and said `text`.
+priv fn worked(id: str, category: str, target: str, text: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    read_row("{\"role\":\"assistant\",\"text\":\"$text\",\"run\":\"r\",\"tools\":[{\"id\":\"$id\",\"name\":\"Bash\",\"category\":\"$category\",\"status\":\"completed\",\"target\":\"$target\"}]}")?
+}
+
+priv fn job_started(id: str) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    read_row("{\"role\":\"notice\",\"text\":\"Started in the background: Tests\",\"run\":\"r\",\"backgroundJob\":{\"id\":\"$id\",\"label\":\"Tests\",\"command\":\"pnpm test\",\"startedAt\":1760870700000}}")?
+}
+
+/// 2026-12-27: a build that ran thirty calls in rows of their own was a wall of thirty "Show 1 step" lines.
+test "work over many rows is one line, with the jobs it started and the words it led to" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                of_run(.User, "go"),
+                worked("a", "read", "a.ts", "")?,
+                job_started("j")?,
+                read_row("{\"role\":\"notice\",\"text\":\"Context compacted to free up space.\",\"noticeCode\":{\"code\":\"compacted\"}}")?,
+                worked("b", "execute", "pnpm test", "")?,
+                worked("c", "edit", "a.ts", "Done.")?,
+            ]
+            assert shown(drawn_among(rows[..], 1, [])) == "◇ 4 steps\t◇ 1  ◇ 2  ◇ 1"
+            for at in [2u64, 3, 4] { assert drawn_among(rows[..], at, []).kind == KIND_HIDDEN }
+            // The words keep their own row, without the steps that led to them.
+            assert shown(drawn_among(rows[..], 5, [])).starts_with("Done.\n")
+            let open: str = shown(drawn_among(rows[..], 1, [PART_STEPS]))
+            assert open.contains("\n◇ Bash  a.ts\n◇ Tests\t10:45\n◇ pnpm test\n◇ Bash  a.ts\n")
+        }
+    }
+}
+
+/// Words end a stretch, so what came after them starts another, and a prompt ends the turn's.
+test "words and prompts part the work around them" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                worked("a", "read", "a.ts", "")?,
+                worked("b", "read", "b.ts", "First.")?,
+                worked("c", "read", "c.ts", "")?,
+                of_run(.User, "and now?"),
+                worked("d", "read", "d.ts", "")?,
+            ]
+            assert shown(drawn_among(rows[..], 0, [])) == "◇ 2 steps\t◇"
+            assert shown(drawn_among(rows[..], 1, [])) == "First."
+            assert shown(drawn_among(rows[..], 2, [])) == "◇ 1 step\t◇"
+            assert shown(drawn_among(rows[..], 4, [])) == "◇ 1 step\t◇"
+        }
+    }
+}
+
+/// A failure is news only where the work stopped at it.
+test "a failure the work got over is said without alarm" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let failed: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"tools\":[{\"id\":\"f\",\"name\":\"Bash\",\"category\":\"execute\",\"status\":\"failed\",\"target\":\"pnpm test\"}]}")?
+            let stopped: Drawn = alone(failed)
+            assert shown(stopped).starts_with("◇ 1 step · 1 failed")
+            assert spans_of(stopped, mobile.render.SPAN_TONE).contains(("1 failed", mobile.render.TONE_DANGER))
+            let went_on: Drawn = drawn_among([failed.clone(), worked("b", "execute", "pnpm test", "")?], 0, [])
+            assert spans_of(went_on, mobile.render.SPAN_TONE).contains(("1 failed", mobile.render.TONE_SUBTLE))
+        }
+    }
+}
+
+test "work under way says what it does now" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.attached("r", [of_run(.User, "go"), worked("a", "read", "a.ts", "")?])
+            // The row a call comes in is drawn by the first of its stretch, so that one is drawn again.
+            let changes: Vec<Change> = c.apply(append_patch(worked("b", "execute", "pnpm test", "")?))
+            assert changes.contains(.Inserted { at: 2, count: 1 }) && changes.contains(.Changed { at: 1, count: 1 })
+            assert drawn_text(mut c, 1).ends_with("\npnpm test")
+            assert c.apply(.Thinking { index: 2, text: "Now the export" }).contains(.Changed { at: 1, count: 1 })
+            assert drawn_text(mut c, 1).contains(" 3 steps\t")
+            // Settled, it says only what it came to.
+            let _ = c.ended()
+            assert !drawn_text(mut c, 1).contains("pnpm test")
+        }
+    }
+}
+
+test "a press on a step of a later row opens it in the first" {
+    let c: Conversation = Conversation.new(Settings {})
+    let rows: Vec<mobile.wire.TranscriptRow> = [worked("a", "execute", "ls", "")?, job_started("j")?, worked("b", "execute", "pwd", "")?]
+    let _ = c.local(rows)
+    let _ = c.fold(0, PART_STEPS)
+    assert c.fold(0, PART_TOOLS + 1) == .Some(.Changed { at: 0, count: 1 })
+    assert c.fold(0, PART_TOOLS + 2) == .Some(.Changed { at: 0, count: 1 })
+    assert c.slots[0].pressed.toggled(key_of("j", true)) && c.slots[0].pressed.toggled(key_of("b", false))
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let text: str = drawn_text(mut c, 0)
+            assert text.contains("\n$$ pnpm test\n") && text.contains("\n$$ pwd\n") && !text.contains("$$ ls")
+        }
+    }
+}
+
+/// The page above may end in the work the first row goes on with: it is drawn there now, as open as it was.
+test "a page above takes in the work that goes on from it" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([worked("c", "read", "c.ts", "")?, worked("d", "read", "d.ts", "Done.")?], 2, true))
+    let _ = c.fold(0, PART_STEPS)
+    let changes: Vec<Change> = c.older(page([of_run(.User, "go"), worked("a", "read", "a.ts", "")?], 0, false))
+    assert changes == [.Inserted { at: 0, count: 2 }, .Changed { at: 2, count: 1 }, .Changed { at: 3, count: 1 }]
+    assert c.slots[1].pressed.is_open(PART_STEPS) && !c.slots[2].pressed.is_open(PART_STEPS)
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            assert drawn_text(mut c, 1).contains(" 3 steps\t")
+            assert drawn_text(mut c, 2) == ""
+            assert drawn_text(mut c, 3) == "Done."
+        }
+    }
+    // A page that comes first of all has nothing under it.
+    let first: Conversation = Conversation.new(Settings {})
+    assert first.older(page([of_run(.User, "go")], 0, false)) == [.Inserted { at: 0, count: 1 }]
+}
+
+/// A row that goes is no longer counted by the one that drew its steps, dropped by the run or missing from the page read again.
+test "work taken back leaves the count of what stays" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let c: Conversation = Conversation.new(Settings {})
+            let _ = c.attached("r", [of_run(.User, "go"), worked("a", "read", "a.ts", "")?, worked("b", "read", "b.ts", "")?])
+            assert drawn_text(mut c, 1).contains(" 2 steps\t")
+            assert c.apply(.Drop { index: 2 }).contains(.Changed { at: 1, count: 1 })
+            assert drawn_text(mut c, 1).contains(" 1 step")
+            let read: Conversation = Conversation.new(Settings {})
+            let _ = read.reset(page([of_run(.User, "go"), worked("a", "read", "a.ts", "")?, worked("b", "read", "b.ts", "")?], 0, false))
+            assert drawn_text(mut read, 1).contains(" 2 steps\t")
+            let changes: Vec<Change> = read.renewed(page([of_run(.User, "go"), worked("a", "read", "a.ts", "")?], 0, false))
+            assert changes == [.Removed { at: 2, count: 1 }, .Changed { at: 1, count: 1 }]
+            assert drawn_text(mut read, 1).contains(" 1 step")
+        }
+    }
+}
+
+test "a page above that takes the steps in leaves a card open" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.reset(page([worked("c", "read", "c.ts", "")?], 1, true))
+    let _ = c.fold(0, PART_STEPS)
+    let _ = c.fold(0, PART_CARD)
+    let _ = c.older(page([worked("a", "read", "a.ts", "")?], 0, false))
+    assert c.slots[0].pressed.is_open(PART_STEPS) && !c.slots[0].pressed.is_open(PART_CARD)
+    assert !c.slots[1].pressed.is_open(PART_STEPS) && c.slots[1].pressed.is_open(PART_CARD)
+}
+
+/// "continue" says nothing about what is being read: the pin keeps the words that asked for it.
+test "a go-ahead leaves the prompt before it pinned" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.local([of_run(.User, "Add soft deletes"), of_run(.Assistant, "One."), of_run(.User, "Continue."), of_run(.Assistant, "Two."), of_run(.User, "Now the export")])
+    assert c.turn_start(3) == .Some(0)
+    assert c.turn_start(4) == .Some(4)
+}
+
+/// The document a turn wrote three times is one file, said where the turn ends its words.
+test "a turn names each document it made once, at its last words" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let wrote: str = "\"tools\":[{\"id\":\"t\",\"name\":\"Write\",\"category\":\"edit\",\"status\":\"completed\",\"target\":\"out/report.pdf\",\"locations\":[{\"path\":\"out/report.pdf\"}]}]"
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                of_run(.User, "go"),
+                read_row("{\"role\":\"assistant\",\"text\":\"A draft.\",$wrote}")?,
+                read_row("{\"role\":\"assistant\",\"text\":\"The rest.\",$wrote}")?,
+            ]
+            assert !shown(drawn_among(rows[..], 1, [])).contains("report.pdf")
+            assert shown(drawn_among(rows[..], 2, [])).split_views("report.pdf").len() == 2
+        }
+    }
+}
+
+test "the sandbox's words on a job it waits for name the job and how long it ran" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let said: mobile.wire.TranscriptRow = read_row("{\"role\":\"user\",\"speaker\":{\"kind\":\"sandbox\",\"source\":\"jobs\"},\"text\":\"[sandbox: background job j1 (\\\"Tests\\\") still running after 12m; it wakes you when it ends]\"}")?
+            assert shown(alone(said)) == "◇ From the sandbox · Tests · 12m ◇"
+        }
+    }
+}
+
+/// An answered question says its answer; what it could have been is a press away.
+test "a settled question shows what was chosen" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let asked: mobile.wire.TranscriptRow = read_row("{\"role\":\"assistant\",\"text\":\"\",\"question\":{\"requestId\":\"q\",\"status\":\"answered\",\"answers\":{\"Which one?\":[\"B\"]},\"questions\":[{\"question\":\"Which one?\",\"options\":[{\"label\":\"A\"},{\"label\":\"B\"}]}]}}")?
+            assert shown(alone(asked)) == "◇ Which one?\tAnswered ◇\n\n◇ B"
+            assert shown(drawn_among([asked.clone()], 0, [PART_CARD])).contains("◇ A\n◇ B")
+        }
+    }
+}
+
+/// Most commands go to a folder first, which on a phone was half of what their line could say.
+test "a command's line starts at what it runs" {
+    assert command_line("cd /work/app && pnpm test") == "pnpm test"
+    assert command_line("cd /work/app; git log -3\nls") == "git log -3"
+    assert command_line("cd /work/app\ngit status") == "git status"
+    assert command_line("  ls -la\npwd") == "ls -la"
+    // Going there is all it did.
+    assert command_line("cd /work/app") == "cd /work/app"
+    assert command_line("cd \"my app\" && ls") == "cd \"my app\" && ls"
+}

@@ -165,7 +165,7 @@ fn Conversation.context(c: Conversation, index: u64) -> Context {
 pub fn Conversation.fold(mut c: Conversation, index: u64, part: u32) -> Option<Change> {
     if index >= c.rows.len() { return .None }
     if part >= PART_TOOLS && family(c.rows[index]) == .Alone {
-        let key: u64 = key_at((c.rows[index].tools ?? [])[..], part - PART_TOOLS)?
+        let key: u64 = key_in(c.rows[..], index, part - PART_TOOLS)?
         c.slots[index].pressed.turn_key(key)
     } else {
         c.slots[index].pressed.turn(part)
@@ -226,6 +226,7 @@ pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTra
     let live_from: u64 = if c.live && c.run is .Some(run) { run.start } else { c.rows.len() }
     c.run = .None
     c.live = false
+    let moved: Vec<u64> = []
     let both: u64 = std.num.min(end - start, rows.len())
     for i in 0..both {
         let at: u64 = start + i
@@ -234,7 +235,9 @@ pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTra
         if same && at < live_from { continue }
         if !same { c.rows[at] = rows[i].clone() }
         if c.changed(at) is .Some(change) { changes.push(change) }
+        moved.push(at)
     }
+    if end - start > both || rows.len() > both { moved.push(start + both) }
     if end - start > both {
         for _ in both..end - start { c.take(start + both) }
         changes.push(.Removed { at: start + both, count: end - start - both })
@@ -243,6 +246,15 @@ pub fn Conversation.renewed(mut c: Conversation, move page: mobile.wire.AgentTra
         for i in both..rows.len() { c.put(start + i, rows[i].clone()) }
         changes.push(.Inserted { at: start + both, count: rows.len() - both })
     }
+    // The rows that draw the steps of those that differ, or did.
+    let drawn: Vec<u64> = []
+    for at in moved {
+        for one in beside(c.rows[..], at) { if one < start + both && !drawn.contains(one) { drawn.push(one) } }
+    }
+    // The last row kept may have counted the steps of those that went.
+    let last: u64 = start + both - 1
+    if end - start > both && holds_steps(c.rows[last]) && !drawn.contains(last) { drawn.push(last) }
+    for at in drawn { if !moved.contains(at) && c.changed(at) is .Some(change) { changes.push(change) } }
     changes
 }
 
@@ -401,7 +413,22 @@ pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTrans
         c.move_run(start + count, held)
     }
     changes.push(.Inserted { at: 0, count })
-    if count > 0 && c.changed(count) is .Some(change) { changes.push(change) }
+    if count == 0 || count == c.rows.len() { return changes }
+    if c.changed(count) is .Some(change) { changes.push(change) }
+    // Steps that go on from the page above are drawn there now, opened as they were here.
+    let joined: Vec<u64> = beside(c.rows[..], count)
+    joined.push(count)
+    for at in joined {
+        let head: u64 = drawn_in(c.rows[..], at)
+        if at < count || head >= count { continue }
+        // The steps alone: a card in the row stays as open as it was.
+        let open: u64 = c.slots[at].pressed.parts & (1u64 << PART_STEPS)
+        c.slots[at].pressed.parts = c.slots[at].pressed.parts ^ open
+        c.slots[head].pressed.parts = c.slots[head].pressed.parts | open
+        let keys: Vec<u64> = std.mem.take(mut c.slots[at].pressed.keys)
+        c.slots[head].pressed.keys.append_move(keys)
+        if at > count && c.changed(at) is .Some(change) { changes.push(change) }
+    }
     changes
 }
 
@@ -444,16 +471,26 @@ pub fn Conversation.attached(mut c: Conversation, move name: str, move rows: Vec
     } else if before > after {
         changes.push(.Removed { at: start + after, count: before - after })
     }
+    if c.above(start) is .Some(change) { changes.push(change) }
     changes
+}
+
+/// The row above the run at `start` that draws the run's first steps with its own, where one does: drawn again.
+priv fn Conversation.above(mut c: Conversation, start: u64) -> Option<Change> {
+    if start >= c.rows.len() { return .None }
+    let head: u64 = drawn_in(c.rows[..], start)
+    if head < start { c.changed(head) } else { .None }
 }
 
 /// The run ended: every frame has been delivered. Its rows are drawn again as settled (a call left running reads interrupted,
 /// the checklist's present tense goes).
-pub fn Conversation.ended(mut c: Conversation) -> Change {
+pub fn Conversation.ended(mut c: Conversation) -> Vec<Change> {
     c.live = false
     let start: u64 = if c.run is .Some(run) { std.num.min(run.start, c.rows.len()) } else { c.rows.len() }
     for index in start..c.rows.len() { let _ = c.changed(index) }
-    .Changed { at: start, count: c.rows.len() - start }
+    let changes: Vec<Change> = [.Changed { at: start, count: c.rows.len() - start }]
+    if c.above(start) is .Some(change) { changes.push(change) }
+    changes
 }
 
 /// Applies one patch of the live run: what it changed, in order. Nothing when it changed nothing a list shows (no run, an index
@@ -461,20 +498,42 @@ pub fn Conversation.ended(mut c: Conversation) -> Change {
 pub fn Conversation.apply(mut c: Conversation, move patch: mobile.wire.TranscriptPatch) -> Vec<Change> {
     // A row coming, going or replaced moves what its turn's other rows say (a receipt's count, the checklist before it); words
     // streaming into one row move nothing else.
-    let structural: bool = patch is .Append { .. } | .Replace { .. } | .Drop { .. }
+    let structural: bool = patch is .Append { .. } | .Replace { .. } | .Drop { .. } || c.turns(patch)
     let changes: Vec<Change> = []
     if patch is .Append { row } && row.view().message_id is .Some(_) { changes = c.settle(c.come_with([row.get()])) }
     let .Some(change) = c.patched(move patch) else { return changes }
     changes.push(change)
-    if !structural || c.rows.len() == 0 { return changes }
+    if !structural {
+        // A step's row is drawn by the first of its stretch.
+        if change is .Changed { at, .. } && holds_steps(c.rows[at]) {
+            let head: u64 = drawn_in(c.rows[..], at)
+            if head != at && c.changed(head) is .Some(moved) { changes.push(moved) }
+        }
+        return changes
+    }
+    if c.rows.len() == 0 { return changes }
     let at: u64 = match change {
         .Inserted { at, .. } | .Changed { at, .. } => at,
         .Removed { at, .. } => at.saturating_sub(1),
         .Reset => return changes,
     }
+    // The row above one that went may have counted its steps.
+    if change is .Removed { .. } && holds_steps(c.rows[at]) && c.changed(at) is .Some(moved) { changes.push(moved) }
     // What else the change moved: the rows of its turn that read it.
     for other in dependents(c.rows[..], at) { if c.changed(other) is .Some(moved) { changes.push(moved) } }
     changes
+}
+
+/// Whether a patch makes its row another kind of row: its first words, or its first step.
+priv fn Conversation.turns(c: Conversation, patch: mobile.wire.TranscriptPatch) -> bool {
+    let .Some(run) = c.run else { return false }
+    let words: bool = patch is .Text { .. }
+    let index: u64 = match patch {
+        .Text { index, .. } | .Thinking { index, .. } | .Tool { index, .. } => index,
+        _ => return false,
+    }
+    let .Some(at) = c.at(run.start, run.rows, index) else { return false }
+    if words { !has_words(c.rows[at].text) } else { !holds_steps(c.rows[at]) }
 }
 
 priv fn Conversation.patched(mut c: Conversation, move patch: mobile.wire.TranscriptPatch) -> Option<Change> {
@@ -575,13 +634,17 @@ pub fn Conversation.rewind_index(c: Conversation, id: str) -> Option<u64> {
     .None
 }
 
-/// The person's message that starts the turn holding row `index`, which a conversation pins over the turn being read; `None`
-/// when the turn has none here (the page opens partway into it, or another sandbox's words opened it: the pin is the owner's
-/// bubble) or the row is not there. Read apart from a row's drawing, as the list scrolls.
+/// The person's message a conversation pins over the row being read: the last one that asked for something. A go-ahead ("continue"), a
+/// prompt the sandbox or the app composed and another sandbox's words go on with what was asked before them, as the web's pin has it.
+/// `None` when no such message is held or the row is not there. Read apart from a row's drawing, as the list scrolls.
 pub fn Conversation.turn_start(c: Conversation, index: u64) -> Option<u64> {
     if index >= c.rows.len() { return .None }
-    let (start, _) = turn_of(c.rows[..], index)
-    if starts_turn(c.rows[start]) && !from_sandbox(c.rows[start]) { .Some(start) } else { .None }
+    let at: u64 = index + 1
+    while at > 0 {
+        at -= 1
+        if is_request(c.rows[at]) { return .Some(at) }
+    }
+    .None
 }
 
 /// Rows as the daemon sent them, read as the list draws them.

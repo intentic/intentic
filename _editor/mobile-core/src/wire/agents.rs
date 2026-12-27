@@ -185,6 +185,51 @@ pub struct AgentSummary {
     /// How many turns in a row ended on the same failure before the model answered; absent below two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_repeats: Option<u32>,
+    /// What its last reply asked of a person and what it offered to do besides, each answered where it is read
+    /// (`client/left.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_open: Option<LeftOpen>,
+}
+
+/// What a turn said it left undone (`LeftOpenSchema`), read by the daemon off its closing words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftOpen {
+    /// When the turn that said it ended.
+    pub at: Millis,
+    pub run: String,
+    pub items: Vec<LeftOpenItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftOpenItem {
+    /// Names it within its conversation, for setting it aside.
+    pub id: String,
+    pub text: String,
+    /// Absent where no model sorted it: work it could do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LeftOpenKind>,
+    /// Set on an owner's item that is a question; absent on something only a person can do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<LeftOpenAsks>,
+}
+
+open_enum! {
+    pub enum LeftOpenKind {
+        /// Something it did not do, or found and left.
+        Work = "work",
+        /// A decision or an act only a person can take.
+        Owner = "owner",
+        /// Finished work that waited for a deploy: shown to nobody since 2026-12-22.
+        Rollout = "rollout",
+    }
+}
+
+open_enum! {
+    pub enum LeftOpenAsks {
+        YesNo = "yes-no",
+        /// It takes the person's own choice or words.
+        Open = "open",
+    }
 }
 
 /// The daemon's one reading of where a card belongs (`BoardPlaceSchema`), which `lanes.rs` draws the board from.

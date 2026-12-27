@@ -370,8 +370,8 @@ impl Follower {
                 None
             }
             Ok(Frame::Message(AttachFrame::End) | Frame::Done(_)) => {
-                let change = held.ended();
-                say(held, vec![change]);
+                let changes = held.ended();
+                say(held, changes);
                 Some(Attached::Ended)
             }
             Ok(Frame::Message(_)) => None,
@@ -511,8 +511,9 @@ pub(super) async fn fixture(
         }
     }
     if let Ok(mut held) = rows.lock() {
-        let change = held.ended();
-        say(&held, change);
+        for change in held.ended() {
+            say(&held, change);
+        }
     }
     log::info!("SPIKE_STREAM_DONE arm=app");
 }

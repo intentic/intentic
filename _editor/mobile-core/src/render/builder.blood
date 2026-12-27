@@ -115,7 +115,7 @@ pub fn Builder.target(mut b: Builder, move target: str) -> i32 {
     (b.targets.len() - 1).to_i32()
 }
 
-/// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` dp
+/// `piece` (assembled apart, as a card's body is to measure it first) after what is here, its lines hung `indent` sp
 /// in, its links and presses still naming its own targets.
 pub fn Builder.append(mut b: Builder, piece: Rendered, indent: i32) {
     let start: i32 = b.utf16
@@ -207,12 +207,62 @@ fn Builder.end(mut b: Builder, kind: i32) {
     }
 }
 
-/// Starts a block on a line of its own, with a blank line before it unless it is `tight`: a list item, or in one.
-pub fn Builder.block(mut b: Builder, tight: bool) {
-    let len: u64 = b.text.len()
-    if len == 0 { return }
-    if !ends_with(b, '\n') { b.push("\n") }
-    if !tight && (len < 2 || b.text.byte(b.text.len() - 2) != '\n') { b.push("\n") }
+/// Starts a block on a line of its own, with [[ROOM]] before it unless it is `tight`: a list item, or in one.
+pub fn Builder.block(mut b: Builder, tight: bool) { if tight { b.line() } else { b.room(ROOM) } }
+
+/// Starts a block on a line of its own, `room` percent of a line under the last one, or [[ROOM_UNDER]] a heading. The room is an
+/// empty line, as copied words have it, drawn that much smaller.
+pub fn Builder.room(mut b: Builder, room: i32) {
+    if b.is_empty() { return }
+    let under: bool = headed(b)
+    b.line()
+    if b.text.len() > 1 && b.text.byte(b.text.len() - 2) == '\n' { return }
+    let at: i32 = b.utf16
+    b.push("\n")
+    b.span(at, b.utf16, SPAN_SIZE, if under { ROOM_UNDER } else { room })
+}
+
+/// Whether the text ends on a heading: one of markdown's, a card's title, or a paragraph that is one line in bold.
+priv fn headed(b: Builder) -> bool {
+    let n: u64 = b.spans.len()
+    if n < 4 { return false }
+    let kind: i32 = b.spans[n - 2]
+    if kind != SPAN_HEADING && kind != SPAN_TITLE && kind != SPAN_BOLD { return false }
+    // A bold label's colon may stand outside of it.
+    let end: i32 = if ends_with(b, ':') && b.spans[n - 3] < b.utf16 { b.utf16 - 1 } else { b.utf16 }
+    if b.spans[n - 3] != end { return false }
+    if kind != SPAN_BOLD { return true }
+    let left: i32 = b.utf16 - b.spans[n - 4]
+    let at: u64 = b.text.len()
+    while at > 0 && left > 0 {
+        at -= 1
+        let c: u8 = b.text.byte(at)
+        if c == '\n' { return false }
+        if c & 0xc0 != 0x80 { left -= if c >= 0xf0 { 2 } else { 1 } }
+    }
+    at == 0 || b.text.byte(at - 1) == '\n'
+}
+
+/// A place in the text, by both of its measures.
+@derive(Copy)
+pub struct Place {
+    pub at: i32
+    byte: u64
+}
+
+pub fn Builder.place(b: Builder) -> Place { Place { at: b.utf16, byte: b.text.len() } }
+
+/// Hangs the line from `start` to here under the `marks` characters it starts with.
+pub fn Builder.hung(mut b: Builder, start: i32, marks: i32) { b.span(start, b.utf16, SPAN_HANG, hang(0, 0, 0, marks)) }
+
+/// Sets the lines from `from` to here in as an item of a list is: its first line's mark in the `column` before its words, which
+/// start `lead` + `column` in, and every line after it in line with them.
+fn Builder.item(mut b: Builder, from: Place, lead: i32, column: i32, above: i32) {
+    if from.byte >= b.text.len() { return }
+    let first: u64 = std.bytes.find_byte(b.text.view_of(), from.byte, b.text.len(), '\n')
+    let end: i32 = from.at + units(b.text.view_of()[from.byte..first])
+    b.span(from.at, end, SPAN_HANG, hang(lead, column, above, 0))
+    if end + 1 < b.utf16 { b.span(end + 1, b.utf16, SPAN_HANG, hang(lead + column, 0, 0, 0)) }
 }
 
 /// The scalar at byte `at` of UTF-8 text and how many bytes it takes; the text is valid, and `at` is where one starts.

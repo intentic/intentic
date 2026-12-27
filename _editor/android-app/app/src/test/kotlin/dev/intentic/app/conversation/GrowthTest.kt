@@ -57,11 +57,13 @@ class GrowthTest {
         fun cuts(runs: IntArray, grows: Boolean) = Growth.cuts(text, runs, grows).toList().chunked(4)
         // Three lines a piece, each open to the next but the last; the words round it on their own.
         assertEquals(
-            listOf(listOf(0, 6, -1, 0), listOf(7, 187, 0, 1), listOf(187, 367, 0, 1), listOf(367, 546, 0, 0), listOf(547, 551, -1, 0)),
+            listOf(listOf(0, 6, -1, 1), listOf(7, 187, 0, 1), listOf(187, 367, 0, 1), listOf(367, 546, 0, 0), listOf(547, 551, -1, 0)),
             cuts(runs, grows = true),
         )
-        val whole = listOf(listOf(0, 6, -1, 0), listOf(7, 546, 0, 0), listOf(547, 551, -1, 0))
+        val whole = listOf(listOf(0, 6, -1, 1), listOf(7, 546, 0, 0), listOf(547, 551, -1, 0))
         assertEquals(whole, cuts(runs, grows = false))
+        // Words with no empty line before the block end where they do.
+        assertEquals(listOf(listOf(0, 5, -1, 0), listOf(6, 9, 0, 0)), Growth.cuts("Said:\ntwo", intArrayOf(6, 9, 1, 0), false).toList().chunked(4))
         // A table's columns are as wide as its widest line, and an output's lines hang as one.
         assertEquals(whole, cuts(intArrayOf(7, 7 + block.length, 0, 0), grows = true))
         assertEquals(listOf(listOf(0, 0, -1, 0)), Growth.cuts("", IntArray(0), true).toList().chunked(4))

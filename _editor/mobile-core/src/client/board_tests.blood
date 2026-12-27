@@ -50,7 +50,12 @@ test "the corner says why it needs you before news" {
     left.board = .Some(mobile.wire.BoardPlace { lane: .Attention })
     let filed = one(left)
     assert filed.lane == .Attention
-    assert filed.standing == .Some(.LeftOpen)
+    assert filed.standing == .Some(.LeftOpen) && filed.asked is .None
+    // The card says what it asks for, and never what it only offers to do.
+    let offer = mobile.wire.LeftOpenItem { id: "o1", text: "Add an index.", kind: .Some(.Work) }
+    let errand = mobile.wire.LeftOpenItem { id: "q1", text: "Sign in to staging.", kind: .Some(.Owner) }
+    left.left_open = .Some(mobile.wire.LeftOpen { at: mobile.wire.Millis { at: 900 }, run: "r1", items: [offer, errand] })
+    assert one(left).asked == .Some("Sign in to staging.")
 }
 
 priv fn why(status: str, why: mobile.wire.BoardWhy) -> Option<mobile.bridge.Standing> {

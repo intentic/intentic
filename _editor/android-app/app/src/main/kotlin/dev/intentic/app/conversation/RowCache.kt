@@ -58,11 +58,13 @@ class Piece(
     var settled = false
 
     private val drawing = Kept(clipped = false)
+    private val washes = Washes.of(layout, start, end)
 
     /** Draws the text where [canvas] stands; a [settled] piece's is recorded once and only placed from then on. */
     fun draw(canvas: Canvas) = if (settled) drawing.draw(canvas, layout.width, height, ::lines) else lines(canvas)
 
     private fun lines(canvas: Canvas) {
+        washes?.draw(canvas)
         if (!cut) return layout.draw(canvas)
         // The empty line left to the next piece would draw a quote's bar a second time.
         canvas.save()
@@ -145,6 +147,8 @@ class Built(
     val said: IntRange? = null,
     /** The spans it was styled with, kept while it grows for its next version to compare with. */
     val spans: IntArray? = null,
+    /** What stands over a card's or a page's frame: the steps that led to it. */
+    val lead: Built? = null,
 ) {
     /** [words] with every style on them, for a view that lays them out itself: made when one first asks. */
     val text: Spannable by lazy(styled)
@@ -221,12 +225,16 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val version = if (index in 0 until set.size) set.versions[index] else -1
         val out = arrayOfNulls<String>(1)
         Trace.beginSection("row.core")
-        val spans = try {
+        val answer = try {
             source.row(index, out)
         } finally {
             Trace.endSection()
         }
-        val text = out[0].orEmpty()
+        val whole = out[0].orEmpty()
+        val led = answer?.let { spanOf(it, Spans.LEAD) }?.let { answer[it + 1].coerceIn(0, whole.length) } ?: 0
+        val lead = if (led == 0 || answer == null) null else lead(whole.substring(0, led), part(answer, 0, led))
+        val text = if (led == 0) whole else whole.substring(minOf(led + 1, whole.length))
+        val spans = if (led == 0) answer else answer?.let { part(it, led + 1, whole.length) }
         // A row the core no longer has (a change the list has not been told yet) draws empty, at a version that is
         // never current, so the next bind asks again.
         val kind = spans?.firstOrNull() ?: Spans.VIEW_ASSISTANT
@@ -259,12 +267,37 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val said = spans?.let { spanOf(it, Spans.SAID) }?.let { spans[it].coerceIn(0, text.length) until spans[it + 1].coerceIn(0, text.length) }
         val row = Built(
             if (spans == null) -1 else version, kind, text, laid.text?.let { { it } } ?: { whole(text, spans, kind, available) }, laid.pieces, laid.wides, laid.height,
-            ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) spans else null,
+            ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) spans else null, lead,
         )
         if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
             set.built.set(index, row)
         }
         return row
+    }
+
+    // What stands over a card's frame, laid as words of the column.
+    private fun lead(text: String, spans: IntArray): Built {
+        val kind = Spans.VIEW_ASSISTANT
+        val laid = lay(text, spans, kind, look.paintFor(kind), width, grows = false, before = null)
+        return Built(0, kind, text, { whole(text, spans, kind, width) }, laid.pieces, laid.wides, laid.height, 0, null, null, pressesOf(spans, text.length))
+    }
+
+    // The ints of Core.row's answer for `[from, until)` of its text alone, counted from there.
+    private fun part(answer: IntArray, from: Int, until: Int): IntArray {
+        val part = IntArray(answer.size)
+        part[0] = answer[0]
+        var into = 1
+        for (at in 1..answer.size - 4 step 4) {
+            val start = maxOf(answer[at], from)
+            val end = minOf(answer[at + 1], until)
+            if (end <= start) continue
+            part[into] = start - from
+            part[into + 1] = end - from
+            part[into + 2] = answer[at + 2]
+            part[into + 3] = answer[at + 3]
+            into += 4
+        }
+        return part.copyOf(into)
     }
 
     /** A row's lines: its pieces, the ones scrolled sideways, how high they stand together, and their [text] where that has every style. */
@@ -293,8 +326,10 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             val code = run >= 0 && runs[RUN * run + 2] == 1
             val pad = if (code) look.dp(CODE_PAD) else 0
             val inset = if (code) look.dp(CODE_INSET) else 0
-            top += pad
             val start = cuts[CUT * first]
+            // The empty line before a run ends the words over it, whose layout would stand it as high as a whole one.
+            if (run >= 0 && Growth.apart(text, start)) top += look.dp(RUN_ROOM)
+            top += pad
             // Its first line's styles are there only where that line is laid out anew.
             val was = before?.wides?.getOrNull(run)?.takeIf { first < kept }
             val indent = if (run < 0) 0 else was?.indent ?: indentAt(styled, start)
@@ -343,12 +378,13 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     // The row's text with the styles that touch what is from [from] on, as the row draws it: a code block's ground is its own (RowView).
     private fun styledFrom(from: Int, text: String, spans: IntArray?, kind: Int, paint: TextPaint, available: Int): Spannable {
         val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks, over = from, ground = kind == Spans.VIEW_USER)
-        return styled(text, marks, look).also { pushEnds(it, marks, paint, available) }
+        return styled(text, marks, look, paint).also { pushEnds(it, marks, paint, available) }
     }
 
     private fun whole(text: String, spans: IntArray?, kind: Int, available: Int): Spannable {
         val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks)
-        return styled(text, marks, look).also { pushEnds(it, marks, look.paintFor(kind), available) }
+        val paint = look.paintFor(kind)
+        return styled(text, marks, look, paint).also { pushEnds(it, marks, paint, available) }
     }
 
     /**
@@ -412,8 +448,8 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     }
 
     // How far in the lines at [at] start: the indent a hung output or diff sits at.
-    private fun indentAt(text: Spannable, at: Int): Int =
-        if (at >= text.length) 0 else text.getSpans(at, at + 1, LeadingMarginSpan::class.java).sumOf { it.getLeadingMargin(true) }
+    private fun indentAt(text: Spannable, at: Int, first: Boolean = true): Int =
+        if (at >= text.length) 0 else text.getSpans(at, at + 1, LeadingMarginSpan::class.java).sumOf { it.getLeadingMargin(first) }
 
     /**
      * A tool's "3 matches", a receipt's "3 events": what follows the tab before an end span goes to the line's far edge,
@@ -424,8 +460,10 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             if (mark.style != Style.END) continue
             val start = lineStart(text, mark.start)
             val end = lineEnd(text, mark.start)
-            val tail = Layout.getDesiredWidth(text, mark.start, end, paint)
-            val stop = (available - indentAt(text, start) - ceil(tail).toInt() - 1)
+            val tail = widthOf(text, mark.start, end, paint)
+            // Words that do not fit beside it wrap, and it stands on the last line of them.
+            val wraps = start < mark.start - 1 && indentAt(text, start) + widthOf(text, start, mark.start - 1, paint) + tail + look.dp(END_ROOM) > available
+            val stop = available - indentAt(text, start, first = !wraps) - tail - 1
             if (stop > 0) text.setSpan(TabStopSpan.Standard(stop), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
@@ -558,6 +596,10 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         private const val WIDE_END = 12f
         /** Around a code block's text: the approved mock's `.code pre` padding, 10 by 12. */
         private const val CODE_PAD = 10f
+        /** Between words and a code block, an output or a table an empty line parts from them. */
+        private const val RUN_ROOM = 9f
+        /** The least there is between a line's words and what stands at its far edge. */
+        private const val END_ROOM = 8f
         private const val CODE_INSET = 12f
         /** A wide run's ints: start, end, code, wash. */
         private const val RUN = 4

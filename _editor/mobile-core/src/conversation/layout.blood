@@ -68,6 +68,10 @@ struct Context {
     previous: Option<Vec<mobile.wire.TodoItem>> = .None
     /// A checklist that moved nothing since the one before it: not drawn.
     unmoved: bool = false
+    /// The steps it draws, those of the rows after it among them.
+    steps: Steps = .None
+    /// The documents its turn made, for the row the turn ends its words in.
+    documents: Vec<str> = []
     /// The receipt this row carries at its foot.
     receipt: Option<Receipt> = .None
     /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
@@ -77,6 +81,9 @@ struct Context {
     /// What the row's words have settled, while its run streams them in.
     settled: Option<mobile.render.Settled> = .None
 }
+
+/// Whether the steps it draws are still being taken.
+fn Context.steps_live(c: Context) -> bool { if c.steps is .Here(s) { s.live } else { false } }
 
 /// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered again
 /// with every word. One that has just ended goes on from what it had a last time, read like any words that came since: they
@@ -115,6 +122,24 @@ fn family(row: mobile.wire.TranscriptRow) -> Family {
 fn starts_turn(row: mobile.wire.TranscriptRow) -> bool {
     if from_sandbox(row) { return true }
     row.role is .User && !is_arrival(row) && row.need_wake is .None && row.child_news is .None
+}
+
+/// What a person says to let the agent go on (`turnFold.ts` on the web).
+priv const GO_AHEADS: [str; 31] = [
+    "continue", "please continue", "continue please", "keep going", "go", "go on", "go ahead", "go for it", "carry on", "proceed",
+    "resume", "next", "do it", "do that", "yes", "yes please", "y", "yep", "yeah", "ok", "okay", "k", "sure", "sounds good", "lgtm",
+    "ship it", "approved", "+1", "👍", "yes, continue", "ok, continue",
+]
+
+/// A person's own words asking for something: not a go-ahead, which goes on with what was asked before it.
+fn is_request(row: mobile.wire.TranscriptRow) -> bool {
+    if !starts_turn(row) || from_sandbox(row) || is_sandbox(row) || row.errand is .Some(_) { return false }
+    if row.attachments is .Some(files) && files.len() > 0 { return true }
+    let words: str = std.text.ascii_lower_str("${trimmed(row.text)}")
+    let end: u64 = words.len()
+    while end > 0 && (words[..end].ends_with(".") || words[..end].ends_with("!")) { end -= 1 }
+    for one in GO_AHEADS { if words[..end] == one { return false } }
+    true
 }
 
 /// The notice codes that report a failure: drawn in the column as what went wrong, never counted away on a receipt.
@@ -163,7 +188,7 @@ priv fn receipt_holder(rows: [mobile.wire.TranscriptRow], start: u64, end: u64) 
 }
 
 priv fn carries_receipt(row: mobile.wire.TranscriptRow) -> bool {
-    row.role is .Assistant && row.card() is .None && row.page is .None
+    row.role is .Assistant && row.card() is .None && row.page is .None || only_steps(row)
 }
 
 /// Where the turn holding row `index` starts and ends (exclusive).
@@ -206,8 +231,20 @@ fn context_of(
         c.receipt = .Some(receipt(rows, start, end, c.pressed.is_open(PART_RECEIPT), live_from))
     } else if folds_into_receipt(row) {
         c.hidden = true
+        return c
     }
+    c.steps = steps_of(rows, index, live_from, settings.steps || c.pressed.is_open(PART_STEPS))
+    // Drawn by the first row of its stretch, and nothing of its own beside them.
+    if c.steps is .Elsewhere && only_steps(row) && c.receipt is .None { c.hidden = true }
+    if !c.live && closes(rows, index, end) { c.documents = documents_of(rows, start, end) }
     c
+}
+
+/// Whether row `index` says the last words of its turn, which ends before `end`.
+priv fn closes(rows: [mobile.wire.TranscriptRow], index: u64, end: u64) -> bool {
+    if !(rows[index].role is .Assistant) || !has_words(rows[index].text) { return false }
+    for at in index + 1..end { if rows[at].role is .Assistant && has_words(rows[at].text) { return false } }
+    true
 }
 
 /// When a row was sent or opened, in epoch milliseconds.
@@ -273,14 +310,16 @@ priv fn receipt(rows: [mobile.wire.TranscriptRow], start: u64, end: u64, open: b
 }
 
 /// The rows whose drawing reads row `index`'s turn and so may change when a row of it does: its checklists, its receipt's
-/// notices, its last two rows (the one that carries the receipt, and the one that did before a row came), and its reports
-/// and news.
+/// notices, its last two rows (the one that carries the receipt, and the one that did before a row came), its reports and
+/// news, and the rows that draw the steps around it.
 fn dependents(rows: [mobile.wire.TranscriptRow], index: u64) -> Vec<u64> {
     let found: Vec<u64> = []
     if rows.len() == 0 { return found }
-    let (start, end) = turn_of(rows, std.num.min(index, rows.len() - 1))
+    let index: u64 = std.num.min(index, rows.len() - 1)
+    let (start, end) = turn_of(rows, index)
+    found = beside(rows, index)
     for at in start..end {
-        if at == index { continue }
+        if at == index || found.contains(at) { continue }
         let row: view mobile.wire.TranscriptRow = rows[at]
         if at + 2 >= end || folds_into_receipt(row) || family(row) != .Alone || has_todos(row) { found.push(at) }
     }

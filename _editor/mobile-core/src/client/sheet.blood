@@ -17,7 +17,33 @@ fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mo
     let summary: Option<mobile.wire.AgentSummary> = .None
     for one in roster(core, sandbox) { if one.id == agent { summary = .Some(one.clone()) } }
     if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
-    .Some(mobile.chrome.facts(summary?, reader(core, sandbox)))
+    let summary: mobile.wire.AgentSummary = summary?
+    let facts = mobile.chrome.facts(summary, reader(core, sandbox))
+    facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..])
+    .Some(facts)
+}
+
+/// The words of the messages an agent has not been told yet: this phone's, and the daemon's queue for it.
+priv fn on_their_way(core: Core, sandbox: str, summary: mobile.wire.AgentSummary) -> Vec<str> needs { Process, mobile.store.Sqlite } {
+    let words: Vec<str> = []
+    for one in outbox(core, sandbox) { if one.agent == summary.id { words.push(one.text.clone()) } }
+    if summary.queue is .Some(queue) { for one in queue.items { words.push(one.text.clone()) } }
+    words
+}
+
+/// Answers what `agent`'s last reply left: off the record first, for from the message on its next reply says it anew.
+fn answer_left(core: Core, agent: str, answers: Vec<mobile.bridge.LeftAnswer>, options: mobile.bridge.SendOptions, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    // Read off the roster rather than taken from the app, whose list may be a reply behind.
+    let left: Option<mobile.bridge.LeftOver> = if session_facts(core, agent, errand) is .Some(facts) { facts.left.clone() } else { .None }
+    let .Some(left) = left else { return .Done }
+    let .Some(said) = mobile.left.answered(agent, left, answers[..], core.locale()) else { return .Done }
+    if said.set_aside.items.len() > 0 {
+        let aside = try mark(core, agent, mobile.wire.SET_ASIDE_LEFT_OPEN, jsonx.encode(said.set_aside), errand)
+        // The message says it too, so it goes either way; with none, what was turned down has to be heard.
+        if said.message is .None { aside? }
+    }
+    let .Some(message) = said.message else { return .Done }
+    send(core, .Some(agent.clone()), message, [], options, .None, errand)?
 }
 
 fn session_defaults(core: Core, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } {

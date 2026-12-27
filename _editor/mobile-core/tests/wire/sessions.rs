@@ -7,8 +7,8 @@ use intentic_mobile::wire::act::{
 };
 use intentic_mobile::wire::agents::{AgentPress, AgentSummary, AutoApprove, EndingReason};
 use intentic_mobile::wire::session_acts::{
-    self, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, GuardrailsView,
-    RewindResult, RewindTurn, SettingsRules,
+    self, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentSetAsideLeftOpen, AgentStopJob,
+    GuardrailsView, LeftOpenPick, RewindResult, RewindTurn, SettingsRules,
 };
 
 #[test]
@@ -32,6 +32,8 @@ fn session_changes_and_reads() {
     samples.checked::<AgentNotify>("AgentNotifySchema");
     samples.checked::<AgentId>("AgentIdSchema");
     samples.checked::<AgentStopJob>("AgentStopJobSchema");
+    let aside = samples.checked::<AgentSetAsideLeftOpen>("AgentSetAsideLeftOpenSchema");
+    assert_eq!(aside[0].1.answers["q1"].pick, Some(LeftOpenPick::Yes));
     samples.checked::<RewindTurn>("RewindTurnSchema");
     samples.checked::<RewindResult>("RewindResultSchema");
     let guardrails = samples.checked::<GuardrailsView>("GuardrailsViewSchema");
@@ -86,6 +88,7 @@ fn session_changes_and_reads() {
         session_acts::SETTINGS,
         session_acts::GUARDRAILS,
         session_acts::CARD,
+        session_acts::SET_ASIDE_LEFT_OPEN,
     ] {
         assert_daemon_route(route);
     }

@@ -1,0 +1,52 @@
+/// Answering what a reply left: off the record, then the message.
+namespace mobile
+
+priv fn left_with(items: [(str, str, Option<mobile.wire.LeftOpenKind>, Option<mobile.wire.LeftOpenAsks>)]) -> mobile.wire.AgentSummary {
+    let agent = mobile.board.agent("cnv_left", "landed")
+    let left: Vec<mobile.wire.LeftOpenItem> = []
+    for (id, text, kind, asks) in items { left.push(mobile.wire.LeftOpenItem { id: id.clone(), text: text.clone(), kind: kind.clone(), asks: asks.clone() }) }
+    if left.len() > 0 { agent.left_open = .Some(mobile.wire.LeftOpen { at: mobile.wire.Millis { at: 1 }, run: "r1", items: left }) }
+    agent
+}
+
+test "what a reply left is answered with one message" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            let offer = ("docs", "Write the docs", Option.Some(mobile.wire.LeftOpenKind.Work), Option<mobile.wire.LeftOpenAsks>.None)
+            s.daemon("sbx_1", [left_with([("merge", "Merge it now?", .Some(.Owner), .Some(.YesNo)), offer])])
+            let aside = "/sbx_1/agents/cnv_left/left-open/set-aside"
+            let _ = s.begin(.SignInWithGoogle { id_token: "google-id-token" })
+            let _ = s.until("the board") { event => event is .Board { cards, .. } && cards.len() == 1 }
+
+            let read = s.call(.SessionFacts { agent: "cnv_left" })
+            assert read is .SessionFacts { facts } && facts is .Some(facts) && facts.left is .Some(left) && left.run == "r1" && left.items.len() == 2 && left.items[0].kind == .YesNo
+
+            // Turned down alone: off the record, and no message. Refused, that is said, for nothing else would carry it.
+            let skip: mobile.bridge.Request = .AnswerLeft { agent: "cnv_left", answers: [mobile.bridge.LeftAnswer { id: "docs", pick: .Some(.Skip) }], options: mobile.bridge.SendOptions {} }
+            s.fake.once("POST", aside, refusal(403, "{\"message\":\"Not yours to set aside.\"}"))
+            assert s.call(skip) is .Failed { .. }
+            s.fake.on("POST", aside, json(jsonx.encode(left_with([("merge", "Merge it now?", .Some(.Owner), .Some(.YesNo))]))))
+            assert s.call(skip) == .Done
+            assert s.fake.count("/sbx_1/agent") == 0
+            // The card that came back is the one read now.
+            let read = s.call(.SessionFacts { agent: "cnv_left" })
+            assert read is .SessionFacts { facts } && facts is .Some(facts) && facts.left is .Some(left) && left.items.len() == 1
+
+            // Answered: off the record too, and the message says the answer beside the question.
+            s.fake.on("POST", aside, json(jsonx.encode(left_with([]))))
+            s.fake.on("POST", "/sbx_1/agent", json(r#"{"delivered":"started","run":"r2"}"#))
+            let sent = s.call(.AnswerLeft { agent: "cnv_left", answers: [mobile.bridge.LeftAnswer { id: "merge", pick: .Some(.Yes) }], options: mobile.bridge.SendOptions {} })
+            assert sent == .Sent { agent: "cnv_left", queued: false }
+            assert s.fake.asked("/sbx_1/agent")[0].body.contains("\"prompt\":\"Merge it now?\\n→ Yes.\"")
+            assert s.fake.asked(aside)[2].body == "{\"id\":\"cnv_left\",\"items\":[\"merge\"],\"answers\":{\"merge\":{\"pick\":\"yes\"}}}"
+            // Nothing is left to answer.
+            assert s.call(.AnswerLeft { agent: "cnv_left", answers: [mobile.bridge.LeftAnswer { id: "merge", pick: .Some(.Yes) }], options: mobile.bridge.SendOptions {} }) == .Done
+            assert s.fake.count("/sbx_1/agent") == 1
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

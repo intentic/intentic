@@ -30,11 +30,13 @@ import dev.intentic.app.core.Event
 import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.ForkOf
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.LeftAnswer
 import dev.intentic.app.core.MessageActions
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.OutcomeSessionDefaultsInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestAnswerInner
+import dev.intentic.app.core.RequestAnswerLeftInner
 import dev.intentic.app.core.RequestAsksInner
 import dev.intentic.app.core.RequestCloseConversationInner
 import dev.intentic.app.core.RequestContinueInner
@@ -326,7 +328,8 @@ class ConversationScreen(
             status = facts?.status ?: card?.status,
             live = transcript.live,
         )
-        dock.strips(facts, transcript.live, editing, ships = SandboxSheet.atLeast(AppState.snapshot.openSandbox?.role, "maintainer"))
+        val role = AppState.snapshot.openSandbox?.role
+        dock.strips(facts, transcript.live, editing, ships = SandboxSheet.atLeast(role, "maintainer"), answers = frame != null || SandboxSheet.atLeast(role, "collaborator"))
         placeholder()
     }
 
@@ -479,6 +482,13 @@ class ConversationScreen(
         Calls.send(Request.Answer(RequestAnswerInner(answer))) { outcome ->
             failed((outcome as? Outcome.Failed)?.content?.message)
             if (outcome !is Outcome.Failed) askAsks()
+        }
+    }
+
+    override fun answerLeft(answers: List<LeftAnswer>, done: (failed: String?, sent: Boolean) -> Unit) {
+        Calls.send(Request.AnswerLeft(RequestAnswerLeftInner(agent, answers))) { outcome ->
+            done((outcome as? Outcome.Failed)?.content?.message, outcome is Outcome.Sent)
+            if (outcome !is Outcome.Failed) askFacts()
         }
     }
 

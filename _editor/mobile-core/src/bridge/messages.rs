@@ -159,9 +159,10 @@ pub enum Request {
     StopFamily {
         agent: String,
     },
-    /// Disarms every outside condition a conversation watches.
+    /// Disarms every outside condition a conversation watches, or `watch` alone.
     StopWatching {
         agent: String,
+        watch: Option<String>,
     },
     /// What was said, searched in the live fleet and the archive together (two characters at least):
     /// [`Outcome::AgentHits`].
@@ -240,6 +241,17 @@ pub enum Request {
     StopJob {
         agent: String,
         job: String,
+    },
+    /// Answers what `agent`'s last reply left for the person (`SessionFacts.left`) with one message that sets each answer beside
+    /// what it answers. What was only turned down comes off the record and sends nothing: answered with [`Outcome::Sent`] or
+    /// Done.
+    AnswerLeft {
+        agent: String,
+        /// Those answered; a question left out is said to have none yet, and an offer left out stays on offer.
+        answers: Vec<LeftAnswer>,
+        /// The composer's choices for the message, where there is one.
+        #[serde(default)]
+        options: SendOptions,
     },
     /// Carries `agent` on from where its last turn stopped: a turn the sandbox holds runs again as it was, else the
     /// agent is told to continue. Nothing of the person's is added.
@@ -1153,6 +1165,8 @@ pub struct BoardCard {
     pub land_failure: Option<LandFailed>,
     /// The sandbox's own sentence for it, where `land_failure` is `Said`.
     pub land_said: Option<String>,
+    /// What its last reply asks of the person first, where that is what its corner calls them for (`Standing.LeftOpen`).
+    pub asked: Option<String>,
     /// The progress ring around its tile.
     pub ring: Ring,
     /// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
@@ -1609,6 +1623,67 @@ pub struct SessionFacts {
     pub press: Option<SessionPress>,
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut>,
+    /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
+    /// reply says it anew.
+    pub left: Option<LeftOver>,
+}
+
+/// What a reply asked of the person and offered to do besides (the web's `ChatLeftOpen`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftOver {
+    /// The run whose reply said it: answers begun belong to that one.
+    pub run: String,
+    /// What waits on the person first, then what the agent offers. A message on its way names none of them.
+    pub items: Vec<LeftItem>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftItem {
+    pub id: String,
+    pub text: String,
+    pub kind: LeftKind,
+}
+
+/// What an item wants of the person, which says the answers one press gives.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LeftKind {
+    /// Yes, No or You decide.
+    YesNo,
+    /// The person's own words, or You decide.
+    Open,
+    /// A step only the person can take: Done, or You do it.
+    Errand,
+    /// Work it offers: Do it, or Skip. Nobody has to answer it.
+    Offer,
+}
+
+/// The answer to one item: a press, the person's own words, or both.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeftAnswer {
+    pub id: String,
+    pub pick: Option<LeftPick>,
+    #[serde(default)]
+    pub words: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LeftPick {
+    Yes,
+    No,
+    /// "You decide".
+    Decide,
+    Done,
+    /// "You do it".
+    DoIt,
+    /// An offer taken up.
+    Do,
+    /// Not needed: said of anything.
+    Skip,
 }
 
 #[typeshare]

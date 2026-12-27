@@ -2046,3 +2046,93 @@ pub const CHAT_CHAT_TURN_DELIVERABLES_RTF: Word = Word([
     &[&[T("Document texte (RTF)")]],
     &[&[T("Dokument tekstowy (RTF)")]],
 ]);
+
+/// `chat.chatLeftOpen.yes`
+pub const CHAT_CHAT_LEFT_OPEN_YES: Word = Word([
+    &[&[T("Yes")]],
+    &[&[T("Ja")]],
+    &[&[T("Sí")]],
+    &[&[T("Oui")]],
+    &[&[T("Tak")]],
+]);
+
+/// `chat.chatLeftOpen.no`
+pub const CHAT_CHAT_LEFT_OPEN_NO: Word = Word([
+    &[&[T("No")]],
+    &[&[T("Nein")]],
+    &[&[T("No")]],
+    &[&[T("Non")]],
+    &[&[T("Nie")]],
+]);
+
+/// `chat.chatLeftOpen.youDecide`
+pub const CHAT_CHAT_LEFT_OPEN_YOU_DECIDE: Word = Word([
+    &[&[T("You decide")]],
+    &[&[T("Entscheide du")]],
+    &[&[T("Decide tú")]],
+    &[&[T("À toi de décider")]],
+    &[&[T("Ty zdecyduj")]],
+]);
+
+/// `chat.chatLeftOpen.done`
+pub const CHAT_CHAT_LEFT_OPEN_DONE: Word = Word([
+    &[&[T("Done")]],
+    &[&[T("Erledigt")]],
+    &[&[T("Hecho")]],
+    &[&[T("C'est fait")]],
+    &[&[T("Zrobione")]],
+]);
+
+/// `chat.chatLeftOpen.youDoIt`
+pub const CHAT_CHAT_LEFT_OPEN_YOU_DO_IT: Word = Word([
+    &[&[T("You do it")]],
+    &[&[T("Mach du es")]],
+    &[&[T("Hazlo tú")]],
+    &[&[T("Fais-le toi-même")]],
+    &[&[T("Ty to zrób")]],
+]);
+
+/// `chat.chatLeftOpen.doIt`
+pub const CHAT_CHAT_LEFT_OPEN_DO_IT: Word = Word([
+    &[&[T("Do it")]],
+    &[&[T("Machen")]],
+    &[&[T("Hacerlo")]],
+    &[&[T("Le faire")]],
+    &[&[T("Zrób to")]],
+]);
+
+/// `chat.chatLeftOpen.skip`
+pub const CHAT_CHAT_LEFT_OPEN_SKIP: Word = Word([
+    &[&[T("Skip")]],
+    &[&[T("Weglassen")]],
+    &[&[T("Omitir")]],
+    &[&[T("Passer")]],
+    &[&[T("Pomiń")]],
+]);
+
+/// `chat.chatLeftOpen.noAnswerYet`
+pub const CHAT_CHAT_LEFT_OPEN_NO_ANSWER_YET: Word = Word([
+    &[&[T("No answer yet.")]],
+    &[&[T("Noch keine Antwort.")]],
+    &[&[T("Aún sin respuesta.")]],
+    &[&[T("Pas encore de réponse.")]],
+    &[&[T("Jeszcze bez odpowiedzi.")]],
+]);
+
+/// `chat.chatLeftOpen.doWith`
+pub const CHAT_CHAT_LEFT_OPEN_DO_WITH: Word = Word([
+    &[&[T("Do this too:\u{a}"), N("items")]],
+    &[&[T("Erledige auch das:\u{a}"), N("items")]],
+    &[&[T("Haz también esto:\u{a}"), N("items")]],
+    &[&[T("Fais aussi ceci :\u{a}"), N("items")]],
+    &[&[T("Zrób też to:\u{a}"), N("items")]],
+]);
+
+/// `chat.chatLeftOpen.leaveOut`
+pub const CHAT_CHAT_LEFT_OPEN_LEAVE_OUT: Word = Word([
+    &[&[T("Not needed:\u{a}"), N("items")]],
+    &[&[T("Nicht nötig:\u{a}"), N("items")]],
+    &[&[T("No hace falta:\u{a}"), N("items")]],
+    &[&[T("Pas utile :\u{a}"), N("items")]],
+    &[&[T("Niepotrzebne:\u{a}"), N("items")]],
+]);

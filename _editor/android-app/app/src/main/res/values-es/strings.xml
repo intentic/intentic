@@ -323,6 +323,23 @@
     <string name="chat_ask_dock_approve_with_notes">Aprobar con estas notas</string>
     <string name="chat_ask_dock_keep_planning">Seguir planificando</string>
     <string name="chat_ask_dock_open_page">Abrir la página</string>
+    <string name="chat_chat_left_open_could_also">Podría hacer</string>
+    <string name="chat_chat_left_open_yes">Sí</string>
+    <string name="chat_chat_left_open_no">No</string>
+    <string name="chat_chat_left_open_you_decide">Decide tú</string>
+    <string name="chat_chat_left_open_done">Hecho</string>
+    <string name="chat_chat_left_open_you_do_it">Hazlo tú</string>
+    <string name="chat_chat_left_open_do_it">Hacerlo</string>
+    <string name="chat_chat_left_open_do_all">Hacer todo</string>
+    <string name="chat_chat_left_open_skip">Omitir</string>
+    <string name="chat_chat_left_open_skip_all">Omitir todo</string>
+    <string name="chat_chat_left_open_skip_count">Omitir %1$s</string>
+    <plurals name="chat_chat_left_open_send">
+        <item quantity="one">Enviar respuesta</item>
+        <item quantity="many">Enviar %1$s respuestas</item>
+        <item quantity="other">Enviar %1$s respuestas</item>
+    </plurals>
+    <string name="chat_chat_left_open_own_words">Con tus palabras</string>
     <string name="chat_ask_dock_kind_plan">Plan</string>
     <string name="chat_ask_dock_kind_question">Pregunta</string>
     <string name="chat_ask_dock_kind_permission">Permiso</string>

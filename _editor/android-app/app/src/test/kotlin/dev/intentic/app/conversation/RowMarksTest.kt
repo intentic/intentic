@@ -14,7 +14,7 @@ class RowMarksTest {
         assertEquals(listOf(Mark(0, 4, Style.BOLD)), marks(0, 4, Spans.BOLD, 0))
         // Code's grounds are the look's (the wash and the well), never a colour from the core.
         assertEquals(
-            listOf(Mark(2, 9, Style.MONO), Mark(2, 9, Style.BACKGROUND, 9)),
+            listOf(Mark(2, 9, Style.MONO), Mark(2, 9, Style.SCALE, scale = 0.92f), Mark(2, 9, Style.BACKGROUND, 9)),
             marks(2, 9, Spans.CODE, 0),
         )
         assertEquals(
@@ -64,6 +64,7 @@ class RowMarksTest {
         assertEquals(listOf(Mark(0, 5, Style.INK, 2), Mark(0, 5, Style.STRIKE)), marks(0, 5, Spans.TODO, 2))
         assertEquals(listOf(Mark(0, 5, Style.INK, 2)), marks(0, 5, Spans.MUTED, 0))
         assertEquals(listOf(Mark(0, 5, Style.BOLD)), marks(0, 5, Spans.TITLE, 0))
+        assertEquals(listOf(Mark(0, 5, Style.QUOTE, 3), Mark(0, 5, Style.INK, 2)), marks(0, 5, Spans.QUOTE, 0))
     }
 
     @Test
@@ -80,6 +81,7 @@ class RowMarksTest {
         assertEquals(listOf(Mark(0, 5, Style.SCALE, scale = 0.87f)), marks(0, 5, Spans.SIZE, 87))
         assertEquals(listOf(Mark(0, 5, Style.MONO)), marks(0, 5, Spans.MONO, 0))
         assertEquals(listOf(Mark(0, 5, Style.INDENT, 18)), marks(0, 5, Spans.INDENT, 18))
+        assertEquals(listOf(Mark(0, 5, Style.HANG, 18)), marks(0, 5, Spans.HANG, 18))
         assertEquals(
             listOf(Mark(0, 5, Style.MONO), Mark(0, 5, Style.SCALE, scale = 0.88f), Mark(0, 5, Style.BLOCK, 9)),
             marks(0, 5, Spans.OUTPUT, 0),

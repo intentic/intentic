@@ -1,0 +1,75 @@
+/// What a reply left for the person, and the message their answers make: the web's `leftAnswers.test.ts`, on the phone.
+namespace mobile.left
+
+priv fn item(id: str, text: str, kind: str, asks: str) -> str {
+    let kind: str = if kind.len() > 0 { ",\"kind\":\"$kind\"" } else { "" }
+    let asks: str = if asks.len() > 0 { ",\"asks\":\"$asks\"" } else { "" }
+    "{\"id\":\"$id\",\"text\":\"$text\"$kind$asks}"
+}
+
+priv fn card(status: str, items: Vec<str>) -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    jsonx.decode<mobile.wire.AgentSummary>("{\"id\":\"a\",\"status\":\"$status\",\"provider\":\"claude\",\"harness\":\"native\",\"updatedAt\":1,\"attention\":{\"plan\":false,\"question\":false,\"permission\":false,\"capability\":false,\"credential\":false,\"conflict\":false},\"leftOpen\":{\"at\":1,\"run\":\"r1\",\"items\":[${std.text.join(items, ",")}]}}")?
+}
+
+priv fn asked() -> mobile.wire.AgentSummary fails { jsonx.Bad } {
+    card("landed", [
+        item("docs", "Write the docs", "work", "")
+        item("merge", "Merge it now?", "owner", "yes-no")
+        item("name", "What should it be called", "owner", "open")
+        item("key", "Rotate the API key", "owner", "")
+        item("ship", "It deploys with the next release", "rollout", "")
+        item("tests", "Cover the export", "", "")
+    ])?
+}
+
+priv fn kinds(left: Option<mobile.bridge.LeftOver>) -> Vec<(str, mobile.bridge.LeftKind)> {
+    let out: Vec<(str, mobile.bridge.LeftKind)> = []
+    if left is .Some(left) { for one in left.items { out.push((one.id.clone(), one.kind)) } }
+    out
+}
+
+test "what waits on the person comes first, and what it offers after" {
+    assert kinds(left_over(asked()?, [])) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("docs", .Offer), ("tests", .Offer)]
+    // A turn that writes says it anew at its end.
+    assert left_over(card("running", [item("docs", "Write the docs", "work", "")])?, []) is .None
+    // A message on its way that names one answers it.
+    assert kinds(left_over(asked()?, ["Do this too:\n- Write the docs"])) == [("merge", .YesNo), ("name", .Open), ("key", .Errand), ("tests", .Offer)]
+    // An older sandbox does not say which of the person's items are questions.
+    assert kinds(left_over(card("idle", [item("q", "Keep it?", "owner", "")])?, [])) == [("q", .Open)]
+}
+
+priv fn answer(id: str, move pick: Option<mobile.bridge.LeftPick>, words: str) -> mobile.bridge.LeftAnswer {
+    mobile.bridge.LeftAnswer { id: id.clone(), pick, words: words.clone() }
+}
+
+priv fn answered_as(answers: [mobile.bridge.LeftAnswer]) -> Answered fails { jsonx.Bad } {
+    let left = left_over(asked()?, [])
+    if left is .Some(left) && answered("a", left, answers, .En) is .Some(said) { return said }
+    Answered { message: .Some("nothing"), set_aside: mobile.wire.AgentSetAsideLeftOpen { id: "", items: [], answers: std.BTreeMap.new() } }
+}
+
+test "the answers go as one message, each beside what it answers" {
+    let said = answered_as([answer("merge", .Some(.Yes), "Keep the export though."), answer("name", .None, " Vault "), answer("docs", .Some(.Do), ""), answer("tests", .Some(.Skip), "")])?
+    assert said.message == .Some("Merge it now?\n→ Yes. Keep the export though.\n\nWhat should it be called\n→ Vault\n\nRotate the API key\n→ No answer yet.\n\nDo this too:\n- Write the docs\n\nNot needed:\n- Cover the export")
+    // The offer taken up stays on the record, for the next reply to say whether it was done.
+    assert said.set_aside.items == ["merge", "name", "tests"]
+    assert jsonx.encode(said.set_aside) == "{\"id\":\"a\",\"items\":[\"merge\",\"name\",\"tests\"],\"answers\":{\"merge\":{\"pick\":\"yes\",\"words\":\"Keep the export though.\"},\"name\":{\"words\":\"Vault\"},\"tests\":{\"pick\":\"skip\"}}}"
+}
+
+test "what is only turned down sends no message" {
+    let said = answered_as([answer("merge", .Some(.Skip), ""), answer("tests", .Some(.Skip), "")])?
+    assert said.message is .None
+    assert said.set_aside.items == ["merge", "tests"]
+}
+
+test "an answer to nothing that is left is none" {
+    let .Some(left) = left_over(asked()?, []) else { assert false }
+    assert answered("a", left, [answer("gone", .Some(.Yes), "")], .En) is .None
+    assert answered("a", left, [answer("merge", .None, "  ")], .En) is .None
+}
+
+test "the answers are in the reader's language" {
+    let .Some(left) = left_over(card("idle", [item("m", "Scalić teraz?", "owner", "yes-no")])?, []) else { assert false }
+    let .Some(said) = answered("a", left, [answer("m", .Some(.Yes), "")], .Pl) else { assert false }
+    assert said.message == .Some("Scalić teraz?\n→ Tak.")
+}

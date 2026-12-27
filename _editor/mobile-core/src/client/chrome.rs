@@ -6,10 +6,11 @@
 
 use super::conversations::{page_key, page_path};
 use super::daemon::Way;
-use super::{Client, failed};
+use super::{Client, failed, left};
 use crate::bridge::{
-    AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf,
-    MessageActions, NotifyLevel, Outcome, Request, SessionFacts, SessionJob, SessionPress, WayOut,
+    AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf, LeftAnswer,
+    MessageActions, NotifyLevel, Outcome, Request, SendOptions, SessionFacts, SessionJob,
+    SessionPress, WayOut,
 };
 use crate::conversation::{Conversation, layout};
 use crate::net::HttpError;
@@ -20,8 +21,8 @@ use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
 use crate::wire::session_acts::{
     AUTO_LAND, AgentAutoLand, AgentId, AgentNotify, AgentProceed, AgentStopJob, CARD, DISCARD,
-    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn, SETTINGS,
-    STOP_JOB, SettingsRules,
+    GUARDRAILS, GuardrailsView, NOTIFY, PROCEED, REWIND, RewindResult, RewindTurn,
+    SET_ASIDE_LEFT_OPEN, SETTINGS, STOP_JOB, SettingsRules,
 };
 use crate::wire::transcript::{Role, TranscriptRow};
 
@@ -116,7 +117,51 @@ impl Client {
             }
         };
         let reader = self.reader(&sandbox).await;
-        Some(facts(&summary, reader.as_deref()))
+        let mut facts = facts(&summary, reader.as_deref());
+        facts.left = left::left_over(&summary, &self.on_their_way(&sandbox, &summary));
+        Some(facts)
+    }
+
+    /// The words of the messages an agent has not been told yet: this phone's, and the daemon's queue for it.
+    fn on_their_way(&self, sandbox: &str, summary: &AgentSummary) -> Vec<String> {
+        let mine = self.outbox(sandbox).into_iter();
+        let mine = mine
+            .filter(|one| one.agent == summary.id)
+            .map(|one| one.text);
+        let queued = summary.queue.iter().flat_map(|queue| &queue.items);
+        mine.chain(queued.map(|one| one.text.clone())).collect()
+    }
+
+    /// Answers what `agent`'s last reply left: off the record first, for from the message on its next reply says it anew.
+    pub(super) async fn answer_left(
+        &'static self,
+        agent: String,
+        answers: Vec<LeftAnswer>,
+        options: SendOptions,
+    ) -> Result<Outcome, SessionError> {
+        // Read off the roster rather than taken from the app, whose list may be a reply behind.
+        let left = self
+            .session_facts(&agent)
+            .await
+            .and_then(|facts| facts.left);
+        let Some(said) = left.and_then(|left| left::answered(&agent, &left, &answers)) else {
+            return Ok(Outcome::Done);
+        };
+        if !said.set_aside.items.is_empty() {
+            let path = SET_ASIDE_LEFT_OPEN.path_with(&[("id", &agent)]);
+            let aside = self.mark(&agent, &path, &said.set_aside).await;
+            // The message says it too, so it goes either way; with none, what was turned down has to be heard.
+            if said.message.is_none() {
+                aside?;
+            }
+        }
+        match said.message {
+            Some(message) => {
+                self.send(Some(agent), message, Vec::new(), options, None)
+                    .await
+            }
+            None => Ok(Outcome::Done),
+        }
     }
 
     async fn session_defaults(&self) -> Outcome {
@@ -411,6 +456,7 @@ pub(crate) fn facts(summary: &AgentSummary, reader: Option<&str>) -> SessionFact
         jobs,
         press: press(summary),
         way_out: way_out(summary),
+        left: None,
     }
 }
 
@@ -470,7 +516,12 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
             .filter(|text| !text.is_empty())
             .map(str::to_owned)
     };
-    let plain = |text: String| crate::render::markdown(&text).text.trim().to_owned();
+    // A list's marks are followed by a space, for a row alone has the tab stop they stand at.
+    let plain = |text: String| {
+        let words = crate::render::markdown(&text).text;
+        let words = words.replace(".\t", ". ").replace('\t', "  ");
+        words.trim().to_owned()
+    };
     let (label, body) = match card_row.kind {
         CardRowKind::Question => (
             card_row

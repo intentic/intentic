@@ -68,6 +68,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         failure_own: agent.failure_own == .Some(true)
         land_failure: match broke { .Some(broke) => .Some(broke.0), .None => .None }
         land_said: match broke { .Some(broke) => broke.1.clone(), .None => .None }
+        asked: if own == .Some(.LeftOpen) { asked(agent) } else { .None }
         ring: ring(agent, own_lane)
         started_at: if agent.turn_working() { instant(agent.started_at) } else { .None }
         answered_at: answered_at(agent).at.to_f64()
@@ -125,6 +126,13 @@ priv fn failure(agent: mobile.wire.AgentSummary) -> Option<str> {
     // A command of the sandbox's own that failed under the turn: its corner says the turn failed, and the chat's notice holds the
     // words.
     if line.is_empty() || line.starts_with("Command failed: ") { .None } else { .Some(line) }
+}
+
+/// The first of what its last reply left that only the person can answer or do.
+priv fn asked(agent: mobile.wire.AgentSummary) -> Option<str> {
+    let .Some(left) = agent.left_open else { return .None }
+    for item in left.items { if item.kind == .Some(.Owner) { return .Some(item.text.clone()) } }
+    .None
 }
 
 priv fn board_lane(lane: mobile.wire.Lane) -> mobile.bridge.BoardLane {

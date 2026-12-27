@@ -19,8 +19,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
- * What a row is drawn with: the theme's inks, the bundled faces at the web's transcript size (13.2, its notices 12.1,
- * one weight lighter by night, as Ui.Type has them), and one text paint per kind per thread, since a row laid out on a
+ * What a row is drawn with: the theme's inks, the bundled faces at the web's transcript size (one
+ * weight lighter by night, as Ui.Type has it), and one text paint per kind per thread, since a row laid out on a
  * worker must not share a paint with one the main thread is drawing.
  */
 class RowLook(private val context: Context) {
@@ -58,7 +58,7 @@ class RowLook(private val context: Context) {
 
     fun dp(value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, metrics).roundToInt()
 
-    private fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, metrics)
+    fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, metrics)
 
     private fun paint(size: Float, ink: Int) = ThreadLocal.withInitial {
         TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
@@ -69,12 +69,12 @@ class RowLook(private val context: Context) {
     }
 
     private val body = paint(BODY, inks.content)
-    private val notice = paint(NOTICE, inks.muted)
+    private val notice = paint(BODY, inks.muted)
 
     fun paintFor(kind: Int): TextPaint = (if (kind == Spans.VIEW_NOTICE) notice else body).get()!!
 
     /**
-     * The line spacing that sets a kind's lines 1.625 of its size apart, as the web's transcript does, given as the
+     * The line spacing that sets a kind's lines [LINE] of its size apart, given as the
      * multiple of the face's own line height that StaticLayout (and the selectable stand-in) takes. A multiple, so a
      * heading's bigger line keeps the same proportion, as a CSS line-height number does.
      */
@@ -84,8 +84,8 @@ class RowLook(private val context: Context) {
         return LINE * paint.textSize / (metrics.descent - metrics.ascent)
     }
 
-    /** The date between two days' rows: the notices' size, in the quiet ink, centred over the row it opens. */
-    private val dated = paint(NOTICE, inks.subtle)
+    /** The date between two days' rows: a step smaller than the words, in the quiet ink, centred over the row it opens. */
+    private val dated = paint(DATE, inks.subtle)
     private val locale = context.resources.configuration.locales[0]
     // The weekday tells last week's from today's at a glance; the year only where it is another.
     private val dayPattern = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
@@ -133,10 +133,11 @@ class RowLook(private val context: Context) {
     private companion object {
         /** An icon span's glyph is its argument's low byte. */
         const val GLYPHS = 256
-        /** The transcript's body and its notices, in sp (Ui.Type.BODY and META), and its line height. */
-        const val BODY = 13.2f
-        const val NOTICE = 12.1f
-        const val LINE = 1.625f
+        /** The transcript's words and its dates, in sp, and its line height: a phone is read at arm's length, so its words are a
+         * little bigger than the web's on lines as far apart. */
+        const val BODY = 14f
+        const val DATE = 12.2f
+        const val LINE = 1.54f
         /** Above and below a row's date. */
         const val DAY_ROOM = 16f
     }

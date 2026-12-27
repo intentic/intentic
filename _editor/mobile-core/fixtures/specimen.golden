@@ -6,7 +6,7 @@ Add soft deletes to users. The spec is at https://example.com/spec and the scree
 10:45
 → file:uploads/users-list.png · file:uploads/spec.pdf · https://example.com/spec
 ── 1 · assistant
-[chevron-right] Show thinking and 5 steps
+[chevron-right] 6 steps	[search] 1  [file] 4
 
 [circle-fill] Add deletedAt to users
 [circle] Filter deleted users out of queries
@@ -14,13 +14,11 @@ Add soft deletes to users. The spec is at https://example.com/spec and the scree
 
 I'll start by finding where users are deleted.
 ── 1 opened · assistant
-[chevron-down] 5 steps
-The schema lives in api/src/db.
-
-Checking every place that deletes a user before touching the schema.
-[chevron-right] [search] Grep  deleteUser	3 matches · 1s
-[chevron-right] [file] Read  api/src/users.ts	3 lines
-[chevron-right] [file] Read  api/src/db/schema.ts	×3
+[chevron-down] 6 steps	[search] 1  [file] 4
+[sparkles] Checking every place that deletes a user before touching the schema.
+[search] Grep  deleteUser	3 matches · 1s
+[file] Read  api/src/users.ts	3 lines
+[file] Read  api/src/db/schema.ts	×3
 Always show steps
 
 [circle-fill] Add deletedAt to users
@@ -30,25 +28,26 @@ Always show steps
 I'll start by finding where users are deleted.
 → file:api/src/users.ts:41
 ── 2 · assistant
-[chevron-right] Show 3 steps · 1 failed
+[chevron-right] 3 steps · 1 failed	[users] 1  [file-edit] 1  [terminal] 1
 
-[check-circle] Add deletedAt to users [arrow-right] [circle-fill] Filter deleted users out of queries	0→1 of 3
+[check-circle] Add deletedAt to users	0→1 of 3
+[circle-fill] Filter deleted users out of queries
 
 Here is the change, with the query filter:
 
 export const live = (q) => q.where({ deletedAt: null });
 
-file      │ change
-──────────┼───────
-schema.ts │ +1    
-users.ts  │ +3 −1 
+file        change
+──────────────────
+schema.ts   +1
+users.ts    +3 −1
 
 See the migration guide.
 → https://example.com/migrations
 ── 2 opened · assistant
-[chevron-down] 3 steps · 1 failed
-[chevron-right] [file-edit] Edit  api/src/db/schema.ts	+1 −0
-[chevron-down] [code] pnpm --filter api test	exit 1 · 38s
+[chevron-down] 3 steps · 1 failed	[users] 1  [file-edit] 1  [terminal] 1
+[file-edit] Edit  api/src/db/schema.ts	+1 −0
+[terminal] pnpm --filter api test	exit 1 · 38s
 $ pnpm --filter api test
 
 FAIL src/users.test.ts
@@ -57,10 +56,12 @@ FAIL src/users.test.ts
     Received: { id: 1, deletedAt: 2026-12-14T10:49:00.000Z }
 
 Tests: 1 failed, 41 passed, 42 total
-[chevron-right] [users] Subagent  Fix the admin page  [arrow-up-right] Open chat
+[users] Subagent  Fix the admin page  [arrow-up-right] Open chat
 Always show steps
 
-[check-circle] Add deletedAt to users [arrow-right] [circle-fill] Filter deleted users out of queries	0→1 of 3
+[check-circle] Add deletedAt to users	0→1 of 3
+[circle-fill] Filter deleted users out of queries
+
 [check-circle] Add deletedAt to users
 [circle-fill] Filter deleted users out of queries
 [circle] Run the tests
@@ -69,10 +70,10 @@ Here is the change, with the query filter:
 
 export const live = (q) => q.where({ deletedAt: null });
 
-file      │ change
-──────────┼───────
-schema.ts │ +1    
-users.ts  │ +3 −1 
+file        change
+──────────────────
+schema.ts   +1
+users.ts    +3 −1
 
 See the migration guide.
 → file:api/src/db/schema.ts:12 · agent:cnv_admin · https://example.com/migrations
@@ -95,8 +96,10 @@ The filter is in and the tests pass.
 [info-circle] Landed in your workspace.
 ── 7 · box
 [users] Subagent reports  Soft deletes  1 finished  1 failed	10:59–11:01
-[check] admin page  The admin page hides deleted users and shows a Restore button.	10:59 [chevron-down]
-[times] export  The CSV export still includes deleted users: the query bypasses live().	11:01 [chevron-down]
+[check] admin page	10:59 [chevron-down]
+The admin page hides deleted users and shows a Restore button.
+[times] export	11:01 [chevron-down]
+The CSV export still includes deleted users: the query bypasses live().
 ── 7 opened · box
 [users] Subagent reports  Soft deletes  1 finished  1 failed	10:59–11:01
 [check] admin page	10:59 [chevron-up]
@@ -111,16 +114,20 @@ Check failing  omen  Open its chat [arrow-up-right]
 ── 9 · assistant
 One report failed; I'll fix the export myself.
 ── 10 · box
-[comments] Message from  Docs	11:05 [chevron-down]
+[comments] Message from	11:05 [chevron-down]
+Docs
 ── 10 opened · box
-[comments] Message from  Docs	11:05 [chevron-up]
+[comments] Message from	11:05 [chevron-up]
+Docs
 The API docs now mention deletedAt.
 Open its chat [arrow-up-right]
 → agent:cnv_docs
 ── 11 · box
-[eye] Watch  CI on main passes  fired	11:28 [chevron-down]
+[eye] Watch · fired	11:28 [chevron-down]
+CI on main passes
 ── 11 opened · box
-[eye] Watch  CI on main passes  fired	11:28 [chevron-up]
+[eye] Watch · fired	11:28 [chevron-up]
+CI on main passes
 gh run list --branch main --limit 1
 completed success  CI  main
 ── 12 · box
@@ -134,14 +141,14 @@ Your subagent cnv_pnpm moved here from omen.
 ── 13 · notice
 [check-circle] GitHub token  done
 ── 14 · notice
-[wrench] ↳ Fixing a failed CI run · Sent by the sandbox, from a failed CI run [chevron-down]
+[wrench] Fixing a failed CI run · Sent by the sandbox, from a failed CI run [chevron-down]
 ── 14 opened · notice
-[wrench] ↳ Fixing a failed CI run · Sent by the sandbox, from a failed CI run [chevron-up]
+[wrench] Fixing a failed CI run · Sent by the sandbox, from a failed CI run [chevron-up]
 CI failed on main: the test job.
 
 Fix what failed.
 ── 15 · assistant
-[chevron-right] Show 1 step
+[chevron-right] 2 steps	[file-edit] 1  [terminal] 1
 
 Fixed the export and started the dev server.
 
@@ -151,13 +158,11 @@ export.ts:18
 [circle-fill] P3 Empty state counts deleted users
 List.vue:7
 
-[terminal] Dev server
-Background job · started 11:37 [chevron-down]
-
 [file-pdf] soft-deletes.pdf  PDF
 → file:api/src/export.ts:18 · file:web/src/users/List.vue:7 · file:out/soft-deletes.pdf
 ── 15 opened · assistant
-[chevron-down] 1 step
+[chevron-down] 2 steps	[file-edit] 1  [terminal] 1
+[terminal] Dev server	11:37
 [file-edit] Write  out/soft-deletes.pdf
 Always show steps
 
@@ -169,10 +174,6 @@ export.ts:18
 [circle-fill] P3 Empty state counts deleted users
 List.vue:7
 
-[terminal] Dev server
-Background job · started 11:37 [chevron-up]
-$ pnpm dev --port 5173
-
 [file-pdf] soft-deletes.pdf  PDF
 → file:out/soft-deletes.pdf · file:api/src/export.ts:18 · file:web/src/users/List.vue:7 · file:out/soft-deletes.pdf
 ── 16 · notice
@@ -183,20 +184,28 @@ $ pnpm dev --port 5173
 [check-circle] Done	[circle-fill] 1 event [chevron-up]
 [list-check] Lint found 2 warnings in web/src.
 ── 18 · card
-[list-check] Soft deletes for users	Approved
+[list-check] Soft deletes for users	Approved [chevron-down]
+── 18 opened · card
+[list-check] Soft deletes for users	Approved [chevron-up]
 
-1. Add deletedAt to the users table.
-2. Filter deleted users out of every query.
-3. Add a Restore button to the admin page.
+1.	Add deletedAt to the users table.
+2.	Filter deleted users out of every query.
+3.	Add a Restore button to the admin page.
 ── 19 · card
-[comments] Should a deleted user's email be freed for a new sign-up?	Answered
+[comments] Should a deleted user's email be freed for a new sign-up?	Answered [chevron-down]
+
+[check-circle] Keep it reserved
+── 19 opened · card
+[comments] Should a deleted user's email be freed for a new sign-up?	Answered [chevron-up]
 
 [circle] Free it — A new account may take it
 [check-circle] Keep it reserved
 ── 20 · card
 [shield] Run rm -rf api/dist?	Denied
 ── 21 · card
-[bolt] Sentry isn't connected yet	Skipped
+[bolt] Sentry isn't connected yet	Skipped [chevron-down]
+── 21 opened · card
+[bolt] Sentry isn't connected yet	Skipped [chevron-up]
 
 To read the export's error reports.
 ── 22 · user
@@ -212,8 +221,8 @@ day 20381
 9. Check the users page after the change.
 10. Check the admin page after the change.
 11. Check the export page after the change.
-12. Check the search page after the change. [chevron-down]
-11:45
+12. Check the search page after the change.
+11:45 [chevron-down]
 ── 22 opened · user
 day 20381
 1. Check the users page after the change.
@@ -233,5 +242,5 @@ day 20381
 15. Check the export page after the change.
 16. Check the search page after the change.
 17. Check the users page after the change.
-18. Check the admin page after the change. [chevron-up]
-11:45
+18. Check the admin page after the change.
+11:45 [chevron-up]

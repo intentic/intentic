@@ -48,7 +48,7 @@ object Spans {
     const val SIZE = 19
     /** The code face, with no background. */
     const val MONO = 20
-    /** The lines it covers start arg dp in. */
+    /** The lines it covers start arg sp in. */
     const val INDENT = 21
     /** A tool's output: monospace on the inset, scrolled sideways rather than wrapped. */
     const val OUTPUT = 22
@@ -62,6 +62,14 @@ object Spans {
     const val DAY = 26
     /** A prompt's own words, apart from its files, notes and clock: what the pin above the turn says. */
     const val SAID = 27
+    /**
+     * A line hung under its mark: every line it wraps to starts where its words do. arg: lead | column << 8 | above << 16 |
+     * marks << 24, in sp. With a `column` the mark ends at the line's first tab and is set right against its words, which
+     * start `lead` + `column` in; without one it is the line's first `marks` characters, and its words follow it.
+     */
+    const val HANG = 28
+    /** What a card's or a page's row says over its frame: the steps that led to it, and the newline after them the frame's. */
+    const val LEAD = 29
 
     // What a press does.
     /** Opens or folds part `value` of the row: Request.Fold. */

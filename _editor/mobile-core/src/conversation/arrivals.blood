@@ -1,10 +1,12 @@
 /// What arrived for the agent (`transcript/notices/NoticeArrival.vue`): a report, a message, a watch that fired. Alone it is
-/// one line saying what kind of thing came in, whose it is and when, a press opening its words in place; reports that arrived
+/// what kind of thing came in and when, then whose it is, a press opening its words in place; reports that arrived
 /// back to back are one block with a line per sender.
 namespace mobile.conversation
 
 priv const GIST_CHARS: u64 = 72
 const NAME_CHARS: u64 = 48
+/// How much of a lone arrival's subject is said: two or three of a phone's lines.
+priv const SUBJECT_CHARS: u64 = 120
 priv const EN_DASH: u32 = 0x2013
 priv const EM_DASH: u32 = 0x2014
 /// The size of the line that names what arrived.
@@ -153,10 +155,8 @@ priv fn single(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     let start: i32 = b.at()
     b.icon(icon, tone)
     b.say_toned(kind_of(row), mobile.render.TONE_MUTED)
-    b.push("  ")
-    b.styled(cut(subject, NAME_CHARS), mobile.render.SPAN_BOLD, 0)
     if outcome(row) is .Some(word) {
-        b.push("  ")
+        b.toned(" · ", mobile.render.TONE_SUBTLE)
         b.say_toned(word, tone)
     }
     b.push("\t")
@@ -173,7 +173,12 @@ priv fn single(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
         b.trim_space()
     }
     if b.at() == end { b.trim_tab() } else { far_edge(mut b, end, mobile.render.TONE_SUBTLE) }
-    b.span(start, b.at(), mobile.render.SPAN_SIZE, HEAD)
+    b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    // Whose it is, or what for, on a line of its own: a phone's holds no more beside the kind and the time.
+    b.push("\n")
+    let at: i32 = b.at()
+    b.styled(cut(subject, SUBJECT_CHARS), mobile.render.SPAN_BOLD, 0)
+    b.span(at, b.at(), mobile.render.SPAN_SIZE, HEAD)
     if !open && row.agent_words is .Some(words) && words.sandbox is .Some(sandbox) { asked(mut b, sandbox, body) }
     if opens { folds(mut b, start, PART_ARRIVAL) }
     if open { opened(mut b, row, body, 0) }
@@ -358,7 +363,7 @@ priv fn reports(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c:
 
 priv fn is_failed(row: mobile.wire.TranscriptRow) -> bool { if row.agent_words is .Some(words) { words.failed == .Some(true) } else { false } }
 
-/// One report's line in a block: its sender's own name and the start of what it said.
+/// One report in a block: its sender's own name and when, and the start of what it said under them.
 priv fn report(
     mut b: mobile.render.Builder,
     row: mobile.wire.TranscriptRow,
@@ -373,14 +378,6 @@ priv fn report(
     let start: i32 = b.at()
     b.icon(icon, tone)
     b.toned(cut(name, NAME_CHARS), mobile.render.TONE_CONTENT)
-    if !open && body is .Some(words) {
-        b.push("  ")
-        if gist(words.said) is .Some(line) {
-            b.toned(cut(line, GIST_CHARS), if is_failed(row) { mobile.render.TONE_DANGER } else { mobile.render.TONE_SUBTLE })
-        } else {
-            b.say_toned(mobile.words.CHAT_NOTICE_ARRIVAL_NO_REPORT, mobile.render.TONE_SUBTLE)
-        }
-    }
     b.push("\t")
     let end: i32 = b.at()
     if row.opened_at is .Some(at) {
@@ -389,6 +386,14 @@ priv fn report(
     }
     chevron(mut b, open)
     far_edge(mut b, end, mobile.render.TONE_SUBTLE)
+    b.hung(start, 2)
+    if !open && body is .Some(words) {
+        b.push("\n")
+        let at: i32 = b.at()
+        if gist(words.said) is .Some(line) { b.push(cut(line, GIST_CHARS)) } else { b.say(mobile.words.CHAT_NOTICE_ARRIVAL_NO_REPORT) }
+        b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_SUBTLE)
+        b.span(at, b.at(), mobile.render.SPAN_INDENT, HANG)
+    }
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     folds(mut b, start, part)
     if open { opened(mut b, row, body, HANG) }

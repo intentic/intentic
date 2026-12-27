@@ -11,6 +11,7 @@ export const LOOKS = {
     small: { ...phone, title: `Small, text 1.3× · 320×640 dp`, width: 320, height: 640, font: 1.3, status: 24, navigation: 24, buttons: false },
     sideways: { ...phone, title: `Sideways, dark · 832×384 dp`, width: 832, height: 384, dark: true, status: 24 },
     large: { ...phone, title: `Text 2× · 384×832 dp`, font: 2 },
+    tall: { ...phone, title: `Tall, for a long stretch at once · 384×2400 dp`, height: 2400 },
     tablet: { ...phone, title: `Tablet · 800×1280 dp`, width: 800, height: 1280, status: 24, navigation: 24, buttons: false },
 };
 export const USUAL = [`light`, `dark`, `small`, `sideways`];

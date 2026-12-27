@@ -295,6 +295,7 @@ fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
     if !said_from_code(mut b, row) { b.push(trimmed(row.text)) }
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
+    b.hung(start, 2)
 }
 
 /// Where a turn's work went, as its receipt says it.

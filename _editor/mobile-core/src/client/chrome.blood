@@ -146,9 +146,9 @@ pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mo
     .Some(actions)
 }
 
-/// Markdown as the words it reads as.
+/// Markdown as the words it reads as: a list's marks are followed by a space, for a row alone has the tab stop they stand at.
 priv fn plain(text: str, locale: mobile.words.Locale) -> str needs { mobile.syntax.Colours } {
-    mobile.conversation.trimmed(mobile.render.markdown(text, locale).text).to_owned()
+    mobile.conversation.trimmed(mobile.render.markdown(text, locale).text.replace(".\t", ". ").replace("\t", "  ")).to_owned()
 }
 
 /// A field of a card that says something.

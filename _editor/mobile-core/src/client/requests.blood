@@ -56,7 +56,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .React { agent, emoji, on } => return react(core, agent, emoji, on, errand)?
         .AutoApprove { agents, on } => return auto_approve(core, agents, on, errand)?
         .StopFamily { agent } => return stop_family(core, agent, errand)?
-        .StopWatching { agent } => return stop_watching(core, agent, errand)?
+        .StopWatching { agent, watch } => return stop_watching(core, agent, watch, errand)?
         .SearchAgents { query, match_case } => return search_agents(core, query, match_case, errand)?
         .ArchivedAgents => return archived_agents(core, errand)?
         .Leave { leaving } => return leave(core, leaving, errand)?
@@ -89,6 +89,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .Notify { agent, level } => set_notify(core, agent, level, errand)?
         .Discard { agent } => discard(core, agent, errand)?
         .StopJob { agent, job } => stop_job(core, agent, job, errand)?
+        .AnswerLeft { agent, answers, options } => return answer_left(core, agent, answers, options, errand)?
         .Continue { agent } => carry_on(core, agent, errand)?
         .Asks { agent } => return .Asks { asks: asks_open(core, agent) ?? [] }
         .MessageActions { agent, index } => return .MessageActions { actions: message_actions(core, agent, index) }

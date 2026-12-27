@@ -264,8 +264,8 @@ priv fn taken(agent: str, mut held: mobile.conversation.Conversation, frame: mob
             .None
         }
         .Message(.End) | .Done => {
-            let change = held.ended()
-            say_rows(agent, held, change)
+            let changes = held.ended()
+            say_all(agent, held, changes)
             .Some(.Ended)
         }
         .Message(_) => .None
@@ -329,7 +329,7 @@ fn stream(core: Core, agent: str, move turn: Turn) needs { Events, std.sys.Clock
         std.time.sleep(std.time.millis(FRAME_MS))
     }
     Shared.with_mutex(held) { mut c =>
-        let change = c.ended()
-        say_rows(agent, c, change)
+        let changes = c.ended()
+        say_all(agent, c, changes)
     }
 }

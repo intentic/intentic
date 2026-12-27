@@ -25,14 +25,23 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import dev.intentic.app.R
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardRowKind
+import dev.intentic.app.core.LeftAnswer
+import dev.intentic.app.core.LeftKind
+import dev.intentic.app.core.LeftOver
 import dev.intentic.app.ui.Ui
 import kotlin.math.abs
 
-/** One thing the deck holds: a card waiting on the person, or the conversation's work, ready to land. */
-sealed class DeckItem(val key: String) {
-    data class Ask(val ask: AskCard) : DeckItem(ask.card.requestId)
+/**
+ * One thing the deck holds: a card waiting on the person, what the last reply left for them, or the conversation's work, ready
+ * to land. What [waits] on the person comes before what does not, and opens a folded deck.
+ */
+sealed class DeckItem(val key: String, val waits: Boolean) {
+    data class Ask(val ask: AskCard) : DeckItem(ask.card.requestId, waits = true)
 
-    data class Land(val files: Int?, val added: Int, val removed: Int) : DeckItem(LAND)
+    data class Left(val left: LeftOver) : DeckItem("\u0000left/${left.run}", waits = left.items.any { it.kind != LeftKind.Offer })
+
+    data class Land(val files: Int?, val added: Int, val removed: Int) : DeckItem(LAND, waits = false)
 
     companion object {
         const val LAND = "\u0000land"
@@ -41,6 +50,9 @@ sealed class DeckItem(val key: String) {
 
 /** What the deck's land row and its cards reach. */
 interface DeckHost : CardActions {
+    /** Answers what the last reply left; [done] gets the core's message when it refused, else whether a message went. */
+    fun answerLeft(answers: List<LeftAnswer>, done: (failed: String?, sent: Boolean) -> Unit)
+
     fun notes(): String
 
     fun clearNotes()
@@ -64,7 +76,7 @@ interface DeckHost : CardActions {
  * Everything waiting on the person, one card at a time (the approved mock's `.deck`): a head with the card's kind, its
  * place ("1 of 3") and ‹ ›, over the card whole ([AskCardView]); a sideways swipe moves between cards, and answering one
  * slides the next in. Work ready to land is one of its cards, drawn as the mock's land row, and alone it is that row
- * only. A press on the head folds the deck to it and opens it again.
+ * only. A press on the head folds the deck to it and opens it again; offers nobody has to answer come folded.
  *
  * The cards beside the one shown are built ahead, while the main thread is idle, and every motion is a translation.
  */
@@ -82,8 +94,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private val built = HashMap<String, Built>()
     private var latest: List<DeckItem> = emptyList()
 
-    // The land row was gone to by hand; otherwise a card that waits comes before it.
-    private var landChosen = false
+    // The card gone to by hand, of those that do not wait; otherwise one that waits comes before it.
+    private var chosen: String? = null
     private var top: AskCard? = null
 
     private class Built(val item: DeckItem, val view: View, val card: AskCardView? = null) {
@@ -107,7 +119,14 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     }
     private val previous = arrow(R.drawable.ic_chevron_left, R.string.chat_chat_tabs_previous) { step(-1) }
     private val next = arrow(R.drawable.ic_chevron_right, R.string.ui_action_next) { step(1) }
-    private val head = ui.row(glyph, kind, count, previous, next).apply {
+    private val chevron = ImageView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(ui.dp(12), ui.dp(12)).apply {
+            marginStart = ui.dp(8)
+            marginEnd = ui.dp(12)
+        }
+    }
+    private val head = ui.row(glyph, kind, count, previous, next, chevron).apply {
         minimumHeight = ui.dp(48)
         setPadding(ui.dp(14), 0, ui.dp(3), 0)
         background = ui.press(null, Ui.ASK_RADIUS)
@@ -116,6 +135,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         setOnClickListener { fold(!folded) }
     }
     private val pager = Pager()
+    private var warm = true
 
     init {
         orientation = VERTICAL
@@ -133,19 +153,20 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         gone.retainAll(list.mapTo(HashSet()) { it.key })
         val shown = list.filter { it.key !in gone }
         val keys = shown.map { it.key }
-        // A card the reader has not seen opens the deck again: it is the next step there is.
-        if (keys.any { it !in seen }) folded = false
+        // A card the reader has not seen opens the deck again: it is the next step there is. Offers alone are no step.
+        val new = shown.filter { it.key !in seen }
+        if (new.any { it.waits || it is DeckItem.Land }) folded = false else if (new.isNotEmpty() && new.size == shown.size) folded = true
         seen = keys.toHashSet()
         if (shown == items && gone == shownGone) return
         shownGone = gone.toSet()
         // The session's facts come before its cards, so the work to land is often dealt alone first: the cards the turn
         // waits on still open the deck, unless the reader went to the land row.
-        val at = items.getOrNull(index)?.key?.takeIf { it != DeckItem.LAND || landChosen }
+        val at = items.getOrNull(index)?.key?.takeIf { items[index].waits || it == chosen }
         items = shown
         index = when {
             at != null && at in keys -> keys.indexOf(at)
             at == null -> 0
-            else -> index.coerceAtMost(shown.size - 1).coerceAtLeast(0).let { if (it > 0 && shown[it] is DeckItem.Land) it - 1 else it }
+            else -> index.coerceAtMost(shown.size - 1).coerceAtLeast(0).let { if (it > 0 && !shown[it].waits) it - 1 else it }
         }
         draw()
     }
@@ -184,14 +205,15 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     // made once the main thread is idle.
     private fun draw() {
         built.keys.retainAll(items.mapTo(HashSet()) { it.key })
-        // The work to land is no words to answer: its row waits for the room.
-        visibility = if (items.isEmpty() || low && items[index] is DeckItem.Land) View.GONE else View.VISIBLE
+        // Only words to answer keep their room, or a field being typed in: the rest waits for more.
+        visibility = if (items.isEmpty() || low && !items[index].answered() && !hasFocus()) View.GONE else View.VISIBLE
         val now = (items.getOrNull(index) as? DeckItem.Ask)?.ask
         if (now != top) {
             top = now
             host.onTop(now)
         }
         if (items.isEmpty()) return
+        face(items[index].waits || items[index] is DeckItem.Land)
         val alone = items.size == 1 && items[0] is DeckItem.Land
         head.visibility = if (alone || low) View.GONE else View.VISIBLE
         pager.visibility = if (folded && !alone && !low) View.GONE else View.VISIBLE
@@ -201,38 +223,67 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         ahead()
     }
 
+    // The warm fill is for what waits on the reader; offers lie on the strips' quiet one.
+    private fun face(warm: Boolean) {
+        if (warm == this.warm) return
+        this.warm = warm
+        background = if (warm) ui.askFace() else ui.surface(R.color.line_subtle, radius = Ui.ASK_RADIUS.toInt())
+    }
+
+    // Words an answer typed in the composer belongs under.
+    private fun DeckItem.answered(): Boolean = this is DeckItem.Ask || this is DeckItem.Left && waits && left.items.size == 1
+
     // The head: the shown card's kind (its words too while the deck is folded), its place among them, and ‹ ›.
     private fun say() {
         val item = items[index]
         val word = when (item) {
             is DeckItem.Ask -> AskCardView.kindWord(context, item.ask.card.kind)
             is DeckItem.Land -> context.getString(R.string.agents_agent_status_ready_to_land)
+            is DeckItem.Left -> when {
+                !item.waits -> context.getString(R.string.chat_chat_left_open_could_also)
+                item.asks() -> AskCardView.kindWord(context, CardRowKind.Question)
+                else -> context.getString(R.string.agents_agent_status_needs_you)
+            }
         }
         glyph.setImageDrawable(
             when (item) {
                 is DeckItem.Ask -> ui.icon(AskCardView.kindGlyph(item.ask.card.kind), R.color.accent)
                 is DeckItem.Land -> ui.icon(R.drawable.glyph_git_branch, R.color.success)
+                is DeckItem.Left -> when {
+                    !item.waits -> ui.icon(R.drawable.glyph_list_check, R.color.muted)
+                    item.asks() -> ui.icon(AskCardView.kindGlyph(CardRowKind.Question), R.color.accent)
+                    else -> ui.icon(R.drawable.glyph_bell, R.color.accent)
+                }
             },
         )
         val line = SpannableStringBuilder(word)
-        if (folded && item is DeckItem.Ask) {
+        val said = when (item) {
+            is DeckItem.Ask -> item.ask.label
+            is DeckItem.Left -> LeftOverView.plain(item.left.items.first())
+            is DeckItem.Land -> null
+        }
+        if (folded && said != null) {
             line.append("  ")
             val start = line.length
-            line.append(item.ask.label)
+            line.append(said)
             line.setSpan(ForegroundColorSpan(ui.color(R.color.content)), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         if (kind.text.toString() != line.toString()) kind.text = line
         val several = items.size > 1
-        val place = context.getString(R.string.chat_picture_viewer_position, (index + 1).toString(), items.size.toString())
-        count.visibility = if (several) View.VISIBLE else View.GONE
-        previous.visibility = count.visibility
-        next.visibility = count.visibility
-        if (several && count.text.toString() != place) count.text = place
+        // Alone, a card of several things says how many more there are than the one its folded head names.
+        val more = (item as? DeckItem.Left)?.let { it.left.items.size - 1 }?.takeIf { folded && it > 0 && !several }
+        val place = more?.let { "+$it" } ?: context.getString(R.string.chat_picture_viewer_position, (index + 1).toString(), items.size.toString())
+        count.visibility = if (several || more != null) View.VISIBLE else View.GONE
+        previous.visibility = if (several) View.VISIBLE else View.GONE
+        next.visibility = previous.visibility
+        chevron.visibility = if (several) View.GONE else View.VISIBLE
+        chevron.setImageDrawable(ui.icon(if (folded) R.drawable.glyph_chevron_up else R.drawable.glyph_chevron_down, R.color.subtle))
+        if (count.text.toString() != place) count.text = place
         previous.isEnabled = index > 0
         previous.alpha = if (index > 0) 1f else DISABLED
         next.isEnabled = index < items.size - 1
         next.alpha = if (index < items.size - 1) 1f else DISABLED
-        head.contentDescription = listOfNotNull(line, place.takeIf { several }).joinToString(", ")
+        head.contentDescription = listOfNotNull(line, place.takeIf { several || more != null }).joinToString(", ")
         ViewCompat.replaceAccessibilityAction(head, AccessibilityActionCompat.ACTION_CLICK, context.getString(if (folded) R.string.chat_ask_dock_unfold else R.string.chat_ask_dock_fold), null)
     }
 
@@ -259,15 +310,20 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
     private fun make(item: DeckItem): Built =
         when (item) {
-            is DeckItem.Ask -> AskCardView(ui, item.ask, callbacks(item.ask)).let { Built(item, AskRow(it), it) }
+            is DeckItem.Ask -> AskCardView(ui, item.ask, callbacks(item.ask)).let { Built(item, AskRow(it, it.foot, beside = it::beside), it) }
+            is DeckItem.Left -> LeftOverView(ui, item.left, callbacks(item)).let { Built(item, AskRow(it, it.foot, spared = true)) }
             is DeckItem.Land -> Built(item, LandRow(item).apply { titled = items.size == 1 })
         }.also { it.low(low) }
 
     /**
      * A card scrolls over its answers, which stay in reach however long it is; it fades at an edge with more past it. With
-     * the height of a line or two ([low]) its answers stand beside its words, which keep the whole of that height.
+     * the height of a line or two ([low]), or on a phone on its side ([wide]), its answers stand beside its words, which keep
+     * the whole of that height; [spared] answers leave theirs to the words when low.
      */
-    private inner class AskRow(private val card: AskCardView) : LinearLayout(context) {
+    private inner class AskRow(card: View, private val foot: View, private val spared: Boolean = false, private val beside: (Boolean) -> Unit = {}) : LinearLayout(context) {
+        private var low = false
+        private var wide = false
+
         private val words = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = true
@@ -279,22 +335,33 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
         init {
             addView(words)
-            addView(card.foot)
-            card.foot.setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
+            addView(foot)
+            foot.setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
             stand(beside = false)
         }
 
         fun low(on: Boolean) {
-            if (on != (orientation == HORIZONTAL)) stand(on)
+            low = on
+            if (spared) foot.visibility = if (on) GONE else VISIBLE
+            turn()
+        }
+
+        fun wide(on: Boolean) {
+            wide = on
+            turn()
+        }
+
+        private fun turn() {
+            if ((low || wide) != (orientation == HORIZONTAL)) stand(low || wide)
         }
 
         private fun stand(beside: Boolean) {
             orientation = if (beside) HORIZONTAL else VERTICAL
             words.layoutParams = if (beside) LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f) else LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
-            card.foot.layoutParams = LayoutParams(if (beside) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            card.beside(beside)
+            foot.layoutParams = LayoutParams(if (beside) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            this.beside(beside)
             // Under the deck's head its words need no room above them; alone, they stand off the card's edge.
-            words.setPadding(ui.dp(14), if (beside) ui.dp(8) else 0, ui.dp(12), 0)
+            words.setPadding(ui.dp(14), if (low) ui.dp(8) else 0, ui.dp(12), if (beside) ui.dp(10) else 0)
         }
 
         // Words that scroll are cut at their edges, for the answers are under them; shown whole, a picked choice throws its
@@ -331,6 +398,18 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
             override val showInChat: ((AskCard) -> Unit) = { shown -> host.showInChat(shown.index.toInt()) }
         }
 
+    // What a reply left, answered whole, leaves as a card does; answered in part, its next facts say what is left of it.
+    private fun callbacks(item: DeckItem.Left): LeftCallbacks =
+        object : LeftCallbacks {
+            override fun answer(answers: List<LeftAnswer>, done: (failed: String?) -> Unit) =
+                host.answerLeft(answers) { failed, sent ->
+                    done(failed)
+                    if (failed == null && (sent || answers.size == item.left.items.size)) answered(item.key)
+                }
+
+            override fun writeAnswer() = host.writeAnswer()
+        }
+
     // The card answered leaves sideways and the next one comes in behind it (the one before, from the other side, when
     // it was the last); with none left the deck goes.
     private fun answered(key: String) {
@@ -343,7 +422,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
             return
         }
         // Another card that waits comes before the work to land.
-        val forward = at < items.size - 1 && (at == 0 || items[at + 1] !is DeckItem.Land)
+        val forward = at < items.size - 1 && (at == 0 || items[at + 1].waits)
         if (forward) viewAt(at + 1) else viewAt(at - 1)
         pager.leave(forward) { items(latest) }
     }
@@ -359,7 +438,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     // The pager settled on the card [by] places on: the head says it and its new neighbours are attached.
     private fun moved(by: Int) {
         index = (index + by).coerceIn(0, items.size - 1)
-        landChosen = items[index] is DeckItem.Land
+        chosen = items[index].takeIf { !it.waits }?.key
         draw()
     }
 
@@ -490,10 +569,15 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
             val room = MeasureSpec.getSize(heightMeasureSpec).takeIf { MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED && it > 0 }
-            val cap = (room ?: resources.displayMetrics.heightPixels) * if (low) LOW_SHARE else SHARE
+            val free = room ?: resources.displayMetrics.heightPixels
+            val cap = if (low) free * LOW_SHARE else minOf(free * SHARE, (free - ui.dp(KEPT)).toFloat()).coerceAtLeast(ui.dp(LEAST).toFloat())
+            val wide = free < ui.dp(SHORT) && width >= ui.dp(WIDE)
             val childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
             val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
-            for (index in 0 until childCount) getChildAt(index).measure(childWidth, childHeight)
+            for (index in 0 until childCount) {
+                (getChildAt(index) as? AskRow)?.wide(wide)
+                getChildAt(index).measure(childWidth, childHeight)
+            }
             setMeasuredDimension(width, current?.measuredHeight ?: 0)
         }
 
@@ -651,11 +735,20 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         }
     }
 
+    // One question, and nothing else that waits: named as the question it is.
+    private fun DeckItem.Left.asks(): Boolean = left.items.filter { it.kind != LeftKind.Offer }.let { it.size == 1 && it[0].kind != LeftKind.Errand }
+
     private companion object {
         /** The most of the room over the keyboard a card takes before it scrolls: the rest is the chat's and the box's. */
         const val SHARE = 0.5f
         /** The same with next to no room: what the box and the space around it leave. */
         const val LOW_SHARE = 0.4f
+        /** What the clock's strip, the bar and the box keep of that room, in dp, and the least a card has all the same. */
+        const val KEPT = 206
+        const val LEAST = 100
+        /** A phone on its side, in dp: less room than this under the deck's head, and at least this wide. */
+        const val SHORT = 372
+        const val WIDE = 560
         /** How far across a card is dragged before letting go turns to its neighbour. */
         const val TURN = 0.3f
         /** A fling this many times the platform's least turns the card however short the drag. */

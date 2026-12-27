@@ -38,7 +38,7 @@ test "styles inline markdown by utf16 offset" {
 test "highlights a fenced block and aligns a table" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let r: Rendered = drawn("| file | change |\n| --- | --- |\n| schema.ts | +3 |\n\n```ts\nconst a = 1;\n```\n")
-        assert spans_of(r, SPAN_TABLE, .None) == ["file      │ change\n──────────┼───────\nschema.ts │ +3    "]
+        assert spans_of(r, SPAN_TABLE, .None) == ["file        change\n──────────────────\nschema.ts   +3"]
         assert spans_of(r, SPAN_BLOCK, .None) == ["const a = 1;"]
         assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_KEYWORD)) == ["const"]
         assert spans_of(r, SPAN_SYNTAX, .Some(SYNTAX_NUMBER)) == ["1"]
@@ -69,18 +69,18 @@ test "numbers ordered lists and lets an assembler append after them" {
         b.block(true)
         b.styled("◌ Read", SPAN_TOOL, 0)
         let r: Rendered = b.finish()
-        assert r.text == "1. one\n2. two\n◌ Read"
+        assert r.text == "1.\tone\n2.\ttwo\n◌ Read"
         assert spans_of(r, SPAN_TOOL, .None) == ["◌ Read"]
     } }
 }
 
 test "an item's words go on its marker's line" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
-        assert drawn("1. one\n\n2. two\n\n   more").text == "1. one\n2. two\nmore"
-        assert drawn("- # Head\n- > said").text == "•  Head\n•  said"
+        assert drawn("1. one\n\n2. two\n\n   more").text == "1.\tone\n2.\ttwo\nmore"
+        assert drawn("- # Head\n- > said").text == "•\tHead\n•\tsaid"
         // Words after a block inside an item start a line of their own.
-        assert drawn("- a\n  ```\n  b\n  ```\n  c").text == "•  a\nb\nc"
-        assert drawn("- [x] done\n- [ ] not").text == "•  [x] done\n•  [ ] not"
+        assert drawn("- a\n  ```\n  b\n  ```\n  c").text == "•\ta\nb\nc"
+        assert drawn("- [x] done\n- [ ] not").text == "•\t[x] done\n•\t[ ] not"
     } }
 }
 
@@ -103,15 +103,15 @@ test "links a whole address and nothing after it" {
 
 test "a bar in a table's code ends the cell" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
-        assert drawn("|a|b|\n|-|-|\n|`x | y`|z|\n|\\|| w\n|q").text == "a  │ b \n───┼───\n`x │ y`\n|  │ w \nq  │   "
+        assert drawn("|a|b|\n|-|-|\n|`x | y`|z|\n|\\|| w\n|q").text == "a    b\n───────\n`x   y`\n|    w\nq    "
         // A row that is still on its way.
-        assert drawn("|a|b|\n|-|-|\n|1|2|\n|").text == "a │ b\n──┼──\n1 │ 2"
+        assert drawn("|a|b|\n|-|-|\n|1|2|\n|").text == "a   b\n─────\n1   2"
     } }
 }
 
 test "a table's cells read from the right stay in their columns" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
-        assert drawn("| שם | עיר |\n| - | - |\n| דנה | 12 |\n").text == "שם  \u{200E}│ עיר\n────┼────\nדנה \u{200E}│ 12 "
+        assert drawn("| שם | עיר |\n| - | - |\n| דנה | 12 |\n").text == "שם   \u{200E} עיר\n─────────\nדנה  \u{200E} 12"
         assert drawn("| a | مرحبا |\n| - | - |\n").text.contains("\u{200E}")
         assert !drawn("| a | héllo → 😀 日本 |\n| - | - |\n").text.contains("\u{200E}")
     } }
@@ -170,5 +170,67 @@ test "words in brackets after a scheme are no address" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         assert drawn("http://[your-host]/a and http://y.dev").targets == ["http://y.dev"]
         assert drawn("http://[your-host]/a and http://y.dev").text == "http://[your-host]/a and http://y.dev"
+    } }
+}
+
+/// The hung lines of a drawing: what each covers, how far its mark and its words stand in, and the room over it.
+priv fn hung(r: Rendered) -> Vec<(str, i32, i32, i32)> {
+    let out: Vec<(str, i32, i32, i32)> = []
+    let i: u64 = 0
+    while i + 4 <= r.spans.len() {
+        let arg: i32 = r.spans[i + 3]
+        if r.spans[i + 2] == SPAN_HANG {
+            out.push((r.text[byte_of(r.text, r.spans[i])..byte_of(r.text, r.spans[i + 1])].clone(), arg & 0xff, (arg >> 8) & 0xff, (arg >> 16) & 0xff))
+        }
+        i += 4
+    }
+    out
+}
+
+test "an item's lines stand under its words, not under its mark" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert hung(drawn("- a **b**\n- c\n  - d\n\n    e")) == [
+            ("•\ta b", 0, 16, 0), ("•\tc", 0, 16, 4), ("◦\td", 16, 16, 4), ("e", 32, 0, 4),
+        ]
+        // Words broken by hand inside an item, and a number's wider mark.
+        assert hung(drawn("7. a\\\n   b")) == [("7.\ta", 0, 22, 0), ("b", 22, 0, 0)]
+        // An item of no words yet.
+        assert hung(drawn("- a\n-")) == [("•\ta", 0, 16, 0), ("•\t", 0, 16, 4)]
+    } }
+}
+
+/// The room between a drawing's blocks, top to bottom, in percent of a line.
+priv fn rooms(r: Rendered) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let i: u64 = 0
+    while i + 4 <= r.spans.len() {
+        if r.spans[i + 2] == SPAN_SIZE && r.text[byte_of(r.text, r.spans[i])..byte_of(r.text, r.spans[i + 1])] == "\n" { out.push(r.spans[i + 3]) }
+        i += 4
+    }
+    out
+}
+
+test "a heading stands nearer what it is over than what it follows" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        assert rooms(drawn("a\n\nb\n\n## C\n\nd\n\n### E\n\n- f\n- g\n\nh")) == [ROOM, ROOM_SECTION, ROOM_UNDER, ROOM_HEADING, ROOM_UNDER, ROOM]
+        // A line in bold alone is one too, its colon inside or out; bold that starts a sentence is not.
+        assert rooms(drawn("a\n\n**B:**\n\n- c")) == [ROOM_LEAD, ROOM_UNDER]
+        assert rooms(drawn("a\n\n**B**:\n\nc")) == [ROOM_LEAD, ROOM_UNDER]
+        assert rooms(drawn("a\n\n**B:** c\n\nd **e**\n\n- f")) == [ROOM, ROOM, ROOM_LIST]
+        assert rooms(drawn("**a** b **c**\n\nd")) == [ROOM]
+    } }
+}
+
+test "a table of words reads down a phone's column, one of values stays lined up" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let pairs: Rendered = drawn("| Your idea | Instead |\n| - | - |\n| Can't be removed | The PC always **keeps** one, and says which it is |\n| Shared | |")
+        assert pairs.text == "Your idea → Instead\n\nCan't be removed\nThe PC always keeps one, and says which it is\n\nShared"
+        assert spans_of(pairs, SPAN_BOLD, .None) == ["Can't be removed", "keeps", "Shared"] && spans_of(pairs, SPAN_TABLE, .None) == []
+        let several: Rendered = drawn("| | Live | Copy |\n| - | - | - |\n| What | Your code, both ways, as it changes | `state` alone |")
+        assert several.text == "What\nLive: Your code, both ways, as it changes\nCopy: state alone"
+        assert spans_of(several, SPAN_CODE, .None) == ["state"]
+        // Nine columns of numbers are a table however wide.
+        let numbers: Rendered = drawn("| aaaaaaaaaa | bbbbbbbbbb | cccccccccc | dddddddddd |\n| - | - | - | - |\n| 1 | 2 | 3 | 4 |")
+        assert spans_of(numbers, SPAN_TABLE, .None).len() == 1
     } }
 }

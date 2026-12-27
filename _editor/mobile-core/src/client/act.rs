@@ -369,7 +369,11 @@ impl Client {
         })
     }
 
-    pub(super) async fn stop_watching(&self, agent: String) -> Result<Outcome, SessionError> {
+    pub(super) async fn stop_watching(
+        &self,
+        agent: String,
+        watch: Option<String>,
+    ) -> Result<Outcome, SessionError> {
         let sandbox = self.open_sandbox().await?;
         let answer: StopAnswer = self
             .post_input(
@@ -377,7 +381,7 @@ impl Client {
                 STOP_WATCHING,
                 &AgentStopWatching {
                     id: agent,
-                    watch_id: None,
+                    watch_id: watch,
                 },
             )
             .await?;
