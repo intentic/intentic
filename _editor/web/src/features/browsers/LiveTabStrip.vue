@@ -288,7 +288,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
                         :data-unit="placeInUnit(tabs, item.tab)"
                         class="browser-tab group/tab @container relative flex h-8 items-center transition-colors"
                         :class="[
-                            item.tab.compact === true ? 'w-11 shrink-0' : 'w-60 min-w-14 shrink',
+                            item.tab.compact === true ? 'w-10 shrink-0' : 'w-48 min-w-14 shrink',
                             item.tab.id === activeId ? 'text-content' : 'text-muted hover:text-content',
                             carry.carrying(item.tab.id) ? 'tab-carried' : carry.busy() ? 'tab-stepping' : '',
                             carry.lifted.value === item.tab.id ? 'opacity-45' : '',
@@ -472,7 +472,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
    that stand as one, the hairline between tabs that steps aside for whichever one is in front or under the pointer (read off
    the NEXT tab through `:has()`), and the classes Vue's TransitionGroup puts on a tab as it grows in and folds away. */
 .browser-tab {
-    max-width: var(--tab-most, 15rem);
+    max-width: var(--tab-most, 12rem);
     --tab-start: var(--radius-lg);
     --tab-end: var(--radius-lg);
 }
@@ -480,7 +480,7 @@ const hoverOf = (tab: StripTab): TooltipValue => {
 /* Those that stand as one are narrower than one by itself while there is room for all, and as narrow as any while there is
    not. Only their ends are round. */
 .browser-tab[data-unit] {
-    --tab-most: 11rem;
+    --tab-most: 9rem;
 }
 
 .browser-tab:is([data-unit="first"], [data-unit="middle"]) {
