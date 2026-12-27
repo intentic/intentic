@@ -31,8 +31,9 @@ import { broughtBeside, gone, led, moved, parted, splitOf } from "./devSplit";
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
-   screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there. Any page but the front of its site is an article, and `?read` starts
-   on one read as a document; one at `thin.` has nothing in it to read. */
+   screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there;
+   an app opened there has an updater's window in its tab first, then its own. Any page but the front of its site is an article,
+   and `?read` starts on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
@@ -430,6 +431,25 @@ const load = (id: number, loading: boolean): void => {
 // screen to load, `?slow` seconds of it.
 const EDITOR = `https://app.intentic.dev`;
 const slow = new Set<number>();
+// Its window stands in the tab its page was in, and once that updater is gone, the next one does (src-tauri/src/browser/programs.rs).
+const comesUp = (page: number, title: string): void => {
+    const id = next++;
+    const stages: readonly [after: number, change: Partial<LocalBrowserTab>][] = [
+        [1500, { id, key: page, url: `intentic-window:${id}`, title: `${title} Updater`, program: `app`, drawn: undefined }],
+        [3000, { awaits: true }],
+        [4000, { awaits: false, title, url: `intentic-window:${next++}` }],
+    ];
+    for (const [after, change] of stages) {
+        setTimeout(() => {
+            const at = change.id === undefined ? id : page;
+            put(at, change);
+            if (state.active === page && at === page) {
+                state = { ...state, active: id };
+            }
+            tell();
+        }, after);
+    }
+};
 const goInto = (path: string, beside?: LocalBrowserBeside): void => {
     const url = new URL(path, EDITOR);
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
@@ -448,7 +468,11 @@ const goInto = (path: string, beside?: LocalBrowserBeside): void => {
     }
     state = { ...state, active: id };
     if (app !== null) {
-        put(id, { drawn: `app`, sandbox, url: url.href, title: url.searchParams.get(`name`) ?? app });
+        const title = url.searchParams.get(`name`) ?? app;
+        put(id, { drawn: `app`, sandbox, url: url.href, title });
+        if (query.has(`os`)) {
+            comesUp(id, title);
+        }
         return;
     }
     if (there === undefined) {
@@ -613,7 +637,8 @@ const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): str
 };
 
 let placed: { readonly at: LocalBrowserPlace; readonly cuts: readonly LocalBrowserCut[]; readonly own: readonly number[] } | null = null;
-const isUp = (tab: LocalBrowserTab): boolean => placed !== null && !placed.own.includes(tab.id) && !slow.has(tab.id) && tab.url !== ``;
+const isUp = (tab: LocalBrowserTab): boolean =>
+    placed !== null && !placed.own.includes(tab.id) && !slow.has(tab.id) && tab.awaits !== true && tab.url !== ``;
 const laid = (): number[] => inFront().flatMap((tab) => (isUp(tab) && tab.program === undefined ? [tab.id] : []));
 const GAP = 8;
 // In the middle of its tab and no larger than that, as the shell puts one that does not fill it (shell/programs.rs).

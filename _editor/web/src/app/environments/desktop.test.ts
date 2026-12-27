@@ -52,6 +52,18 @@ test("a window is closed, raised and widened by the page in a browser, and by th
     });
 });
 
+test("a tab is kept for the window of its app by the app alone", async () => {
+    const { awaitAppWindow } = await load();
+    const said = (window: object) => {
+        const links = page(window);
+        awaitAppWindow(true);
+        awaitAppWindow(false);
+        return links();
+    };
+    expect(said({})).toEqual([]);
+    expect(said(inApp)).toEqual([`intentic://window?do=awaits&value=1`, `intentic://window?do=awaits&value=0`]);
+});
+
 /* NO WEBVIEW TAKES ITS WINDOW TO FULL SCREEN WITH THE PAGE, so the page says each change and the app does it. */
 test("the app's window follows the page into full screen and out, and a browser is left to do it itself", async () => {
     const { installDesktopFullscreen } = await load();

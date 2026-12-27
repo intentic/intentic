@@ -74,6 +74,7 @@ const madeOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed |
  *  that is. */
 export const stripTabOf = (tab: LocalBrowserTab, words: TabWords, box: LocalBrowserListed | undefined, leads: boolean): StripTab => ({
     id: String(tab.id),
+    ...(tab.key === undefined ? {} : { key: String(tab.key) }),
     ...madeOf(tab, words, box),
     split: tab.split === undefined ? undefined : String(tab.split),
     favicon: tab.favicon,

@@ -2,15 +2,16 @@
      workbench/browsers/appTab.ts): a tab of Intentic Browser's own strip, which its reader may have taken out into a window.
      An installed app is opened by the tab itself, so it is there from the press on. For a reader at the sandbox's own computer
      that computer draws it, in a window of its own (atItsComputer.ts), and the tab goes; its picture here is for anyone else,
-     and for an app that will not start there. It was opened to be used, so the first press into the picture takes the desktop
+     and for an app that will not start there. On Intentic OS that window has a tab too, which is this one: it stays as it is
+     until the window stands in it, and never closes for another to open (2026-12-27). It was opened to be used, so the first press into the picture takes the desktop
      over. All of it stands on the wallpaper, as a window does on any desktop. -->
 <script setup lang="ts">
 import { Button, EmptyState } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, watchEffect } from "vue";
+import { computed, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute } from "vue-router";
-import { closeOwnWindow } from "../../app/environments/desktop";
+import { awaitAppWindow, closeOwnWindow, desktopVersion } from "../../app/environments/desktop";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { readAppWindow } from "../../workbench/browsers/appTab";
@@ -29,19 +30,34 @@ const now = ref(asked.window);
 const { activeSandboxId } = useSandbox();
 const failed = ref<string>();
 
+// A program can run and show nothing, which is said of it after longer than any took so far: GIMP's first start is 12 s.
+const NO_WINDOW_AFTER_MS = 30_000;
+const isAwaited = ref(false);
+watch(isAwaited, (is, _was, onCleanup) => {
+    if (is) {
+        const late = setTimeout(() => (failed.value = t(`run.apps.noWindow`)), NO_WINDOW_AFTER_MS);
+        onCleanup(() => clearTimeout(late));
+    }
+});
+
 const open = async (key: string): Promise<void> => {
     failed.value = undefined;
+    isAwaited.value = false;
     try {
         // On the sandbox's desktop where the reader asked for that, or is at another computer; else wherever it runs best.
         const where = asked.where ?? ((await findAtItsComputer(activeSandboxId.value)) ? undefined : `desktop`);
+        awaitAppWindow(where === undefined);
         // allow(view-lifetime): this page is the app's own tab; one closed before the look was taken wants no app opened, and a second open only brings the app forward.
         const { window, opens } = await sandboxRpc.nativeApps.open({ key, ...(where === undefined ? {} : { where }) });
         if (opens !== `browsers`) {
             closeOwnWindow();
+            isAwaited.value = desktopVersion() !== undefined;
             return;
         }
+        awaitAppWindow(false);
         [opened.value, now.value] = [{ window }, window];
     } catch (error) {
+        awaitAppWindow(false);
         failed.value = errorMessage(error);
     }
 };

@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
+import { nextTick } from "vue";
 import type { LocalBrowserHost, LocalBrowserTab } from "../../../app/environments/localHost";
 import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
 import { mounting } from "../../../testing/mounting";
@@ -9,7 +10,7 @@ import BrowserPane from "./BrowserPane.vue";
 
 const mount = mounting();
 
-const placeOf = (tab: Partial<LocalBrowserTab>): HTMLElement => {
+const placeOf = (tab: Partial<LocalBrowserTab>, laid = true): HTMLElement => {
     const drawn = mount(
         BrowserPane,
         {
@@ -18,7 +19,7 @@ const placeOf = (tab: Partial<LocalBrowserTab>): HTMLElement => {
             library: {} as HistoryOverlay,
             tab: { id: 1, url: `https://a.example/`, title: `A`, loading: false, back: false, forward: false, ...tab },
             active: true,
-            laid: true,
+            laid,
             seen: false,
             ground: `rgb(1, 2, 3)`,
             hasLibrary: false,
@@ -41,4 +42,19 @@ it.each<[string, Partial<LocalBrowserTab>]>([
 ])(`has the ground of what comes on it under %s`, (_what, tab) => {
     const place = placeOf(tab);
     expect([place.classList.contains(`os-desktop`), place.style.background]).toEqual([false, `rgb(1, 2, 3)`]);
+});
+
+it(`waits on the wallpaper between a program's updater and its own window`, async () => {
+    jest.useFakeTimers();
+    try {
+        const place = placeOf({ url: `intentic-window:41`, title: `Discord Updater`, program: `app`, awaits: true }, false);
+        // All that is drawn there of its own, which the still picture of a page is not.
+        const own = () => [...place.children].filter((child) => child.tagName !== `CANVAS`).map((child) => child.classList.contains(`os-desktop`));
+        expect([place.classList.contains(`os-desktop`), own()]).toEqual([true, []]);
+        jest.advanceTimersByTime(300);
+        await nextTick();
+        expect(own()).toEqual([true]);
+    } finally {
+        jest.useRealTimers();
+    }
 });

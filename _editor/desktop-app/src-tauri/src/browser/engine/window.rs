@@ -338,6 +338,7 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
         WindowVerb::Bar(items) => return editor::has_on_bar(app, label, items),
         WindowVerb::SignedIn => return editor::sign_in_ends(app, label),
+        WindowVerb::Awaits(on) => return editor::awaits(app, label, on),
         // sway does neither, and Intentic OS's screen stays (browser/screen.rs).
         WindowVerb::Minimize | WindowVerb::Maximize if crate::machine::kiosk() => return,
         WindowVerb::Minimize => Order::Minimize { window },

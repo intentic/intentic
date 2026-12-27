@@ -7,6 +7,7 @@
 //! One thread hears sway and what the browser asks, and says to sway what follows, one command after another.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use super::programs::{Kind, Programs, Rect, Strip, APART};
+use super::programs::{Kind, Known, Programs, Rect, Strip, APART};
 use crate::browser::programs::{self as tabs, Window};
 use crate::browser::screen::{self, Monitor};
 use crate::browser::Program;
@@ -37,6 +38,10 @@ const LOOKS: [Duration; 3] = [
 /// And how long after a window's title, its focus or the like changed: a program that took a size of its own by itself says
 /// nothing of that either, and mostly changes one of them too.
 const LOOK_AFTER_EVENT: Duration = Duration::from_secs(1);
+/// How long a tab is kept for the window that comes after a small one (Discord's updater has a moment between the two), and how
+/// often it is seen meanwhile whether that program runs at all.
+const PASSING: Duration = Duration::from_secs(8);
+const LOOK_AT_PASSING: Duration = Duration::from_millis(250);
 
 /// The most strips there are workspaces for: a monitor each, and the private tabs'.
 const STRIPS: u8 = 9;
@@ -465,6 +470,31 @@ fn strips(tree: &Value, all: &[(String, u8, Option<String>)]) -> Vec<Strip> {
     all.iter().filter_map(strip).collect()
 }
 
+/// A small window that closed while its program runs on ([`Programs::passes`]), and whose tab is for the next one of that.
+#[derive(Debug)]
+struct Passing {
+    tab: u32,
+    was: Known,
+    until: Instant,
+}
+
+impl Passing {
+    /// Whether `next` is what the program is about: its own, or by what it calls itself where it started another for that. Pure.
+    fn is_for(&self, next: &Known) -> bool {
+        let is_same_app = self.was.app.is_some() && self.was.app == next.app;
+        self.was.slug == next.slug && (self.was.pid == next.pid || is_same_app)
+    }
+
+    /// Whether it may come yet.
+    fn may_come(&self) -> bool {
+        Instant::now() < self.until && is_running(self.was.pid)
+    }
+}
+
+fn is_running(pid: i64) -> bool {
+    Path::new("/proc").join(pid.to_string()).exists()
+}
+
 /* THE ONE THREAD. */
 
 struct Shell {
@@ -483,6 +513,7 @@ struct Shell {
     offered: HashSet<i64>,
     /// Asked to end by their tab, which stays until they do.
     ending: HashSet<i64>,
+    passing: Vec<Passing>,
     /// When the windows' sizes are looked at next, the first last.
     looks: Vec<Instant>,
 }
@@ -500,21 +531,28 @@ impl Shell {
             computer: None,
             offered: HashSet::new(),
             ending: HashSet::new(),
+            passing: Vec::new(),
             looks: Vec::new(),
         }
     }
 
     fn run(mut self, heard: &Receiver<Say>) {
         loop {
-            let what = match self.looks.last() {
+            let now = Instant::now();
+            // allow(product-polling): sway says nothing of a window's size nor of a program that ended without one; the first is
+            // looked at three times, the second for as long as a tab is kept for it.
+            let passing = (!self.passing.is_empty()).then(|| now + LOOK_AT_PASSING);
+            let what = match self.looks.last().copied().into_iter().chain(passing).min() {
                 None => heard.recv().map_err(RecvTimeoutError::from),
-                Some(at) => heard.recv_timeout(at.saturating_duration_since(Instant::now())),
+                Some(at) => heard.recv_timeout(at.saturating_duration_since(now)),
             };
             let mut next = match what {
                 Ok(what) => Some(what),
                 Err(RecvTimeoutError::Timeout) => {
-                    self.looks.pop();
-                    self.look_at_sizes();
+                    if self.looks.last().is_some_and(|at| *at <= Instant::now()) {
+                        self.looks.pop();
+                        self.look_at_sizes();
+                    }
                     None
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -524,6 +562,7 @@ impl Shell {
                 self.hear(what);
                 next = heard.try_recv().ok();
             }
+            self.look_at_passing();
             self.settle();
         }
     }
@@ -539,6 +578,9 @@ impl Shell {
             Say::Gone => {
                 for (window, _) in tabs::all(&self.app) {
                     tabs::gone(&self.app, window);
+                }
+                for passing in &self.passing {
+                    tabs::none_came(&self.app, passing.tab);
                 }
                 *self = Shell::new(&self.app);
             }
@@ -562,8 +604,11 @@ impl Shell {
             }
             Say::KeyboardTo(window) => {
                 self.settle();
-                let window = self.programs.typed_in(window);
-                sway(&format!("[con_id={window}] focus"));
+                // Once its dialog is gone, the keyboard is back at what had it before that.
+                let mut to = vec![window, self.programs.typed_in(window)];
+                to.dedup();
+                let to = to.iter().map(|id| format!("[con_id={id}] focus"));
+                sway(&to.collect::<Vec<_>>().join("; "));
             }
             Say::Ends { window, stays } => {
                 if stays {
@@ -601,11 +646,13 @@ impl Shell {
                     return;
                 };
                 self.offered.remove(&window);
-                self.ending.remove(&window);
+                let was_asked = self.ending.remove(&window);
                 if self.computer == Some(window) {
                     self.computer = None;
                 }
-                if self.programs.gone(window) {
+                let passes = !was_asked && self.programs.passes(window);
+                let passes = self.programs.get(window).filter(|_| passes).cloned();
+                if self.programs.gone(window) && !passes.is_some_and(|was| self.pass(window, was)) {
                     tabs::gone(&self.app, window);
                 }
                 self.offer();
@@ -644,6 +691,31 @@ impl Shell {
         }
     }
 
+    /// The tab of `window`, which is gone, is for the next one of its program's, where that may come. Whether it is.
+    fn pass(&mut self, window: i64, was: Known) -> bool {
+        if !is_running(was.pid) {
+            return false;
+        }
+        let Some(tab) = tabs::gives_way(&self.app, window) else {
+            return false;
+        };
+        let until = Instant::now() + PASSING;
+        self.passing.push(Passing { tab, was, until });
+        true
+    }
+
+    /// The tabs kept for a window that does not come go.
+    fn look_at_passing(&mut self) {
+        let app = &self.app;
+        self.passing.retain(|passing| {
+            let may_come = passing.may_come();
+            if !may_come {
+                tabs::none_came(app, passing.tab);
+            }
+            may_come
+        });
+    }
+
     /// The person is at `strip` now: unless the one they are to be at is on its way, and the keyboard with whatever is up yet.
     fn is_at(&self, strip: &Strip) {
         let is_up = |label: &String| self.strips.iter().any(|strip| strip.label == *label);
@@ -670,7 +742,8 @@ impl Shell {
                 continue;
             };
             let added = if intentic_sway_ipc::sandbox_tier(window).is_some() {
-                self.programs.opened(window)
+                let awaited = self.is_awaited(id, window);
+                self.programs.opened(window, awaited)
             } else {
                 self.own(id, window)
             };
@@ -685,6 +758,16 @@ impl Shell {
             }
         }
         self.offer();
+    }
+
+    /// Whether a tab waits for `window`, a small one that would be taken for a dialog of whatever else its sandbox has open.
+    fn is_awaited(&mut self, id: i64, window: &Value) -> bool {
+        if window["type"] != "floating_con" || self.programs.get(id).is_some() {
+            return false;
+        }
+        let slug = window["sandbox_app_id"].as_str();
+        let sandbox = slug.and_then(|slug| self.platform(slug));
+        sandbox.is_some_and(|sandbox| tabs::awaits(&self.app, &sandbox))
     }
 
     /// How large the windows in sight are by now. One that fills the screen says nothing of its tab.
@@ -739,30 +822,47 @@ impl Shell {
         if self.strips.is_empty() {
             return;
         }
-        let new: Vec<(i64, String, Option<String>)> = self
-            .programs
-            .tabs()
-            .filter(|(window, _)| !self.offered.contains(window))
-            .map(|(window, known)| (window, known.title.clone(), known.slug.clone()))
-            .collect();
-        for (window, title, slug) in new {
+        let tabs = self.programs.tabs();
+        let new = tabs.filter(|(window, _)| !self.offered.contains(window));
+        let new: Vec<(i64, Known)> = new.map(|(window, known)| (window, known.clone())).collect();
+        for (window, known) in new {
             let is_computer = self.computer == Some(window);
-            let sandbox = slug.as_deref().and_then(|slug| self.platform(slug));
-            let program = match &slug {
+            let sandbox = known.slug.as_deref().and_then(|slug| self.platform(slug));
+            let program = match &known.slug {
                 Some(_) => Program::App,
                 None if is_computer => Program::Computer,
                 None => Program::Folder,
             };
             let asked = program != Program::App;
+            let tab = self.tab_for(window, &known);
             let opened = Window {
                 window,
                 program,
-                title,
+                title: known.title,
                 sandbox,
+                app: known.app,
+                tab,
             };
             tabs::opened(&self.app, &opened, asked);
             self.offered.insert(window);
         }
+    }
+
+    /// The tab that is `window`'s already: of a small one that stands over it from now on, or that made way for it.
+    fn tab_for(&mut self, window: i64, known: &Known) -> Option<u32> {
+        let offered = &mut self.offered;
+        let small = self
+            .programs
+            .over(window)
+            .find(|small| offered.remove(small));
+        if let Some(tab) = small.and_then(|small| tabs::tab_of(&self.app, small)) {
+            return Some(tab);
+        }
+        let at = self
+            .passing
+            .iter()
+            .position(|passing| passing.is_for(known))?;
+        Some(self.passing.remove(at).tab)
     }
 
     /// The person's sandbox that `ic` has as `slug`, asked of it again for one it did not know.
@@ -948,6 +1048,37 @@ mod tests {
     const SANDBOXES: &str = include_str!(
         "../../../../../_hosts/os/image/desktop/usr/lib/os/desktop/sandbox-windows.conf"
     );
+
+    /// By the program itself, or by another that it started before it ended: the same app of the same sandbox.
+    #[test]
+    fn a_tab_is_kept_for_the_program_whose_small_window_closed_while_that_runs() {
+        let known = |pid: i64, slug: &str, app: &str| {
+            let mut programs = Programs::default();
+            let window = json!({
+                "id": 41, "pid": pid, "type": "con", "name": app, "app_id": app,
+                "sandbox_engine": "dev.intentic.trusted-sandbox", "sandbox_app_id": slug,
+                "rect": { "x": 0, "y": 0, "width": 300, "height": 350 },
+            });
+            programs.opened(&window, false).unwrap();
+            programs.get(41).unwrap().clone()
+        };
+        let own = i64::from(std::process::id());
+        let mut passing = Passing {
+            tab: 3,
+            was: known(own, "home", "discord"),
+            until: Instant::now() + PASSING,
+        };
+        assert!(passing.is_for(&known(own, "home", "Discord (main)")));
+        assert!(passing.is_for(&known(own + 1, "home", "discord")));
+        assert!(!passing.is_for(&known(own + 1, "home", "gimp")));
+        assert!(!passing.is_for(&known(own + 1, "lab", "discord")));
+        assert!(passing.may_come());
+        passing.until = Instant::now();
+        assert!(!passing.may_come(), "it had its time");
+        passing.until += PASSING;
+        passing.was.pid = i64::MAX;
+        assert!(!passing.may_come(), "no such process");
+    }
 
     fn pressed_as(command: &str) -> Option<Key> {
         key(&json!({ "binding": { "command": command } }))

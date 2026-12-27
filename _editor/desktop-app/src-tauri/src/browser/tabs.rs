@@ -61,6 +61,10 @@ pub enum Drawn {
 pub struct Tab {
     /// Unique in the app's life, never reused: a late word about a closed tab finds nothing.
     pub id: u32,
+    /// The id the strip has it by where it came in the place of another ([`Tabs::swap`]): the same tab with something else in
+    /// it, which neither folds away nor grows in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<u32>,
     /// The page's address; empty for a new tab, which the app's own start page is drawn in.
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -130,6 +134,13 @@ pub struct Tab {
     /// That window, by the screen's number for it.
     #[serde(skip)]
     pub window: Option<i64>,
+    /// The app that window is of: by the key its sandbox has for it where it was asked for by that, or as the program calls
+    /// itself.
+    #[serde(skip)]
+    pub app: Option<String>,
+    /// A window of its app is on its way, and stands in it once it is there (programs.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub awaits: bool,
     /// The monitor of Intentic OS's screen it goes back to when that is there again (screen.rs).
     #[serde(skip)]
     pub monitor: Option<String>,
@@ -390,7 +401,7 @@ impl Tabs {
         }
     }
 
-    /// Puts `tab` in the place of tab `id`, which is gone and not to be brought back.
+    /// Puts `tab` in the place of tab `id`, which is gone and not to be brought back. On the strip it is that one still.
     pub fn swap(&mut self, id: u32, tab: Tab) -> bool {
         let Some(at) = self.at(id) else {
             return false;
@@ -401,31 +412,14 @@ impl Tabs {
             }
         }
         let was = &self.list[at];
+        let key = was.key.unwrap_or(was.id);
         self.list[at] = Tab {
+            key: (key != tab.id).then_some(key),
             pinned: was.pinned,
             split: was.split,
             share: was.share,
             ..tab
         };
-        true
-    }
-
-    /// Puts `tab` in the place of tab `id`, side by side with what that one stood beside; that one is by itself from now on,
-    /// right after them.
-    pub fn relieve(&mut self, id: u32, tab: Tab) -> bool {
-        let Some(was) = self.get(id).cloned() else {
-            return false;
-        };
-        let next = tab.id;
-        self.swap(id, tab);
-        let past = self.past(next);
-        let alone = Tab {
-            split: None,
-            share: None,
-            ..was
-        };
-        self.list.insert(past, alone);
-        self.settle();
         true
     }
 
@@ -1087,15 +1081,20 @@ mod tests {
     }
 
     #[test]
-    fn what_another_tab_only_waited_for_takes_its_place_side_by_side() {
+    fn a_tab_in_the_place_of_another_is_that_one_still_on_the_strip() {
         let mut tabs = three();
         assert!(tabs.join(3, 2, Side::Right, 90));
         tabs.share(&[(2, 2.0), (3, 1.0)]);
-        assert!(tabs.relieve(3, Tab::standing(4, Program::App, 41, "GIMP")));
-        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 4, 3], Some(4)));
+        assert!(tabs.swap(3, Tab::standing(4, Program::App, 41, "GIMP")));
+        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 4], Some(4)));
         assert_eq!(tabs.panes(), vec![(2, 2.0), (4, 1.0)], "as wide as it was");
-        assert_eq!(tabs.beside(3), vec![3], "by itself, until it goes");
-        assert!(!tabs.relieve(9, Tab::new(5, "")), "gone meanwhile");
+        let key = |tabs: &Tabs, id: u32| tabs.get(id).and_then(|tab| tab.key);
+        assert_eq!(key(&tabs, 4), Some(3));
+        assert!(tabs.swap(4, Tab::new(5, "")));
+        assert_eq!(key(&tabs, 5), Some(3), "as from the first of them on");
+        assert!(tabs.swap(5, Tab::new(3, "")));
+        assert_eq!(key(&tabs, 3), None, "it has that very id");
+        assert!(!tabs.swap(9, Tab::new(6, "")), "gone meanwhile");
     }
 
     #[test]

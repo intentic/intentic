@@ -8,15 +8,16 @@
 //!
 //! A SANDBOX HAS ONE TAB IN A WINDOW ([`open`]): asked for again, whatever asks, that one is come back to, and it is not left
 //! for a website typed into its address bar, which opens beside it. Another of the editor's pages opened from it (an app of
-//! the sandbox's, a panel) is a tab too, and so is an app opened from a new tab.
+//! the sandbox's, a panel) is a tab too, and so is an app opened from a new tab. One whose window comes to this screen gives
+//! its tab to that ([`awaits`], programs.rs).
 //!
 //! A private window has none of it, and neither has This computer, whose own rail holds the sandboxes.
 
 use super::tabs::{Drawn, Side, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, tell, Act, Beside, Browser,
-    Host, Word, WINDOW,
+    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, programs, screen, tell, Act,
+    Beside, Browser, Host, Word, WINDOW,
 };
 use crate::own_sandbox::{self, Own};
 use crate::presence::Presence;
@@ -90,8 +91,8 @@ pub(super) fn path_in(app: &AppHandle, label: &str, url: &Url) -> Option<String>
 
 /* WHAT A HOST ASKS. */
 
-/// The app of a sandbox's that `path` opens in a tab of its own (the web's lib/routes/links.ts `appWindowPath`), and what that
-/// is called where it says so; no app, but the desktop they are on, by an empty name. Pure.
+/// The app of a sandbox's that `path` opens in a tab of its own (the web's lib/routes/windowPaths.ts `appWindowPath`), and what
+/// that is called where it says so; no app, but the desktop they are on, by an empty name. Pure.
 fn app_in(path: &str) -> Option<(String, Option<String>)> {
     let url = Url::parse("http://editor.invalid").ok()?.join(path).ok()?;
     if !url.path().ends_with("/floating/app") {
@@ -106,16 +107,26 @@ fn app_in(path: &str) -> Option<(String, Option<String>)> {
     Some((said("app").unwrap_or_default(), said("name")))
 }
 
-/// The tab that is on what `path` names: the app, or else the sandbox, whichever page of it that is on. Pure.
+/// The app that the page at `url` is of, as its sandbox has it. Pure.
+pub(super) fn app_at(url: &str) -> Option<String> {
+    app_in(url)
+        .map(|(app, _)| app)
+        .filter(|app| !app.is_empty())
+}
+
+/// The tab that is on what `path` names: the app, by its page or its window, or else the sandbox, whichever page of it that is
+/// on. Pure.
 pub(super) fn tab_on<'a>(tabs: &'a Tabs, path: &str) -> Option<&'a Tab> {
     let sandbox = sandbox_in(path);
     let Some((app, _)) = app_in(path) else {
         return tabs.editor_on(sandbox.as_deref());
     };
     tabs.list().iter().find(|tab| {
-        tab.drawn == Some(Drawn::App)
-            && tab.sandbox == sandbox
-            && app_in(&tab.url).is_some_and(|(its, _)| its == app)
+        let is_its = match tab.drawn {
+            Some(Drawn::App) => app_in(&tab.url).is_some_and(|(its, _)| its == app),
+            _ => programs::is_app(tab.app.as_deref(), &app),
+        };
+        is_its && tab.sandbox == sandbox
     })
 }
 
@@ -347,19 +358,38 @@ pub fn leaves(app: &AppHandle, label: &str, url: &Url) -> bool {
     true
 }
 
+/// The page `label` asked for an app whose window may come to this screen, and take its tab; or, not `on`, has it itself.
+pub fn awaits(app: &AppHandle, label: &str, on: bool) {
+    hear_of(app, label, |tab| {
+        let on = on && tab.drawn == Some(Drawn::App);
+        std::mem::replace(&mut tab.awaits, on) != on
+    });
+}
+
 /// The tab page `label` is goes, as its × would have it. Whether it is one.
+///
+/// One that waits for the window of its app is done, and stays for that. A program that was open already has no other to show:
+/// it is gone to in its own tab.
 pub fn closes(app: &AppHandle, label: &str) -> bool {
     let tab = id_of(label).and_then(|id| {
-        app.state::<Browser>()
-            .with_host_of(id, |host, held| {
-                held.tabs.get(id).map(|_| (host.to_string(), id))
-            })
-            .flatten()
+        let browser = app.state::<Browser>();
+        let tab = browser.with_host_of(id, |host, held| {
+            held.tabs.get(id).map(|tab| (host.to_string(), tab.clone()))
+        });
+        tab.flatten()
     });
-    let Some((host, id)) = tab else {
+    let Some((host, tab)) = tab else {
         return false;
     };
-    act_on(app, &host, Act::Close { id });
+    if tab.awaits && screen::is(&host) {
+        let its = tab.sandbox.zip(app_at(&tab.url));
+        let window = its.and_then(|(sandbox, key)| programs::of_app(app, &sandbox, &key));
+        let Some(window) = window else {
+            return true;
+        };
+        programs::select(app, window);
+    }
+    act_on(app, &host, Act::Close { id: tab.id });
     true
 }
 
@@ -730,6 +760,7 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tabs::Program;
     use super::*;
     use crate::setup_link::{RosterAccount, RosterEntry};
 
@@ -802,6 +833,23 @@ mod tests {
             (6, true)
         );
         assert_eq!(to(&mut tabs, "/?sandbox=a"), (1, true));
+        // Its window has taken the tab since: it is that app's still, and another sandbox's is another.
+        let window = Tab {
+            sandbox: Some("a".into()),
+            app: Some("debian:gimp".into()),
+            ..Tab::standing(40, Program::App, 41, "GNU Image Manipulation Program")
+        };
+        assert!(tabs.swap(4, window));
+        assert_eq!(to(&mut tabs, gimp), (40, true));
+        assert_eq!(
+            to(&mut tabs, "/s/b/floating/app?app=debian%3Agimp"),
+            (6, true)
+        );
+        assert_eq!(
+            to(&mut tabs, "/s/a/floating/app"),
+            (7, true),
+            "the whole desktop is no app's"
+        );
     }
 
     #[test]

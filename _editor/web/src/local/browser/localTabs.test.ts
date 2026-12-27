@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import type { LocalBrowserState, LocalBrowserTab } from "../../app/environments/localHost";
+import { stripItems } from "../../features/browsers/stripTab";
 import { addressShown, fileIconOf, frequentSites, placeOnStrip, pressedOf, sandboxPressed, stripTabOf } from "./localTabs";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
@@ -78,6 +79,13 @@ const BLENDER = tab(6, { drawn: `app`, sandbox: `shop`, title: `Blender` });
 
 const named = (one: LocalBrowserTab, box?: Parameters<typeof stripTabOf>[2]) => stripTabOf(one, WORDS, box, false);
 const PROGRAM = tab(8, { url: `intentic-window:41`, program: `app`, sandbox: `shop`, title: `Doom` });
+it(`is one tab on the strip from an app's page to its window, which has another id`, () => {
+    const page = tab(6, { drawn: `app`, sandbox: `shop`, title: `Discord` });
+    const window = tab(9, { key: 6, url: `intentic-window:41`, program: `app`, sandbox: `shop`, title: `Discord` });
+    const keys = [page, window].map((one) => stripItems([named(one, SHOP)]).map(({ key }) => key));
+    expect(keys).toEqual([[`6`], [`6`]]);
+});
+
 it.each([
     [`a site by its title`, named(tab(1, { title: `Docs` })), `Docs`, `site1.example`],
     [`a site with no title yet by its host`, named(tab(1)), `site1.example`, `site1.example`],

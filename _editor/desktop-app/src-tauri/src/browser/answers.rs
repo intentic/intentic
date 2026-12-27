@@ -76,6 +76,10 @@ impl crate::seams::Browser for Answers {
         view::work(app, label, verb)
     }
 
+    fn awaits(&self, app: &AppHandle, label: &str, on: bool) {
+        editor::awaits(app, label, on);
+    }
+
     fn closes(&self, app: &AppHandle, label: &str) -> bool {
         editor::closes(app, label) || screen::is(label)
     }

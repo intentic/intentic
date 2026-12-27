@@ -3,7 +3,8 @@
      as a new tab sets out for a site, there is a blank to see until that has something to show. So a place is the same one as
      another tab comes to the front in it.
      A program's window does not always fill its place (a dialog, an updater, a game of one size), and then stands in the
-     middle of it: what it leaves free is the wallpaper, as round a window on any desktop (2026-12-27). -->
+     middle of it: what it leaves free is the wallpaper, as round a window on any desktop (2026-12-27). Between two windows of a
+     program's, its updater and its own say, that is all of it. -->
 <script setup lang="ts">
 import { Button, EmptyState, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -40,11 +41,13 @@ const reload = (): void => act({ do: `reload`, id: tab.id });
 
 const t = useT();
 
-// A sandbox just opened has its whole screen to load, and an archive is unpacked first: said once the wait is one.
+// A sandbox just opened has its whole screen to load, an archive is unpacked first, and a program has its next window to come up
+// with: said once the wait is one.
 const ARRIVES_WITHIN_MS = 250;
 const arriving = ref(false);
+const isBetweenWindows = computed(() => tab.program !== undefined && tab.awaits === true);
 watch(
-    () => (tab.drawn !== undefined || fileIconOf(tab) !== undefined) && !laid && tab.id,
+    () => (tab.drawn !== undefined || fileIconOf(tab) !== undefined || isBetweenWindows.value) && !laid && tab.id,
     (waits, _before, onCleanup) => {
         arriving.value = false;
         if (waits !== false) {
@@ -108,7 +111,7 @@ defineExpose({ still });
         <div
             v-else-if="drawn === `arriving`"
             class="absolute inset-0 flex items-center justify-center"
-            :class="tab.drawn === undefined ? `` : `os-desktop`"
+            :class="tab.drawn === undefined && tab.program === undefined ? `` : `os-desktop`"
         >
             <Icon name="spinner" spin class="text-lg text-subtle" aria-hidden="true" />
         </div>

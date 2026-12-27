@@ -5,12 +5,15 @@
 //!
 //! What opens by itself never takes the screen from something else: it comes to the front only beside what it is of.
 //!
-//! An app of a sandbox on this computer is asked for by its page (editor.rs), which goes once its window is there. Asked for
-//! side by side with something, that is where the window comes to stand.
+//! AN APP HAS ONE TAB FROM THE PRESS ON (2026-12-27). Its page asks for it (editor.rs) and says that a window is on its way
+//! ([`Tab::awaits`]); the first one that comes stands in that tab, wherever it is by then, and the page goes. An app that shows
+//! a small window before its own (Discord's updater) keeps the tab from the one to the other too (shell/places.rs). Until
+//! then each of them had a tab of its own, and the strip lost one and got another twice before Discord was there.
 
 use super::tabs::{Drawn, Program, Tab};
-use super::{changed, focus_front, moving, screen, Browser, Host};
+use super::{changed, editor, focus_front, forget, moving, screen, Browser, Host};
 use crate::seams::Standing;
+use std::collections::HashMap;
 use tauri::{AppHandle, Manager};
 
 /// A window the screen has, for a tab.
@@ -23,6 +26,20 @@ pub struct Window {
     pub title: String,
     /// Whose app it is, by the sandbox's id where the person's list has it.
     pub sandbox: Option<String>,
+    /// What the program calls itself.
+    pub app: Option<String>,
+    /// The tab a window of the same app stood in, whose place it takes.
+    pub tab: Option<u32>,
+}
+
+/// Whether `app`, as a program calls itself or a sandbox has it, is the one a sandbox has as `key`: `org.gimp.GIMP` is
+/// `debian:gimp`. Pure.
+pub(super) fn is_app(app: Option<&str>, key: &str) -> bool {
+    let own = |name: &str| {
+        let name = name.split_once(':').map_or(name, |(_, id)| id);
+        name.rsplit('.').next().unwrap_or(name).to_lowercase()
+    };
+    app.is_some_and(|app| !own(app).is_empty() && own(app) == own(key))
 }
 
 /// Whether a window of `sandbox`'s that opened by itself may come to the front of `host`: something of the same sandbox is
@@ -34,36 +51,79 @@ fn may_front(host: &Host, sandbox: Option<&str>) -> bool {
     })
 }
 
-/// The page of an app of `sandbox`'s that stands side by side with something in front of `host`: it only waits there for the
-/// window. Pure.
-fn waiting(host: &Host, sandbox: Option<&str>) -> Option<u32> {
-    let front = host.front();
-    let is_its = |id: &u32| {
-        host.tabs.get(*id).is_some_and(|tab| {
-            tab.drawn == Some(Drawn::App) && sandbox.is_some() && tab.sandbox.as_deref() == sandbox
-        })
+/// The tab that waits for `window`, and the strip that is on: of several, the one of the app it is of, else one that is in
+/// front. Pure.
+fn waiting(hosts: &HashMap<String, Host>, window: &Window) -> Option<(String, u32)> {
+    let sandbox = window.sandbox.as_deref()?;
+    let tabs = hosts.iter().flat_map(|(label, host)| {
+        let tabs = host.tabs.list().iter().map(move |tab| (label, host, tab));
+        tabs.filter(|(.., tab)| tab.awaits && tab.drawn == Some(Drawn::App))
+    });
+    let its = tabs.filter(|(.., tab)| tab.sandbox.as_deref() == Some(sandbox));
+    let (label, _, tab) = its.max_by_key(|(_, host, tab)| {
+        let key = editor::app_at(&tab.url);
+        let is_its = key.is_some_and(|key| is_app(window.app.as_deref(), &key));
+        (is_its, host.shows(tab.id), std::cmp::Reverse(tab.id))
+    })?;
+    Some((label.clone(), tab.id))
+}
+
+/// Whether a tab waits for an app's window of `sandbox`'s.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn awaits(app: &AppHandle, sandbox: &str) -> bool {
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    let mut tabs = hosts.values().flat_map(|host| host.tabs.list());
+    tabs.any(|tab| tab.awaits && tab.window.is_none() && tab.sandbox.as_deref() == Some(sandbox))
+}
+
+/// Puts `window` in the tab that is its already, a page's that waited or the one a window of the same app stood in; `next` is
+/// the id of the one that takes a page's place. The strip that is on, and the page that is done. Pure.
+fn take(
+    hosts: &mut HashMap<String, Host>,
+    window: &Window,
+    next: u32,
+) -> Option<(String, Option<u32>)> {
+    if hosts
+        .values()
+        .any(|host| tab_with(host, window.window).is_some())
+    {
+        return None;
+    }
+    let stood = window.tab.and_then(|id| {
+        let mut there = hosts.iter();
+        there.find_map(|(label, host)| host.has(id).then(|| (label.clone(), id)))
+    });
+    if let Some((label, id)) = stood {
+        let tab = hosts.get_mut(&label)?.tabs.get_mut(id)?;
+        tab.window = Some(window.window);
+        tab.title = Some(window.title.clone());
+        tab.awaits = false;
+        return Some((label, None));
+    }
+    let (label, id) = waiting(hosts, window)?;
+    let host = hosts.get_mut(&label)?;
+    let tab = Tab {
+        sandbox: window.sandbox.clone(),
+        app: host.tabs.get(id).and_then(|tab| editor::app_at(&tab.url)),
+        ..Tab::standing(next, window.program, window.window, &window.title)
     };
-    front
-        .iter()
-        .copied()
-        .find(is_its)
-        .filter(|_| front.len() > 1)
+    host.tabs.swap(id, tab);
+    host.typed.remove(&id);
+    host.stage.closed(id);
+    if host.shows(next) {
+        host.stage.turned();
+    }
+    Some((label, Some(id)))
 }
 
 /// Puts `window` in a tab of `host` numbered `id`, in front where it was `asked` for or may be. Whether it is. Pure.
 fn put(host: &mut Host, id: u32, window: &Window, asked: bool) -> bool {
     let tab = Tab {
         sandbox: window.sandbox.clone(),
+        app: window.app.clone(),
         ..Tab::standing(id, window.program, window.window, &window.title)
     };
-    if let Some(page) = waiting(host, window.sandbox.as_deref()) {
-        host.tabs.relieve(page, tab);
-        if asked {
-            host.tabs.select(id);
-        }
-        host.stage.turned();
-        return host.tab() == Some(id);
-    }
     let front = asked || may_front(host, window.sandbox.as_deref());
     let new = host.tab().and_then(|front| host.tabs.get(front));
     let new = new.filter(|new| new.url.is_empty()).map(|new| new.id);
@@ -81,9 +141,27 @@ fn put(host: &mut Host, id: u32, window: &Window, asked: bool) -> bool {
     front
 }
 
-/// `window` has a tab from now on, on the strip the person is at. In front where they `asked` for it.
+/// `window` has a tab from now on: the one that waited for it, or else one on the strip the person is at. In front where they
+/// `asked` for it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn opened(app: &AppHandle, window: &Window, asked: bool) {
+    let taken = {
+        let browser = app.state::<Browser>();
+        let id = browser.id();
+        let mut hosts = browser.hosts();
+        take(&mut hosts, window, id)
+    };
+    if let Some((label, page)) = taken {
+        if let Some(page) = page {
+            forget(app, page);
+        }
+        changed(app, &label);
+        // Nobody who went on to something else is taken from it.
+        if screen::front(app).is_some_and(|front| at(app, window.window) == Some(front)) {
+            focus_front(app, &label);
+        }
+        return;
+    }
     let Some(label) = screen::label() else {
         return;
     };
@@ -170,16 +248,62 @@ pub fn called(app: &AppHandle, window: i64, title: &str, sandbox: Option<&str>) 
     }
 }
 
-/// `window` is gone, and its tab with it.
+/// The window of the app that `sandbox` has as `key`, where one stands in a tab.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn gone(app: &AppHandle, window: i64) {
-    let Some((label, id)) = at(app, window) else {
-        return;
-    };
+pub(super) fn of_app(app: &AppHandle, sandbox: &str, key: &str) -> Option<i64> {
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    let mut tabs = hosts.values().flat_map(|host| host.tabs.list());
+    tabs.find(|tab| tab.sandbox.as_deref() == Some(sandbox) && is_app(tab.app.as_deref(), key))?
+        .window
+}
+
+/// The tab `window` stands in.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn tab_of(app: &AppHandle, window: i64) -> Option<u32> {
+    at(app, window).map(|(_, id)| id)
+}
+
+/// `window` is gone, and another of its app's is on its way: its tab waits for that. The tab.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn gives_way(app: &AppHandle, window: i64) -> Option<u32> {
+    let (label, id) = at(app, window)?;
     {
         let browser = app.state::<Browser>();
         let mut hosts = browser.hosts();
-        let Some(host) = hosts.get_mut(&label) else {
+        let tab = hosts.get_mut(&label)?.tabs.get_mut(id)?;
+        (tab.window, tab.awaits) = (None, true);
+    }
+    changed(app, &label);
+    Some(id)
+}
+
+/// None came to tab `id`, which goes: unless it has one after all, or is gone.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn none_came(app: &AppHandle, id: u32) {
+    let label = app.state::<Browser>().with_host_of(id, |label, host| {
+        let waits = host.tabs.get(id).is_some_and(|tab| tab.window.is_none());
+        waits.then(|| label.to_string())
+    });
+    if let Some(label) = label.flatten() {
+        ends(app, &label, id);
+    }
+}
+
+/// `window` is gone, and its tab with it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn gone(app: &AppHandle, window: i64) {
+    if let Some((label, id)) = at(app, window) {
+        ends(app, &label, id);
+    }
+}
+
+/// Tab `id` of the strip of `label` goes, with the window that stood in it.
+fn ends(app: &AppHandle, label: &str, id: u32) {
+    {
+        let browser = app.state::<Browser>();
+        let mut hosts = browser.hosts();
+        let Some(host) = hosts.get_mut(label) else {
             return;
         };
         let was = host.tab();
@@ -191,8 +315,8 @@ pub fn gone(app: &AppHandle, window: i64) {
             host.stage.turned();
         }
     }
-    changed(app, &label);
-    focus_front(app, &label);
+    changed(app, label);
+    focus_front(app, label);
 }
 
 /// The person is in `window`: in a split, the bar is about it from now on.
@@ -234,6 +358,8 @@ mod tests {
             program: Program::App,
             title: "SuperTuxKart".into(),
             sandbox: sandbox.map(str::to_string),
+            app: Some("supertuxkart".into()),
+            tab: None,
         }
     }
 
@@ -267,27 +393,120 @@ mod tests {
         assert_eq!(tab_with(&host, 41), Some(2));
     }
 
+    /// The page of app `key` of box-a, which said that a window is on its way.
+    fn page(id: u32, key: &str) -> Tab {
+        let url = format!("https://app.test/s/box-a/floating/app?app={key}");
+        Tab {
+            awaits: true,
+            ..Tab::drawn(id, &url, Drawn::App, Some("box-a".to_string()))
+        }
+    }
+
+    fn taken(host: Host, window: &Window, next: u32) -> (Host, Option<Option<u32>>) {
+        let mut hosts = HashMap::from([("browser-1".to_string(), host)]);
+        let taken = take(&mut hosts, window, next);
+        let host = hosts.remove("browser-1").expect("it is there");
+        (host, taken.map(|(_, page)| page))
+    }
+
+    fn ids(host: &Host) -> Vec<u32> {
+        host.tabs.list().iter().map(|tab| tab.id).collect()
+    }
+
     #[test]
-    fn an_app_asked_for_side_by_side_has_its_window_there() {
-        let app = |id: u32| {
-            let its = Some("box-a".to_string());
-            Tab::drawn(id, "https://app.test/", Drawn::App, its)
-        };
+    fn an_app_that_was_asked_for_has_its_window_in_the_tab_it_was_asked_for_in() {
         let mut host = on("https://news.test/", None);
-        host.tabs.open(app(2));
-        host.tabs.join(2, 1, Side::Right, 90);
-        assert!(put(&mut host, 3, &game(Some("box-a")), false));
-        assert_eq!((host.tab(), host.front()), (Some(3), vec![1, 3]));
-        // Back to reading meanwhile, the person is not taken from it.
+        host.tabs.open(page(2, "debian:supertuxkart"));
+        host.tabs.open(Tab::new(3, "https://mail.test/"));
+        host.tabs.select(2);
+        let (host, page_gone) = taken(host, &game(Some("box-a")), 4);
+        assert_eq!(page_gone, Some(Some(2)));
+        assert_eq!((ids(&host), host.tab()), (vec![1, 4, 3], Some(4)));
+        let tab = host.tabs.get(4).expect("it is there");
+        assert_eq!(
+            (tab.window, tab.key, tab.awaits),
+            (Some(41), Some(2), false)
+        );
+        assert_eq!(tab.app.as_deref(), Some("debian:supertuxkart"));
+        // It has one now: nothing more to take.
+        let (host, again) = taken(host, &game(Some("box-a")), 5);
+        assert_eq!((again, ids(&host)), (None, vec![1, 4, 3]));
+    }
+
+    #[test]
+    fn a_window_that_was_waited_for_takes_nobody_from_what_they_went_on_to() {
         let mut host = on("https://news.test/", None);
-        host.tabs.open(app(2));
+        host.tabs.open(page(2, "debian:supertuxkart"));
         host.tabs.join(2, 1, Side::Right, 90);
         host.tabs.select(1);
-        assert!(!put(&mut host, 3, &game(Some("box-a")), false));
+        let (host, page_gone) = taken(host, &game(Some("box-a")), 3);
+        assert_eq!(page_gone, Some(Some(2)));
         assert_eq!((host.tab(), host.front()), (Some(1), vec![1, 3]));
-        // One of another sandbox's has nothing waiting there.
-        assert!(!put(&mut host, 4, &game(Some("box-b")), false));
-        assert_eq!(host.front(), vec![1, 3]);
+        let mut host = on("https://news.test/", None);
+        host.tabs.open(page(2, "debian:supertuxkart"));
+        host.tabs.select(1);
+        let (host, _) = taken(host, &game(Some("box-a")), 3);
+        assert_eq!((host.tab(), ids(&host)), (Some(1), vec![1, 3]));
+    }
+
+    #[test]
+    fn of_several_tabs_that_wait_a_window_has_that_of_its_own_app() {
+        let waiting = || {
+            let mut host = on("https://news.test/", None);
+            host.tabs.open(page(2, "debian:supertuxkart"));
+            host.tabs.open(page(3, "debian:org.gimp.GIMP"));
+            host
+        };
+        assert_eq!(taken(waiting(), &game(Some("box-a")), 4).1, Some(Some(2)));
+        // One that calls itself something else is most likely what is being looked at.
+        let other = Window {
+            app: Some("stk-launcher".into()),
+            ..game(Some("box-a"))
+        };
+        assert_eq!(taken(waiting(), &other, 4).1, Some(Some(3)));
+        // One of another sandbox's has nothing waiting there, nor has one of nobody's in particular.
+        assert_eq!(taken(waiting(), &game(Some("box-b")), 4).1, None);
+        assert_eq!(taken(waiting(), &game(None), 4).1, None);
+        // A page that has the app itself waits for none.
+        let mut host = waiting();
+        for id in [2, 3] {
+            host.tabs.get_mut(id).expect("it is there").awaits = false;
+        }
+        assert_eq!(taken(host, &game(Some("box-a")), 4).1, None);
+    }
+
+    /// Discord's updater, then Discord.
+    #[test]
+    fn a_window_that_follows_another_of_its_app_stands_in_the_same_tab() {
+        let mut host = on("https://news.test/", None);
+        host.tabs
+            .open(Tab::standing(2, Program::App, 40, "Updater"));
+        let next = Window {
+            tab: Some(2),
+            ..game(Some("box-a"))
+        };
+        let (host, page_gone) = taken(host, &next, 5);
+        assert_eq!(page_gone, Some(None), "no page was there");
+        assert_eq!((ids(&host), host.tab()), (vec![1, 2], Some(2)));
+        let tab = host.tabs.get(2).expect("it is there");
+        assert_eq!(
+            (tab.window, tab.title.as_deref()),
+            (Some(41), Some("SuperTuxKart"))
+        );
+        // Closed meanwhile, it has none.
+        let mut host = host;
+        host.tabs.close(2);
+        assert_eq!(taken(host, &next, 6).1, None);
+    }
+
+    #[test]
+    fn an_app_is_known_by_what_its_program_calls_itself() {
+        assert!(is_app(Some("org.gimp.GIMP"), "debian:gimp"));
+        assert!(is_app(Some("discord"), "debian:discord"));
+        assert!(is_app(Some("debian:discord"), "debian:discord"));
+        assert!(!is_app(Some("discord"), "debian:gimp"));
+        assert!(!is_app(Some(""), "debian:"));
+        assert!(!is_app(None, "debian:gimp"));
     }
 
     #[test]

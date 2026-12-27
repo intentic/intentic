@@ -50,6 +50,8 @@ export type LocalBrowserTrouble = `gone` | `denied` | `locked` | `tooLarge` | `f
 
 export interface LocalBrowserTab {
     readonly id: number;
+    /** The id the strip has it by where it came in the place of another: still that one there, with something else in it. */
+    readonly key?: number;
     /** Empty for a new tab, which this page draws itself; `file:` of this computer's own, a folder's ending in `/`. */
     readonly url: string;
     readonly title?: string;
@@ -99,6 +101,8 @@ export interface LocalBrowserTab {
     /** It has no page: what fills its place is a window the screen of Intentic OS puts there (its shell/programs.rs), an `app`
      *  of a sandbox on this computer, This `computer` itself, or a `folder`'s. Its address names nothing to go to. */
     readonly program?: `app` | `computer` | `folder`;
+    /** A window of its app is on its way, and stands in it once it is there: a program's tab has none until then. */
+    readonly awaits?: boolean;
 }
 
 /** What a document is made of, as its page or its site gave it: text, of which nothing runs. */

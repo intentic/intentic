@@ -363,6 +363,15 @@ export const closeOwnWindow = (): void => {
     workDesktopWindow(`close`);
 };
 
+/** Says that the app this tab was opened for may have a window on this screen (Intentic OS): the tab is kept for that once this
+ *  page closes itself, and the window stands in it. Not `on`, the page has the app itself. An app older than this drops the verb,
+ *  and the tab goes. */
+export const awaitAppWindow = (on: boolean): void => {
+    if (desktopVersion() !== undefined) {
+        openDesktopLink(`intentic://window?do=awaits&value=${on ? 1 : 0}`);
+    }
+};
+
 export const raiseOwnWindow = (): void => {
     if (desktopVersion() === undefined) {
         window.focus();

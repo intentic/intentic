@@ -689,6 +689,10 @@ pub enum WindowVerb {
     /// A page of Intentic Browser's that took a sign-in and has nowhere to go with it (`window?do=signed-in`): its tab is
     /// the new tab it was asked for on again, with the person's sandboxes to choose from (browser/editor.rs `sign_in_ends`).
     SignedIn,
+    /// The page of an app in Intentic Browser saying that it opens that where a window of its own may come of it, or no longer
+    /// (`window?do=awaits&value=1|0`): on Intentic OS that window takes the page's tab, which `do=close` then leaves be until it
+    /// is there (browser/programs.rs). An older app drops the link, and closes the tab.
+    Awaits(bool),
 }
 
 /// Where `intentic://launcher` puts the reader down on this computer's face.
@@ -1406,6 +1410,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             "stay" => WindowVerb::Stay,
             "own-again" => WindowVerb::OwnAgain,
             "signed-in" => WindowVerb::SignedIn,
+            "awaits" => WindowVerb::Awaits(switch(Some(get("value")?))?),
             _ => return None,
         })),
         "window" => None,
@@ -2522,6 +2527,14 @@ L"}"#,
             ("intentic://window?do=stay", WindowVerb::Stay),
             ("intentic://window?do=own-again", WindowVerb::OwnAgain),
             ("intentic://window?do=signed-in", WindowVerb::SignedIn),
+            (
+                "intentic://window?do=awaits&value=1",
+                WindowVerb::Awaits(true),
+            ),
+            (
+                "intentic://window?do=awaits&value=0",
+                WindowVerb::Awaits(false),
+            ),
             (
                 "intentic://window?do=fullscreen&value=1",
                 WindowVerb::Fullscreen(true),

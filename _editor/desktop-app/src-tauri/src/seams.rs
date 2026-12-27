@@ -96,6 +96,8 @@ pub trait Browser: Sync {
     fn works(&self, _app: &AppHandle, _label: &str, verb: WindowVerb) -> Option<WindowVerb> {
         Some(verb)
     }
+    /// Page `label` waits for a window of the app it is of, or no longer.
+    fn awaits(&self, _app: &AppHandle, _label: &str, _on: bool) {}
     /// Whether page `label` closing is the browser's to do, and done.
     fn closes(&self, _app: &AppHandle, _label: &str) -> bool {
         false

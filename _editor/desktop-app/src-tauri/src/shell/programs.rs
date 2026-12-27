@@ -5,6 +5,10 @@
 //! Which windows are dialogs is sway's own word, given as one opens: it floats what has a parent or can have one size alone.
 //! That is kept with the window by a mark, since every window put in a tab floats from then on.
 //!
+//! What can have one size alone has a tab only while its program has no other window: many show a small one first (Discord's
+//! updater), and the one they are after takes that tab, whether it comes over the small one or once that is gone
+//! ([`Programs::passes`]).
+//!
 //! One that does not fill its tab's room stands in the middle of it, on the wallpaper. Sway puts it there itself while the
 //! window never takes another size, and leaves it in the corner once it does, saying nothing: so its size is looked at a
 //! little after it was told one. The first time it is told again, since an answer to an older size, come late, undoes the
@@ -80,6 +84,10 @@ pub(super) struct Known {
     pub pid: i64,
     /// The sandbox it is of, by the name `ic` has for that.
     pub slug: Option<String>,
+    /// What its program calls itself.
+    pub app: Option<String>,
+    /// It is a small one its program came up with, before any other ([`Programs::passes`]).
+    first: bool,
     trusted: bool,
     fullscreen: bool,
     /// As large as it came.
@@ -166,8 +174,9 @@ impl Programs {
         known.filter(|(_, known)| matches!(known.kind, Kind::Tab { .. }))
     }
 
-    /// Register a sandbox window on opening or on shell startup. None for one known already.
-    pub fn opened(&mut self, window: &Value) -> Option<()> {
+    /// Register a sandbox window on opening or on shell startup. None for one known already. `awaited`, a tab waits for a window
+    /// of that sandbox's: a small one of a program that has no other is what it waits for, and no dialog of another program's.
+    pub fn opened(&mut self, window: &Value, awaited: bool) -> Option<()> {
         let slug = slug_of(window)?;
         let id = window["id"].as_i64()?;
         let pid = window["pid"].as_i64()?;
@@ -186,12 +195,53 @@ impl Programs {
                 fixed: mark.ends_with(FIXED),
             },
             (None, None) if !floats => Kind::Tab { fixed: false },
-            (None, None) => match self.owner(pid, &slug) {
+            (None, None) => match self.owner(pid, (!awaited).then_some(&slug)) {
                 Some(of) => Kind::OverWindow(of),
                 None => Kind::Tab { fixed: true },
             },
         };
-        self.add(window, kind, Some(slug))
+        let first = in_tab.is_none() && kind == (Kind::Tab { fixed: true });
+        let has_room = kind == (Kind::Tab { fixed: false });
+        self.add(window, kind, Some(slug))?;
+        if has_room {
+            self.put_over(id, pid);
+        }
+        if let Some(known) = self.known.get_mut(&id) {
+            known.first = first;
+        }
+        Some(())
+    }
+
+    /// The small windows process `pid` has in tabs of their own stand over its `window` from now on, which has their place: as
+    /// they would had they come after it.
+    fn put_over(&mut self, window: i64, pid: i64) {
+        for (&id, known) in &mut self.known {
+            if known.pid != pid || known.kind != (Kind::Tab { fixed: true }) {
+                continue;
+            }
+            known.kind = Kind::OverWindow(window);
+            self.put.remove(&id);
+            self.told.remove(&id);
+            let mark = format!("unmark {IN_TAB}{id}{FIXED}, {}", known.mark(id));
+            self.marks.insert(id, mark);
+            let standing = self.fronts.values_mut().flat_map(|(_, windows)| windows);
+            for its in standing.filter(|standing| standing.window == id) {
+                its.window = window;
+            }
+        }
+    }
+
+    /// The windows that stand over `window`.
+    pub fn over(&self, window: i64) -> impl Iterator<Item = i64> + '_ {
+        let known = self.known.iter();
+        let over = known.filter(move |(_, known)| known.kind == Kind::OverWindow(window));
+        over.map(|(id, _)| *id)
+    }
+
+    /// Whether `window` may only have been on the way to the one its program is about, which comes some time after it closed.
+    pub fn passes(&self, window: i64) -> bool {
+        let known = self.known.get(&window);
+        known.is_some_and(|known| known.first && known.kind == Kind::Tab { fixed: true })
     }
 
     /// `window`, one of the app's own or of the browser's engine, is `kind`.
@@ -206,6 +256,8 @@ impl Programs {
             title: called(window),
             pid: window["pid"].as_i64()?,
             slug,
+            app: window["app_id"].as_str().map(str::to_string),
+            first: false,
             trusted: sandbox_tier(window) == Some(Tier::Trusted),
             fullscreen: window["fullscreen_mode"].as_i64().unwrap_or_default() != 0,
             size: (rect.width, rect.height),
@@ -218,14 +270,14 @@ impl Programs {
     }
 
     /// The window a dialog of process `pid`, or else of sandbox `slug`, stands over: the one of its last used.
-    fn owner(&self, pid: i64, slug: &str) -> Option<i64> {
+    fn owner(&self, pid: i64, slug: Option<&String>) -> Option<i64> {
         let used = |window: &i64| self.had_keys.iter().position(|had| had == window);
         let last = |is_its: &dyn Fn(&Known) -> bool| {
             let its = self.tabs().filter(|(_, known)| is_its(known));
             its.map(|(window, _)| window).max_by_key(used)
         };
         last(&|known| known.pid == pid)
-            .or_else(|| last(&|known| known.slug.as_deref() == Some(slug)))
+            .or_else(|| last(&|known| slug.is_some() && known.slug.as_ref() == slug))
     }
 
     /// `window` is called `title` now: whether that is news of one with a tab.
@@ -260,6 +312,7 @@ impl Programs {
         for (&id, known) in &mut self.known {
             if known.kind == Kind::OverWindow(window) {
                 known.kind = Kind::Tab { fixed: true };
+                known.first = false;
                 self.put.remove(&id);
                 self.marks.insert(
                     id,
@@ -467,6 +520,60 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Discord's updater, over which its own window comes.
+    #[test]
+    fn a_small_window_makes_way_for_the_one_its_program_is_about() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "floating_con", "home"), false);
+        assert!(programs.passes(41));
+        let place = Standing {
+            window: 41,
+            x: 0.0,
+            y: 80.0,
+            width: 1920.0,
+            height: 1000.0,
+        };
+        programs.stand("browser-1", vec![3], vec![place]);
+        programs.arrange(&strips(), |_| true);
+        programs.opened(&window(42, 7, "con", "home"), false);
+        assert_eq!(programs.over(42).collect::<Vec<_>>(), vec![41]);
+        let tabs = |programs: &Programs| programs.tabs().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(tabs(&programs), vec![42]);
+        assert!(!programs.passes(41), "that one is there already");
+        // At once in its place, and the small one over it.
+        let mut said = String::new();
+        programs.arrange(&strips(), |command| {
+            said = command.to_string();
+            true
+        });
+        assert!(said.contains("resize set 1920 px 1000 px"), "{said}");
+        assert!(
+            said.contains(
+                "[con_id=41] unmark intentic-tab-41-fixed, mark --add intentic-over-41-42"
+            ),
+            "{said}"
+        );
+        assert!(!programs.gone(41), "it has no tab any more");
+        assert_eq!(tabs(&programs), vec![42]);
+    }
+
+    #[test]
+    fn a_small_window_is_on_the_way_to_another_only_where_its_program_came_up_with_it() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"), false);
+        programs.opened(&window(51, 7, "floating_con", "home"), false);
+        assert!(!programs.passes(41));
+        assert!(!programs.passes(51));
+        programs.gone(41);
+        assert!(!programs.passes(51), "a question that outlived its window");
+        // Of another program, it is a dialog of what is there, unless one is waited for.
+        programs.opened(&window(42, 8, "con", "home"), false);
+        programs.opened(&window(52, 9, "floating_con", "home"), false);
+        programs.opened(&window(53, 10, "floating_con", "home"), true);
+        assert!(!programs.passes(52));
+        assert!(programs.passes(53));
+    }
+
     fn window(id: i64, pid: i64, kind: &str, slug: &str) -> Value {
         json!({
             "id": id, "pid": pid, "type": kind, "name": format!("Window {id}"), "marks": [],
@@ -517,9 +624,11 @@ mod tests {
     #[test]
     fn a_program_is_over_its_tabs_room_and_out_of_sight_behind_another() {
         let mut programs = Programs::default();
-        assert!(programs.opened(&window(41, 7, "con", "home")).is_some());
+        assert!(programs
+            .opened(&window(41, 7, "con", "home"), false)
+            .is_some());
         assert_eq!(
-            programs.opened(&window(41, 7, "con", "home")),
+            programs.opened(&window(41, 7, "con", "home"), false),
             None,
             "known"
         );
@@ -550,7 +659,7 @@ mod tests {
     fn a_divider_moves_neighbours_in_one_request_without_moving_them_between_workspaces() {
         let mut programs = Programs::default();
         for id in 41..=43 {
-            programs.opened(&window(id, 7, "con", "home"));
+            programs.opened(&window(id, 7, "con", "home"), false);
         }
         let panes = |left: f64| {
             vec![
@@ -575,7 +684,7 @@ mod tests {
     #[test]
     fn a_failed_request_retries_the_mark_and_placement_together() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
         assert!(!programs.arrange(&strips(), |_| false));
         assert!(programs.seen(41).is_none());
@@ -588,7 +697,7 @@ mod tests {
     #[test]
     fn a_fullscreen_window_takes_the_latest_pane_only_on_exit() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         programs.stand("browser-1", vec![1, 2, 3], vec![standing(41, 0.0, 635.0)]);
         arrange(&mut programs);
         programs.fullscreen(41, true);
@@ -602,13 +711,13 @@ mod tests {
     #[test]
     fn a_dialog_stands_over_the_window_it_is_of_and_goes_with_it() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
-        programs.opened(&window(42, 8, "con", "home"));
-        programs.opened(&window(43, 9, "con", "lab"));
+        programs.opened(&window(41, 7, "con", "home"), false);
+        programs.opened(&window(42, 8, "con", "home"), false);
+        programs.opened(&window(43, 9, "con", "lab"), false);
         programs.has_keys(42);
         // By its process, and by its sandbox where that has none: the one used last.
-        programs.opened(&window(51, 7, "floating_con", "home"));
-        programs.opened(&window(52, 99, "floating_con", "home"));
+        programs.opened(&window(51, 7, "floating_con", "home"), false);
+        programs.opened(&window(52, 99, "floating_con", "home"), false);
         let kind = |programs: &Programs, id: i64| programs.get(id).unwrap().kind.clone();
         assert_eq!(kind(&programs, 51), Kind::OverWindow(41));
         assert_eq!(kind(&programs, 52), Kind::OverWindow(42));
@@ -643,7 +752,7 @@ mod tests {
     #[test]
     fn a_window_of_one_size_that_is_nobodys_dialog_stands_in_the_middle_of_a_tab() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "floating_con", "home"));
+        programs.opened(&window(41, 7, "floating_con", "home"), false);
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
         arrange(&mut programs);
         let (_, rect) = programs.seen(41).unwrap();
@@ -659,7 +768,7 @@ mod tests {
     #[test]
     fn a_window_that_does_not_fill_its_tab_is_told_again_and_then_stands_in_the_middle() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
         arrange(&mut programs);
         let at = |programs: &Programs| programs.seen(41).map(|(_, rect)| (rect.x, rect.y));
@@ -690,7 +799,7 @@ mod tests {
     #[test]
     fn a_window_larger_than_its_tab_is_told_again_and_then_left_at_its_corner() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
         arrange(&mut programs);
         programs.sized(41, (1000, 1078), &strips());
@@ -710,9 +819,9 @@ mod tests {
     #[test]
     fn a_window_that_kept_its_size_is_told_the_next_room_whole() {
         let mut programs = Programs::default();
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         // One of its own size alone is in the middle anyhow, and told no other.
-        programs.opened(&window(42, 8, "floating_con", "lab"));
+        programs.opened(&window(42, 8, "floating_con", "lab"), false);
         let small = |programs: &mut Programs| {
             for window in [41, 41, 42] {
                 programs.sized(window, (300, 400), &strips());
@@ -761,14 +870,14 @@ mod tests {
         let mut programs = Programs::default();
         let mut ordinary = window(42, 8, "con", "lab");
         ordinary["sandbox_engine"] = json!("dev.intentic.sandbox");
-        programs.opened(&window(41, 7, "con", "home"));
+        programs.opened(&window(41, 7, "con", "home"), false);
         arrange(&mut programs);
         for (window, is_bare) in [
             (window(43, 9, "con", "home"), true),
             (window(51, 7, "floating_con", "home"), false),
             (ordinary, false),
         ] {
-            programs.opened(&window).unwrap();
+            programs.opened(&window, false).unwrap();
             let command = arrange(&mut programs);
             assert_eq!(command.contains(", border none"), is_bare, "{command}");
         }
@@ -779,7 +888,7 @@ mod tests {
         let mut programs = Programs::default();
         let mut popup = window(61, 3, "floating_con", "");
         popup["sandbox_engine"] = Value::Null;
-        assert_eq!(programs.opened(&popup), None, "it is no sandbox's");
+        assert_eq!(programs.opened(&popup, false), None, "it is no sandbox's");
         let kind = Kind::OverTab {
             strip: "browser-1".into(),
             tab: 5,
@@ -803,14 +912,14 @@ mod tests {
         };
         let tab = marked(window(41, 7, "floating_con", "home"), "intentic-tab-41");
         let over = marked(window(51, 7, "floating_con", "home"), "intentic-over-51-41");
-        programs.opened(&over);
-        programs.opened(&tab);
+        programs.opened(&over, false);
+        programs.opened(&tab, false);
         let fixed = window(43, 9, "floating_con", "home");
         let mut first = Programs::default();
-        first.opened(&fixed).unwrap();
+        first.opened(&fixed, false).unwrap();
         let said = arrange(&mut first);
         assert!(said.contains("mark --add intentic-tab-43-fixed"), "{said}");
-        programs.opened(&marked(fixed, "intentic-tab-43-fixed"));
+        programs.opened(&marked(fixed, "intentic-tab-43-fixed"), false);
         assert_eq!(programs.get(41).unwrap().kind, Kind::Tab { fixed: false });
         assert_eq!(programs.get(43).unwrap().kind, Kind::Tab { fixed: true });
         assert_eq!(programs.get(51).unwrap().kind, Kind::OverWindow(41));
