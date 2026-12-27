@@ -17332,6 +17332,7 @@
         "lockedFile": {
             "agentSettings": "Ajustes del agente",
             "holds": {
+                "apps": "los ajustes y los inicios de sesión de las apps instaladas en este sandbox",
                 "auth": "los inicios de sesión de los agentes con sus proveedores, además de los almacenes de tus conexiones y los ajustes de tus extensiones",
                 "browser": "los perfiles de navegador en los que tu agente tiene la sesión iniciada",
                 "capabilities": "la lista de cuentas, ordenadores y servicios a los que puede acceder este sandbox, a través de los cuales actúa el agente",

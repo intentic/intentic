@@ -17332,6 +17332,7 @@
         "lockedFile": {
             "agentSettings": "Paramètres de l'agent",
             "holds": {
+                "apps": "les réglages et les connexions des apps installées dans ce sandbox",
                 "auth": "les connexions des agents à leurs fournisseurs, ainsi que les coffres derrière vos connexions et les réglages de vos extensions",
                 "browser": "les profils de navigateur sur lesquels votre agent est connecté",
                 "capabilities": "la liste des comptes, ordinateurs et services que ce sandbox peut atteindre, à travers lesquels l'agent agit",

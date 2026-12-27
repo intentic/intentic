@@ -16353,6 +16353,7 @@
         "lockedFile": {
             "agentSettings": "Ustawienia agenta",
             "holds": {
+                "apps": "ustawienia i logowania aplikacji zainstalowanych w tym sandboxie",
                 "auth": "logowania agentów u ich dostawców oraz sejfy stojące za Twoimi połączeniami i ustawieniami rozszerzeń",
                 "browser": "profile przeglądarki, w których Twój agent jest zalogowany",
                 "capabilities": "listę kont, komputerów i usług, do których ten sandbox może sięgać i przez które działa agent",

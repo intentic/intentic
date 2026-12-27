@@ -78,6 +78,7 @@ const locked = (): Record<string, LockedFile> => ({
         holds: t(`workspace.lockedFile.holds.browser`),
         manage: { label: t(`shared.browsers`), to: here(page.browsers()) },
     },
+    "local/apps": { subject: `${STATE_DIR}/local/apps`, holds: t(`workspace.lockedFile.holds.apps`) },
     ".git": { subject: `.git`, holds: t(`workspace.lockedFile.holds.git`) },
 });
 
