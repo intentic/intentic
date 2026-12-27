@@ -220,7 +220,7 @@ export const holdFor = async (
         return admission;
     }
     defaults.claimShort();
-    return { ...admission, startedShort: true };
+    return admission;
 };
 
 /* HELD WORK OF DIFFERENT FAN-OUTS TAKES TURNS FOR ROOM (2026-11-25, the shinobi-society audit). Held work was judged

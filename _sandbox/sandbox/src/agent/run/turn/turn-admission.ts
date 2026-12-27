@@ -8,6 +8,7 @@ import type { BeginRefusal, BeginTurn } from "../../../conversations/actor/conve
 import { type LiveRun, liveRunOf, turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { type Booking, holdOf, type QueuedItem, together, waitingOf } from "../../../conversations/actor/conversation-queue.js";
 import { AFTER_RUNNING_TURN, goesFirst, heldBehindLimit, releaseHeldBy } from "../../../conversations/queue-waits.js";
+import { memoryRefused } from "../../../conversations/actor/next/conversation-next.js";
 import { cardsParkedOn } from "../../../conversations/actor/parked-cards.js";
 import { conversationProfile } from "../../../conversations/registry/agents-store.js";
 import { onStandingPick } from "../../../conversations/registry/pick/standing-pick.js";
@@ -194,6 +195,12 @@ const turnOf = (services: Services, batch: readonly QueuedItem[]): Turn => {
     };
 };
 
+// Whether what the queue holds was turned away for memory, which its refusal said: a person who lets it go, by its press
+// or by saying more, has been told what starting now risks, and is not asked again (TurnInput.pressed). Read before the
+// change that ends the hold.
+const toldOfMemory = (daemon: Pick<Services, "agents" | "conversations">, conversationId: string): true | undefined =>
+    holdOf(daemon.conversations.queued(conversationId)) === "refused" && memoryRefused(daemon.agents.entry(conversationId)?.ending) ? true : undefined;
+
 // The sandbox's words a conversation archived since they were queued: dropped, since only a person reopens it.
 const dropArchived = (daemon: Services, conversationId: string, batch: readonly QueuedItem[]): void => {
     for (const item of batch) {
@@ -277,8 +284,8 @@ export const createAdmission = (
 
     // The next of the queue out: its head said into the live turn where that turn takes words, else one turn of what rides
     // together. Booked messages stay where they are, for their own time. Answers what it delivered, by message id;
-    // undefined when nothing could go.
-    const step = async (conversationId: string): Promise<ReadonlyMap<string, MessageReceipt> | undefined> => {
+    // undefined when nothing could go. `pressed`: a person let them go, told memory was short (toldOfMemory).
+    const step = async (conversationId: string, pressed?: true): Promise<ReadonlyMap<string, MessageReceipt> | undefined> => {
         const daemon = services();
         const items = waitingOf(daemon.conversations.queued(conversationId));
         const [head] = items;
@@ -302,12 +309,13 @@ export const createAdmission = (
         }
         const batch = together(items);
         const person = batch[0]?.voice === "person";
-        let run = await startWith(batch, turnOf(daemon, batch));
+        const started = (): Promise<string | BeginRefusal> => startWith(batch, { ...turnOf(daemon, batch), ...opt("pressed", pressed) });
+        let run = await started();
         // A person's words reopen an archived conversation, as they did at the door they were sent through: one booked
         // for later was archived since (the aged sweep, an older editor), and its time is that person's say-so too.
         if (run === "archived" && person) {
             await daemon.agents.clearArchived([conversationId]);
-            run = await startWith(batch, turnOf(daemon, batch));
+            run = await started();
         }
         if (run === "archived") {
             // Never a person's words: they stay in the queue, for whoever opens the conversation to find.
@@ -326,11 +334,11 @@ export const createAdmission = (
     };
 
     // Everything of the queue that can go out now, by message id.
-    const deliver = async (conversationId: string): Promise<Map<string, MessageReceipt>> => {
+    const deliver = async (conversationId: string, pressed?: true): Promise<Map<string, MessageReceipt>> => {
         dropHaltedWords(services(), conversationId);
         const delivered = new Map<string, MessageReceipt>();
         while (!held(conversationId)) {
-            const stepped = await step(conversationId);
+            const stepped = await step(conversationId, pressed);
             if (stepped === undefined) {
                 break;
             }
@@ -396,8 +404,10 @@ export const createAdmission = (
         if (now !== undefined) {
             return now;
         }
+        // Only a person's words let a hold go (conversation-queue.ts joined).
+        const pressed = item.voice === "person" ? toldOfMemory(services(), conversationId) : undefined;
         services().conversations.send(conversationId, { kind: "queue-joined", item });
-        const delivered = await deliver(conversationId);
+        const delivered = await deliver(conversationId, pressed);
         kept(conversationId, delivered);
         return delivered.get(item.id) ?? { delivered: "queued" };
     };
@@ -500,8 +510,9 @@ export const createAdmission = (
         release: ({ conversationId, routing, ids }) =>
             inTurn(conversationId, async () => {
                 const daemon = services();
+                const pressed = toldOfMemory(daemon, conversationId);
                 daemon.conversations.send(conversationId, { kind: "queue-released", ...opt("routing", routing), ...opt("ids", ids) });
-                const delivered = await deliver(conversationId);
+                const delivered = await deliver(conversationId, pressed);
                 kept(conversationId, delivered);
                 const run = [...delivered.values()].find((receipt) => receipt.delivered === "started")?.run;
                 const why = run === undefined ? releaseHeldBy(daemon.conversations, conversationId) : undefined;

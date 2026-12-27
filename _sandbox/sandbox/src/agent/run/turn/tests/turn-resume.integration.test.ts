@@ -1508,7 +1508,11 @@ test("a kept turn sent by a person's press says so, and says it once", async () 
         await fireHeldResume(driven, "c1", undefined, byPerson);
         await settle(services, "c1");
     }
-    expect(turns.map((turn) => [turn.unattended, turn.pressed])).toEqual([[true, true], [true, undefined]]);
+    // A spent allowance's hold told its person nothing of memory, so their Continue is warned of it as any message is.
+    hold(services, limit());
+    await fireHeldResume(driven, "c1", undefined, true);
+    await settle(services, "c1");
+    expect(turns.map((turn) => [turn.unattended, turn.pressed])).toEqual([[true, true], [true, undefined], [undefined, undefined]]);
 });
 
 // Whether to go past a memory hold, a dead credential or a missing model is a person's call, never a clock's; and whether

@@ -446,19 +446,20 @@ const ROOM_WAIT_STATUS = "memory-wait";
 
 // Work nobody is waiting on is held here until there is room, its chat saying so; a child the budget already admitted is
 // not judged again. A turn due at a moment (an automation's fire) waits until its own latest moment rather than the
-// door's ten minutes. One a person pressed to send goes now, with what room there is: they read what it risks on the press.
+// door's ten minutes. One a person pressed to send goes now, with what room there is, whoever started it: they read what it
+// risks on the press, and a press that is refused for the same reason again reads as broken.
 const admitTurn = async (
     services: Pick<TurnFactsDeps, "conversations" | "resources">,
     input: RoutedTurn,
     context: TurnContext,
 ): ReturnType<TurnFactsDeps["resources"]["admit"]> => {
     const asked = { workload: "agentRuntime", owner: input.conversationId, actor: input.actor, ...opt("dueAt", input.due?.at) } as const;
+    // A press is a person waiting on it, on a turn nobody watched until then too.
+    if (input.pressed === true) {
+        return services.resources.admit({ ...asked, attended: true, goAhead: true });
+    }
     if (input.unattended !== true) {
         return services.resources.admit({ ...asked, attended: true });
-    }
-    if (input.pressed === true) {
-        const admission = await services.resources.admit({ ...asked, attended: false, wait: { deadlineMs: 0, startsShort: () => true } });
-        return admission.verdict === "refuse" && admission.startedShort === true ? { verdict: "run", waitedMs: admission.waitedMs } : admission;
     }
     const deadlineMs = input.due === undefined ? undefined : Math.max(0, input.due.latestAt - Date.now());
     const say = (text: string | null): void => liveRunOf(services.conversations, input.conversationId)?.push({ kind: "agent_status", key: ROOM_WAIT_STATUS, text });

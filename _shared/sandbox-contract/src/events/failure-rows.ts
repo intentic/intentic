@@ -64,10 +64,11 @@ const stoppedPartwayRow = (said: FailureSaid, switchModel: boolean): FailureRow 
 // stall names none and raising one would not clear it.
 const memoryPress = (event: ErrorFrame): "sendAnyway" | "sandboxMemory" => (event.memory === undefined ? "sendAnyway" : "sandboxMemory");
 
-// A memory hold is asked once and never again that spell (resource-budget.ts), so the next send always runs. A turn the
-// sandbox started itself (a fix press, a peer's message, an approved action, a re-run) was never in a composer: its
-// message stays above, and the press asks the sandbox to run the turn it kept rather than sending a queue that holds
-// nothing. So for one nobody watches too, as long as the sandbox kept it (`held`); one it did not is over.
+// A memory hold is asked once: a person who lets it go has been told, so the next send always runs, however memory moved
+// in between (the sandbox's turn-facts.ts admitTurn). A turn the sandbox started itself (a fix press, a peer's message, an
+// approved action, a re-run) was never in a composer: its message stays above, and the press asks the sandbox to run the
+// turn it kept rather than sending a queue that holds nothing. So for one nobody watches too, as long as the sandbox kept
+// it (`held`); one it did not is over.
 const heldRow = (event: ErrorFrame): FailureRow => {
     const unattended = event.unattended === true;
     const memory = event.code === "sandbox-memory-low";

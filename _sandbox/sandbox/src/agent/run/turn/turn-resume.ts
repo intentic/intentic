@@ -29,7 +29,7 @@ import { type HeldRecord, windowShut } from "../../../conversations/actor/conver
 import { heldReopen, sendableAt } from "../../../conversations/actor/limit-booking.js";
 import { climbsLadder, heldProvider, outageRetryAt, stopRungAt } from "../../../conversations/actor/next/retry-booking.js";
 import { carryingOn, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
-import { roomRefusal } from "../../../conversations/actor/next/conversation-next.js";
+import { memoryRefused, roomRefusal } from "../../../conversations/actor/next/conversation-next.js";
 import { opt } from "../../../opt.js";
 import { parentOf } from "../../subagents/child-records.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
@@ -65,10 +65,9 @@ import { withSaid } from "./unsent/carried-words.js";
 // Destructure-then-add so a press onto another runtime leaves none of the old runtime's fields standing. A hand pick is
 // this press's own word or nobody's: the held copy's (`accountPicked`) is the word of the press that was refused, and
 // carried into the re-run it would send a plain Continue straight back onto the account that had just refused it
-// (turn-facts.ts accountRouteOf), so only a press naming the account by hand forces it again. Nor is the held copy's
-// `pressed` this re-run's: fireHeldResume and carryOnTurn say it anew for a person's.
+// (turn-facts.ts accountRouteOf), so only a press naming the account by hand forces it again.
 const reroutedInput = (input: ConversationTurn, routing: ResumeRouting | undefined): ConversationTurn => {
-    const { accountPicked: _picked, pressed: _pressed, ...held } = input;
+    const { accountPicked: _picked, ...held } = input;
     if (routing === undefined) {
         return held;
     }
@@ -214,6 +213,12 @@ const pressable = (held: HeldTurn, routing: ResumeRouting | undefined): boolean 
     return routing !== undefined && (routing.agent !== withRuntimeDefaults(held.input).agent || (routing.model !== undefined && routing.model !== held.input.model));
 };
 
+// What a person's press on a hold says to the memory door (TurnInput.pressed): go now, where the refusal told them memory is
+// short, or where nobody watches the turn and it would otherwise wait there. A hold on anything else (a spent allowance,
+// an outage) told them nothing of memory, so theirs is warned of it as any turn they send is.
+const pressPast = (services: Pick<Services, "agents">, { input }: HeldTurn, byPerson: true | undefined): { readonly pressed?: true } =>
+    opt("pressed", input.unattended === true || memoryRefused(services.agents.entry(input.conversationId)?.ending) ? byPerson : undefined);
+
 // Undefined when nothing a press answers for is held (`pressable`), a turn runs, or the conversation is archived (a
 // person's press reopens it at its route first).
 export const fireHeldResume = async (
@@ -226,7 +231,7 @@ export const fireHeldResume = async (
     if (held === undefined || !pressable(held, routing)) {
         return undefined;
     }
-    const started = await services.turns.start({ ...rerunOf(services, held, routing), ...opt("pressed", byPerson) });
+    const started = await services.turns.start({ ...rerunOf(services, held, routing), ...pressPast(services, held, byPerson) });
     return typeof started === "string" ? undefined : started;
 };
 
@@ -255,7 +260,7 @@ export const carryOnTurn = async (
     const started = await services.turns.start(
         held === undefined
             ? { ...rest, prompt: CONTINUATION_NOTE, resume: "continued", ...opt("sessionId", sessionFor(services, turn)) }
-            : { ...rerunOf(services, held, { ...routingAsked(turn), ...how }), ...opt("pressed", byPerson) },
+            : { ...rerunOf(services, held, { ...routingAsked(turn), ...how }), ...pressPast(services, held, byPerson) },
     );
     return started === "busy" || started === "archived" ? undefined : started;
 };
@@ -266,8 +271,9 @@ const resumedTurn = (
     failure: { readonly input: ConversationTurn; readonly sessionId?: string | undefined },
     { reason, fresh, restate, tail }: RerunNote,
 ): ConversationTurn => {
-    // Dropped: the carried session for `fresh`, the old cut (before the work since), and an asked `startFresh` once a session opened.
-    const { sessionId: carried, resumeAt: _cut, startFresh, ...rest } = failure.input;
+    // Dropped: the carried session for `fresh`, the old cut (before the work since), an asked `startFresh` once a session
+    // opened, and the word of the press that sent it last: a re-run is nobody's press until its caller says it is.
+    const { sessionId: carried, resumeAt: _cut, pressed: _pressed, startFresh, ...rest } = failure.input;
     const sessionId = fresh === true ? undefined : (failure.sessionId ?? carried);
     const resume = restate === true ? reason : (failure.input.resume ?? reason);
     // The tail belongs to this re-run's own note; a note the prompt already carries keeps its own words.

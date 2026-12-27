@@ -24,7 +24,10 @@ import { memoryProviderRefusalStore } from "../../usage/provider-refusals.js";
 import { memorySeats } from "../providers/claude/claude-seats.testing.js";
 import { withHoldouts } from "../run/decide/experiments.testing.js";
 import { ROOM_SETTLE_MS } from "../run/turn/holds/room-holds.js";
+import { memoryReading } from "../run/turn/turn-plan.testing.js";
 import { createTurnResumeScheduler } from "../run/turn/turn-resume.js";
+import type { MemoryReading } from "@intentic/constants/memory-room";
+import { createResourceBudget } from "../../workload/resource-budget.js";
 
 // The agent routes over the daemon's HTTP surface, as the browser drives them.
 
@@ -711,6 +714,98 @@ describe("words said into a turn before it is turned away for memory", () => {
         expect(rows[0]?.text).toBe("Nightly sweep.");
         await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-second" }], paused: "refused" }), SETTLES);
         expect((await cardOf(client, conversationId))?.next).toEqual({ kind: "room" });
+    });
+});
+
+// radio-d48f, 2026-12-27: a peer's message was turned away for memory, its owner pressed Send anyway, and it was turned away
+// again. The warning is forgotten at the first reading with room, and memory that comes and goes has one between any two
+// presses. Over the daemon's own gate, so each press meets the door it met then.
+describe("a press on what was held for memory goes, though memory had room for a moment and is short again", () => {
+    const SHORT = memoryReading(10, 9.5);
+    const ROOMY = memoryReading(10, 2);
+    const flickering = (first: MemoryReading = SHORT, refusal?: Extract<AgentEvent, { kind: "error" }>["code"]) => {
+        let reading = first;
+        let at = 0;
+        // Every look is a new reading: the clock moves past what a reading is reused for.
+        const resources = createResourceBudget({ read: async () => reading, now: () => (at += 1_100), sampleMs: 0 });
+        const prompts: string[] = [];
+        const daemon = services({
+            resources,
+            async *agent(request) {
+                prompts.push(request.spec.prompt);
+                if (refusal !== undefined && prompts.length === 1) {
+                    yield { kind: "error", code: refusal, message: "Refused at the door." };
+                }
+                yield { kind: "done" };
+            },
+        });
+        const client = clientFor(createApp(daemon));
+        return {
+            client,
+            daemon,
+            prompts,
+            turnedAway: (conversationId: string, code: string): Promise<void> =>
+                waitFor(() => {
+                    expect(daemon.conversations.running(conversationId)).toBe(false);
+                    expect(daemon.agents.entry(conversationId)?.ending).toMatchObject({ kind: "failed", code });
+                }, SETTLES),
+            // Room for a moment, seen by somebody else's work, then none.
+            flicker: async (): Promise<void> => {
+                reading = ROOMY;
+                expect((await resources.admit({ workload: "agentRuntime", attended: true, actor: "somebody-else" })).verdict).toBe("run");
+                reading = SHORT;
+            },
+        };
+    };
+
+    it("a turn the sandbox kept, a peer's message", async () => {
+        const { client, daemon, prompts, turnedAway, flicker } = flickering();
+        const conversationId = "conv-peer";
+        await daemon.turns.say({ voice: "agent", turn: { prompt: "The disk is clean.", conversationId, actor: "agent:sub-delta" } });
+        await turnedAway(conversationId, "sandbox-memory-low");
+        expect(prompts).toEqual([]);
+
+        await flicker();
+        await client.agent.resume({ conversationId });
+        await waitFor(() => expect(prompts).toEqual([expect.stringContaining("The disk is clean.")]), SETTLES);
+    });
+
+    it.each([
+        ["Send anyway under them", (client: Client, conversationId: string) => client.agent.queueResume({ conversationId, ids: ["m-first"] }), "fix the pipeline"],
+        [
+            "another message, which says to send them too",
+            (client: Client, conversationId: string) => client.agent.run({ prompt: "go ahead", conversationId, isolated: true, messageId: "m-again" }),
+            "fix the pipeline\n\ngo ahead",
+        ],
+    ] as const)("a person's own words, let go by %s", async (_press, press, sent) => {
+        const { client, prompts, turnedAway, flicker } = flickering();
+        const conversationId = "conv-words";
+        await runAgentTurn(client, { prompt: "fix the pipeline", conversationId, isolated: true, messageId: "m-first" });
+        await turnedAway(conversationId, "sandbox-memory-low");
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-first" }], paused: "refused" }), SETTLES);
+        expect(prompts).toEqual([]);
+
+        await flicker();
+        await press(client, conversationId);
+        await waitFor(() => expect(prompts).toEqual([expect.stringContaining(sent)]), SETTLES);
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [] }), SETTLES);
+    });
+
+    // They were told of a model, not of memory: the press has read nothing of what starting now risks.
+    it("but words held for another reason are still told once that memory is short", async () => {
+        const { client, prompts, turnedAway, flicker } = flickering(ROOMY, "model-unavailable");
+        const conversationId = "conv-model";
+        await runAgentTurn(client, { prompt: "fix the pipeline", conversationId, isolated: true, messageId: "m-first" });
+        await turnedAway(conversationId, "model-unavailable");
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ paused: "refused" }), SETTLES);
+
+        await flicker();
+        await client.agent.queueResume({ conversationId });
+        await turnedAway(conversationId, "sandbox-memory-low");
+        expect(prompts).toHaveLength(1);
+        await waitFor(async () => expect(await queueOf(client, conversationId)).toMatchObject({ items: [{ id: "m-first" }], paused: "refused" }), SETTLES);
+        await client.agent.queueResume({ conversationId });
+        await waitFor(() => expect(prompts).toHaveLength(2), SETTLES);
     });
 });
 

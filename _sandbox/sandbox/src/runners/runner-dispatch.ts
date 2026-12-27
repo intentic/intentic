@@ -17,6 +17,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { mainBranchOf } from "../git/agent-refs.js";
 import type { ConversationWorktree,AgentWorktrees } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
+import type { RoutedTurn } from "../seams/turn-starter.js";
 import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { unreachedOn } from "./sign-ins/reach.js";
@@ -352,7 +353,7 @@ export interface FollowedLine {
 // What the runner is handed for this turn: the dispatch's residue, attachments inline.
 const runnerTurnOf = async (
     services: DispatchServices,
-    input: RoutedAgentTurn & { conversationId: string },
+    input: RoutedTurn,
     branch: string,
     child: (() => Promise<DispatchedChild>) | undefined,
 ): Promise<RunnerTurn> => {
@@ -375,6 +376,7 @@ const runnerTurnOf = async (
         ...opt("childNote", told?.note),
         ...opt("resultSchema", told?.resultSchema),
         ...opt("worktreeBase", told?.worktreeBase),
+        ...opt("pressed", input.pressed),
         // The runner's running token totals come as `spend` frames, which book a turn its runner's restart cut short
         // (agent/run/settle/runner-spend.ts); a runner older than the field sends none, as before.
         relaySpend: true,
@@ -463,7 +465,7 @@ async function* prepareRunner(at: {
 const carriedTurn = async (
     services: DispatchServices,
     at: {
-        readonly input: RoutedAgentTurn & { conversationId: string };
+        readonly input: RoutedTurn;
         readonly branch: string;
         readonly child: (() => Promise<DispatchedChild>) | undefined;
         readonly letGo: RunnerLetGo;
@@ -491,7 +493,7 @@ const carriedTurn = async (
 async function* runCarryingOn(
     at: Parameters<typeof prepareRunner>[0],
     turnOf: {
-        readonly input: RoutedAgentTurn & { conversationId: string };
+        readonly input: RoutedTurn;
         readonly child: (() => Promise<DispatchedChild>) | undefined;
         readonly live: RelayFrame;
         readonly signal: AbortSignal | undefined;
@@ -538,7 +540,7 @@ async function* runCarryingOn(
 
 export async function* dispatchRemoteTurn(
     services: DispatchServices,
-    input: RoutedAgentTurn & { conversationId: string },
+    input: RoutedTurn,
     runnerId: string,
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,

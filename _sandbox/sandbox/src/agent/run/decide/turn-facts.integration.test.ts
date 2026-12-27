@@ -60,13 +60,16 @@ test("a held turn reads nothing past the memory gate, and its chat says what it 
     expect(await said()).toEqual([expect.stringMatching(/^Waiting for memory: .+ It starts by itself as soon as there is room\.$/), null]);
 });
 
-// The press on a kept turn's card says "send anyway": it goes now, where the same turn unpressed would wait at the door
-// for ten minutes and be turned away again.
-test("a background turn a person pressed to send starts on short memory, without waiting", async () => {
+// The press says "send anyway": it goes now, where the same turn unpressed would wait at the door for ten minutes and be
+// turned away again, or, one its sender is there for, be turned away as if memory had never been mentioned.
+test.each([
+    ["a background turn", { unattended: true }],
+    ["a turn whose sender is there, or a peer's message", {}],
+])("%s a person pressed to send starts on short memory, without waiting", async (_whose, whose) => {
     const { conversations, said } = waitingRun();
     const services = servicesWith({ conversations, resources: budgetOn(memoryReading(16, 15), { waitDeadlineMs: 60_000 }) });
 
-    admitted(await gatherTurnFacts(services, turn({ conversationId: "c-waiting", unattended: true, pressed: true }), context));
+    admitted(await gatherTurnFacts(services, turn({ conversationId: "c-waiting", ...whose, pressed: true }), context));
     expect(await said()).toEqual([]);
 });
 

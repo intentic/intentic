@@ -153,6 +153,11 @@ export interface AdmitRequest {
     readonly owner?: string | undefined;
     // Who is asking, for the once-a-spell warning; "" when the daemon cannot name them.
     readonly actor?: string | undefined;
+    // An attended request its person was already told is short of memory, and pressed to start all the same: admitted
+    // whatever is short, its price held. The warning alone cannot say so, since it is forgotten at the first reading with
+    // room: memory that comes and goes had one between a refusal and its press, and the press was refused as a first ask
+    // (2026-12-27).
+    readonly goAhead?: boolean;
     readonly where?: WorkPlace;
     // A toolchain command priced by its named shape (SIZE_BYTES in @intentic/constants/memory-room) instead of its class.
     readonly size?: RoomSize | undefined;
@@ -206,12 +211,10 @@ export type Admission =
           readonly message: string;
           readonly memory?: ShortMemory;
           readonly waitedMs: number;
-          // Held work only: what was still short when its hold ended, without the sentence around it, whether waiting had
-          // stopped helping by then (memory-room.mjs `stuckWait`), and whether its caller starts it anyway, its price held
-          // for it (`startsShort`).
+          // Held work only: what was still short when its hold ended, without the sentence around it, and whether waiting had
+          // stopped helping by then (memory-room.mjs `stuckWait`).
           readonly diagnosis?: string;
           readonly stuck?: boolean;
-          readonly startedShort?: boolean;
       };
 
 export { heldOff } from "./room-wait-queue.js";
@@ -742,7 +745,7 @@ export const createResourceBudget = ({
         if (judged.verdict === "refuse") {
             // Keyed by person: one member's choice to go ahead does not answer for another who has not been told.
             const who = request.actor ?? "";
-            if (warned.has(who)) {
+            if (request.goAhead === true || warned.has(who)) {
                 personTold.get(who)?.();
                 personTold.delete(who);
                 claim(request, taken);

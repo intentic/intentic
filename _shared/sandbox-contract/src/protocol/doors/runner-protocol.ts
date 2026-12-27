@@ -471,6 +471,9 @@ export const RunnerTurnSchema = z.object({
     // short by; set by a parent that reads them. A parent older than this field cannot read the frame and is sent none;
     // a runner older than it ignores it and sends none, as before.
     relaySpend: z.boolean().optional(),
+    // A person was told memory is short and pressed to send it all the same: the runner's own memory door, which is the one
+    // that judges a turn placed there, lets it through. A runner older than this field ignores it and may ask again.
+    pressed: z.literal(true).optional(),
 });
 export type RunnerTurn = z.infer<typeof RunnerTurnSchema>;
 

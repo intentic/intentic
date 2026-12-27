@@ -29,6 +29,7 @@ import { sweepArtifactsHome } from "./held-turns/runner-artifacts.js";
 import type { RunnerLinkLost } from "./held-turns/runner-relay.js";
 import { type DispatchedChild, dispatchRemoteTurn, type DispatchServices, RUNNER_PREP_FAILED } from "./runner-dispatch.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient } from "./runner-peer.js";
+import { turnOf } from "./runner-service.js";
 
 /* One turn dispatched to a runner and what comes home of it. Both ends are real (the parent's peer hub, the runner's
    held-turn registry) over a real oRPC socket; the runner's git, files and provider are the test's. */
@@ -222,6 +223,8 @@ interface Asked {
     // A follow-up turn's own: the conversation's session so far.
     readonly sessionId?: string;
     readonly agent?: string;
+    // A person pressed to send it though memory is short.
+    readonly pressed?: true;
     // Runs as each frame arrives, the dispatch held until it settles.
     readonly onFrame?: (frame: AgentEvent) => unknown;
 }
@@ -230,7 +233,7 @@ const dispatched = async (services: DispatchServices, asked: Asked = {}): Promis
     const frames: AgentEvent[] = [];
     for await (const event of dispatchRemoteTurn(
         services,
-        { conversationId: "c1", prompt: "do the thing", agent: asked.agent ?? "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", asked.sessionId) },
+        { conversationId: "c1", prompt: "do the thing", agent: asked.agent ?? "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", asked.sessionId), ...opt("pressed", asked.pressed) },
         "rog",
         worktree,
         asked.signal,
@@ -308,6 +311,15 @@ test("a runner on a build that cannot use the turn's sign-in is sent nothing, an
 
 // The work a runner's pull reports (left over by the last turn, or set aside by an older build and sent home) is said in
 // the conversation, not only in the log, with a commit and a command for what came home.
+// The runner's own memory door judges a turn placed there, so a press that stopped at this sandbox was asked again by it.
+test("a press to send though memory is short goes with the turn, and is that turn's word on the runner", async () => {
+    const { services, through } = parent();
+    const [runner] = await through([[done]]);
+    await dispatched(services, { pressed: true });
+    await dispatched(services);
+    expect(runner?.received().map((sent) => turnOf(sent).turn?.pressed)).toEqual([true, undefined]);
+});
+
 test("work a pull reports is said in the conversation before the turn runs", async () => {
     const { services, through } = parent();
     const rescue = { kind: "rescue" as const, repo: "intentic", sha: "b".repeat(40), base: "c".repeat(40), files: 194, ref: "refs/runner-rescue/c1/1795555026774", at: 1795555026774 };

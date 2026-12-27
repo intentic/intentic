@@ -106,6 +106,7 @@ export const turnOf = (input: RunnerTurn): { turn?: ConversationTurn; refusal?: 
             // there (worktree-placement.ts), never rebased onto this runner's main line, which that work may not stand on
             // yet (`pinned-turns`).
             ...opt("worktreeBase", input.worktreeBase?.length === 0 ? undefined : input.worktreeBase),
+            ...opt("pressed", input.pressed),
         },
     };
 };

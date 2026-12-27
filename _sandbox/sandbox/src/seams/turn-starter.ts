@@ -81,8 +81,9 @@ export type TurnInput = AgentTurn & {
     // A turn due at a moment, set by an automation's fire alone (run-fire.ts): when it fell due, and until when it waits for
     // memory at the door before it is turned away, in place of the door's ten minutes (resource-budget.ts dueAt).
     readonly due?: { readonly at: number; readonly latestAt: number };
-    // A person pressed to send this held turn now (agent.routes.ts): one nobody watches then goes past the memory door it
-    // would otherwise wait at again (turn-facts.ts admitTurn). That one press's word, so a later re-run drops it.
+    // A person pressed to send this held turn, or these held words, now, having been told memory is short, or on a turn
+    // nobody watches: it goes past the memory door (turn-facts.ts admitTurn), however memory moved between the two. That
+    // one press's word, so a later re-run drops it.
     readonly pressed?: true | undefined;
     // Set by POST /agent alone, once it verified the id is the speaker's own home conversation (agent.routes.ts homeTurn);
     // read only by the turn that opens the conversation.

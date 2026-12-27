@@ -29,6 +29,9 @@ export const roomRefusal = (code: string | undefined): boolean => code !== undef
 /** Whether the turn a conversation last tried was turned away for room, as its stored ending says. */
 export const roomRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && roomRefusal(ending.code);
 
+/** Whether it was turned away for memory: its refusal said what starting now risks, so a person's press on it has been told. */
+export const memoryRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && ending.code === "sandbox-memory-low";
+
 /** The conversation's answers to the walls whose holds go by themselves: its own, else the sandbox's. */
 export interface WallAnswers {
     readonly limit: TurnBreakPolicy;
