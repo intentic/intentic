@@ -25,9 +25,11 @@ const isRoot = process.getuid?.() === 0;
 
 const home = mkdtempSync(join(tmpdir(), "browser-windows-"));
 mkdirSync(join(home, "run"), { mode: 0o700 });
+mkdirSync(join(home, "saved"));
 if (isRoot) {
     chownSync(home, NOBODY, NOBODY);
     chownSync(join(home, "run"), NOBODY, NOBODY);
+    chownSync(join(home, "saved"), NOBODY, NOBODY);
 }
 const log = join(home, "log");
 const started: ChildProcess[] = [];
@@ -70,6 +72,8 @@ interface Word {
     readonly press?: { readonly code: number };
     readonly area?: { readonly x: number; readonly y: number };
     readonly visible?: boolean;
+    readonly name?: string;
+    readonly path?: string;
     readonly bytes: Buffer;
 }
 
@@ -154,6 +158,8 @@ class App {
         } else if (word.about === "call") {
             this.called.push(word.command ?? "");
             this.send({ do: "answer", ask: word.ask, status: 200, mime: "application/json" }, "null");
+        } else if (word.about === "download") {
+            this.send({ do: "answer", ask: word.ask, text: join(home, "saved", word.name ?? "") });
         } else if (word.about === "request") {
             this.send({ do: "answer", ask: word.ask, yes: true, headers: [["Sec-GPC", "1"]] });
         } else if (word.say === "ask") {
@@ -263,6 +269,9 @@ const MENU = { x: 500, y: 40, width: 300, height: 200 };
 const STRIP = `<!doctype html><title>strip</title><style>html,body{margin:0;height:100%;background:transparent}
 #bar{height:60px;background:#303030}#menu{display:none;position:absolute;left:500px;top:40px;width:300px;height:200px;background:#107010}</style>
 <div id=bar></div><div id=menu></div><script>const call=(name)=>fetch("/__call/"+name,{method:"POST",body:"{}"});call("begun");addEventListener("mousedown",()=>call("pressed"));addEventListener("keydown",()=>call("typed"))</script>`;
+
+/** What `/file` is, sent as a site sends what is to be kept. */
+const FILE = "kept";
 
 /** What came with each request for `/other`, a picture of another site's. */
 const sent: { readonly cookie: boolean; readonly told: boolean }[] = [];
@@ -385,6 +394,12 @@ const site = createServer((request, response) => {
         response.setHeader("cache-control", "no-store");
         response.setHeader("set-cookie", "other=1; SameSite=None; Secure");
         response.end();
+        return;
+    }
+    if (request.url === "/file") {
+        response.setHeader("content-type", "application/octet-stream");
+        response.setHeader("content-disposition", 'attachment; filename="report.bin"');
+        response.end(FILE);
         return;
     }
     response.setHeader("content-type", "text/html");
@@ -566,6 +581,18 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await app.run(8, "void window.open('/tab')");
         return (await app.until("the tab", ({ say }) => say === "opens")).url === `${at}/tab`;
     });
+    const keeps = async (name: string, begin: string): Promise<boolean> => {
+        await app.run(8, begin);
+        const file = join(home, "saved", name);
+        await app.until(`${name} to be kept`, ({ say, path }) => say === "saved" && path === file);
+        return readFileSync(file, "utf8") === FILE;
+    };
+    await check("a link to a file is a download, into the file the app names", () =>
+        keeps("report.bin", "void (location.href = '/file')"),
+    );
+    await check("so is what a page made itself", () =>
+        keeps("made.txt", `{ const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["${FILE}"])); link.download = "made.txt"; link.click(); }`),
+    );
     await check("a page that closes itself takes no window along", async () => {
         await app.run(8, "void window.close()");
         await pause(500);

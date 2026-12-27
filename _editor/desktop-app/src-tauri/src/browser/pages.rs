@@ -154,17 +154,26 @@ pub fn saves(app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> 
     page.on_download({
         let app = app.clone();
         move |_, event| {
-            if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
-                if let Some(folder) = super::downloads_folder(&app) {
-                    let name = destination
-                        .file_name()
-                        .map_or_else(|| "download".into(), std::ffi::OsStr::to_os_string);
-                    *destination = super::free_name(
-                        &folder,
-                        std::path::Path::new(&name),
-                        std::path::Path::exists,
-                    );
+            use tauri::webview::DownloadEvent;
+            match event {
+                DownloadEvent::Requested { destination, .. } => {
+                    if let Some(folder) = super::downloads_folder(&app) {
+                        let name = destination
+                            .file_name()
+                            .map_or_else(|| "download".into(), std::ffi::OsStr::to_os_string);
+                        *destination = super::free_name(
+                            &folder,
+                            std::path::Path::new(&name),
+                            std::path::Path::exists,
+                        );
+                    }
                 }
+                DownloadEvent::Finished {
+                    path: Some(file),
+                    success: true,
+                    ..
+                } => super::downloads::saved(&app, &file),
+                _ => {}
             }
             true
         }

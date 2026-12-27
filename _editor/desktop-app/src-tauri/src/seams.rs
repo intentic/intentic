@@ -144,6 +144,8 @@ pub trait Browser: Sync {
 
     /// Up, with what an agent asks of the person.
     fn asks(&self, _app: &AppHandle) {}
+    /// Up, with `file`, a download, in a tab.
+    fn opens(&self, _app: &AppHandle, _file: std::path::PathBuf) {}
     /// Whether a notification that leads to `path` was taken to the sandbox's page it was said by.
     fn takes(&self, _app: &AppHandle, _path: &str) -> bool {
         false

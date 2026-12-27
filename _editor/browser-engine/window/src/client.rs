@@ -826,6 +826,11 @@ wrap_download_handler! {
     struct Downloads;
 
     impl DownloadHandler {
+        // Left unsaid it is no, and every link to a file does nothing.
+        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _method: Option<&CefString>) -> i32 {
+            1
+        }
+
         fn on_before_download(
             &self,
             browser: Option<&mut Browser>,

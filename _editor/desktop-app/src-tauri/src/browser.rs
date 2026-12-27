@@ -19,6 +19,7 @@ mod by_site;
 mod cookies;
 mod default_app;
 pub mod documents;
+mod downloads;
 mod drops;
 pub mod editor;
 #[cfg(target_os = "linux")]

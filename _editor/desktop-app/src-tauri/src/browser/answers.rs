@@ -1,6 +1,8 @@
 //! What the browser answers the layers under it (seams.rs), which know nothing of it.
 
-use super::{agent_access, asking, editor, looks, pinned, sandboxes, screen, view, view::View};
+use super::{
+    agent_access, asking, downloads, editor, looks, pinned, sandboxes, screen, view, view::View,
+};
 use crate::seams::Page;
 use crate::setup_link::bar::Item;
 use crate::setup_link::WindowVerb;
@@ -119,6 +121,10 @@ impl crate::seams::Browser for Answers {
 
     fn asks(&self, app: &AppHandle) {
         asking::bring(app);
+    }
+
+    fn opens(&self, app: &AppHandle, file: std::path::PathBuf) {
+        downloads::open(app, file);
     }
 
     fn takes(&self, app: &AppHandle, path: &str) -> bool {

@@ -10,6 +10,7 @@ The app starts it with one end of a [socket](../wire). A window is the app's own
 - It decides nothing about tabs, history, blocking or permission: it asks the app.
 - Lay a page out with its panel's insets. A CEF panel fills its window whatever bounds it is given.
 - A page ends when the panel holding it is let go. Asked to close, it takes its whole window along.
+- A handler's method left out answers 0, which for some is a refusal: without `can_download` no link to a file did anything.
 - DevTools messages get no answer before a page has a document, so every page begins on `about:blank`.
 - Tests that need a screen are in [scripts/check/windows.ts](../scripts/check/windows.ts). `cargo test` covers only the sums.
 

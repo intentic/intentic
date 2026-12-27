@@ -6,7 +6,9 @@
 use super::super::drops::{self, Onto};
 use super::super::menu::{self, Does};
 use super::super::permissions::{self, Permission};
-use super::super::{address, blocker, documents, editor, keys, looks, pages, passwords, scripts};
+use super::super::{
+    address, blocker, documents, downloads, editor, keys, looks, pages, passwords, scripts,
+};
 use super::super::{Browser, Word as Said};
 use super::protocol::{bind, call, document, say, world, PAGE};
 use super::{answer, answer_with, moved, protocol, send, window, with_page};
@@ -704,10 +706,9 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             let (say, _) = oneshot::channel();
             run(app, page, pages::WORLD, copying(&text), say);
         }
-        // A page is spoken to before it is ready, which the other side keeps for it; and what is saved is where it was
-        // said to go. The rest is said of a window (engine.rs `heard`).
+        Word::Saved { path, .. } => downloads::saved(app, path.as_ref()),
+        // A page is spoken to before it is ready, which the other side keeps for it. The rest is said of a window (engine.rs `heard`).
         Word::Ready { .. }
-        | Word::Saved { .. }
         | Word::Up { .. }
         | Word::Window { .. }
         | Word::WindowGone { .. }

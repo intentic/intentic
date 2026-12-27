@@ -215,6 +215,10 @@ pub const PROCESS: &str = "intentic-app:process:";
 /// Agents card open on it. The app's own, as [`THIS_DEVICE`] is.
 pub const BROWSER: &str = "intentic-app:browser";
 
+/// Where a press on a notification about a download goes (browser/downloads.rs): a tab on the file, whose path is after the
+/// prefix. The app's own, as [`THIS_DEVICE`] is: never a page's.
+pub const FILE: &str = "intentic-app:file:";
+
 /// A press on one of the app's notifications: the workspace, at the route it was about, This device for one about
 /// this computer, or a process's own page. A token this run did not issue, or one already pressed, is the workspace as
 /// it stands. The press is the reader's: it is what brings a face forward (windows/present.rs).
@@ -235,6 +239,9 @@ pub fn open(app: &AppHandle, token: &str) {
         Some(path) if path == BROWSER => crate::seams::browser().asks(app),
         Some(path) if path.starts_with(FOLDER) => {
             crate::local::open_later(app, std::path::PathBuf::from(&path[FOLDER.len()..]));
+        }
+        Some(path) if path.starts_with(FILE) => {
+            crate::seams::browser().opens(app, path[FILE.len()..].into());
         }
         Some(path) if path.starts_with(PROCESS) => {
             crate::processes::open_page(app, press, &path[PROCESS.len()..]);
