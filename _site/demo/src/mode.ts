@@ -67,7 +67,7 @@ const FULL: DemoMode = {
 // window over a foot of routines with their earlier runs (`busyFinished`).
 const BUSY: DemoMode = { ...FULL, id: `busy` };
 
-// What the site's screenshots are taken of (_tools/e2e/shots/capture.mts), and served quiet: the curated three plus two
+// What the site's screenshots are taken of (_site/site/scripts/shots), and served quiet: the curated three plus two
 // more at work (one on Codex, one on Opus) and two more finished (one landed by hand, one started from Discord by the
 // nightly automation), so the board reads as an ordinary afternoon with a few things moving: one card asking for you,
 // three working, three done. No extensions, so the rail is the core and nothing else.

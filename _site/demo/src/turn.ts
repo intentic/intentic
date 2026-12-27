@@ -581,7 +581,7 @@ const plain = (beats: Beat[]): Beat[] =>
     demoQuiet() ? beats.filter(({ event }) => event.kind !== `agent_status` && event.kind !== `agent_notice`) : beats;
 
 // The landing page's hero opens on the plan already waiting for a yes: every beat up to the plan is due at once, so the
-// live frame's first view is the poster's (capture.mts `hero-home`) and Approve is the first thing a visitor can press.
+// live frame's first view is the poster's (the `hero-home` shot) and Approve is the first thing a visitor can press.
 // Played out, the frame swapped a finished plan for a chat three seconds short of one.
 const openOnPlan = (beats: readonly Beat[]): Beat[] => {
     const plan = beats.findIndex((beat) => beat.park !== undefined);

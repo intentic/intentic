@@ -192,7 +192,7 @@
             "entry": ["src/cli.ts", "src/vue/{mapper,place}.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_site/site": {
-            "entry": ["astro.config.mjs", "src/pages/**/*.{astro,ts}", "worker.ts", "scripts/*.mjs"],
+            "entry": ["astro.config.mjs", "src/pages/**/*.{astro,ts}", "worker.ts", "scripts/*.mjs", "scripts/**/*.test.mjs"],
             // Orders the demo's build before the site's, which serves it.
             "ignoreDependencies": ["@intentic/demo"],
             "ignore": ["public/**"]

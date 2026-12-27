@@ -51,7 +51,7 @@ const landable = computed(() => props.agent.status === `ready`);
                 tone="success"
                 thumb
                 :disabled="landing || busy"
-                class="min-w-0 max-w-full self-start whitespace-nowrap items-baseline"
+                class="min-w-0 max-w-full self-start whitespace-nowrap"
                 @click.stop="emit('land')"
             >
                 <Icon :name="landing ? 'spinner' : 'check'" :spin="landing" /><span class="min-w-0 truncate"
@@ -71,7 +71,7 @@ const landable = computed(() => props.agent.status === `ready`);
             }}</span>
         </p>
         <template v-else>
-            <Button size="small" tier="boring" :disabled="busy" class="self-start whitespace-nowrap items-baseline" @click.stop="requestLand">
+            <Button size="small" tier="boring" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="requestLand">
                 <Icon :name="requesting ? 'spinner' : 'send'" :spin="requesting" />{{
                     requesting ? t(`agents.agentCard.asking`) : words.requestLand
                 }}

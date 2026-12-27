@@ -11,7 +11,7 @@ The words come from [site-content](../site-content), the build integrations from
 - A deploy under any Worker name other than `intentic` never reaches the live site.
 - `/<verb>/<arg>` install links run a script with the argument written into it. The verbs and their patterns are in `@intentic/constants` (`one-liner.ts`), shared with the app that hands them out.
 - The page counter and the AI-reader counter need `POSTHOG_KEY` (and `WIRE_SALT` for pages). Without the key nothing is counted.
-- `scripts/readme/` draws the pictures on the repository's front page.
+- `scripts/shots/` takes every picture of the app, here and on the repository's front page. The nightly pipeline runs it and commits what changed, so nobody retakes one by hand. `catalogue.mjs` is the list.
 
 ## Key files
 
@@ -30,5 +30,5 @@ pnpm -C _site/site build
 pnpm -C _site/site typecheck
 pnpm -C _site/site test
 pnpm -C _site/site run deploy    # publish, then tell IndexNow
-pnpm -C _site/site readme        # redraw the front page pictures (needs the demo running)
+pnpm -C _site/site shots         # retake the pictures of the app; a name takes one
 ```

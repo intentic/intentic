@@ -1,6 +1,6 @@
 # e2e
 
-Playwright tests that drive the real web app in Chromium, plus screenshots and the promo video.
+Playwright tests that drive the real web app in Chromium, plus the promo video.
 
 | Folder | What it does |
 | --- | --- |

@@ -50,6 +50,7 @@ on:
           - perf-instr
           - perf-browser
           - alignment
+          - shots
 
 concurrency:
   group: nightly
@@ -1056,3 +1057,84 @@ jobs:
       # The demo is served from source; only the audit's own process reads a build, the contract's screen addresses.
       - run: pnpm turbo run build --filter=@intentic/sandbox-contract --output-logs=errors-only
       - run: pnpm --filter @intentic/e2e e2e:alignment
+
+  # EVERY PICTURE OF THE APP ON THE SITE AND IN THE README, RETAKEN (_site/site/scripts/shots). The demo is photographed as
+  # main draws it tonight, and the pictures a reader could tell from the committed ones go to main in one commit, which
+  # Cloudflare then builds the site from. A new look, a moved button or a redesigned card is on both the next morning with
+  # nobody taking a screenshot. A page that broke fails this job and keeps the picture it has; the others still go.
+  #
+  # ON GITHUB'S RUNNER, in a tree of its own: the fleet's checkouts outlive their jobs, and this one commits.
+  shots:
+    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'shots' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: read
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # Beside the checkout, as in verify.yml: pnpm hard-links from its store only within one mount.
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+      TURBO_CACHE_DIR: /__w/_cache/turbo
+      CI_HOST_JOBS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm-setup
+      - name: Install Chromium and its system dependencies
+        shell: bash
+        run: |
+          # As perf-browser above: a runner can briefly lose its route to the apt mirrors.
+          for attempt in 1 2 3; do
+            if pnpm --filter @intentic/site exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep "$((attempt * 15))"
+          done
+      # Ends non-zero when a page could not be photographed; the step after it still commits the rest.
+      - name: Take the pictures
+        run: pnpm --filter @intentic/site shots
+      - name: Commit the ones that changed
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && !github.event.repository.fork }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git add -- docs/marketing/readme _site/site/src/assets/product
+          if git diff --cached --quiet; then
+            echo "every picture still shows the app as it is" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --cached --stat | tee -a "$GITHUB_STEP_SUMMARY"
+          bot=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c core.hooksPath=/dev/null)
+          git "${bot[@]}" commit --quiet -m 'docs: retake the pictures of the app (CI)'
+          # An install can rewrite a tracked file, which a rebase would refuse to start over.
+          git checkout --quiet -- .
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          remote="https://github.com/${REPOSITORY}.git"
+          header="http.https://github.com/.extraheader=AUTHORIZATION: basic $auth"
+          # Main moves while the pictures are taken, and nothing else writes them, so they go on top of wherever it is. GitHub
+          # starts no CI for a push made with this token, and pictures need none: Cloudflare builds the site from the push.
+          for attempt in 1 2 3; do
+            git -c "$header" fetch --quiet --depth=1 "$remote" main
+            base="$(git rev-parse FETCH_HEAD)"
+            git "${bot[@]}" rebase --quiet --onto "$base" HEAD^
+            if git -c "$header" push "$remote" "HEAD:refs/heads/main"; then
+              exit 0
+            fi
+            sleep "$((attempt * 10))"
+          done
+          echo "main refused the pictures three times" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

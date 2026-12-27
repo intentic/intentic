@@ -45,4 +45,4 @@ export const wash = (name, alpha) => {
 /** The look's picture at its full size. */
 export const PLATE = fileURLToPath(new URL(`../src/assets/plate/${CARD_LOOK}.png`, import.meta.url));
 /** @param {string} name one of the look's screenshots */
-export const shotFile = (name) => fileURLToPath(new URL(`../src/assets/product/${CARD_LOOK}/${name}.png`, import.meta.url));
+export const shotFile = (name) => fileURLToPath(new URL(`../src/assets/product/${CARD_LOOK}/${name}.webp`, import.meta.url));

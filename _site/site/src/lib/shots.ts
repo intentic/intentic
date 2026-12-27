@@ -2,9 +2,9 @@ import type { ImageMetadata } from "astro";
 import type { Scheme } from "./look/look";
 import { SITE_LOOKS } from "./look/worn";
 
-// Shots from _tools/e2e/shots/capture.mts, in src/assets/ not public/, so astro:assets emits a hashed, right-sized WebP
-// ladder. One set per look of the site, in the app's own twin of that look, paired by filename.
-const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*/*.png", { eager: true });
+// Shots from scripts/shots, which the nightly retakes, in src/assets/ not public/, so astro:assets emits a hashed, right-sized
+// WebP ladder. One set per look of the site, in the app's own twin of that look, paired by filename.
+const files = import.meta.glob<{ default: ImageMetadata }>("../assets/product/*/*.webp", { eager: true });
 
 export interface ShotCopy {
     readonly image: ImageMetadata;
@@ -15,18 +15,18 @@ export interface ShotCopy {
 /** A shot in every look the site wears. */
 export function shotCopies(name: string): readonly ShotCopy[] {
     return SITE_LOOKS.map(({ look, scheme, media }) => {
-        const file = files[`../assets/product/${look}/${name}.png`];
+        const file = files[`../assets/product/${look}/${name}.webp`];
         if (file === undefined) {
             throw new Error(
                 `No screenshot named "${name}" in the look "${look}". Take it with:\n` +
-                    `  node --experimental-strip-types _tools/e2e/shots/capture.mts --look ${look} ${name}`,
+                    `  pnpm -C _site/site shots ${name} --look ${look}`,
             );
         }
         return { image: file.default, scheme: media === undefined ? undefined : scheme };
     });
 }
 
-// Srcset rungs, spaced to avoid wasted variants; top rung matches capture.mts's own max width, never upscaled.
+// Srcset rungs, spaced to avoid wasted variants; top rung matches the widest shot, never upscaled.
 export const SHOT_WIDTHS = [480, 768, 1024, 1440, 1920, 2560];
 
 // The two column widths every page shares, as `sizes` values; both derive from the one shared layout shell.

@@ -1,7 +1,7 @@
 // The lotus, the brand's one ornament, as strings in `currentColor` so one drawing serves both markup and CSS
 // `background-image`.
 
-/** The flower's petals alone, on the 32×32 grid below. `scripts/lotus.mjs` and `scripts/readme/art.mjs` read this export as
+/** The flower's petals alone, on the 32×32 grid below. `scripts/lotus.mjs` and `scripts/shots/art.mjs` read this export as
     text, by name. @public */
 export const LOTUS_PETALS = `<path d="M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z" opacity=".42"/>
   <path d="M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z" opacity=".42"/>

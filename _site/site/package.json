@@ -10,10 +10,10 @@
         "preview": "astro preview",
         "astro:check": "astro check",
         "typecheck": "astro check && bun check -p tsconfig.test.json",
-        "test": "node scripts/check-looks.mjs && bun test src/lib",
+        "test": "node scripts/check-looks.mjs && bun test src/lib scripts/shots",
         "astro": "astro",
         "sync:registry": "node scripts/sync-registry.mjs",
-        "readme": "node scripts/readme/build.mjs"
+        "shots": "node scripts/shots/shots.mjs"
     },
     "dependencies": {
         "@astrojs/sitemap": "catalog:",

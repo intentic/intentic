@@ -22,6 +22,6 @@ What the site is made of, one stylesheet per look. [look.css](../look.css) says 
 
 1. Copy the nearest look to `<name>.css`. A dark one imports `night.css`.
 2. Put its picture at `src/assets/plate/<name>.png`, name it in `scripts/plate-art.mjs`, and run that file.
-3. Name what the app wears for it in `_tools/e2e/shots/capture.mts` (`LOOKS`), and take its screenshots with `--look <name>`.
+3. Name what the app wears for it in `scripts/shots/catalogue.mjs` (`LOOKS`), and take its screenshots: `pnpm -C _site/site shots --look <name>`.
 4. Import it in `look.css`, and run the check.
 5. Read the words that stand on its picture, on a phone and at 1440px. Each needs 4.5:1, or 3:1 from 24px up. The `--role-plate-*` veils set it.

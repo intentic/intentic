@@ -35,7 +35,7 @@ card, the schema and the README's social picture read them from there. These hol
 - the app's sign-in line (`auth.login.sharedAgents`, five languages; `_editor/android-app/scripts/strings.mjs` copies it to Android)
 - `_editor/web/public/manifest*.webmanifest` and `_site/site/public/manifest.json`
 - the desktop app's [store listing](../../_editor/desktop-app/STORE-LISTING.md) and the ladder in [directories.md](directories.md)
-- by hand on GitHub: the About box and the social preview (`docs/marketing/readme/social-dark.jpg`)
+- by hand on GitHub: the About box and the social preview (`docs/marketing/readme/social.jpg`)
 
 "Coding agents" stays where the page is about coding: the comparisons, the guides, the parallel-agents docs, the
 developer listings. There it is the phrase people search for. It no longer says what intentic is.

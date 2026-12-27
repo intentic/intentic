@@ -21,10 +21,7 @@ Your team can automate routine work, organize files and build apps with your Cla
 <h3><a href="https://intentic.dev/demo/">Try the live demo</a> · <a href="https://intentic.dev/download">Download</a> · <a href="https://app.intentic.dev">Create a workspace</a></h3>
 
 <a href="https://intentic.dev/demo/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/hero-dark.jpg">
-    <img src="docs/marketing/readme/hero-light.jpg" alt="The intentic workspace: a board of AI agents in Attention, Active and Finished lanes, a plan for Stripe checkout waiting for approval in the docked chat, and the same board on a phone." width="100%">
-  </picture>
+  <img src="docs/marketing/readme/hero.webp" alt="The intentic workspace: a board of AI agents in Attention, Active and Finished lanes, a plan for Stripe checkout waiting for approval in the docked chat, and the same board on a phone." width="100%">
 </a>
 
 <sub><a href="https://intentic.dev/docs">Docs</a> · <a href="https://intentic.dev/features/run/">Features</a> · <a href="https://intentic.dev/compare/">Compare</a> · <a href="https://intentic.dev/changelog/">Changelog</a> · <a href="https://discord.gg/3veuzYp32T">Discord</a></sub>
@@ -35,10 +32,7 @@ Your team can automate routine work, organize files and build apps with your Cla
 
 You hand out tasks, agents plan and work in parallel, and you review the result.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/flow-dark.png">
-  <img src="docs/marketing/readme/flow-light.png" alt="A task in five steps: describe, approve the plan, run in parallel, walk away, review and land." width="100%">
-</picture>
+<img src="docs/marketing/readme/flow.webp" alt="A task in five steps: describe, approve the plan, run in parallel, walk away, review and land." width="100%">
 
 ## Get started
 
@@ -60,72 +54,45 @@ The **[live demo](https://intentic.dev/demo/)** needs no install. The [quickstar
 
 One board, sorted by who needs you. Each agent has its own git worktree.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/board-dark.png">
-  <img src="docs/marketing/readme/board-light.png" alt="The agent board, with agents needing you, at work and finished." width="100%">
-</picture>
+<img src="docs/marketing/readme/board.webp" alt="The agent board, with agents needing you, at work and finished." width="100%">
 
 ### Approve the plan first
 
 Agents write a plan and wait for you.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/plan-dark.png">
-  <img src="docs/marketing/readme/plan-light.png" alt="A plan in the chat with Approve and Keep planning." width="100%">
-</picture>
+<img src="docs/marketing/readme/plan.webp" alt="A plan in the chat with Approve and Keep planning." width="100%">
 
 ### Read every diff before it lands
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/review-dark.png">
-  <img src="docs/marketing/readme/review-light.png" alt="A finished run's diff with a Land now button." width="100%">
-</picture>
+<img src="docs/marketing/readme/review.webp" alt="A finished run's diff with a Land now button." width="100%">
 
 ### Close the browser. The agents keep going.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/phones-dark.png">
-  <img src="docs/marketing/readme/phones-light.png" alt="The same sandbox on three phones." width="100%">
-</picture>
+<img src="docs/marketing/readme/phones.webp" alt="The same sandbox on three phones." width="100%">
 
 ### Bring your AI plans
 
 Claude, ChatGPT, Cursor, Google, Grok, Kimi, Z.ai, Meta, any ACP agent or a local model. No markup on tokens.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/providers-dark.png">
-  <img src="docs/marketing/readme/providers-light.png" alt="The AI plans and agents you can connect." width="100%">
-</picture>
+<img src="docs/marketing/readme/providers.webp" alt="The AI plans and agents you can connect." width="100%">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/usage-dark.png">
-  <img src="docs/marketing/readme/usage-light.png" alt="The Usage page with each account's plan limits." width="100%">
-</picture>
+<img src="docs/marketing/readme/usage.webp" alt="What thirty days of agents would have cost at API rates, by provider and by day." width="100%">
 
 ### Connect your stack
 
 GitHub, PostgreSQL, Sentry, Stripe, Discord, SSH, VPNs and MCP servers. Credentials stay in your sandbox.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/capabilities-dark.png">
-  <img src="docs/marketing/readme/capabilities-light.png" alt="The catalog of connections." width="100%">
-</picture>
+<img src="docs/marketing/readme/capabilities.webp" alt="The catalog of connections." width="100%">
 
 ### Start agents on events
 
 On a schedule, a push, a failed pipeline, an email or a message.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/automations-dark.png">
-  <img src="docs/marketing/readme/automations-light.png" alt="Automations, each with its last run and switch." width="100%">
-</picture>
+<img src="docs/marketing/readme/automations.webp" alt="Automations, each with its last run and switch." width="100%">
 
 ## Where it runs
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/architecture-dark.png">
-  <img src="docs/marketing/readme/architecture-light.png" alt="A browser, desktop app or phone reaches the sandbox on your machine; intentic.dev keeps only your sign-in and its address." width="100%">
-</picture>
+<img src="docs/marketing/readme/architecture.webp" alt="A browser, desktop app or phone reaches the sandbox on your machine; intentic.dev keeps only your sign-in and its address." width="100%">
 
 The sandbox is a Docker container on your computer or server, or a hosted one of ours. The platform never stores your files, prompts or credentials. Through its intentic address, traffic passes our relay, which decrypts it to route it and keeps none; the local address skips it.
 
@@ -164,7 +131,7 @@ Questions go to [Discord](https://discord.gg/3veuzYp32T), bugs to [Issues](https
 | [_site](_site) | intentic.dev and the demo |
 | [_tools](_tools) | Checks, tests and scripts |
 
-[`_site/site/scripts/readme`](_site/site/scripts/readme) draws these pictures (`pnpm -C _site/site readme`).
+These pictures are retaken from the app every night ([`_site/site/scripts/shots`](_site/site/scripts/shots)).
 
 ## License
 

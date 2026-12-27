@@ -81,7 +81,7 @@ export const blockTokens = (css: string, selector = ":root"): Map<string, string
 };
 
 /** A look as the browser reads it: the recipes it imports, then its own answers over them. */
-export const lookCss = (look: string, sheets: Sheets): string => {
+const lookCss = (look: string, sheets: Sheets): string => {
     const css = sheets[look];
     if (css === undefined) {
         throw new Error(`No look "${look}" in src/styles/looks`);

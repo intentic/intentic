@@ -1,6 +1,6 @@
 # The interactive demo
 
-The landing page's hero and tour show hand-captured PNGs (`_site/site/src/assets/product/<look>/`). This document
+The landing page's hero and tour show pictures of this demo (`_site/site/src/assets/product/<look>/`, retaken nightly by `_site/site/scripts/shots`). This document
 covers what sits behind the *click* on them: the **real app**, running against a fixture instead of a sandbox.
 Every section fills with plausible data, the sessions window opens, a turn streams into the chat, a diff opens.
 Nothing is re-implemented for marketing.
@@ -301,9 +301,6 @@ from breaking the demo outright. `DEMO_PATH` is a relative `/demo/`, so a previe
 - **Tour deep links**: `#see-it`'s seven shots could each open the overlay at the matching route, turning the
   section into seven doors into one app. The overlay already takes a URL, and that URL can now carry `?mode=`
   as well as a route, so a shot could open the state it was captured in; nothing but the wiring is missing.
-- **Screenshot regeneration**, the payoff phase: drive the demo build under Playwright (`_tools/e2e` already
-  drives this app) so `src/assets/product/*.png` stop being hand-captured. This is also the mitigation for the
-  drift risk below.
 - **One `pnpm install`**: `_site/demo` is a new workspace package, so the lockfile has to catch up before its
   `dev`/`build` scripts run anywhere.
 
@@ -321,7 +318,7 @@ from breaking the demo outright. `DEMO_PATH` is a relative `/demo/`, so a previe
   even though it imports none of them directly: pnpm does not hoist. If that list in `vite.shared.ts` grows,
   the demo's `package.json` has to grow with it or its highlighting silently degrades.
 - **Fixture drift** is the failure mode that would embarrass us. Contract-typed handlers catch shape drift at
-  build time; they cannot catch *narrative* drift (a fixture that describes a feature we changed). Phase 3 is the
-  mitigation: if the screenshots come from the demo, a stale demo is visible in review.
+  build time; they cannot catch *narrative* drift (a fixture that describes a feature we changed). The
+  site's and the README's pictures are of the demo, so a stale one shows there.
 - **The uncanny valley**: a demo that looks live and dead-ends silently is worse than a screenshot. Every inert
   action must say why in the app's own voice, not fail quietly.

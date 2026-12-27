@@ -18,7 +18,7 @@ const EMBED_NAME = `intentic-demo-hero`;
 /** What the frame posts once its first view has drawn (READY_MESSAGE in _site/demo/src/embed.ts). */
 const READY_MESSAGE = `intentic-demo:ready`;
 
-/** The viewport the poster was captured at (capture.mts `hero-home`), so the live frame lines up with it. Zoomed out on
+/** The viewport the poster was captured at (scripts/shots `hero-home`), so the live frame lines up with it. Zoomed out on
  *  purpose (the owner's, 2026-12-08): 1792 is the narrowest desktop where the board keeps its three lanes (56rem) beside
  *  the chat at its widest useful width (the hero's `ui-chat-width`, _site/demo/src/embed.ts). At 1280 the board beside
  *  the chat stacked its lanes into one column, and the hero read as a list rather than a board. */
