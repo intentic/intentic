@@ -116,7 +116,7 @@ const pendingFor = (agent: FleetAgent) => pendingOf(agent, pendingOn(agent.id, a
 // Its field is always on the header, not behind a glyph, so nobody has to learn the board is searchable.
 const jobLabel = useJobLabel();
 const filter = useAgentFilter(jobLabel);
-const { query, needle, matchCase, active: filtering, snippetOf, idMatchOf, sessionMatches, partial: searchPartial } = filter;
+const { query, needle, matchCase, active: filtering, snippetOf, idMatchOf, sessionMatches, partial: searchPartial, quoteAhead } = filter;
 const filterField = ref<InstanceType<typeof BoardSearch> | undefined>(undefined);
 const { view, move } = useBoardView(needle);
 const workflows = useWorkflowRuns();
@@ -706,6 +706,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             @restore="restoreFound"
             @menu="(agent, event) => openCardMenu(agent, event, {})"
             @open-session="openSession"
+            @shown="quoteAhead"
         />
         <!-- Discard is destructive and has no lane of its own, so it only exists while a card is actually being dragged. -->
         <!-- allow(recipes): a drop target floating over the board, lit in the danger tone while a card hovers it: a region, not a tag. -->

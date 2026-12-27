@@ -406,6 +406,36 @@ test.each<[string, readonly AgentEvent[], unknown]>([
     expect(answered).toStrictEqual(ending);
 });
 
+// A quote is a message read off the disk, and a common word is in most of what was ever filed.
+test("agents.search quotes what the board shows and the newest filed matches, and names and counts the rest", async () => {
+    const client = clientFor(
+        createApp(
+            services({
+                async *agent(request) {
+                    yield { kind: "session", sessionId: `session-${["oldest", "older", "newer", "live"].find((id) => request.spec.prompt.includes(id))}` };
+                    yield { kind: "done" };
+                },
+                sessions: {
+                    list: async () => [],
+                    read: async (_dir, id) => [{ role: "assistant" as const, text: `the rail, said in ${id}` }],
+                    readTail: async () => [],
+                    search: async () => [],
+                    exists: async () => true,
+                },
+            }),
+        ),
+    );
+    for (const id of ["oldest", "older", "newer", "live"]) {
+        await runAgentTurn(client, { prompt: id, conversationId: id, isolated: true });
+    }
+    await client.agents.archive({ ids: ["oldest", "older", "newer"] });
+    const said = async (quotes?: number) =>
+        Object.fromEntries((await client.agents.search({ query: "rail", ...(quotes === undefined ? {} : { quotes }) })).matches.map(({ id, snippet }) => [id, [snippet?.text, snippet?.messages]]));
+    const whole = (id: string) => [`the rail, said in session-${id}`, 1];
+    expect(await said()).toEqual({ oldest: whole("oldest"), older: whole("older"), newer: whole("newer"), live: whole("live") });
+    expect(await said(1)).toEqual({ oldest: ["", 1], older: ["", 1], newer: whole("newer"), live: whole("live") });
+});
+
 test("agents.search reads the daemon transcript for a provider with no SDK prompt store", async () => {
     const codexSearchTranscript = (id: string): TranscriptRow[] =>
         id === "codex-search"

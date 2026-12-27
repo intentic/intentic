@@ -216,10 +216,13 @@ export const matchLines = (lines: readonly SpokenLine[], needle: string, caseSen
 
 // The evidence a hit is shown by, of what the index holds and what the overlay does: the words together beat them apart,
 // then a recorded user line beats a prompt just sent, which beats the agent's. Counted as the fuller of the two, since the index catches the overlay up.
-export const evidenceOf = (indexed: MatchSnippet | undefined, pending: MatchSnippet | undefined): MatchSnippet | undefined => {
+export const evidenceOf = <Indexed extends Omit<MatchSnippet, "text">>(
+    indexed: Indexed | undefined,
+    pending: MatchSnippet | undefined,
+): Indexed | MatchSnippet | undefined => {
     if (indexed !== undefined && pending !== undefined && indexed.apart !== pending.apart) {
         return indexed.apart === true ? pending : indexed;
     }
-    const quoted = indexed?.speaker !== "user" && pending?.speaker === "user" ? pending : (indexed ?? pending);
-    return quoted === undefined ? undefined : { ...quoted, messages: Math.max(indexed?.messages ?? 0, pending?.messages ?? 0) };
+    const shown = indexed?.speaker !== "user" && pending?.speaker === "user" ? pending : (indexed ?? pending);
+    return shown === undefined ? undefined : { ...shown, messages: Math.max(indexed?.messages ?? 0, pending?.messages ?? 0) };
 };

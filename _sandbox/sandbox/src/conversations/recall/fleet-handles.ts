@@ -69,7 +69,7 @@ const fromActivity = async (deps: FleetHandleDeps, wanted: string): Promise<Hand
 
 // A run id, through the `run <id>` line the phrase index keeps for every run of a record.
 const fromRun = async (deps: FleetHandleDeps, wanted: string): Promise<HandleResolution | undefined> => {
-    const hits = await deps.saidIndex.search(`run ${wanted}`, "conversation", true, true).catch((error) => {
+    const hits = await deps.saidIndex.search(`run ${wanted}`, "conversation", true, { deeds: true }).catch((error) => {
         deps.logger.warn({ err: error }, "fleet: the phrase index could not be searched for a run id");
         return new Map<string, never>();
     });

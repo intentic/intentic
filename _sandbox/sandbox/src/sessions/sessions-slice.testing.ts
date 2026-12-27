@@ -58,7 +58,7 @@ export const sessionsSliceFake = (context: SliceFakeContext) => {
         // The real index, in memory: a fake here would mean no suite ever runs the actual query, folding or ordering.
         // `search` syncs from `transcripts.read` first, since `append` is inert.
         saidIndex: {
-            search: async (needle, kind, caseSensitive, deeds) => {
+            search: async (needle, kind, caseSensitive, options) => {
                 if (kind === "conversation") {
                     const services = self();
                     for (const id of services.agents.ids()) {
@@ -68,8 +68,9 @@ export const sessionsSliceFake = (context: SliceFakeContext) => {
                         }
                     }
                 }
-                return testSaid.search(needle, kind, caseSensitive, deeds);
+                return testSaid.search(needle, kind, caseSensitive, options);
             },
+            quote: testSaid.quote,
             backfill: async () => {},
             indexing: () => false,
         },

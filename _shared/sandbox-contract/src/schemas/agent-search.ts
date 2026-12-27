@@ -178,6 +178,10 @@ export const quoteOf = (line: string, term: string, caseSensitive: boolean): str
     return `${opens ? "" : "…"}${text.slice(start, end)}${closes ? "" : "…"}`;
 };
 
+// How many filed matches a search quotes unasked: three of the pages the board lists them by. A common word is in most
+// conversations there are, and a quote is a message read off the disk.
+export const FILED_QUOTES = 120;
+
 // Searches only speech, both sides of the conversation, never thinking, tool output or protocol text, which would
 // otherwise match nearly the whole board. Two characters besides spaces at least, the spaces kept as typed;
 // `caseSensitive` off means case-insensitive, matching workspace search's own switch.
@@ -190,13 +194,21 @@ export const AgentSearchQuerySchema = z.object({
             "What to look for. Searched against what was said, both sides of the conversation, and nothing else: not the thinking, not the tool output, which between them name nearly every identifier in the workspace and would return most of the board.",
         ),
     caseSensitive: z.stringbool().optional().describe("Whether capitals matter."),
+    quotes: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+            `How many of the filed conversations found come with the line they were found by, the newest first; ${FILED_QUOTES} unless asked for more. The ones on the board always do. The rest are named and counted, with no words.`,
+        ),
 });
 // Why a row survived the filter: the matched line, windowed, and who said it. `speaker` rides with the text since agent
 // prose alone can read as something the user typed.
 export const SpeakerSchema = z.enum(["user", "agent"]);
 export type Speaker = z.infer<typeof SpeakerSchema>;
 export const MatchSnippetSchema = z.object({
-    text: z.string().describe("The matching line, with a little either side of it."),
+    text: z.string().describe("The matching line, with a little either side of it. Empty for a match further down a long answer than was asked to be quoted."),
     speaker: SpeakerSchema.describe(
         "Who said it. Carried with the words rather than beside them, because a line of the agent's prose under a card reads as something you typed until the row says otherwise.",
     ),

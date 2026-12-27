@@ -41,7 +41,7 @@ export interface SessionsSlice {
         // The turn begun at `since` (epoch ms) in a session that never settled; what the boot pass writes in its place.
         readonly readTail: (dir: string, id: string, since: number) => Promise<TranscriptRow[]>;
         // No dir, unlike its neighbours: search reads the phrase index and the workspace listing, both built once.
-        readonly search: (query: string, caseSensitive: boolean) => Promise<SessionSummary[]>;
+        readonly search: (query: string, caseSensitive: boolean, signal?: AbortSignal) => Promise<SessionSummary[]>;
         readonly exists: (dir: string, id: string) => Promise<boolean>;
     };
     // A conversation's transcript, keyed by conversationId, surviving an archive, a retired worktree, a swap.
@@ -75,6 +75,8 @@ export interface SessionsSlice {
     readonly saidIndex: {
         // One query, one round trip; async here only so a test harness can substitute a fake without going synchronous.
         readonly search: SearchIndex["search"];
+        // The words of what it found, for the ones to be shown.
+        readonly quote: SearchIndex["quote"];
         // Brings the index level with the stores; detached at boot and after a sweep, a no-op if nothing's behind.
         readonly backfill: (signal?: AbortSignal) => Promise<void>;
         // Whether a backfill is running, whether the answer can still grow; both search routes report it as partial.
@@ -158,7 +160,7 @@ const noticingFailedWrites = (index: SearchIndex, failed: ReadonlySet<() => void
             }
             throw error;
         });
-    return { ...index, put: (...args) => noticed(index.put(...args)), extend: (...args) => noticed(index.extend(...args)) };
+    return { ...index, put: (...args) => noticed(index.put(...args)), putAll: (...args) => noticed(index.putAll(...args)), extend: (...args) => noticed(index.extend(...args)) };
 };
 
 const listenTo = (listeners: Set<() => void>, listener: () => void): (() => void) => {
@@ -213,7 +215,8 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
     // Brings the index level with both stores in one pass: the roster's own list, and the session list's window.
     let coverage: { done: number; of: number } | undefined;
     const runSaidBackfill = async (signal?: AbortSignal): Promise<void> => {
-        const roster = deps.roster();
+        // The latest first: what is searched for while a rebuild runs is mostly there from its first minute.
+        const roster = deps.roster().toSorted((a, b) => b.updatedAt - a.updatedAt);
         try {
             await backfillSearchIndex(
                 saidIndex,
@@ -278,8 +281,8 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
                 list: listing.list,
                 ...thawedReads(deps.workspaceRoot),
                 // Bound to this daemon's one index, so the history box and the fleet board answer from the same rows.
-                search: (query, caseSensitive) =>
-                    searchWorkspaceSessions(recentSessions, query, caseSensitive, saidIndex.search),
+                search: (query, caseSensitive, signal) =>
+                    searchWorkspaceSessions(recentSessions, query, caseSensitive, saidIndex, signal),
             },
             transcripts: {
                 read: (agent) => agentTranscript(transcriptDeps, agent),
@@ -320,6 +323,7 @@ export const createSessionsSlice = (deps: SessionsDeps): { readonly slice: Sessi
             },
             saidIndex: {
                 search: saidIndex.search,
+                quote: saidIndex.quote,
                 backfill: backfillSaidIndex,
                 indexing: () => backfillingSaid,
                 coverage: () => coverage,

@@ -6,7 +6,7 @@ import { agentsContract } from "@intentic/sandbox-contract/contracts/agents.cont
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { matchOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { FILED_QUOTES, matchOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { newRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { implement, ORPCError } from "@orpc/server";
 import { archivedCards } from "./archived-cards.js";
@@ -17,6 +17,7 @@ import { cancelWatchersFor } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { deliverToListenerChannel } from "../extensions/listener/listener-deliver.js";
+import { type FoundLine, quoted, type QuotedLine, unquoted } from "../sessions/search/search-index.js";
 import { conversationLines, evidenceOf, matchLines } from "../sessions/search/transcript-search.js";
 import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
@@ -52,6 +53,22 @@ import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js
 import { answered } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
+
+// What a search found in a conversation, none for one found by its title.
+interface FoundIn {
+    readonly entry: PersistedAgent;
+    readonly evidence?: FoundLine | QuotedLine;
+}
+
+// Which matches come with their words: every one the board has a card for, and of the filed ones as many as the list under
+// it draws, in the order it draws them (BeyondResults.vue): the words together before the words apart, the newest first.
+const toQuote = (found: readonly FoundIn[], filed: number): readonly (FoundLine | QuotedLine)[] => {
+    const evidenceIn = (rows: readonly FoundIn[]) => rows.flatMap(({ evidence }) => evidence ?? []);
+    const { board = [], archive = [] } = Object.groupBy(found, ({ entry }) => (entry.archivedAt === undefined ? "board" : "archive"));
+    const at = ({ entry }: FoundIn): number => entry.updatedAt || (entry.archivedAt ?? 0);
+    const apart = ({ evidence }: FoundIn): number => (evidence?.apart === true ? 1 : 0);
+    return [...evidenceIn(board), ...evidenceIn(archive.toSorted((a, b) => apart(a) - apart(b) || at(b) - at(a))).slice(0, filed)];
+};
 
 export const createAgentsRoutes = (services: Services) => {
     const i = implement(agentsContract).$context<OrpcContext>();
@@ -133,23 +150,30 @@ export const createAgentsRoutes = (services: Services) => {
         })),
         // Answers over the live roster and the archive, since the board hides finished/archived agents from the live
         // list. Matches the title or either side's said lines; a title hit carries no snippet.
-        search: i.search.handler(async ({ input, context }) => {
+        search: i.search.handler(async ({ input, context, signal }) => {
             // Spaces at the ends are kept: they are part of what was asked for (agent-search.ts).
             const caseSensitive = input.caseSensitive === true;
             const term = searchTermOf(input.query);
             // Only what the caller may see: a snippet is a reading of the transcript, and even a bare id says a
-            // conversation behind the fence matched the words.
-            const entries = [...services.agents.list(), ...services.agents.listArchived()].filter((agent) => visibleTo(context.identity, agent));
+            // conversation behind the fence matched the words. Entries, never cards: eight thousand cards were built here for
+            // each keystroke, on the thread every stream runs on, to read their titles (2026-12-27).
+            const entries = services.agents.ids().flatMap((id) => {
+                const entry = services.agents.entry(id);
+                return entry !== undefined && visibleTo(context.identity, provenanceOf(entry)) ? [entry] : [];
+            });
             // One query for the whole fleet, not a read per entry.
-            const said = await services.saidIndex.search(term, "conversation", caseSensitive);
-            const matches = entries.flatMap((agent) => {
-                if (agent.title !== undefined && matchOf(agent.title, term, caseSensitive) !== undefined) {
-                    return [{ id: agent.id }];
+            const said = await services.saidIndex.search(term, "conversation", caseSensitive, { signal });
+            const found = entries.flatMap((entry): FoundIn[] => {
+                const title = entry.social.title?.text;
+                if (title !== undefined && matchOf(title, term, caseSensitive) !== undefined) {
+                    return [{ entry }];
                 }
                 // Write-lag overlay: prompts routed but not settled stay searchable before the index catches up.
-                const snippet = evidenceOf(said.get(agent.id), matchLines(conversationLines(agent.id, []), term, caseSensitive));
-                return snippet === undefined ? [] : [{ id: agent.id, snippet }];
+                const evidence = evidenceOf(said.get(entry.id), matchLines(conversationLines(entry.id, []), term, caseSensitive));
+                return evidence === undefined ? [] : [{ entry, evidence }];
             });
+            const quotes = await quoted(services.saidIndex, term, caseSensitive, toQuote(found, input.quotes ?? FILED_QUOTES));
+            const matches = found.map(({ entry: { id }, evidence }) => (evidence === undefined ? { id } : { id, snippet: quotes.get(evidence) ?? unquoted(evidence) }));
             // `indexing`: true means the backfill hasn't indexed everything yet, so this result can still grow.
             return { matches, scanned: entries.length, indexing: services.saidIndex.indexing() };
         }),

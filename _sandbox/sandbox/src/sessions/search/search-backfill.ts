@@ -27,8 +27,8 @@ export interface BackfillRequest {
     readonly sources: readonly BackfillSource[];
     // True for sessions, whose unlisted entries are outside the window; false for conversations, pruned elsewhere.
     readonly prune: boolean;
-    // Told after every source how many of them the pass has been through, so a search answered mid-pass can say how
-    // much of the index it read.
+    // Told as the pass goes how many of the sources are in the index, or passed by, so a search answered mid-pass can say how
+    // much of it was read.
     readonly progress?: (done: number, of: number) => void;
 }
 
@@ -40,6 +40,16 @@ export interface BackfillOutcome {
 }
 
 const NONE = "none";
+
+// How many lines are read ahead of a write: what the index commits together (search-index-worker.ts).
+const GROUP_LINES = 2_000;
+
+// One source as it was read, waiting for the ones it is written with.
+interface ReadSource {
+    readonly source: BackfillSource;
+    readonly version: string;
+    readonly lines: readonly SpokenLine[];
+}
 
 // One pass; never rejects. A source that cannot be read costs only itself: it stays un-indexed and is retried next
 // pass, rather than failing the whole sweep.
@@ -57,33 +67,70 @@ export const backfillSearchIndex = async (
     let announcedAt = 0;
     const started = Date.now();
 
+    const failedOn = (error: unknown, keys: readonly string[]): void => {
+        failed += keys.length;
+        logger.warn({ err: error, kind: request.kind, keys }, "search index: source not indexed");
+    };
+    // Only a pass long enough to be waited on says how far it got, then at a human cadence.
+    const announce = (): void => {
+        const now = Date.now();
+        if (now - started > LOG_MS && now - announcedAt > LOG_MS) {
+            announcedAt = now;
+            logger.info({ kind: request.kind, indexed, skipped, of: request.sources.length }, "search index: backfilling");
+        }
+    };
+    // A source as it stands now; undefined for one that is current, or cannot be read.
+    const read = async (source: BackfillSource, held: string | undefined): Promise<ReadSource | undefined> => {
+        try {
+            const version = (await source.version()) ?? NONE;
+            if (held !== version) {
+                return { source, version, lines: await source.lines() };
+            }
+            skipped += 1;
+        } catch (error) {
+            failedOn(error, [source.key]);
+        }
+        return undefined;
+    };
+    // A turn that settled since a source was read is in the index already, and this older reading would take it back out: a
+    // source that moved meanwhile is read again.
+    const stillCurrent = async (one: ReadSource): Promise<ReadSource | undefined> =>
+        ((await one.source.version().catch(() => undefined)) ?? NONE) === one.version ? one : read(one.source, undefined);
+    let group: ReadSource[] = [];
+    const write = async (): Promise<void> => {
+        const sources = (await Promise.all(group.map(stillCurrent))).flatMap((one) => (one === undefined ? [] : [{ key: one.source.key, version: one.version, lines: one.lines }]));
+        group = [];
+        try {
+            await index.putAll(request.kind, sources);
+            indexed += sources.length;
+            announce();
+        } catch (error) {
+            failedOn(
+                error,
+                sources.map(({ key }) => key),
+            );
+        }
+    };
+
     for (const source of request.sources) {
         if (signal?.aborted === true) {
             break;
         }
-        try {
-            const version = (await source.version()) ?? NONE;
-            if (known.get(source.key) === version) {
-                skipped += 1;
-                continue;
-            }
-            await index.put(source.key, request.kind, version, await source.lines());
-            indexed += 1;
-            // Only a pass long enough to be waited on says how far it got, then at a human cadence.
-            const now = Date.now();
-            if (now - started > LOG_MS && now - announcedAt > LOG_MS) {
-                announcedAt = now;
-                logger.info({ kind: request.kind, indexed, skipped, of: request.sources.length }, "search index: backfilling");
-            }
-        } catch (error) {
-            failed += 1;
-            logger.warn({ err: error, kind: request.kind, key: source.key }, "search index: source not indexed");
-        } finally {
-            request.progress?.(indexed + skipped + failed, request.sources.length);
+        const one = await read(source, known.get(source.key));
+        if (one !== undefined) {
+            group.push(one);
         }
+        if (group.reduce((lines, { lines: { length } }) => lines + length, 0) >= GROUP_LINES) {
+            await write();
+        }
+        request.progress?.(indexed + skipped + failed, request.sources.length);
         // Yields the loop between sources so a long backfill hums in the background instead of stalling it: a turn of the
         // event loop, not a timer, so I/O waiting behind it runs first and nothing sleeps.
         await yieldTurn();
+    }
+    if (group.length > 0) {
+        await write();
+        request.progress?.(indexed + skipped + failed, request.sources.length);
     }
 
     let forgotten = 0;

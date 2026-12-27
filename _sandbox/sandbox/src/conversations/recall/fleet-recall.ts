@@ -6,7 +6,7 @@ import { readableProviderText } from "../../engines/provider-error-text.js";
 import type { Services } from "../../composition.js";
 import { agentRepoChanges } from "../land/agent-changes.js";
 import { diffStatOf } from "../land/change-modules.js";
-import type { FoundLine } from "../../sessions/search/search-index.js";
+import { quoted, type QuotedLine } from "../../sessions/search/search-index.js";
 import { transcriptFile } from "../../sessions/transcript-record.js";
 import { type FleetNow, fleetNow } from "./fleet-now.js";
 import { ROSTER } from "../actor/subagent-roster.js";
@@ -163,7 +163,7 @@ export interface FleetRow {
     readonly startedBy?: string;
     // Why this row matched a search; absent on a roster read, and when the title itself was the match. `via` marks a
     // line it did rather than said: a tool call, a question card, a notice, a run.
-    readonly snippet?: FoundLine;
+    readonly snippet?: QuotedLine;
     // Held work found no longer merging into the line it lands on (fleet-overlap.ts); absent while it merges.
     readonly drift?: FleetDriftRow;
     // On `--touching`: the paths under the one asked about it has changed and not landed, the first few, and how many.
@@ -172,7 +172,7 @@ export interface FleetRow {
     readonly leftOpen?: readonly string[];
 }
 
-const rowOf = (deps: FleetRecallDeps, entry: PersistedAgent, snippet?: FoundLine, touching?: readonly string[]): FleetRow => ({
+const rowOf = (deps: FleetRecallDeps, entry: PersistedAgent, snippet?: QuotedLine, touching?: readonly string[]): FleetRow => ({
     id: entry.id,
     // Projected status when available, matching the board, so the CLI and fleet view never disagree.
     status: deps.agents.get(entry.id)?.status ?? endingStatus(entry.ending),
@@ -259,7 +259,7 @@ export const fleetSearchPage = async (
     keeps: Keeps = keepsAll,
 ): Promise<FleetPage> => {
     const term = searchTermOf(query);
-    const said = await deps.saidIndex.search(term, "conversation", false, true);
+    const said = await deps.saidIndex.search(term, "conversation", false, { deeds: true });
     const named = (entry: PersistedAgent): boolean => entry.social.title !== undefined && matchOf(entry.social.title.text, term, false) !== undefined;
     // The words together first, then the conversations that hold them all but apart; newest first within each.
     const { together = [], apart = [] } = Object.groupBy(
@@ -267,8 +267,14 @@ export const fleetSearchPage = async (
         (entry) => (!named(entry) && said.get(entry.id)?.apart === true ? "apart" : "together"),
     );
     const matched = [...together, ...apart];
-    const rows = matched.slice(0, options.limit ?? ROSTER_LIMIT).map((entry) => rowOf(deps, entry, named(entry) ? undefined : said.get(entry.id)));
-    return { rows, total: matched.length };
+    const shown = matched.slice(0, options.limit ?? ROSTER_LIMIT).map((entry) => ({ entry, evidence: named(entry) ? undefined : said.get(entry.id) }));
+    const quotes = await quoted(
+        deps.saidIndex,
+        term,
+        false,
+        shown.flatMap(({ evidence }) => evidence ?? []),
+    );
+    return { rows: shown.map((row) => rowOf(deps, row.entry, row.evidence && quotes.get(row.evidence))), total: matched.length };
 };
 
 // One repo of a conversation's work. `landed` is the registry's one-way flag, free to read; the counts come from git

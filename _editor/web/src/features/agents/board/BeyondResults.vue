@@ -56,6 +56,8 @@ const emit = defineEmits<{
     restore: [agent: FleetAgent];
     menu: [agent: FleetAgent, event: MouseEvent];
     openSession: [id: string];
+    // How many of the rows are drawn, once more of them are.
+    shown: [rows: number];
 }>();
 
 const t = useT();
@@ -125,6 +127,10 @@ const sections = computed(() =>
         return days.length === 0 ? [] : [{ apart, days }];
     }),
 );
+const showMore = (): void => {
+    shown.value += PAGE;
+    emit(`shown`, shown.value);
+};
 const hidden = computed(() => Math.max(0, found.value.length - shown.value));
 const restoreLabel = computed(() => t(`agents.agentCard.restoreAgent`));
 const earlierChat = computed(() => t(`agents.beyondResults.earlierChat`));
@@ -303,7 +309,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                 </section>
             </template>
             <!-- One-way, as the archive's own tail is: folding back would lose the reader's place mid-search. -->
-            <Button v-if="hidden > 0" tier="quiet" size="small" class="mt-1 shrink-0 self-center" @click="shown += PAGE">
+            <Button v-if="hidden > 0" tier="quiet" size="small" class="mt-1 shrink-0 self-center" @click="showMore">
                 <Icon name="chevron-down" />{{ t(`agents.beyondResults.showMore`, { count: Math.min(PAGE, hidden), hidden }) }}
             </Button>
         </div>

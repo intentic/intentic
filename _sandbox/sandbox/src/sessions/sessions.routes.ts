@@ -30,12 +30,12 @@ const sessionReader = (services: Pick<Services, "agents">, caller: Caller | unde
 export const createSessionsRoutes = (services: SessionsRoutesDeps) => {
     const i = implement(sessionsContract).$context<OrpcContext>();
     return {
-        list: i.list.handler(async ({ input, context }) => {
+        list: i.list.handler(async ({ input, context, signal }) => {
             // Spaces at the ends are part of the query (agent-search.ts); a query of spaces alone is no query.
             const query = input.query !== undefined && input.query.trim() !== "" ? searchTermOf(input.query) : undefined;
             const root = services.workspace.root;
             const reads = sessionReader(services, context.identity);
-            const sessions = query ? await services.sessions.search(query, input.caseSensitive === true) : await services.sessions.list(root);
+            const sessions = query ? await services.sessions.search(query, input.caseSensitive === true, signal) : await services.sessions.list(root);
             return { sessions: sessions.filter((session) => reads(session.id)) };
         }),
         get: i.get.handler(async ({ input, context }) => {

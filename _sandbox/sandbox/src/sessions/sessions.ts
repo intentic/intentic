@@ -2,6 +2,7 @@ import { cachedAsync } from "@intentic/base/held";
 import { sdk } from "../engines/claude-sdk.js";
 import { AskQuestionSchema, type TodoItem } from "@intentic/sandbox-contract/events/requests";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { opt } from "../opt.js";
 import { matchOf, type MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { TranscriptQuestion, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
@@ -14,13 +15,13 @@ import { resultText } from "./vocabulary/tool-calls.js";
 import { SdkCallFrames } from "./vocabulary/sdk-call-frames.js";
 import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
 import { rootRelative } from "./turn-transcript.js";
-import type { SearchIndex } from "./search/search-index.js";
+import { type FoundLine, quoted, type QuotedLine, type SearchIndex } from "./search/search-index.js";
 import { evidenceOf, matchLines, sessionMessages, sessionOverlay } from "./search/transcript-search.js";
 import { flatSpokenWords, parsePromptEnvelope, storedPromptTitle } from "./vocabulary/prompt-envelope.js";
 
 // The index's own search, passed in rather than imported, since this module knows how to ask what a session said, not
 // where the index lives.
-type SaidLookup = SearchIndex["search"];
+type SaidLookup = Pick<SearchIndex, "search" | "quote">;
 
 // A past conversation for the chat-history list. `title` is what the user asked, never the daemon's notes (see
 // listWorkspaceSessions); `updatedAt` is last-modified ms; `snippet` is set only by a search, and only when the title
@@ -150,18 +151,26 @@ export const searchWorkspaceSessions = async (
     query: string,
     caseSensitive: boolean,
     said: SaidLookup,
+    signal?: AbortSignal,
 ): Promise<SessionSummary[]> => {
-    const sessions = await recent();
-    const hits = await said(query, "session", caseSensitive);
+    // Side by side: the board asks for its conversations in the same moment, and one read of the index answers both.
+    const [sessions, hits] = await Promise.all([recent(), said.search(query, "session", caseSensitive, { signal })]);
     // Copies, never the cached objects: writing a snippet onto one would leak into the next query.
-    return sessions.flatMap(({ snippet: _stale, ...session }): SessionSummary[] => {
+    const found = sessions.flatMap(({ snippet: _stale, ...session }): { readonly session: SessionSummary; readonly evidence?: FoundLine | QuotedLine }[] => {
         if (matchOf(session.title, query, caseSensitive) !== undefined) {
-            return [session];
+            return [{ session }];
         }
         // The write-lag overlay: a prompt sent since boot with no settled turn yet, so it isn't in the index.
-        const snippet = evidenceOf(hits.get(session.id), matchLines(sessionOverlay(session.id), query, caseSensitive));
-        return snippet === undefined ? [] : [{ ...session, snippet }];
+        const evidence = evidenceOf(hits.get(session.id), matchLines(sessionOverlay(session.id), query, caseSensitive));
+        return evidence === undefined ? [] : [{ session, evidence }];
     });
+    const quotes = await quoted(
+        said,
+        query,
+        caseSensitive,
+        found.flatMap(({ evidence }) => evidence ?? []),
+    );
+    return found.map(({ session, evidence }) => ({ ...session, ...opt("snippet", evidence && quotes.get(evidence)) }));
 };
 
 // Cheap existence probe: getSessionInfo reads only this session's file, unlike listSessions which scans the capped

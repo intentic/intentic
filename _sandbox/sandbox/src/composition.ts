@@ -679,7 +679,9 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         workspaceRoot: workspace.root,
         logger,
         turnCheckpoints: conversationsParts.slice.turnCheckpoints,
-        roster: () => [...agents.list(), ...agents.listArchived()].flatMap((summary) => agents.entry(summary.id) ?? []),
+        // The entries themselves: through the board's cards this built all eight thousand of them, for every listing of past
+        // chats a search makes, on the daemon's one thread (2026-12-27).
+        roster: () => agents.ids().flatMap((id) => agents.entry(id) ?? []),
         removeCodexRollout: codexRolloutRemover(authRoot),
         forget: (conversationId) => {
             secretsSlice.credentialGrants.forget(conversationId);

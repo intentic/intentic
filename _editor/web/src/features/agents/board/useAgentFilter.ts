@@ -1,8 +1,8 @@
-import { matchOf, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { FILED_QUOTES, matchOf, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useQuery } from "@tanstack/vue-query";
 import { useSettled } from "@intentic/ui/async";
 import { useRemembered } from "@intentic/ui";
-import { computed, type Ref } from "vue";
+import { computed, type Ref, shallowRef } from "vue";
 import { boolPreference } from "@intentic/ui/preference";
 import { heldDrafts } from "../../../models/conversations/drafts/composerDrafts";
 import { draftPreview } from "../../../models/conversations/drafts/draftPreview";
@@ -194,6 +194,9 @@ const hitFor = (agent: FleetAgent, inputs: HitInputs): AgentHit | undefined => {
 
 const DEBOUNCE_MS = 150;
 
+// How far ahead of the filed matches on screen their quotes are asked for: two presses of "show more".
+const QUOTES_AHEAD = 80;
+
 // The case rule, shared by every filter field and remembered across reloads and windows: the ref is the preference, so
 // no caller has to save it.
 const matchCase = boolPreference(`ui-fleet-filter-case`);
@@ -211,12 +214,30 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
     // since the same words under the other rule cache separately.
     const search = computed(() => (matchCase.value ? { query: settled.value, caseSensitive: `true` as const } : { query: settled.value }));
 
-    const fleetKey = computed(() => rpcKey(`agents.search`, search.value));
+    // The daemon quotes the filed matches a reader is likely to see and names the rest; a list paged further asks for more.
+    // Other words start over.
+    const paged = shallowRef<{ readonly words: object; readonly quotes: number }>();
+    const quotes = computed(() => (paged.value?.words === search.value ? paged.value.quotes : FILED_QUOTES));
+    const quoteAhead = (shown: number): void => {
+        if (shown + QUOTES_AHEAD > quotes.value) {
+            paged.value = { words: search.value, quotes: shown + QUOTES_AHEAD + FILED_QUOTES };
+        }
+    };
+    const fleetAsk = computed(() => (quotes.value === FILED_QUOTES ? search.value : { ...search.value, quotes: quotes.value }));
+    const fleetKey = computed(() => rpcKey(`agents.search`, fleetAsk.value));
     const fleetSearch = useQuery({
         queryKey: fleetKey,
-        queryFn: ({ signal }) => sandboxRpc.agents.search(search.value, { signal }),
+        queryFn: async ({ signal }) => {
+            const words = search.value;
+            return { ...(await sandboxRpc.agents.search(fleetAsk.value, { signal })), words };
+        },
         enabled,
         placeholderData: keepWithinSandbox(fleetKey),
+    });
+    // An answer to these very words stands whole while more of it is quoted.
+    const fleetOlder = computed(() => {
+        const words = fleetSearch.data.value?.words;
+        return fleetSearch.isPlaceholderData.value && (words?.query !== search.value.query || words.caseSensitive !== search.value.caseSensitive);
     });
 
     // The never-carded conversations: sessions no agent entry owns. Fetched here rather than through useChat's
@@ -245,7 +266,7 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
     const remote = computed<ReadonlyMap<string, AgentHit>>(
         () =>
             new Map(
-                answers(fleetSearch.data.value?.matches, fleetSearch.isPlaceholderData.value, ({ snippet }) => holds(snippet?.text)).map((match) => [
+                answers(fleetSearch.data.value?.matches, fleetOlder.value, ({ snippet }) => holds(snippet?.text)).map((match) => [
                     match.id,
                     match.snippet === undefined ? {} : { snippet: match.snippet },
                 ]),
@@ -258,7 +279,7 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
         if (!searchable(needle.value)) {
             return false;
         }
-        if (settled.value !== needle.value || fleetSearch.isFetching.value || sessionSearch.isFetching.value) {
+        if (settled.value !== needle.value || (fleetSearch.isFetching.value && (fleetOlder.value || fleetSearch.data.value === undefined)) || sessionSearch.isFetching.value) {
             return true;
         }
         return fleetSearch.data.value?.indexing === true;
@@ -271,7 +292,7 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
             ({ title, snippet }) => holds(title) || holds(snippet?.text),
         ),
     );
-    return { remote, sessions, partial };
+    return { remote, sessions, partial, quoteAhead };
 };
 
 // `jobLabel`: what an extension's job is called (extensionRuns.useJobLabel), which names the stack its runs are drawn as.
@@ -284,7 +305,7 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     const needle = computed(() => (matchCase.value ? searchTermOf(query.value) : searchTermOf(query.value).toLowerCase()));
     const active = computed(() => searchable(needle.value));
 
-    const { remote, sessions, partial: asking } = useDaemonTier(needle);
+    const { remote, sessions, partial: asking, quoteAhead } = useDaemonTier(needle);
     // An archived hit has a card to be shown by only once the archive has been read.
     const partial = computed(() => asking.value || (active.value && archiveLoading.value));
 
@@ -424,6 +445,8 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         wears,
         archivedMatches,
         sessionMatches,
+        // Told how many filed matches are on screen, so the next ones have their quotes by the time they are.
+        quoteAhead,
         // The visible list may not be all of it, said instead of treating a partial answer as the whole fleet.
         partial,
     };

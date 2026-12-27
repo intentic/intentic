@@ -242,6 +242,32 @@ it(`keeps of an older answer only what holds the words as they now read, until t
     older.value = false;
 });
 
+// A common word is in thousands of filed conversations: the daemon quotes the first of them, and more as the list is paged.
+it(`asks for more quotes before a paged list runs out of them, keeps what it has meanwhile, and starts over with other words`, async () => {
+    await type(`rail`);
+    await settle();
+    const asked = (): unknown => keys[0]?.value;
+    const first = asked();
+    filter.quoteAhead(40);
+    expect(asked()).toEqual(first);
+    filter.quoteAhead(80);
+    expect(asked()).toEqual([`agents.search`, { query: `rail`, quotes: 280 }, ...(first as unknown[]).slice(2)]);
+
+    useAgents().archived.value = [fleetAgent(`filed`, { title: `Something else`, archivedAt: 5 })];
+    answers.agents = { matches: [{ id: `filed`, snippet: { text: ``, speaker: `user`, messages: 3 } }], scanned: 1, indexing: false, words: { query: `rail` } };
+    older.value = true;
+    await type(`rail `);
+    await type(`rail`);
+    expect(idsOf(filter.archivedMatches.value)).toEqual([`filed`]);
+
+    await type(`rails`);
+    await settle();
+    // Nothing says whether an unquoted match still holds the words, so it stands down until the answer to these is in.
+    expect(filter.archivedMatches.value).toEqual([]);
+    expect(asked()).toEqual([`agents.search`, { query: `rails` }, ...(first as unknown[]).slice(2)]);
+    older.value = false;
+});
+
 it(`finds words said apart in one message, and ranks them under the ones said together`, async () => {
     setAgents([agent(`a1`, { title: `one` }), agent(`a2`, { title: `two` })], 1);
     openTab(`a1`, { role: `user`, text: `the chat beside a sidebar of any width` });

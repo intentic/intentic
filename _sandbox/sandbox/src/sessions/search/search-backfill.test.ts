@@ -30,8 +30,8 @@ test("indexes what is behind and skips what is current, unread; a moved version 
     expect((await index.search("login", "conversation", false)).size).toBe(0);
 });
 
-// What a search answered mid-pass reports as coverage: every source counts once it is through, read or skipped or failed.
-test("a source that throws is left unpinned and the pass goes on, counting every source as it is through with it", async () => {
+// What a search answered mid-pass reports as coverage: a source counts once it can be found, or was passed by.
+test("a source that throws is left unpinned and the pass goes on, counting each source once it is indexed or passed by", async () => {
     const index = openSearchIndex(IN_MEMORY);
     await pass(index, [source("current", "1", "already")]);
     const seen: [number, number][] = [];
@@ -42,8 +42,26 @@ test("a source that throws is left unpinned and the pass goes on, counting every
     expect(seen).toEqual([
         [1, 3],
         [2, 3],
+        [2, 3],
         [3, 3],
     ]);
+});
+
+// Sources are read some way ahead of the write they share, and a conversation goes on meanwhile.
+test("a turn that settles while its conversation waits to be written stays in the index", async () => {
+    const index = openSearchIndex(IN_MEMORY);
+    const record: SpokenLine[] = [{ text: "the opening words", speaker: "user" }];
+    const growing: BackfillSource = { key: "c1", version: async () => String(record.length), lines: async () => [...record] };
+    const next = source("c2", "1", "", async () => {
+        const turn: SpokenLine = { text: "a turn since", speaker: "user" };
+        record.push(turn);
+        await index.extend("c1", "conversation", "2", [turn]);
+        return [{ text: "another conversation", speaker: "user" }];
+    });
+    expect(await pass(index, [growing, next])).toMatchObject({ indexed: 2, failed: 0 });
+    expect((await index.search("a turn since", "conversation", false)).get("c1")).toMatchObject({ messages: 1 });
+    expect((await index.search("opening words", "conversation", false)).has("c1")).toBe(true);
+    expect((await index.versions("conversation")).get("c1")).toBe("2");
 });
 
 // Sessions prune because the history list is a window (an out-of-window session's rows are dead weight); conversations

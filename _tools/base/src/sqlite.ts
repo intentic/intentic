@@ -9,8 +9,14 @@ export const IN_MEMORY = ":memory:";
 // How long a statement waits on another connection's write lock: one transaction's milliseconds, so a hang bound, not a latency.
 const BUSY_TIMEOUT_MS = 5_000;
 
+export interface SqliteOptions {
+    readonly readOnly?: boolean;
+    /** For a new file alone: one that has been written keeps the page size it was made with. SQLite's own is 4 KB. */
+    readonly pageBytes?: number;
+}
+
 // WAL, so a reader never waits on a writer; NORMAL, since under WAL a crash loses no committed transaction, only power loss can.
-export const openSqlite = (path: string, options: { readonly readOnly?: boolean } = {}): DatabaseSync => {
+export const openSqlite = (path: string, options: SqliteOptions = {}): DatabaseSync => {
     const memory = path === IN_MEMORY;
     if (!memory && options.readOnly !== true) {
         mkdirSync(dirname(path), { recursive: true });
@@ -18,6 +24,10 @@ export const openSqlite = (path: string, options: { readonly readOnly?: boolean 
     const db = new DatabaseSync(path, { readOnly: options.readOnly === true });
     // Foreign keys are per connection and off unless asked; the timeout is set before anything below needs a lock.
     db.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
+    if (options.pageBytes !== undefined) {
+        // Ahead of the log's first write, which fixes it.
+        db.exec(`PRAGMA page_size = ${options.pageBytes};`);
+    }
     if (!memory && options.readOnly !== true) {
         // The log is cut to nothing each time SQLite starts it over, rather than overwritten from the start (2026-12-26): its
         // frames cross disk blocks, so once the kernel dropped the old log from memory every commit first read a block of it

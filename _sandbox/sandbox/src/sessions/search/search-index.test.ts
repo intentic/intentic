@@ -1,12 +1,22 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
-import { openSearchIndex } from "./search-index.js";
+import { openSearchIndex, quoted, type SearchIndex } from "./search-index.js";
+import { openSearchStore } from "./search-store.js";
 import { type SpokenLine, spokenLinesOf } from "./transcript-search.js";
 
 const said = (...lines: [string, "user" | "agent"][]): SpokenLine[] => lines.map(([text, speaker]) => ({ text, speaker }));
 
-const fresh = () => openSearchIndex(IN_MEMORY);
+// The index as a screen reads it: what a search finds, each with the words it is shown by.
+const fresh = () => {
+    const index = openSearchIndex(IN_MEMORY);
+    const search = async (...[needle, kind, caseSensitive, options]: Parameters<SearchIndex["search"]>) => {
+        const found = await index.search(needle, kind, caseSensitive, options);
+        const words = await quoted(index, needle, caseSensitive, [...found.values()]);
+        return new Map([...found].map(([key, line]) => [key, words.get(line)]));
+    };
+    return { ...index, search };
+};
 
 test("finds a source by a phrase either side said, and reports whose words matched", async () => {
     const index = fresh();
@@ -32,6 +42,22 @@ test("words apart in one line are found and said to be, unless the source has th
     expect([...found.keys()].sort()).toEqual(["c1", "c2"]);
     expect(found.get("c1")).toEqual({ text: "the chat beside a sidebar of any width", speaker: "user", messages: 1, apart: true });
     expect(found.get("c2")).toEqual({ text: "the sidebar width is 48rem", speaker: "agent", messages: 1 });
+});
+
+// The index looks up three letters at the least, and no more of a query than tells its lines apart: the rest is read.
+test("words too short for the index, and a query longer than it is asked for, are held to the whole of what was typed", async () => {
+    const index = fresh();
+    const pasted = `the board ${"waits for an answer that never came and ".repeat(4)}then says so`;
+    await index.put("c1", "conversation", "1", said(["we should fix a bug here", "user"], ["一二三 会话搜索", "user"]));
+    await index.put("c2", "conversation", "1", said(["fix the bug", "user"], [pasted, "agent"]));
+    await index.put("c3", "conversation", "1", said([`${pasted.slice(0, -2)}no more`, "agent"], ["a = > b, then c++", "user"], ["x => y", "agent"]));
+
+    const found = async (needle: string) => [...(await index.search(needle, "conversation", false)).keys()];
+    expect(await found("bug a fix")).toEqual(["c1"]);
+    expect(await found("会话")).toEqual(["c1"]);
+    expect(await found("=>")).toEqual(["c3"]);
+    expect(await found("c++")).toEqual(["c3"]);
+    expect(await found(pasted)).toEqual(["c2"]);
 });
 
 // Spaces at the ends are asked for: " ui " is the word, whatever stands beside it.
@@ -122,7 +148,7 @@ test("a settled turn extends a source; a rewind's re-statement drops what went",
     expect((await index.search("first turn", "conversation", false)).has("c1")).toBe(true);
 });
 
-// Lines are forgotten by the rowids said_rows recorded for the key, so interleaved writes of two sources must not leak
+// Lines are forgotten by the ids kept for the key, so interleaved writes of two sources must not leak
 // into each other: every line of the forgotten one goes, every line of the other stays.
 test("forget removes exactly that source's lines and leaves the others searchable", async () => {
     const index = fresh();
@@ -145,6 +171,74 @@ test("forget removes exactly that source's lines and leaves the others searchabl
     await index.put("c1", "conversation", "3", said(["one again", "user"]));
     expect((await index.search("shared phrase from one", "conversation", false)).size).toBe(0);
     expect((await index.search("one again", "conversation", false)).has("c1")).toBe(true);
+});
+
+// Its version is what the backfill passes a source by, so a turn settled on one cut short must not give it one.
+test("a source whose lines never all landed has no version, and a turn added to it gives it none", () => {
+    const store = openSearchStore(IN_MEMORY);
+    store.write("conversation", [{ key: "c1", begins: true, lines: said(["the first half", "user"]) }]);
+    store.extend("c1", "conversation", "2", said(["a later turn", "user"]));
+    store.extend("c2", "conversation", "1", said(["a whole one", "user"]));
+    expect(store.versions("conversation")).toEqual(new Map([["c2", "1"]]));
+    expect([...store.search("later turn", false).conversation.keys()]).toEqual(["c1"]);
+    store.write("conversation", [{ key: "c1", begins: true, lines: said(["the first half", "user"]) }]);
+    store.write("conversation", [{ key: "c1", begins: false, lines: said(["the other half", "agent"]), whole: { version: "2", lines: 2 } }]);
+    expect(store.versions("conversation")).toEqual(new Map([["c2", "1"], ["c1", "2"]]));
+    expect(store.metrics()).toEqual({ conversations: 2, sessions: 0, lines: 3 });
+    expect(store.search("later turn", false).conversation.size).toBe(0);
+    store.close();
+});
+
+// A screen shows a page of what thousands hold, so nothing is read to find them, and a line may go between the two.
+test("a match says whose it is and how often, and is quoted only when asked, with nothing for a line gone since", async () => {
+    const index = openSearchIndex(IN_MEMORY);
+    await index.put("c1", "conversation", "1", said(["the rail opens slowly", "user"], ["the rail is a list", "agent"]));
+    const found = await index.search("rail", "conversation", false);
+    expect(found.get("c1")).toEqual({ line: expect.any(Number), speaker: "user", messages: 2 });
+    const lines = [...found.values()];
+    expect(await index.quote("rail", false, lines)).toEqual(["the rail opens slowly"]);
+    await index.forget("c1");
+    expect(await index.quote("rail", false, lines)).toEqual([""]);
+});
+
+// Commits go by lines, not by source: small ones share one, a large one is several, and each source is whole after.
+test("sources put together land whole however their lines fall into commits", async () => {
+    const index = fresh();
+    const many = (key: string, count: number) => ({ key, version: `${key}-1`, lines: said(...Array.from({ length: count }, (_, at): [string, "user"] => [`${key} line ${at}`, "user"])) });
+    await index.putAll("conversation", [many("a", 3), many("b", 4_500), many("c", 0), many("d", 1_997), many("e", 2)]);
+    expect(await index.versions("conversation")).toEqual(new Map(["a", "b", "c", "d", "e"].map((key) => [key, `${key}-1`])));
+    expect(index.metrics()).toEqual({ conversations: 5, sessions: 0, lines: 6_502 });
+    expect([...(await index.search("line", "conversation", false))].map(([key, line]) => [key, line?.messages, line?.text])).toEqual([
+        ["a", 3, "a line 0"],
+        ["b", 4_500, "b line 0"],
+        ["d", 1_997, "d line 0"],
+        ["e", 2, "e line 0"],
+    ]);
+    await index.putAll("conversation", [many("b", 1)]);
+    expect((await index.search("b line", "conversation", false)).get("b")).toMatchObject({ messages: 1 });
+});
+
+// Four letters typed were four searches, each waiting out the ones before it, and the last one's answer came with them.
+test("a search whose askers have all gone by its turn is never made, and the one still waited for is", async () => {
+    const index = fresh();
+    await index.put("c1", "conversation", "1", said(["search the board", "user"]));
+    await index.put("s1", "session", "1", said(["search the history", "user"]));
+    const typed = ["se", "sea", "sear"].map((needle) => {
+        const gone = new AbortController();
+        const answers = [index.search(needle, "conversation", false, { signal: gone.signal }), index.search(needle, "session", false, { signal: gone.signal })];
+        return { gone, answers };
+    });
+    const half = new AbortController();
+    const left = index.search("search", "conversation", false, { signal: half.signal });
+    const stayed = index.search("search", "session", false);
+    for (const { gone } of typed) {
+        gone.abort();
+    }
+    half.abort();
+    const ended = await Promise.allSettled(typed.flatMap(({ answers }) => answers));
+    expect(ended.filter(({ status }) => status === "rejected")).toHaveLength(6);
+    expect([...(await stayed).keys()]).toEqual(["s1"]);
+    expect([...(await left).keys()]).toEqual(["c1"]);
 });
 
 // The worker answers a read between a long put's batches, so a keystroke's search is not held behind a whole backfill
@@ -201,7 +295,7 @@ test("deeds are found only when asked for, each saying what kind of line it was"
     await index.put("c1", "conversation", "1", spokenLinesOf(rows));
 
     expect((await index.search("front.sock", "conversation", false)).size).toBe(0);
-    const found = async (needle: string) => (await index.search(needle, "conversation", false, true)).get("c1");
+    const found = async (needle: string) => (await index.search(needle, "conversation", false, { deeds: true })).get("c1");
     expect(await found("front.sock")).toEqual({ text: "Bash curl --unix-socket /run/intentic/front.sock http://x/", speaker: "agent", via: "ran", messages: 1 });
     expect(await found("manage_sandbox")).toMatchObject({ via: "ran" });
     expect(await found("land queue")).toMatchObject({ text: "Agent Map the land queue", via: "ran" });

@@ -72,7 +72,7 @@ const indexed = async () => {
     for (const session of await recent()) {
         await index.put(session.id, "session", String(session.updatedAt), await readSessionLines(WORKSPACE_ROOT, session.id));
     }
-    return (query: string, caseSensitive = false) => searchWorkspaceSessions(recent, query, caseSensitive, index.search);
+    return (query: string, caseSensitive = false) => searchWorkspaceSessions(recent, query, caseSensitive, index);
 };
 const searchOver = (title: string, ...messages: readonly Stored[]) => {
     listSessions.mockResolvedValue([{ sessionId: "s0", customTitle: title, lastModified: 1 }]);
