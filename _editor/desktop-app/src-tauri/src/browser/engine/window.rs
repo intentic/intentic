@@ -424,14 +424,8 @@ const SHIM: &str = r#"(() => {
 })();
 "#;
 
-/// Where the window is dragged by. On Wayland no program moves its own window at a press it is told of too late, so the
-/// engine has to know beforehand: the strip and the bar with the address, but for what is pressed there (the web's window/windowGesture.ts `CONTROLS`), and nothing that hangs over it.
-/// The engine lets no file fall where a window is dragged by, so there is no such place while files are over it.
-const WEARS: &str = r#"html, body { background: transparent !important; }
-[data-window-bar], .view-header { app-region: drag; }
-:is([data-window-bar], .view-header) :is(a, button, input, select, textarea, label, summary, [contenteditable], [draggable="true"], [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="link"], [role="combobox"], [role="separator"], iframe, img, canvas, svg, [data-window-no-drag], .ui-field-shell),
-.window-controls, [data-over-page], body > :not(#app), [data-files-over] :is([data-window-bar], .view-header) { app-region: no-drag; }
-"#;
+/// Where the window is dragged by, foremost.
+const WEARS: &str = include_str!("begin.css");
 
 /// `event` as [`SHIM`] hears it, with `said`, which is JSON. Pure.
 pub fn told(event: &str, said: &str) -> String {

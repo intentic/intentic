@@ -1,0 +1,60 @@
+/* WHAT THE PAGE OF A WINDOW WEARS IN THE ENGINE'S PROGRAM ONLY (window.rs), foremost where the window is dragged by. On Wayland
+   no program moves its own window at a press it is told of too late, so the engine has to know beforehand: the strip and the
+   bar with the address, but for what is pressed there (the web's window/windowGesture.ts `CONTROLS`) and what hangs over them.
+   The check of the engine's windows wears it too (browser-engine's scripts/check/windows.ts). */
+
+html,
+body {
+    background: transparent !important;
+}
+
+/* THE BAR ITSELF AND NOTHING IN IT. What is in it would be a place to drag by as well, each by its own box, and the engine goes
+   by the last box in the page, whatever lets presses through: the plate drawn after the button of a tab took all but the
+   edges of that tab from the pointer (2026-12-27). `initial`, since the engine reads `none` as `no-drag`. */
+:is([data-window-bar], .view-header) > *,
+:is([data-window-bar], .view-header)::before,
+:is([data-window-bar], .view-header)::after {
+    app-region: initial;
+}
+
+[data-window-bar],
+.view-header {
+    app-region: drag;
+}
+
+/* A tab is one with all that is in it: it is carried, and has its menu, by the count on it too. */
+:is([data-window-bar], .view-header)
+    :is(
+        a,
+        button,
+        input,
+        select,
+        textarea,
+        label,
+        summary,
+        [contenteditable],
+        [draggable="true"],
+        [tabindex]:not([tabindex="-1"]),
+        [role="button"],
+        [role="tab"],
+        [role="link"],
+        [role="combobox"],
+        [role="separator"],
+        iframe,
+        img,
+        canvas,
+        svg,
+        [data-tab-id],
+        [data-window-no-drag],
+        .ui-field-shell
+    ),
+.window-controls,
+[data-over-page],
+body > :not(#app) {
+    app-region: no-drag;
+}
+
+/* The engine lets no file fall where a window is dragged by, so there is no such place while files are over it. */
+[data-files-over] :is([data-window-bar], .view-header) {
+    app-region: no-drag;
+}

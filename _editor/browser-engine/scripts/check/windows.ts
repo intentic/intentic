@@ -292,9 +292,14 @@ const RIGHT = { ...PLACE, x: 404, width: 596 };
 const AWAY = { x: 300, y: 200, width: 600, height: 500 };
 const AWAY_PLACE = { x: 0, y: 60, width: 600, height: 440, viewport: 600, tall: 500 };
 const MENU = { x: 500, y: 40, width: 300, height: 200 };
-const STRIP = `<!doctype html><title>strip</title><style>html,body{margin:0;height:100%;background:transparent}
-#bar{height:60px;background:#303030}#menu{display:none;position:absolute;left:500px;top:40px;width:300px;height:200px;background:#107010}</style>
-<div id=bar></div><div id=menu></div><script>const call=(name)=>fetch("/__call/"+name,{method:"POST",body:"{}"});call("begun");addEventListener("mousedown",()=>call("pressed"));addEventListener("keydown",()=>call("typed"))</script>`;
+// What the app has the page of each window wear, which says where that is dragged by.
+const WORN = readFileSync(new URL("../../../desktop-app/src-tauri/src/browser/engine/begin.css", import.meta.url), "utf8");
+// The tab has a plate drawn over it, as those that stand side by side have.
+const STRIP = `<!doctype html><title>strip</title><style>${WORN}</style><style>html,body{margin:0;height:100%;background:transparent}
+#bar{height:60px;background:#303030}#menu{display:none;position:absolute;left:500px;top:40px;width:300px;height:200px;background:#107010}
+#tabs{height:100%}#tab{position:absolute;left:300px;top:10px;width:150px;height:40px;display:flex}#tab::after{content:"";position:absolute;inset:4px 0;pointer-events:none}
+#tab button{width:100px;opacity:0}</style>
+<div id=app><div id=bar data-window-bar><div id=tabs><div id=tab data-tab-id=1><button></button></div></div></div></div><div id=menu></div><script>const call=(name)=>fetch("/__call/"+name,{method:"POST",body:"{}"});call("begun");addEventListener("mousedown",()=>call("pressed"));addEventListener("keydown",()=>call("typed"))</script>`;
 
 /** What `/file` is, sent as a site sends what is to be kept. */
 const FILE = "kept";
@@ -552,6 +557,16 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         await press(300, 600);
         await check("a press below it is the page's", async () => (await app.run(7, "pressed")) === 1);
         app.lay(7, true);
+        const pressesAt = async (x: number): Promise<number> => {
+            const before = app.called.filter((call) => call === "pressed").length;
+            await press(x, 30);
+            return app.called.filter((call) => call === "pressed").length - before;
+        };
+        await check("a tab has its presses whatever is drawn over it, its button's and those beside that", async () => {
+            const [button, beside] = [await pressesAt(350), await pressesAt(430)];
+            return button === 1 && beside === 1;
+        });
+        await check("the empty strip is for dragging the window by, and no press of the strip's", async () => (await pressesAt(200)) === 0);
         await check("a page's own menu, which GTK paints, is in the app's colours", async () => {
             const [plate, other] = [0xff123456, 0xff654321];
             app.send({ do: "wear", shades: { plate, picked: other, ink: other, faint: other, line: other, main: other, on_main: other } });
@@ -592,7 +607,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("both of them draw", async () => (await rate(8)) > 5 && (await rate(9)) > 5);
     if (screen === "x11") {
         await check("each lies in its own pane, with the strip's own page between them", async () => {
-            app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'none'; document.body.style.background = '#00ff00'" });
+            app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'none'; document.body.style.setProperty('background', '#00ff00', 'important')" });
             await pause(400);
             return seen(200, 300) === "ffcc88" && seen(400, 300) === "00ff00" && seen(700, 300) === "88aaff";
         });
