@@ -2,7 +2,20 @@
 import type { BrowserPage, BrowserSession, DesktopWindow } from "@intentic/sandbox-contract/schemas/terminal";
 import { errorMessage } from "@intentic/base/errors";
 import { noticeOf } from "@intentic/ui/async";
-import { AnchoredOverlay, BottomSheet, Button, ContextMenu, EmptyState, Icon, type IconName, Picker, ui, useDevice, usePageBack } from "@intentic/ui";
+import {
+    AnchoredOverlay,
+    BottomSheet,
+    Button,
+    ContextMenu,
+    EmptyState,
+    Icon,
+    type IconName,
+    Picker,
+    ui,
+    useDevice,
+    usePageBack,
+    usePageBar,
+} from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -32,7 +45,6 @@ import { initialOf, pageTabLook, type GroupMark, type StripGroup, type StripTab 
 import { closeBrowser, openBrowser, useBrowsersQuery } from "../../features/browsers/browsersQuery";
 import { useHeldOrder, useTabVerbs } from "../../features/browsers/tabVerbs";
 import type { BrowserCommand } from "../../models/browsers/keyIntent";
-import { useOwnBar } from "../../app/environments/nativeBar";
 import { usePhoneStage } from "../../components/phoneStage";
 import { useStageInput } from "../../features/browsers/stageInput";
 import StageKeys from "../../parts/live-stage/StageKeys.vue";
@@ -173,7 +185,6 @@ const selected = computed<string | undefined>(() => {
 // On a phone the view has bars of its own: the address over the page, everything else in the thumb's reach under it.
 const { phone: inHand, sideways, keyboardOpen } = usePhoneStage();
 const onPhone = computed(() => inHand.value && !beside && !parked);
-useOwnBar(() => onPhone.value);
 const back = usePageBack();
 const view = useBrowserView(selected, {
     visible: computed(() => seen.value && webInFront.value),
@@ -1256,6 +1267,8 @@ const frontName = computed(() =>
         ? t(`shared.browsers`)
         : (stripTabs.value.find((tab) => tab.id === activeStripId.value)?.label ?? t(`shared.browsers`)),
 );
+// A native Android bar carries this name and the way back; the phone toolbar draws only what it does not.
+const { named, up: barred } = usePageBar(() => frontName.value);
 const webInHand = computed(() => webInFront.value && current.value !== undefined);
 const typingInPage = computed(() => webInFront.value && interactive.value && stageInput.field.softKeyboard.value);
 const phoneMenu = ref<{ show: (event: Event) => void } | undefined>();
@@ -1610,8 +1623,12 @@ const { floats } = useBrowsersFloating();
         </div>
 
         <!-- On a phone: the way back and the address, which has the width to be read, and on its side the controls too. -->
-        <div v-if="onPhone" v-show="!(sideways && typingInPage)" class="flex min-h-12 shrink-0 items-center gap-1 border-b border-line bg-card px-1">
-            <button v-if="back" type="button" :class="ui.iconButton({ size: `xl` })" :aria-label="back.label" @click="back.go()">
+        <div
+            v-if="onPhone && (addressShown || !named || sideways)"
+            v-show="!(sideways && typingInPage)"
+            class="flex min-h-12 shrink-0 items-center gap-1 border-b border-line bg-card px-1"
+        >
+            <button v-if="back && !barred" type="button" :class="ui.iconButton({ size: `xl` })" :aria-label="back.label" @click="back.go()">
                 <Icon name="arrow-left" class="text-lg" />
             </button>
             <Omnibox
@@ -1619,7 +1636,7 @@ const { floats } = useBrowsersFloating();
                 ref="omnibox"
                 v-bind="addressBar"
                 class="min-w-0 flex-1"
-                :class="back ? '' : 'ml-1'"
+                :class="back && !barred ? '' : 'ml-1'"
                 @site="tools.site.show"
                 @submit="submitAddress"
                 @switch-tab="switchToTab"
@@ -1638,7 +1655,7 @@ const { floats } = useBrowsersFloating();
                     </button>
                 </template>
             </Omnibox>
-            <h1 v-else class="min-w-0 flex-1 truncate px-2 text-base font-medium text-content">{{ frontName }}</h1>
+            <h1 v-else-if="!named" class="min-w-0 flex-1 truncate px-2 text-base font-medium text-content">{{ frontName }}</h1>
             <div ref="barEnd" class="flex shrink-0 items-center empty:hidden"></div>
         </div>
 
