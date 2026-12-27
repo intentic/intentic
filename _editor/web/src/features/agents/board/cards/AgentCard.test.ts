@@ -91,6 +91,15 @@ describe(`a row on its group's panel`, () => {
         expect([row.text.includes(`47m`), row.text.includes(`New`), row.marks]).toEqual([true, false, [`New`]]);
         expect([offers(row.el, `Stop watching`), offers(mount(card(waiting)), `Stop watching`)]).toEqual([[], [`Stop watching`]]);
     });
+
+    it(`keeps its stamps beside its standing rather than splitting them with a watch`, () => {
+        const watch = { id: `w1`, note: `CI run 4821`, intervalSeconds: 60, deadlineAt: at + 30_000 };
+        const row = says({ status: `idle`, awaitingWake: true, unread: true, watches: [watch], proof: { at, verification: `verified` } });
+        const stamps = row.el.querySelector(`[data-stamps]`);
+        const standing = row.el.querySelector(`[role=img][aria-label=New]`);
+        expect(stamps).not.toBeNull();
+        expect(stamps?.nextElementSibling).toBe(standing);
+    });
 });
 
 describe(`what a waiting card asks`, () => {

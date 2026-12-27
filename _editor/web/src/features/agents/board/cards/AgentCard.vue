@@ -617,14 +617,15 @@ const grab = (event: PointerEvent): void => {
                          where a stamp or the standing is a solid disc inset in its own, so at one font size the strokes read a size
                          larger. At text-sm beside the discs' text-base they match by eye. -->
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
+                    <!-- A row's watch leads the badges rather than splitting its stamps from their standing. -->
+                    <span v-if="row && clockRow" class="flex min-w-0 max-w-32 items-center text-2xs text-subtle @md:max-w-60" :class="rowClock.beside">
+                        <AgentCardClock row :clock="clock" :busy="busy" @warm="openWarm" />
+                    </span>
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                     <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
-                    <span v-if="row && clockRow" class="flex min-w-0 max-w-32 items-center text-2xs text-subtle @md:max-w-60" :class="rowClock.beside">
-                        <AgentCardClock row :clock="clock" :busy="busy" @warm="openWarm" />
-                    </span>
                     <CardStanding v-if="standingShown" :chip="chip" :status="statusShown ? statusMeta : undefined" :wordless="row" />
                     <!-- Last, where the hover bar stops short of it (`beside`): the bar never comes up under a press already aimed at. -->
                     <CardSendNow v-if="row && sendable" row :agent="agent" :disabled="busy" />
