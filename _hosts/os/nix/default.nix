@@ -209,7 +209,7 @@ rec {
         patches = old.patches ++ [ ./sway-tabs.patch ];
       });
       # A locked screen says that it is one.
-      swaylock = pkgs.swaylock.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./swaylock-idle.patch ]; });
+      swaylock = pkgs.swaylock.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./swaylock-pin-field.patch ]; });
     };
   };
 

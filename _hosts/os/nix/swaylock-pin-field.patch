@@ -1,0 +1,458 @@
+swaylock answers typing with a ring that lights up a random part of itself, and
+says nothing until the first key: a person in front of it can tell neither that
+the PC is locked nor what the ring means. This draws the field every other lock
+screen has: what to type, a dot for each digit, and in words what became of it.
+After too many wrong PINs it counts down to when one is taken again.
+
+--- a/include/swaylock.h
++++ b/include/swaylock.h
+@@ -139,6 +139,7 @@
+ void damage_state(struct swaylock_state *state);
+ void clear_password_buffer(struct swaylock_password *pw);
+ void schedule_auth_idle(struct swaylock_state *state);
++unsigned int pin_wait(void);
+ 
+ void initialize_pw_backend(int argc, char **argv);
+ void run_pw_backend_child(void);
+--- a/password.c
++++ b/password.c
+@@ -56,7 +56,13 @@
+ static void set_auth_idle(void *data) {
+ 	struct swaylock_state *state = data;
+ 	state->auth_idle_timer = NULL;
+-	state->auth_state = AUTH_STATE_IDLE;
++	if (state->auth_state == AUTH_STATE_INVALID && pin_wait() > 0) {
++		// Counts down in the field until a PIN is taken again.
++		state->auth_idle_timer = loop_add_timer(
++			state->eventloop, 1000, set_auth_idle, state);
++	} else {
++		state->auth_state = AUTH_STATE_IDLE;
++	}
+ 	damage_state(state);
+ }
+ 
+--- a/render.c
++++ b/render.c
+@@ -1,6 +1,7 @@
+ #include <math.h>
+ #include <stdlib.h>
+ #include <stdio.h>
++#include <time.h>
+ #include <wayland-client.h>
+ #include "cairo.h"
+ #include "background-image.h"
+@@ -8,31 +9,6 @@
+ #include "log.h"
+ 
+ #define M_PI 3.14159265358979323846
+-const float TYPE_INDICATOR_RANGE = M_PI / 3.0f;
+-
+-static void set_color_for_state(cairo_t *cairo, struct swaylock_state *state,
+-		struct swaylock_colorset *colorset) {
+-	if (state->input_state == INPUT_STATE_CLEAR) {
+-		cairo_set_source_u32(cairo, colorset->cleared);
+-	} else if (state->auth_state == AUTH_STATE_VALIDATING) {
+-		cairo_set_source_u32(cairo, colorset->verifying);
+-	} else if (state->auth_state == AUTH_STATE_INVALID) {
+-		cairo_set_source_u32(cairo, colorset->wrong);
+-	} else {
+-		if (state->xkb.caps_lock && state->args.show_caps_lock_indicator) {
+-			cairo_set_source_u32(cairo, colorset->caps_lock);
+-		} else if (state->xkb.caps_lock && !state->args.show_caps_lock_indicator &&
+-				state->args.show_caps_lock_text) {
+-			uint32_t inputtextcolor = state->args.colors.text.input;
+-			state->args.colors.text.input = state->args.colors.text.caps_lock;
+-			cairo_set_source_u32(cairo, colorset->input);
+-			state->args.colors.text.input = inputtextcolor;
+-		} else {
+-			cairo_set_source_u32(cairo, colorset->input);
+-		}
+-	}
+-}
+-
+ static void surface_frame_handle_done(void *data, struct wl_callback *callback,
+ 		uint32_t time) {
+ 	struct swaylock_surface *surface = data;
+@@ -131,116 +107,75 @@
+ 	cairo_font_options_destroy(fo);
+ }
+ 
+-static bool render_frame(struct swaylock_surface *surface) {
+-	struct swaylock_state *state = surface->state;
+-
+-	// First, compute the text that will be drawn, if any, since this
+-	// determines the size/positioning of the surface
+-
+-	char attempts[4]; // like i3lock: count no more than 999
+-	char *text = NULL;
+-	const char *layout_text = NULL;
+-
+-	bool draw_indicator = state->args.show_indicator &&
+-		(state->auth_state != AUTH_STATE_IDLE ||
+-			state->input_state != INPUT_STATE_IDLE ||
+-			state->args.indicator_idle_visible);
+-
+-	if (draw_indicator) {
+-		if (state->input_state == INPUT_STATE_CLEAR) {
+-			// This message has highest priority
+-			text = "Cleared";
+-		} else if (state->auth_state == AUTH_STATE_VALIDATING) {
+-			text = "Verifying";
+-		} else if (state->auth_state == AUTH_STATE_INVALID) {
+-			text = "Wrong";
+-		} else {
+-			// Caps Lock has higher priority
+-			if (state->xkb.caps_lock && state->args.show_caps_lock_text) {
+-				text = "Caps Lock";
+-			} else if (state->args.show_failed_attempts &&
+-					state->failed_attempts > 0) {
+-				if (state->failed_attempts > 999) {
+-					text = "999+";
+-				} else {
+-					snprintf(attempts, sizeof(attempts), "%d", state->failed_attempts);
+-					text = attempts;
+-				}
+-			}
+-
+-			if (state->xkb.keymap) {
+-				xkb_layout_index_t num_layout = xkb_keymap_num_layouts(state->xkb.keymap);
+-				if (!state->args.hide_keyboard_layout &&
+-						(state->args.show_keyboard_layout || num_layout > 1)) {
+-					xkb_layout_index_t curr_layout = 0;
+-
+-					// advance to the first active layout (if any)
+-					while (curr_layout < num_layout &&
+-						xkb_state_layout_index_is_active(state->xkb.state,
+-							curr_layout, XKB_STATE_LAYOUT_EFFECTIVE) != 1) {
+-						++curr_layout;
+-					}
+-					// will handle invalid index if none are active
+-					layout_text = xkb_keymap_layout_get_name(state->xkb.keymap, curr_layout);
+-				}
+-			}
+-		}
+-	}
++// How many seconds ic takes no PIN after too many wrong ones. It is what `ic os lock check` wrote (ic's os/lock.blood),
++// since PAM's answer is only yes or no, and a right PIN refused by the wait would be called wrong here.
++unsigned int pin_wait(void) {
++	const long long longest = 3600;
++	long long until = 0;
++	FILE *kept = fopen("/var/lib/intentic-os/screen-lock/attempts.json", "re");
++	if (kept == NULL) {
++		return 0;
++	}
++	int read = fscanf(kept, "{\"misses\":%*u,\"waitUntil\":%lld", &until);
++	fclose(kept);
++	const long long left = until - (long long)time(NULL);
++	return read == 1 && left > 0 && left <= longest ? left : 0;
++}
+ 
+-	// Compute the size of the buffer needed
+-	int arc_radius = state->args.radius * surface->scale;
+-	int arc_thickness = state->args.thickness * surface->scale;
+-	int buffer_diameter = (arc_radius + arc_thickness) * 2;
+-	int buffer_width = buffer_diameter;
+-	int buffer_height = buffer_diameter;
+-
+-	if (text || layout_text) {
+-		cairo_set_antialias(state->test_cairo, CAIRO_ANTIALIAS_BEST);
+-		configure_font_drawing(state->test_cairo, state, surface->subpixel, arc_radius);
+-
+-		if (text) {
+-			cairo_text_extents_t extents;
+-			cairo_text_extents(state->test_cairo, text, &extents);
+-			if (buffer_width < extents.width) {
+-				buffer_width = extents.width;
+-			}
+-		}
+-		if (layout_text) {
+-			cairo_text_extents_t extents;
+-			cairo_font_extents_t fe;
+-			double box_padding = 4.0 * surface->scale;
+-			cairo_text_extents(state->test_cairo, layout_text, &extents);
+-			cairo_font_extents(state->test_cairo, &fe);
+-			buffer_height += fe.height + 2 * box_padding;
+-			if (buffer_width < extents.width + 2 * box_padding) {
+-				buffer_width = extents.width + 2 * box_padding;
+-			}
+-		}
+-	}
+-	// Ensure buffer size is multiple of buffer scale - required by protocol
+-	buffer_height += surface->scale - (buffer_height % surface->scale);
+-	buffer_width += surface->scale - (buffer_width % surface->scale);
+-
+-	int subsurf_xpos;
+-	int subsurf_ypos;
+-
+-	// Center the indicator unless overridden by the user
+-	if (state->args.override_indicator_x_position) {
+-		subsurf_xpos = state->args.indicator_x_position -
+-			buffer_width / (2 * surface->scale) + 2 / surface->scale;
+-	} else {
+-		subsurf_xpos = surface->width / 2 -
+-			buffer_width / (2 * surface->scale) + 2 / surface->scale;
+-	}
++// A box with round corners, `inset` from the edges of w by h.
++static void field_path(cairo_t *cairo, double w, double h, double inset, double r) {
++	cairo_new_sub_path(cairo);
++	cairo_arc(cairo, w - inset - r, inset + r, r, -M_PI / 2, 0);
++	cairo_arc(cairo, w - inset - r, h - inset - r, r, 0, M_PI / 2);
++	cairo_arc(cairo, inset + r, h - inset - r, r, M_PI / 2, M_PI);
++	cairo_arc(cairo, inset + r, inset + r, r, M_PI, 3 * M_PI / 2);
++	cairo_close_path(cairo);
++}
+ 
+-	if (state->args.override_indicator_y_position) {
+-		subsurf_ypos = state->args.indicator_y_position -
+-			(state->args.radius + state->args.thickness);
+-	} else {
+-		subsurf_ypos = surface->height / 2 -
+-			(state->args.radius + state->args.thickness);
++// The PIN field: "PIN" while it is empty, a dot for each digit typed, the sign on the Enter key at its end, and in words
++// what became of a PIN that was sent.
++static bool render_frame(struct swaylock_surface *surface) {
++	struct swaylock_state *state = surface->state;
++	struct swaylock_colors *colors = &state->args.colors;
++	const double scale = surface->scale;
++	const int field_width = 280, field_height = 52, most_dots = 12;
++
++	int typed = 0;
++	for (size_t i = 0; i < state->password.len; ++i) {
++		// A character's further bytes are no key press of their own.
++		typed += (state->password.buffer[i] & 0xc0) != 0x80;
++	}
++
++	char wait_text[32];
++	const char *text = "Enter your PIN";
++	uint32_t inside = colors->inside.input;
++	uint32_t border = colors->ring.input;
++	uint32_t ink = colors->text.input;
++	double strength = 0.6;
++	if (state->auth_state == AUTH_STATE_VALIDATING) {
++		text = "Checking";
++		inside = colors->inside.verifying;
++		border = colors->ring.verifying;
++		ink = colors->text.verifying;
++	} else if (typed > 0) {
++		text = NULL;
++		strength = 1;
++	} else if (state->auth_state == AUTH_STATE_INVALID) {
++		const unsigned int wait = pin_wait();
++		if (wait > 60) {
++			snprintf(wait_text, sizeof(wait_text), "Try again in %u min", (wait + 59) / 60);
++		} else if (wait > 0) {
++			snprintf(wait_text, sizeof(wait_text), "Try again in %u s", wait);
++		}
++		text = wait > 0 ? wait_text : "Wrong PIN";
++		inside = colors->inside.wrong;
++		border = colors->ring.wrong;
++		ink = colors->text.wrong;
++		strength = 1;
+ 	}
+ 
++	int buffer_width = field_width * surface->scale;
++	int buffer_height = field_height * surface->scale;
+ 	struct pool_buffer *buffer = get_next_buffer(state->shm,
+ 			surface->indicator_buffers, buffer_width, buffer_height);
+ 	if (buffer == NULL) {
+@@ -248,154 +183,65 @@
+ 		return false;
+ 	}
+ 
+-	// Render the buffer
+ 	cairo_t *cairo = buffer->cairo;
+ 	cairo_set_antialias(cairo, CAIRO_ANTIALIAS_BEST);
+-
+ 	cairo_identity_matrix(cairo);
+-
+-	// Clear
+ 	cairo_save(cairo);
+ 	cairo_set_source_rgba(cairo, 0, 0, 0, 0);
+ 	cairo_set_operator(cairo, CAIRO_OPERATOR_SOURCE);
+ 	cairo_paint(cairo);
+ 	cairo_restore(cairo);
+ 
+-	if (draw_indicator) {
+-		// Fill inner circle
+-		cairo_set_line_width(cairo, 0);
+-		cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2,
+-				arc_radius - arc_thickness / 2, 0, 2 * M_PI);
+-		set_color_for_state(cairo, state, &state->args.colors.inside);
+-		cairo_fill_preserve(cairo);
+-		cairo_stroke(cairo);
+-
+-		// Draw ring
+-		cairo_set_line_width(cairo, arc_thickness);
+-		cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2, arc_radius,
+-				0, 2 * M_PI);
+-		set_color_for_state(cairo, state, &state->args.colors.ring);
+-		cairo_stroke(cairo);
+-
+-		// Draw a message
+-		configure_font_drawing(cairo, state, surface->subpixel, arc_radius);
+-		set_color_for_state(cairo, state, &state->args.colors.text);
+-
+-		if (text) {
+-			cairo_text_extents_t extents;
+-			cairo_font_extents_t fe;
+-			double x, y;
+-			cairo_text_extents(cairo, text, &extents);
+-			cairo_font_extents(cairo, &fe);
+-			x = (buffer_width / 2) -
+-				(extents.width / 2 + extents.x_bearing);
+-			y = (buffer_diameter / 2) +
+-				(fe.height / 2 - fe.descent);
+-
+-			cairo_move_to(cairo, x, y);
+-			cairo_show_text(cairo, text);
+-			cairo_close_path(cairo);
+-			cairo_new_sub_path(cairo);
+-		}
+-
+-		// Typing indicator: Highlight random part on keypress
+-		if (state->input_state == INPUT_STATE_LETTER ||
+-				state->input_state == INPUT_STATE_BACKSPACE) {
+-			double highlight_start = state->highlight_start * (M_PI / 1024.0);
+-			cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2,
+-					arc_radius, highlight_start,
+-					highlight_start + TYPE_INDICATOR_RANGE);
+-			if (state->input_state == INPUT_STATE_LETTER) {
+-				if (state->xkb.caps_lock && state->args.show_caps_lock_indicator) {
+-					cairo_set_source_u32(cairo, state->args.colors.caps_lock_key_highlight);
+-				} else {
+-					cairo_set_source_u32(cairo, state->args.colors.key_highlight);
+-				}
+-			} else {
+-				if (state->xkb.caps_lock && state->args.show_caps_lock_indicator) {
+-					cairo_set_source_u32(cairo, state->args.colors.caps_lock_bs_highlight);
+-				} else {
+-					cairo_set_source_u32(cairo, state->args.colors.bs_highlight);
+-				}
+-			}
+-			cairo_stroke(cairo);
+-
+-			// Draw borders
+-			double inner_radius = buffer_diameter / 2.0 - arc_thickness * 1.5;
+-			double outer_radius = buffer_diameter / 2.0 - arc_thickness / 2.0;
+-
+-			cairo_set_line_width(cairo, 2.0 * surface->scale);
+-			cairo_set_source_u32(cairo, state->args.colors.separator);
+-			cairo_move_to(cairo,
+-				buffer_width / 2.0 + cos(highlight_start) * inner_radius,
+-				buffer_diameter / 2.0 + sin(highlight_start) * inner_radius
+-			);
+-			cairo_line_to(cairo,
+-				buffer_width / 2.0 + cos(highlight_start) * outer_radius,
+-				buffer_diameter / 2.0 + sin(highlight_start) * outer_radius
+-			);
+-			cairo_stroke(cairo);
+-
+-			cairo_move_to(cairo,
+-				buffer_width / 2.0 + cos(highlight_start + TYPE_INDICATOR_RANGE) * inner_radius,
+-				buffer_diameter / 2.0 + sin(highlight_start + TYPE_INDICATOR_RANGE) * inner_radius
+-			);
+-			cairo_line_to(cairo,
+-				buffer_width / 2.0 + cos(highlight_start + TYPE_INDICATOR_RANGE) * outer_radius,
+-				buffer_diameter / 2.0 + sin(highlight_start + TYPE_INDICATOR_RANGE) * outer_radius
+-			);
+-			cairo_stroke(cairo);
+-		}
+-
+-		// Draw inner + outer border of the circle
+-		set_color_for_state(cairo, state, &state->args.colors.line);
+-		cairo_set_line_width(cairo, 2.0 * surface->scale);
+-		cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2,
+-				arc_radius - arc_thickness / 2, 0, 2 * M_PI);
+-		cairo_stroke(cairo);
+-		cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2,
+-				arc_radius + arc_thickness / 2, 0, 2 * M_PI);
+-		cairo_stroke(cairo);
+-
+-		// display layout text separately
+-		if (layout_text) {
+-			cairo_text_extents_t extents;
+-			cairo_font_extents_t fe;
+-			double x, y;
+-			double box_padding = 4.0 * surface->scale;
+-			cairo_text_extents(cairo, layout_text, &extents);
+-			cairo_font_extents(cairo, &fe);
+-			// upper left coordinates for box
+-			x = (buffer_width / 2) - (extents.width / 2) - box_padding;
+-			y = buffer_diameter;
+-
+-			// background box
+-			cairo_rectangle(cairo, x, y,
+-				extents.width + 2.0 * box_padding,
+-				fe.height + 2.0 * box_padding);
+-			cairo_set_source_u32(cairo, state->args.colors.layout_background);
+-			cairo_fill_preserve(cairo);
+-			// border
+-			cairo_set_source_u32(cairo, state->args.colors.layout_border);
+-			cairo_stroke(cairo);
+-
+-			// take font extents and padding into account
+-			cairo_move_to(cairo,
+-				x - extents.x_bearing + box_padding,
+-				y + (fe.height - fe.descent) + box_padding);
+-			cairo_set_source_u32(cairo, state->args.colors.layout_text);
+-			cairo_show_text(cairo, layout_text);
+-			cairo_new_sub_path(cairo);
+-		}
+-	}
+-
+-	// Send Wayland requests
+-	wl_subsurface_set_position(surface->subsurface, subsurf_xpos, subsurf_ypos);
++	cairo_scale(cairo, scale, scale);
++	field_path(cairo, field_width, field_height, 1, 12);
++	cairo_set_source_u32(cairo, inside);
++	cairo_fill_preserve(cairo);
++	cairo_set_source_u32(cairo, border);
++	cairo_set_line_width(cairo, 2);
++	cairo_stroke(cairo);
++
++	const double middle = field_height / 2.0;
++	if (text) {
++		configure_font_drawing(cairo, state, surface->subpixel, field_height);
++		cairo_text_extents_t extents;
++		cairo_font_extents_t fe;
++		cairo_text_extents(cairo, text, &extents);
++		cairo_font_extents(cairo, &fe);
++		cairo_move_to(cairo, 20 - extents.x_bearing, middle + (fe.ascent - fe.descent) / 2);
++		cairo_push_group(cairo);
++		cairo_set_source_u32(cairo, ink);
++		cairo_show_text(cairo, text);
++		cairo_pop_group_to_source(cairo);
++		cairo_paint_with_alpha(cairo, strength);
++	}
++	for (int i = 0; i < typed && i < most_dots; ++i) {
++		cairo_set_source_u32(cairo, ink);
++		cairo_arc(cairo, 25 + i * 17, middle, 4.5, 0, 2 * M_PI);
++		cairo_fill(cairo);
++	}
++
++	// The Enter key's sign, bright once there is something to send.
++	const double right = field_width - 20, left = right - 18;
++	cairo_push_group(cairo);
++	cairo_set_source_u32(cairo, typed > 0 ? border : ink);
++	cairo_set_line_width(cairo, 2);
++	cairo_set_line_cap(cairo, CAIRO_LINE_CAP_ROUND);
++	cairo_set_line_join(cairo, CAIRO_LINE_JOIN_ROUND);
++	cairo_move_to(cairo, right, middle - 8);
++	cairo_line_to(cairo, right, middle + 3);
++	cairo_line_to(cairo, left, middle + 3);
++	cairo_move_to(cairo, left + 6, middle - 3);
++	cairo_line_to(cairo, left, middle + 3);
++	cairo_line_to(cairo, left + 6, middle + 9);
++	cairo_stroke(cairo);
++	cairo_pop_group_to_source(cairo);
++	cairo_paint_with_alpha(cairo, typed > 0 ? 1 : 0.35);
+ 
++	wl_subsurface_set_position(surface->subsurface,
++		((int)surface->width - field_width) / 2, ((int)surface->height - field_height) / 2);
+ 	wl_surface_set_buffer_scale(surface->child, surface->scale);
+ 	wl_surface_attach(surface->child, buffer->buffer, 0, 0);
+ 	wl_surface_damage_buffer(surface->child, 0, 0, INT32_MAX, INT32_MAX);
+ 	wl_surface_commit(surface->child);
+-
+ 	return true;
+ }

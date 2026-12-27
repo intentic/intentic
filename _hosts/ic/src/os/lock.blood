@@ -41,6 +41,8 @@ pub fn folder(paths: ic.os.Paths) -> str { ic.files.join(paths.at(KEPT), OWN) }
 
 fn pin_file(paths: ic.os.Paths) -> str { ic.files.join(folder(paths), "pin") }
 
+/// The lock screen reads this file as well, to say how long it takes no PIN (`_hosts/os/nix/swaylock-pin-field.patch`),
+/// and goes by the text exactly as it is written.
 fn attempts_file(paths: ic.os.Paths) -> str { ic.files.join(folder(paths), "attempts.json") }
 
 /// The idle delay, which the image's idle-lock reads as well (a number of minutes on the first line).
