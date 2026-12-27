@@ -44,7 +44,7 @@ fn blocks(snapshot: &Snapshot) -> Value {
             "focus",
             format!("{slug}'s window"),
             if *tier == ipc::Tier::Trusted {
-                "#e6e6ef"
+                "#efe3cd"
             } else {
                 "#ffca68"
             },
@@ -61,14 +61,14 @@ fn blocks(snapshot: &Snapshot) -> Value {
         block(
             "attention",
             format!("{} need you", count("needsYou")),
-            "#f2b86b",
+            "#d8b27a",
         );
     }
     if count("working") > 0 {
         block(
             "working",
             format!("{} working", count("working")),
-            "#a6a8b6",
+            "#b7a68d",
         );
     }
     if let Some(network) = &snapshot.network {
@@ -83,7 +83,7 @@ fn blocks(snapshot: &Snapshot) -> Value {
                     .filter(|name| !name.is_empty())
                     .unwrap_or("Wi-Fi")
             };
-            block("network", text.to_string(), "#e6e6ef");
+            block("network", text.to_string(), "#efe3cd");
         }
     }
     if let Some(sound) = &snapshot.sound {
@@ -95,7 +95,7 @@ fn blocks(snapshot: &Snapshot) -> Value {
                 } else {
                     format!("Sound {}%", volume.clamp(0.0, 100.0).round() as u8)
                 },
-                "#e6e6ef",
+                "#efe3cd",
             );
         }
     }
@@ -111,17 +111,17 @@ fn blocks(snapshot: &Snapshot) -> Value {
                 ),
                 // Running low on battery, in the same amber as what needs the owner.
                 if !charging && percent <= 15 {
-                    "#f2b86b"
+                    "#d8b27a"
                 } else {
-                    "#e6e6ef"
+                    "#efe3cd"
                 },
             );
         }
     }
     if snapshot.update_staged {
-        block("update", "Update ready".into(), "#b6a0ff");
+        block("update", "Update ready".into(), "#e5c489");
     }
-    block("clock", snapshot.clock.clone(), "#e6e6ef");
+    block("clock", snapshot.clock.clone(), "#efe3cd");
     Value::Array(blocks)
 }
 
@@ -381,13 +381,13 @@ mod tests {
         assert_eq!(
             blocks(&snapshot),
             json!([
-                {"name":"attention","full_text":"2 need you","color":"#f2b86b","separator":false,"separator_block_width":20},
-                {"name":"working","full_text":"3 working","color":"#a6a8b6","separator":false,"separator_block_width":20},
-                {"name":"network","full_text":"<Home>","color":"#e6e6ef","separator":false,"separator_block_width":20},
-                {"name":"sound","full_text":"Sound 42%","color":"#e6e6ef","separator":false,"separator_block_width":20},
-                {"name":"power","full_text":"Battery 80%","color":"#e6e6ef","separator":false,"separator_block_width":20},
-                {"name":"update","full_text":"Update ready","color":"#b6a0ff","separator":false,"separator_block_width":20},
-                {"name":"clock","full_text":"Fri 12:34","color":"#e6e6ef","separator":false,"separator_block_width":20}
+                {"name":"attention","full_text":"2 need you","color":"#d8b27a","separator":false,"separator_block_width":20},
+                {"name":"working","full_text":"3 working","color":"#b7a68d","separator":false,"separator_block_width":20},
+                {"name":"network","full_text":"<Home>","color":"#efe3cd","separator":false,"separator_block_width":20},
+                {"name":"sound","full_text":"Sound 42%","color":"#efe3cd","separator":false,"separator_block_width":20},
+                {"name":"power","full_text":"Battery 80%","color":"#efe3cd","separator":false,"separator_block_width":20},
+                {"name":"update","full_text":"Update ready","color":"#e5c489","separator":false,"separator_block_width":20},
+                {"name":"clock","full_text":"Fri 12:34","color":"#efe3cd","separator":false,"separator_block_width":20}
             ])
         );
     }
@@ -401,7 +401,7 @@ mod tests {
         };
         assert_eq!(
             blocks(&snapshot),
-            json!([{ "name":"clock","full_text":"12:34","color":"#e6e6ef","separator":false,"separator_block_width":20 }])
+            json!([{ "name":"clock","full_text":"12:34","color":"#efe3cd","separator":false,"separator_block_width":20 }])
         );
         let snapshot = Snapshot {
             network: Some(json!({"connected":false,"kind":"none","name":null})),
@@ -433,8 +433,8 @@ mod tests {
         assert_eq!(
             blocks(&snapshot),
             json!([
-                {"name":"sound","full_text":"Sound 42%","color":"#e6e6ef","separator":false,"separator_block_width":20},
-                {"name":"clock","full_text":"12:34","color":"#e6e6ef","separator":false,"separator_block_width":20}
+                {"name":"sound","full_text":"Sound 42%","color":"#efe3cd","separator":false,"separator_block_width":20},
+                {"name":"clock","full_text":"12:34","color":"#efe3cd","separator":false,"separator_block_width":20}
             ])
         );
         let malformed = Snapshot {
@@ -448,7 +448,7 @@ mod tests {
         };
         assert_eq!(
             blocks(&malformed),
-            json!([{ "name":"clock","full_text":"12:34","color":"#e6e6ef","separator":false,"separator_block_width":20 }])
+            json!([{ "name":"clock","full_text":"12:34","color":"#efe3cd","separator":false,"separator_block_width":20 }])
         );
     }
 
@@ -470,20 +470,20 @@ mod tests {
         };
         assert_eq!(
             texts(json!({"battery":true,"percent":80,"charging":true})),
-            vec![(json!("Charging 80%"), json!("#e6e6ef"))]
+            vec![(json!("Charging 80%"), json!("#efe3cd"))]
         );
         assert_eq!(
             texts(json!({"battery":true,"percent":9,"charging":false})),
-            vec![(json!("Battery 9%"), json!("#f2b86b"))]
+            vec![(json!("Battery 9%"), json!("#d8b27a"))]
         );
         // Charging says nothing of a low level; a status that does not say whether it charges reads as on battery.
         assert_eq!(
             texts(json!({"battery":true,"percent":9,"charging":true})),
-            vec![(json!("Charging 9%"), json!("#e6e6ef"))]
+            vec![(json!("Charging 9%"), json!("#efe3cd"))]
         );
         assert_eq!(
             texts(json!({"battery":true,"percent":50,"charging":null})),
-            vec![(json!("Battery 50%"), json!("#e6e6ef"))]
+            vec![(json!("Battery 50%"), json!("#efe3cd"))]
         );
         assert_eq!(
             texts(json!({"battery":false,"percent":null,"charging":null})),
@@ -515,7 +515,7 @@ mod tests {
         );
         assert_eq!(
             first(Some(("home".into(), ipc::Tier::Trusted)))["color"],
-            "#e6e6ef"
+            "#efe3cd"
         );
         assert_eq!(first(None)["name"], "clock");
     }

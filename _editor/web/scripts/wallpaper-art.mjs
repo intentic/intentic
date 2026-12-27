@@ -2,7 +2,7 @@
 // public/assets/wallpaper/ (`pnpm --filter @intentic/web wallpaper:art`). The output is committed. A master is one
 // `<name>-<dark|light>.png` per scheme; 10-bit so the soft skies don't band under the scrims drawn over them.
 // The Android app draws Sunset's picture itself, behind its own board, and gets both cuts of it here as WebP: AVIF opens
-// only from Android 12 on.
+// only from Android 12 on. Intentic OS's lock screen wears the lit cut too, as JPEG: swaylock opens no AVIF.
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -11,6 +11,7 @@ const here = import.meta.dirname;
 const MASTERS = join(here, `../src/assets/wallpaper`);
 const OUT_DIR = join(here, `../public/assets/wallpaper`);
 const PHONE_DIR = join(here, `../../android-app/app/src/main/res/drawable-nodpi`);
+const LOCK_PICTURE = join(here, `../../../_hosts/os/image/desktop/usr/lib/os/desktop/lock.jpg`);
 
 // A GROUND is a master blurred past recognition and half drained of colour: the Silver skin's room (skins/silver.css),
 // which its panes are tinted over. Small on purpose, since the blur leaves nothing a larger rung would add.
@@ -26,7 +27,7 @@ const CUTS = new Map([
     [
         `dusk-dark`,
         [
-            { name: `dusk-lit`, retouch: lowerHorizon, phone: `dusk_lit` },
+            { name: `dusk-lit`, retouch: lowerHorizon, phone: `dusk_lit`, lock: true },
             { name: `dusk-rest`, retouch: restDusk, phone: `dusk_rest` },
         ],
     ],
@@ -129,6 +130,16 @@ async function encodePhone(name, open) {
     console.log(`${file}  1600×900  ${(buffer.length / 1024).toFixed(1)} KB`);
 }
 
+/** Intentic OS's copy of a cut, for its lock screen (lock.conf), which fills a monitor of any size with it. */
+async function encodeLock(open) {
+    const buffer = await open()
+        .resize(1920, 1080, { fit: `cover`, position: `centre`, kernel: `lanczos3` })
+        .jpeg({ quality: 92, chromaSubsampling: `4:4:4`, mozjpeg: true })
+        .toBuffer();
+    await writeFile(LOCK_PICTURE, buffer);
+    console.log(`${LOCK_PICTURE}  1920×1080  ${(buffer.length / 1024).toFixed(1)} KB`);
+}
+
 // 16:9, which wallpapers.css covers from; the board is never wider than the window, so 1600 is the top rung.
 const RUNGS = [
     { width: 900, quality: 56 },
@@ -151,6 +162,9 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
         await encodeRungs(cut.name, open);
         if (cut.phone !== undefined) {
             await encodePhone(cut.phone, open);
+        }
+        if (cut.lock) {
+            await encodeLock(open);
         }
     }
     // The Settings nameplate keeps the peak on the right, clear of the sandbox name.

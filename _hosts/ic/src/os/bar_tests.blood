@@ -16,7 +16,7 @@ fn said(block: std.json.Value, path: str) -> str { ic.json.text(block, path) ?? 
 
 fn at_noon() -> Snapshot { Snapshot { clock: "12:34" } }
 
-const NOON: [(str, str, str); 1] = [("clock", "12:34", "#e6e6ef")]
+const NOON: [(str, str, str); 1] = [("clock", "12:34", "#efe3cd")]
 
 test "json answers become ordered plain blocks" {
     let s = Snapshot {
@@ -28,12 +28,12 @@ test "json answers become ordered plain blocks" {
         clock: "Fri 12:34",
     }
     assert shown(s) == [
-        ("attention", "2 need you", "#f2b86b"), ("working", "3 working", "#a6a8b6"), ("network", "<Home>", "#e6e6ef"),
-        ("sound", "Sound 42%", "#e6e6ef"), ("power", "Battery 80%", "#e6e6ef"), ("update", "Update ready", "#b6a0ff"),
-        ("clock", "Fri 12:34", "#e6e6ef"),
+        ("attention", "2 need you", "#d8b27a"), ("working", "3 working", "#b7a68d"), ("network", "<Home>", "#efe3cd"),
+        ("sound", "Sound 42%", "#efe3cd"), ("power", "Battery 80%", "#efe3cd"), ("update", "Update ready", "#e5c489"),
+        ("clock", "Fri 12:34", "#efe3cd"),
     ]
     assert jsonx.encode(blocks(at_noon()))
-        == "[{\"color\":\"#e6e6ef\",\"full_text\":\"12:34\",\"name\":\"clock\",\"separator\":false,\"separator_block_width\":20}]"
+        == "[{\"color\":\"#efe3cd\",\"full_text\":\"12:34\",\"name\":\"clock\",\"separator\":false,\"separator_block_width\":20}]"
 }
 
 test "zero counts and missing verbs are quiet" {
@@ -69,12 +69,12 @@ test "numeric volume is rounded and malformed answers are absent" {
 
 test "a battery shows only when there is one and says whether it charges" {
     let cases = [
-        (r#"{"battery":true,"percent":80,"charging":true}"#, "Charging 80%", "#e6e6ef"),
-        (r#"{"battery":true,"percent":9,"charging":false}"#, "Battery 9%", "#f2b86b"),
+        (r#"{"battery":true,"percent":80,"charging":true}"#, "Charging 80%", "#efe3cd"),
+        (r#"{"battery":true,"percent":9,"charging":false}"#, "Battery 9%", "#d8b27a"),
         // Charging says nothing of a low level; a status that does not say whether it charges reads as on battery.
-        (r#"{"battery":true,"percent":9,"charging":true}"#, "Charging 9%", "#e6e6ef"),
-        (r#"{"battery":true,"percent":50,"charging":null}"#, "Battery 50%", "#e6e6ef"),
-        (r#"{"battery":true,"percent":-4,"charging":false}"#, "Battery 0%", "#f2b86b"),
+        (r#"{"battery":true,"percent":9,"charging":true}"#, "Charging 9%", "#efe3cd"),
+        (r#"{"battery":true,"percent":50,"charging":null}"#, "Battery 50%", "#efe3cd"),
+        (r#"{"battery":true,"percent":-4,"charging":false}"#, "Battery 0%", "#d8b27a"),
         (r#"{"battery":false,"percent":null,"charging":null}"#, "", ""),
         (r#"{"battery":"yes","percent":50,"charging":false}"#, "", ""),
         (r#"{"battery":true,"percent":"50","charging":false}"#, "", ""),
@@ -93,7 +93,7 @@ test "the first block names the sandbox whose window has the keyboard" {
     s.focus = .Some(Focus { slug: "work", tier: .Ordinary })
     assert shown(s)[0] == ("focus", "work's window", "#ffca68")
     s.focus = .Some(Focus { slug: "home", tier: .Trusted })
-    assert shown(s)[0].2 == "#e6e6ef"
+    assert shown(s)[0].2 == "#efe3cd"
 }
 
 fn tree(window: str) -> str {

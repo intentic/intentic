@@ -26,9 +26,9 @@ const CLICKS: u32 = 3
 const OPENED: u32 = 4
 const SWAY: u32 = 5
 
-const PLAIN: str = "#e6e6ef"
+const PLAIN: str = "#efe3cd"
 /// What needs the owner, and a battery running low.
-const AMBER: str = "#f2b86b"
+const AMBER: str = "#d8b27a"
 /// The frame of an ordinary sandbox's windows.
 const FRAME: str = "#ffca68"
 
@@ -71,7 +71,7 @@ fn blocks(s: Snapshot) -> std.json.Value {
     let needs_you = ic.json.count(s.attention, "/needsYou") ?? 0
     if needs_you > 0 { blocks.push(block("attention", "$needs_you need you", AMBER)) }
     let working = ic.json.count(s.attention, "/working") ?? 0
-    if working > 0 { blocks.push(block("working", "$working working", "#a6a8b6")) }
+    if working > 0 { blocks.push(block("working", "$working working", "#b7a68d")) }
     if ic.json.flag(s.network, "/connected") is .Some(connected) {
         blocks.push(block("network", network_said(s.network, connected), PLAIN))
     }
@@ -85,7 +85,7 @@ fn blocks(s: Snapshot) -> std.json.Value {
         let source = if charging { "Charging" } else { "Battery" }
         blocks.push(block("power", "$source $left%", if low { AMBER } else { PLAIN }))
     }
-    if s.update_staged { blocks.push(block("update", "Update ready", "#b6a0ff")) }
+    if s.update_staged { blocks.push(block("update", "Update ready", "#e5c489")) }
     blocks.push(block("clock", s.clock, PLAIN))
     ic.json.items(blocks)
 }

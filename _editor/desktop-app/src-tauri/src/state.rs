@@ -80,6 +80,11 @@ impl Mode {
     }
 }
 
+/// The scheme to draw the app's own windows in ([`AppState::ui_mode`]). Pure.
+fn opening_mode(announced: Option<Mode>, kiosk: bool) -> Option<Mode> {
+    announced.or(kiosk.then_some(Mode::Dark))
+}
+
 /// The look the reader keeps, as the editor's Theme row names it (web `skins/themeRow.ts`): one of four,
 /// where [`Mode`] is only the light it resolves to. Kept because the app's pages live on different origins — the
 /// workspace on the platform's, every local window and the sandbox face on the app's own bundle — and each origin has
@@ -537,8 +542,10 @@ impl AppState {
         self.owners.lock().unwrap().clone()
     }
 
+    /// The announced scheme. On Intentic OS's own screen, before any page has said, the dark of Sunset: every page opens
+    /// in that look, and no desktop around the app has a light of its own to follow.
     pub fn ui_mode(&self) -> Option<Mode> {
-        *self.ui_mode.lock().unwrap()
+        opening_mode(*self.ui_mode.lock().unwrap(), crate::machine::kiosk())
     }
 
     /// Remember the scheme the workspace announced. Written only when it changed: the page says it on every
@@ -970,6 +977,13 @@ mod tests {
         assert_eq!(read_json::<BTreeMap<String, String>>(&path), Some(names));
         assert!(!dir.join("sandboxes.json.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn intentic_os_opens_dark_until_a_page_says_otherwise() {
+        assert_eq!(opening_mode(None, true), Some(Mode::Dark));
+        assert_eq!(opening_mode(Some(Mode::Light), true), Some(Mode::Light));
+        assert_eq!(opening_mode(None, false), None, "elsewhere the system says");
     }
 
     #[test]
