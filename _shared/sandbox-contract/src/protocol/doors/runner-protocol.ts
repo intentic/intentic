@@ -62,8 +62,10 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      with every drop of a link that dropped 55 times in 8 days, and its agents took to running them at home instead.
    - `lent-sign-ins`: every sign-in the parent keeps serves this runner's turns, whichever loop runs them, read through
      the sign-ins door and the models door below. A runner without it can only run the Claude Code loop, whose credential
-     is asked for turn by turn, so a parent sends it no other. */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins"] as const;
+     is asked for turn by turn, so a parent sends it no other.
+   - `lent-program-sign-ins`: so do the ones a vendor's program keeps in its home at the parent and can be handed one access
+     token at a time (agent-catalog.ts signInKeptBy `lending-program`: Grok Build). */
+export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands", "lent-sign-ins", "lent-program-sign-ins"] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];

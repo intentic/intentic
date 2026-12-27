@@ -79,6 +79,9 @@ export interface LoopOffer {
     // account the door lists carries the same word as its `variant`, which is how a picker knows which loop it serves.
     // Absent: the loop spends the provider's default credential.
     readonly door?: string;
+    // The program behind `door` also takes an access token from a command it is given, and asks that command again for each
+    // new one. So a runner can use the sign-in while this sandbox alone holds and renews it (agent-catalog.ts signInKeptBy).
+    readonly lends?: true;
 }
 
 // The loops a provider runs on. `default` is what `native` (and a turn naming no loop) resolves to, and must be one of
@@ -180,7 +183,7 @@ export const PROVIDER_SPECS = [
                 opencode: { capabilities: OPENCODE },
                 // xAI's own CLI, signed in through its own device login (not OpenCode's), and free to run on a SuperGrok
                 // or X Premium plan: it is the client xAI ships for that subscription.
-                vendor: { capabilities: GROK_BUILD, label: "Grok Build", door: "grok-build" },
+                vendor: { capabilities: GROK_BUILD, label: "Grok Build", door: "grok-build", lends: true },
                 "claude-code": {
                     capabilities: CLAUDE_CODE,
                     terms: {

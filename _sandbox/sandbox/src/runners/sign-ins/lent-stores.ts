@@ -7,6 +7,7 @@ import type { CursorStore } from "../../runtimes/cursor/accounts/cursor-credenti
 import type { DevinStore } from "../../runtimes/devin/accounts/devin-credentials.js";
 import type { GeminiCatalog } from "../../runtimes/gemini/gemini-catalog.js";
 import type { MintedStore } from "../../runtimes/minted/minted-credentials.js";
+import type { LentCli } from "../../runtimes/vendor-cli/vendor-cli-slice.js";
 
 /* THE SIGN-INS A SANDBOX LENDS ITS RUNNERS, AS THE STORES ITS OWN TURNS READ (2026-12-27). A runner is this same daemon with
    no accounts, and each loop plans a turn from the stores it finds: so cart-r4pe, on Gemini, was refused on "omen" with
@@ -17,7 +18,8 @@ import type { MintedStore } from "../../runtimes/minted/minted-credentials.js";
    What is listed here is what a runner may call, one call at a time, on its bearer (sign-ins.routes.ts), and nothing else
    of a store is: none connects, renames or removes an account. A key that does not rotate goes over as it is, held in
    memory for the turn; a refresh token and the translator's own credentials never do, so a subscription's requests
-   go through the parent instead (model-relay.ts). A provider whose sign-in the sandbox keeps and that is missing here
+   go through the parent instead (model-relay.ts), and a vendor's program is handed one access token at a time
+   (program-access.ts). A provider whose sign-in the sandbox keeps and that is missing here
    fails sign-ins.integration.test.ts, which plans a turn on every loop of every provider. */
 
 /** An endpoint the parent's owner configured, as a runner may reach it: through the parent, which alone knows its address, key and headers. */
@@ -33,6 +35,7 @@ export interface LentStores extends Readonly<Record<MintedProvider, Pick<MintedS
     readonly gemini: GeminiCatalog;
     readonly cursor: Pick<CursorStore, "credentials" | "list" | "read">;
     readonly devin: Pick<DevinStore, "credentials" | "list" | "read" | "refused">;
+    readonly grokBuild: LentCli;
     readonly endpoints: { readonly list: () => Promise<readonly LentEndpoint[]> };
     readonly endpointModels: Pick<EndpointCatalog, "models">;
     // Which of a provider's accounts a turn naming none runs on (accounts/placement.ts unnamedPlacement): the parent's to say,
@@ -43,6 +46,8 @@ export interface LentStores extends Readonly<Record<MintedProvider, Pick<MintedS
 }
 
 export type LentStore = keyof LentStores;
+// The stores of a program that signs in from a home at the parent (agent-catalog.ts signInKeptBy `lending-program`).
+export type LentProgram = "grokBuild";
 
 // Complete by its type: a call added to a store above that is not listed here does not compile.
 export const LENT_CALLS: { readonly [S in LentStore]: Readonly<Record<keyof LentStores[S], true>> } = {
@@ -50,6 +55,7 @@ export const LENT_CALLS: { readonly [S in LentStore]: Readonly<Record<keyof Lent
     gemini: { models: true, live: true },
     cursor: { credentials: true, list: true, read: true },
     devin: { credentials: true, list: true, read: true, refused: true },
+    grokBuild: { access: true, accounts: true, list: true, models: true, read: true },
     meta: { credentials: true, list: true },
     zai: { credentials: true, list: true },
     endpoints: { list: true },

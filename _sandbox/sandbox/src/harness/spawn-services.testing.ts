@@ -118,7 +118,7 @@ export const spawnServices = (
                               version: "0.0.0",
                               image: "ghcr.io/intentic/sandbox:2",
                               channel: "stable",
-                              capabilities: RUNNER_CAPABILITIES.filter((capability) => found.older !== true || capability !== "lent-sign-ins"),
+                              capabilities: RUNNER_CAPABILITIES.filter((capability) => found.older !== true || !capability.startsWith("lent-")),
                           },
                           facts: { cpus: found.cpus ?? 8, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.1 },
                       };

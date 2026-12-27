@@ -314,7 +314,14 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
     });
     const cursor = createCursorSlice({ authRoot, logger, lent: (own) => lend("cursor", own) });
     // The ACP pool serves Grok Build's turns, its model list and its usage, read when first asked as Devin's is.
-    const grok = createGrokSlice({ cliProxy, authRoot, logger, acpConnections: () => whole().acpConnections, grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)) });
+    const grok = createGrokSlice({
+        cliProxy,
+        authRoot,
+        logger,
+        acpConnections: () => whole().acpConnections,
+        borrowing: { lent: (own) => lend("grokBuild", own), commandFor: (account) => whole().parentAccess.commandFor("grokBuild", account) },
+        grokAgent: createOpenCodeAgent(createOpenCodeRunner(openCode)),
+    });
     const minted = createMintedSlice({ authRoot, logger, lent: (provider, own) => lend(provider, own) });
     // Every way 'what each account has left' can be polled. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
     const headroom = createHeadroomService({

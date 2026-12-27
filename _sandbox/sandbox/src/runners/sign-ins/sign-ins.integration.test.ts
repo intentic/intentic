@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { serve, type ServerType } from "@hono/node-server";
 import { endpointProvider, loopsOf, signInKeptBy } from "@intentic/sandbox-contract/models/agent-catalog";
 import { MINTED_PROVIDERS, NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -22,7 +24,10 @@ import { rootExecution } from "../../workload/agent-execution.testing.js";
 import * as cursorSdkOriginal from "../../runtimes/cursor/cursor-sdk.js";
 import * as devinCliOriginal from "../../runtimes/devin/devin-cli.js";
 import * as museCliOriginal from "../../runtimes/muse/muse-cli.js";
+import { cliPartsFake } from "../../runtimes/vendor-cli/vendor-cli.testing.js";
+import * as vendorCliOriginal from "../../runtimes/vendor-cli/vendor-cli.js";
 import type { RunnerStore } from "../runner-peer.js";
+import { tokenMark } from "./access-token.js";
 
 /* A RUNNER RUNS WHAT ITS SANDBOX RUNS. A real runner-mode daemon with nothing connected plans a turn on every loop of every
    provider whose sign-in the sandbox keeps, against a parent that holds one account of each. 2026-12-27: cart-r4pe, on
@@ -34,6 +39,7 @@ const present = async (): Promise<string> => "/bin/false";
 const emptySdk = async () => ({ Cursor: { models: { list: async () => [] } } });
 jest.doMock("../../runtimes/devin/devin-cli.js", () => ({ ...devinCliOriginal, devinCli: present, ensureDevinCli: present }));
 jest.doMock("../../runtimes/muse/muse-cli.js", () => ({ ...museCliOriginal, museCli: present, ensureMuseCli: present }));
+jest.doMock("../../runtimes/vendor-cli/vendor-cli.js", () => ({ ...vendorCliOriginal, cliBinary: present, ensureCli: present }));
 jest.doMock("../../runtimes/cursor/cursor-sdk.js", () => ({ ...cursorSdkOriginal, cursorSdk: emptySdk, ensureCursorSdk: emptySdk }));
 
 const { createApp } = await import("../../app.js");
@@ -66,6 +72,27 @@ const SUBSCRIPTIONS = Object.fromEntries((["codex", "grok", "kimi", "gemini"] as
     ReturnType<Services["cliProxy"]["accounts"]>
 >;
 
+// Grok Build's sign-in at the parent: the token it holds now, renewed when the one it has is the one to replace.
+const grokBuild = { token: "grok-access-1", asked: [] as (string | null | undefined)[], gone: false };
+const GROK_ACCOUNT = { id: "grok-build-a", connectedAt: 0 };
+const parentGrokBuild = (): Services["grokBuild"] => {
+    const fake = cliPartsFake("Grok Build's default");
+    return {
+        ...fake,
+        store: { ...fake.store, accounts: async () => [GROK_ACCOUNT], read: async (id) => (id === GROK_ACCOUNT.id ? GROK_ACCOUNT : undefined) },
+        access: async (id, replacing) => {
+            grokBuild.asked.push(replacing);
+            if (id !== GROK_ACCOUNT.id || grokBuild.gone) {
+                return undefined;
+            }
+            if (replacing === tokenMark(grokBuild.token)) {
+                grokBuild.token = "grok-access-2";
+            }
+            return { token: grokBuild.token, expiresInSeconds: 20_000, issuer: "https://auth.x.ai" };
+        },
+    };
+};
+
 const parentOf = async (): Promise<Services> => {
     const url = await listening(async (request) => {
         const { pathname } = new URL(request.url);
@@ -91,6 +118,7 @@ const parentOf = async (): Promise<Services> => {
         translatorGateway: unstubbed<Services["translatorGateway"]>("translatorGateway", { baseUrlFor: async (provider) => `${url}${TRANSLATOR_GATEWAY_PATH}/${provider}` }),
         cursorStore: unstubbed<Services["cursorStore"]>("cursorStore", { credentials: async () => [{ id: "cursor-a", apiKey: "cursor-key", connectedAt: 0 }] }),
         devinStore: unstubbed<Services["devinStore"]>("devinStore", { credentials: async () => [{ id: "devin-a", apiKey: "devin-key", connectedAt: 0 }] }),
+        grokBuild: parentGrokBuild(),
         endpointModels: unstubbed<Services["endpointModels"]>("endpointModels", { models: async () => ({ models: [{ id: "lab-model", label: "Lab" }], default: "lab-model" }) }),
     });
     for (const provider of MINTED_PROVIDERS) {
@@ -103,16 +131,20 @@ const parent = await parentOf();
 const parentUrl = await listening((request) => createApp(parent).fetch(request));
 const identity = { parentUrl, id: "omen", token: RUNNER_TOKEN, enrolledAt: 0 };
 
-const daemon = (name: string): Services => {
+const daemon = (name: string, port = testConfig.sandbox.port): Services => {
     const [workspaceRoot, historyRoot, agentAuthDir] = ["work", "history", "auth"].map((part) => join(root, name, part)) as [string, string, string];
     for (const dir of [workspaceRoot, historyRoot, agentAuthDir]) {
         mkdirSync(dir, { recursive: true });
     }
     // A translator of its own, as every published image has one, with no account in it.
-    return createServices({ ...testConfig, workspaceRoot, historyRoot, agentAuthDir, translator: { url: "http://127.0.0.1:1", token: LOCAL_BEARER } }, pino({ level: "silent" }), NO_LOG_FILES);
+    return createServices({ ...testConfig, sandbox: { ...testConfig.sandbox, port }, workspaceRoot, historyRoot, agentAuthDir, translator: { url: "http://127.0.0.1:1", token: LOCAL_BEARER } }, pino({ level: "silent" }), NO_LOG_FILES);
 };
 
-const runner = daemon("runner");
+// Served on the port its own loops are given, so what they are told to ask is asked for real.
+const served: { app?: ReturnType<typeof createApp> } = {};
+const runnerUrl = await listening((request) => served.app?.fetch(request) ?? new Response(null, { status: 503 }));
+const runner = daemon("runner", Number(new URL(runnerUrl).port));
+served.app = createApp(runner);
 const lending = { ...parentCredentialSource(identity, { warn: () => undefined }), signIns: parentSignIns(identity) };
 runner.runnerParent.current = lending;
 
@@ -145,7 +177,7 @@ const planned = async (on: Services, provider: AgentProvider, loop: AgentLoop) =
 const spoken = (provider: AgentProvider, loop: AgentLoop): boolean => provider !== DEN || loop === "claude-code" || loop === "opencode";
 const KEPT_HERE: [AgentProvider, AgentLoop][] = [...NATIVE_PROVIDERS, LAB, DEN].flatMap((provider) =>
     loopsOf(provider)
-        .filter((loop) => provider !== "claude" && signInKeptBy(provider, loop) === "sandbox" && spoken(provider, loop))
+        .filter((loop) => provider !== "claude" && signInKeptBy(provider, loop) !== "program" && spoken(provider, loop))
         .map((loop): [AgentProvider, AgentLoop] => [provider, loop]),
 );
 
@@ -177,7 +209,7 @@ describe("a turn planned on a runner with nothing connected", () => {
     // table must name, or a program's own (agent-catalog.ts signInKeptBy).
     test("only a sign-in a vendor's program keeps is left out", () => {
         const left = NATIVE_PROVIDERS.flatMap((provider) => loopsOf(provider).filter((loop) => signInKeptBy(provider, loop) === "program").map((loop) => `${provider} on ${loop}`));
-        expect(left).toEqual(["grok on opencode", "grok on vendor", "kimi on vendor"]);
+        expect(left).toEqual(["grok on opencode", "kimi on vendor"]);
     });
 
     test("names an account the conversation is on, and the parent's pick where it names none", async () => {
@@ -221,6 +253,8 @@ describe("the parent's sign-ins door", () => {
     test.each([
         ["cursor", "write"],
         ["devin", "clear"],
+        ["grokBuild", "write"],
+        ["grokBuild", "homeOf"],
         ["meta", "connect"],
         ["translator", "disconnect"],
         ["cursor", "constructor"],
@@ -266,5 +300,57 @@ describe("a model request a runner's loop sends", () => {
         expect(await ownDaemon.parentModels.baseUrlFor("translator:gemini")).toBeUndefined();
         expect((await createApp(runner).request("/parent-models/forged/v1/models", { headers: { authorization: `Bearer ${LOCAL_BEARER}` } })).status).toBe(404);
         expect(upstream.length).toBe(before);
+    });
+});
+
+// Grok Build renews its own sign-in in its home at the parent. On a runner it starts in an empty home, with a command to run
+// for each access token.
+describe("a program's sign-in, one access token at a time", () => {
+    const run = promisify(execFile);
+    // As the program runs it: `sh -c`, with its word for a token that has to be replaced.
+    const printed = async (command: string, env: Readonly<Record<string, string>> = {}): Promise<unknown> =>
+        JSON.parse((await run("sh", ["-c", command], { env: { PATH: process.env["PATH"] ?? "", ...env } })).stdout);
+    const commandOf = async (): Promise<string> => (await runner.parentAccess.commandFor("grokBuild", GROK_ACCOUNT.id)) ?? "";
+
+    beforeEach(() => {
+        grokBuild.token = "grok-access-1";
+        grokBuild.asked.length = 0;
+        grokBuild.gone = false;
+    });
+
+    test("the command prints the parent's current token, and the next one when that is no good", async () => {
+        const command = await commandOf();
+        const answer = { access_token: "grok-access-1", expires_in: 20_000, issuer: "https://auth.x.ai" };
+        expect(await printed(command)).toEqual(answer);
+        expect(await printed(command)).toEqual(answer);
+        expect(await printed(command, { GROK_AUTH_EXPIRED: "1" })).toEqual({ ...answer, access_token: "grok-access-2" });
+        // Only the last said which token to replace, and by a mark that is not the token.
+        expect(grokBuild.asked).toEqual([undefined, undefined, tokenMark("grok-access-1")]);
+    });
+
+    test("the command is the same each time, so the program's process is kept, and carries no token of the runner's", async () => {
+        expect(await commandOf()).toBe(await commandOf());
+        expect(await commandOf()).not.toContain(RUNNER_TOKEN);
+    });
+
+    test("the turn starts the program in a home of the runner's own, on that command", async () => {
+        const signIn = await runner.grokBuild.signIn("/opt/grok", GROK_ACCOUNT.id);
+        expect(signIn?.launch).toMatchObject({ argv: ["/opt/grok", "agent", "--no-leader", "stdio"], env: { GROK_HOME: join(root, "runner", "auth", "grok-build", "homes", GROK_ACCOUNT.id), GROK_AUTH_PROVIDER_COMMAND: await commandOf() }, authenticate: { meta: {} } });
+    });
+
+    test("a sign-in that is gone fails the command and refuses the turn, in the words that say where to sign in", async () => {
+        grokBuild.gone = true;
+        await expect(printed(await commandOf())).rejects.toThrow();
+        expect(await planned(runner, "grok", "vendor")).toMatchObject({ ok: false, message: expect.stringContaining("Sign in again in Sandbox ▸ Models") });
+    });
+
+    test("answers a bearer it signed alone, and a sandbox gives its program no command", async () => {
+        const forged = await createApp(runner).request("/parent-access", { method: "POST", headers: { authorization: "Bearer forged" } });
+        expect(forged.status).toBe(401);
+        // A model address signed with the same key is not one of these.
+        const models = new URL((await runner.parentModels.baseUrlFor("translator:grok")) ?? "").pathname.split("/").at(-1) ?? "";
+        expect((await createApp(runner).request("/parent-access", { method: "POST", headers: { authorization: `Bearer ${models}` } })).status).toBe(401);
+        expect(grokBuild.asked).toEqual([]);
+        expect(await ownDaemon.parentAccess.commandFor("grokBuild", GROK_ACCOUNT.id)).toBeUndefined();
     });
 });

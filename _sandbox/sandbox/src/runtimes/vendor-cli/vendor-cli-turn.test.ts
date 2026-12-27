@@ -22,8 +22,10 @@ import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* How a turn on a vendor CLI's loop is planned: which account's home serves, which model, and what a dead sign-in says. */
 
-jest.doMock("./vendor-cli.js", () => ({ ...vendorCliOriginal, cliBinary: async () => "/opt/cli/bin/cli" }));
+const program = async (): Promise<string> => "/opt/cli/bin/cli";
+jest.doMock("./vendor-cli.js", () => ({ ...vendorCliOriginal, cliBinary: program, ensureCli: program }));
 const { planCliTurn } = await import("./vendor-cli-turn.js");
+const { cliSignIn } = await import("./vendor-cli-slice.js");
 
 const ROOT = "/nowhere/cli-plan";
 const cards = parkedCards(memoryFleet().conversations);
@@ -40,16 +42,18 @@ interface Ran {
 const harness = (accounts: StoredCliAccount[], replies: AgentEvent[] = [{ kind: "done" }], refusals: readonly ProviderRefusal[] = []) => {
     const ran: Ran[] = [];
     const written: StoredCliAccount[] = [];
+    const store = unstubbed<CliParts["store"]>("store", {
+        accounts: async () => accounts,
+        read: async (id: string) => accounts.find((entry) => entry.id === id),
+        write: async (stored: StoredCliAccount) => {
+            written.push(stored);
+        },
+        homeOf: (id: string) => `/auth/homes/${id}`,
+        logger: createLogger(testConfig),
+    });
     const parts = {
-        store: unstubbed<CliParts["store"]>("store", {
-            accounts: async () => accounts,
-            read: async (id: string) => accounts.find((entry) => entry.id === id),
-            write: async (stored: StoredCliAccount) => {
-                written.push(stored);
-            },
-            homeOf: (id: string) => `/auth/homes/${id}`,
-            logger: createLogger(testConfig),
-        }),
+        store,
+        signIn: cliSignIn({ cli: KIMI_CLI, store, access: async () => undefined }),
         models: unstubbed<CliParts["models"]>("models", {
             models: async () => ({
                 models: [

@@ -242,6 +242,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         runnerParent: {},
         // So its sign-ins and model endpoints are its own (runners/sign-ins/).
         parentModels: { baseUrlFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },
+        parentAccess: { commandFor: async () => undefined, route: async () => new Response(null, { status: 404 }) },
         parentEndpoints: async () => [],
         // The schema's own defaults, which is what an unwritten settings file reads as.
         sandboxSettings: { ...memorySettingsStore(), ...sandboxSettings },

@@ -194,11 +194,17 @@ export const loopsSignInApart = (provider: AgentProvider): boolean =>
    keeps nearly every one: an account it stores, a subscription its translator holds, an endpoint's key. It can lend any of
    those to its runners. A program keeps the rest in a home directory of its own and renews it there: a vendor's CLI (Grok
    Build, Kimi CLI), OpenCode's xAI login, and an agent the owner installed (Pi included, whose program is no runner's).
-   Its refresh token is spent at each renewal, so two machines holding one copy each sign the other out. */
-export const signInKeptBy = (provider: AgentProvider, harness: AgentHarness): "sandbox" | "program" => {
+   Its refresh token is spent at each renewal, so two machines holding one copy each sign the other out. A program that can
+   be handed access tokens one at a time (Grok Build, LoopOffer.lends) is a `lending-program`: its sign-in serves a runner
+   too, renewed here alone. */
+export type SignInKeeper = "sandbox" | "lending-program" | "program";
+export const signInKeptBy = (provider: AgentProvider, harness: AgentHarness): SignInKeeper => {
     const loop = loopOf(provider, harness);
     if (endpointIdOf(provider) !== undefined) {
         return loop === "pi" ? "program" : "sandbox";
+    }
+    if (providerLoops(provider).offered[loop]?.lends === true) {
+        return "lending-program";
     }
     const own = providerSpec(provider) === undefined || loopDoor(provider, harness) !== undefined || providerTraits(provider)?.ownSignInLoop === loop;
     return own ? "program" : "sandbox";

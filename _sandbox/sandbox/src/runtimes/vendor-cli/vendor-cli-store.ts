@@ -9,8 +9,9 @@ import type { VendorCli } from "./vendor-cli.js";
 
 // A vendor CLI's accounts: one `<id>.json` of facts per account, and beside it the CLI's own home for that account
 // (`homes/<id>/`), which holds the tokens the CLI's login wrote and refreshes itself, its config and its sessions. The
-// daemon never reads a token out of a home: the CLI is the only thing that spends one. Both live under the auth root,
-// already classified secret (workspace-state.ts), so search, export and the file routes never reach them.
+// daemon spends no token out of a home: the CLI does, and a runner's is handed an access token to do the same
+// (vendor-cli-access.ts). Both live under the auth root, already classified secret (workspace-state.ts), so search,
+// export and the file routes never reach them.
 
 const StoredAccountSchema = z.object({
     id: z.string().min(1),

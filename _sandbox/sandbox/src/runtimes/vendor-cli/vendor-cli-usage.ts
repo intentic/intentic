@@ -8,8 +8,8 @@ import { type AcpConnection, type AcpConnections, withConnection } from "../acp/
 import { type CliStore, liveCliAccounts } from "./vendor-cli-store.js";
 import { cliAgentId, cliBinary, cliMissing, type CliUsage, type VendorCli } from "./vendor-cli.js";
 
-// What each account of a vendor CLI has left, asked of the CLI itself on the account's own process: the daemon never
-// reads a token out of a home (vendor-cli-store.ts), and the CLI refreshes its own. A process started only for this ends
+// What each account of a vendor CLI has left, asked of the CLI itself on the account's own process: the daemon spends no
+// token out of a home (vendor-cli-store.ts), and the CLI refreshes its own. A process started only for this ends
 // a short grace after it answers (acp-connection.ts): 0.2 s and 95 MB for Grok Build (1.0.116).
 
 // Past the CLI's own 15 s wait on its vendor, so a slow answer is refused in the CLI's words before it is given up on here.

@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AgentAdapter, attemptProbe, healthReady, healthUnavailable, healthUnknown } from "../../agent/providers/adapter.js";
 import type { ContainerCredential } from "../../agent/providers/agent-request.js";
@@ -8,9 +9,9 @@ import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
 import { assertAgentExecutionContext } from "../../workload/agent-execution.js";
 import { doorServed, type DoorToolsDeps } from "../daemon-tools/door-tools.js";
 import { CLI_OWN_PICK } from "./vendor-cli-catalog.js";
-import type { CliParts } from "./vendor-cli-slice.js";
+import { type CliParts, type CliSignIn, signInGone } from "./vendor-cli-slice.js";
 import { type CliStore, liveCliAccounts } from "./vendor-cli-store.js";
-import { cliAgentId, cliBinary, cliMissing, type VendorCli } from "./vendor-cli.js";
+import { cliAgentId, cliBinary, cliMissing, ensureCli, type VendorCli } from "./vendor-cli.js";
 
 // A turn on a vendor CLI's loop: the account's own warm `acp` process (its home is its sign-in), the turn's model where
 // the account's list offers it, and the tools the ACP floor mounts. Beyond an installed ACP agent, the account, its sign-in and its model are the daemon's to choose, as Devin's are.
@@ -20,7 +21,11 @@ type CliReadiness =
 
 // One answer to whether the CLI can serve a turn, read by the turn's refusal and the health probe alike, in the order
 // that names the right fix: no account (connect), every sign-in refused (connect again), no program (install).
-export const cliReadiness = async (cli: VendorCli, store: Pick<CliStore, "accounts">): Promise<CliReadiness> => {
+export const cliReadiness = async (
+    cli: VendorCli,
+    store: Pick<CliStore, "accounts">,
+    program: (cli: VendorCli) => Promise<string | undefined> = cliBinary,
+): Promise<CliReadiness> => {
     const accounts = await store.accounts();
     if (accounts.length === 0) {
         return { ok: false, code: "subscription-required", detail: `Sign in to ${cli.name} in Sandbox ▸ Models to run it here.` };
@@ -28,20 +33,20 @@ export const cliReadiness = async (cli: VendorCli, store: Pick<CliStore, "accoun
     if (!accounts.some((account) => account.refusedAt === undefined)) {
         return { ok: false, detail: `${cli.name} could no longer renew this sandbox's sign-in. Sign in to it again in Sandbox ▸ Models.` };
     }
-    const binary = await cliBinary(cli);
-    return binary === undefined ? { ok: false, detail: cliMissing(cli) } : { ok: true, binary };
+    try {
+        const binary = await program(cli);
+        return binary === undefined ? { ok: false, detail: cliMissing(cli) } : { ok: true, binary };
+    } catch (error) {
+        return { ok: false, detail: `${cliMissing(cli)} (${errorMessage(error)})` };
+    }
 };
 
 // A turn the CLI refused as signed out: its sign-in could not be renewed, so the row is marked for a new one and the
 // turn says where that is, rather than the installed-agent advice to run a login command.
-async function* refusedSignIn(cli: VendorCli, store: CliStore, accountId: string, events: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
+async function* refusedSignIn(signIn: CliSignIn, events: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
     for await (const event of events) {
         if (event.kind === "error" && event.code === "acp-auth-required") {
-            const stored = await store.read(accountId);
-            if (stored !== undefined) {
-                await store.write({ ...stored, refusedAt: Date.now() });
-            }
-            yield { kind: "error", message: `${cli.name} could no longer renew this account's sign-in. Sign in again in Sandbox ▸ Models.`, own: true };
+            yield { kind: "error", message: await signIn.refused(), own: true };
             continue;
         }
         yield event;
@@ -51,10 +56,12 @@ async function* refusedSignIn(cli: VendorCli, store: CliStore, accountId: string
 // What a CLI turn is planned from: the ACP runtime that serves it, and what its account is placed by.
 export type CliTurnDeps = DoorToolsDeps & ServiceabilityDeps & Pick<Services, "acpAgent">;
 
-export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (services: D) => Pick<CliParts, "store" | "models">) =>
+export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (services: D) => Pick<CliParts, "store" | "models" | "signIn">) =>
     doorServed<D, ContainerCredential>(async (services, input, context) => {
         const parts = partsOf(services);
-        const readiness = await cliReadiness(cli, parts.store);
+        // The program comes down with the first turn that has an account and no program: Connect installs it beside the
+        // accounts it signs in, and a runner's accounts were signed in at its parent.
+        const readiness = await cliReadiness(cli, parts.store, ensureCli);
         if (!readiness.ok) {
             return { ok: false, ...opt("code", readiness.code), message: readiness.detail };
         }
@@ -70,11 +77,14 @@ export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (ser
         // other list that the CLI does not offer runs on its default rather than failing: the init frame names what ran.
         const catalog = await parts.models.models();
         const model = input.model !== undefined && catalog.models.some((entry) => entry.id === input.model) ? input.model : catalog.default;
-        const launch = cli.launch(readiness.binary, parts.store.homeOf(account.id));
+        const signIn = await parts.signIn(readiness.binary, account.id);
+        if (signIn === undefined) {
+            return { ok: false, message: signInGone(cli) };
+        }
         const options = model === CLI_OWN_PICK ? {} : { model };
         return {
             ok: true,
-            loop: (request) => refusedSignIn(cli, parts.store, account.id, services.acpAgent(cliAgentId(cli, account.id), launch, request, options)),
+            loop: (request) => refusedSignIn(signIn, services.acpAgent(cliAgentId(cli, account.id), signIn.launch, request, options)),
             request: { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } },
             // The real account id, so usage and refusal frames name the connection that served.
             account: account.id,
@@ -85,7 +95,7 @@ export const planCliTurn = <D extends CliTurnDeps>(cli: VendorCli, partsOf: (ser
 // The adapter a CLI's loop is served by, under the runtime name its capability record carries.
 export const cliAdapter = <R extends VendorCli["runtime"], D extends CliTurnDeps>(
     cli: VendorCli & { readonly runtime: R },
-    partsOf: (services: D) => Pick<CliParts, "store" | "models">,
+    partsOf: (services: D) => Pick<CliParts, "store" | "models" | "signIn">,
 ): AgentAdapter<R, D> => ({
     runtime: cli.runtime,
     preflight: planCliTurn(cli, partsOf),

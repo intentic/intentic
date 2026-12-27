@@ -33,6 +33,25 @@ export interface CliUsage {
     readonly unread: (answer: JsonValue) => string;
 }
 
+// An access token as a CLI's home holds it.
+export interface CliHeldAccess {
+    readonly token: string;
+    readonly expiresAt: number;
+    // Who issued it, for a CLI that asks to be told.
+    readonly issuer?: string;
+}
+
+// How a CLI runs on a runner while its sign-in stays here (vendor-cli-access.ts): the home here is renewed by the CLI
+// itself, and the one there is given access tokens by a command.
+export interface CliLending {
+    // The token in this home; undefined where the CLI holds no sign-in there any more.
+    readonly held: (home: string) => Promise<CliHeldAccess | undefined>;
+    // A process that renews the home's sign-in as it starts, though its token has `leftMs` to go.
+    readonly renewal: (binary: string, home: string, leftMs: number) => AcpLaunch;
+    // The CLI's launch in a home with no sign-in, given access tokens by `command`.
+    readonly borrowed: (launch: AcpLaunch, command: string) => AcpLaunch;
+}
+
 export interface VendorCli {
     readonly provider: Extract<NativeProvider, "kimi" | "grok">;
     // What sentences call the program: "Kimi CLI", "Grok Build".
@@ -56,6 +75,8 @@ export interface VendorCli {
     readonly identity: (home: string) => Promise<CliIdentity>;
     // Absent for a CLI that offers no such request, whose rows then carry no usage.
     readonly usage?: CliUsage;
+    // Absent for a CLI that only signs in from its own home, which then runs where that home is.
+    readonly lending?: CliLending;
 }
 
 // The ACP pool's id for one account's process: its home is the process's identity, so one process per account.

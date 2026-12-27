@@ -347,6 +347,9 @@ export const RAW_ROUTES = {
     // The runner's own end of that: a loop's model requests, on the signed session its base URL carries and the translator's
     // bearer, both checked in the handler, sent on to the parent (the daemon's runners/sign-ins/model-relay.ts).
     "ALL /parent-models/{session}/*": { auth: "door", control: "never", stream: true },
+    // The same for a vendor's program: the command it runs for its next access token asks here, on a bearer signed for one of
+    // the parent's accounts and checked in the handler (the daemon's runners/sign-ins/program-access.ts).
+    "POST /parent-access": { auth: "door", control: "never" },
     // The privacy shield's gateway: every shielded runtime's model requests, on the signed session its base URL carries
     // (privacy/gateway/session-token.ts), which names the provider and the only upstream it may forward to. Held open
     // while a model streams its answer.

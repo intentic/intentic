@@ -38,6 +38,7 @@ const lentStoresOf = (services: Services): LentStores => ({
     gemini: services.geminiModels,
     cursor: services.cursorStore,
     devin: services.devinStore,
+    grokBuild: { ...services.grokBuild.store, models: services.grokBuild.models.models, access: services.grokBuild.access },
     endpoints: {
         list: async () => (await ownModelEndpoints(services)).map(({ id, config }) => ({ id, protocol: config.protocol, version: endpointAddress(config).version })),
     },
@@ -157,4 +158,6 @@ export const runnerSignInRawRoutes = defineRawRoutes((services: Services) => ({
     "ALL /system/runners/models/{source}/*": createModelsRoute(services),
     // The runner's own end of the models door (model-relay.ts); served by every daemon, and answering on a runner alone.
     "ALL /parent-models/{session}/*": (c) => services.parentModels.route(c),
+    // The same for a program's next access token (program-access.ts).
+    "POST /parent-access": (c) => services.parentAccess.route(c),
 }));

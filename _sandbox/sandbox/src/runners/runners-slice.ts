@@ -12,6 +12,7 @@ import type { ModelEndpoint } from "../endpoints/model-endpoints.js";
 import type { ParentCredentials } from "./runner-credentials.js";
 import { parentEndpoints } from "./sign-ins/parent-endpoints.js";
 import { createModelRelay, type ModelRelay } from "./sign-ins/model-relay.js";
+import { createProgramAccess, type ProgramAccess } from "./sign-ins/program-access.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient, type RunnerHub, type RunnerStore } from "./runner-peer.js";
 
 // This sandbox's runners: their door and hub, and the parent a runner-mode daemon reports to.
@@ -25,6 +26,8 @@ export interface RunnersSlice {
     // When this daemon is a runner, where its loops send the model requests its parent's sign-ins are for, and the parent's
     // model endpoints as those loops reach them; nothing on any other daemon (sign-ins/).
     readonly parentModels: ModelRelay;
+    // The same for a vendor's program that is handed its access tokens (sign-ins/program-access.ts).
+    readonly parentAccess: ProgramAccess;
     readonly parentEndpoints: () => Promise<readonly ModelEndpoint[]>;
     // When this daemon is a runner, the turns it runs for its parent, held past the socket that dispatched them
     // (remote-turns.ts); empty on any other daemon.
@@ -49,6 +52,7 @@ const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps, { 
         runnerHub: createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools),
         runnerParent,
         parentModels,
+        parentAccess: createProgramAccess({ config, authRoot, parent: signIns }),
         parentEndpoints: parentEndpoints({ parent: signIns, relay: parentModels, token: config.translator.token }),
         remoteTurns: createRemoteTurns(),
         commandPeaks: fileCommandPeaks(historyRoot),
