@@ -33,7 +33,10 @@ const BLEED_PX = 8;
 // inherited, and switching it on the box restyled every card in the lane on the frame a scroll began.
 const BAR_PIN = `[--card-bar-pin:0px]`;
 const OPEN_BAND = `[&_:is([data-fold-unit],[data-fit-unit]):first-child]:[--card-bar-pin:var(--card-bar-band)]`;
-const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)] [--fade-head-at:1rem]`;
+// Clip the cards, not the native scrollbar: the notch at the top right leaves its 6px strip whole (base.css). A plain
+// inset flattened the thumb's cap and, on a scrolled lane, cut it off entirely.
+const CONTENT_CLIP = `[clip-path:polygon(0_1rem,calc(100%_-_6px)_1rem,calc(100%_-_6px)_0,100%_0,100%_100%,0_100%)]`;
+const SCROLLED_CLIP = `${CONTENT_CLIP} [--fade-head-at:1rem]`;
 // WHAT RUNS ON DISSOLVES AT BOTH ENDS, under the title and above the corner, rather than being sliced at the box's edge,
 // on the curve the chat's pinned prompt lets the answer go by (`.fade-ends`, chat.css). A mask and not a band of the
 // ground's colour or a strip of glass, since the ground may be a picture, on which either is one more straight edge. Each
@@ -48,7 +51,7 @@ const SCROLL_CLEAR = `scroll-pt-14 scroll-pb-16`;
 const FADE_PX = 160;
 const RUNS_ON = `data-runs-on`;
 const ENDS_FADE = `fade-ends`;
-const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:[clip-path:inset(1rem_0_0_0)]`;
+const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:${CONTENT_CLIP}`;
 // Written only as it changes: with FADE_PX of cards past an end, scrolling leaves it alone.
 const dissolve = (box: HTMLElement, end: keyof typeof FADE, past: number): void => {
     const name = `--fade-${end}`;

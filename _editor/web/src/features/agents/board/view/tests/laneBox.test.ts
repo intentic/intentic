@@ -5,3 +5,7 @@ import { scrollBox } from "../laneBox";
 it.each([false, true])(`pins a hovered card's bar to its own lane's clip (scrolled: %s)`, (scrolled) => {
     expect(scrollBox(scrolled)).toContain(`[--card-bar-pin:0px]`);
 });
+
+it.each([false, true])(`clips the cards at the header without cutting the native scrollbar (scrolled: %s)`, (scrolled) => {
+    expect(scrollBox(scrolled)).toContain(`calc(100%_-_6px)_0`);
+});

@@ -429,6 +429,36 @@
     --card-ledge: var(--ui-lip-bright);
     --card-drop: var(--ui-drop);
 }
+/* A LANE'S SCROLLBAR IS CARVED INTO THE BOARD, not laid over it: a narrow shaded well with a quiet runner. The fade belongs
+   to the cards, inside the padding box; on the border box it dissolved the native scrollbar too. The top clip steps around
+   the bar itself (laneBox.ts's CONTENT_CLIP). */
+.agents-board [data-lane-box] {
+    mask-clip: padding-box;
+}
+.agents-board [data-lane-box]:hover {
+    scrollbar-color: color-mix(in srgb, var(--color-content) 12%, transparent) rgb(var(--ui-shadow-tint) / 0.08);
+}
+.agents-board [data-lane-box]::-webkit-scrollbar-track {
+    border-radius: 999px;
+}
+.agents-board [data-lane-box]:hover::-webkit-scrollbar-track {
+    background: rgb(var(--ui-shadow-tint) / 0.08);
+    box-shadow:
+        inset 1px 0 2px rgb(var(--ui-shadow-tint) / 0.2),
+        inset -1px 0 1px rgb(255 255 255 / 0.05),
+        inset 0 1px 1px rgb(var(--ui-shadow-tint) / 0.24);
+}
+.agents-board [data-lane-box]:not(:hover)::-webkit-scrollbar-track {
+    background: transparent;
+    box-shadow: none;
+}
+.agents-board [data-lane-box]:hover::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-content) 12%, transparent);
+}
+.agents-board [data-lane-box]::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--color-content) 20%, transparent);
+}
+
 /* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same
    pane (`sheet-ground`). A SHEET IS CUT FROM THE CARDS' OWN STONE: their two stops, the light along their top, their drop.
    Flat, for a day, it read as a hole in the board beside the cards it stood with (2026-12-27, the owner).
