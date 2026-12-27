@@ -23,7 +23,7 @@ const severingCalls: string[] = [];
 const fleet = ref<Device[]>([]);
 jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useHostHolding: () => hostId,
-    useDevices: () => ({ devices: fleet, readAt: ref(0), error: ref(undefined), isLoading: ref(false), refetch: jest.fn() }),
+    useDevices: () => ({ devices: fleet, readAt: ref(0), loaded: ref({ state: `ready` }), refetch: jest.fn() }),
     runSeveringDeviceCommand: (id: string, command: string) => {
         severingCalls.push(`${id}:${command}`);
         return heldRestart ?? Promise.resolve(undefined);
@@ -50,7 +50,7 @@ const reshaped = (...names: string[]): Record<string, string> => ({ ...SHAPES, .
 let app: App | undefined;
 
 // Every case runs as a page built from unreleased code: the suite runs under DEV.
-const mount = (props: { rebuilding?: boolean } = {}): HTMLElement => {
+const mount = (props: { rebuilding?: boolean; rebuildNeeded?: boolean } = {}): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(VersionDrift, props) });
@@ -61,10 +61,20 @@ const mount = (props: { rebuilding?: boolean } = {}): HTMLElement => {
     return el;
 };
 
+// What the page offers to copy where it has no button: the chip naming the computer, and the copy itself.
+const copied: string[] = [];
+const copyCommand = async (el: HTMLElement): Promise<string | undefined> => {
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Copy command`))?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return copied.pop();
+};
+
 const restartButton = (el: HTMLElement): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((button) => button.textContent === `Restart sandbox`);
 
 beforeEach(() => {
+    Object.defineProperty(navigator, `clipboard`, { configurable: true, value: { writeText: (text: string) => Promise.resolve(void copied.push(text)) } });
+    copied.length = 0;
     resetSandboxScope();
     // Reset to "the dev server hasn't answered", so only the test that asks for it sees an uncompiled contract.
     resetContractFreshness();
@@ -131,13 +141,14 @@ it(`says nothing about a newer sandbox while the two still agree`, () => {
     expect(mount().textContent?.trim()).toBe(``);
 });
 
-it(`runs the restart on the device hosting this sandbox, and prints it for this sandbox where nothing can reach that checkout`, () => {
+it(`runs the restart on the device hosting this sandbox, and offers its command where nothing can reach that checkout`, async () => {
     setDaemonRoutes(LEVEL, reshaped(`settings.get`));
-    expect(mount().textContent ?? ``).toContain(`dev-restart.sh sandbox-abc123`);
+    // Whole in itself: pasted anywhere on that computer it finds the checkout.
+    expect(await copyCommand(mount())).toBe(`sh /home/ada/intentic/_sandbox/sandbox/scripts/dev-restart.sh sandbox-abc123`);
     app?.unmount();
     hostId.value = `ada-laptop`;
     const el = mount();
-    expect(el.textContent ?? ``).not.toContain(`dev-restart.sh`);
+    expect(el.textContent ?? ``).not.toContain(`Copy command`);
     restartButton(el)?.click();
     // The command name is the whole ask: the argv is the daemon's to build (hosts/device-commands.ts).
     expect(severingCalls).toEqual([`ada-laptop:dev-restart`]);
@@ -173,7 +184,7 @@ it(`reloads through the distro's door, not the Windows side of the same PC`, () 
 
 // Two machines and no reading of which holds this container is a guess, and a reload aimed at the wrong one is a
 // restart somebody didn't ask for; the command goes back on screen instead.
-it(`prints the command rather than choosing between two connected devices`, () => {
+it(`offers the command rather than choosing between two connected devices`, async () => {
     fleet.value = [
         { key: `ada-laptop`, label: `ada-laptop`, hostId: `ada-laptop`, online: true },
         { key: `guest`, label: `guest`, hostId: `guest`, online: true },
@@ -181,7 +192,18 @@ it(`prints the command rather than choosing between two connected devices`, () =
     setDaemonRoutes(LEVEL, reshaped(`settings.get`));
     const el = mount();
     expect(restartButton(el)).toBeUndefined();
-    expect(el.textContent ?? ``).toContain(`dev-restart.sh sandbox-abc123`);
+    expect(await copyCommand(el)).toContain(`dev-restart.sh sandbox-abc123`);
+});
+
+// The rebuild under these rows ends in this same restart: two commands to copy, each with the same reason under it, was a
+// wall over one step (2026-12-27).
+it(`leaves the way out to a rebuild that is needed, keeping only the button that works`, () => {
+    setDaemonRoutes(LEVEL, reshaped(`settings.get`));
+    expect(mount({ rebuildNeeded: true }).textContent ?? ``).not.toContain(`Copy command`);
+    app?.unmount();
+    hostId.value = `ada-laptop`;
+    restartButton(mount({ rebuildNeeded: true }))?.click();
+    expect(severingCalls).toEqual([`ada-laptop:dev-restart`]);
 });
 
 // The restart takes the sandbox down for about a minute, and the reader may open another section meanwhile. Coming back
@@ -209,7 +231,7 @@ it(`keeps a restart going across the card closing and opening again`, async () =
     await heldRestart;
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
-    expect(el.textContent ?? ``).toContain(`Done on ada-laptop`);
+    expect(el.querySelector(`[data-restarted]`)?.textContent).toContain(`Reload page`);
     // Handed to the sandbox's own return, which nothing in this test brings.
     expect(restartExpected(`sbx-dev`)?.what).toBe(`Restarting the sandbox`);
     expect(severingCalls).toEqual([`ada-laptop:dev-restart`]);

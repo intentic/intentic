@@ -9,6 +9,7 @@ import {
     DEV_REBUILD_SWAP_MARK,
     DEV_REBUILD_TASKS_MARK,
     DEV_REBUILD_WAITING_MARK,
+    type Device,
     type DeviceCommandResult,
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { CheckoutFreshness, EnvironmentLocalImage } from "@intentic/sandbox-contract/schemas/environment";
@@ -22,6 +23,10 @@ import { DEMO_SANDBOX } from "../../world/account";
 //   idle      the checkout-built sandbox, the PC's distro holding the checkout, nothing rebuilding: "Rebuild from checkout"
 //   drift     the same, with the sandbox behind this page: three parts it lacks ("Not available") and two it shapes a
 //             little differently ("Small differences"), as a sandbox built before the checkout's last changes reads
+//   strained  drift, a new image needed, and the PC's Docker too loaded to list its containers: the button stays, since no
+//             other computer has gone unread, and says so beside it
+//   unreached the same with a second computer that could not list either, which leaves two places it may be: the command
+//   unconnected the same with the PC copying this sandbox's files and connected as no computer: the way to connect it
 //   building  drift, and a rebuild already 28 s into compiling, which runs on at a real rebuild's pace: turbo's tasks,
 //             then BuildKit's layers, then ic's swap narration, then exit 0 and the sandbox caught up
 //   image     the same rebuild, met in its docker build
@@ -45,12 +50,43 @@ const ROOT = `/home/ada/code/intentic`;
 const BASE = `intentic-sandbox:dev`;
 const ENV_IMAGE = `intentic-sandbox-dev-env-sandbox-5f0c2a91d7e3:9c41e07b2d58`;
 
+// The states in which this page does not get through to the PC as it should.
+const OUT_OF_REACH: ReadonlySet<CheckoutState> = new Set([`strained`, `unreached`, `unconnected`]);
+
+const UNREAD = `ic could not list this device's sandboxes: error: The sandboxes on this device could not be listed. Docker did not answer within 20s.`;
+const unread = ({ sandboxes: _listed, ...device }: Device): Device => ({ ...device, sandboxesUnread: UNREAD });
+
+// The PC as desktop sync alone knows it: a folder of this sandbox's files, and no door.
+const copiesOnly = ({ hostId: _door, card: _card, sandboxes: _listed, report, ...device }: Device): Device => ({
+    ...device,
+    label: `ada-pc`,
+    ...(report === undefined ? {} : { report: { ...report, pairings: [{ sandboxId: SLUG, mode: `sync`, localDir: `/home/ada/intentic/acme-shop` }] } }),
+});
+
+/** The owner's computers as the checkout's state has them: which could not list, or is not connected. */
+export const checkoutDevices = (devices: Device[]): Device[] => {
+    if (demoCheckout === undefined || !OUT_OF_REACH.has(demoCheckout)) {
+        return devices;
+    }
+    if (demoCheckout === `unconnected`) {
+        return devices
+            .filter((device) => device.key !== `ada-pc`)
+            .map((device) => (device.hostId === `ada-pc::wsl:archlinux` ? copiesOnly(device) : device));
+    }
+    const silent = new Set([`ada-pc`, `ada-pc::wsl:archlinux`, ...(demoCheckout === `unreached` ? [`mini-server`] : [])]);
+    return devices.map((device) => (device.hostId !== undefined && silent.has(device.hostId) ? unread(device) : device));
+};
+
 const freshnessOf = (state: CheckoutState): CheckoutFreshness => {
     if (state === `restart`) {
         return { state: `restart`, changes: [`dist`, `netd`], devMounts: true, head: `05ed31da` };
     }
     if (state === `rebuild`) {
         return { state: `rebuild`, changes: [`bins`, `source`], devMounts: true, head: `194e7811` };
+    }
+    if (OUT_OF_REACH.has(state)) {
+        const missingDeps = [`zod 4.6.6 → 4.6.7`, `mediaplex 1.0.0`];
+        return { state: `rebuild`, changes: [`dependencies`, `bins`, `skills`, `source`], missingDeps, devMounts: true, head: `d43c3fbe` };
     }
     return { state: `current`, changes: [], devMounts: true, head: `05ed31da` };
 };
@@ -393,7 +429,7 @@ const said = (ok: boolean, message: string): DeviceCommandResult => ({ ok, refus
 
 // Whether the sandbox is behind this page: every state but a fresh one and a finished rebuild, until a rebuild swaps it
 // onto the checkout's build or the drift row's own restart runs.
-const DRIFTING: ReadonlySet<CheckoutState> = new Set([`drift`, `building`, `image`, `swap`, `held`, `failed`]);
+const DRIFTING: ReadonlySet<CheckoutState> = new Set([`drift`, ...OUT_OF_REACH, `building`, `image`, `swap`, `held`, `failed`]);
 let drifting = demoCheckout !== undefined && DRIFTING.has(demoCheckout);
 
 const resurfaced = new Set<() => void>();

@@ -9,6 +9,7 @@ import {
     DEV_REBUILD_QUIET_MARK,
     DEV_REBUILD_WAITING_MARK,
 } from "@intentic/sandbox-contract/schemas/devices";
+import type { CheckoutFreshness } from "@intentic/sandbox-contract/schemas/environment";
 import type { AutoUpdateHold } from "@intentic/sandbox-contract/schemas/updates";
 import PrimeVue from "primevue/config";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -18,8 +19,10 @@ import { operationAt } from "../../../../workbench/operations/operations";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 
 const runDeviceCommand = jest.fn();
+const holder = ref<string | undefined>(`host-1`);
 jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
-    useHostHolding: () => ref(`host-1`),
+    useHostHolding: () => holder,
+    useHostLabel: () => ref(`rog`),
     useDevices: () => ({ devices: ref([]), loaded: ref({ state: `ready` }) }),
     runDeviceCommand,
 }));
@@ -60,7 +63,7 @@ const useDevRebuild = (slug: string): ReturnType<typeof followRebuild> => {
 
 let app: App | undefined;
 
-const mount = (props: { slug: string; base: string; root?: string }): HTMLElement => {
+const mount = (props: { slug: string; base: string; root?: string; need?: CheckoutFreshness }): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(DevRebuild, props) });
@@ -103,6 +106,7 @@ const settleUi = async (ms = 0): Promise<void> => {
 };
 
 beforeEach(() => {
+    holder.value = `host-1`;
     activeSandboxId.value = `sbx-1`;
     scope = effectScope();
     jest.useFakeTimers();
@@ -252,4 +256,33 @@ it(`cancels after asking, and says the rebuild was cancelled`, async () => {
 
     expect(runDeviceCommand).toHaveBeenCalledWith(`host-1`, `dev-rebuild-cancel`);
     expect(el.textContent).toContain(`Rebuild cancelled`);
+});
+
+// The build is what loads the machine: rog stopped listing its sandboxes under one, and the card following it gave way to
+// a command to paste, over a rebuild that was still running (2026-12-27).
+it(`keeps following a rebuild whose computer stops listing its sandboxes`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValue(log(`2`, `@intentic/web:build: cache miss, executing 1234`));
+    const { start } = useDevRebuild(slug);
+    void start(`host-1`);
+    await settleUi();
+    const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
+    await settleUi();
+    expect(buttonSaying(`Cancel`)?.disabled).toBe(false);
+    holder.value = undefined;
+    await settleUi();
+    expect(buttonSaying(`Cancel`)?.disabled).toBe(false);
+    expect(el.textContent).not.toContain(`Copy command`);
+});
+
+it(`names why a rebuild is needed beside its button, and the command to copy where no computer here holds the checkout`, async () => {
+    const need = { state: `rebuild` as const, changes: [`bins` as const, `source` as const], devMounts: true };
+    const el = mount({ slug: nextSlug(), base: `intentic-sandbox:dev`, root: `/home/ada/intentic`, need });
+    await settleUi();
+    expect(el.querySelector(`[data-checkout-freshness="rebuild"]`)?.textContent).toContain(`Rebuild from checkout`);
+    expect(el.querySelector(`[data-checkout-changes]`)?.textContent).toContain(`CLI scripts`);
+    holder.value = undefined;
+    await settleUi();
+    expect(el.querySelector(`[data-door="nobody"]`)?.textContent).toContain(`Copy command`);
+    expect(buttonSaying(`Rebuild from checkout`)).toBeUndefined();
 });

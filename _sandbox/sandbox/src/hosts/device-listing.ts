@@ -64,12 +64,24 @@ const listingFromTool = (text: string, refused: boolean): Listing | undefined =>
 // Long enough for the machine's sentence and the reason it quotes; a usage dump after it is not for a card.
 const UNREAD_MAX_CHARS = 300;
 
+// The reason `ic` prints under a headline (_hosts/ic/src/ui/layout.blood `explain`).
+const IC_PROBLEM = /^\s*problem:\s*(.+)$/m;
+
 // Why a machine that answered did not list: the first line of its refusal or failure ("ic could not list this device's
-// sandboxes: …", a switch that is off). Undefined for a listing, and for silence, which says nothing about why.
+// sandboxes: …", a switch that is off), with the reason ic gave under it. Undefined for a listing, and for silence, which
+// says nothing about why.
 const unreadFromTool = (text: string, refused: boolean): string | undefined => {
     const line = refused ? text.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() : undefined;
-    return line === undefined ? undefined : line.slice(0, UNREAD_MAX_CHARS);
+    const problem = IC_PROBLEM.exec(text)?.[1]?.trim();
+    return line === undefined ? undefined : (problem === undefined ? line : `${line} ${problem}`).slice(0, UNREAD_MAX_CHARS);
 };
+
+// A LISTING THAT FAILED IS NOT ONE THAT WAS REFUSED. Only a switch that is off withdraws a machine's list, and a machine
+// that describes itself has "Run commands" on, which lists too: what it answers instead of a list is then its Docker or
+// its ic failing, and says no more about its containers than lateness does. Read as an answer it replaced the list with
+// nothing: rog at load 70, its docker silent past ic's 20 s, lost every button gated on the listing (2026-12-27).
+const failedListing = (result: PullResult): string | undefined =>
+    result.sandboxesUnread !== undefined && gapOf(result) !== "scope-off" ? result.sandboxesUnread : undefined;
 
 // LATENESS. A machine reading that came back LATE, as opposed to one that came back with an answer. The device pull asks a
 // machine two things under one deadline (device-reports.ts): its description of itself and the containers it holds. A
@@ -90,7 +102,7 @@ interface Answered<T> {
     readonly at: number;
 }
 
-// Each half's last real answer and when it came; a refusal the machine sent is an answer too, and is remembered as one.
+// Each half's last real answer and when it came; a switch that is off is an answer too, and is remembered as one.
 export interface AnswerMemory {
     report?: Answered<DeviceReport>;
     sandboxes?: Answered<{ readonly sandboxes: readonly DeviceSandbox[]; readonly movedAway?: readonly MovedAway[] }>;
@@ -262,9 +274,12 @@ const recent = <T>(half: Answered<T> | undefined, now: number): T | undefined =>
     half !== undefined && now - half.at <= LATE_KEEP_MS ? half.value : undefined;
 
 // The reading a reader is served: each answered half as the machine said it, which also replaces the memory of that
-// half, and each late half as the machine last said it while that is under LATE_KEEP_MS old.
+// half, and each late half (a listing that failed among them) as the machine last said it while that is under
+// LATE_KEEP_MS old.
 export const keepLastAnswer = (memory: AnswerMemory, reading: Reading, now: number): PullResult => {
-    const { result, late } = reading;
+    const { result } = reading;
+    const failed = failedListing(result);
+    const late: LateHalves = failed === undefined ? reading.late : { ...reading.late, sandboxes: failed };
     if (late.report === undefined) {
         memory.report = { value: "report" in result ? result.report : undefined, at: now };
     }

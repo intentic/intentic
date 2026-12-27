@@ -9,7 +9,7 @@ import type { Info, PreparingUpdate, StagedUpdate } from "@intentic/sandbox-cont
 import type { UpdateOutcome } from "@intentic/sandbox-contract/schemas/updates";
 import { useOsPreference } from "@intentic/ui";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, defineComponent, h, nextTick, ref, type PropType } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 
 const LATEST = `1.54.0`;
@@ -125,9 +125,9 @@ jest.doMock(`../../environment/rebuild/ComposeRebuild.vue`, () => ({
 }));
 jest.doMock(`../../environment/rebuild/DevRebuild.vue`, () => ({
     default: defineComponent({
-        props: { prominent: { type: Boolean, default: false } },
+        props: { need: { type: Object as PropType<{ changes: string[] }>, default: undefined } },
         render(): ReturnType<typeof h> {
-            return h(`div`, { "data-executor": `checkout`, "data-prominent": String(this.prominent) });
+            return h(`div`, { "data-executor": `checkout`, "data-need": this.need?.changes.join(`,`) });
         },
     }),
 }));
@@ -142,7 +142,7 @@ jest.doMock(`./HostedRollbackDialog.vue`, () => ({
     }),
 }));
 
-// CheckoutFreshnessRow has its own suite; here only that SandboxUpdateCard swaps the Up to date badge for Restart/Rebuild needed and wires prominent to DevRebuild.
+// CheckoutFreshnessRow has its own suite; here only that SandboxUpdateCard swaps the Up to date badge for Restart/Rebuild needed and hands DevRebuild what needs one.
 jest.doMock(`./CheckoutFreshnessRow.vue`, () => ({
     default: defineComponent({
         props: {
@@ -451,7 +451,7 @@ it(`shows Restart needed or Rebuild needed instead of Up to date when the checko
     expect(restartEl.textContent).toContain(`Restart needed`);
     expect(restartEl.textContent).not.toContain(`Up to date`);
     expect(restartEl.querySelector(`[data-checkout-freshness="restart"]`)).not.toBeNull();
-    expect(restartEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-prominent`)).toBe(`false`);
+    expect(restartEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-need`)).toBeNull();
     app?.unmount();
 
     localImage.value = {
@@ -462,8 +462,9 @@ it(`shows Restart needed or Rebuild needed instead of Up to date when the checko
     const rebuildEl = mount();
     expect(rebuildEl.textContent).toContain(`Rebuild needed`);
     expect(rebuildEl.textContent).not.toContain(`Up to date`);
-    expect(rebuildEl.querySelector(`[data-checkout-freshness="rebuild"]`)).not.toBeNull();
-    expect(rebuildEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-prominent`)).toBe(`true`);
+    // The rebuild's own row says why (DevRebuild.vue), so nothing else on the card does.
+    expect(rebuildEl.querySelector(`[data-checkout-freshness]`)).toBeNull();
+    expect(rebuildEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-need`)).toBe(`dockerfile,dependencies`);
     app?.unmount();
 
     localImage.value = {

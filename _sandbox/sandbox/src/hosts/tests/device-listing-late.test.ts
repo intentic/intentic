@@ -33,9 +33,24 @@ test("past the keep window a late machine reads as the gap it is", () => {
 // A refusal is the machine's answer: a switch turned off withdraws the list at once, and lateness after it keeps nothing.
 test("a refusal replaces the remembered answer, so a late reading after it brings nothing back", () => {
     const memory = answeredAt(0);
-    const refused = { result: { report, sandboxesUnread: "sandboxes: off" }, late: {} };
-    expect(keepLastAnswer(memory, refused, 30_000)).toEqual({ report, sandboxesUnread: "sandboxes: off" });
+    const refused = { result: { gap: "scope-off" as const, sandboxesUnread: "sandboxes: off" }, late: {} };
+    expect(keepLastAnswer(memory, refused, 30_000)).toEqual({ gap: "scope-off", sandboxesUnread: "sandboxes: off" });
     expect(keepLastAnswer(memory, { result: { report }, late: { sandboxes: LATE } }, 60_000)).toEqual({ report });
+});
+
+// Its Docker did not answer ic: that is no list, and says no more about the containers than lateness does.
+test("a listing that failed reads as the containers the machine last listed, and as the failure past the keep window", () => {
+    const memory = answeredAt(0);
+    const failed = { result: { report, sandboxesUnread: "ic could not list" }, late: {} };
+    expect(keepLastAnswer(memory, failed, 30_000)).toEqual({ report, sandboxes: [box] });
+    expect(keepLastAnswer(memory, failed, LATE_KEEP_MS + 1)).toEqual({ report, sandboxesUnread: "ic could not list" });
+});
+
+// ic waits 20 s for docker and a reading 8 s, so on a loaded machine the failure lands after the reading it missed.
+test("a failed listing that lands late leaves the containers as they were served", () => {
+    const memory = answeredAt(0);
+    expect(landLateHalf(memory, { report, sandboxes: [box] }, { sandboxesUnread: "ic could not list" }, 30_000)).toEqual({ report, sandboxes: [box] });
+    expect(landLateHalf({}, { report }, { sandboxesUnread: "ic could not list" }, 30_000)).toEqual({ report, sandboxesUnread: "ic could not list" });
 });
 
 test("a machine never answered is served what it said this time", () => {

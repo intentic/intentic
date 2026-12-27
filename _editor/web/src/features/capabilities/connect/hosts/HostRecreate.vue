@@ -17,7 +17,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { isAction, SWAP, swapRequest } from "./sandboxSwap";
 import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
-import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
+import HostDoor from "../../../../parts/sandbox/door/HostDoor.vue";
 import ComposeUpdateHint from "../../../../parts/sandbox/ComposeUpdateHint.vue";
 import DeviceUpdateProgress from "../../../../parts/sandbox/DeviceUpdateProgress.vue";
 import { desktopVersion } from "../../../../app/environments/desktop";
@@ -393,7 +393,7 @@ const command = (os: CommandOs): string => {
                     <p v-if="!gilded && !bare" class="text-2xs text-subtle">{{ cost }}</p>
                     <ComposeUpdateHint v-if="action === `Update`" />
                     <!-- The cheaper way out where it exists: the machine is already talking to this sandbox, and one tile turns that into the button above. -->
-                    <ConnectDeviceHint :slug="slug" :gains="t(`capabilities.hostRecreate.becomesButtonHere`, { action: verb })" />
+                    <HostDoor :slug="slug" :action="verb" />
                     <!-- Offered here, not just at setup, since this is the moment reaching for the app repeatedly starts to pay off. -->
                     <p v-if="!terse" class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-2xs text-subtle">
                         <span>{{ t(`capabilities.hostRecreate.skipTerminalNextTime`) }}</span>

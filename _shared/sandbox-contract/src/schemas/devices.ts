@@ -615,17 +615,53 @@ const homeHolds = (device: Device, path: string): boolean => {
 // side of the very machine the build runs on.
 // A door that runs the line itself wins over one that has to cross — the same PC, one hop fewer, and no distro to
 // guess at — and among direct doors, the one whose own home holds the path, which is what tells two distros apart.
-// Undefined only when no connected door reaches that environment at all, which is the state the copyable command
-// exists for.
+// A door that lists the sandbox answers first; where none that reaches the path does, one that could not list at all may
+// (`silentDoorHolding`). Undefined only when no connected door reaches that environment, which is the state the copyable
+// command exists for.
 export const hostHoldingPath = (devices: readonly Device[], slug: string | undefined, path: string | undefined): string | undefined => {
-    if (path === undefined || path === "") {
+    if (slug === undefined || slug === "" || path === undefined || path === "") {
         return undefined;
     }
-    const doors = doorsRunningSandbox(devices, slug).map((device) => ({ device, reach: pathReach(device.platform, device.facts, path) }));
-    const direct = doors.filter((door) => door.reach.kind === "direct").map((door) => door.device);
-    const crossing = doors.find((door) => door.reach.kind === "wsl")?.device;
-    return (direct.find((device) => homeHolds(device, path)) ?? direct[0] ?? crossing)?.hostId;
+    const listing = doorsRunningSandbox(devices, slug);
+    return (doorTo(doorsReaching(listing, path), path) ?? silentDoorHolding(devices, listing, path))?.hostId;
 };
+
+interface ReachingDoor {
+    readonly device: Device;
+    readonly reach: PathReach;
+}
+
+const doorsReaching = (devices: readonly Device[], path: string): ReachingDoor[] =>
+    devices.map((device) => ({ device, reach: pathReach(device.platform, device.facts, path) })).filter((door) => door.reach.kind !== "none");
+
+const doorTo = (doors: readonly ReachingDoor[], path: string): Device | undefined => {
+    const direct = doors.filter((door) => door.reach.kind === "direct").map((door) => door.device);
+    return direct.find((device) => homeHolds(device, path)) ?? direct[0] ?? doors.find((door) => door.reach.kind === "wsl")?.device;
+};
+
+// WHOSE SILENCE IT IS. A connected machine that did not list its containers (its Docker too loaded to answer `ic`, an `ic`
+// too old) has not said it lacks this sandbox, and every machine that did list has. So where one computer's silence is
+// all that is left, the sandbox is there: rog at load 70 failed every listing for hours, and "Rebuild from checkout" was a
+// command to paste for as long (2026-12-27). Two silent computers are a guess, and stay the command. Harmless where it is
+// wrong, since each of these lines names the sandbox and a machine without it refuses. A door with commands switched off
+// would refuse too, so it is never one of them; and once a door lists the sandbox, only that computer's other doors are.
+const silentDoorHolding = (devices: readonly Device[], listing: readonly Device[], path: string): Device | undefined => {
+    const silent = devices.filter(
+        (device) => device.hostId !== undefined && device.online === true && device.sandboxes === undefined && device.gap !== "scope-off",
+    );
+    const beside =
+        listing.length === 0
+            ? silent
+            : machinesOf(devices)
+                  .filter((machine) => machine.environments.some((device) => listing.includes(device)))
+                  .flatMap((machine) => machine.environments.filter((device) => silent.includes(device)));
+    const doors = doorsReaching(beside, path);
+    // A home elsewhere is evidence against a door that runs the line itself; a crossing's home is the other side's.
+    const likely = doors.filter(({ device, reach }) => reach.kind === "wsl" || device.facts?.home === undefined || homeHolds(device, path));
+    const pool = likely.length > 0 ? likely : doors;
+    return machinesOf(pool.map((door) => door.device)).length === 1 ? doorTo(pool, path) : undefined;
+};
+
 // GET /system/sync: sandbox-level facts only, whether sync is possible, whether anything is enrolled, and raw device
 // reports. Cheap: the sidebar badge reads this and must never fan out to a device.
 export const SyncStatusSchema = z.object({

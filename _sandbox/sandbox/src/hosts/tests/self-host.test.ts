@@ -152,6 +152,28 @@ test("answers nothing when only the side that cannot open the checkout is connec
     expect(hostHoldingPath([windowsSide, archSide], "not-here", "/home/radarsu/intentic")).toBeUndefined();
 });
 
+// rog at load 70 (2026-12-27): its Docker answered nobody, so neither of its doors listed, while every other computer
+// listed containers that were not this sandbox. One computer's silence is where it is; two are a guess.
+test("reads the one computer that could not list as the one holding the sandbox", () => {
+    const silent = { online: true, sandboxes: undefined, sandboxesUnread: "Docker did not answer within 20s." };
+    const windows = device({ ...windowsSide, ...silent, facts: { ...WINDOWS, hostname: "rog", machineId: "m-rog-0123456789", wslDistros: ["archlinux"] } });
+    const distro = device({ ...archSide, ...silent, facts: { ...ARCH, hostname: "rog", machineId: "m-rog-0123456789", wsl: { distro: "archlinux" } } });
+    const server = device({ key: "z440", hostId: "z440", platform: "linux", online: true, facts: { ...ARCH, hostname: "z440" }, sandboxes: holding(["other"]) });
+    const checkout = "/home/radarsu/intentic";
+    expect(hostHoldingPath([windows, distro, server], "work-abc", checkout)).toBe("rog-wsl");
+    // The distro's own door is away: the Windows side still crosses into it.
+    expect(hostHoldingPath([windows, server], "work-abc", checkout)).toBe("rog");
+    // A second computer that could hold that folder says nothing either.
+    expect(hostHoldingPath([windows, distro, { ...server, sandboxes: undefined }], "work-abc", checkout)).toBeUndefined();
+    // One whose home is elsewhere is no such computer.
+    const elsewhere = { ...server, sandboxes: undefined, facts: { ...ARCH, home: "/home/ci", hostname: "z440" } };
+    expect(hostHoldingPath([windows, distro, elsewhere], "work-abc", checkout)).toBe("rog-wsl");
+    // A door with commands switched off would refuse the line, so its silence offers nothing.
+    expect(hostHoldingPath([{ ...distro, gap: "scope-off" }, server], "work-abc", checkout)).toBeUndefined();
+    // Another computer lists the sandbox and cannot open the path: it is there, not on the silent one.
+    expect(hostHoldingPath([distro, { ...windowsSide, key: "omen", hostId: "omen", facts: { ...WINDOWS, hostname: "omen" } }], "work-abc", checkout)).toBeUndefined();
+});
+
 // A door that never said which platform it is: an agent older than `DeviceFacts`, a card with commands off. Blocking on
 // silence would take away the button that works today, so only positive disagreement is read.
 test("keeps a door that has not said what it is", () => {

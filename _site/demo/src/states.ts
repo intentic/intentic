@@ -84,7 +84,7 @@ export const DEMO_STATES = {
     },
     checkout: {
         key: `intentic.demo.checkout`,
-        values: [`idle`, `restart`, `rebuild`, `drift`, `building`, `image`, `swap`, `held`, `done`, `failed`],
+        values: [`idle`, `restart`, `rebuild`, `drift`, `strained`, `unreached`, `unconnected`, `building`, `image`, `swap`, `held`, `done`, `failed`],
         what: `a sandbox built from its checkout, and its rebuild`,
         at: `daemon/checkout/rebuild.ts`,
     },

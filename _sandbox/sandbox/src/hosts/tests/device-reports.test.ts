@@ -78,6 +78,11 @@ test("reads the fleet from every shape a machine answers, and what it cannot rea
 test("keeps the first line of the machine's own reason for not listing", () => {
     const why = "ic could not list this device's sandboxes: error: unexpected argument '--json' found";
     expect(listedOf({ text: `\n  ${why}  \n\nUsage: ic.exe sandbox list`, refused: true })).toEqual({ sandboxesUnread: why });
+    // ic's reason, under its headline: without it the card said the listing failed and nothing about why.
+    const explained = "ic could not list this device's sandboxes: error: The sandboxes on this device could not be listed.";
+    expect(listedOf({ text: `${explained}\n   problem: Docker did not answer within 20s.\n   fix:     ic docker prepare --dry-run`, refused: true })).toEqual({
+        sandboxesUnread: `${explained} Docker did not answer within 20s.`,
+    });
     expect(listedOf({ text: "", refused: true })).toEqual({});
     expect(listedOf({ text: "x".repeat(1000), refused: true }).sandboxesUnread).toHaveLength(300);
 });

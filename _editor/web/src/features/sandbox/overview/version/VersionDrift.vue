@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
-import { Button, Notice, Row, RowNote, type Tip } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { Notice, Row, RowNote } from "@intentic/ui";
 import { computed, watchEffect } from "vue";
 import {
     additiveRoutes,
@@ -18,14 +16,12 @@ import { driftAreas, type DriftGroup, driftGroups, kindTag } from "./driftReport
 import DriftChip from "./DriftChip.vue";
 import { contractUncompiled, readContractFreshness, uncompiledRoutes } from "../../../../client/sandbox/contractFreshness";
 import { useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
-import RunCommand from "../../../../components/RunCommand.vue";
-import { runSeveringDeviceCommand, useDevices, useHostHolding } from "../../../../models/sandbox/devices/useDevices";
-import { useOperation } from "../../../../workbench/operations/operations";
-import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import { useT } from "@intentic/ui/i18n";
 import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
 import { daemonVersion } from "../../../../client/sandbox/daemon/useDaemonVersion";
+import { useDevRestart } from "./devRestart";
 import { pageIsUnreleased } from "./pageRelease";
+import RestartControl from "./RestartControl.vue";
 
 // Checks the daemon's route surface against this app's contract, not version strings (SandboxUpdateCard); catches
 // gaps a version compare misses (dev packages are all 0.0.0). A missing route names the daemon as older; a drifted
@@ -55,12 +51,16 @@ import { pageIsUnreleased } from "./pageRelease";
 const {
     updateBeside = false,
     rebuilding = false,
+    rebuildNeeded = false,
 } = defineProps<{
     /** The card these rows stand in offers the update itself, so the line pointing at one is not drawn. */
     updateBeside?: boolean;
     /** A rebuild from the checkout is under way beside these rows. It ends by restarting the sandbox onto the code it
      *  just built, so it is this gap's fix already, and a second one offered over it would race it. */
     rebuilding?: boolean;
+    /** The rebuild offered under these rows is the step to take, and it ends in this restart: the restart is then only the
+     *  quicker press beside it, and never a second command to copy. */
+    rebuildNeeded?: boolean;
 }>();
 
 const t = useT();
@@ -68,74 +68,11 @@ const t = useT();
 // Dev gets the restart button; a non-dev user is pointed at the update, which the same card offers.
 const isDev = import.meta.env.DEV;
 const { slug, localImage } = useEnvironment();
-// A dev sandbox runs the code straight off the checkout, not out of the image: a restart picks a change up, a
-// full image rebuild is not needed for one.
-const restartCommand = computed(() => `sh _sandbox/sandbox/scripts/dev-restart.sh${slug.value === undefined ? `` : ` ${slug.value}`}`);
-
-// The environment holding this sandbox's checkout, when it is a connected device: then the restart is a button here
-// and the command below is only for a checkout nothing can reach. The checkout, not merely the machine — a PC reports
-// this container through its Windows side too, and the restart is a `sh` line in a folder only one side has.
-const running = useHostHolding(
+const restart = useDevRestart(
     () => slug.value,
     () => localImage.value?.root,
 );
-const { devices } = useDevices({ poll: false });
-const onlineDevices = computed(() => devices.value.filter((device) => device.hostId !== undefined && device.online === true));
-// dev-restart.sh is a unix line whatever else is true, so a door that runs one itself is the first choice; a Windows
-// door is still offered when it is the only one, since the daemon crosses into that PC's distro from there.
-const unixDoors = computed(() => onlineDevices.value.filter((device) => device.platform !== `windows`));
-// Which machine runs this sandbox is itself read off the daemon's fleet payload, so a daemon far enough behind to
-// disagree about that payload answers "none" — and the one button that fixes it would vanish with the field it was
-// gated on, exactly when this card is on screen. A single online machine is not a guess, so it is offered: the restart's
-// argv names this sandbox's own slug on the far side, so a machine that doesn't hold it refuses rather than restarting
-// something else. Two of them is a guess, and stays the printed command; two doors onto one PC (Windows and a distro
-// on it) are one machine, and the distro's door is the one that can run the script.
-const hostId = computed(
-    () => running.value ?? (machinesOf(onlineDevices.value).length === 1 ? (unixDoors.value[0] ?? onlineDevices.value[0])?.hostId : undefined),
-);
-// The restart is this sandbox's, not this card's: kept in the operations ledger, so a reader who opens another section
-// while it runs comes back to it still running (and the button still held), then to how it ended.
-const restart = useOperation(`sandbox/dev-restart`);
-const restarting = restart.busy;
-const restarted = computed(() => restart.operation.value?.state === `done`);
-const failed = computed(() => restart.failure.value);
-// What the button does, on hover rather than as two lines under it. The note heads off the other button on the same
-// card: "Rebuild from checkout" builds a whole new image and takes minutes, and this gap doesn't need it.
-const restartTip = computed<Tip | undefined>(() =>
-    hostId.value === undefined || restarting.value || restarted.value
-        ? undefined
-        : {
-              title: t(`sandbox.sandboxBehindCard.restartTipTitle`),
-              rows: [
-                  { label: t(`sandbox.sandboxBehindCard.restartTipOn`), value: hostId.value },
-                  { label: t(`sandbox.sandboxBehindCard.restartTipTakes`), value: t(`sandbox.sandboxBehindCard.restartTipAboutMinute`) },
-                  { label: t(`sandbox.sandboxBehindCard.restartTipKeeps`), value: t(`sandbox.sandboxBehindCard.restartTipKeepsWhat`) },
-              ],
-              note: t(`sandbox.sandboxBehindCard.restartTipNote`),
-          },
-);
-// A refusal (an older container with no checkout recorded, a device with commands switched off) hands the command
-// back, since the button has just proved it cannot do this here.
-const showCommand = computed(() => hostId.value === undefined || failed.value !== undefined);
-
-const restartOnDevice = async (): Promise<void> => {
-    const id = hostId.value;
-    if (id === undefined || restarting.value) {
-        return;
-    }
-    const what = t(`sandbox.sandboxBehindCard.restartingTheSandbox`);
-    await restart.run({
-        what,
-        failed: (error) => noticeFrom(error, t(`sandbox.sandboxBehindCard.couldntRestart`), { tone: `warning` }),
-        // The silence this causes is the restart, said so by every surface rather than read as a fault: from the ask, since
-        // the machine can take the sandbox down before its answer arrives, until the sandbox answers again.
-        endsInRestart: { quiet: { title: what, detail: t(`sandbox.sandboxBehindCard.restartingOn`, { hostId: id }) }, untilAnswered: true },
-        task: async () => {
-            // Undefined is the expected ending: the container being restarted is the one answering this request.
-            await runSeveringDeviceCommand(id, `dev-restart`);
-        },
-    });
-};
+const { hostId, reading, failed } = restart;
 
 // Asked only once something already disagrees: with the two sides level there is no cause to explain, and the answer
 // costs the dev server a contract load.
@@ -202,7 +139,9 @@ const said = computed((): string | undefined => {
 
 // The restart, offered only while nothing else is already bringing the sandbox up to date, and only where it can: a
 // sandbox running a release has no checkout to rebuild from.
-const offerRestart = computed(() => isDev && hostId.value !== undefined && !rebuilding && !pageAhead.value);
+const offerRestart = computed(
+    () => isDev && !rebuilding && !pageAhead.value && (!rebuildNeeded || hostId.value !== undefined || reading.value),
+);
 
 // EVERY AREA AT ONCE IS NOT A LIST, IT IS A WALL. Past the wholesale threshold the drift reaches all forty-odd
 // areas of the product, and forty chips indict the whole app for one cause. So the drifted line holds one sentence
@@ -220,14 +159,8 @@ const groups = computed((): readonly (DriftGroup & { readonly note?: string })[]
     return [...found.filter((group) => group.kind === `missing`), drifted, ...found.filter((group) => group.kind !== `missing`)];
 });
 
-// The bottom block holds only what is there to say: a restart done, a refusal, the printed command, the offer to
-// connect, or (outside dev) where the fix lives, unless that fix is the offer on the same card. A restart under way is
-// its button's own "Restarting…".
-const hasFooter = computed(
-    () =>
-        !pageAhead.value &&
-        (isDev ? (hostId.value !== undefined && restarted.value) || failed.value !== undefined || (showCommand.value && !rebuilding) : !updateBeside),
-);
+// Outside dev, where the fix lives, unless that fix is the offer on the same card.
+const pointsAtUpdate = computed(() => !isDev && !pageAhead.value && !updateBeside);
 </script>
 
 <template>
@@ -240,18 +173,7 @@ const hasFooter = computed(
             <!-- Wraps rather than taking a row title's ellipsis: a problem cut to "hasn't picked up your lates…" on a
                  phone says nothing, and no row beside this one has a height to keep. -->
             <template #title>{{ heading }}</template>
-            <template v-if="offerRestart" #control>
-                <Button
-                    tier="accent"
-                    :label="restarting ? t(`sandbox.sandboxBehindCard.restarting`) : t(`sandbox.sandboxBehindCard.restartSandbox`)"
-                    size="small"
-                    v-tooltip.top="restartTip"
-                    :loading="restarting"
-                    @click="void restartOnDevice()"
-                >
-                    <template #icon><Icon name="refresh" /></template>
-                </Button>
-            </template>
+            <template v-if="offerRestart" #control><RestartControl :restart="restart" :lit="!rebuildNeeded" /></template>
             <template v-if="said !== undefined" #below>
                 <p class="text-xs text-muted">{{ said }}</p>
             </template>
@@ -268,22 +190,11 @@ const hasFooter = computed(
             </div>
         </RowNote>
 
-        <RowNote v-if="hasFooter" variant="block">
-            <div v-if="isDev" class="flex flex-col gap-2">
-                <!-- Only once done: what the button does, before it's pressed, lives in its hover card. -->
-                <p v-if="hostId && restarted" class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.rebuiltOnReloadPage`, { hostId }) }}</p>
-                <Notice v-if="failed" :of="failed" class="text-2xs" />
-                <RunCommand
-                    v-if="showCommand && !rebuilding"
-                    :command="restartCommand"
-                    :explanation="daemonDrifted && !failed ? t(`sandbox.sandboxBehindCard.stillHereRun`) : t(`sandbox.sandboxBehindCard.run`)"
-                    :label="t(`sandbox.sandboxBehindCard.restartCommand`)"
-                />
-                <!-- Only where the button never had a chance: a refusal means the door is open and something else went wrong, which connecting a second time would not fix. -->
-                <ConnectDeviceHint v-if="!hostId && !rebuilding" :slug="slug" :gains="t(`sandbox.sandboxBehindCard.restartBecomesButton`)" />
-            </div>
-            <p v-else-if="daemonDrifted" class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.staysUpdateSandboxImage`) }}</p>
-            <p v-else class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.updateSandboxImage`) }}</p>
+        <RowNote v-if="offerRestart && failed" variant="block"><Notice :of="failed" class="text-2xs" /></RowNote>
+        <RowNote v-if="pointsAtUpdate" variant="block">
+            <p class="text-2xs text-subtle">
+                {{ daemonDrifted ? t(`sandbox.sandboxBehindCard.staysUpdateSandboxImage`) : t(`sandbox.sandboxBehindCard.updateSandboxImage`) }}
+            </p>
         </RowNote>
     </template>
 </template>

@@ -2055,7 +2055,6 @@
         },
         "hostRecreate": {
             "actionHeader": "{action} ten sandbox?",
-            "becomesButtonHere": "{action} staje się tutaj przyciskiem.",
             "stepDownload": "Pobiera i buduje",
             "stepRebuild": "Buduje Twoje środowisko",
             "stepAdds": "Dodaje {names}",
@@ -8009,11 +8008,24 @@
             "readsBothCopies": "Czyta obie kopie",
             "startsAgent": "Uruchamia agenta"
         },
-        "connectDeviceHint": {
-            "and": "i",
-            "connect": "Podłącz",
-            "connectedButNotListing": "jest podłączone, ale nie podało listy swoich sandboxów, więc to zostaje poleceniem. Odpowiedź:",
-            "syncsSandboxNotConnected": "synchronizuje ten sandbox, ale nie jest podłączone jako urządzenie."
+        "hostDoor": {
+            "page": "Ta strona",
+            "computer": "Komputer",
+            "sandboxes": "Jego sandboxy",
+            "checkout": "Checkout",
+            "notListing": "{name} nie może podać listy sandboxów",
+            "offline": "{name} jest offline",
+            "unconnected": "{name} nie jest podłączony",
+            "nobody": "Żaden podłączony komputer nie ma tego sandboxa",
+            "unrecorded": "Checkout nie jest zapisany",
+            "answers": "{name} odpowiada",
+            "returns": "{name} wraca",
+            "connect": "Podłącz {name}",
+            "connectComputer": "Podłącz jego komputer",
+            "noComputer": "Brak komputera",
+            "runOn": "Uruchom na {name}",
+            "runThere": "Uruchom tam",
+            "copyCommand": "Kopiuj polecenie"
         },
         "connectFlow": {
             "alreadyPasteHere": "Już masz? Wklej",
@@ -8216,29 +8228,21 @@
             "whatStaysOnDevice": "Co zostaje na Twoim urządzeniu?"
         },
         "devRebuild": {
-            "becomesButton": "przebudowa z Twojego checkoutu stanie się tutaj przyciskiem.",
             "buildsImage": "Buduje obraz",
-            "checkoutNotPublishedRelease": "z Twojego checkoutu, nie z opublikowanego wydania. Przebuduj, żeby wziąć kod, który napisałeś od tamtej pory.",
-            "cost": "Buduje obraz, a Ty w tym czasie pracujesz dalej (może to potrwać kilka minut), potem restartuje (~30 s). /work zostaje zachowane.",
-            "hostCommand": "Polecenie na hoście",
-            "insteadOfRestart": "Potrzebne tylko dla samego obrazu. Przy zmianie kodu szybciej zadziała „Uruchom sandbox ponownie” w przeglądzie Sandboxa.",
             "keepWorking": "Ty pracujesz dalej",
-            "makesButtonOn": "robi z tego od tej pory przycisk.",
             "midTurnLost": "Agent jest w połowie tury — zostanie przerwany i trzeba będzie wysłać go ponownie. | {count} agenty są w połowie tury — zostaną przerwane i trzeba będzie wysłać je ponownie. | {count} agentów jest w połowie tury — zostaną przerwane i trzeba będzie wysłać je ponownie.",
             "midTurnResumed": "Agent jest w połowie tury — zostanie przerwany i podejmie pracę, gdy sandbox wróci. | {count} agenty są w połowie tury — zostaną przerwane i podejmą pracę, gdy sandbox wróci. | {count} agentów jest w połowie tury — zostaną przerwane i podejmą pracę, gdy sandbox wróci.",
             "minutes": "minuty",
             "rebuildCheckout": "Przebuduj z checkoutu",
             "rebuildCheckout2": "Przebudować z checkoutu?",
-            "rebuildCommand": "Polecenie przebudowy",
             "reconnectsOnOwn": "Łączy się sam z powrotem",
             "restartsSandbox": "Restartuje sandbox",
-            "runs": "Uruchamia",
-            "sandboxDoesntRecordCheckout": "Ten sandbox nie zapisuje, z jakiego checkoutu wziął się jego obraz, więc nie może uruchomić przebudowy za Ciebie. Uruchom ją tam, a jednorazowe odtworzenie go przez",
             "workKept": "/work zostaje zachowane. Nic innego na tym urządzeniu nie zostaje ruszone.",
             "settingRestart": "Ustawianie, kiedy przebudowany sandbox się zrestartuje",
             "restartNotSet": "Nie udało się ustawić, kiedy przebudowany sandbox się zrestartuje",
             "cancelling": "Anulowanie przebudowy",
-            "notCancelled": "Nie udało się anulować przebudowy"
+            "notCancelled": "Nie udało się anulować przebudowy",
+            "hintTitle": "Nowy obraz, potem restart"
         },
         "devRebuildProgress": {
             "cantReadLogAt": "Nie da się teraz odczytać dziennika — sama kompilacja nie jest tym dotknięta. {hiccup}",
@@ -9807,13 +9811,10 @@
             "restartTipKeeps": "Zachowuje",
             "restartTipKeepsWhat": "pliki, działające procesy",
             "restartTipNote": "Pełna przebudowa niepotrzebna",
-            "rebuiltOnReloadPage": "Przebudowane na {hostId} — przeładuj tę stronę, żeby to wziąć.",
             "restarting": "Restartowanie…",
             "restartSandbox": "Uruchom sandbox ponownie",
             "restartingOn": "Przebudowa na {hostId} i restart. Ta strona na chwilę zamilknie i wróci sama.",
-            "run": "Uruchom to w checkoucie:",
             "staysUpdateSandboxImage": "Jeśli to zostaje, zaktualizuj obraz sandboxa.",
-            "stillHereRun": "Nadal tu? Uruchom to w checkoucie:",
             "updateSandboxImage": "Zaktualizuj obraz sandboxa.",
             "headingUncompiled": "Twój sandbox nie wczytał jeszcze Twoich ostatnich zmian",
             "headingForked": "Ta strona i Twój sandbox pochodzą z różnych wersji",
@@ -9825,10 +9826,10 @@
             "causePageUnreleased": "Zbudowano ją z kodu, który nie został jeszcze wydany. Twój sandbox działa na {version}, więc poniższe części przyjdą z następnym wydaniem, a nie z aktualizacją.",
             "appOlder": "Starsza z nich jest ta strona.",
             "wholesaleNote": "Dotyczy to prawie każdej części aplikacji, więc nie wymieniamy ich po kolei.",
-            "restartBecomesButton": "restart stanie się tutaj przyciskiem.",
             "restartingTheSandbox": "Restart sandboxa",
             "couldntRestart": "Nie udało się tam zrestartować sandboxa.",
-            "restartCommand": "Polecenie restartu"
+            "restarted": "Zrestartowano",
+            "reloadPage": "Przeładuj stronę"
         },
         "recentlyDeleted": {
             "couldntRead": "Nie udało się odczytać usuniętych sandboxów",
@@ -14431,7 +14432,12 @@
                 "dist": "Skompilowany build",
                 "source": "Kod daemona",
                 "netd": "netd"
-            }
+            },
+            "newImage": "Nowy obraz",
+            "justRestart": "Restart",
+            "rebuildWhy": "Obraz jest starszy niż Twój checkout",
+            "restartWhy": "Twój checkout poszedł dalej",
+            "missingPackages": "Pakiety, których brakuje w obrazie"
         },
         "overviewHint": {
             "mode": {

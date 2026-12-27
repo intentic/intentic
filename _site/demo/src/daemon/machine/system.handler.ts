@@ -15,7 +15,7 @@ import { demoQuiet, deskEdition, homeRecording } from "../../mode";
 import { demoBootedAt } from "../../outage";
 import { demoState } from "../../states";
 import { agentFlow, sandboxFlow } from "./deviceFlows";
-import { devRebuildCommand, restartDemoCheckout } from "../checkout/rebuild";
+import { checkoutDevices, devRebuildCommand, restartDemoCheckout } from "../checkout/rebuild";
 import { demoReach } from "../account/reach";
 import { events } from "../events";
 import { manifestProblems, repairManifest } from "./settingsManifests";
@@ -94,7 +94,7 @@ export const systemDoors = {
     storage: () => demoStorageReport(),
     diskPressure: () => demoDiskPressure(),
     needsYou: () =>
-        needsYou({ info: async () => infoNow(), diskPressure: async () => demoDiskPressure(), devices: async () => ({ devices: demoDevices(Date.now()) }) }),
+        needsYou({ info: async () => infoNow(), diskPressure: async () => demoDiskPressure(), devices: async () => ({ devices: checkoutDevices(demoDevices(Date.now())) }) }),
     scanStorage: () => demoStorageScan(),
     cancelStorageScan: () => demoStorageCancel(),
     cleanStorage: ({ category }) => demoStorageClean(category),
@@ -137,7 +137,7 @@ export const systemDoors = {
     openBrowser: ({ url }) => openOwnBrowser(url),
     // The owner's own computers. Without this the Devices tab could only say it had nothing to show, so nothing
     // under a paired folder — the sync switches, and the two answers to a conflict — was ever drawn.
-    devices: () => ({ devices: demoDevices(Date.now()) }),
+    devices: () => ({ devices: checkoutDevices(demoDevices(Date.now())) }),
     // What each sandbox of the demo's world is tied to, by the address it was asked at: the account's access map (reach.ts).
     reach: (_input, call) => demoReach(call.url),
     // What a loosening of a sandbox's network fence is signed over, and the exceptions offered for it (fixture/devices.ts).

@@ -2059,7 +2059,6 @@
         },
         "hostRecreate": {
             "actionHeader": "{action} this sandbox?",
-            "becomesButtonHere": "{action} becomes a button here.",
             "stepDownload": "Downloads and builds",
             "stepRebuild": "Builds your environment",
             "stepAdds": "Adds {names}",
@@ -9003,11 +9002,24 @@
             "readsBothCopies": "Reads both copies",
             "startsAgent": "Starts an agent"
         },
-        "connectDeviceHint": {
-            "and": "and",
-            "connect": "Connect it",
-            "connectedButNotListing": "is connected, but did not list its sandboxes, so this stays a command. It said:",
-            "syncsSandboxNotConnected": "syncs this sandbox but is not connected as a device."
+        "hostDoor": {
+            "page": "This page",
+            "computer": "Computer",
+            "sandboxes": "Its sandboxes",
+            "checkout": "Checkout",
+            "notListing": "{name} can't list its sandboxes",
+            "offline": "{name} is offline",
+            "unconnected": "{name} isn't connected",
+            "nobody": "No connected computer has this sandbox",
+            "unrecorded": "Its checkout isn't recorded",
+            "answers": "{name} answers",
+            "returns": "{name} is back",
+            "connect": "Connect {name}",
+            "connectComputer": "Connect its computer",
+            "noComputer": "No computer",
+            "runOn": "Run on {name}",
+            "runThere": "Run it there",
+            "copyCommand": "Copy command"
         },
         "connectFlow": {
             "alreadyPasteHere": "Already have it? Paste it",
@@ -9210,29 +9222,21 @@
             "whatStaysOnDevice": "What stays on your device?"
         },
         "devRebuild": {
-            "becomesButton": "rebuilding from your checkout becomes a button here.",
             "buildsImage": "Builds the image",
-            "checkoutNotPublishedRelease": "from your checkout, not a published release. Rebuild to pick up code you've written since.",
-            "cost": "Builds the image while you keep working (may take minutes), then restarts (~30s). /work is kept.",
-            "hostCommand": "Host command",
-            "insteadOfRestart": "Only needed for the image itself. For a code change, “Restart sandbox” on the Sandbox overview is quicker.",
             "keepWorking": "You keep working",
-            "makesButtonOn": "makes this a button from then on.",
             "midTurnLost": "An agent is mid-turn — interrupted, and would need sending again. | {count} agents are mid-turn — interrupted, and would need sending again.",
             "midTurnResumed": "An agent is mid-turn — interrupted, then picked up once the sandbox is back. | {count} agents are mid-turn — interrupted, then picked up once the sandbox is back.",
             "minutes": "minutes",
             "rebuildCheckout": "Rebuild from checkout",
             "rebuildCheckout2": "Rebuild from checkout?",
-            "rebuildCommand": "Rebuild command",
             "reconnectsOnOwn": "Reconnects on its own",
             "restartsSandbox": "Restarts the sandbox",
-            "runs": "Runs",
-            "sandboxDoesntRecordCheckout": "This sandbox doesn't record which checkout its image came from, so it can't start the rebuild for you. Run it there, and recreating it once with",
             "workKept": "/work is kept. Nothing else on that device is touched.",
             "settingRestart": "Setting when the rebuilt sandbox restarts",
             "restartNotSet": "Couldn't set when the rebuilt sandbox restarts",
             "cancelling": "Cancelling the rebuild",
-            "notCancelled": "Couldn't cancel the rebuild"
+            "notCancelled": "Couldn't cancel the rebuild",
+            "hintTitle": "New image, then a restart"
         },
         "deviceAgent": {
             "connectToUpdate": "Connect it to update",
@@ -10935,13 +10939,10 @@
             "restartTipKeeps": "Keeps",
             "restartTipKeepsWhat": "files, running work",
             "restartTipNote": "No full rebuild needed",
-            "rebuiltOnReloadPage": "Done on {hostId} — reload this page to pick it up.",
             "restarting": "Restarting…",
             "restartingOn": "Rebuilding on {hostId} and restarting. This page will go quiet for a moment and come back on its own.",
             "restartSandbox": "Restart sandbox",
-            "run": "Run this in the checkout:",
             "staysUpdateSandboxImage": "If it's still here afterwards, update your sandbox.",
-            "stillHereRun": "Still here? Run this in the checkout:",
             "updateSandboxImage": "Update your sandbox to a newer version.",
             "headingUncompiled": "Your sandbox hasn't picked up your latest changes",
             "headingForked": "This page and your sandbox are from different versions",
@@ -10953,10 +10954,10 @@
             "causePageUnreleased": "It's built from code that hasn't been released yet. Your sandbox runs {version}, so the parts below arrive with the next release, not with an update.",
             "appOlder": "This page is the older of the two.",
             "wholesaleNote": "Nearly every part of the app is affected, so they aren't listed one by one.",
-            "restartBecomesButton": "this becomes a button.",
             "restartingTheSandbox": "Restarting the sandbox",
             "couldntRestart": "Couldn't restart the sandbox there.",
-            "restartCommand": "Restart command"
+            "restarted": "Restarted",
+            "reloadPage": "Reload page"
         },
         "recentlyDeleted": {
             "couldntRead": "Couldn't read deleted sandboxes",
@@ -15425,7 +15426,12 @@
                 "dist": "Compiled build",
                 "source": "Daemon code",
                 "netd": "netd"
-            }
+            },
+            "newImage": "New image",
+            "justRestart": "Restart",
+            "rebuildWhy": "The image is older than your checkout",
+            "restartWhy": "Your checkout moved on",
+            "missingPackages": "Packages the image lacks"
         },
         "overviewHint": {
             "mode": {

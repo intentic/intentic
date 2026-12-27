@@ -1,21 +1,26 @@
 <script setup lang="ts">
 import { devRebuildLogPath } from "@intentic/sandbox-contract/schemas/devices";
-import { AnchoredOverlay, Button, Code, commandLang, ConfirmDialog, formatElapsed, type IconName, Notice, Picker, Section, useHoverIntent } from "@intentic/ui";
+import type { CheckoutFreshness } from "@intentic/sandbox-contract/schemas/environment";
+import { shellQuote } from "@intentic/sandbox-run/quote";
+import { ConfirmDialog, formatElapsed, Notice, Picker, Row } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
-import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
+import CheckoutChanges from "./CheckoutChanges.vue";
 import DevRebuildProgress, { type SwapPolicy } from "./DevRebuildProgress.vue";
 import { pastRebuild, timedSteps } from "./rebuildHistory";
+import RebuildPress from "./RebuildPress.vue";
+import type { RebuildStep } from "./rebuildSteps";
 import { useWaitLines } from "../../../../models/sandbox/quiet/useWaitLines";
 import { useDevSwapWhenIdle } from "./useDevSwapWhenIdle";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import { useDevices, useHostHolding } from "../../../../models/sandbox/devices/useDevices";
+import { useDevices, useHostHolding, useHostLabel } from "../../../../models/sandbox/devices/useDevices";
 import { rebuildRunning, useDevRebuild } from "./useDevRebuild";
 import { leverTrouble, useRebuildLevers } from "./devRebuildLevers";
 import { useT } from "@intentic/ui/i18n";
 
-// Build a checkout-derived sandbox from its recorded source path: offer a button when reachable, otherwise the command to paste.
+// Build a checkout-derived sandbox from its recorded source path: offer a button when reachable, otherwise the computer it
+// would run on and the command to copy (HostDoor.vue).
 // Use the daemon's named dev-rebuild command over existing run_command, keeping compatibility with older machine agents.
 // Poll the machine log through useDevRebuild: a detached build replaces its own daemon, so it cannot sustain a return stream.
 // Keep run state outside this component and show either the offer or its progress card, never both.
@@ -28,8 +33,9 @@ const props = defineProps<{
     base: string;
     // Host path of that checkout; absent on a sandbox handed a local image without one, which leaves only the command.
     root?: string | undefined;
-    // Highlight the button when checkout freshness determined a full image rebuild is needed.
-    prominent?: boolean;
+    // What moved in the checkout that only a new image carries: the rebuild is then the step being asked for, and stands on a
+    // row that says why. Absent, it is a tool.
+    need?: CheckoutFreshness | undefined;
 }>();
 
 // The door that can reach `root`, not merely one that reports the container: a PC answers through its Windows side
@@ -63,7 +69,6 @@ watch(
 );
 
 const confirming = ref(false);
-const anchorRef = ref<HTMLElement>();
 
 const live = computed(() => rebuildRunning(run.phase));
 // Told to the parent, whose badge says "Rebuilding" while it is, rather than "up to date" over a card rebuilding.
@@ -79,41 +84,9 @@ watch(
 );
 const steps = computed(() => timedSteps(past.value));
 
-// The two costs, side by side: the build interrupts nothing, the swap at the end of it is the restart.
-const cost = computed(() => t(`sandbox.devRebuild.cost`));
-
-// THE OTHER OFFER, NAMED BEFORE IT IS MISTAKEN FOR THIS ONE. The Sandbox overview carries "Restart sandbox" when the
-// two sides drift apart, and both offers read as one action on two tabs: both say "from your checkout", both end in a
-// restart. They are not the same size. This builds a whole new image; that one restarts the sandbox already running,
-// which is all a code change needs.
-const insteadOfRestart = computed(() => t(`sandbox.devRebuild.insteadOfRestart`));
-
 const command = computed(() =>
-    props.root === undefined ? `pnpm rebuild:sandbox ${props.slug}` : `cd ${props.root} && pnpm rebuild:sandbox ${props.slug}`,
+    props.root === undefined ? `pnpm rebuild:sandbox ${props.slug}` : `cd ${shellQuote(props.root)} && pnpm rebuild:sandbox ${props.slug}`,
 );
-
-// The card opens for a pointer that stays, and waits for one that overshoots; the keyboard opens and closes it at once.
-const hover = useHoverIntent({ open: 150, close: 150 });
-// The overlay closes itself too (Escape, a press outside), which the clock has to hear.
-const overlayOpen = computed({
-    get: () => hover.shown.value,
-    set: (open: boolean) => (open ? hover.show() : hover.hide()),
-});
-
-const onEnter = (event: PointerEvent): void => {
-    if (event.pointerType === `mouse`) {
-        hover.enter();
-    }
-};
-const onLeave = (): void => hover.leave();
-const onCardEnter = (): void => hover.cancel();
-const onFocus = (): void => hover.show();
-const onBlur = (): void => hover.hide();
-
-const onButtonClick = (): void => {
-    hover.hide();
-    confirming.value = true;
-};
 
 // Where the detached build writes, named by the contract that also builds both command lines from it, so the path a
 // reader is sent to is the path something actually writes.
@@ -210,7 +183,7 @@ const interrupted = computed(() => {
 
 // The two costs as two steps, in the order they land: run through one sentence, the minutes that interrupt nothing
 // read as the half-minute that does. Each one's length is the last run's where this browser watched one, and the usual words where it has not.
-const STEPS = computed((): readonly { icon: IconName; label: string; note: string; takes: string }[] => {
+const STEPS = computed((): readonly RebuildStep[] => {
     const took = past.value?.ms;
     return [
         {
@@ -234,146 +207,118 @@ const checkout = computed(() => {
     const cut = path.lastIndexOf(`/`);
     return cut <= 0 ? { parent: ``, name: path } : { parent: path.slice(0, cut + 1), name: path.slice(cut + 1) };
 });
+const press = computed(() => ({
+    slug: props.slug,
+    hostId: hostId.value,
+    reading: readingDevices.value,
+    recorded: props.root !== undefined,
+    lit: props.need !== undefined,
+    base: props.base,
+    folder: checkout.value.name,
+    command: command.value,
+    steps: STEPS.value,
+    past: past.value,
+}));
+// Named in the confirmation: which computer is a deduction where it could not list its sandboxes (hostHoldingPath).
+const machine = useHostLabel(() => hostId.value);
 </script>
 
 <template>
     <div class="flex flex-col gap-3">
-        <!-- The machine holding the checkout is reachable from here, so this is a button wherever you're reading it. -->
-        <template v-if="hostId && root">
-            <AnchoredOverlay v-model="overlayOpen" :anchor="anchorRef" side="right" cross="start">
-                <div class="flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2.5 p-3 text-left" @pointerenter="onCardEnter" @pointerleave="onLeave">
-                    <p class="text-2xs text-muted">
-                        {{ t(`sandbox.devRebuild.runs`) }} <span class="font-mono text-content">{{ base }}</span>
-                        {{ t(`sandbox.devRebuild.checkoutNotPublishedRelease`) }}
-                    </p>
+        <!-- The whole state of a detached build, drawn as the three things it does; the log lives inside it, behind a
+             toggle, because for most of a rebuild it is the one thing nobody needs. -->
+        <DevRebuildProgress
+            v-if="following"
+            :run="run"
+            :elapsed="elapsed"
+            :log-path="logPath"
+            :slug="slug"
+            :steps="steps"
+            :past-tasks="past?.tasks"
+            :policy="policy"
+            :policy-busy="policyBusy"
+            :policy-trouble="policyTrouble"
+            :waiting-on="waitingOn"
+            :mid-turn="midTurn"
+            :auto-resume="autoResume"
+            :cancelling="cancelling"
+            :cancel-trouble="cancelTrouble"
+            @update:policy="setPolicy"
+            @restart-now="restartNow"
+            @cancel="onCancel"
+            @dismiss="dismiss"
+        >
+            <template #trouble><slot name="trouble" /></template>
+        </DevRebuildProgress>
 
-                    <Section :label="t(`sandbox.devRebuild.hostCommand`)" density="dense">
-                        <template #actions>
-                            <span class="truncate font-mono text-2xs text-subtle">{{ root }}</span>
-                        </template>
-                        <Code :code="command" :lang="commandLang(`unix`)" :wrap="true" />
-                    </Section>
-
-                    <p class="text-2xs leading-relaxed text-subtle">{{ cost }}</p>
-                    <p class="text-2xs leading-relaxed text-subtle">{{ insteadOfRestart }}</p>
-                </div>
-            </AnchoredOverlay>
-
-            <!-- The whole state of a detached build, drawn as the three things it does; the log lives inside it,
-                 behind a toggle, because for most of a rebuild it is the one thing nobody needs. -->
-            <DevRebuildProgress
-                v-if="following"
-                :run="run"
-                :elapsed="elapsed"
-                :log-path="logPath"
-                :slug="slug"
-                :steps="steps"
-                :past-tasks="past?.tasks"
-                :policy="policy"
-                :policy-busy="policyBusy"
-                :policy-trouble="policyTrouble"
-                :waiting-on="waitingOn"
-                :mid-turn="midTurn"
-                :auto-resume="autoResume"
-                :cancelling="cancelling"
-                :cancel-trouble="cancelTrouble"
-                @update:policy="setPolicy"
-                @restart-now="restartNow"
-                @cancel="onCancel"
-                @dismiss="dismiss"
-            >
-                <template #trouble><slot name="trouble" /></template>
-            </DevRebuildProgress>
-
-            <!-- The button, and beside it the way back while there is no run to carry it. Under an ended run, not over it:
-                 how the last one went is the news, starting another the tool. -->
-            <div v-if="!live" class="flex flex-wrap items-start justify-between gap-2">
-                <div
-                    ref="anchorRef"
-                    class="inline-flex"
-                    @pointerenter="onEnter"
-                    @pointerleave="onLeave"
-                    @focusin="onFocus"
-                    @focusout="onBlur"
-                >
-                    <!-- A hammer, not the bolt a swap onto an image that already exists wears: this one builds it first. -->
-                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" :tier="prominent ? `accent` : `boring`" @click="onButtonClick">
-                        <template #icon><Icon name="hammer" /></template>
-                    </Button>
-                </div>
+        <!-- WHY AND THE PRESS ON ONE ROW, under an ended run and not over it: how the last one went is the news, starting
+             another the tool. With nothing calling for a rebuild it is the press alone. -->
+        <Row v-if="!live && need" icon="hammer" tone="warning" flush indent :title="t(`sandbox.checkoutFreshness.rebuildHeading`)" :data-checkout-freshness="need.state">
+            <template #control>
                 <slot v-if="!following" name="trouble" />
-            </div>
-
-            <ConfirmDialog
-                :open="confirming"
-                :header="t(`sandbox.devRebuild.rebuildCheckout2`)"
-                header-icon="box"
-                :confirm-label="t(`sandbox.words.rebuildNow`)"
-                confirm-icon="bolt"
-                :destructive="false"
-                @cancel="confirming = false"
-                @confirm="execute"
-            >
-                <div class="flex flex-col gap-3">
-                    <div class="flex items-center gap-2 rounded-md bg-canvas px-2.5 py-2 font-mono text-xs">
-                        <Icon name="folder-open" class="shrink-0 text-subtle" />
-                        <span class="flex min-w-0" v-tooltip.top="root">
-                            <span class="truncate text-subtle">{{ checkout.parent }}</span>
-                            <span class="shrink-0 text-content">{{ checkout.name }}</span>
-                        </span>
-                    </div>
-
-                    <ol class="flex flex-col gap-3">
-                        <li v-for="step in STEPS" :key="step.label" class="flex items-start gap-2.5">
-                            <span class="mt-px grid size-6 shrink-0 place-items-center rounded-full bg-primary-600/15 text-accent">
-                                <Icon :name="step.icon" />
-                            </span>
-                            <span class="min-w-0 flex-1">
-                                <span class="block text-xs text-content">{{ step.label }}</span>
-                                <span class="block text-2xs text-subtle">{{ step.note }}</span>
-                            </span>
-                            <span class="mt-px shrink-0 font-mono text-2xs tabular-nums text-muted">{{ step.takes }}</span>
-                        </li>
-                    </ol>
-
-                    <!-- When the restart lands, decided here where the mid-turn count below says what it would cut. -->
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pl-8">
-                        <span class="text-2xs text-muted">{{ t(`sandbox.devRebuildProgress.restartLabel`) }}</span>
-                        <Picker
-                            v-model="startPolicy"
-                            :options="START_POLICY_OPTIONS"
-                            variant="ghost"
-                            :aria-label="t(`sandbox.devRebuildProgress.restartLabel`)"
-                            class="text-2xs"
-                        />
-                    </div>
-
-                    <p class="flex items-center gap-2 text-2xs text-muted">
-                        <Icon name="check" class="shrink-0 text-success" />
-                        <span>{{ t(`sandbox.devRebuild.workKept`) }}</span>
-                    </p>
-
-                    <!-- The cost nobody can see from here: what is running now, and whether the restart hands it back. Only
-                         under "as soon as it's built": the other two never cut a turn. -->
-                    <Notice v-if="interrupted && startPolicy === `built`" tone="warning" class="text-2xs">{{ interrupted }}</Notice>
-                </div>
-            </ConfirmDialog>
-        </template>
-
-        <div v-else-if="readingDevices" class="flex">
-            <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" tier="boring" :loading="true" :disabled="true">
-                <template #icon><Icon name="hammer" /></template>
-            </Button>
+                <RebuildPress v-bind="press" @press="confirming = true" />
+            </template>
+            <template v-if="need.changes.length > 0" #below><CheckoutChanges :checkout="need" /></template>
+        </Row>
+        <div v-else-if="!live" class="flex flex-wrap items-center gap-2">
+            <RebuildPress v-bind="press" @press="confirming = true" />
+            <span v-if="!following" class="ml-auto flex"><slot name="trouble" /></span>
         </div>
 
-        <template v-else>
-            <!-- Two different gaps, one fallback: no checkout recorded, or nobody here can reach the machine holding it. -->
-            <p v-if="root === undefined" class="text-2xs text-subtle">
-                {{ t(`sandbox.devRebuild.sandboxDoesntRecordCheckout`) }} <span class="font-mono">dev-sandbox.sh</span>
-                {{ t(`sandbox.devRebuild.makesButtonOn`) }}
-            </p>
-            <Code :code="command" :lang="commandLang(`unix`)" :label="t(`sandbox.devRebuild.rebuildCommand`)" :wrap="true" />
-            <ConnectDeviceHint v-if="root" :slug="slug" :gains="t(`sandbox.devRebuild.becomesButton`)" />
-        </template>
+        <ConfirmDialog
+            :open="confirming"
+            :header="t(`sandbox.devRebuild.rebuildCheckout2`)"
+            header-icon="box"
+            :confirm-label="t(`sandbox.words.rebuildNow`)"
+            confirm-icon="bolt"
+            :destructive="false"
+            @cancel="confirming = false"
+            @confirm="execute"
+        >
+            <div class="flex flex-col gap-3">
+                <div class="flex items-center gap-2 rounded-md bg-canvas px-2.5 py-2 font-mono text-xs">
+                    <span class="flex shrink-0 items-center gap-1.5 font-sans text-content"><Icon name="desktop" class="text-subtle" />{{ machine }}</span>
+                    <Icon name="folder-open" class="shrink-0 text-subtle" />
+                    <span class="flex min-w-0" v-tooltip.top="root">
+                        <span class="truncate text-subtle">{{ checkout.parent }}</span>
+                        <span class="shrink-0 text-content">{{ checkout.name }}</span>
+                    </span>
+                </div>
+
+                <ol class="flex flex-col gap-3">
+                    <li v-for="step in STEPS" :key="step.label" class="flex items-start gap-2.5">
+                        <span class="mt-px grid size-6 shrink-0 place-items-center rounded-full bg-primary-600/15 text-accent">
+                            <Icon :name="step.icon" />
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block text-xs text-content">{{ step.label }}</span>
+                            <span class="block text-2xs text-subtle">{{ step.note }}</span>
+                        </span>
+                        <span class="mt-px shrink-0 font-mono text-2xs tabular-nums text-muted">{{ step.takes }}</span>
+                    </li>
+                </ol>
+
+                <!-- When the restart lands, decided here where the mid-turn count below says what it would cut. -->
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pl-8">
+                    <span class="text-2xs text-muted">{{ t(`sandbox.devRebuildProgress.restartLabel`) }}</span>
+                    <Picker
+                        v-model="startPolicy"
+                        :options="START_POLICY_OPTIONS"
+                        variant="ghost"
+                        :aria-label="t(`sandbox.devRebuildProgress.restartLabel`)"
+                        class="text-2xs"
+                    />
+                </div>
+
+                <p class="flex items-center gap-2 text-2xs text-muted">
+                    <Icon name="check" class="shrink-0 text-success" />
+                    <span>{{ t(`sandbox.devRebuild.workKept`) }}</span>
+                </p>
+
+                <!-- The cost nobody can see from here: what is running now, and whether the restart hands it back. Only
+                     under "as soon as it's built": the other two never cut a turn. -->
+                <Notice v-if="interrupted && startPolicy === `built`" tone="warning" class="text-2xs">{{ interrupted }}</Notice>
+            </div>
+        </ConfirmDialog>
     </div>
 </template>

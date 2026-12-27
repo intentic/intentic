@@ -164,6 +164,8 @@ const isDev = import.meta.env.DEV;
 // Checkout freshness read inside the dev container: distinguishes up-to-date, quick restart, and full image rebuild.
 const checkout = computed(() => localImage.value?.checkout);
 const checkoutStale = computed(() => checkout.value !== undefined && checkout.value.state !== `current`);
+// What moved in a way only a new image carries. The rebuild ends in the restart the drift rows offer, so it is the one step.
+const rebuildNeed = computed(() => (checkout.value?.state === `rebuild` ? checkout.value : undefined));
 const plan = computed(() =>
     updateCardPlan({
         info: info.value,
@@ -605,13 +607,13 @@ const finePrint = computed(
             </template>
 
             <!-- First: the most urgent answer. A rebuild under way below ends in the restart that fixes it, so none is offered twice. -->
-            <VersionDrift v-if="drifting" :rebuilding="rebuilding" />
+            <VersionDrift v-if="drifting" :rebuilding="rebuilding" :rebuild-needed="rebuildNeed !== undefined" />
+            <!-- The same restart as the drift rows', so only where those are not offering it. -->
             <CheckoutFreshnessRow
-                v-if="checkout && checkoutStale && !rebuilding"
+                v-if="checkout?.state === `restart` && !rebuilding && !(drifting && isDev)"
                 :checkout="checkout"
                 :slug="slug"
                 :root="localImage?.root"
-                :drift-offers-restart="drifting && isDev"
             />
             <RowNote v-if="quietBody" variant="block">
                 <div class="flex flex-col gap-4">
@@ -647,7 +649,7 @@ const finePrint = computed(
                                 :slug="slug"
                                 :base="localImage.base"
                                 :root="localImage.root"
-                                :prominent="checkout?.state === `rebuild`"
+                                :need="rebuildNeed"
                             >
                                 <template v-if="troubleBesideRebuild" #trouble>
                                     <button
