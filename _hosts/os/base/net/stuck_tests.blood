@@ -1,0 +1,67 @@
+namespace base
+
+/// Answers to 40 questions a tenth of a second apart, by how long each took; 0 is one that never came. In the order they came.
+fn recorded(took: [u64]) -> Vec<Echo> {
+    let out: Vec<Echo> = []
+    for i in 0..took.len { if took[i] > 0 { out.push(Echo { sent_ms: 5000 + 100 * i, took_ms: took[i] }) } }
+    out.sort_by_key(|a| a.sent_ms + a.took_ms)
+    out
+}
+
+test "a router that lets packets through once a second is stuck" {
+    // The first test PC on 2026-12-27.
+    let stuck: [u64; 40] = [109, 20, 788, 688, 588, 487, 387, 287, 187, 87, 986, 886, 786, 686, 586, 486, 386, 286, 186, 85, 1005, 905, 810, 710, 610, 510, 410, 310, 210, 110, 981, 881, 781, 681, 581, 481, 381, 280, 180, 80]
+    assert fault_in(40, recorded(stuck)) == .Bunched
+    // Wherever in the second the look begins, three questions already raise the suspicion.
+    for at in 0..34 {
+        let quick = [Echo { sent_ms: q, took_ms: 1000 - (q + 30 * at) % 1000 } for q in [0u64, 333, 666]]
+        assert worth_a_closer_look(quick)
+    }
+}
+
+test "a busy connection, a weak one and a hiccup are left alone" {
+    // The same PC an hour of downloading later, on a link that had fallen to 11 Mbit/s, and just after.
+    let busy: [u64; 40] = [267, 0, 790, 0, 2167, 0, 2968, 3176, 3447, 3365, 3265, 3404, 3306, 3210, 3125, 3035, 2938, 2838, 2742, 2648, 2548, 2455, 2358, 2260, 2165, 2069, 1971, 1872, 1774, 1674, 1579, 1482, 1382, 1282, 1183, 1083, 983, 891, 793, 693]
+    let weak: [u64; 40] = [13, 6, 2, 5, 20, 3, 5, 3, 2, 36, 3, 3, 5, 9, 12, 3, 3, 4, 35, 2, 4, 16, 256, 325, 0, 771, 1166, 1134, 1035, 938, 839, 739, 639, 554, 1082, 983, 0, 1080, 0, 0]
+    let good: [u64; 40] = [4, 19, 3, 2, 4, 2, 4, 3, 2, 3, 4, 3, 5, 5, 3, 7, 7, 13, 6, 7, 6, 12, 9, 6, 2, 10, 3, 5, 7, 7, 0, 4, 3, 4, 9, 7, 2, 12, 7, 6]
+    assert fault_in(40, recorded(busy)) == .Nothing
+    assert fault_in(40, recorded(weak)) == .Nothing
+    assert fault_in(40, recorded(good)) == .Nothing
+    assert !worth_a_closer_look(recorded(good))
+    // Everything stood still for three seconds and then came at once.
+    assert fault_in(30, [Echo { sent_ms: 100 * i, took_ms: 3000 - 100 * i } for i in 0..30]) == .Nothing
+    // Most got lost, and a router that answers nothing is another matter.
+    assert fault_in(40, recorded([1000, 900, 800])) == .Nothing
+    assert fault_in(40, []) == .Silent
+    assert worth_a_closer_look([])
+}
+
+test "a Wi-Fi that joining again does not help is left in peace for longer each time" {
+    let r = Rejoined { at_ms: 0, rest_ms: 0 }
+    let now: u64 = 100_000
+    let times: u64 = 0
+    // Stuck for a whole day, looked at every minute.
+    for _ in 0..1440 { if may_rejoin(mut r, now) { times += 1 }; now += 60_000 }
+    assert times > 20 && times < 40
+    // It worked for a day: the next time it is helped at once, and again a minute later.
+    now += 86_400_000
+    assert may_rejoin(mut r, now)
+    assert !may_rejoin(mut r, now + 30_000)
+    assert may_rejoin(mut r, now + 60_000)
+    assert !may_rejoin(mut r, now + 120_000)
+}
+
+test "an echo comes back as the question it answers" {
+    let q = echo_question(0x1234, 7)
+    assert checksum(q) == 0
+    let packet = zeros(20)
+    packet[0] = 0x45
+    packet[9] = 1
+    for x in q { packet.push(x) }
+    // Our own question, heard, is no answer.
+    assert echo_answer(packet, 0x1234).is_none()
+    packet[20] = 0
+    assert echo_answer(packet, 0x1234) == .Some(7)
+    assert echo_answer(packet, 0x4321).is_none()
+    assert echo_answer(packet[0..24], 0x1234).is_none()
+}

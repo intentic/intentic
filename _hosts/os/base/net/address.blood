@@ -42,3 +42,11 @@ priv fn groups(text: str) -> Option<Vec<u64>> {
     }
     .Some(out)
 }
+
+/// The checksum of IPv4 and of ICMP, over an even number of bytes with nothing in its own place yet.
+pub fn checksum(b: [u8]) -> u64 {
+    let sum: u64 = 0
+    for i in 0..b.len / 2 { sum += be16(b, 2 * i).to_u64() }
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    0xffff - sum
+}

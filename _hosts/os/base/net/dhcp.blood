@@ -84,10 +84,8 @@ pub fn dhcp_packet(from: [u8], m: [u8]) -> Vec<u8> {
     b[9] = 17
     put_bytes(mut b, 12, from)
     for i in 16..20 { b[i] = 255 }
-    let sum: u64 = 0
-    for i in 0..10 { sum += be16(b, 2 * i).to_u64() }
-    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
-    put_be16(mut b, 10, 0xffff - sum)
+    let sum = checksum(b[0..20])
+    put_be16(mut b, 10, sum)
     put_be16(mut b, 20, 68)
     put_be16(mut b, 22, 67)
     put_be16(mut b, 24, 8 + m.len)

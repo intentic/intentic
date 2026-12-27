@@ -17,11 +17,12 @@ CRYPTSETUP = os.environ.get("CRYPTSETUP", "cryptsetup")
 work, images = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2]).resolve()
 work.mkdir(parents=True, exist_ok=True)
 numbers = {}
-if "WPA_CLI" in os.environ:
-    (images / "tools").mkdir(exist_ok=True)
-    # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
-    (images / "tools" / "wpa_cli").unlink(missing_ok=True)
-    shutil.copy(os.environ["WPA_CLI"], images / "tools" / "wpa_cli")
+for tool, given in ("wpa_cli", "WPA_CLI"), ("router", "STUCK_ROUTER"):
+    if given in os.environ:
+        (images / "tools").mkdir(exist_ok=True)
+        # make-images.sh left one here already, read-only as the Nix store has it, which only root could write over.
+        (images / "tools" / tool).unlink(missing_ok=True)
+        shutil.copy(os.environ[given], images / "tools" / tool)
 
 
 def note(name, value):
@@ -247,6 +248,10 @@ def test_wifi():
         assert link["network"] == "Kawiarnia Ł" and link["kind"] == "wifi", link
         s = json.loads(vm.run(owner("ic os network wifi list --json 2> /dev/null")))
         assert [n["active"] for n in s["networks"] if n["ssid"] == "Kawiarnia Ł"] == [True], s
+        # It comes before what was joined earlier, also after a restart.
+        vm.run("sed -i 's/^network={/network={\\n\\tssid=\"earlier\"\\n\\tkey_mgmt=NONE\\n\\tpriority=4\\n}\\n&/' /run/os/wifi.conf; /var/tmp/t/wpa_cli -s /tmp -p /run/os/wpa -i wlan0 reconfigure")
+        assert vm.run("echo | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"Done"'
+        assert "priority=5" in vm.run("cat /var/lib/os/wifi.conf")
         assert "correct horse" in vm.run("cat /var/lib/os/wifi.conf") and vm.run("stat -c %a /var/lib/os/wifi.conf") == "600"
         vm.os("restart")
         vm.restarted()
@@ -256,7 +261,39 @@ def test_wifi():
         vm.run(point)
         note("joined again by itself", vm.until("grep -q 192.168.77.2 /run/os/network.json", 60))
         vm.os("wifi", "forget", "Kawiarnia Ł")
+        vm.os("wifi", "forget", "earlier")
         assert "network=" not in vm.run("cat /var/lib/os/wifi.conf")
+        vm.os("off")
+        vm.ended()
+
+
+def test_stuck_wifi():
+    """A Wi-Fi that is joined but does not work is joined again by itself, and one that works is left alone."""
+    folder = work / "stick"
+    air, point = radios()
+    # The way out is a pretend router beside the access point, which gets stuck when told to.
+    point = point.replace("option router 192.168.77.1", "option router 192.168.77.2")
+    online = "grep -q '192.168.77.2[0-9]/24' /run/os/network.json"
+    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+        started(vm)
+        vm.until("grep -q '\"online\":true' /run/os/network.json", 15)
+        vm.run(air, check=False)
+        vm.until("test -S /run/os/wpa/wlan0 && test -S /run/os/wpa/wlan1", 20)
+        vm.run(point)
+        vm.run(f"cd /var/tmp/t; wget -q {served()}/tools/router; chmod +x router; (setsid ./router wlan1 2 /var/tmp/t > /dev/null 2>&1 < /dev/null &)")
+        assert vm.run("echo correct horse | os wifi join 'Kawiarnia Ł'", 60, check=False) == '"Done"'
+        vm.until(online, 20)
+        joined = lambda: int(vm.run("dmesg | grep -c 'wlan0: associated'"))
+        for fault, said in ("bunched", "lets packets through only once a second"), ("silent", "stopped answering"):
+            # Long enough for a look at it while it works, which finds nothing to do.
+            before = joined()
+            time.sleep(70)
+            assert joined() == before, say(vm)
+            vm.run(f"touch /var/tmp/t/{fault}")
+            note(f"{fault}, noticed after", vm.until(f"dmesg | grep -q '192.168.77.2 {said}, joining again'", 90))
+            note("and online again", vm.until(f"test ! -e /var/tmp/t/{fault} && {online}", 30))
+            assert joined() == before + 1, say(vm)
+        vm.os("wifi", "forget", "Kawiarnia Ł")
         vm.os("off")
         vm.ended()
 

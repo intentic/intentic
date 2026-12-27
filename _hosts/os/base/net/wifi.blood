@@ -25,12 +25,14 @@ pub fn tend_radio(name: str) needs { Kernel } {
         text.push_str(networks_of(known.to_str() ?? ""))
         let _ = try save_file(CONF, text.view_of(), 0o600)
     }
+    let past = Rejoined { at_ms: 0, rest_ms: 0 }
     while is_wireless(name) {
         let w = fork_into(-1, 0) catch { std.os.Errno { .. } => break }
         if w.pid == 0 {
             let _ = try exec("/usr/bin/wpa_supplicant", ["wpa_supplicant", "-q", "-D", "nl80211", "-i", name.clone(), "-c", CONF], ["PATH=/usr/bin"])
             exit(127)
         }
+        stay_with(name, w, mut past)
         let code = exit_code(wait_for(w.pid))
         close(w.pidfd)
         warn("network", "$name: the key exchange ended with $code")
@@ -207,7 +209,7 @@ pub fn wifi_now(name: str) -> (str, u64) needs { Kernel } {
     match r { .Ok(x) => x.clone(), .Err(_) => ("", 0) }
 }
 
-/// Joins a network, and rejoins it by itself from then on. A password that was not taken is not kept.
+/// Joins a network, and rejoins it by itself from then on, before any other it knows. A password that was not taken is not kept.
 pub fn join_wifi(ssid: str, password: str) -> Reply needs { Kernel } {
     if ssid == "" || ssid.len() > 32 { return Reply.Refused { why: "that is not a network's name" } }
     for i in 0..password.len() { if password.byte(i) < 32 { return Reply.Refused { why: "a password has no such letters" } } }
@@ -258,12 +260,25 @@ priv fn join_by(d: Door, ssid: str, password: str) -> Reply needs { Kernel } fai
     let wrong = "WRONG_KEY"
     let out = d.event(["CTRL-EVENT-CONNECTED", wrong, "pre-shared key may be incorrect", "reason=AUTH_FAILED", "CTRL-EVENT-AUTH-REJECT"], 30_000)
     if out == .Some("CTRL-EVENT-CONNECTED") {
+        // Of the networks in reach, the one picked last is the one to come back to.
+        let ranks = [(k.0.clone(), d.ask("GET_NETWORK ${k.0} priority")?) for k in known_networks(d.ask("LIST_NETWORKS")?)]
+        d.does("SET_NETWORK $id priority ${rank_above(ranks, id)}")?
         d.does("SAVE_CONFIG")?
         keep_networks()
         return Reply.Done
     }
     if made { let _ = d.ask("REMOVE_NETWORK $id")? }
     if out.is_some() { Reply.NeedsPassword } else { Reply.Refused { why: "$ssid did not answer" } }
+}
+
+/// The rank that puts network `id` before all the others, from every network's number and rank.
+pub fn rank_above(ranks: Vec<(str, str)>, id: str) -> u64 {
+    let most: u64 = 0
+    for r in ranks {
+        let rank = std.num.parse_u64(r.1.trim()) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+        if r.0 != id && rank >= most { most = rank + 1 }
+    }
+    most
 }
 
 priv fn keep_networks() needs { Kernel } {

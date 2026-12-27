@@ -1,0 +1,139 @@
+/// Notices a Wi-Fi that is joined and does not work, which the radio never says by itself.
+///
+/// Seen on the first test PC: its router's queue for ordinary traffic got stuck and was emptied once a second, for over two
+/// hours, while the signal was full and nothing was reported; and once a router said nothing at all for a minute. A scan or
+/// another power saving did not help, joining again did, at once. So the router is asked a few times a minute, and how its
+/// answers come tells such a fault from a busy or a weak connection, which joining again would only interrupt.
+namespace base
+
+/// An answer: when its question went out, and how long it took.
+@derive(Copy) pub struct Echo { sent_ms: u64, took_ms: u64 }
+
+@derive(Copy, std.Eq) pub enum Fault { Nothing, Bunched, Silent }
+
+const LOOK_MS: u64 = 60_000
+
+/// Three questions a third of a second apart: whatever the moment at which a stuck router lets answers through once a
+/// second, one of them waits over half a second for it.
+pub fn worth_a_closer_look(answers: [Echo]) -> bool {
+    for a in answers { if a.took_ms >= 500 { return true } }
+    answers.len == 0
+}
+
+/// What the answers to `asked` questions, evenly spread over seconds, say. On a busy connection they are late too, but come
+/// at any moment, or after a hiccup all at once. From a stuck router they come at the same moment of every second.
+pub fn fault_in(asked: u64, answers: [Echo]) -> Fault {
+    if answers.len == 0 { return .Silent }
+    if answers.len * 2 < asked { return .Nothing }
+    let first = answers[0].sent_ms + answers[0].took_ms
+    let last = first
+    let together: u64 = 0
+    let waited: u64 = 0
+    for a in answers {
+        waited += a.took_ms
+        // They are here in the order they came in.
+        last = a.sent_ms + a.took_ms
+        let off = (last - first) % 1000
+        if off <= 150 || off >= 850 { together += 1 }
+    }
+    if last - first >= 1500 && together * 10 >= answers.len * 9 && waited / answers.len > 200 { Fault.Bunched } else { Fault.Nothing }
+}
+
+/// How often a Wi-Fi was joined again of late, so that one it does not help is left in peace for longer each time.
+pub struct Rejoined { at_ms: u64, rest_ms: u64 }
+
+/// Whether it may be joined again now, and if so, how long it is left alone afterwards: a minute, and twice as long each time
+/// up to an hour, until it has worked for that long.
+pub fn may_rejoin(mut r: Rejoined, now: u64) -> bool {
+    if r.rest_ms > 0 && now < r.at_ms + r.rest_ms { return false }
+    let again = r.rest_ms > 0 && now < r.at_ms + 2 * r.rest_ms + 10 * LOOK_MS
+    r.rest_ms = if !again { LOOK_MS } else { if r.rest_ms < 32 * LOOK_MS { r.rest_ms * 2 } else { 60 * LOOK_MS } }
+    r.at_ms = now
+    true
+}
+
+/// Stays with a radio's key exchange until it ends, and ends it when the Wi-Fi it joined is stuck: starting it again joins again.
+pub fn stay_with(name: str, exchange: Forked, mut r: Rejoined) needs { Kernel } {
+    let ep = epoll() catch { std.os.Errno { .. } => return () }
+    defer close(ep)
+    epoll_add(ep, exchange.pidfd, 1) catch { std.os.Errno { .. } => return () }
+    // The router that answered on this connection. One that never does may just not answer such questions.
+    let answered = ""
+    while epoll_wait(ep, LOOK_MS.to_i64()).len() == 0 {
+        let Some(router) = router_of(name) else { answered = ""; continue }
+        let quick = ask_router(name, router, 3, 333)
+        if quick.len() > 0 { answered = router.clone() }
+        if !worth_a_closer_look(quick) { continue }
+        let fault = fault_in(30, ask_router(name, router, 30, 100))
+        if fault == .Nothing || (fault == .Silent && answered != router) { continue }
+        sleep_ms(5000)
+        // Still so, still on the same network, and not something this was tried for a moment ago.
+        if router_of(name) != .Some(router.clone()) || fault_in(30, ask_router(name, router, 30, 100)) != fault || !may_rejoin(mut r, now_ms()) { continue }
+        let what = if fault == .Bunched { "lets packets through only once a second" } else { "stopped answering" }
+        warn("network", "$name: $router $what, joining again")
+        kill(exchange.pid, 15)
+        break
+    }
+}
+
+/// The way out over this device, while it has one.
+priv fn router_of(name: str) -> Option<str> needs { Kernel } {
+    let r = std.json.decode<NetworkReply>(read_text("/run/os/network.json")?) catch { std.json.Bad { .. } => return .None }
+    for l in r.links { if l.name == name && l.up && l.gateway != "" { return .Some(l.gateway.clone()) } }
+    .None
+}
+
+/// Asks the router for an echo `count` times, one every `every_ms`, and waits 1.2 s for the last answers.
+priv fn ask_router(name: str, router: str, count: u64, every_ms: u64) -> Vec<Echo> needs { Kernel } {
+    let out: Vec<Echo> = []
+    let fd = socket(AF_INET, SOCK_RAW, 1) catch { std.os.Errno { .. } => return out }
+    defer close(fd)
+    let ready: Result<(), std.os.Errno> = try {
+        // SO_BINDTODEVICE: over this radio, also when a cable is the better way.
+        set_option(fd, 1, 25, "$name\0")?
+        connect(fd, address_of(router, 0) ?? [])?
+    }
+    if ready is .Err(_) { return out }
+    let id = be16(random(2), 0).to_u64()
+    let sent: Vec<u64> = []
+    let heard = [false for _ in 0..count]
+    let start = now_ms()
+    let b = zeros(1500)
+    while out.len() < count {
+        let now = now_ms()
+        let next = start + sent.len() * every_ms
+        if sent.len() < count && now >= next {
+            // One that cannot go out is one without an answer.
+            let _ = try write(fd, echo_question(id, sent.len()))
+            sent.push(now)
+            continue
+        }
+        let until = if sent.len() < count { next } else { start + count * every_ms + 1200 }
+        if now >= until { break }
+        let _ = try read_timeout(fd, until - now)
+        let size = read(fd, mut b) catch { std.os.Errno { .. } => 0 }
+        if echo_answer(b[0..size], id) is .Some(n) {
+            if n < sent.len() && !heard[n] { heard[n] = true; out.push(Echo { sent_ms: sent[n], took_ms: now_ms() - sent[n] }) }
+        }
+    }
+    out
+}
+
+/// An ICMP echo request.
+pub fn echo_question(id: u64, n: u64) -> Vec<u8> {
+    let b = zeros(16)
+    b[0] = 8
+    put_be16(mut b, 4, id)
+    put_be16(mut b, 6, n)
+    let sum = checksum(b)
+    put_be16(mut b, 2, sum)
+    b
+}
+
+/// Which question of `id` a packet answers, if it does.
+pub fn echo_answer(b: [u8], id: u64) -> Option<u64> {
+    if b.len < 28 || b[0] >> 4 != 4 || b[9] != 1 { return .None }
+    let at = (b[0] & 15).to_u64() * 4
+    if b.len < at + 8 || b[at] != 0 || be16(b, at + 4).to_u64() != id { return .None }
+    .Some(be16(b, at + 6).to_u64())
+}

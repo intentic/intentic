@@ -28,6 +28,7 @@ mkdir -p "$out/tools"
 "$VIRT_FW_VARS" --input "$OVMF/OVMF_VARS.fd" --output "$out/tools/locked.fd" --secure-boot --no-microsoft --enroll-cert "$out/boot.crt" \
   --add-db 6f2a7c0e-5d1b-4c55-9d0c-3b1f0c6f2e11 "$out/boot.crt" > /dev/null 2>&1
 cp -f "$WPA_CLI" "$out/tools/wpa_cli"
+cp -f "$STUCK_ROUTER" "$out/tools/router"
 # The address a virtual machine reaches system.py's server by.
 export OS_REPOSITORY=http://10.0.2.2:18780
 make() { # name version parts
