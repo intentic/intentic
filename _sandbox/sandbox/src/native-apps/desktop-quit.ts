@@ -1,7 +1,7 @@
 import type { AppStopped, AppStopWindow } from "@intentic/sandbox-contract/schemas/native-apps";
 import { errnoCode } from "@intentic/base/errors";
 import { closeDesktopWindow, runningDesktop } from "../desktop/agent-desktop.js";
-import { windowKind } from "./debian/open.js";
+import { windowFace } from "../desktop/app-windows.js";
 import { processTable } from "./debian/system.js";
 import { quit, type QuitPlace, type QuitWindow } from "./quit.js";
 import { AppRefusal } from "./source.js";
@@ -16,7 +16,7 @@ const windows = async (): Promise<readonly QuitWindow[]> => {
     }
     // a desktop that lists no windows has none a quit could close; the app then answers that it still runs.
     const listed = await desk.screen.windows().catch(() => []);
-    return Promise.all(listed.map(async ({ id, pid }) => ({ id, pid, over: (await windowKind(desk.display.name, id)) !== "main" })));
+    return Promise.all(listed.map(async ({ id, pid }) => ({ id, pid, over: (await windowFace(desk.display.name, id)).kind !== "main" })));
 };
 
 export const desktopQuit: QuitPlace = {

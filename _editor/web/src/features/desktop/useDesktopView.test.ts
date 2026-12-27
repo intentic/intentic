@@ -99,6 +99,20 @@ test("one window's tab dials that window, and ends when the daemon says it has c
     expect(wire().at(-1)).toEqual({ type: `control`, driving: true });
 });
 
+test("a window whose app moves on is followed to the next one, and a dropped view dials that one", async () => {
+    const { view, sockets } = await opened({ window: `0x1a00003` });
+    sockets[0]!.deliver({ type: `window`, window: null });
+    expect(view.status.value).toEqual({ kind: `between` });
+    // What the picture's own socket reports meanwhile is of a place nobody looks at.
+    sockets[0]!.deliver({ type: `ready`, kind: `video`, width: 640, height: 400, scale: 1, codec: `avc1.42C028` });
+    expect(view.status.value).toEqual({ kind: `between` });
+
+    sockets[0]!.deliver({ type: `window`, window: `0x1a00009` });
+    expect([view.status.value, view.window.value]).toEqual([undefined, `0x1a00009`]);
+    sockets[0]!.drop(1006);
+    await waitFor(() => expect(socketUrl).toHaveBeenLastCalledWith(`/system/desktop-view`, { window: `0x1a00009` }), { timeout: 5_000 });
+});
+
 test("out of sight, the picture pauses and a hold taken here is handed back", async () => {
     const visible = ref(true);
     const { view, wire } = await opened({ visible });

@@ -24,9 +24,6 @@ pub struct Installed {
     pub mark: Mark,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub running: bool,
-    /// Which screen of the sandbox's it is to open on, where that is not the sandbox's to pick.
-    #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
-    pub on: Option<String>,
 }
 
 /// The most one link says of a sandbox: more than a row of icons is any use for.
@@ -44,11 +41,7 @@ fn is_app(app: &Installed) -> bool {
         .color
         .strip_prefix('#')
         .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let is_place = |on: &str| matches!(on, "desktop" | "screen");
-    is_key
-        && is_color
-        && (1..=200).contains(&app.name.len())
-        && app.on.as_deref().is_none_or(is_place)
+    is_key && is_color && (1..=200).contains(&app.name.len())
 }
 
 /// `apps`' `list`, a JSON array of [`Installed`]: one out of shape is dropped alone, and a picture out of shape leaves the
@@ -77,7 +70,6 @@ mod tests {
             {"key":"debian:code","name":"Code","mark":{"color":"#0078d4","image":"https://a.test/x.png","dark":true},"where":"desktop"},
             {"key":"debian:../x","name":"X","mark":{"color":"#000000"}},
             {"key":"debian:y","name":"Y","mark":{"color":"red"}},
-            {"key":"debian:z","name":"Z","mark":{"color":"#000000"},"where":"moon"},
             {"name":"nothing"}
         ]"##;
         let apps = list_of(told).unwrap();
@@ -85,7 +77,7 @@ mod tests {
             serde_json::to_value(&apps).unwrap(),
             serde_json::json!([
                 {"key":"debian:gimp","name":"GIMP","mark":{"color":"#5c5543","image":"data:image/png;base64,AA=="},"running":true},
-                {"key":"debian:code","name":"Code","mark":{"color":"#0078d4","dark":true},"where":"desktop"},
+                {"key":"debian:code","name":"Code","mark":{"color":"#0078d4","dark":true}},
             ])
         );
         assert_eq!(list_of("{}"), None, "not a list");

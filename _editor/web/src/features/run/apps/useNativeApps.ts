@@ -17,7 +17,6 @@ import { t } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { Router } from "vue-router";
-import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
@@ -33,6 +32,7 @@ import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenP
 import { openAppOnStrip } from "../../../workbench/browsers/appTab";
 import { openBrowsersBeside } from "../../../workbench/browsers/browsersSurface";
 import { useOperations } from "../../../workbench/operations/operations";
+import { atItsComputer } from "./atItsComputer";
 import { opensFor } from "./nativeApps";
 import { nativeAppsQuery } from "./nativeAppsQuery";
 
@@ -179,9 +179,7 @@ export function useAppPresses(router: Router) {
     const lifts = useOperations<AppLifted>(`${PRESSES}/${LIFTS}`);
     const quits = useOperations<AppStopped>(`${PRESSES}/${QUITS}`);
     const { activeSandboxId } = useSandbox();
-    // THE READER AT THE SANDBOX'S OWN COMPUTER (2026-12-22): its screen is theirs, so an app there opens in a window of
-    // its own. Anyone else gets the Browsers tab: a window on a computer they are not at would look like a dead press.
-    const atItsComputer = (): boolean => activeSandboxId.value !== undefined && seenOnThisComputer(activeSandboxId.value);
+    const opens = (app: InstalledApp): AppOpens => opensFor(app, atItsComputer(activeSandboxId.value));
     const queryClient = useQueryClient();
     // The daemon pushes every move of an install; this is only so the press's own answer is drawn without waiting for it.
     const reread = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcPrefix(`nativeApps.state`) });
@@ -217,15 +215,16 @@ export function useAppPresses(router: Router) {
         },
 
         // Where pressing an app opens it for this reader (nativeApps.ts `opensFor`).
-        opens: (app: InstalledApp): AppOpens => opensFor(app, atItsComputer()),
+        opens,
         // Starts an installed app where it opens for this reader, or in the one other place they picked; one on the
         // sandbox's desktop opens as a Browsers tab, on its window once it has one, or under Intentic Browser's strip as a
-        // tab of that, which opens the app itself.
+        // tab of that, which opens the app itself. That tab is told only what the reader picked: whether they are at the
+        // sandbox's computer is for it to find as it opens, and again as it comes back with the browser.
         open: (app: InstalledApp, where?: `desktop` | `screen`): void => {
-            const at = opensFor(app, atItsComputer());
+            const at = opens(app);
             const place = where ?? (app.opens === at ? undefined : `desktop`);
             const streamed = where === undefined ? at === `browsers` : where === `desktop`;
-            if (streamed && openAppOnStrip({ app: app.key, name: app.name, where: place })) {
+            if (streamed && openAppOnStrip({ app: app.key, name: app.name, where })) {
                 return;
             }
             press(pressKey.open(app), t(`run.apps.opening`, { name: app.name }), t(`run.apps.couldntOpen`, { name: app.name }), async () => {

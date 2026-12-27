@@ -6786,6 +6786,7 @@
         "desktop": {
             "agentWaits": "L'agent attend",
             "authFailed": "Impossible d'autoriser la vue du bureau ({reason}). Nouvelle tentative.",
+            "between": "En attente de la fenêtre suivante…",
             "connecting": "Démarrage du bureau…",
             "couldntQuit": "Impossible de quitter l'application",
             "emptyNote": "Quand un agent ouvre un programme avec ses outils de bureau, sa fenêtre apparaît ici, et vous pouvez prendre la main pour l'utiliser vous-même.",

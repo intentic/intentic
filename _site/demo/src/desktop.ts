@@ -140,9 +140,8 @@ const paintDesktop = (only: string | undefined) => (context: OffscreenCanvasRend
     context.fillRect(0, 0, WIDTH, HEIGHT);
     const window = WINDOWS.find((candidate) => candidate.id === only);
     if (window !== undefined) {
-        // One window alone, filling the picture, as the daemon crops its display to that window's frame.
+        // One window alone, as the daemon crops its display to that window's frame.
         context.save();
-        context.scale(WIDTH / window.w, HEIGHT / window.h);
         context.translate(-window.x, -window.y);
         drawWindow(context, window, now);
         context.restore();
@@ -198,7 +197,8 @@ const drive = (said: ClientFrame): void => {
 /** The Desktop page's socket: the picture, and once the owner takes over, their pointer and keys onto it. */
 export const desktopSession: DemoSession = (socket: DemoSocket) => {
     const only = new URL(socket.url).searchParams.get(`window`) ?? undefined;
-    const cast = startVideoCast(socket, { width: WIDTH, height: HEIGHT }, paintDesktop(only));
+    const window = WINDOWS.find((candidate) => candidate.id === only);
+    const cast = startVideoCast(socket, window === undefined ? { width: WIDTH, height: HEIGHT } : { width: window.w, height: window.h }, paintDesktop(only));
     let driving = false;
     socket.addEventListener(`client`, (event) => {
         const said: ClientFrame = clientFrame(event);

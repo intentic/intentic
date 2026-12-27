@@ -18,13 +18,16 @@ import {
     readWindowPlace,
     windowListed,
 } from "./agent-desktop.js";
+import { appWindowsOn, type WindowHeir, windowHeir } from "./app-windows.js";
 import { parseJsonWith } from "@intentic/base/json";
 import { type DesktopMedia, startDesktopMedia } from "./desktop-media.js";
 
 /* /system/desktop-view shows the sandbox's desktop on a media socket of its own (desktop-media.ts), which carries the picture and the owner's
  * hands; this socket hands out that socket's tokens and says who holds the desktop. Owner control holds out agent input until handback or close.
- * window=<list id> crops to a window, follows it as it moves and raises it for keys; its closing sends gone/1000.
- * Client JSON: ping, pause/resume, media, control. Server: media, pong, held owner changes, gone, error. */
+ * window=<list id> crops to a window, follows it as it moves and raises it for keys. When it closes the view goes on to
+ * the window its app puts in its place (app-windows.ts), saying `window` with its id, null while there is none yet; with
+ * none to come it sends gone/1000.
+ * Client JSON: ping, pause/resume, media, control. Server: media, pong, held owner changes, window, gone, error. */
 
 type Socket = WSContext;
 
@@ -181,8 +184,12 @@ export const createDesktopViewRoute = (services: Services) =>
         let unregisterAccess: (() => void) | undefined;
         // The window this view shows alone, by id; undefined for the whole desktop.
         let only: string | undefined;
-        // Follows a window's view's window (windowFollower); stopped with the view.
+        // Follows a window's view's window (windowFollower), and watches for the one that takes its place; stopped with the
+        // view.
         let follower: WindowFollower | undefined;
+        let heir: WindowHeir | undefined;
+        // The window the viewer was last told it sees: the one it asked for, until that closed.
+        let told: string | undefined;
         let unwatch: (() => void) | undefined;
         // The picture, opened where the view first knows it is, and the part of the screen it is of.
         let media: DesktopMedia | undefined;
@@ -199,6 +206,7 @@ export const createDesktopViewRoute = (services: Services) =>
             }
             closed = true;
             follower?.stop();
+            heir?.stop();
             media?.stop();
             unwatch?.();
             unregisterAccess?.();
@@ -244,6 +252,50 @@ export const createDesktopViewRoute = (services: Services) =>
             }
             // Where the window went while castd was starting.
             await media.moveTo(region);
+        };
+
+        // Shows the window `id` and follows it, and once it closed, the one its app puts in its place.
+        const showWindow = async (ws: Socket, at: AgentDesktop, id: string): Promise<void> => {
+            only = id;
+            const next = windowHeir(appWindowsOn(at), id);
+            heir = next;
+            const here = windowFollower(at, id, {
+                moved: (place) =>
+                    void show(ws, at, place).then(() => {
+                        // Not for a move still under way as the window closed: it is no longer the one shown.
+                        if (!closed && follower === here && told !== id) {
+                            told = id;
+                            ws.send(JSON.stringify({ type: "window", window: id }));
+                        }
+                    }),
+                gone: () => {
+                    here.stop();
+                    follower = undefined;
+                    void handOver(ws, at, next);
+                },
+                paused: () => paused,
+            });
+            follower = here;
+            await here.follow();
+        };
+        const handOver = async (ws: Socket, at: AgentDesktop, from: WindowHeir): Promise<void> => {
+            if (from.hopeful()) {
+                told = undefined;
+                ws.send(JSON.stringify({ type: "window", window: null }));
+            }
+            const id = await from.next();
+            from.stop();
+            if (closed) {
+                return;
+            }
+            if (id === undefined) {
+                gone(ws);
+                return;
+            }
+            await showWindow(ws, at, id);
+            if (hold !== undefined) {
+                await raiseWindow(at, id, services);
+            }
         };
 
         // The view took the desktop, or handed it back.
@@ -302,12 +354,8 @@ export const createDesktopViewRoute = (services: Services) =>
                     return;
                 }
                 // The first look finds the window (or that it is gone), and the picture opens there; later looks follow it.
-                follower = windowFollower(at, only, {
-                    moved: (next) => void show(ws, at, next),
-                    gone: () => gone(ws),
-                    paused: () => paused,
-                });
-                await follower.follow();
+                told = only;
+                await showWindow(ws, at, only);
             },
             onMessage: (event, ws) => {
                 if (closed) {

@@ -5,12 +5,17 @@
 //! Which windows are dialogs is sway's own word, given as one opens: it floats what has a parent or can have one size alone.
 //! That is kept with the window by a mark, since every window put in a tab floats from then on.
 //!
+//! One that does not fill its tab's room stands in the middle of it, on the wallpaper. Sway puts it there itself while the
+//! window never takes another size, and leaves it in the corner once it does, saying nothing: so its size is looked at a
+//! little after it was told one. The first time it is told again, since an answer to an older size, come late, undoes the
+//! newer (both seen on jurek with sway 1.12, 2026-12-27).
+//!
 //! Pure: places.rs hears sway and says to it what this decides.
 
 use crate::seams::Standing;
 use intentic_sway_ipc::{sandbox_tier, Tier};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The workspace of what is out of sight, which nothing goes to.
 pub(super) const APART: &str = "99:Out of sight";
@@ -76,6 +81,10 @@ pub(super) struct Known {
     pub slug: Option<String>,
     /// As large as it came.
     size: (i64, i64),
+    /// It was told a second time to fill its tab's room.
+    twice: bool,
+    /// As large as it stayed though it was.
+    keeps: Option<(i64, i64)>,
 }
 
 /// A strip there is: the workspace it fills, and where that is on the screens.
@@ -98,6 +107,9 @@ pub(super) struct Programs {
     fronts: HashMap<String, (Vec<u32>, Vec<Standing>)>,
     /// Where each window was put last; out of sight by none.
     put: HashMap<i64, Option<Put>>,
+    /// The size each in sight was told to have, and the windows to be told it again.
+    told: HashMap<i64, (i64, i64)>,
+    again: HashSet<i64>,
     /// The windows that had the keyboard, the last at the end.
     had_keys: Vec<i64>,
 }
@@ -184,6 +196,8 @@ impl Programs {
                 pid: window["pid"].as_i64()?,
                 slug,
                 size: (rect.width, rect.height),
+                twice: false,
+                keeps: None,
             },
         );
         // The tab says whose it is, so a hairline in it is one more line. What the owner does not trust keeps its frame.
@@ -229,6 +243,8 @@ impl Programs {
     /// `window` is gone. What stood over it and is still there has a tab of its own from now on. Whether it had one.
     pub fn gone(&mut self, window: i64) -> bool {
         self.put.remove(&window);
+        self.told.remove(&window);
+        self.again.remove(&window);
         self.had_keys.retain(|had| *had != window);
         for known in self.known.values_mut() {
             if known.kind == Kind::OverWindow(window) {
@@ -265,12 +281,12 @@ impl Programs {
         match &known.kind {
             Kind::Tab { fixed } => {
                 let (workspace, room) = self.room(window, strips)?;
-                let rect = if *fixed {
-                    room.middle(known.size)
+                let size = if *fixed {
+                    Some(known.size)
                 } else {
-                    room
+                    known.keeps
                 };
-                Some((workspace, rect))
+                Some((workspace, size.map_or(room, |size| room.middle(size))))
             }
             Kind::OverWindow(of) => {
                 let (workspace, rect) = self.place(*of, strips)?;
@@ -285,6 +301,36 @@ impl Programs {
         }
     }
 
+    /// The size `window` is told to have where it is in sight: all the room of its tab, or its own where it can have no other.
+    /// None for one that stands over another, which is as large as it likes.
+    fn size_for(&self, window: i64, strips: &[Strip]) -> Option<(i64, i64)> {
+        let known = self.known.get(&window)?;
+        let Kind::Tab { fixed } = known.kind else {
+            return None;
+        };
+        let (_, room) = self.room(window, strips)?;
+        let room = if fixed { room.middle(known.size) } else { room };
+        Some((room.width, room.height))
+    }
+
+    /// `window` is seen to be of `size` now. One of another than its tab's room is told that again, and after that stays as it is,
+    /// in the middle of what it leaves free.
+    pub fn sized(&mut self, window: i64, size: (i64, i64), strips: &[Strip]) {
+        let room = self.room(window, strips).map(|(_, room)| room);
+        let (Some(room), Some(known)) = (room, self.known.get_mut(&window)) else {
+            return;
+        };
+        if known.kind != (Kind::Tab { fixed: false }) {
+            return;
+        }
+        let leaves_room = size.0 < room.width || size.1 < room.height;
+        known.keeps = (leaves_room && known.twice).then_some(size);
+        if size != (room.width, room.height) && !known.twice {
+            known.twice = true;
+            self.again.insert(window);
+        }
+    }
+
     /// What sway is to do for every window to be where it should: each command by itself, the ones over others last.
     pub fn commands(&mut self, strips: &[Strip]) -> Vec<String> {
         let is_over = |known: &Known| !matches!(known.kind, Kind::Tab { .. });
@@ -295,31 +341,38 @@ impl Programs {
             .collect();
         windows.sort_unstable();
         let mut commands = Vec::new();
-        for (over, window) in windows {
+        for (_, window) in windows {
+            let size = self.size_for(window, strips);
+            let is_new = self.told.get(&window).copied() != size;
+            if is_new {
+                if let Some(known) = self.known.get_mut(&window) {
+                    (known.twice, known.keeps) = (false, None);
+                }
+            }
+            let again = self.again.remove(&window);
             let to = self.place(window, strips);
-            if self.put.get(&window) == Some(&to) {
+            if !is_new && !again && self.put.get(&window) == Some(&to) {
                 continue;
             }
             let on = format!("[con_id={window}]");
             match &to {
                 None => commands.push(format!("{on} move container to workspace \"{APART}\"")),
                 Some((workspace, rect)) => {
-                    let Rect {
-                        x,
-                        y,
-                        width,
-                        height,
-                    } = rect;
+                    let Rect { x, y, .. } = rect;
                     commands.push(format!(
                         "{on} floating enable, sticky disable, move container to workspace \"{workspace}\""
                     ));
                     // One that fills the screen is as large as that until it does not.
-                    if !over {
+                    if let Some((width, height)) = size.filter(|_| is_new || again) {
                         commands.push(format!("{on} resize set {width} px {height} px"));
                     }
                     commands.push(format!("{on} move absolute position {x} px {y} px"));
                 }
             }
+            match size {
+                Some(size) => self.told.insert(window, size),
+                None => self.told.remove(&window),
+            };
             self.put.insert(window, to);
         }
         commands
@@ -462,6 +515,105 @@ mod tests {
         // What is seen of its tab is all the room there is.
         let (_, room) = programs.room(41, &strips()).unwrap();
         assert_eq!((room.x, room.y, room.width), (0, 80, 1000));
+    }
+
+    #[test]
+    fn a_window_that_does_not_fill_its_tab_is_told_again_and_then_stands_in_the_middle() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"));
+        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.commands(&strips());
+        let resize = |commands: &[String]| {
+            let resize = commands.iter().find(|own| own.contains("resize set"));
+            resize.cloned()
+        };
+        let at = |programs: &Programs| programs.seen(41).map(|(_, rect)| (rect.x, rect.y));
+        let whole = "[con_id=41] resize set 1000 px 1000 px";
+
+        programs.sized(41, (1000, 1000), &strips());
+        assert!(programs.commands(&strips()).is_empty(), "it fills it");
+        programs.sized(41, (300, 400), &strips());
+        // Told all of it from its corner, or sway would have it off the middle until it is looked at next.
+        assert_eq!(
+            resize(&programs.commands(&strips())).as_deref(),
+            Some(whole)
+        );
+        assert_eq!(at(&programs), Some((0, 80)));
+        programs.sized(41, (300, 400), &strips());
+        let commands = programs.commands(&strips());
+        assert_eq!(resize(&commands), None, "it was told twice");
+        assert_eq!(at(&programs), Some((350, 380)));
+        programs.sized(41, (300, 400), &strips());
+        assert!(programs.commands(&strips()).is_empty(), "it is there");
+        // It took another size by itself since, and then all of it.
+        programs.sized(41, (500, 400), &strips());
+        programs.commands(&strips());
+        assert_eq!(at(&programs), Some((250, 380)));
+        programs.sized(41, (1000, 1000), &strips());
+        assert_eq!(resize(&programs.commands(&strips())), None);
+        assert_eq!(at(&programs), Some((0, 80)));
+    }
+
+    /// An answer to the size it opened with, come late: its foot is off the screen.
+    #[test]
+    fn a_window_larger_than_its_tab_is_told_again_and_then_left_at_its_corner() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"));
+        programs.stand("browser-1", vec![5], vec![standing(41, 0.0, 1000.0)]);
+        programs.commands(&strips());
+        programs.sized(41, (1000, 1078), &strips());
+        let commands = programs.commands(&strips());
+        assert!(
+            commands.contains(&"[con_id=41] resize set 1000 px 1000 px".to_string()),
+            "{commands:?}"
+        );
+        programs.sized(41, (1000, 1078), &strips());
+        assert!(programs.commands(&strips()).is_empty());
+        assert_eq!(
+            programs.seen(41).map(|(_, rect)| (rect.x, rect.y)),
+            Some((0, 80))
+        );
+    }
+
+    #[test]
+    fn a_window_that_kept_its_size_is_told_the_next_room_whole() {
+        let mut programs = Programs::default();
+        programs.opened(&window(41, 7, "con", "home"));
+        // One of its own size alone is in the middle anyhow, and told no other.
+        programs.opened(&window(42, 8, "floating_con", "lab"));
+        let small = |programs: &mut Programs| {
+            for window in [41, 41, 42] {
+                programs.sized(window, (300, 400), &strips());
+                programs.commands(&strips());
+            }
+        };
+        let sizes = |programs: &mut Programs, width: f64| {
+            let windows = vec![standing(41, 0.0, width), standing(42, width, 800.0)];
+            programs.stand("browser-1", vec![5, 6], windows);
+            let commands = programs.commands(&strips());
+            let told = commands.into_iter().filter(|own| own.contains("resize"));
+            told.collect::<Vec<_>>()
+        };
+        let own = "[con_id=42] resize set 400 px 200 px";
+        assert_eq!(
+            sizes(&mut programs, 1000.0),
+            ["[con_id=41] resize set 1000 px 1000 px", own]
+        );
+        small(&mut programs);
+        assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(350));
+        assert_eq!(
+            sizes(&mut programs, 900.0),
+            ["[con_id=41] resize set 900 px 1000 px"]
+        );
+        assert_eq!(programs.seen(41).map(|(_, rect)| rect.x), Some(0));
+        // Out of sight and back, too.
+        small(&mut programs);
+        programs.stand("browser-1", vec![7], Vec::new());
+        programs.commands(&strips());
+        assert_eq!(
+            sizes(&mut programs, 900.0),
+            ["[con_id=41] resize set 900 px 1000 px", own]
+        );
     }
 
     /// The tab says whose a trusted one is. An ordinary sandbox's keeps the frame that says so, and a dialog its hairline.

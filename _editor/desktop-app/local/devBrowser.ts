@@ -27,7 +27,7 @@ import { broughtBeside, gone, led, moved, parted, splitOf } from "./devSplit";
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, a sandbox and an app of one among them; `?sandbox=<id>` on one, `?slow=<s>` to load;
    `?split=2|3` starts with that many side by side, and `?windows` has other strips to send a tab to. `?os` is Intentic OS's
-   screen (devOs.ts), with a program's window in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there. Any page but the front of its site is an article, and `?read` starts
+   screen (devOs.ts), with a program's window of one size in a tab, which nothing can be cut out of, and `?privateTabs=<n>` there. Any page but the front of its site is an article, and `?read` starts
    on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
@@ -581,16 +581,23 @@ let placed: { readonly at: LocalBrowserPlace; readonly cuts: readonly LocalBrows
 const isUp = (tab: LocalBrowserTab): boolean => placed !== null && !placed.own.includes(tab.id) && !slow.has(tab.id) && tab.url !== ``;
 const laid = (): number[] => inFront().flatMap((tab) => (isUp(tab) && tab.program === undefined ? [tab.id] : []));
 const GAP = 8;
+// In the middle of its tab and no larger than that, as the shell puts one that does not fill it (shell/programs.rs).
+const PROGRAM = { width: 960, height: 600 };
+const middleOf = (at: LocalBrowserPlace): LocalBrowserPlace => {
+    const [width, height] = [Math.min(PROGRAM.width, at.width), Math.min(PROGRAM.height, at.height)];
+    return { ...at, x: at.x + (at.width - width) / 2, y: at.y + (at.height - height) / 2, width, height };
+};
 const lay = (): void => {
     const front = inFront();
     const whole = front.reduce((sum, { share = 1 }) => sum + share, 0);
-    const room = (placed?.at.width ?? 0) - GAP * (front.length - 1);
+    const wide = (placed?.at.width ?? 0) - GAP * (front.length - 1);
     let left = placed?.at.x ?? 0;
     const seen = new Set<HTMLIFrameElement>();
     for (const tab of front) {
-        const width = (room * (tab.share ?? 1)) / whole;
+        const width = (wide * (tab.share ?? 1)) / whole;
         if (placed !== null && isUp(tab)) {
-            const at = { ...placed.at, x: left, width };
+            const room = { ...placed.at, x: left, width };
+            const at = tab.program === `app` ? middleOf(room) : room;
             const frame = frameOf(tab);
             seen.add(frame);
             // A program's window is the system's: nothing of the page's is over it.

@@ -1,5 +1,5 @@
 import { localDaemonUrlInsecure } from "@intentic/sandbox-run";
-import { candidatesFor, certifiedLoopbackUrl, couldBeOnThisMachine, PLAIN_HTTP_REPROBE_FLOOR_MS, plainHttpStandsMs, probeEndpoint, PROMOTION_INTERVAL_MS, sandboxIdOf, selectEndpoint, settledEndpoint, UNANSWERED_RETRY_MS, shortcutFailedAlone } from "./endpoint";
+import { candidatesFor, certifiedLoopbackUrl, couldBeOnThisMachine, PLAIN_HTTP_REPROBE_FLOOR_MS, plainHttpStandsMs, probeEndpoint, PROMOTION_INTERVAL_MS, sandboxIdOf, selectEndpoint, provisionalStandsMs, settledEndpoint, TUNNEL_HERE_INTERVAL_MS, UNANSWERED_RETRY_MS, shortcutFailedAlone } from "./endpoint";
 
 const TUNNEL = `https://sandbox-abc.example.com`;
 const TOKEN = `connect-token`;
@@ -110,14 +110,29 @@ it(`selects the shortcut when it answers as us, and always resolves to something
         base: certifiedLoopbackUrl(id, CERT_HOST)!,
     });
 
-    // Certificate lookup fails but everything else answers: falls to the tunnel, not the plain loopback.
+    // Certificate lookup fails but everything else answers: falls to the tunnel, not the plain loopback, which says that
+    // the sandbox runs here all the same.
     const noCertificate = jest.fn(async (input: string | URL | Request) => {
         if (String(input).startsWith(certifiedLoopbackUrl(id, CERT_HOST)!)) {
             throw new TypeError(`Failed to fetch`);
         }
         return health(id);
     });
-    expect(await selectEndpoint({ daemonUrl: TUNNEL, token: TOKEN, ...anywhere }, noCertificate)).toEqual({ kind: `public`, base: TUNNEL });
+    expect(await selectEndpoint({ daemonUrl: TUNNEL, token: TOKEN, ...anywhere }, noCertificate)).toEqual({ kind: `public`, base: TUNNEL, here: `uncertified` });
+    expect(await selectEndpoint({ daemonUrl: TUNNEL, token: TOKEN, hosted: null, localHostname: null }, noCertificate)).toEqual({
+        kind: `public`,
+        base: TUNNEL,
+        here: `unnamed`,
+    });
+
+    // The tunnel alone answers: a sandbox on some other computer.
+    const elsewhere = jest.fn(async (input: string | URL | Request) => {
+        if (!String(input).startsWith(TUNNEL)) {
+            throw new TypeError(`Failed to fetch`);
+        }
+        return health(id);
+    });
+    expect(await selectEndpoint({ daemonUrl: TUNNEL, token: TOKEN, ...anywhere }, elsewhere)).toEqual({ kind: `public`, base: TUNNEL });
 
     // Only the plain loopback address answers: models being offline, which is what plain http exists for.
     const offline = jest.fn(async (input: string | URL | Request) => {
@@ -159,6 +174,19 @@ it(`keeps the tunnel and the certified shortcut for good, and only ages out the 
     }
     expect(settledEndpoint({ kind: `local-insecure`, base: TUNNEL }, stale, now)).toBe(false);
     expect(settledEndpoint({ kind: `local-insecure`, base: TUNNEL }, now - 1, now)).toBe(true);
+});
+
+it(`asks the tunnel to a sandbox that runs here again while its certificate is to come, ever more rarely`, () => {
+    // 2026-12-27: a PC's own sandbox opened 16 s before its certificate came was reached through the tunnel for the page's
+    // life, and its reader taken for someone at another computer.
+    const now = 1_000_000;
+    const [soon, never] = [{ kind: `public`, base: TUNNEL, here: `uncertified` } as const, { kind: `public`, base: TUNNEL, here: `unnamed` } as const];
+    expect(provisionalStandsMs(soon, 1)).toBe(PLAIN_HTTP_REPROBE_FLOOR_MS);
+    expect(provisionalStandsMs(soon, 99)).toBe(TUNNEL_HERE_INTERVAL_MS);
+    expect(settledEndpoint(soon, now - PLAIN_HTTP_REPROBE_FLOOR_MS, now, provisionalStandsMs(soon, 1))).toBe(false);
+    expect(settledEndpoint(soon, now - 1, now, provisionalStandsMs(soon, 1))).toBe(true);
+    // Nothing better is to come.
+    expect(settledEndpoint(never, now - TUNNEL_HERE_INTERVAL_MS, now, PLAIN_HTTP_REPROBE_FLOOR_MS)).toBe(true);
 });
 
 it(`asks about plain HTTP again on a ladder that starts at 5 s and stops climbing at a minute`, () => {

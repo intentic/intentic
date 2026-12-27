@@ -6,10 +6,9 @@ import type { WindowInfo } from "@intentic/desktop-automation";
 import { errorMessage } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { type AgentDesktop, agentDesktop, desktopAvailable, onDesktopWindows } from "../../desktop/agent-desktop.js";
+import { groupOf, rememberWindow, windowFace } from "../../desktop/app-windows.js";
 import { programEnv } from "../../desktop/desktop-bus.js";
 import { GPU_RUN_BIN, gpuHere } from "../../hosts/gpu/gpu-state.js";
-import { procFile } from "../../seams/session-processes.js";
-import { runCheck } from "../../workload/run-check.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { AppRefusal } from "../source.js";
 
@@ -55,37 +54,6 @@ const lastWords = (log: string): string =>
         .slice(-4)
         .join(" ")
         .slice(-240);
-
-const groupOf = async (pid: number): Promise<number | undefined> => {
-    // A window whose process ended since is no window of this app's.
-    const stat = await procFile(`/proc/${pid}/stat`);
-    const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
-    return Number.isInteger(group) ? group : undefined;
-};
-
-/** What a window is to its app, from its type and whether it belongs to another window: its main window, a dialog, or
- *  a splash screen that goes away. Pure. */
-export const kindOfWindow = (xprop: string): "main" | "dialog" | "splash" => {
-    if (/_NET_WM_WINDOW_TYPE_SPLASH/.test(xprop)) {
-        return "splash";
-    }
-    const transient = /^WM_TRANSIENT_FOR\(WINDOW\): window id/m.test(xprop);
-    const typed = /_NET_WM_WINDOW_TYPE\(ATOM\) = (.*)$/m.exec(xprop)?.[1] ?? "";
-    return !transient && (typed === "" || typed.includes("_NET_WM_WINDOW_TYPE_NORMAL")) ? "main" : "dialog";
-};
-
-// A window gone already, or no xprop, reads as a dialog: answered only if nothing better came.
-export const windowKind = async (display: string, id: string): Promise<"main" | "dialog" | "splash"> => {
-    const read = await runCheck({
-        argv: ["xprop", "-id", id, "_NET_WM_WINDOW_TYPE", "WM_TRANSIENT_FOR"],
-        env: { ...process.env, DISPLAY: display },
-        timeoutMs: 3_000,
-        workload: { class: "service" },
-        kind: "probe",
-        captureBytes: 16 * 1024,
-    });
-    return read.exitCode === 0 ? kindOfWindow(read.stdout) : "dialog";
-};
 
 // The desktop's windows, or the open refused when the desktop cannot list them.
 const windowsOn = (desk: AgentDesktop): Promise<readonly WindowInfo[]> =>
@@ -176,12 +144,20 @@ const lookFor = async (search: WindowSearch): Promise<{ readonly main?: string; 
     const candidates = search.handedOver() ? [...fresh, ...windows.filter((each) => search.before.has(each.id))] : fresh;
     let dialog: string | undefined;
     for (const window of candidates) {
-        const ours = window.pid === undefined ? fresh.includes(window) : (await groupOf(window.pid)) === search.group || (await search.ownsWindow(window.pid));
-        const kind = ours ? await windowKind(search.desk.display.name, window.id) : undefined;
-        if (kind === "main") {
+        const started = window.pid !== undefined && (await groupOf(window.pid)) === search.group;
+        const ours = window.pid === undefined ? fresh.includes(window) : started || (await search.ownsWindow(window.pid));
+        if (!ours) {
+            continue;
+        }
+        const face = await windowFace(search.desk.display.name, window.id);
+        if (window.pid !== undefined) {
+            // The window answered here may be a passing one (an updater of its own): its view asks what came after it.
+            rememberWindow(window.id, { pid: window.pid, group: started ? search.group : undefined }, face);
+        }
+        if (face.kind === "main") {
             return { main: window.id };
         }
-        if (kind === "dialog") {
+        if (face.kind === "dialog") {
             dialog ??= window.id;
         }
     }

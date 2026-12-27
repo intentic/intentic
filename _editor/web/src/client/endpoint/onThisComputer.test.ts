@@ -20,3 +20,14 @@ test(`the tunnel answering in its place forgets it, and answering nowhere leaves
     expect(memory.seenOnThisComputer(`s1`)).toBe(false);
     expect((await load()).seenOnThisComputer(`s1`)).toBe(false);
 });
+
+test(`the tunnel answering beside this computer's own port says it runs here, and another page of the browser hears of it`, async () => {
+    const [memory, other] = [await load(), await load()];
+    memory.rememberRoute(`s1`, { kind: `public`, base: TUNNEL, here: `uncertified` });
+    expect(memory.seenOnThisComputer(`s1`)).toBe(true);
+    expect(other.seenOnThisComputer(`s1`)).toBe(false);
+    // What a browser tells its other pages of a write.
+    const key = localStorage.key(0);
+    window.dispatchEvent(new StorageEvent(`storage`, { key }));
+    expect(other.seenOnThisComputer(`s1`)).toBe(true);
+});

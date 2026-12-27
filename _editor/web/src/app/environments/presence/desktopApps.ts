@@ -1,4 +1,4 @@
-import type { AppMark, AppOpen } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import { desktopApp, openDesktopLink } from "../desktop";
 
 // THE APPS IN A PINNED SANDBOX, TOLD TO THE DESKTOP APP FOR A NEW TAB (2026-12-25). A new tab is the app's own page, which can
@@ -11,7 +11,6 @@ export interface DesktopSandboxApp {
     readonly name: string;
     readonly mark: Pick<AppMark, `color` | `image` | `dark`>;
     readonly running: boolean;
-    readonly where?: AppOpen[`where`];
 }
 
 /** Whether this app offers them, and this page is one of the account's (as desktopPresence.ts `desktopTakesPresence`). */

@@ -53,14 +53,14 @@ it(`opens the sandbox pressed, and pins one without opening it`, () => {
     expect(tab.went).toHaveLength(1);
 });
 
-it(`opens a pinned sandbox's app where that app runs`, () => {
+it(`opens a pinned sandbox's app in that sandbox`, () => {
     const app = (key: string, name: string) => ({ key: `debian:${key}`, name, mark: { color: `#5c5543` }, running: false });
     const tab = newTab({
-        sandboxes: [{ id: `shop`, name: `Shop`, pinned: true, apps: [app(`gimp`, `GIMP`), { ...app(`code`, `Code`), where: `desktop` }] }],
+        sandboxes: [{ id: `shop`, name: `Shop`, pinned: true, apps: [app(`gimp`, `GIMP`), app(`code`, `Code`)] }],
     });
     tab.press(`Code`);
     tab.press(`GIMP`);
-    expect(tab.went).toEqual([`/s/shop/floating/app?app=debian%3Acode&name=Code&where=desktop`, `/s/shop/floating/app?app=debian%3Agimp&name=GIMP`]);
+    expect(tab.went).toEqual([`/s/shop/floating/app?app=debian%3Acode&name=Code`, `/s/shop/floating/app?app=debian%3Agimp&name=GIMP`]);
 });
 
 it(`is the way to a first sandbox for a person with none, and to sign in for nobody`, () => {

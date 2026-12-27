@@ -4,9 +4,10 @@ import {
     type Addressing,
     couldBeOnThisMachine,
     type Endpoint,
+    isProvisional,
     PLAIN_HTTP_REPROBE_FLOOR_MS,
-    plainHttpStandsMs,
     probeEndpoint,
+    provisionalStandsMs,
     shortcutFailedAlone,
     sandboxIdOf,
     selectEndpoint,
@@ -144,34 +145,36 @@ setStreamOverflow(() => {
 // When each sandbox's endpoint resolved; `settledEndpoint` (endpoint.ts) ages a provisional one out with it.
 const resolvedAt = new Map<string, number>();
 
-/* THE PLAIN-HTTP LADDER (endpoint.ts plainHttpStandsMs), per sandbox: how many probes in a row chose plain HTTP, and
-   whether a stream starved on its pool since the last probe, which cuts the wait to the floor. A starve used to delete
+/* THE LADDER A PROVISIONAL ANSWER IS ASKED AGAIN ON (endpoint.ts isProvisional: plain HTTP, and the tunnel to a sandbox
+   whose certificate for this computer is still to come), per sandbox: how many probes in a row gave it, and whether a stream starved on its pool since the last probe, which cuts the wait to the floor. A starve used to delete
    the answer's timestamp instead, which `settledEndpoint` reads as "just now": the route then read as settled on every
    later resolve and was never asked about again, leaving the window on HTTP/1.1 for the page's life (2026-12-15). One
    timer for the window, since only the active sandbox is resolved; every ask goes through `resolve`, whose one probe in
    flight per sandbox the rest wait on. */
-const plainHttpFound = new Map<string, number>();
+const laddered = new Map<string, number>();
 const plainHttpStarved = new Set<string>();
-let plainHttpReprobe: ReturnType<typeof setTimeout> | undefined;
+let reprobe: ReturnType<typeof setTimeout> | undefined;
 
-// How long `id`'s plain-HTTP answer stands before the route is asked again.
-const plainHttpStands = (id: string): number =>
-    plainHttpStarved.has(id) ? PLAIN_HTTP_REPROBE_FLOOR_MS : plainHttpStandsMs(plainHttpFound.get(id) ?? 1);
+// How long `id`'s provisional answer stands before the route is asked again.
+const routeStands = (id: string): number =>
+    plainHttpStarved.has(id) ? PLAIN_HTTP_REPROBE_FLOOR_MS : provisionalStandsMs(endpoints.value.get(id), laddered.get(id) ?? 1);
 
-// Arms the window's one re-ask for when the active sandbox's plain-HTTP answer has stood its time; nothing on any other
+// Arms the window's one re-ask for when the active sandbox's provisional answer has stood its time; nothing on any other
 // route, or for a sandbox no longer active.
-const armPlainHttpReprobe = (id: string): void => {
-    clearTimeout(plainHttpReprobe);
-    plainHttpReprobe = undefined;
-    if (id !== activeSandboxId.value || endpoints.value.get(id)?.kind !== `local-insecure`) {
+const armReprobe = (id: string): void => {
+    clearTimeout(reprobe);
+    reprobe = undefined;
+    const endpoint = endpoints.value.get(id);
+    if (id !== activeSandboxId.value || endpoint === undefined || !isProvisional(endpoint)) {
         return;
     }
-    const left = (resolvedAt.get(id) ?? Date.now()) + plainHttpStands(id) - Date.now();
+    const left = (resolvedAt.get(id) ?? Date.now()) + routeStands(id) - Date.now();
     // allow(product-polling): nothing announces a better route coming back (the tunnel healing, a stalled sandbox
-    // answering again); armed only while plain HTTP is in use, backing off to a minute, gone the moment the route changes,
-    // and brought forward by a starved stream, the one event that says the wait costs something.
+    // answering again, a certificate served at last); armed only while the answer in use is provisional, backing off to a
+    // minute or, on the tunnel, to half an hour, gone the moment the route changes, and brought forward by a starved
+    // stream, the one event that says the wait costs something.
     // a probe that could not run leaves the route as it was, and the next frame or starve asks again.
-    plainHttpReprobe = setTimeout(() => void resolve().catch(() => undefined), Math.max(0, left));
+    reprobe = setTimeout(() => void resolve().catch(() => undefined), Math.max(0, left));
 };
 
 // A stream waited on plain HTTP's full pool: the route is asked again now, or once the last probe is the floor old.
@@ -181,17 +184,17 @@ const plainHttpStarve = (id: string): void => {
     void resolve().catch(() => undefined);
 };
 
-// A probe for `id` chose `chosen` where `before` stood: the ladder climbs while it keeps choosing the same plain address
-// and starts over on any other answer; a starve that asked early has had its answer.
-const climbPlainHttp = (id: string, before: Endpoint | undefined, chosen: Endpoint): void => {
+// A probe for `id` chose `chosen` where `before` stood: the ladder climbs while it keeps giving the same provisional
+// answer and starts over on any other; a starve that asked early has had its answer.
+const climbLadder = (id: string, before: Endpoint | undefined, chosen: Endpoint): void => {
     plainHttpStarved.delete(id);
-    const again = chosen.kind === `local-insecure` && before?.kind === `local-insecure` && before.base === chosen.base;
-    if (chosen.kind === `local-insecure`) {
-        plainHttpFound.set(id, again ? (plainHttpFound.get(id) ?? 1) + 1 : 1);
+    const again = before !== undefined && isProvisional(before) && before.base === chosen.base;
+    if (isProvisional(chosen)) {
+        laddered.set(id, again ? (laddered.get(id) ?? 1) + 1 : 1);
     } else {
-        plainHttpFound.delete(id);
+        laddered.delete(id);
     }
-    armPlainHttpReprobe(id);
+    armReprobe(id);
 };
 
 const addressingOf = (sandbox: Pick<SandboxSummary, `id` | `token` | `hosted` | `localHostname`>, publicUrl: string): Addressing => ({
@@ -216,10 +219,10 @@ const resolve = async (): Promise<void> => {
     if (id === undefined || sandbox === undefined || url === undefined || url === `` || demotionHolds(id, now)) {
         return;
     }
-    if (settledEndpoint(endpoints.value.get(id), resolvedAt.get(id), now, plainHttpStands(id))) {
-        // Plain HTTP still standing: its re-ask is armed for when it stops (after a sandbox switch, or a starve inside the
+    if (settledEndpoint(endpoints.value.get(id), resolvedAt.get(id), now, routeStands(id))) {
+        // A provisional answer still standing: its re-ask is armed for when it stops (after a sandbox switch, or a starve inside the
         // floor, nothing else would arm it).
-        armPlainHttpReprobe(id);
+        armReprobe(id);
         return;
     }
     // Avoids asking about a shortcut that cannot exist for this browser; also checked inside `candidatesFor`.
@@ -246,7 +249,7 @@ const resolve = async (): Promise<void> => {
             // Stamped even when the answer is unchanged, so a still-missing certificate still buys another interval.
             resolvedAt.set(id, Date.now());
             endpoints.value = new Map(endpoints.value).set(id, endpoint);
-            climbPlainHttp(id, before, endpoint);
+            climbLadder(id, before, endpoint);
             // Kept past this visit, so the switcher's other rows can still say which sandboxes run here.
             rememberRoute(id, endpoint);
             // A better route is a fresh start: plain HTTP again later has to make a stream wait again to be said.

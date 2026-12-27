@@ -6786,6 +6786,7 @@
         "desktop": {
             "agentWaits": "Agent wartet",
             "authFailed": "Die Desktop-Ansicht konnte nicht autorisiert werden ({reason}). Neuer Versuch.",
+            "between": "Warte auf das nächste Fenster…",
             "connecting": "Desktop wird gestartet…",
             "couldntQuit": "Die App ließ sich nicht beenden",
             "emptyNote": "Wenn ein Agent mit seinen Desktop-Werkzeugen ein Programm öffnet, erscheint dessen Fenster hier, und du kannst übernehmen, um es selbst zu bedienen.",

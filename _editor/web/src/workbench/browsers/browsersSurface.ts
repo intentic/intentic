@@ -137,6 +137,18 @@ export const unpinTab = (tab: PinnedTab): void => {
     pinned.value = rest;
 };
 
+/** `tab` is of another window now, which its app put in the place of the last: the same place on the strip, and in front if it
+ *  was; one that is there already takes over from it. */
+export const repinTab = (tab: PinnedTab, now: PinnedTab): void => {
+    const wasFront = sameTab(front.value, tab);
+    pinned.value = pinned.value.some((held) => sameTab(held, now))
+        ? pinned.value.filter((held) => !sameTab(held, tab))
+        : pinned.value.map((held) => (sameTab(held, tab) ? now : held));
+    if (wasFront) {
+        front.value = now;
+    }
+};
+
 export const requestDefaultPreview = (): void => {
     wantsPreview.value = true;
 };

@@ -58,6 +58,21 @@ describe(`a tab's key`, () => {
     });
 });
 
+it(`goes on with an app to the window it put in the place of its last, where that stood and in front if it was`, async () => {
+    const { browsersFront, browsersPinned, repinTab, showTab } = await load();
+    const updater = { kind: `app`, id: `0x800002` } as const;
+    const real = { kind: `app`, id: `0x80000a` } as const;
+    const desktop = { kind: `desktop` } as const;
+    showTab(updater);
+    showTab(desktop);
+    repinTab(updater, real);
+    expect([browsersPinned.value, browsersFront.value]).toEqual([[real, desktop], desktop]);
+    // One pinned already is the one that stays.
+    showTab(updater);
+    repinTab(updater, real);
+    expect([browsersPinned.value, browsersFront.value]).toEqual([[real, desktop], real]);
+});
+
 describe(`the strip`, () => {
     it(`pins a tab once, however often it is shown, and puts it in front`, async () => {
         const { browsersFront, browsersPinned, showTab } = await load();

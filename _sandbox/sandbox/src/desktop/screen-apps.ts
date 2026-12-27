@@ -256,6 +256,9 @@ export class ScreenAppRefusal extends Error {
 // that finds no display. All take milliseconds; an app that starts keeps running far past this.
 const EARLY_EXIT_MS = 1_200;
 
+// What `on-screen` is written for (its first line says the same).
+const SHELL = "/bin/sh";
+
 // Where a started app's output goes under /tmp: a directory of this name, the app's id and a random ending.
 const SCREEN_APP_LOG_PREFIX = "intentic-screen-app-";
 
@@ -296,15 +299,20 @@ const startOnScreen = async (
     const log = await open(logPath, "wx", 0o600);
     const child = await (async () => {
         try {
-            return spawnAs({ class: "panel" }, place.onScreen, [...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
+            // Read by its shell rather than run as a program: the daemon's own copy is a file of the checkout, whose mode
+            // is whatever git kept (0644, so until 2026-12-27 no app the owner opened ever reached their screen from a
+            // published image, and every one fell back to the picture in a tab).
+            return spawnAs({ class: "panel" }, SHELL, [place.onScreen, ...args], { detached: true, stdio: ["ignore", log.fd, log.fd] });
         } finally {
             await log.close();
         }
     })();
+    let unstarted = "";
     const ended = await new Promise<number | null | undefined>((resolve) => {
         const timer = setTimeout(() => resolve(undefined), place.earlyExitMs ?? EARLY_EXIT_MS);
-        child.once("error", () => {
+        child.once("error", (error) => {
             clearTimeout(timer);
+            unstarted = error.message;
             resolve(-1);
         });
         child.once("exit", (code, signal) => {
@@ -312,7 +320,7 @@ const startOnScreen = async (
             resolve(signal === null ? code : -1);
         });
     });
-    return { child, ended, said: async () => (await readTextIfExists(logPath)) ?? "" };
+    return { child, ended, said: async () => `${(await readTextIfExists(logPath)) ?? ""}\n${unstarted}` };
 };
 
 // A shell answers a signal its command ended by as 128 and up (a quit, `on-screen` being the shell): an end, no failure.

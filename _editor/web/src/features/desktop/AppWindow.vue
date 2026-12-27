@@ -1,8 +1,9 @@
 <!-- One app on a sandbox's desktop, or that whole desktop, with nothing of the sandbox around it (`/s/<sandbox>/floating/app`,
      workbench/browsers/appTab.ts): a tab of Intentic Browser's own strip, which its reader may have taken out into a window.
-     An installed app is opened by the tab itself, so it is there from the press on; one whose window came up on the screen of
-     the computer the sandbox runs on has nothing to show here, and the tab goes. It was opened to be used, so the first press
-     into the picture takes the desktop over. -->
+     An installed app is opened by the tab itself, so it is there from the press on. For a reader at the sandbox's own computer
+     that computer draws it, in a window of its own (atItsComputer.ts), and the tab goes; its picture here is for anyone else,
+     and for an app that will not start there. It was opened to be used, so the first press into the picture takes the desktop
+     over. All of it stands on the wallpaper, as a window does on any desktop. -->
 <script setup lang="ts">
 import { Button, EmptyState } from "@intentic/ui";
 import { errorMessage } from "@intentic/base/errors";
@@ -11,8 +12,10 @@ import { computed, onMounted, ref, watchEffect } from "vue";
 import { useRoute } from "vue-router";
 import { closeOwnWindow } from "../../app/environments/desktop";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
+import { useSandbox } from "../../client/sandbox/useSandbox";
 import { readAppWindow } from "../../workbench/browsers/appTab";
 import { onScreen } from "../../workbench/window/onScreen";
+import { findAtItsComputer } from "../run/apps/atItsComputer";
 import { useDesktopQuery } from "./desktopQuery";
 import DesktopTab from "./DesktopTab.vue";
 import { deskWindowOf, windowLabel } from "./runnerDesktops";
@@ -21,17 +24,23 @@ const t = useT();
 // Read once: another app is another tab.
 const asked = readAppWindow(useRoute().query);
 const opened = ref(asked.app === undefined ? { window: asked.window } : undefined);
+// The window the picture is of now, which its app may have put in the place of the one it opened with.
+const now = ref(asked.window);
+const { activeSandboxId } = useSandbox();
 const failed = ref<string>();
 
 const open = async (key: string): Promise<void> => {
     failed.value = undefined;
     try {
-        const { window, opens } = await sandboxRpc.nativeApps.open({ key, ...(asked.where === undefined ? {} : { where: asked.where }) });
+        // On the sandbox's desktop where the reader asked for that, or is at another computer; else wherever it runs best.
+        const where = asked.where ?? ((await findAtItsComputer(activeSandboxId.value)) ? undefined : `desktop`);
+        // allow(view-lifetime): this page is the app's own tab; one closed before the look was taken wants no app opened, and a second open only brings the app forward.
+        const { window, opens } = await sandboxRpc.nativeApps.open({ key, ...(where === undefined ? {} : { where }) });
         if (opens !== `browsers`) {
             closeOwnWindow();
             return;
         }
-        opened.value = { window };
+        [opened.value, now.value] = [{ window }, window];
     } catch (error) {
         failed.value = errorMessage(error);
     }
@@ -41,7 +50,7 @@ onMounted(start);
 
 const desk = useDesktopQuery();
 const name = computed(() => {
-    const id = opened.value?.window;
+    const id = now.value;
     const shown = id === undefined ? `` : windowLabel(deskWindowOf(desk.state.value, id, asked.runner), ``);
     return shown || (asked.name ?? t(`shared.desktop`));
 });
@@ -50,27 +59,48 @@ watchEffect(() => {
     document.title = name.value;
 });
 const tools = ref<HTMLElement>();
+
+// What it is opened as: its window's own title is not there yet, and its first one is not always its own (an updater's).
+const opening = computed(() => t(`run.apps.opening`, { name: asked.name ?? name.value }));
+// Words straight on the wallpaper (skins/wallpapers.css).
+const INK = `[text-shadow:var(--wallpaper-ink-shadow,none)]`;
 </script>
 
 <template>
-    <div class="flex h-screen w-screen flex-col overflow-hidden">
-        <header class="view-header flex min-h-10 shrink-0 items-center gap-2 px-3 py-1">
+    <div class="os-desktop flex h-screen w-screen flex-col overflow-hidden">
+        <header v-if="opened" class="view-header flex min-h-10 shrink-0 items-center gap-2 px-3 py-1">
             <span class="min-w-0 flex-1 truncate text-xs text-muted">{{ name }}</span>
             <div ref="tools" class="flex shrink-0 items-center gap-1"></div>
         </header>
         <DesktopTab
             v-if="opened"
-            class="min-h-0 flex-1"
             :window="opened.window"
             :runner="asked.runner"
             :active="onScreen"
             :tools-to="tools"
             at-hand
+            @window="(id) => (now = id)"
             @close="closeOwnWindow"
-        />
-        <EmptyState v-else-if="failed !== undefined" class="flex-1" icon="exclamation-triangle" tone="danger" :title="t(`run.apps.couldntOpen`, { name })" :line="failed">
-            <Button :label="t(`ui.action.retry`)" size="small" tier="boring" @click="start" />
-        </EmptyState>
-        <EmptyState v-else class="flex-1" icon="spinner" spin :title="t(`run.apps.opening`, { name })" />
+        >
+            <template v-if="asked.app !== undefined" #arriving>
+                <EmptyState :class="INK" size="page" icon="spinner" spin :title="opening" />
+            </template>
+        </DesktopTab>
+        <div v-else-if="failed !== undefined" class="flex flex-1 items-center justify-center p-4">
+            <EmptyState
+                class="rounded-xl border border-line bg-card py-6 shadow-lg"
+                size="page"
+                icon="exclamation-triangle"
+                tone="danger"
+                :title="t(`run.apps.couldntOpen`, { name })"
+                :line="failed"
+            >
+                <template #actions>
+                    <Button :label="t(`ui.action.retry`)" size="small" tier="boring" @click="start" />
+                </template>
+            </EmptyState>
+        </div>
+        <!-- As far down as under the bar that comes with the picture, so the words stay where they are. -->
+        <EmptyState v-else class="flex-1 pt-10" :class="INK" size="page" icon="spinner" spin :title="opening" />
     </div>
 </template>

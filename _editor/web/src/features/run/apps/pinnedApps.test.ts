@@ -33,13 +33,12 @@ afterEach(() => {
     globalThis.fetch = fetched;
 });
 
-it(`offers what is installed in the sandbox itself, and names the desktop for a reader who is not at its computer`, async () => {
+it(`offers what is installed in the sandbox itself`, async () => {
     const state = having(installed(`gimp`, { running: true }), installed(`game`, { opens: `screen` }), installed(`winword`, { place: `device:pc`, opens: `device` }));
     const mark = { color: `#123456` };
     const gimp = { key: `debian:gimp`, name: `GIMP`, mark, running: true };
     const game = { key: `debian:game`, name: `GAME`, mark, running: false };
-    expect(await offeredApps(state, true)).toEqual([gimp, game]);
-    expect(await offeredApps(state, false)).toEqual([gimp, { ...game, where: `desktop` }]);
+    expect(await offeredApps(state)).toEqual([gimp, game]);
 });
 
 it(`draws a glyph as a picture of itself on its tile, and a letter where there is none to have`, async () => {

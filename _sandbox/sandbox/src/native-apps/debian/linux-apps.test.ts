@@ -119,6 +119,7 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
             return { group: undefined };
         },
         quit: { processes: async () => [], windows: async () => [], close: async () => undefined, signal: () => undefined },
+        notOnScreen: () => undefined,
         openLog: async () => "it printed this",
         declarations: {
             declared: async () => new Set(declared),
@@ -287,8 +288,10 @@ describe("createLinuxApps", () => {
 
     test("falls back to the desktop for an app that will not start on the owner's screen, and remembers it", async () => {
         const tried: string[] = [];
+        const said: string[] = [];
         const fake = fakeSystem({
             drawing: async () => true,
+            notOnScreen: (key, reason) => said.push(`${key}: ${reason}`),
             openOnScreen: async (id) => {
                 tried.push(id);
                 throw new AppRefusal("failed", "Notes ended as it started: cannot open display");
@@ -300,11 +303,49 @@ describe("createLinuxApps", () => {
         expect(await notes()).toMatchObject({ opens: "screen", stoppable: true });
         expect(await source.open({ key: "debian:notes" })).toEqual({ opens: "browsers", window: "0x01000007" });
         expect(await notes()).toMatchObject({ opens: "browsers" });
+        expect(said).toEqual(["debian:notes: Notes ended as it started: cannot open display"]);
         expect((await notes())?.problem).toBeUndefined();
         await source.open({ key: "debian:notes" });
         expect(tried).toEqual(["notes"]);
         // Asked for that screen by name, the refusal is the answer.
         expect(await refusal(source.open({ key: "debian:notes", where: "screen" }))).toStartWith("failed:");
+    });
+
+    test("an app open on the sandbox desktop and asked for on the screen is quit there first, and stays when it asks something", async () => {
+        const table: ProcessInfo[] = [{ pid: 80, parent: 1, group: 80, exe: "/usr/bin/notes", argv: ["/usr/bin/notes"] }];
+        const windows = [{ id: "0x01000007", pid: 80, over: false }];
+        const events: string[] = [];
+        let asks = true;
+        const fake = fakeSystem({
+            drawing: async () => true,
+            processes: async () => [...table],
+            openOnScreen: async (id) => {
+                events.push(`starts ${id}`);
+                return { group: undefined };
+            },
+            quit: {
+                processes: async () => [...table],
+                windows: async () => [...windows],
+                close: async (id) => {
+                    events.push(`closes ${id}`);
+                    if (asks) {
+                        windows.push({ id: "0x01000009", pid: 80, over: true });
+                    } else {
+                        windows.length = 0;
+                        table.length = 0;
+                    }
+                },
+                signal: () => undefined,
+            },
+        });
+        fake.installed.set("notes", "Notes");
+        const source = apps(fake);
+        expect(await refusal(source.open({ key: "debian:notes", where: "screen" }))).toStartWith("refused: Notes is open in a tab");
+        expect(events).toEqual(["closes 0x01000007"]);
+        asks = false;
+        windows.length = 1;
+        expect(await source.open({ key: "debian:notes", where: "screen" })).toEqual({ opens: "screen" });
+        expect(events.slice(1)).toEqual(["closes 0x01000007", "starts notes"]);
     });
 
     test("quits an app by its own processes, with what they started", async () => {

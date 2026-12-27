@@ -337,8 +337,6 @@ export interface LocalBrowserSandboxApp {
     readonly name: string;
     readonly mark: AppMark;
     readonly running?: boolean;
-    /** Which of its sandbox's screens it opens on, where the sandbox is not to pick (AppOpenSchema). */
-    readonly where?: `desktop` | `screen`;
 }
 
 /** Who is signed in to Intentic on this computer. */

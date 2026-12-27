@@ -184,6 +184,58 @@ describe.skipIf(!x11.runs)(x11.title("one window of the sandbox's desktop, over 
         { timeout: 60_000 },
     );
 
+    test(
+        "goes on to its app's real window once the one it opened with closed, as an updater's does",
+        async () => {
+            const desk = await agentDesktop();
+            const env = { ...process.env, DISPLAY: desk.display.name };
+            // The app both windows say they are of; xmessage says nothing itself.
+            const app = spawn("sleep", ["60"], { stdio: "ignore" });
+            const shows = async (title: string, geometry: string) => {
+                const program = spawn("xmessage", ["-title", title, "-geometry", geometry, title], { env, stdio: "ignore" });
+                let id: string | undefined;
+                await settle(async () => {
+                    id = (await desktopState()).list?.find((window) => window.title === title)?.id;
+                    return id !== undefined;
+                });
+                if (id === undefined) {
+                    throw new Error(`the desktop never listed ${title}`);
+                }
+                await exec("xprop", ["-id", id, "-f", "_NET_WM_PID", "32c", "-set", "_NET_WM_PID", String(app.pid)], { env });
+                return { id, program };
+            };
+            const server = await stand();
+            const updater = await shows(`updater-${process.pid}`, "300x120+100+150");
+            await exec("xprop", ["-id", updater.id, "-f", "_NET_WM_WINDOW_TYPE", "32a", "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_SPLASH"], { env });
+            let real: Awaited<ReturnType<typeof shows>> | undefined;
+            try {
+                const { wire } = await server.open(`window=${updater.id}`);
+                const windows = () => wire.json.filter((message) => message.type === "window").map((message) => message["window"]);
+                await settle(async () => (await cropOf(updater.id)) !== undefined);
+                expect(windows()).toEqual([]);
+                updater.program.kill();
+                await settle(() => windows().length === 1);
+                expect(windows()).toEqual([null]);
+                real = await shows(`real-${process.pid}`, "400x200+300+250");
+                await settle(() => windows().length === 2);
+                expect(windows()).toEqual([null, real.id]);
+                // The same picture, moved: the viewer's media socket stays.
+                await settle(async () => (await cropOf(updater.id))?.width === 400);
+                expect(await cropOf(updater.id)).toMatchObject({ width: 400, height: 200 });
+                real.program.kill();
+                app.kill();
+                await settle(() => wire.closed !== undefined);
+                expect(wire.json.at(-1)).toEqual({ type: "gone" });
+            } finally {
+                updater.program.kill();
+                real?.program.kill();
+                app.kill();
+                server.close();
+            }
+        },
+        { timeout: 60_000 },
+    );
+
     test("a view asked for a window that is not there says so and closes, and one that took the desktop lets go as it closes", async () => {
         await agentDesktop();
         const server = await stand();

@@ -43,6 +43,7 @@ const ScreencastMessageSchema = z.looseObject({
     text: maybe(z.string()),
     cursor: maybe(z.string()),
     owner: maybe(z.boolean()),
+    window: maybe(z.string().nullable()),
 });
 export type ScreencastMessage = z.infer<typeof ScreencastMessageSchema>;
 

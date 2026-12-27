@@ -1,14 +1,4 @@
-import { kindOfWindow, newOpenLog, readOpenLog } from "./open.js";
-
-test.each([
-    ["_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL\nWM_TRANSIENT_FOR:  not found.\n", "main"],
-    ["_NET_WM_WINDOW_TYPE:  not found.\nWM_TRANSIENT_FOR:  not found.\n", "main"],
-    ["_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_SPLASH\n", "splash"],
-    ["_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DIALOG\n", "dialog"],
-    ["_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL\nWM_TRANSIENT_FOR(WINDOW): window id # 0x1000006\n", "dialog"],
-] as const)("%j is the app's %s window", (xprop, kind) => {
-    expect(kindOfWindow(xprop)).toBe(kind);
-});
+import { newOpenLog, readOpenLog } from "./open.js";
 
 describe("newOpenLog", () => {
     test("gives each start an empty log only its owner reads, and answers what the last one wrote", async () => {

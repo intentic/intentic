@@ -1,5 +1,6 @@
 import type { AppFixStarted, AppJob, AppKeyInput, AppOpen, AppOpened, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { rm } from "node:fs/promises";
+import { errorMessage } from "@intentic/base/errors";
 import { vendorFiles, vendorOf } from "../../../bin/vendor-packages.mjs";
 import { opt } from "../../opt.js";
 import { quit } from "../quit.js";
@@ -18,7 +19,8 @@ import type { LinuxAppsCore } from "./linux-system.js";
    WHERE AN APP OPENS (2026-12-22, the owner: showing an app natively "should be the default for every sandbox", "Browser
    might do as a fallback"). On the owner's screen wherever this sandbox may draw there (Intentic OS, and a Windows PC
    running it), unless the press says otherwise; one that will not start there opens on the sandbox desktop in the same
-   press, and is remembered as one that does. */
+   press, and is remembered as one that does. Why is logged: that fallback hid for weeks that none of them could start
+   there (screen-apps.ts, 2026-12-27). One running on the sandbox desktop and asked for on the screen moves there. */
 
 const openOnDesktop = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
     const opened = await core.system.openOnDesktop(commandOf(held.entry.argv, held.listing), {
@@ -60,10 +62,25 @@ const onDesktop = async (core: LinuxAppsCore, key: string): Promise<boolean> => 
     return pids.size > 0 && (await core.system.quit.windows()).some((window) => window.pid !== undefined && pids.has(window.pid));
 };
 
+// An app on the sandbox desktop asked for on the owner's screen: most run once per person, so a second copy would hand
+// its window to the first and show nothing there. The first is quit, as its close button does it, and one that asks
+// something back (unsaved work) or stays is left as it is.
+const moveToScreen = async (core: LinuxAppsCore, held: HeldApp, key: string): Promise<AppOpened> => {
+    if (held.app.running && (await onDesktop(core, key))) {
+        const { running } = await quit(core.system.quit, (processes) => core.dock.pidsOf(key, processes), false);
+        if (running) {
+            throw new AppRefusal("refused", `${held.app.name} is open in a tab and didn't close there. Finish what it asks, then open it here.`);
+        }
+    }
+    const opened = await openOnScreen(core, held, key);
+    core.dock.desktopOnly.delete(key);
+    return opened;
+};
+
 // The place a press named, or the owner's screen first where this sandbox draws, with the desktop behind it.
 const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: AppOpen): Promise<AppOpened> => {
     if (where !== undefined) {
-        return where === "screen" ? openOnScreen(core, held, key) : openOnDesktop(core, held, key);
+        return where === "screen" ? moveToScreen(core, held, key) : openOnDesktop(core, held, key);
     }
     if (held.app.opens !== "screen" || (held.app.running && (await onDesktop(core, key)))) {
         return openOnDesktop(core, held, key);
@@ -75,6 +92,7 @@ const openWhere = async (core: LinuxAppsCore, held: HeldApp, { key, where }: App
             throw error;
         }
         core.dock.desktopOnly.add(key);
+        core.system.notOnScreen(key, errorMessage(error));
         return openOnDesktop(core, held, key);
     }
 };

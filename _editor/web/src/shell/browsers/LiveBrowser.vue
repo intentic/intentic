@@ -30,6 +30,7 @@ import {
     browsersWantPreview,
     openBrowsers,
     showTab,
+    repinTab,
     unpinTab,
 } from "../../workbench/browsers/browsersSurface";
 import { openOnStrip } from "../../workbench/browsers/appTab";
@@ -1902,6 +1903,7 @@ const { floats } = useBrowsersFloating();
                     :runner="pin.runner"
                     :active="live(pin)"
                     :tools-to="toolsEl"
+                    @window="(id) => repinTab(pin, { kind: `app`, id, runner: pin.runner })"
                     @close="unpinTab(pin)"
                 />
             </div>

@@ -39,6 +39,8 @@ export interface LinuxAppsSystem {
     readonly openOnDesktop: (argv: readonly string[], options: OpenOptions) => Promise<DesktopOpened>;
     // Starts an installed app's entry on the owner's screen (screen-apps.ts launchScreenApp); refuses as AppRefusal.
     readonly openOnScreen: (entryId: string, options: ScreenOpenOptions) => Promise<ScreenLaunched>;
+    // Told why an app that should have opened on the owner's screen opens on the sandbox desktop instead, for the log.
+    readonly notOnScreen: (key: string, reason: string) => void;
     // What a quit reads and does here (quit.ts).
     readonly quit: QuitPlace;
     // The log the last desktop open of this app wrote, for a Fix press.

@@ -6786,6 +6786,7 @@
         "desktop": {
             "agentWaits": "Agent waiting",
             "authFailed": "Couldn't authorize the desktop view ({reason}). Retrying.",
+            "between": "Waiting for its next window…",
             "connecting": "Starting the desktop…",
             "couldntQuit": "Couldn't quit the app",
             "emptyNote": "When an agent opens a program with its desktop tools, its window shows up here, and you can take over to use it yourself.",

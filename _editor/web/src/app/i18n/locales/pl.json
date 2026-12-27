@@ -6786,6 +6786,7 @@
         "desktop": {
             "agentWaits": "Agent czeka",
             "authFailed": "Nie udało się autoryzować widoku pulpitu ({reason}). Ponawiam.",
+            "between": "Czekam na następne okno…",
             "connecting": "Uruchamianie pulpitu…",
             "couldntQuit": "Nie udało się zamknąć aplikacji",
             "emptyNote": "Gdy agent otworzy program narzędziami pulpitu, jego okno pojawi się tutaj, a Ty możesz przejąć sterowanie i z niego skorzystać.",

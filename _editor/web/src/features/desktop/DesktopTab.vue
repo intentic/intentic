@@ -1,6 +1,7 @@
 <!-- The sandbox's own desktop (the one the agent's `desktop` tools drive) as a Browsers tab, live, with a way to take it
      over: the whole display (`desktop://`), or one window on it (`app://`), cropped to that window and following it as
-     it moves. No address bar or tabs of its own inside the picture, so every key and click the owner makes while driving
+     it moves, and on to the one its app puts in its place. A window is drawn at its own size in the middle, smaller where
+     it must be and never larger: a small one blown up to fill its tab reads as a bad picture of it (2026-12-27). No address bar or tabs of its own inside the picture, so every key and click the owner makes while driving
      is the desktop's; who has the wheel is said in the Browsers toolbar while this tab is in front, beside the press
      that quits the app a window is of (closing the tab leaves it running). -->
 <script setup lang="ts">
@@ -32,19 +33,24 @@ const {
     toolsTo,
     atHand = false,
 } = defineProps<{
-    // One window on the desktop, by its id; absent for the whole display. Fixed for the tab's life, as its key is.
+    // The window on the desktop to open with, by its id; absent for the whole display. Fixed for the tab's life, as its
+    // key is; `window` says when the picture has gone on to another.
     window?: string | undefined;
     // The runner whose desktop it is (runnerDesktops.ts), absent for this sandbox's own; fixed like the window.
     runner?: string | undefined;
     // In front and on screen: the picture streams, and this tab's verbs are in the toolbar.
     active: boolean;
     toolsTo: HTMLElement | undefined;
-    // Opened to be used (AppWindow.vue): the first press into the picture takes it over.
+    // Opened to be used, in a tab of its own (AppWindow.vue): the first press into the picture takes it over, and what the
+    // window leaves free is the wallpaper.
     atHand?: boolean;
 }>();
+// What stands there while the picture is on its way, in place of the line that says so.
+const slots = defineSlots<{ arriving?: () => unknown }>();
 
 // The window this tab was of has closed, and the reader wants the tab gone with it.
-const emit = defineEmits<{ close: [] }>();
+// `window`: the picture is of this one now, which its app put in the place of the last.
+const emit = defineEmits<{ close: []; window: [id: string] }>();
 
 const t = useT();
 const { activeSandboxId } = useSandbox();
@@ -61,6 +67,7 @@ const view = useDesktopView(activeSandboxId, {
     soft: () => field.softKeyboard.value,
 });
 const { zoom, trackpad } = view.touch;
+watch(view.window, (id) => id !== undefined && emit(`window`, id));
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 watch(canvasEl, (canvas) => view.attachCanvas(canvas));
 // castd's picture, where it carries the desktop: a canvas of its own, drawn by the media path's decode worker.
@@ -69,6 +76,18 @@ watch(mediaEl, (canvas) => view.media?.attach(canvas));
 const pictureEl = computed(() => mediaEl.value ?? canvasEl.value);
 // castd sends the pointer's look rather than drawing it into the picture; the daemon's video has it drawn in.
 const cursor = computed(() => (view.kind.value === `media` && view.driving.value ? { cursor: view.media?.cursor.value ?? `default` } : undefined));
+// A window at its own size, or as much of it as there is room for; the whole display fills its box.
+const size = computed(() => {
+    const [width, height] = [view.width.value, view.height.value];
+    return windowId === undefined
+        ? { width: `100%`, height: `100%` }
+        : { width: `min(${width}px, 100cqw, ${(100 * width) / height}cqh)`, height: `auto`, aspectRatio: `${width} / ${height}` };
+});
+// Nothing of the desktop shows through where a window was.
+const picture = computed(() => ({
+    [`shadow-2xl`]: windowId !== undefined && view.status.value === undefined,
+    invisible: view.status.value?.kind === `between`,
+}));
 
 // The sentence over the picture while there is none; undefined once frames flow.
 const message = computed<string | undefined>(() => {
@@ -83,6 +102,8 @@ const message = computed<string | undefined>(() => {
             return t(`desktop.desktop.reconnecting`);
         case `waiting`:
             return t(`desktop.desktop.waiting`);
+        case `between`:
+            return t(`desktop.desktop.between`);
         case `unreachable`:
             return t(`desktop.desktop.unreachable`);
         case `unsupported`:
@@ -99,11 +120,13 @@ const message = computed<string | undefined>(() => {
     }
 });
 const gone = computed(() => view.status.value?.kind === `gone`);
+const ARRIVING: ReadonlySet<DesktopStatus[`kind`] | undefined> = new Set([`connecting`, `waiting`, `between`]);
+const arriving = computed(() => slots.arriving !== undefined && ARRIVING.has(view.status.value?.kind));
 
 // How long the picture has been on its way, after the line that says so once it outlasts a blip: the reconnect loop never
 // gives up. One wait runs from the connect through the first frame and every retry, and ends once frames flow or the
 // line says why none will.
-const WAITS: ReadonlySet<DesktopStatus[`kind`]> = new Set([`connecting`, `reconnecting`, `waiting`, `unreachable`, `authFailed`]);
+const WAITS: ReadonlySet<DesktopStatus[`kind`]> = new Set([`connecting`, `reconnecting`, `waiting`, `between`, `unreachable`, `authFailed`]);
 const messageLine = useLineWithElapsed(
     message,
     useBusySince(() => view.status.value !== undefined && WAITS.has(view.status.value.kind)),
@@ -130,17 +153,18 @@ const quitting = ref(false);
 // asked something (unsaved work) and was answered.
 const stillOpen = ref(false);
 const quit = async (): Promise<void> => {
-    if (windowId === undefined || quitting.value) {
+    const window = view.window.value;
+    if (window === undefined || quitting.value) {
         return;
     }
     const force = stillOpen.value;
     quitting.value = true;
     // Unwatched, so a refusal is said as a notice; an app that went shows it here, where its window was.
-    const started = await runOperation<{ readonly running: boolean }>(`workspace/desktop-quit/${windowId}`, {
+    const started = await runOperation<{ readonly running: boolean }>(`workspace/desktop-quit/${window}`, {
         what: t(`desktop.desktop.quitting`),
         failed: t(`desktop.desktop.couldntQuit`),
         quietWhen: () => true,
-        task: () => sandboxRpc.nativeApps.stop({ window: windowId, ...(force ? { force } : {}) }),
+        task: () => sandboxRpc.nativeApps.stop({ window, ...(force ? { force } : {}) }),
     });
     quitting.value = false;
     stillOpen.value = started.kind !== `refused` && started.run.value?.running === true;
@@ -310,7 +334,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
     </Teleport>
 
     <!-- Letterboxed into whatever box this is; clicks are aimed at the picture, not the box. -->
-    <div class="flex h-full min-h-0 w-full flex-col bg-terminal">
+    <div class="flex h-full min-h-0 w-full flex-col" :class="atHand ? `os-desktop` : `bg-terminal`">
         <div class="relative min-h-0 flex-1">
             <div
                 ref="stageEl"
@@ -328,9 +352,15 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
                 @focusout="letGo"
                 @contextmenu.prevent
             >
-                <div :ref="bindZoom" class="absolute inset-0" :style="zoom">
-                    <canvas v-if="view.kind.value === 'media'" ref="mediaEl" class="absolute inset-0 h-full w-full object-contain" :style="cursor" />
-                    <canvas v-else ref="canvasEl" class="absolute inset-0 h-full w-full object-contain" />
+                <div :ref="bindZoom" class="absolute inset-0 [container-type:size]" :style="zoom">
+                    <canvas
+                        v-if="view.kind.value === 'media'"
+                        ref="mediaEl"
+                        class="absolute inset-0 m-auto object-contain"
+                        :class="picture"
+                        :style="[size, cursor]"
+                    />
+                    <canvas v-else ref="canvasEl" class="absolute inset-0 m-auto object-contain" :class="picture" :style="size" />
                 </div>
                 <StageField
                     :field="field"
@@ -339,7 +369,8 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
                     :dot="view.driving.value ? trackpadDot : undefined"
                 />
                 <div v-if="message" class="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
-                    <span class="max-w-md rounded-md bg-card px-2 py-1 text-center text-xs text-muted">{{ messageLine }}</span>
+                    <slot v-if="arriving" name="arriving" />
+                    <span v-else class="max-w-md rounded-md bg-card px-2 py-1 text-center text-xs text-muted">{{ messageLine }}</span>
                 </div>
             </div>
             <!-- While driving, the picture rings: a stray keystroke is the one real mistake here. -->
@@ -363,8 +394,8 @@ defineExpose({ driving: view.driving, toggle, focus: () => field.focus() });
             </div>
 
             <!-- The window closed under the tab: nothing left to show, and the one thing to do. -->
-            <div v-if="gone" class="absolute inset-0 flex items-center justify-center bg-card p-4">
-                <div class="flex max-w-sm flex-col items-center gap-2 text-center">
+            <div v-if="gone" class="absolute inset-0 flex items-center justify-center p-4" :class="atHand ? `` : `bg-card`">
+                <div class="flex max-w-sm flex-col items-center gap-2 text-center" :class="atHand ? `[text-shadow:var(--wallpaper-ink-shadow,none)]` : ``">
                     <Icon name="window-maximize" class="text-2xl text-subtle" />
                     <p class="text-sm font-medium text-content">{{ t(`browsers.app.closed`) }}</p>
                     <button type="button" class="ui-chip mt-1 font-medium" @click="emit(`close`)">{{ t(`browsers.browsers.closeTab`) }}</button>

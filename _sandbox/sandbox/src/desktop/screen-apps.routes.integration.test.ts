@@ -182,6 +182,17 @@ test("a launch starts the entry's command through on-screen, field codes filled,
     expect((await lastAsked()).argv).toEqual([browser]);
 });
 
+test("a launch starts through an on-screen no one may execute, as the published image carries it", async () => {
+    await drawing(true);
+    chmodSync(onScreen, 0o644);
+    try {
+        expect(await launchScreenApp(place, "org.example.Calc")).toEqual({ group: expect.any(Number) });
+        expect((await lastAsked()).argv).toEqual(["/opt/calc/calc"]);
+    } finally {
+        chmodSync(onScreen, 0o755);
+    }
+});
+
 test("an app that hands its window over and ends cleanly is a launch; one that ends refusing says its last words", async () => {
     await drawing(true);
     expect(await launchScreenApp(patient, "handed-over")).toEqual({ group: undefined });

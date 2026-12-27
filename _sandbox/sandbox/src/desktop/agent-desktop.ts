@@ -198,6 +198,9 @@ const watchWindows = (display: Display): void => {
 // read yet, or there is no window manager), which is not the same as gone.
 export const windowListed = (id: string): boolean | undefined => (clients === undefined ? undefined : clients.includes(Number(id)));
 
+/** The ids on the window manager's list now, as numbers; undefined while there is no list to read. */
+export const listedWindows = (): readonly number[] | undefined => clients;
+
 // The desktop as desktop-automation drives it: its display, its session bus and the image's cua-driver, which together
 // give `elements`, `element` and `elementAct` a window's accessibility tree (desktop-bus.ts).
 const screenOn = (display: Display): Desktop => desktop({ env: screenEnv(display) });

@@ -6786,6 +6786,7 @@
         "desktop": {
             "agentWaits": "El agente espera",
             "authFailed": "No se pudo autorizar la vista del escritorio ({reason}). Reintentando.",
+            "between": "Esperando la ventana siguiente…",
             "connecting": "Iniciando el escritorio…",
             "couldntQuit": "No se pudo salir de la app",
             "emptyNote": "Cuando un agente abre un programa con sus herramientas de escritorio, su ventana aparece aquí y puedes tomar el control para usarlo tú.",

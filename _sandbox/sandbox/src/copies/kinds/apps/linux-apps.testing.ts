@@ -153,6 +153,7 @@ export const sandboxWith = async (...apps: readonly TestApp[]): Promise<TestSand
                 }
             },
         },
+        notOnScreen: () => undefined,
         openLog: async () => "",
         declarations: {
             declared: async () => declared,

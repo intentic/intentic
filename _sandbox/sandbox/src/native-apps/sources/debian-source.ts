@@ -106,6 +106,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 throw error;
             }
         },
+        notOnScreen: (app, reason) => services.logger.warn({ app, reason }, "apps: an app would not start on this computer's screen, and opens in a tab instead"),
         openLog: readOpenLog,
         declarations: {
             declared: () => declaredAppNames(services),

@@ -21,7 +21,15 @@ export interface Endpoint {
     // Chosen because no candidate answered (the sandbox asleep, stopped or still booting), not because this one did: the
     // tunnel by default, re-probed once `UNANSWERED_RETRY_MS` has passed rather than kept for good.
     readonly unanswered?: true;
+    // On the tunnel's answer alone: this computer's own plain port answered as the sandbox too, so it runs here.
+    // `uncertified`: its certified name, which beats the tunnel, was asked first and did not answer, so it is asked again;
+    // a sandbox just made has its certificate a minute or so after its tunnel (2026-12-27: a page opened in that minute
+    // kept the tunnel for good, and took its reader for someone at another computer). `unnamed`: it has no such name.
+    readonly here?: `uncertified` | `unnamed`;
 }
+
+/** An answer a better one may replace: asked again on the ladder below, where any other stands. */
+export const isProvisional = (endpoint: Endpoint): boolean => endpoint.kind === `local-insecure` || endpoint.here === `uncertified`;
 
 // What endpoint selection needs about a sandbox: its public address, the token the loopback port derives from,
 // and where it runs. Shaped to match `SandboxSummary`'s fields so a caller forwards facts rather than computing them.
@@ -92,22 +100,31 @@ export const PROMOTION_INTERVAL_MS = 60_000;
    (useEndpoint.ts), no sooner than the floor after the last probe, whose answer is still news. */
 export const PLAIN_HTTP_REPROBE_FLOOR_MS = 5_000;
 
+const laddered = (found: number, ceilingMs: number): number => Math.min(PLAIN_HTTP_REPROBE_FLOOR_MS * 2 ** Math.max(0, found - 1), ceilingMs);
+
 /** How long plain HTTP stands before the route is asked again, after `found` probes in a row chose it (1: the first). */
-export const plainHttpStandsMs = (found: number): number =>
-    Math.min(PLAIN_HTTP_REPROBE_FLOOR_MS * 2 ** Math.max(0, found - 1), PROMOTION_INTERVAL_MS);
+export const plainHttpStandsMs = (found: number): number => laddered(found, PROMOTION_INTERVAL_MS);
+
+/** The tunnel to a sandbox that runs here (`Endpoint.here`) starves nothing, so a certificate that never comes, or a
+ *  network that will not name this computer, is asked about ever more rarely. */
+export const TUNNEL_HERE_INTERVAL_MS = 30 * 60_000;
+
+/** How long a provisional answer stands, after `found` probes in a row gave it. */
+export const provisionalStandsMs = (endpoint: Endpoint | undefined, found: number): number =>
+    endpoint?.kind === `public` ? laddered(found, TUNNEL_HERE_INTERVAL_MS) : plainHttpStandsMs(found);
 
 // A default nothing vouched for is re-asked far sooner. 2026-10-21: a tab that opened a sleeping sandbox found every
 // candidate silent, defaulted to the tunnel and kept it for good, so when the edge then sat on that sandbox's requests
 // for minutes after the wake, the tab waited on the tunnel while its own loopback answered.
 export const UNANSWERED_RETRY_MS = 10_000;
 
-// `plainHttpMs`: how long a plain-HTTP answer stands (plainHttpStandsMs, or the floor for a starved stream); the
+// `standsMs`: how long a provisional answer stands (provisionalStandsMs, or the floor for a starved stream); the
 // ladder's ceiling when not said.
 export const settledEndpoint = (
     endpoint: Endpoint | undefined,
     resolvedAt: number | undefined,
     now: number,
-    plainHttpMs: number = PROMOTION_INTERVAL_MS,
+    standsMs: number = PROMOTION_INTERVAL_MS,
 ): boolean => {
     if (endpoint === undefined) {
         return false;
@@ -117,7 +134,7 @@ export const settledEndpoint = (
     if (endpoint.unanswered === true) {
         return age < UNANSWERED_RETRY_MS;
     }
-    return endpoint.kind !== `local-insecure` || age < plainHttpMs;
+    return !isProvisional(endpoint) || age < standsMs;
 };
 
 // Generous versus the loopback budget, so a slow-but-alive tunnel is not mistaken for a dead one.
@@ -170,7 +187,8 @@ export const shortcutFailedAlone = async (
 
 // Returns the first candidate that answers; the tunnel is trusted without a probe only when nothing follows it
 // (the registry's own address). Loopback forms are never trusted untested: a port answering there is not proof it is
-// this sandbox. When none answers, the tunnel is the default, marked `unanswered` so it is asked again.
+// this sandbox. When none answers, the tunnel is the default, marked `unanswered` so it is asked again. The tunnel's own
+// answer says nothing of where the sandbox runs, so this computer's plain port is asked that beside it (`here`).
 export const selectEndpoint = async (sandbox: Addressing, fetchImpl: FetchLike = fetch): Promise<Endpoint> => {
     const candidates = await candidatesFor(sandbox);
     const expected = (await loopbackIdOf(sandbox)) ?? ``;
@@ -179,9 +197,14 @@ export const selectEndpoint = async (sandbox: Addressing, fetchImpl: FetchLike =
             return candidate;
         }
         // Candidate order is the fallback order.
-        if (await probeEndpoint(candidate, expected, fetchImpl)) {
-            return candidate;
+        if (!(await probeEndpoint(candidate, expected, fetchImpl))) {
+            continue;
         }
+        const plain = candidate.kind === `public` ? candidates.find(({ kind }) => kind === `local-insecure`) : undefined;
+        if (plain !== undefined && (await probeEndpoint(plain, expected, fetchImpl))) {
+            return { ...candidate, here: candidates[0]?.kind === `local` ? `uncertified` : `unnamed` };
+        }
+        return candidate;
     }
     return { kind: `public`, base: sandbox.daemonUrl, unanswered: true };
 };

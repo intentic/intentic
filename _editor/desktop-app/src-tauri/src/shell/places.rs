@@ -9,9 +9,9 @@
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
@@ -26,6 +26,17 @@ use crate::state::AppState;
 use crate::sway as ipc;
 use crate::windows::present::{Asked, Press};
 use crate::windows::{HOME, WORKSPACE};
+
+/// How long after windows were told their sizes those are looked at, the last first: sway says nothing of one that stays
+/// smaller, and some take a while to do as they are told.
+const LOOKS: [Duration; 3] = [
+    Duration::from_secs(3),
+    Duration::from_secs(1),
+    Duration::from_millis(250),
+];
+/// And how long after a window's title, its focus or the like changed: a program that took a size of its own by itself says
+/// nothing of that either, and mostly changes one of them too.
+const LOOK_AFTER_EVENT: Duration = Duration::from_secs(1);
 
 /// The most strips there are workspaces for: a monitor each, and the private tabs'.
 const STRIPS: u8 = 9;
@@ -456,6 +467,8 @@ struct Shell {
     offered: HashSet<i64>,
     /// Asked to end by their tab, which stays until they do.
     ending: HashSet<i64>,
+    /// When the windows' sizes are looked at next, the first last.
+    looks: Vec<Instant>,
 }
 
 impl Shell {
@@ -471,12 +484,25 @@ impl Shell {
             computer: None,
             offered: HashSet::new(),
             ending: HashSet::new(),
+            looks: Vec::new(),
         }
     }
 
     fn run(mut self, heard: &Receiver<Say>) {
-        while let Ok(what) = heard.recv() {
-            let mut next = Some(what);
+        loop {
+            let what = match self.looks.last() {
+                None => heard.recv().map_err(RecvTimeoutError::from),
+                Some(at) => heard.recv_timeout(at.saturating_duration_since(Instant::now())),
+            };
+            let mut next = match what {
+                Ok(what) => Some(what),
+                Err(RecvTimeoutError::Timeout) => {
+                    self.looks.pop();
+                    self.look_at_sizes();
+                    None
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
             // Whatever waits is heard before any of it is acted on: a drag of what divides two panes says a lot.
             while let Some(what) = next {
                 self.hear(what);
@@ -541,6 +567,10 @@ impl Shell {
     fn heard(&mut self, kind: u32, event: &Value) {
         let change = event["change"].as_str().unwrap_or_default();
         let window = event["container"]["id"].as_i64();
+        let is_known = window.is_some_and(|window| self.programs.get(window).is_some());
+        if kind == ipc::EVENT_WINDOW && is_known && self.looks.is_empty() {
+            self.looks.push(Instant::now() + LOOK_AFTER_EVENT);
+        }
         match (kind, change) {
             (ipc::EVENT_BINDING, _) => {
                 if let Some(key) = key(event) {
@@ -633,6 +663,23 @@ impl Shell {
             }
         }
         self.offer();
+    }
+
+    /// How large the windows in sight are by now. One that fills the screen says nothing of its tab.
+    fn look_at_sizes(&mut self) {
+        let Ok(tree) = ipc::tree() else {
+            return;
+        };
+        for window in intentic_sway_ipc::windows(&tree) {
+            let is_full = window["fullscreen_mode"].as_i64().unwrap_or_default() != 0;
+            let (Some(id), Some(rect)) = (window["id"].as_i64(), Rect::of(window)) else {
+                continue;
+            };
+            if !is_full {
+                self.programs
+                    .sized(id, (rect.width, rect.height), &self.strips);
+            }
+        }
     }
 
     /// What is no sandbox's: This computer once it is asked for, a folder's window, and a sign-in a page opened.
@@ -816,8 +863,13 @@ impl Shell {
 
     /// Every window where it is to be, and whoever asks told where that is.
     fn settle(&mut self) {
-        for command in self.programs.commands(&self.strips) {
-            sway(&command);
+        let commands = self.programs.commands(&self.strips);
+        for command in &commands {
+            sway(command);
+        }
+        if commands.iter().any(|command| command.contains(" resize ")) {
+            let now = Instant::now();
+            self.looks = LOOKS.map(|after| now + after).to_vec();
         }
         let windows = self.programs.tabs().filter_map(|(window, _)| {
             let (_, room) = self.programs.room(window, &self.strips)?;

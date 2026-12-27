@@ -14,8 +14,7 @@ export const sandboxPath = (id: string): string => `/?${new URLSearchParams({ sa
 export const sandboxSettingsPath = (id: string): string => insidePath(id, page.sandboxSettings());
 
 /** An app of sandbox `id`'s, a tab as one opened from inside that sandbox is (workbench/browsers/appTab.ts). */
-export const appPath = (id: string, { key, name, where }: LocalBrowserSandboxApp): string =>
-    appWindowPath(id, { app: key, name, ...(where === undefined ? {} : { where }) });
+export const appPath = (id: string, { key, name }: LocalBrowserSandboxApp): string => appWindowPath(id, { app: key, name });
 
 /** Where an app is got for it (features/run/apps/appsRoute.ts). */
 export const getAppsPath = (id: string): string => insidePath(id, page.extension(RUN_VIEW_ID, undefined, { query: { get: `apps` } }));

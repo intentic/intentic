@@ -1,7 +1,9 @@
 <!-- THE PLACE OF ONE TAB IN FRONT, by itself or beside another (splitLayout.ts): its page is laid over it by the app, and what
      has no page is drawn here (paneFace.ts). That stays until the page is on screen over it: taken away as History closes, or
      as a new tab sets out for a site, there is a blank to see until that has something to show. So a place is the same one as
-     another tab comes to the front in it. -->
+     another tab comes to the front in it.
+     A program's window does not always fill its place (a dialog, an updater, a game of one size), and then stands in the
+     middle of it: what it leaves free is the wallpaper, as round a window on any desktop (2026-12-27). -->
 <script setup lang="ts">
 import { Button, EmptyState, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -59,7 +61,8 @@ watch([own, () => laid, () => tab.program], ([here, there, program]) => {
         drawn.value = here;
     }
 });
-const background = computed(() => (drawn.value === undefined ? (seen ? `transparent` : ground) : undefined));
+const underProgram = computed(() => tab.program === `app` && drawn.value === undefined);
+const background = computed(() => (drawn.value === undefined && !underProgram.value ? (seen ? `transparent` : ground) : undefined));
 
 const troubles = computed(() => {
     const names = { name: tab.title ?? `` };
@@ -79,7 +82,8 @@ defineExpose({ still });
 
 <template>
     <div
-        class="absolute inset-y-0 overflow-hidden bg-canvas"
+        class="absolute inset-y-0 overflow-hidden"
+        :class="underProgram ? `os-desktop` : `bg-canvas`"
         :style="{ background }"
         :data-pane="tab.id"
         @pointerdown.capture="!active && act({ do: `select`, id: tab.id })"

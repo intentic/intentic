@@ -1,6 +1,7 @@
 import { localDaemonUrlInsecure } from "@intentic/sandbox-run";
 import { advanceTimersByTimeAsync, realYield, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { certifiedLoopbackUrl } from "./endpoint";
 
 // Plain HTTP on loopback is where a window lands only when the tunnel failed its probe; it is asked about again on a
 // ladder that starts at 5 s, and at once when a stream starves on its pool, so the window leaves it as soon as the tunnel
@@ -13,7 +14,8 @@ const PLAIN = localDaemonUrlInsecure(ID);
 
 // The loopback id without WebCrypto, so a probe runs on microtasks alone and finishes at the instant its timer fired.
 jest.doMock("@intentic/sandbox-run/slug", () => ({ sandboxIdOfToken: async () => ID }));
-// No certified loopback name, so the candidates are the tunnel, then plain HTTP.
+// No certified loopback name unless a case gives one, so the candidates are the tunnel, then plain HTTP.
+const certName = ref<string | null>(null);
 const activeSandboxId = ref(`s1`);
 // useEndpoint reads the loopback permission at module load, as the page's one route; there is no seam to hand it short of reshaping that singleton, and this suite is about the plain-HTTP ladder, not the permission.
 jest.doMock("./localShortcut", () => ({
@@ -23,7 +25,7 @@ jest.doMock("./localShortcut", () => ({
 // useEndpoint takes the active sandbox at module load, as above; each case moves to a sandbox of its own, since the route and its ladder are kept per sandbox.
 jest.doMock("../sandbox/useSandbox", () => ({
     useSandbox: () => ({
-        active: ref({ token: TOKEN, hosted: null, localHostname: null }),
+        active: computed(() => ({ token: TOKEN, hosted: null, localHostname: certName.value })),
         activeSandboxId,
         daemonUrl: ref(TUNNEL),
     }),
@@ -36,6 +38,7 @@ const { daemonBase, resolve, transportStarved, demote, reset } = useEndpoint();
 // The tunnel answers only while `tunnelUp`; plain HTTP always does. A held tunnel probe hangs until let go. Every probe
 // asks the tunnel first, so the times it is asked are the times the route was probed.
 let tunnelUp = false;
+let certificateUp = false;
 let holdTunnel: Promise<void> | undefined;
 const probedAt: number[] = [];
 const answer = { ok: true, json: async () => ({ sandboxId: ID }) };
@@ -47,7 +50,7 @@ const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
         if (!tunnelUp) {
             throw new TypeError(`Failed to fetch`);
         }
-    } else if (!url.startsWith(PLAIN)) {
+    } else if (!url.startsWith(PLAIN) && !(certificateUp && url.startsWith(certifiedLoopbackUrl(ID, certName.value) ?? `no name`))) {
         throw new TypeError(`Failed to fetch`);
     }
     return answer;
@@ -71,6 +74,8 @@ beforeEach(async () => {
     jest.useFakeTimers();
     stubGlobal(`fetch`, fetchMock);
     tunnelUp = false;
+    certificateUp = false;
+    certName.value = null;
     holdTunnel = undefined;
     probedAt.length = 0;
     sandboxes += 1;
@@ -96,6 +101,22 @@ it(`asks about plain HTTP again 5, 10, 20 and 40 s apart, then every minute, and
     // On the tunnel nothing is asked again.
     await advanceTo(255_000 + 10 * 60_000);
     expect(probes()).toHaveLength(8);
+});
+
+it(`leaves the tunnel to a sandbox that runs here for this computer's own address, once that has its certificate`, async () => {
+    // The first minute of a sandbox just made: its tunnel is up, its certificate is not.
+    [tunnelUp, certName.value, activeSandboxId.value] = [true, `s.local.test`, `made-just-now`];
+    probedAt.length = 0;
+    await resolve();
+    expect(daemonBase.value).toBe(TUNNEL);
+    await advanceTo(5_000 + 1);
+    expect(probes()).toEqual([0, 5_000]);
+    expect(daemonBase.value).toBe(TUNNEL);
+    certificateUp = true;
+    await advanceTo(15_000 + 1);
+    expect(daemonBase.value).toBe(certifiedLoopbackUrl(ID, `s.local.test`));
+    await advanceTo(15_000 + 60 * 60_000);
+    expect(probes()).toEqual([0, 5_000]);
 });
 
 it(`starts the ladder over when the route changes`, async () => {

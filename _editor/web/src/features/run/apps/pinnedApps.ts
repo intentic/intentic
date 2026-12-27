@@ -6,13 +6,11 @@ import { computed, type Ref, watch } from "vue";
 import type { DesktopSandboxApp } from "../../../app/environments/presence/desktopApps";
 import { useOwnSandbox } from "../../../app/environments/presence/ownSandbox";
 import { rememberedLogoOf } from "../../../client/directory/logoThumbnail";
-import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
 import { sandboxScopeOf } from "../../../client/sandbox/scope/sandboxScopeOf";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { queryClient } from "../../../lib/queryPersistence";
 import { pinnedSandboxes } from "../../../models/home/pinnedSandboxes";
 import { MARK_SHARE, markInk } from "./markInk";
-import { opensFor } from "./nativeApps";
 
 // THE APPS OF THE PERSON'S PINNED SANDBOXES, and of the one this PC came with, read for a page that can ask no sandbox
 // itself: a new tab of Intentic Browser's, which the desktop app draws (app/environments/presence/desktopApps.ts). What is
@@ -42,8 +40,8 @@ export const drawnMark = async (mark: AppMark): Promise<DesktopSandboxApp[`mark`
     };
 };
 
-/** What a new tab offers of `state`, `here` saying whether the reader is at the computer the sandbox runs on. */
-export const offeredApps = (state: AppsState, here: boolean): Promise<DesktopSandboxApp[]> =>
+/** What a new tab offers of `state`. Where each opens for its reader is found as it opens (AppWindow.vue). */
+export const offeredApps = (state: AppsState): Promise<DesktopSandboxApp[]> =>
     Promise.all(
         state.installed
             .filter((app) => app.place === SANDBOX_PLACE)
@@ -52,8 +50,6 @@ export const offeredApps = (state: AppsState, here: boolean): Promise<DesktopSan
                 name: app.name,
                 mark: await drawnMark(app.mark),
                 running: app.running,
-                // Its own pick is the screen of the computer it runs on, which nobody is sitting at.
-                ...(app.opens !== opensFor(app, here) ? { where: `desktop` as const } : {}),
             })),
     );
 
@@ -90,7 +86,7 @@ export const followPinnedApps = (
     const readings = computed(() =>
         ids.value.flatMap((id, at) => {
             const state = reads.value[at]?.data;
-            return state === undefined ? [] : [{ id, state, here: seenOnThisComputer(id) }];
+            return state === undefined ? [] : [{ id, state }];
         }),
     );
     // A mark is drawn after it is read, so an answer that comes later than a newer one is left.
@@ -100,7 +96,7 @@ export const followPinnedApps = (
         async (now) => {
             turn += 1;
             const mine = turn;
-            const offered = await Promise.all(now.map(async ({ id, state, here }) => ({ id, apps: await offeredApps(state, here) })));
+            const offered = await Promise.all(now.map(async ({ id, state }) => ({ id, apps: await offeredApps(state) })));
             if (mine === turn) {
                 offered.forEach(({ id, apps }) => tell(id, apps));
             }

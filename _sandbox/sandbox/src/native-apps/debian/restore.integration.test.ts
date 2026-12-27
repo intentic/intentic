@@ -113,6 +113,7 @@ const container = async (image: Readonly<Record<string, string>> = {}): Promise<
         openOnDesktop: async () => ({ window: undefined, group: 1 }),
         openOnScreen: async () => ({ group: undefined }),
         quit: { processes: async () => [], windows: async () => [], close: async () => undefined, signal: () => undefined },
+        notOnScreen: () => undefined,
         openLog: async () => "",
         declarations: { declared: async () => new Set(), declare: async () => undefined, undeclare: async () => undefined },
         hold: () => () => undefined,

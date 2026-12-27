@@ -30,16 +30,23 @@ const HOLD_MS = 20_000;
 // What the daemon closes with when the ticket is not enough to drive the desktop: a policy refusal, not a drop.
 const CLOSE_REFUSED = 1008;
 
-// What to say while there is no picture; the view words it. `detail` is the failure's own sentence.
+// What to say while there is no picture; the view words it. `detail` is the failure's own sentence. `between`: the window
+// closed and its app is about to show another (an updater giving way to the app itself).
 export type DesktopStatus =
-    | { readonly kind: `connecting` | `reconnecting` | `unreachable` | `waiting` | `unsupported` | `refused` | `gone` }
+    | { readonly kind: `connecting` | `reconnecting` | `unreachable` | `waiting` | `unsupported` | `refused` | `between` | `gone` }
     | { readonly kind: `authFailed` | `failed`; readonly detail: string };
+
+// The daemon's own word on the window, over what a socket reports after it: the media socket drops a moment after `gone`,
+// and "Reconnecting…" written over it stayed on screen for good (2026-12-27).
+const SETTLED: ReadonlySet<DesktopStatus[`kind`]> = new Set([`between`, `gone`, `failed`, `refused`]);
 
 // Everything this view says to the daemon besides what every screencast says (useScreencast.ts).
 type Outgoing = { readonly type: `control`; readonly driving: boolean } | DesktopMouse | DesktopKey | DesktopText;
 
 export interface DesktopView {
     readonly status: Ref<DesktopStatus | undefined>;
+    // The window the picture is of: the one asked for, then each that took its place. Undefined for the whole display.
+    readonly window: Readonly<Ref<string | undefined>>;
     // The picture's size in its own pixels, off `ready`; pointer coordinates are mapped onto it.
     readonly width: Ref<number>;
     readonly height: Ref<number>;
@@ -89,7 +96,8 @@ const holdClock = (held: Ref<boolean>): HoldClock => {
 
 export interface DesktopViewOptions {
     // One window on the desktop, by its id (DesktopWindow.id): the picture is that window alone, following it as it
-    // moves, and the view ends with `gone` once it closes. Absent for the whole display.
+    // moves and on to the one its app puts in its place; the view ends with `gone` once it closes and none comes. Absent
+    // for the whole display.
     readonly window?: string | undefined;
     // The runner whose desktop this is, for a conversation that runs there (runnerDesktops.ts); absent for this sandbox's.
     readonly runner?: string | undefined;
@@ -204,51 +212,51 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
         }
     };
 
+    const shown = ref(options.window);
+    // What the sockets report of themselves, which is not news while the daemon's own word stands (SETTLED).
+    const report = (next: DesktopStatus | undefined): void => {
+        if (status.value === undefined || !SETTLED.has(status.value.kind)) {
+            status.value = next;
+        }
+    };
+    // Nothing more to dial: the last word stays.
+    const end = (last: DesktopStatus): void => {
+        status.value = last;
+        cast.live.end();
+        cast.reset();
+        driving.value = false;
+    };
+
     const onMessage = (message: ScreencastMessage): void => {
         if (message.type === `held`) {
             hold.set(message.owner === true);
+        } else if (message.type === `window`) {
+            // The window closed (null), and then the one its app puts in its place, in the same picture.
+            shown.value = message.window ?? shown.value;
+            status.value = message.window === null ? { kind: `between` } : undefined;
         } else if (message.type === `gone`) {
-            // The window this view was of has closed; there is nothing left to dial.
-            cast.live.end();
-            driving.value = false;
-            status.value = { kind: `gone` };
+            end({ kind: `gone` });
         } else if (message.type === `error`) {
             // The desktop could not start; dialling again would only ask the same question.
-            cast.live.end();
-            status.value = { kind: `failed`, detail: message.message ?? `` };
+            end({ kind: `failed`, detail: message.message ?? `` });
         }
     };
 
-    const windowId = options.window;
     // The display, or one window on it, measured in the desktop's own pixels.
     const cast = useScreencast<DesktopPointerAction, DesktopMouse, Outgoing>({
-        mint: () => desktopSocketUrl({ window: windowId, runner: options.runner }),
+        mint: () => desktopSocketUrl({ window: shown.value, runner: options.runner }),
         pointer: pointerMessage,
         media: true,
-        onMediaDrop: () => {
-            status.value = { kind: `reconnecting` };
-        },
+        onMediaDrop: () => report({ kind: `reconnecting` }),
         visible: options.visible,
         onMessage,
-        onReady: () => {
-            status.value = { kind: `waiting` };
-        },
-        onUnsupported: () => {
-            status.value = { kind: `unsupported` };
-        },
-        onVideoError: () => {
-            status.value = { kind: `unsupported` };
-        },
-        onPicture: () => {
-            status.value = undefined;
-        },
+        onReady: () => report({ kind: `waiting` }),
+        onUnsupported: () => report({ kind: `unsupported` }),
+        onVideoError: () => report({ kind: `unsupported` }),
+        onPicture: () => report(undefined),
         socket: {
-            onMintFailed: (error) => {
-                status.value = { kind: `authFailed`, detail: errorMessage(error) };
-            },
-            onUnreachable: () => {
-                status.value = { kind: `unreachable` };
-            },
+            onMintFailed: (error) => report({ kind: `authFailed`, detail: errorMessage(error) }),
+            onUnreachable: () => report({ kind: `unreachable` }),
             onOpen: () => {
                 cast.syncVisibility();
                 // A drop handed the desktop back; an owner still driving takes it again rather than clicking into nothing.
@@ -259,8 +267,7 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
             onDrop: (code) => {
                 hold.set(false);
                 if (code === CLOSE_REFUSED) {
-                    cast.live.end();
-                    status.value = { kind: `refused` };
+                    end({ kind: `refused` });
                     return;
                 }
                 status.value = { kind: `reconnecting` };
@@ -288,6 +295,7 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
             driving.value = false;
             hold.set(false);
             cast.reset();
+            shown.value = options.window;
             status.value = sandbox.value === undefined ? undefined : { kind: `connecting` };
             if (sandbox.value !== undefined) {
                 cast.live.connect();
@@ -303,6 +311,7 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
 
     return {
         status,
+        window: shown,
         width: cast.width,
         height: cast.height,
         driving,
