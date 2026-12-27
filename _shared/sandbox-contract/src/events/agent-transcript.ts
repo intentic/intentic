@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentHarnessSchema, AgentProviderSchema } from "../schemas/agent.js";
-import { SessionTranscriptSchema, TurnEndingSchema } from "./transcript.js";
+import { SessionTranscriptSchema, TranscriptRowSchema, TurnEndingSchema } from "./transcript.js";
 
 // The record a reopened tab rebuilds from: messages plus what the session is bound to (provider, runtime, account). A
 // client can't derive these: after a mid-chat switch, its own picks belong to a different session.
@@ -23,6 +23,12 @@ export const AgentTranscriptSchema = SessionTranscriptSchema.extend({
         .nonnegative()
         .describe("Where the first message sits in the whole record, and the `before` that asks for the page above this one."),
     more: z.boolean().describe("Whether older messages precede this page."),
+    prompt: z
+        .object({ row: TranscriptRowSchema, from: z.number().int().nonnegative() })
+        .optional()
+        .describe(
+            "The user message above a page cut through its answer, with its record position. Pinned context only: it is not one of `messages`, and `from` remains the cursor for paging back through the omitted answer.",
+        ),
     // The cursor a reader keeps between reads: `through` (with the id of the row just before it) is the `after` of its
     // next read, which then carries only what the record gained since.
     through: z

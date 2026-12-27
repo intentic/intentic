@@ -8,7 +8,7 @@ import { useDevice } from "@intentic/ui";
 import { watch } from "vue";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
 import { whenIdle } from "../../../lib/whenIdle";
-import { agentTranscript, type AgentTranscript, freshAgentTranscript, transcriptSince } from "../transcript/agentTranscript";
+import { agentTranscript, type AgentTranscript, freshAgentTranscript, type TranscriptPagePrompt, transcriptSince } from "../transcript/agentTranscript";
 import type { RecordCursor } from "../transcript/transcriptState";
 import { storedOutbox, storeOutbox } from "../session/sendOutbox";
 import type { Conversation } from "../session/conversation";
@@ -254,7 +254,7 @@ const replayStoredSession = async (conversation: Conversation, current: () => bo
     // Fleet conversations resolve by identity, not session id; adopt whatever session supplied it.
     let restored: TranscriptRow[] | undefined;
     // Position of these rows in the daemon's record; absent for the SDK-session fallback, which has none.
-    let page: { readonly from: number; readonly more: boolean } | undefined;
+    let page: { readonly from: number; readonly more: boolean; readonly prompt?: TranscriptPagePrompt } | undefined;
     // The page read, for what it says beside its rows: how the last turn ended (applied once the transcript below is in
     // place, see TurnFailures.adoptEnding), and the run live now.
     let transcript: Exclude<AgentTranscript, `gone`> | undefined;
@@ -269,7 +269,7 @@ const replayStoredSession = async (conversation: Conversation, current: () => bo
         if (answer.kind === `page`) {
             transcript = answer.transcript;
             restored = transcript.messages;
-            page = { from: transcript.from, more: transcript.more };
+            page = transcript.prompt === undefined ? { from: transcript.from, more: transcript.more } : { from: transcript.from, more: transcript.more, prompt: transcript.prompt };
         }
     }
     // Not an else: a tab that lost its agent may still have an SDK session readable in that separate store.

@@ -133,7 +133,7 @@ const budget = useRowBudget({
     parked: inject(TRANSCRIPT_PARKED, ref(false)),
     edge,
 });
-const shownTurns = computed(() => windowTurns(turns.value, messages.value.length, budget.value));
+const shownTurns = computed(() => windowTurns(turns.value, messages.value.length, budget.value, conversation.value.transcript.historyPrompt.value));
 // The rows a turn draws. Those an incident folds away (chatIncidents.ts), and the notices its receipt or a fleet's card
 // holds (noticeLayout.ts), leave no wrapper behind, so the rows on either side still close up, unless a fork mark hangs
 // above one.

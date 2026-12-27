@@ -1830,6 +1830,21 @@ describe(`older history`, () => {
         expect(daemon.mock.calls).toEqual([[`agents.transcript`, { id: `c1`, before: 40 }, { context: { at: undefined } }]]);
     });
 
+    it(`replaces page-context prompts when the contiguous prompt arrives`, async () => {
+        const conversation = new Conversation(`c1`);
+        conversation.transcript.restoreMessages([{ role: `assistant`, text: `tail` }], {
+            from: 400,
+            more: true,
+            prompt: { row: { role: `user`, text: `question` }, from: 0 },
+        });
+        daemon.mockResolvedValue({ messages: [{ role: `user`, text: `question` }, { role: `assistant`, text: `beginning` }], from: 0, more: false });
+
+        await conversation.transcript.loadOlder();
+
+        expect(conversation.transcript.messages.value.map(({ text }) => text)).toEqual([`question`, `beginning`, `tail`]);
+        expect(conversation.transcript.historyPrompt.value).toBeUndefined();
+    });
+
     // Two presses against one cursor are the same page twice; the second is refused rather than queued.
     it(`reads one page per cursor however many times it is asked`, async () => {
         const conversation = opened();

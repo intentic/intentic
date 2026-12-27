@@ -17,6 +17,14 @@ it(`draws the newest turns the budget covers, and the opening row of one it cuts
     expect(drawn(2)).toEqual([[4, 6, 7]]);
 });
 
+it(`keeps a truncated page's prompt beside either a windowed or a whole tail`, () => {
+    const turns: ChatTurn[] = [{ id: 2, messages: rows(2, 7), folded: [] }];
+    const prompt: ChatMessage = { id: 0, role: `user`, text: `the question`, at: 0 };
+    const drawn = (budget: number) => windowTurns(turns, 6, budget, prompt)[0]?.messages.map((message) => message.id);
+    expect(drawn(2)).toEqual([0, 2, 6, 7]);
+    expect(drawn(6)).toEqual([0, 2, 3, 4, 5, 6, 7]);
+});
+
 const STANDING = rows(401, 410);
 it.each<[string, number, ChatMessage[], ChatMessage[], boolean, number]>([
     // "Widen by what arrived" once drew every row of an open, which lands on an empty list.

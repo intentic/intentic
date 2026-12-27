@@ -210,10 +210,18 @@ export const useRowBudget = (host: RowBudgetHost): Readonly<Ref<number>> => {
 // The turns to draw for a budget: every row among the last `budget`, each in its own turn, and the opening row of any
 // turn only partly drawn, so a prompt still pins over the part of its answer on screen. A turn drawn whole is the same
 // object as the one given, which keeps the list's memo and keys; a turn with no row drawn is left out, marks and all.
-export const windowTurns = (turns: readonly ChatTurn[], total: number, budget: number): readonly ChatTurn[] => {
+// `prompt` is the page's separate context when the daemon cut through an answer: one extra row, never a wider window.
+export const windowTurns = (turns: readonly ChatTurn[], total: number, budget: number, prompt?: ChatMessage): readonly ChatTurn[] => {
+    const withPrompt = (drawn: readonly ChatTurn[]): readonly ChatTurn[] => {
+        const first = drawn[0];
+        if (prompt === undefined || first === undefined) {
+            return drawn;
+        }
+        return [{ ...first, messages: [prompt, ...first.messages] }, ...drawn.slice(1)];
+    };
     const cut = total - budget;
     if (cut <= 0) {
-        return turns;
+        return withPrompt(turns);
     }
     const drawn: ChatTurn[] = [];
     let index = 0;
@@ -226,5 +234,5 @@ export const windowTurns = (turns: readonly ChatTurn[], total: number, budget: n
         // Only its prompt above the cut is still the whole turn, since the prompt is drawn regardless.
         drawn.push(start + 1 >= cut ? turn : { ...turn, messages: [turn.messages[0]!, ...turn.messages.slice(cut - start)] });
     }
-    return drawn;
+    return withPrompt(drawn);
 };

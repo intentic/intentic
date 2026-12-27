@@ -144,6 +144,7 @@ describe("the transcript window", () => {
 
         expect(page.rows.length).toBeLessThanOrEqual(400);
         expect(page.rows[0]?.role).toBe("assistant");
+        expect(page.prompt).toMatchObject({ from: 0, row: { role: "user", text: "go" } });
         expect(page.more).toBe(true);
         expect(page.from).toBeGreaterThan(0);
     });

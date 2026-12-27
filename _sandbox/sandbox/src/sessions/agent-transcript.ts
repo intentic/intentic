@@ -46,7 +46,13 @@ export const agentTranscript = async (deps: AgentTranscriptDeps, agent: Transcri
 // `fit` last: it is what makes this a page rather than a read, so a caller's window cannot opt out of it.
 export const agentTranscriptPage = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, window: TranscriptWindow = {}): Promise<TranscriptPage> => {
     const page = await deps.record.window(agent.id, { ...window, fit: fitPageRow });
-    return { ...page, rows: stampAnchors(page.rows, await deps.turnCheckpoints.all(agent.id), page.from) };
+    const anchors = await deps.turnCheckpoints.all(agent.id);
+    const rows = stampAnchors(page.rows, anchors, page.from);
+    if (page.prompt === undefined) {
+        return { ...page, rows };
+    }
+    const prompt = stampAnchors([page.prompt.row], anchors, page.prompt.from)[0]!;
+    return { ...page, rows, prompt: { ...page.prompt, row: prompt } };
 };
 
 // The same page, for a caller holding the whole record in memory: the route fakes answer through it, so a test cannot

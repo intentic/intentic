@@ -29,9 +29,11 @@ export const transcriptPageAnswer = async (
         ...opt("afterRow", forward ? input.afterRow : undefined),
     });
     const answer = { messages: await Promise.all(page.rows.map((row) => askedRow(services, row))), from: page.from, more: page.more, through: page.through ?? page.from + page.rows.length };
+    const prompt = page.prompt === undefined ? undefined : { ...page.prompt, row: await askedRow(services, page.prompt.row) };
+    const context = prompt === undefined ? answer : { ...answer, prompt };
     // The run the record does not hold yet, so a reader knows to attach for the rest: one still going, or one finished
     // whose record write has not landed, whose stream ends once it has.
     const run = turnRunOf(services.conversations, input.id);
     const live = run !== undefined && (!run.done || run.onRecord === false) ? run.id : undefined;
-    return { ...answer, ...opt("continuous", forward ? page.continuous === true : undefined), ...opt("live", live) };
+    return { ...context, ...opt("continuous", forward ? page.continuous === true : undefined), ...opt("live", live) };
 };

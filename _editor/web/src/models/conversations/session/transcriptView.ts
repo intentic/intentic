@@ -10,9 +10,9 @@ import { whenIdle } from "../../../lib/whenIdle";
 import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { AttachEntry, TurnContext } from "../../../client/sandbox/streams/turnStream";
-import { invalidateAgentTranscript, olderTranscriptPage, PHONE_TURNS } from "../transcript/agentTranscript";
+import { invalidateAgentTranscript, olderTranscriptPage, PHONE_TURNS, type TranscriptPagePrompt } from "../transcript/agentTranscript";
 import { type ChatAttachment, type ChatMessage, lastTurns, recordedRows, withCancelledCards } from "../transcript/transcript";
-import { type RecordCursor, recordCursor } from "../transcript/transcriptState";
+import { type RecordCursor, readRow, recordCursor } from "../transcript/transcriptState";
 import { dropTranscript, mirrorKeyOf, readTranscript, saveTranscript } from "../transcript/transcriptCache";
 import { type NoticeStanding, TranscriptClock } from "../transcript/transcriptClock";
 import { firstWhere, runningTotal } from "../transcript/transcriptScan";
@@ -57,6 +57,10 @@ const standingAs = (message: ChatMessage, standing: NoticeStanding | undefined):
 
 const NOTHING_DOOMED: ReadonlySet<number> = new Set();
 
+// Zero is outside TranscriptClock's allocator (its first row is 1), so page context cannot collide with a record row.
+const contextPrompt = (prompt: TranscriptPagePrompt | undefined): ChatMessage | undefined =>
+    prompt === undefined ? undefined : { ...readRow(prompt.row), id: 0, at: prompt.from };
+
 // Whether anything but notices follows the row at `index`: a notice says what happened to a turn, never that one ran.
 const answeredBelow = (messages: readonly ChatMessage[], index: number): boolean => messages.slice(index + 1).some((message) => message.role !== `notice`);
 
@@ -70,6 +74,9 @@ export class TranscriptView extends TranscriptClock {
     // Position of the oldest drawn message, and whether more sits above it; passed back as `before` to page further.
     readonly historyFrom = ref(0);
     readonly historyMore = ref(false);
+    // The prompt above a page cut through its answer. Drawn with the first visible turn, but kept out of `messages`:
+    // it is not contiguous with them, so the record cursor, mirrors and fork cuts keep addressing only the page's rows.
+    readonly historyPrompt = ref<ChatMessage>();
     // A page of older turns is loading; unlike `loading`, which blanks the whole transcript instead of appending.
     readonly loadingOlder = ref(false);
 
@@ -103,6 +110,9 @@ export class TranscriptView extends TranscriptClock {
     // Nothing armed reads no rows and hands back the same empty set, so a streamed frame leaves the rows' memo keys alone.
     readonly doomed = computed<ReadonlySet<number>>(() => {
         const id = this.editing.value?.id;
+        if (id !== undefined && this.historyPrompt.value?.id === id) {
+            return new Set([id, ...this.messages.value.map((message) => message.id)]);
+        }
         const from = id === undefined ? -1 : this.messages.value.findIndex((message) => message.id === id);
         return from < 0 ? NOTHING_DOOMED : new Set(this.messages.value.slice(from).map((message) => message.id));
     });
@@ -112,8 +122,10 @@ export class TranscriptView extends TranscriptClock {
     // with no answer to keep a copy of and nothing to name as replaced.
     readonly editAnswered = computed(() => {
         const id = this.editing.value?.id;
-        const from = id === undefined ? -1 : this.messages.value.findIndex((message) => message.id === id);
-        return from >= 0 && answeredBelow(this.messages.value, from);
+        const prompt = this.historyPrompt.value;
+        const drawn = prompt === undefined ? this.messages.value : [prompt, ...this.messages.value];
+        const from = id === undefined ? -1 : drawn.findIndex((message) => message.id === id);
+        return from >= 0 && answeredBelow(drawn, from);
     });
 
     // `applied` hears every entry after its rows landed, in arrival order (TranscriptClock).
@@ -210,12 +222,13 @@ export class TranscriptView extends TranscriptClock {
 
     // Redraw the rows of a transcript the daemon replayed, leaving every other conversation property alone; a restored
     // tab already carries its own session, title, provider, and isolation from the tab snapshot.
-    restoreMessages(messages: readonly TranscriptRow[], page?: { readonly from: number; readonly more: boolean }): void {
+    restoreMessages(messages: readonly TranscriptRow[], page?: { readonly from: number; readonly more: boolean; readonly prompt?: TranscriptPagePrompt }): void {
         // A replayed record wears the same ids on different messages; an edit armed against the old one fails.
         this.editing.value = undefined;
         // Words waiting to send are this window's alone, so no record holds them: they stay at the end, as they were.
         const unsent = this.messages.value.filter((message) => message.unsent === true);
         this.rebuild(messages, page?.from);
+        this.historyPrompt.value = contextPrompt(page?.prompt);
         for (const message of unsent) {
             this.keepUnsent(message);
         }
@@ -253,6 +266,7 @@ export class TranscriptView extends TranscriptClock {
                 return;
             }
             this.prepend(page.messages, page.from);
+            this.historyPrompt.value = contextPrompt(page.prompt);
             this.historyFrom.value = page.from;
             this.historyMore.value = page.more;
         } catch {
@@ -268,6 +282,7 @@ export class TranscriptView extends TranscriptClock {
         const kept = source.messages.value.slice(0, index);
         // Without their places in the source's record: the branch's record is its own, read whole on its first read.
         this.rebuild(kept.map(({ at: _source, ...row }) => row));
+        this.historyPrompt.value = undefined;
         return recordedRows(kept);
     }
 
@@ -275,7 +290,9 @@ export class TranscriptView extends TranscriptClock {
     // `message.rewindIndex` addresses the daemon's transcript; the slice below is over the bubbles, with local notices.
     async rewindTo(message: ChatMessage, reason: "rewind" | "edit" = `rewind`): Promise<boolean> {
         const { rewindIndex: index, messageId } = message;
-        const bubble = this.messages.value.indexOf(message);
+        const prompt = this.historyPrompt.value;
+        const drawn = prompt === undefined ? this.messages.value : [prompt, ...this.messages.value];
+        const bubble = drawn.indexOf(message);
         if (index === undefined || messageId === undefined || bubble < 0) {
             return false;
         }
@@ -286,13 +303,14 @@ export class TranscriptView extends TranscriptClock {
             this.host.error.value = rewindRefusal(rewound.status);
             return false;
         }
-        const dropped = this.messages.value.length - bubble;
+        const dropped = drawn.length - bubble;
         // An edit of a prompt that never got a turn changed no files and dropped no answer: the new words simply stand
         // where the old ones were, with nothing to say about it.
-        const plainEdit = reason === `edit` && !answeredBelow(this.messages.value, bubble);
+        const plainEdit = reason === `edit` && !answeredBelow(drawn, bubble);
         // The rebuild renumbers every bubble from zero, so an edit armed on one points elsewhere; disarmed here.
         this.editing.value = undefined;
-        this.rebuild(this.messages.value.slice(0, bubble));
+        this.rebuild(drawn.slice(0, bubble).filter((candidate) => candidate !== prompt));
+        this.historyPrompt.value = undefined;
         // Says what happened to the files, since a rewind changes the workspace with nothing else on screen showing it.
         // An edit says so in its own words, naming what the prompt replaced; a plain rewind keeps its own wording.
         if (!plainEdit) {
@@ -313,7 +331,7 @@ export class TranscriptView extends TranscriptClock {
     // Aim the composer at a message already sent; nothing is destroyed or sent here (see `editing`).
     // Refused with no checkpoint: an edit whose files can't go back would reason about a workspace never produced.
     beginEdit(message: ChatMessage): boolean {
-        if (message.role !== `user` || message.rewindIndex === undefined || !this.messages.value.includes(message)) {
+        if (message.role !== `user` || message.rewindIndex === undefined || (this.historyPrompt.value !== message && !this.messages.value.includes(message))) {
             return false;
         }
         this.editing.value = { id: message.id, restore: this.host.draft.value, attachments: this.host.attachments.value };
@@ -350,7 +368,7 @@ export class TranscriptView extends TranscriptClock {
         if (edit === undefined) {
             return false;
         }
-        const message = this.messages.value.find((candidate) => candidate.id === edit.id);
+        const message = this.historyPrompt.value?.id === edit.id ? this.historyPrompt.value : this.messages.value.find((candidate) => candidate.id === edit.id);
         if (message === undefined) {
             // The row left the transcript under an open editor; nothing to edit, so the mode just ends.
             this.editing.value = undefined;

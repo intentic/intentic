@@ -19,11 +19,17 @@ import type { RecordCursor } from "./transcriptState";
 // record offset the page starts at; handing it back as `before` asks for the page above. A sandbox that reads forward
 // also says where the page ends (`through`), whether a forward read carried on from where it was asked (`continuous`),
 // and which run is live now (`live`); one from before says none of the three.
+export interface TranscriptPagePrompt {
+    readonly row: TranscriptRow;
+    readonly from: number;
+}
+
 export type AgentTranscript =
     | {
           readonly session?: SessionRef;
           readonly ending?: PickUp;
           readonly messages: TranscriptRow[];
+          readonly prompt?: TranscriptPagePrompt;
           readonly from: number;
           readonly more: boolean;
           readonly through?: number;
@@ -88,9 +94,11 @@ const read = async (conversationId: string, at: string | undefined, ask?: Ask): 
         from: page.from,
         more: page.more,
     };
+    // A page cut through an answer also carries its prompt, separately from the contiguous rows.
+    const withPrompt = page.prompt === undefined ? answer : { ...answer, prompt: page.prompt };
     // What a sandbox that reads forward adds; one from before says none of it, and is read as it always was.
     const { through, continuous, live } = page;
-    return through === undefined ? answer : { ...answer, through, continuous, live };
+    return through === undefined ? withPrompt : { ...withPrompt, through, continuous, live };
 };
 
 // Long enough to keep a left-open board's warmed cards; short enough to free memory when unviewed.

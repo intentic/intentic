@@ -224,6 +224,23 @@ describe(`the transcript's own lines`, () => {
         expect(view.messages.value).toHaveLength(ROWS.length + 1);
     });
 
+    it(`keeps a truncated page's prompt as editable context, not as a contiguous record row`, async () => {
+        const { view, texts } = viewOf();
+        view.restoreMessages([{ role: `assistant`, text: `the visible tail` }], {
+            from: 500,
+            more: true,
+            prompt: { row: { role: `user`, text: `the question`, messageId: `m-0`, rewindIndex: 0 }, from: 0 },
+        });
+        const prompt = view.historyPrompt.value!;
+        expect([prompt.id, prompt.at, texts()]).toEqual([0, 0, [`the visible tail`]]);
+
+        expect(view.beginEdit(prompt)).toBe(true);
+        expect(await view.submitEdit(`a better question`)).toBe(true);
+        expect(rewind).toHaveBeenCalledWith({ conversationId: `c1`, index: 0, messageId: `m-0` }, { context: { at: `box-2` } });
+        expect(view.historyPrompt.value).toBeUndefined();
+        expect(texts()).toEqual([`Edited: 2 later messages dropped, files restored.`]);
+    });
+
     it(`redraws a replayed record with its page cursor, and disarms an edit aimed at the old ids`, () => {
         const { host, view, row } = viewOf();
         view.beginEdit(row(1));

@@ -29,6 +29,9 @@ export interface TranscriptWindow {
 
 export interface TranscriptPage {
     readonly rows: TranscriptRow[];
+    // The prompt above a page cut through its answer. Kept beside the bounded rows, so a reader can pin it without
+    // fetching the whole answer or mistaking it for a contiguous row when it pages back.
+    readonly prompt?: { readonly row: TranscriptRow; readonly from: number } | undefined;
     // Absolute position of these rows in the whole record, not relative to the page above.
     readonly from: number;
     // Whether earlier rows exist, so a client can offer paging back without a second request.
@@ -130,7 +133,19 @@ const scanBack = async (at: Taken, end: number, { turns, maxRows, maxBytes }: Pa
             break;
         }
     }
-    return { rows, from, more: from > 0, through: end };
+    let prompt: TranscriptPage["prompt"];
+    if (from > 0 && rows[0]?.role !== "user") {
+        // The row/byte ceiling may cut through a long answer. Read back only to its prompt, carried separately rather
+        // than filling the page with the hundreds of rows between them. This costs parsing, not another rendered page.
+        for (let index = from - 1; index >= 0; index -= 1) {
+            const row = (await at(index)).rows[0];
+            if (row?.role === "user") {
+                prompt = { row: withRowId(row, index), from: index };
+                break;
+            }
+        }
+    }
+    return prompt === undefined ? { rows, from, more: from > 0, through: end } : { rows, prompt, from, more: from > 0, through: end };
 };
 
 // Walks forward from `after` to `length`, the rows a reader holding everything before `after` lacks; undefined when
