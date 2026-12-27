@@ -3,9 +3,10 @@
 // first, of exactly what the card shows.
 import "@intentic/testing/dom";
 import type { WalletApproval } from "@intentic/api-contract";
-import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
+import { defineComponent, h, type PropType } from "vue";
 import { provided } from "../../../testing/inSetup";
 import type { WalletApprovalDoors } from "../../wallet/walletApproval";
 import { buttonOf, needCards } from "../../../testing/needCard";
@@ -40,6 +41,28 @@ const card = (subject: QueuedNeed): HTMLElement => {
     activeSandboxId.value = `sbx_1`;
     return draw(NeedQueuedBody, subject, [provided(WALLET_APPROVAL_DOORS, doors)]);
 };
+// The body as NeedAnswer draws it, its no in the `decline` slot.
+const WithDecline = defineComponent({
+    props: { need: { type: Object as PropType<Need>, required: true }, subject: { type: Object as PropType<QueuedNeed>, required: true } },
+    setup: (props) => () => h(NeedQueuedBody, props, { decline: () => h(`button`, { type: `button` }, `Decline`) }),
+});
+const textOf = (el: HTMLElement, selector: string): string | undefined => el.querySelector(selector)?.textContent?.replace(/\s+/g, ` `).trim();
+
+// The owner's own case (2026-12-27): a long command held after outside content that reached the turn through two other
+// conversations, which the card said in one sentence growing a clause per hop, beside three more sentences.
+const RELAYED: QueuedNeed = {
+    kind: `queued`,
+    call: { gate: `device-command`, device: `jurek-intentic`, program: `cd /tmp/vaprobe && rm -rf h/log h/profile && ./go.sh fetch`, how: `command` },
+    useCase: `devices.commands`,
+    source: `outside`,
+    because: `this turn took in outside content (a message from another conversation, \`mirror-ja45\`, which had taken in a message from another conversation, \`fawn-8r92\`, which had taken in shell-fetch)`,
+    outsideFrom: [
+        { kind: `conversation`, handle: `mirror-ja45` },
+        { kind: `conversation`, handle: `fawn-8r92` },
+        { kind: `source`, words: `shell-fetch` },
+    ],
+    key: `q-2`,
+};
 
 beforeEach(() => approve.mockClear());
 
@@ -59,7 +82,7 @@ it.each<[string, QueuedNeed, string, string, object]>([
         `payment`,
         PAYMENT,
         `Pay $12.50 once`,
-        `$12.50 to 0x8f3cA2b19e, on base`,
+        `To 0x8f3cA2b19e`,
         { kind: `payment`, network: `eip155:8453`, payTo: `0x8f3cA2b19e`, amountUsd: `12.50`, host: `api.datafeed.dev` },
     ],
     [
@@ -81,4 +104,39 @@ it.each<[string, QueuedNeed, string, string, object]>([
     press?.click();
     await waitFor(() => expect(steps).toEqual([{ kind: `approve`, approvalId: `appr_9` }]));
     expect(approve).toHaveBeenLastCalledWith({ sandboxId: `sbx_1`, item: `need-1`, subject });
+});
+
+it(`says why a call waited after outside content in a few words, where it first came in and how many conversations carried it, and names the guardrail that held it`, () => {
+    const el = card(RELAYED);
+    expect(textOf(el, `[data-queued-because]`)).toBe(`Fetched in the shell, via 2 chats`);
+    expect(textOf(el, `[data-queued-rule]`)).toBe(`Risky steps after outside content`);
+    // The daemon's sentence and the paragraph on what a yes does are the hover card's to draw, not the card's to say.
+    expect(el.textContent).not.toContain(`which had taken in`);
+    expect(el.textContent).not.toContain(`decided afresh`);
+    expect(el.querySelector(`[data-queued-explain]`)).toBeNull();
+});
+
+it(`closes on one row of answers, the no first and the yes last`, () => {
+    activeSandboxId.value = `sbx_1`;
+    const el = draw(WithDecline, RELAYED, [provided(WALLET_APPROVAL_DOORS, doors)]);
+    const answers = [...(el.querySelector(`[data-queued-answers]`)?.querySelectorAll(`button`) ?? [])].map((button) => button.textContent?.trim());
+    expect(answers).toEqual([`Decline`, `Allow once`]);
+});
+
+it(`keeps in sight what the gate said of the call, and a run as administrator, marked`, () => {
+    const el = card({
+        ...DELETE,
+        call: { gate: `device-command`, device: `ada-pc`, program: `Remove-Item -Recurse C:\\build`, how: `command`, admin: true },
+        explain: `Deletes C:\\build and everything under it for good.`,
+    });
+    expect(textOf(el, `[data-queued-explain]`)).toBe(`Deletes C:\\build and everything under it for good.`);
+    const admin = el.querySelector(`[data-queued-fact="admin"]`);
+    expect(admin?.textContent?.trim()).toBe(`As administrator`);
+    expect(admin?.querySelector(`[data-icon="shield"]`)?.classList.contains(`text-warning`)).toBe(true);
+});
+
+it(`says a payment held over the cap in a few words, beside who it pays and on which network`, () => {
+    const el = card(PAYMENT);
+    expect(textOf(el, `[data-queued-because]`)).toBe(`Above your payment cap`);
+    expect(textOf(el, `[data-queued-fact="network"]`)).toBe(`On base`);
 });

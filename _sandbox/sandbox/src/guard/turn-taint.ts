@@ -1,3 +1,5 @@
+import { OUTSIDE_HOPS_MAX, type OutsideHop } from "@intentic/sandbox-contract/schemas/queued-need";
+
 // One bit for the life of a turn: whether outside content has entered it, evidence for the judge rather than a verdict
 // itself. Set at birth (a stranger's wake) or mid-turn (the first wrapped result); one-way, and dies with the turn, but
 // for its source, which the conversation's next turn is born with unless a person's own message starts it
@@ -53,6 +55,23 @@ export const taintWords = (source: string): string => {
         return cut === -1 ? from : `${from}, which had taken in ${taintWords(peer.slice(cut + PEER_CARRIED.length))}`;
     }
     return source;
+};
+
+/**
+ * The same chain as hops, nearest first, for a card to draw (schemas/queued-need.ts `outsideFrom`): each conversation whose
+ * message carried it, then where it first came in. A source past `max` hops ends on the words of the rest.
+ */
+export const taintHops = (source: string, max = OUTSIDE_HOPS_MAX): OutsideHop[] => {
+    if (max > 1 && source.startsWith(RUNTIME_SOURCE)) {
+        return [{ kind: "runtime", runtime: source.slice(RUNTIME_SOURCE.length) }];
+    }
+    if (max > 1 && source.startsWith(PEER_SOURCE)) {
+        const peer = source.slice(PEER_SOURCE.length);
+        const cut = peer.indexOf(PEER_CARRIED);
+        const hop: OutsideHop = { kind: "conversation", handle: cut === -1 ? peer : peer.slice(0, cut) };
+        return cut === -1 ? [hop] : [hop, ...taintHops(peer.slice(cut + PEER_CARRIED.length), max - 1)];
+    }
+    return [{ kind: "source", words: taintWords(source) }];
 };
 
 /**

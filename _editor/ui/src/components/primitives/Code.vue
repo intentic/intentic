@@ -143,8 +143,8 @@ watch(
             <div v-if="html" v-html="html"></div>
             <pre
                 v-else
-                class="overflow-x-auto rounded-md border border-line bg-canvas px-3 py-2 font-mono text-xs text-content"
-                :class="{ 'whitespace-pre-wrap': wrap, 'break-words': wrap }"
+                class="overflow-x-auto rounded-md border border-line bg-canvas py-2 pl-3 font-mono text-xs text-content"
+                :class="{ 'whitespace-pre-wrap': wrap, 'break-words': wrap, 'pr-18': copyable, 'pr-3': !copyable }"
                 >{{ code }}</pre>
             <!-- `bg-canvas`, not transparent: it sits over the code surface; the block's right padding keeps text clear of it. -->
             <!-- The wrapper, not the button, carries `relative`: Button's root always sets it too, and class order, not source order, decides which one wins. -->

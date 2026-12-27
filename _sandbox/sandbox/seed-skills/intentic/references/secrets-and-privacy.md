@@ -77,7 +77,7 @@ desktop, a page in a sandbox browser or the owner's own browser. Each use is ask
 person there, so an offline or locked computer is a refusal to report. Typing into a window goes unasked only into a
 program on the secret's list (`secrets programs` reads and narrows it). `mcp__secrets__type_secret` takes
 `for: {site}` or `for: {program}` instead of a name, as `secrets want` does. `secrets ask` lets the owner keep a new
-secret there ("Keep it on my computer") when a computer's keyring answers.
+secret there ("Where it's kept" on its card) when a computer's keyring answers.
 
 ## The privacy shield
 

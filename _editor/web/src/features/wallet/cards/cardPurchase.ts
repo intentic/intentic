@@ -2,8 +2,8 @@ import { type CardRail, formatMoney } from "@intentic/sandbox-contract/protocol/
 import { t } from "@intentic/ui/i18n";
 import type { CardFact } from "../../../components/card/ChatCardFacts.vue";
 
-// ONE CARD PURCHASE AS AN ASK SHOWS IT: the chat's card offer (ChatCardOfferCard) and a card purchase the guardrails
-// queued (NeedQueuedCall) draw the same facts in the same words, from what the daemon read off the agent's ask
+// ONE CARD PURCHASE AS AN ASK SHOWS IT: the chat's card offer (ChatCardOfferCard) draws these facts, and a card purchase
+// the guardrails queued (NeedQueuedCall) says its amount the same way, from what the daemon read off the agent's ask
 // (sandbox-contract events/requests.ts CardOfferSchema, schemas/queued-need.ts). Pure.
 
 /** What both asks carry: the fields the owner's approval binds to, and what the card would take. */
@@ -28,9 +28,9 @@ const railWords = (rail: CardRail): string => (rail === `link` ? t(`wallet.purch
  * The merchant and the card, as facts in one column. The host is shown whole and first, the page in full under it: a
  * lookalike host is how the wrong shop gets paid, and the card's number goes to a page on that host and nowhere else.
  */
-export const purchaseFacts = (purchase: CardPurchase, { page = true }: { readonly page?: boolean } = {}): CardFact[] => [
+export const purchaseFacts = (purchase: CardPurchase): CardFact[] => [
     { key: `merchant`, label: t(`wallet.purchase.merchant`), value: purchase.merchantHost, mono: true },
-    ...(page ? [{ key: `page`, label: t(`wallet.purchase.page`), value: purchase.merchantUrl, mono: true }] : []),
+    { key: `page`, label: t(`wallet.purchase.page`), value: purchase.merchantUrl, mono: true },
     {
         key: `limit`,
         label: t(`wallet.purchase.limit`),

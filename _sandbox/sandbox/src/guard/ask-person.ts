@@ -2,7 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { needAnswerOf } from "@intentic/sandbox-contract/policy/guardrails/gate-card";
 import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { NeedAnswer, QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import type { AskedNeed, AskGate, GateCard, GateNeed } from "@intentic/sandbox-contract/schemas/queued-need";
+import type { AskedNeed, AskGate, GateCard, GateNeed, OutsideHop } from "@intentic/sandbox-contract/schemas/queued-need";
 import type { ParkedCards } from "../conversations/actor/parked-cards.js";
 import { guardrailSourceWords } from "../guardrails/guardrail-gates.js";
 import { type CliAnswer, refusalAnswer } from "../http/cli-answer.js";
@@ -10,7 +10,7 @@ import { opt } from "../opt.js";
 import { type Asked, type AskNo, askNo, type AskWords, declinedWords, neverWords, nowhereWords, unansweredWords } from "./ask-words.js";
 import { type CardDeps, cardRun, type LiveCard, streamRequest } from "./card-offers.js";
 import { type AskedCall, type CallWait, type GateNeedsDeps, type GateRaise, raiseNeed, reattachNeed } from "./queue/queued-asks.js";
-import { conversationTaintSource, taintWords } from "./turn-taint.js";
+import { conversationTaintSource, taintHops, taintWords } from "./turn-taint.js";
 
 /* ASKING A PERSON ABOUT ONE CALL, for every gate that does (a command, an install, a device command, a restart, a secret's
    host guard, a credential's release, an outward action, a gateway rule, a payment, a card purchase, a sandbox made, moved
@@ -121,13 +121,33 @@ const titleOf = (card: GateCard): string => {
     }
 };
 
+// Where the outside content that held it came from, hop by hop, for the card to draw: only where the guardrails' answer
+// came from it and the turn's source can be read.
+const outsideFromOf = (conversationId: string, rule: OwnersRule): OutsideHop[] | undefined => {
+    const source = rule.source === "outside" ? conversationTaintSource(conversationId) : undefined;
+    return source === undefined ? undefined : taintHops(source);
+};
+
 // The need a call raises: what the guardrails queue as its call, anything else as its card.
 const raiseOf = (ask: PersonAsk, question: Question, conversationId: string, rule: OwnersRule): GateRaise => {
     const queued = question.need?.();
     const about = { source: rule.source, ...opt("explain", question.explain), ...opt("loggedAt", question.loggedAt) };
     if (rule.rule === "queue" && queued !== undefined) {
         const { title, why, call, useCase, item } = queued;
-        return { title, why, subject: { ...about, kind: "queued", call, useCase, ...opt("item", item), because: becauseOf(conversationId, rule) } };
+        const because = becauseOf(conversationId, rule);
+        return {
+            title,
+            why,
+            subject: {
+                ...about,
+                kind: "queued",
+                call,
+                useCase,
+                ...opt("item", item),
+                because,
+                ...opt("outsideFrom", outsideFromOf(conversationId, rule)),
+            },
+        };
     }
     const card = drawnCard(ask, question);
     return {

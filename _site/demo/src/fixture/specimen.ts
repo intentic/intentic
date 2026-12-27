@@ -11,7 +11,7 @@ import { SEAT_OFF } from "../daemon/account/seatOff";
 import { seatsOff } from "../mode";
 import { SUPPORT_SWEEP_PATH } from "./browserShots";
 import { KEY_EXPIRE_PROGRAM, SOFT_DELETES_JOBS, SOFT_E2E_JOB, SOFT_TYPECHECK_JOB } from "./fleet";
-import { queuedCard, queuedDelete } from "./needs";
+import { queuedCard, queuedDelete, queuedPayment, queuedRelayed } from "./needs";
 import { SPECIMEN_APP_PAGE, SPECIMEN_PAGE } from "./pages";
 import { SPECIMEN_PAGES_TURN } from "./specimenPages";
 
@@ -777,9 +777,31 @@ const messages: TranscriptRow[] = [
         need: {
             id: `need-spec-secret`,
             conversationId: SPECIMEN_CHAT_ID,
-            subject: { kind: `secret`, name: `NPM_TOKEN`, where: `the publish step of scripts/release.sh`, hint: `starts with npm_` },
+            subject: {
+                kind: `secret`,
+                name: `NPM_TOKEN`,
+                where: `the publish step of scripts/release.sh`,
+                hint: `starts with npm_`,
+                link: `https://www.npmjs.com/settings/acme/tokens`,
+                hosts: [`www.npmjs.com`, `npmjs.com`],
+            },
             title: `The NPM_TOKEN secret`,
             why: `to dry-run the publish step the install script ends with`,
+            status: `open`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR,
+        },
+    },
+    // One whose stored value is refused, given again as a file with lines and named no host.
+    {
+        role: `notice`,
+        text: `A new value for DEPLOY_SSH_KEY`,
+        need: {
+            id: `need-spec-secret-replace`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: { kind: `secret`, name: `DEPLOY_SSH_KEY`, where: `ssh to staging.acme.dev as deploy`, replace: true, multiline: true },
+            title: `A new value for DEPLOY_SSH_KEY`,
+            why: `staging.acme.dev answered "Permission denied (publickey)" three times, and the key's comment names the old laptop: the host was rebuilt last week and only takes the key made since`,
             status: `open`,
             createdAt: Date.now() - HOUR,
             updatedAt: Date.now() - HOUR,
@@ -878,6 +900,8 @@ const messages: TranscriptRow[] = [
     // flaky-signup agent is waiting on, drawn live from the needs fixture so answering it here settles it in place, then
     // a secret send allowed and spent, and a payment over the cap declined with a word back.
     { role: `notice`, text: `Run this on ada-air?`, need: queuedDelete(Date.now()) },
+    { role: `notice`, text: `Run this on ada-pc?`, need: queuedRelayed(Date.now()) },
+    { role: `notice`, text: `Pay $3.20 to api.weatherkit.dev?`, need: queuedPayment(Date.now()) },
     { role: `notice`, text: `Pay 4.99 EUR by card at shop.acme.dev?`, need: queuedCard(Date.now()) },
     {
         role: `notice`,

@@ -48,7 +48,7 @@ const lead = computed(() => Boolean(need.value?.why) || unattended.value || allo
         <!-- Waiting: the case for it, then the kind's own way of saying yes. -->
         <template v-if="open">
             <div v-if="lead" class="chat-card-body flex flex-col gap-1.5">
-                <ChatAgentCase v-if="need.why" :text="need.why" />
+                <ChatAgentCase v-if="need.why" :text="need.why" clamp />
                 <span v-if="unattended" class="text-2xs text-subtle">{{ t(`needs.card.unattended`) }}</span>
                 <span v-if="allowed" class="flex items-center gap-1.5 text-2xs text-muted">
                     <Icon name="check" aria-hidden="true" class="shrink-0 text-success" />{{ t(`needs.card.orgAllowed`) }}

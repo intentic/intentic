@@ -2,7 +2,19 @@ import { createHash } from "node:crypto";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { isOpenNeed, type Need, type QueuedCall as ShownCall, type QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { type AskedNeed, type AskGate, type GateNeed, GateNeedSchema, isGateNeed, QUEUED_IN_MAX, QUEUED_TEXT_MAX, QUEUED_WHERE_MAX, type StandingReach } from "@intentic/sandbox-contract/schemas/queued-need";
+import {
+    type AskedNeed,
+    type AskGate,
+    type GateNeed,
+    GateNeedSchema,
+    isGateNeed,
+    OUTSIDE_HOPS_MAX,
+    type OutsideHop,
+    QUEUED_IN_MAX,
+    QUEUED_TEXT_MAX,
+    QUEUED_WHERE_MAX,
+    type StandingReach,
+} from "@intentic/sandbox-contract/schemas/queued-need";
 import { opt } from "../../opt.js";
 import { type Asked, askNo, type AskWords, declinedWords, queuedWords, unansweredWords, waitingWords } from "../ask-words.js";
 
@@ -182,6 +194,22 @@ const shownOf = (call: ShownCall): ShownCall => {
     }
 };
 
+// Where outside content came from, cut to what a need carries; a hop with nothing to name drops the chain, which `because`
+// still says in words.
+const hopsOf = (hops: readonly OutsideHop[] | undefined): OutsideHop[] | undefined => {
+    const cut = hops
+        ?.slice(0, OUTSIDE_HOPS_MAX)
+        .map((hop): OutsideHop =>
+            hop.kind === "conversation"
+                ? { kind: "conversation", handle: clip(hop.handle, 200) }
+                : hop.kind === "runtime"
+                  ? { kind: "runtime", runtime: clip(hop.runtime, 200) }
+                  : { kind: "source", words: clip(hop.words, 400) },
+        );
+    const named = (hop: OutsideHop): boolean => (hop.kind === "conversation" ? hop.handle : hop.kind === "runtime" ? hop.runtime : hop.words) !== "";
+    return cut === undefined || cut.length === 0 || !cut.every(named) ? undefined : cut;
+};
+
 // The call as a need carries it: cut to size (`clipped` where its text was), so the stored need always reads back.
 const carried = (call: AskedCall, drafted: GateRaise["subject"], key: string): GateNeed => {
     const { call: shown } = drafted;
@@ -200,7 +228,12 @@ const carried = (call: AskedCall, drafted: GateRaise["subject"], key: string): G
         standing: call.standing,
         ...opt("call", shown === undefined ? undefined : shownOf(shown)),
         ...(drafted.kind === "queued"
-            ? { because: clip(drafted.because, 600), ...opt("item", drafted.item === undefined ? undefined : clip(drafted.item, 400)), ...opt("clipped", clipped ? true : undefined) }
+            ? {
+                  because: clip(drafted.because, 600),
+                  ...opt("item", drafted.item === undefined ? undefined : clip(drafted.item, 400)),
+                  ...opt("clipped", clipped ? true : undefined),
+                  ...opt("outsideFrom", hopsOf(drafted.outsideFrom)),
+              }
             : {}),
         ...opt("explain", drafted.explain === undefined ? undefined : clip(drafted.explain, 2000)),
         key,

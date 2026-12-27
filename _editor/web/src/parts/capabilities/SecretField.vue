@@ -49,6 +49,10 @@ const opened = value.value;
 const { set } = useSecrets();
 const setCapabilitySecret = useCapabilitySecret();
 const show = ref(false);
+// What it is a field for, whatever the placeholder says: a placeholder may only describe a good value.
+const named = computed(() =>
+    props.secretKey === `` && props.placeholder !== undefined ? props.placeholder : t(`capabilities.secretField.pasteValue`, { secretKey: props.secretKey }),
+);
 // The write is the secret's, in the operations ledger: a field drawn again mid-write finds its Save still held, and one
 // drawn after a refusal still says why. The value itself stays in this field and goes nowhere else.
 const write = useOperation(() => `secrets/${props.capabilityId ?? `env`}/${props.secretKey}`);
@@ -100,39 +104,44 @@ const onEnter = (event: KeyboardEvent): void => {
 <template>
     <div class="flex min-w-0 flex-col gap-1.5">
         <div class="flex min-w-0 flex-wrap items-start gap-2">
-            <textarea
-                v-if="multiline"
-                v-model="value"
-                rows="4"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                :placeholder="placeholder ?? t(`capabilities.secretField.pasteValue`, { secretKey })"
-                :aria-label="placeholder ?? t(`capabilities.secretField.pasteValue`, { secretKey })"
-                :class="[ui.input({ size: `sm` }, 'min-w-0 flex-1 basis-40 resize-y font-mono'), show ? '' : 'blur-mask focus:blur-none']"
-                @keydown.ctrl.enter="onEnter"
-                @keydown.meta.enter="onEnter"
-            ></textarea>
-            <input
-                v-else
-                v-model="value"
-                :type="show ? 'text' : 'password'"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                :placeholder="placeholder ?? t(`capabilities.secretField.pasteValue`, { secretKey })"
-                :aria-label="placeholder ?? t(`capabilities.secretField.pasteValue`, { secretKey })"
-                :class="ui.input('min-w-0 flex-1 basis-40')"
-                @keydown.enter="onEnter"
-            />
-            <div class="flex max-w-full flex-wrap items-center gap-2">
-                <Button
-                    tier="quiet"
+            <!-- Its show/hide stands in the field, as every masked field's does. -->
+            <span class="relative flex min-w-0 flex-1 basis-40">
+                <textarea
+                    v-if="multiline"
+                    v-model="value"
+                    rows="4"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    :placeholder="placeholder ?? named"
+                    :aria-label="named"
+                    :class="[ui.input({ size: `sm` }, `w-full resize-y pr-9 font-mono`), show || value === `` ? `` : `blur-mask focus:blur-none`]"
+                    @keydown.ctrl.enter="onEnter"
+                    @keydown.meta.enter="onEnter"
+                ></textarea>
+                <input
+                    v-else
+                    v-model="value"
+                    :type="show ? `text` : `password`"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    :placeholder="placeholder ?? named"
+                    :aria-label="named"
+                    :class="ui.input({}, `w-full text-ellipsis pr-9`)"
+                    @keydown.enter="onEnter"
+                />
+                <button
+                    type="button"
+                    :class="ui.iconButton({}, `absolute right-1.5`, multiline ? `top-1` : `top-1/2 -translate-y-1/2`)"
                     :aria-label="show ? t(`capabilities.words.hideValue`) : t(`capabilities.secretField.showValue`)"
+                    :aria-pressed="show"
                     @click="show = !show"
                 >
-                    <template #icon><Icon :name="show ? 'eye-slash' : 'eye'" /></template>
-                </Button>
+                    <Icon :name="show ? `eye-slash` : `eye`" class="text-xs" />
+                </button>
+            </span>
+            <div v-if="!collect || cancellable" class="flex max-w-full flex-wrap items-center gap-2">
                 <Button tier="accent" v-if="!collect" :label="t(`ui.action.save`)" :disabled="!canSave" :loading="saving" @click="save">
                     <template #icon><Icon name="check" /></template>
                 </Button>

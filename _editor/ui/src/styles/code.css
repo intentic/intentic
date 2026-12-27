@@ -14,9 +14,9 @@
         line-height: 1rem;
     }
 
-/* ROOM FOR THE COPY BUTTON, which sits ON the block rather than in a row above it (see Code.vue). */
-    .ui-code.ui-code-copyable .shiki,
-    .ui-code.ui-code-copyable pre {
+/* ROOM FOR THE COPY BUTTON, which sits ON the block rather than in a row above it. The plain <pre> takes the same room as a
+   utility (Code.vue's `pr-18`), since its own padding is one and would outrank this layer. */
+    .ui-code.ui-code-copyable .shiki {
         padding-right: calc(var(--spacing) * 18);
     }
 

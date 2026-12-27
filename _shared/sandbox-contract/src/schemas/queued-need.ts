@@ -182,6 +182,26 @@ const askedAbout = {
         .describe("The owner's approval of this payment on the platform (api `wallet.approve`), which their yes carried; the payment it releases spends it."),
 };
 
+// (2026-12-27) Where the outside content a turn took in came from, hop by hop, nearest first: the conversations whose
+// messages carried it, then where it first came in. The same chain `because` says in words (guard/turn-taint.ts
+// `taintWords`), so the card can draw it rather than quote a sentence that grows a clause per hop.
+export const OUTSIDE_HOPS_MAX = 8;
+export const OutsideHopSchema = z.discriminatedUnion("kind", [
+    z.object({
+        kind: z.literal("conversation"),
+        handle: z.string().min(1).max(200).describe("Another conversation whose message carried it, by its handle."),
+    }),
+    z.object({
+        kind: z.literal("runtime"),
+        runtime: z.string().min(1).max(200).describe("A subagent's report from a runtime with no permission rules of its own."),
+    }),
+    z.object({
+        kind: z.literal("source"),
+        words: z.string().min(1).max(400).describe("Where it first came in, in the words a person reads: `a fetched web page`, a tool's name."),
+    }),
+]);
+export type OutsideHop = z.infer<typeof OutsideHopSchema>;
+
 export const QueuedNeedSchema = z.object({
     kind: z.literal("queued"),
     call: QueuedCallSchema,
@@ -196,6 +216,14 @@ export const QueuedNeedSchema = z.object({
         .string()
         .max(600)
         .describe("Why it was queued rather than run, in the daemon's words: `this turn took in outside content (a fetched web page)`, `$12.50 is above the owner's cap for payments made unasked`."),
+    outsideFrom: z
+        .array(OutsideHopSchema)
+        .min(1)
+        .max(OUTSIDE_HOPS_MAX)
+        .optional()
+        .describe(
+            "Where the outside content that held it came from, nearest first, where `source` is outside and the turn's source could be read. Absent on one queued before 2026-12-27.",
+        ),
     gate: AskGateSchema.optional().describe("The gate that asked. Absent on one from a sandbox older than this field, whose `call` names it."),
     words: AskWordsSchema.optional().describe("What the gate says of the call, for the words its answer reaches the agent in. Absent as `gate` is."),
     ...askedAbout,

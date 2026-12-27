@@ -40,7 +40,7 @@ const decline = async (): Promise<void> => {
         <ChatCardFacts :facts="[{ key: `approvers`, label: t(`chat.cardFacts.approvers`), value: subject.approvers.join(`, `) }]" />
         <div v-if="mayAnswer" class="flex flex-wrap items-center gap-2">
             <ChatDecisionButton tone="primary" icon="unlock" :disabled="busy" @click="release">{{ t(`needs.release.release`) }}</ChatDecisionButton>
-            <ChatDecisionButton tone="secondary" icon="times" :disabled="busy" @click="decline">{{ t(`needs.card.notNow`) }}</ChatDecisionButton>
+            <ChatDecisionButton tone="quiet" :disabled="busy" @click="decline">{{ t(`needs.card.notNow`) }}</ChatDecisionButton>
         </div>
         <Notice v-if="notice" :of="notice" />
     </div>

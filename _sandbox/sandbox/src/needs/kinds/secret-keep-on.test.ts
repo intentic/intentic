@@ -7,8 +7,8 @@ import { secretsSliceFake } from "../../secrets/secrets-slice.testing.js";
 import { NeedRefusal } from "../../seams/gates/need-refusal.js";
 import { keepOnDevice } from "./secret-keep-on.js";
 
-// "Keep it on my computer" from a secret need's card: the value goes sealed to that computer's keyring inbox and nothing
-// is stored here, and a computer that cannot take it is refused before anything is sent, saying why.
+// "Where it's kept" on a secret need's card, a computer picked: the value goes sealed to that computer's keyring inbox
+// and nothing is stored here, and a computer that cannot take it is refused before anything is sent, saying why.
 
 const hubWith = (online: boolean, features: DeviceFacts["features"]): Services["hostHub"] =>
     unstubbed<Services["hostHub"]>("hostHub", {

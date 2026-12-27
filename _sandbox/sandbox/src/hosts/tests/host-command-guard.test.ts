@@ -5,7 +5,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { ASKED_IN, askHarness, noTo, personGateCases, queuedGateCases, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import { permissionAnswered } from "../../conversations/asks/ask-calls.js";
-import { createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { createTurnTaint, NO_TAINT, peerTaintSource, publishTurnTaint } from "../../guard/turn-taint.js";
 import { sealOutside } from "../../guard/outside-results.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { QUEUED_IN_MAX, QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
@@ -286,11 +286,30 @@ describe("the owner's guardrails", () => {
                 loggedAt: recorded[0]?.at,
             },
         });
+        expect(need?.subject).toMatchObject({ outsideFrom: [{ kind: "source", words: "a fetched web page" }] });
+        // The judge is off in these tests: its sentence would only say so, which tells the owner nothing of the call.
+        expect(need?.subject).not.toHaveProperty("explain");
         expect(h.raised()).toEqual([]);
         expect(recorded).toEqual([expect.objectContaining({ outcome: "queued" })]);
         await h.approve(need?.id ?? "");
         expect(answers).toEqual([{ answer: "allowed", outcome: "queued" }]);
         expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+    });
+
+    it("a delete queued after messages from other conversations carries the chain hop by hop, nearest first, for the card to draw", async () => {
+        await setGuardrails(COMFORT);
+        taint(peerTaintSource("mirror-ja45", peerTaintSource("fawn-8r92", "shell-fetch")));
+        await judgeHostCommand(services, guards, ASKED);
+        const [need] = await h.all();
+        expect(need?.subject).toMatchObject({
+            because:
+                "this turn took in outside content (a message from another conversation, `mirror-ja45`, which had taken in a message from another conversation, `fawn-8r92`, which had taken in shell-fetch)",
+            outsideFrom: [
+                { kind: "conversation", handle: "mirror-ja45" },
+                { kind: "conversation", handle: "fawn-8r92" },
+                { kind: "source", words: "shell-fetch" },
+            ],
+        });
     });
 
     describe("a queued delete", () => {

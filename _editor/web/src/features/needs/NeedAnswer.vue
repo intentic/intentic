@@ -22,7 +22,7 @@ import NeedInstructionBody from "./NeedInstructionBody.vue";
 import NeedPhoneRulesBody from "./phone-rules/NeedPhoneRulesBody.vue";
 import NeedQueuedBody from "./queued/NeedQueuedBody.vue";
 import NeedReleaseBody from "./NeedReleaseBody.vue";
-import NeedSecretBody from "./NeedSecretBody.vue";
+import NeedSecretBody from "./secret/NeedSecretBody.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 

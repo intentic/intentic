@@ -27,7 +27,15 @@ export { isNeedId, NEED_ID_PREFIX, NEED_KINDS, type NeedKind, NeedKindSchema } f
 export { REDIRECT_WORDS_MAX, type RedirectNeed, RedirectNeedSchema } from "./redirect-need.js";
 export { type ClaimNeed, ClaimNeedSchema } from "./claim-need.js";
 export { type RouteNeed, RouteNeedSchema } from "./route-need.js";
-export { QUEUED_GATES, type QueuedCall, QueuedCallSchema, type QueuedGate, type QueuedNeed, QueuedNeedSchema } from "./queued-need.js";
+export {
+    type OutsideHop,
+    QUEUED_GATES,
+    type QueuedCall,
+    QueuedCallSchema,
+    type QueuedGate,
+    type QueuedNeed,
+    QueuedNeedSchema,
+} from "./queued-need.js";
 
 // `working` is a yes still being carried out: a connection whose form is open, an overlay approved but not yet built.
 export const NeedStatusSchema = z
@@ -414,8 +422,9 @@ export const NeedReleaseInputSchema = NeedIdParamSchema.extend({
 });
 export const NeedSecretInputSchema = NeedIdParamSchema.extend({
     value: z.string().min(1).max(64_000).describe("The secret's value. Stored, never echoed, never written into a transcript."),
-    // "Keep it on my computer": the value is sealed to that computer's keyring inbox (schemas/keyring.ts) and kept there,
-    // and this sandbox holds a pointer to it; nothing is stored here. Absent: stored in the sandbox, as before.
+    // A computer picked under "Where it's kept": the value is sealed to that computer's keyring inbox
+    // (schemas/keyring.ts) and kept there, and this sandbox holds a pointer to it; nothing is stored here. Absent: stored
+    // in the sandbox, as before.
     keepOn: z
         .object({
             device: z.string().min(1).describe("Which computer's keyring keeps it, by its device card."),

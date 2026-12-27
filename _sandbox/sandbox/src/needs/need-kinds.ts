@@ -19,7 +19,7 @@ export type Resolved =
     | { readonly kind: "refused"; readonly code: string; readonly message: string }
     | { readonly kind: "raise"; readonly subject: NeedSubject; readonly title: string };
 
-// "Keep it on my computer" on a secret need's card (NeedSecretInputSchema `keepOn`): which computer's keyring keeps the
+// "Where it's kept" on a secret need's card (NeedSecretInputSchema `keepOn`): which computer's keyring keeps the
 // value, and how that keyring answers this sandbox for it.
 export type SecretKeepOn = NonNullable<z.infer<typeof NeedSecretInputSchema>["keepOn"]>;
 

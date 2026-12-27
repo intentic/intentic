@@ -1,6 +1,6 @@
 import type { Need, NeedAnswer } from "@intentic/sandbox-contract/schemas/needs";
 import type { GrantRevoke, StandingGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
-import { demoMode, demoQuiet, freshEdition } from "../mode";
+import { demoMode, demoQuiet, freshEdition, photographed } from "../mode";
 import { AWAITING_AGENT_ID, FEATURED_AGENT_ID } from "./fleet";
 import { phoneRulesAtStart } from "./phones/phoneRules";
 
@@ -26,6 +26,7 @@ export const queuedDelete = (now: number): Need => ({
         item: `ada-air`,
         source: `outside`,
         because: `this turn took in outside content (a fetched web page)`,
+        outsideFrom: [{ kind: `source`, words: `a fetched web page` }],
         explain: `Deletes the browsers Playwright downloaded on ada-air. They come back on the next install, but anything else kept in that folder is gone for good.`,
         key: `q-3f9a1c7e`,
         loggedAt: now - minutes(4),
@@ -56,8 +57,8 @@ export const queuedCard = (now: number): Need => ({
             limit: `5.24`,
         },
         useCase: `payments`,
-        source: `cap`,
-        because: `the owner's guardrails queue every payment`,
+        source: `posture`,
+        because: `the owner's guardrails hold payments for them by the sandbox's guardrail posture`,
         key: `q-7c2d9e1f`,
         loggedAt: now - minutes(9),
     },
@@ -65,6 +66,71 @@ export const queuedCard = (now: number): Need => ({
     status: `open`,
     createdAt: now - minutes(9),
     updatedAt: now - minutes(9),
+});
+
+// The transcript specimen's own conversation (specimen.ts SPECIMEN_CHAT_ID), named here rather than imported: specimen.ts
+// draws these needs as it loads.
+const SPECIMEN_CHAT = `cnv_transcript_specimen`;
+
+// A long command the owner's guardrails queued after outside content that reached this turn through two other
+// conversations: a message from one, which had taken in a message from another, which had fetched it in the shell. The
+// chain is drawn hop by hop on the card's hover card. Its environment and folder show under the command, since the yes is
+// kept for exactly them.
+const RELAYED_PROGRAM = [
+    `cd /tmp/e2e && cp ~/acme/e2e/runner.mjs runner.mjs && cp ~/acme/e2e/seed.sql seed.sql && chmod +x runner.mjs`,
+    `&& rm -rf out/logs out/profile && echo "== first start: seed" && SCRIPT=runner.mjs timeout 60 ./go.sh with /tmp/e2e/seed.sql seed;`,
+    `echo "== second start: checkout" && SCRIPT=runner.mjs timeout 50 ./go.sh with /tmp/e2e/seed.sql checkout;`,
+    `grep -i -E 'error|timeout|refused' out/log | grep -v -E 'retry|warn' | tail -n 40`,
+].join(` `);
+export const queuedRelayed = (now: number): Need => ({
+    id: `need-q2relay`,
+    conversationId: SPECIMEN_CHAT,
+    subject: {
+        kind: `queued`,
+        call: { gate: `device-command`, device: `ada-pc`, program: RELAYED_PROGRAM, how: `command`, in: `wsl:Ubuntu`, cwd: `/home/ada/acme` },
+        useCase: `devices.commands`,
+        item: `ada-pc`,
+        source: `outside`,
+        because: `this turn took in outside content (a message from another conversation, \`otter-k2m4\`, which had taken in a message from another conversation, \`heron-7qp1\`, which had taken in shell-fetch)`,
+        outsideFrom: [
+            { kind: `conversation`, handle: `otter-k2m4` },
+            { kind: `conversation`, handle: `heron-7qp1` },
+            { kind: `source`, words: `shell-fetch` },
+        ],
+        key: `q-2b8e4d6a`,
+        loggedAt: now - minutes(3),
+    },
+    title: `Run this on ada-pc?`,
+    status: `open`,
+    createdAt: now - minutes(3),
+    updatedAt: now - minutes(3),
+});
+
+// A paid API call above the owner's cap for payments made unasked: the amount on the yes, who it pays whole beside it.
+export const queuedPayment = (now: number): Need => ({
+    id: `need-q5pay`,
+    conversationId: SPECIMEN_CHAT,
+    subject: {
+        kind: `queued`,
+        call: {
+            gate: `payment`,
+            amountUsd: `3.20`,
+            payTo: `0x4b7aE91c0d2F3a5B6c7D8e9F0a1B2c3D4e5F6a7b`,
+            host: `api.weatherkit.dev`,
+            network: `base`,
+            method: `GET`,
+            url: `https://api.weatherkit.dev/v2/history?lat=52.23&lon=21.01&days=90`,
+        },
+        useCase: `payments`,
+        source: `cap`,
+        because: `$3.20 is above the owner's cap for payments made unasked`,
+        key: `q-5e1a7c3b`,
+        loggedAt: now - minutes(1),
+    },
+    title: `Pay $3.20 to api.weatherkit.dev?`,
+    status: `open`,
+    createdAt: now - minutes(1),
+    updatedAt: now - minutes(1),
 });
 
 // What an agent asks to change on a phone past what it may change by itself: longer videos, no scrolling rule, one app
@@ -110,6 +176,7 @@ const seed = (now: number): Need[] => [
             where: `the server-side Stripe client in web/api/checkout.ts`,
             link: `https://dashboard.stripe.com/test/apikeys`,
             hint: `starts with sk_test_`,
+            hosts: [`api.stripe.com`, `files.stripe.com`],
         },
         title: `The STRIPE_SECRET_KEY secret`,
         why: `to create the Checkout session from the API route and test it against Stripe's test mode`,
@@ -178,6 +245,8 @@ const seed = (now: number): Need[] => [
     },
     queuedDelete(now),
     queuedCard(now),
+    // The specimen's own, where its conversation is served (dev only: board/roster.ts).
+    ...(import.meta.env.DEV && !photographed && demoMode.id !== `hero` ? [queuedRelayed(now), queuedPayment(now)] : []),
 ];
 
 let needs: Need[] | undefined;

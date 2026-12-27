@@ -238,12 +238,14 @@ interface WouldAsk {
     readonly at: number;
     readonly matches: ReturnType<typeof matchCommand>;
     readonly verdict: SafetyVerdict;
+    // Whether the judge weighed it: at "off" its sentence only says it did not, which tells the owner nothing of the call.
+    readonly judged: boolean;
     readonly asksAlways: boolean;
     readonly logged: Parameters<typeof recorder>[2];
 }
 
 // The question the owner answers about one command, and what deciding it leaves in the safety log.
-const questionOf = (services: Services, { input, at, matches, verdict, asksAlways, logged }: WouldAsk): Question => {
+const questionOf = (services: Services, { input, at, matches, verdict, judged, asksAlways, logged }: WouldAsk): Question => {
     const { machine, kind, admin } = input;
     const item = services.hosts.cardFor(machine);
     // The log's row for the call, which says why nobody was asked where it was let through.
@@ -256,7 +258,7 @@ const questionOf = (services: Services, { input, at, matches, verdict, asksAlway
         recorder(services, at, logged)(how === "asked" || how === "queued" ? how : "refused");
     };
     return {
-        explain: verdict.sentence,
+        ...opt("explain", judged ? verdict.sentence : undefined),
         // Card names the machine in its title: routine in a container, irreversible on somebody's actual laptop.
         card: {
             kind: "permission",
@@ -317,7 +319,7 @@ const judgedCommand = async (
         recorder(services, at, logged)("refused");
         return { refuse: `Refused: ${verdict.sentence} Your owner's safety policy does not allow this on "${input.machine}".` };
     }
-    return questionOf(services, { input, verdict, logged, ...call });
+    return questionOf(services, { input, verdict, judged: judging !== "off", logged, ...call });
 };
 
 // Judges one command headed for `machine`; undefined forwards it, a refusal answers the agent and never touches the
