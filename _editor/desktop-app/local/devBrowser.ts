@@ -6,6 +6,7 @@ import type {
     LocalBrowserAgents,
     LocalBrowserAsk,
     LocalBrowserAsking,
+    LocalBrowserBeside,
     LocalBrowserCut,
     LocalBrowserExtension,
     LocalBrowserPlace,
@@ -320,10 +321,10 @@ const arrive = (id: number, url: string, step = false): void => {
     }, 600);
 };
 
-const open = (url: string | undefined, beside?: number): void => {
+const open = (url: string | undefined, beside?: LocalBrowserBeside): void => {
     const id = next++;
     const tabs = [...state.tabs, { id, url: ``, loading: false, back: false, forward: false }];
-    state = { ...state, tabs: [...(beside === undefined ? tabs : broughtBeside(tabs, id, beside, `right`, () => next++))], active: id };
+    state = { ...state, tabs: [...(beside === undefined ? tabs : broughtBeside(tabs, id, beside.by, beside.side, () => next++))], active: id };
     if (url !== undefined) {
         arrive(id, url);
     }
@@ -413,18 +414,21 @@ const load = (id: number, loading: boolean): void => {
 // screen to load, `?slow` seconds of it.
 const EDITOR = `https://app.intentic.dev`;
 const slow = new Set<number>();
-const goInto = (path: string): void => {
+const goInto = (path: string, beside?: LocalBrowserBeside): void => {
     const url = new URL(path, EDITOR);
     const sandbox = url.searchParams.get(`sandbox`) ?? /^\/s\/([^/]+)/u.exec(url.pathname)?.[1];
     const app = url.searchParams.get(`app`);
     const there = state.tabs.find((tab) => tab.sandbox === sandbox && (app === null ? tab.drawn === `editor` : tab.url === url.href));
     const isNew = state.tabs.some((tab) => tab.id === state.active && tab.url === ``);
     if (there === undefined && !isNew) {
-        open(undefined);
+        open(undefined, beside);
     }
     const id = there?.id ?? state.active;
     if (id === null) {
         return;
+    }
+    if (there !== undefined && beside !== undefined) {
+        setTabs(broughtBeside(state.tabs, id, beside.by, beside.side, () => next++));
     }
     state = { ...state, active: id };
     if (app !== null) {
@@ -478,7 +482,7 @@ const pinSandbox = (sandbox: string, pinned: boolean): void => {
 const act = (asked: LocalBrowserAct): void => {
     switch (asked.do) {
         case `sandbox`:
-            goInto(asked.path);
+            goInto(asked.path, asked.beside);
             break;
         case `bar`:
             pressBar(asked.id, asked.item);
@@ -568,12 +572,26 @@ const act = (asked: LocalBrowserAct): void => {
     tell();
 };
 
-// The frame less its cuts, as the app cuts a webview: each an outline of its own that the even-odd rule leaves out.
+// The frame less its cuts, as the app cuts a webview. The even-odd rule leaves an outline out, and would have back in what two
+// of them share: that is an outline again, and out.
+const sharedBy = (one: LocalBrowserCut, other: LocalBrowserCut): LocalBrowserCut => {
+    const [x, y] = [Math.max(one.x, other.x), Math.max(one.y, other.y)];
+    const [right, bottom] = [Math.min(one.x + one.width, other.x + other.width), Math.min(one.y + one.height, other.y + other.height)];
+    const [width, height] = [right - x, bottom - y];
+    return { x, y, width, height, round: [one, other].find((cut) => cut.width === width && cut.y + cut.height === bottom)?.round ?? 0 };
+};
 const outlineOf = (at: LocalBrowserPlace, cuts: readonly LocalBrowserCut[]): string => {
-    const holes = cuts.map(({ x, y, width, height, round }) => {
+    const all: LocalBrowserCut[] = [];
+    for (const cut of cuts) {
+        all.push(cut, ...all.map((one) => sharedBy(one, cut)).filter(({ width, height }) => width > 0 && height > 0));
+    }
+    const holes = all.map(({ x, y, width, height, round }) => {
         const r = Math.min(round, width / 2, height / 2);
-        const corner = (dx: number, dy: number): string => `a${r} ${r} 0 0 1 ${dx} ${dy}`;
-        return `M${x - at.x + r} ${y - at.y}h${width - 2 * r}${corner(r, r)}v${height - 2 * r}${corner(-r, r)}h${2 * r - width}${corner(-r, -r)}v${2 * r - height}${corner(r, -r)}z`;
+        // One that hangs in from above has no corners there.
+        const head = y > at.y ? r : 0;
+        const corner = (by: number, dx: number, dy: number): string => `a${by} ${by} 0 0 1 ${dx * by} ${dy * by}`;
+        const [across, down] = [width - 2 * r, height - r - head];
+        return `M${x - at.x + head} ${y - at.y}h${width - 2 * head}${corner(head, 1, 1)}v${down}${corner(r, -1, 1)}h${-across}${corner(r, -1, -1)}v${-down}${corner(head, 1, -1)}z`;
     });
     return `path(evenodd, "M0 0h${at.width}v${at.height}h${-at.width}z${holes.join(``)}")`;
 };

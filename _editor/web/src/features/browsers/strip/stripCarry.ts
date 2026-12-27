@@ -124,9 +124,9 @@ export interface StripCarry {
 
 // The pointer's from here on, wherever it goes: over a page laid beside the strip too, which would hear it otherwise. One
 // let go of meanwhile is nobody's to hold.
-const hold = (strip: HTMLElement | null | undefined, { pointerId }: PointerEvent): void => {
+export const holdPointer = (holder: HTMLElement | null | undefined, { pointerId }: PointerEvent): void => {
     try {
-        strip?.setPointerCapture(pointerId);
+        holder?.setPointerCapture(pointerId);
     } catch {
         // The release itself is on its way.
     }
@@ -191,7 +191,7 @@ export function useStripCarry(options: StripCarryOptions): StripCarry {
             }
             now.run = run;
             now.to = run.from;
-            hold(options.strip(), event);
+            holdPointer(options.strip(), event);
         }
         settle(now);
         now.to = slotOnceAt(now.run, dxOf(now));

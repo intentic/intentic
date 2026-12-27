@@ -2,15 +2,18 @@ import { shallowRef } from "vue";
 import type { LocalBrowserAct } from "../../../app/environments/localHost";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import type { StripTab } from "../../../features/browsers/stripTab";
+import type { OpenFace } from "../opener/openThings";
 import { isOutside, type Landing } from "./splitLayout";
 
 /* A TAB DRAGGED OFF THE STRIP (2026-12-26). Over the page it is shown where it would stand beside what is there, and let go it
    does; past the window's edge it goes to whichever window or monitor is there, or to a new one. Anywhere else it stays
    where it was, and on the strip it has never left. No window follows the pointer: until then one did, and left a tab behind
-   that switched nothing. */
+   that switched nothing. What is dragged out of the + (opener/useOpening.ts) is shown the same way. */
 
 export interface Carried {
-    readonly tab: StripTab;
+    /** The tab it is; none for what is not open yet. */
+    readonly id: number | undefined;
+    readonly face: OpenFace;
     readonly x: number;
     readonly y: number;
 }
@@ -19,7 +22,7 @@ export interface Carried {
 export const useTabCarry = (landing: () => Landing | undefined, act: (asked: LocalBrowserAct) => void) => {
     const carried = shallowRef<Carried>();
     const carrier: StripCarrier<StripTab> = {
-        over: (tab, { x, y }) => (carried.value = { tab, x, y }),
+        over: (tab, { x, y }) => (carried.value = { id: Number(tab.id), face: tab, x, y }),
         back: () => (carried.value = undefined),
         drop: ({ id }, { x, y }) => {
             const lands = landing();

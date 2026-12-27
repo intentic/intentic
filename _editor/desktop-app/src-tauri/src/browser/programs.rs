@@ -4,8 +4,11 @@
 //! any other: in front it has the place under the strip, or its pane of a split; behind another it is out of sight.
 //!
 //! What opens by itself never takes the screen from something else: it comes to the front only beside what it is of.
+//!
+//! An app of a sandbox on this computer is asked for by its page (editor.rs), which goes once its window is there. Asked for
+//! side by side with something, that is where the window comes to stand.
 
-use super::tabs::{Program, Tab};
+use super::tabs::{Drawn, Program, Tab};
 use super::{changed, focus_front, moving, screen, Browser, Host};
 use crate::seams::Standing;
 use tauri::{AppHandle, Manager};
@@ -31,12 +34,36 @@ fn may_front(host: &Host, sandbox: Option<&str>) -> bool {
     })
 }
 
+/// The page of an app of `sandbox`'s that stands side by side with something in front of `host`: it only waits there for the
+/// window. Pure.
+fn waiting(host: &Host, sandbox: Option<&str>) -> Option<u32> {
+    let front = host.front();
+    let is_its = |id: &u32| {
+        host.tabs.get(*id).is_some_and(|tab| {
+            tab.drawn == Some(Drawn::App) && sandbox.is_some() && tab.sandbox.as_deref() == sandbox
+        })
+    };
+    front
+        .iter()
+        .copied()
+        .find(is_its)
+        .filter(|_| front.len() > 1)
+}
+
 /// Puts `window` in a tab of `host` numbered `id`, in front where it was `asked` for or may be. Whether it is. Pure.
 fn put(host: &mut Host, id: u32, window: &Window, asked: bool) -> bool {
     let tab = Tab {
         sandbox: window.sandbox.clone(),
         ..Tab::standing(id, window.program, window.window, &window.title)
     };
+    if let Some(page) = waiting(host, window.sandbox.as_deref()) {
+        host.tabs.relieve(page, tab);
+        if asked {
+            host.tabs.select(id);
+        }
+        host.stage.turned();
+        return host.tab() == Some(id);
+    }
     let front = asked || may_front(host, window.sandbox.as_deref());
     let new = host.tab().and_then(|front| host.tabs.get(front));
     let new = new.filter(|new| new.url.is_empty()).map(|new| new.id);
@@ -198,6 +225,7 @@ pub(super) fn laid(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tabs::Side;
     use super::*;
 
     fn game(sandbox: Option<&str>) -> Window {
@@ -237,6 +265,29 @@ mod tests {
         assert!(put(&mut host, 2, &game(Some("box-a")), false));
         assert_eq!((host.tab(), host.tabs.list().len()), (Some(2), 1));
         assert_eq!(tab_with(&host, 41), Some(2));
+    }
+
+    #[test]
+    fn an_app_asked_for_side_by_side_has_its_window_there() {
+        let app = |id: u32| {
+            let its = Some("box-a".to_string());
+            Tab::drawn(id, "https://app.test/", Drawn::App, its)
+        };
+        let mut host = on("https://news.test/", None);
+        host.tabs.open(app(2));
+        host.tabs.join(2, 1, Side::Right, 90);
+        assert!(put(&mut host, 3, &game(Some("box-a")), false));
+        assert_eq!((host.tab(), host.front()), (Some(3), vec![1, 3]));
+        // Back to reading meanwhile, the person is not taken from it.
+        let mut host = on("https://news.test/", None);
+        host.tabs.open(app(2));
+        host.tabs.join(2, 1, Side::Right, 90);
+        host.tabs.select(1);
+        assert!(!put(&mut host, 3, &game(Some("box-a")), false));
+        assert_eq!((host.tab(), host.front()), (Some(1), vec![1, 3]));
+        // One of another sandbox's has nothing waiting there.
+        assert!(!put(&mut host, 4, &game(Some("box-b")), false));
+        assert_eq!(host.front(), vec![1, 3]);
     }
 
     #[test]

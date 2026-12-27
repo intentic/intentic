@@ -1,5 +1,5 @@
 <!-- THE STRIP OF INTENTIC BROWSER: what is open, and nothing else. A website, a sandbox and an app of one are each a tab; the
-     sandboxes that are not open are found on a new tab (newTab/NewTab.vue), and what waits in them is counted on the +. At
+     sandboxes that are not open are found under the + (opener/OpenPanel.vue), and what waits in them is counted on it. At
      the right this computer and its reader (StripEnd.vue). What is lifted out of it is what the stage under it shows: one tab,
      or a few side by side, which stand here as one.
      A TAB IS IN ONE PLACE (2026-12-26), and a press on it shows it there: none is drawn here that is in another window, and
@@ -16,6 +16,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, shallowRef, useTemplateRef, watch } from "vue";
 import type {
     LocalBrowserAct,
+    LocalBrowserBeside,
     LocalBrowserHost,
     LocalBrowserListed,
     LocalBrowserRoster,
@@ -23,12 +24,15 @@ import type {
     LocalBrowserState,
     LocalBrowserTab,
 } from "../../../app/environments/localHost";
+import type { PageMarks } from "../../../features/browsers/bookmarks/bookmarkTree";
 import LiveTabStrip from "../../../features/browsers/LiveTabStrip.vue";
 import { type TabMenuActions, tabMenu } from "../../../features/browsers/pageTabMenu";
 import type { StripCarrier } from "../../../features/browsers/strip/stripCarry";
 import type { StripTab } from "../../../features/browsers/stripTab";
 import SendToSandbox from "../agents/SendToSandbox.vue";
 import { closedOf, isAmongPinned, pageOf, placeOnStrip, stripTabOf } from "../localTabs";
+import OpenPanel from "../opener/OpenPanel.vue";
+import type { OpenThing } from "../opener/openThings";
 import { sandboxSettingsPath } from "../sandboxPaths";
 import { hasRoomFor, inFront } from "../split/splitLayout";
 import AllTabs from "./AllTabs.vue";
@@ -36,7 +40,7 @@ import { provideBarPanels } from "./barPanels";
 import StripEnd from "./StripEnd.vue";
 import { SYSTEM_END } from "./systemEnd";
 
-const { host, state, roster, sandboxes, carrier } = defineProps<{
+const { host, state, roster, sandboxes, carrier, marks, thingCarrier } = defineProps<{
     host: LocalBrowserHost;
     /** Of the window whose strip this is, once it is known. */
     state: LocalBrowserState | undefined;
@@ -46,6 +50,14 @@ const { host, state, roster, sandboxes, carrier } = defineProps<{
     sandboxes: readonly LocalBrowserSandbox[];
     /** What has a tab dragged off it. */
     carrier: StripCarrier<StripTab>;
+    /** And what is dragged out of the +. */
+    thingCarrier: StripCarrier<OpenThing>;
+    /** The bookmarks and the sites' icons, for what the + finds. */
+    marks: PageMarks;
+}>();
+const emit = defineEmits<{
+    open: [thing: OpenThing, beside: LocalBrowserBeside | undefined];
+    aim: [thing: OpenThing | undefined];
 }>();
 
 const t = useT();
@@ -107,6 +119,18 @@ const privacy = computed(() => {
     return state?.screen === true && (on || count > 0) ? { count, on } : undefined;
 });
 
+// The + lists what there is to open over the page that is there. In private there is nothing to list, so it is a tab at once.
+const tabStrip = useTemplateRef<{ plus: HTMLElement | undefined }>(`tabStrip`);
+const opener = useTemplateRef<{ isOpen: boolean; toggle: () => void }>(`opener`);
+const openNew = (): void => {
+    if (state?.private === true) {
+        act({ do: `open` });
+    } else {
+        opener.value?.toggle();
+    }
+};
+defineExpose({ openNew });
+
 const placeOf = (id: string, to: number): number => placeOnStrip(tabs.value, Number(id), to);
 
 // A tab on its way to a sandbox, while the reader is asked what goes with it.
@@ -118,7 +142,7 @@ const placesOf = ({ id, split }: LocalBrowserTab): Pick<TabMenuActions, `beside`
     const hasRoom = hasRoomFor(shown.value.size + 1, bar.value?.clientWidth ?? 0);
     return {
         beside: !isShown && hasRoom ? () => act({ do: `beside`, id, side: `right` }) : undefined,
-        split: isShown && hasRoom ? () => act({ do: `open`, beside: id }) : undefined,
+        split: isShown && hasRoom ? () => act({ do: `open`, beside: { by: id, side: `right` } }) : undefined,
         part: split === undefined ? undefined : () => act({ do: `part`, id }),
         newWindow: state?.screen !== true && tabs.value.length > 1 ? () => act({ do: `toWindow`, id }) : undefined,
         toWindow: (state?.windows ?? []).map((other) => ({
@@ -191,6 +215,7 @@ const menuOf = (tab: StripTab): MenuItem[] => {
 <template>
     <div ref="bar" data-window-bar class="@container relative flex h-(--bar-height) shrink-0 items-end bg-canvas pt-1">
         <LiveTabStrip
+            ref="tabStrip"
             class="min-h-8 min-w-0 flex-1"
             :tabs="strip"
             :active-id="front === undefined ? undefined : String(front)"
@@ -198,9 +223,10 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             :menu-of="menuOf"
             :carrier="carrier"
             :new-tab-note="waitingUnopened"
+            :new-tab-open="state?.private === true ? undefined : opener?.isOpen === true"
             @pick="(tab) => onTab(`select`, tab)"
             @close="(tab) => onTab(`close`, tab)"
-            @quick-open="act({ do: `open` })"
+            @quick-open="openNew"
             @move="(tab, to) => act({ do: `move`, id: idOf(tab), to: placeOf(tab.id, to) })"
         >
             <template #list="{ crowded }">
@@ -224,6 +250,20 @@ const menuOf = (tab: StripTab): MenuItem[] => {
             @passwords="host.openPasswords(`kept`)"
             @leave-computer="leaveComputer"
             @private="act({ do: `private` })"
+        />
+        <OpenPanel
+            ref="opener"
+            :host="host"
+            :state="state"
+            :roster="roster"
+            :marks="marks"
+            :anchor="tabStrip?.plus"
+            :bar="bar"
+            :carrier="thingCarrier"
+            @open="(thing, beside) => emit(`open`, thing, beside)"
+            @aim="(thing) => emit(`aim`, thing)"
+            @go="(path) => act({ do: `sandbox`, path })"
+            @pin="(sandbox, pinned) => act({ do: `pinSandbox`, sandbox, pinned })"
         />
         <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />
     </div>

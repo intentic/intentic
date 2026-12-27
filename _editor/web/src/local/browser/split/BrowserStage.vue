@@ -2,31 +2,35 @@
      a place of its own (BrowserPane.vue) with their pages laid over it by the app (usePageStage.ts). Between two of them is
      what they are drawn wider and narrower by. A line over the one the address bar is about says which that is; it is drawn on
      the foot of the bar above, so nothing here has another size for being one of a few.
-     A tab dragged here from the strip is shown the half of a place it would stand in. -->
+     A tab dragged here from the strip is shown the half of a place it would stand in, and so is what the + (opener/) is about to
+     open beside the one in front. -->
 <script setup lang="ts">
 import { ResizeSeam } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComponentPublicInstance, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState, LocalBrowserTab } from "../../../app/environments/localHost";
 import type { HistoryOverlay } from "../../../features/browsers/history/historyOverlay";
-import type { StripTab } from "../../../features/browsers/stripTab";
-import TabMark from "../../../features/browsers/strip/TabMark.vue";
 import CardAhead from "../CardAhead.vue";
+import OpenMark from "../opener/OpenMark.vue";
+import { isKept, type OpenFace } from "../opener/openThings";
 import { faceOf } from "../paneFace";
 import { type StagePane, usePageStage } from "../usePageStage";
 import BrowserPane from "./BrowserPane.vue";
-import { inFront, type Landing, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
+import { besideOf, inFront, type Landing, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt, SPLIT_GAP } from "./splitLayout";
 import { useShares } from "./useShares";
+import type { Carried } from "./useTabCarry";
 
-const { host, state, library, roster, act, carried } = defineProps<{
+const { host, state, library, roster, act, carried, aimed } = defineProps<{
     host: LocalBrowserHost;
     state: LocalBrowserState | undefined;
     library: HistoryOverlay;
     roster: LocalBrowserRoster | undefined;
     /** Answers once the app has done it, or would not. */
     act: (asked: LocalBrowserAct) => Promise<void>;
-    /** A tab off the strip under the pointer, which is at this place of the page, and how the strip draws it. */
-    carried: { readonly tab: StripTab; readonly x: number; readonly y: number } | undefined;
+    /** A tab off the strip under the pointer, or something out of the +, which is at this place of the page. */
+    carried: Carried | undefined;
+    /** What a press would open beside the one in front. */
+    aimed: OpenFace | undefined;
 }>();
 const emit = defineEmits<{
     go: [url: string, newTab: boolean];
@@ -85,12 +89,29 @@ const dividers = computed(() =>
 );
 const activeAt = computed(() => tabs.value.findIndex((tab) => tab.id === state?.active));
 
-/* A TAB LET GO OVER THEM. */
+/* WHAT IS LET GO OVER THEM, or is about to come beside the one in front. */
+// Nothing no tab goes by.
+const NOT_OPEN = -1;
 const landing = computed<Landing | undefined>(() => {
     const at = stage.value?.getBoundingClientRect();
-    return carried === undefined || at === undefined || carried.y < at.top || carried.y > at.bottom
+    if (carried === undefined || at === undefined || carried.y < at.top || carried.y > at.bottom) {
+        return undefined;
+    }
+    const x = carried.x - at.left;
+    const kept = tabs.value.find((tab) => tab.id === state?.active);
+    // Over a new tab it takes that one's place, all of it.
+    const over = carried.id === undefined && isKept(kept) ? boxes.value[activeAt.value] : undefined;
+    return over !== undefined && kept !== undefined && x >= over.left && x <= over.left + over.width
+        ? { by: kept.id, side: `right`, box: over }
+        : landingOf(carried.id ?? NOT_OPEN, x, at.width, tabs.value);
+});
+const coming = computed(() => (state?.active === undefined || state.active === null ? undefined : besideOf(state.active, width.value, tabs.value)));
+const marked = computed(() => {
+    const [face, at] = carried === undefined ? [aimed, coming.value] : [carried.face, landing.value];
+    // What the + lists hangs over the middle, and over the foot of the page never.
+    return face === undefined || at === undefined
         ? undefined
-        : landingOf(Number(carried.tab.id), carried.x - at.left, at.width, tabs.value);
+        : { face, box: at.box, stands: carried === undefined ? `justify-end pb-[4vh]` : `justify-center` };
 });
 defineExpose({ landing });
 </script>
@@ -134,13 +155,14 @@ defineExpose({ landing });
             />
         </div>
         <div
-            v-if="carried && landing"
+            v-if="marked"
             data-over-page
-            class="split-landing pointer-events-none absolute inset-y-0 flex flex-col items-center justify-center gap-2 px-4 text-sm font-medium text-content"
-            :style="{ left: `${landing.box.left}px`, width: `${landing.box.width}px` }"
+            class="split-landing pointer-events-none absolute inset-y-0 flex flex-col items-center gap-2 px-4 text-sm font-medium text-content"
+            :class="marked.stands"
+            :style="{ left: `${marked.box.left}px`, width: `${marked.box.width}px` }"
         >
-            <TabMark :tab="carried.tab" large />
-            <span class="max-w-full truncate">{{ carried.tab.label }}</span>
+            <OpenMark :face="marked.face" />
+            <span class="max-w-full truncate">{{ marked.face.label }}</span>
         </div>
         <slot />
         <!-- Asked for is not there yet: a sandbox takes seconds to come, and until then nothing lies over this. -->

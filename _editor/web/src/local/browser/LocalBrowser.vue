@@ -50,8 +50,10 @@ import PageAsking from "./PageAsking.vue";
 import PageBar from "./PageBar.vue";
 import BrowserStage from "./split/BrowserStage.vue";
 import { useTabCarry } from "./split/useTabCarry";
+import { useOpening } from "./opener/useOpening";
 import BrowserStrip from "./strip/BrowserStrip.vue";
 import { usePageSite } from "./usePageSite";
+import { useSwitchable } from "./useSwitchable";
 
 const { host, sandboxes } = defineProps<{
     host: LocalBrowserHost;
@@ -177,6 +179,10 @@ const onLaid = (id: number): void => {
 
 /* A TAB DRAGGED OFF THE STRIP. */
 const { carried, carrier } = useTabCarry(() => stage.value?.landing, act);
+/* WHAT THE + OPENS, by itself or beside what is in front. */
+const strip = useTemplateRef<{ openNew: () => void }>(`strip`);
+const opening = useOpening({ act: done, front: active, carried, landing: () => stage.value?.landing });
+const { aimed } = opening;
 
 // Files, folders and archives let go on what this page draws. The page in front hears its own drops, and the app does.
 // Anything else dragged here, words to the address bar, is the engine's to let go.
@@ -207,19 +213,7 @@ watch(
     },
 );
 
-// What else is open is asked for as the reader comes to the address bar, and changes nothing while they write.
-const elsewhere = shallowRef<readonly LocalBrowserTab[]>([]);
-const lookElsewhere = async (): Promise<void> => {
-    elsewhere.value = await host.elsewhere();
-};
-// Their pages in the order of the strips, this window's first. A sandbox is found by its name instead, open or not.
-const switchable = computed(() =>
-    [...tabs.value.filter((tab) => tab.id !== state.value?.active), ...elsewhere.value]
-        .filter((tab) => tab.drawn !== `editor` && tab.program === undefined)
-        .map((tab) => pageOf(tab, null))
-        .filter((other) => other.url !== ``)
-        .map((other) => ({ session: ``, pageId: other.id, url: other.url, title: other.title, favicon: other.favicon })),
-);
+const { switchable, look: lookElsewhere } = useSwitchable(host, () => state.value);
 
 // None where the engine runs none, and in a private window, which has none in it.
 const extensions = shallowRef<readonly LocalBrowserExtension[]>();
@@ -251,6 +245,7 @@ const step = (verb: `back` | `forward` | `reload` | `stop`): void => {
 
 /* THE KEYBOARD, while this page has it; a web page's own keys are heard by the app, which asks here for what this page draws. */
 const SHOWS = {
+    newTab: () => strip.value?.openNew(),
     address: () => omnibox.value?.focus(),
     history: () => library.open(),
     star: () => void star.value?.toggle(),
@@ -263,9 +258,11 @@ const SHOWS = {
 const root = useTemplateRef<HTMLElement>(`root`);
 const goInto = (id: string): void => act({ do: `sandbox`, path: sandboxPath(id) });
 const onKey = (event: KeyboardEvent): void => {
-    // Its own parts, and what it stands in: a press on empty space leaves the keyboard with the shell around it.
+    // Its own parts, and what it stands in: a press on empty space leaves the keyboard with the shell around it. What the +
+    // lists is one of its parts too, though it hangs off the body.
     const { target } = event;
-    const here = target instanceof Node && root.value !== null && (root.value.contains(target) || target.contains(root.value));
+    const isOurs = target instanceof Element && target.closest(`[data-opener]`) !== null;
+    const here = isOurs || (target instanceof Node && root.value !== null && (root.value.contains(target) || target.contains(root.value)));
     const pressed = here && state.value !== undefined ? pressedOf(event, state.value) : undefined;
     const nth = sandboxPressed(event);
     const wantedBox = nth === undefined ? undefined : roster.value?.sandboxes[nth];
@@ -353,7 +350,18 @@ onBeforeUnmount(() => {
         @dragleave="onDragLeave"
         @drop="(event) => filesOffered(event) && onDrop(event)"
     >
-        <BrowserStrip :host="host" :state="state" :roster="roster" :sandboxes="agents?.sandboxes ?? []" :carrier="carrier" />
+        <BrowserStrip
+            ref="strip"
+            :host="host"
+            :state="state"
+            :roster="roster"
+            :sandboxes="agents?.sandboxes ?? []"
+            :carrier="carrier"
+            :marks="marks"
+            :thing-carrier="opening.carrier"
+            @open="opening.open"
+            @aim="opening.aim"
+        />
 
         <div class="view-header @container/bar flex h-10 shrink-0 items-center gap-0.5 px-2">
             <button
@@ -486,7 +494,7 @@ onBeforeUnmount(() => {
             </button>
             <AnchoredOverlay v-model="menuOpen" :anchor="menuTrigger ?? undefined" side="bottom" cross="end">
                 <div class="flex w-60 flex-col gap-0.5 p-1">
-                    <button type="button" :class="MENU_ROW" @click="fromMenu(() => act({ do: `open` }))">
+                    <button type="button" :class="MENU_ROW" @click="fromMenu(SHOWS.newTab)">
                         <Icon name="plus" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`browsers.browsers.newTab`) }}</span>
                     </button>
@@ -550,6 +558,7 @@ onBeforeUnmount(() => {
             :roster="roster"
             :act="done"
             :carried="carried"
+            :aimed="aimed"
             @go="go"
             @laid="onLaid"
         >

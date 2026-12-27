@@ -530,6 +530,7 @@ export type {
     LocalBrowserSandbox,
     LocalBrowserScript,
     LocalBrowserSource,
+    LocalBrowserBeside,
     LocalBrowserSide,
     LocalBrowserState,
     LocalBrowserTab,

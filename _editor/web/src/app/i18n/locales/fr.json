@@ -7394,6 +7394,14 @@
                 "openThere": "Ouvrir {app} dans {name}",
                 "openElsewhere": "Ouvrir {app} ailleurs"
             },
+            "opener": {
+                "find": "Rechercher une app, un sandbox ou un site",
+                "here": "Cet onglet",
+                "beside": "À côté",
+                "noRoom": "Pas de place à côté",
+                "open": "Ouvrir",
+                "openBeside": "Ouvrir {name} à côté"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Cette fois",
             "extensions": "Extensions",

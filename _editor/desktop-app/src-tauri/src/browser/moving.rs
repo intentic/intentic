@@ -275,9 +275,10 @@ pub(super) fn raise(app: &AppHandle, label: &str) {
 }
 
 /// The window `act` is done in, asked for in window `label`: that one; or, of a tab on another window's strip, that one,
-/// which comes to the front. So is a sandbox that is open on another monitor of Intentic OS's screen: it is in one tab.
+/// which comes to the front. So is a sandbox that is open on another monitor of Intentic OS's screen: it is in one tab, which
+/// comes over from there only where it is asked for beside another of this one.
 pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String> {
-    let there = {
+    let (there, comes) = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let Some(host) = hosts.get(label) else {
@@ -286,22 +287,29 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
         match act {
             Act::Select { id } if host.tabs.get(*id).is_none() => {
                 let mut there = elsewhere(&hosts, label).into_iter();
-                Some(there.find(|(_, tab)| tab.id == *id)?.0)
+                (there.find(|(_, tab)| tab.id == *id)?.0, None)
             }
-            Act::Sandbox { path }
+            Act::Sandbox { path, beside }
                 if screen::is(label) && editor::tab_on(&host.tabs, path).is_none() =>
             {
                 let mut others = others(&hosts, label).into_iter();
-                others
-                    .find(|(_, other)| editor::tab_on(&other.tabs, path).is_some())
-                    .map(|(other, _)| other.clone())
+                let there = others.find_map(|(other, held)| {
+                    Some((other.clone(), editor::tab_on(&held.tabs, path)?.id))
+                });
+                let Some((other, id)) = there else {
+                    return Some(label.to_string());
+                };
+                (other, beside.map(|_| id))
             }
-            _ => None,
+            _ => return Some(label.to_string()),
         }
     };
-    let Some(there) = there else {
+    if let Some(id) = comes {
+        if hand_over(app, &there, label, id) {
+            changed(app, &there);
+        }
         return Some(label.to_string());
-    };
+    }
     raise(app, &there);
     Some(there)
 }

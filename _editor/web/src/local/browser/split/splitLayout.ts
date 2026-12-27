@@ -112,6 +112,18 @@ export const landingOf = (id: number, x: number, width: number, panes: readonly 
     return { by, side, box: { left: side === `left` ? box.left : box.left + half, width: half } };
 };
 
+/** Where what is opened beside tab `by` comes, of `panes` that share `width`; none where there is no room for one more. */
+export const besideOf = (by: number, width: number, panes: readonly Shared[]): Landing | undefined => {
+    const boxes = paneBoxes(
+        width,
+        panes.map(({ share }) => share ?? 1),
+    );
+    const box = boxes[panes.findIndex((pane) => pane.id === by)];
+    return box === undefined || !hasRoomFor(panes.length + 1, width)
+        ? undefined
+        : { by, side: `right`, box: { left: box.left + box.width / 2, width: box.width / 2 } };
+};
+
 /** Whether a pointer is past the edges of the window it was pressed in. */
 export const isOutside = ({ x, y, tall, viewport }: LocalBrowserPointer & { readonly tall: number }): boolean =>
     x < 0 || y < 0 || x > viewport || y > tall;

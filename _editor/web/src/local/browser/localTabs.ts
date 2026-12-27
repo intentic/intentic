@@ -108,7 +108,7 @@ export const closedOf = (tab: LocalBrowserTab): BrowserClosedTab => ({
 
 /** What a key asks: something of the app's tabs, or something this page draws itself. */
 export type Pressed =
-    { readonly act: LocalBrowserAct } | { readonly show: `address` | `history` | `star` | `bookmarksBar` | `dark` | `downloads` | `window` | `privateWindow` };
+    { readonly act: LocalBrowserAct } | { readonly show: `newTab` | `address` | `history` | `star` | `bookmarksBar` | `dark` | `downloads` | `window` | `privateWindow` };
 
 type KeyPress = Pick<KeyboardEvent, `key` | `ctrlKey` | `metaKey` | `shiftKey` | `altKey`>;
 
@@ -142,7 +142,7 @@ const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`alt+arrowright`, own(`forward`)],
     [`alt+d`, show(`address`)],
     [`alt+shift+d`, show(`dark`)],
-    [`mod+t`, () => ({ act: { do: `open` } })],
+    [`mod+t`, show(`newTab`)],
     [`mod+n`, show(`window`)],
     [`mod+w`, own(`close`)],
     [`mod+r`, own(`reload`)],

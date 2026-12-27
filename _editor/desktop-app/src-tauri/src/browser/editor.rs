@@ -15,8 +15,8 @@
 use super::tabs::{Drawn, Side, Tab, Tabs};
 use super::view::{self, View};
 use super::{
-    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, tell, Act, Browser, Host, Word,
-    WINDOW,
+    act_on, bar, changed, focus_front, pages, pinned, pinned_apps, tell, Act, Beside, Browser,
+    Host, Word, WINDOW,
 };
 use crate::own_sandbox::{self, Own};
 use crate::presence::Presence;
@@ -139,9 +139,9 @@ fn turn_to(tabs: &mut Tabs, base: &str, path: &str, id: impl FnOnce() -> u32) ->
     (tabs.open_editor(tab), true)
 }
 
-/// The editor in front in window `host`, at `path`: a sandbox, a page of one, an app of one, or a page of the person's own. A
-/// pinned sandbox is pinned there too.
-pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
+/// The editor in front in window `host`, at `path`: a sandbox, a page of one, an app of one, or a page of the person's own;
+/// `beside` another tab where there is room for it. A pinned sandbox is pinned there too.
+pub(super) fn open(app: &AppHandle, host: &str, path: &str, beside: Option<Beside>) {
     let Some(path) = crate::machine_face::safe_face_path(Some(path)) else {
         return;
     };
@@ -159,7 +159,9 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         };
         let was = held.tab();
         let (id, is_there) = turn_to(&mut held.tabs, &base, path, || browser.id());
-        if held.tab() != was {
+        let is_beside =
+            beside.is_some_and(|Beside { by, side }| held.tabs.join(id, by, side, browser.id()));
+        if is_beside || held.tab() != was {
             held.stage.turned();
         }
         if pinned.iter().any(|it| is_pinned_in(&held.tabs, id, it)) {
@@ -719,6 +721,7 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
         &host,
         Act::Sandbox {
             path: path.to_string(),
+            beside: None,
         },
     );
     view::raise(app, &host);

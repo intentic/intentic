@@ -26,6 +26,8 @@ export interface OmniboxFieldOptions {
     readonly marks: Ref<PageMarks>;
     /** Whether an empty field offers pages before anything is typed; it does unless this says not. */
     readonly offering?: Ref<boolean>;
+    /** Things are opened from this field, so what a name is begun of comes before a search for it (rank.ts). */
+    readonly opening?: boolean;
     readonly input: Ref<HTMLInputElement | undefined>;
     readonly submit: (url: string) => void;
     readonly switchTab: (tab: TabCandidate) => void;
@@ -101,6 +103,7 @@ const useRanking = (options: OmniboxFieldOptions, state: FieldState, focused: Re
             remote: remote.value,
             engine: options.engine.value,
             complete: state.completing.value,
+            opening: options.opening === true,
         }),
     );
     const open = computed(() => asked.value && ranked.value.rows.length > 0);
@@ -223,7 +226,8 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
     const paint = (): void => {
         const field = input.value;
         const now = ranking.shown.value;
-        if (field === undefined || field.value === now) {
+        // A field in a list that is put away is gone with it: a template's ref then holds null.
+        if (!field || field.value === now) {
             return;
         }
         field.value = now;
@@ -236,7 +240,7 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
     // (a file dropped, a tab opened), before its address has.
     watch(options.value, (now, before) => {
         const field = input.value;
-        if (!focused.value || field === undefined || state.typed.value !== before) {
+        if (!focused.value || !field || state.typed.value !== before) {
             return;
         }
         const whole = field.selectionStart === 0 && field.selectionEnd === field.value.length;
@@ -301,7 +305,7 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
         },
         onInput: (event) => {
             const field = input.value;
-            if (field === undefined || !options.editable.value) {
+            if (!field || !options.editable.value) {
                 return;
             }
             const kind = event instanceof InputEvent ? event.inputType : `insertText`;

@@ -7,6 +7,7 @@ import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, createApp, defineComponent, h, nextTick, shallowRef } from "vue";
 import type { LocalBrowserAct, LocalBrowserHost, LocalBrowserRoster, LocalBrowserState } from "../../app/environments/localHost";
+import { NO_MARKS } from "../../features/browsers/bookmarks/bookmarkTree";
 import BrowserStrip from "../../local/browser/strip/BrowserStrip.vue";
 import { SYSTEM_END } from "../../local/browser/strip/systemEnd";
 import OsBarEnd from "./OsBarEnd.vue";
@@ -59,7 +60,9 @@ const mount = async (now: LocalBrowserState = state, whose = roster) => {
     document.body.append(place);
     const shown = shallowRef(now);
     const carrier = { over: quiet, back: quiet, drop: quiet };
-    app = createApp({ render: () => h(BrowserStrip, { host, roster: whose, sandboxes: [], carrier, state: shown.value }) });
+    app = createApp({
+        render: () => h(BrowserStrip, { host, roster: whose, sandboxes: [], carrier, thingCarrier: carrier, marks: NO_MARKS, state: shown.value }),
+    });
     app.provide(SYSTEM_END, OsBarEnd);
     app.use(PrimeVue, { unstyled: true });
     app.component(`Icon`, IconStub);

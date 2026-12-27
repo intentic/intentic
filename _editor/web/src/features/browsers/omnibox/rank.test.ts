@@ -126,6 +126,16 @@ describe("ranking", () => {
         expect(first).toEqual({ kind: `place`, id: `p:intentic`, fill: `intentic`, place: { id: `intentic`, name: `intentic` }, name: [{ text: `intentic`, match: true }] });
     });
 
+    test("where things are opened by name, one named comes before a search for it, and more of them are offered", () => {
+        const places = [`Old code`, ...Array.from({ length: 8 }, (_, nth) => `Code ${nth}`)].map((name) => ({ id: name, name }));
+        const rows = (text: string, more: Partial<OmniboxQuery>): string[] => kinds(rankOmnibox(query(text, { places, ...more })).rows);
+        const opening = rows(`code`, { opening: true });
+        expect(opening.slice(0, 2)).toEqual([`place Code 0`, `place Old code`]);
+        expect(opening.filter((row) => row.startsWith(`place`))).toHaveLength(6);
+        expect(rows(`old`, { opening: true })[0]).toBe(`place Old code`);
+        expect(rows(`code`, {})[0]).toBe(`search https://search.brave.com/search?q=code`);
+    });
+
     test("an open tab is offered to switch to, in place of its page in history", () => {
         const tabs = [{ session: `browser-own`, pageId: `p2`, url: `https://vuejs.org/guide/introduction.html`, title: `Introduction | Vue.js` }];
         const result = rankOmnibox(query(`vue`, { tabs, complete: false }));

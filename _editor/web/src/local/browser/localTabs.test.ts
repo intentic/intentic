@@ -22,7 +22,8 @@ const press = (chord: string) => {
 const THREE = state(2, tab(1), tab(2), tab(3));
 
 it.each<[string, LocalBrowserState, ReturnType<typeof pressedOf>]>([
-    [`Ctrl+t`, THREE, { act: { do: `open` } }],
+    // What there is to open is listed over what is there.
+    [`Ctrl+t`, THREE, { show: `newTab` }],
     [`Ctrl+w`, THREE, { act: { do: `close`, id: 2 } }],
     [`Ctrl+w`, state(null), undefined],
     [`Ctrl+Shift+T`, THREE, { act: { do: `reopen` } }],
@@ -52,7 +53,7 @@ it(`takes ⌘ for Ctrl on a Mac, and leaves it to the system elsewhere`, () => {
     expect(pressedOf(press(`Meta+t`), THREE)).toBeUndefined();
     const platform = jest.spyOn(navigator, `platform`, `get`).mockReturnValue(`MacIntel`);
     try {
-        expect(pressedOf(press(`Meta+t`), THREE)).toEqual({ act: { do: `open` } });
+        expect(pressedOf(press(`Meta+t`), THREE)).toEqual({ show: `newTab` });
         expect(pressedOf(press(`Ctrl+t`), THREE)).toBeUndefined();
     } finally {
         platform.mockRestore();

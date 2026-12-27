@@ -18129,6 +18129,14 @@
                 "openThere": "Otwórz {app} w {name}",
                 "openElsewhere": "Otwórz {app} gdzie indziej"
             },
+            "opener": {
+                "find": "Znajdź aplikację, sandbox lub stronę",
+                "here": "Ta karta",
+                "beside": "Obok",
+                "noRoom": "Brak miejsca obok",
+                "open": "Otwórz",
+                "openBeside": "Otwórz obok: {name}"
+            },
             "sandboxShortcut": "Alt+{number}",
             "allowOnce": "Tym razem",
             "extensions": "Rozszerzenia",

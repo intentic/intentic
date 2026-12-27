@@ -381,6 +381,8 @@ pub struct State {
 enum Ask {
     /// Put the keyboard in the address bar, its text selected.
     Address,
+    /// List what a new tab can be, over what is there; in private, where there is nothing to list, a tab at once.
+    NewTab,
     History,
     /// Bookmark the page, or change how it is.
     Star,
@@ -1083,16 +1085,10 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
     let active = browser.hosts().get(label).and_then(Host::tab);
     let act = match (chord, active) {
         // The one strip a monitor of Intentic OS has is that window.
-        (Chord::NewWindow, _) if screen::is(label) => Act::Open {
-            url: None,
-            beside: None,
-        },
+        (Chord::NewWindow, _) if screen::is(label) => return ask(app, label, Ask::NewTab),
         (Chord::NewWindow, _) => return open_new_window(app, None),
         (Chord::PrivateWindow, _) => return open_window(app, None, true),
-        (Chord::NewTab, _) => Act::Open {
-            url: None,
-            beside: None,
-        },
+        (Chord::NewTab, _) => return ask(app, label, Ask::NewTab),
         (Chord::ReopenTab, _) => Act::Reopen { id: None },
         (Chord::Address, _) => return ask(app, label, Ask::Address),
         (Chord::History, _) => return ask(app, label, Ask::History),
@@ -1122,6 +1118,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         (Chord::Sandbox(digit), _) => match editor::nth(app, label, digit) {
             Some(id) => Act::Sandbox {
                 path: editor::path_of(&id),
+                beside: None,
             },
             None => return,
         },
@@ -1137,11 +1134,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         (Chord::Reload, Some(id)) => Act::Reload { id },
         (_, None) => return,
     };
-    let new_tab = matches!(act, Act::Open { url: None, .. });
-    let done_in = act_on(app, label, act);
-    if let Some(label) = done_in.filter(|_| new_tab) {
-        ask(app, &label, Ask::Address);
-    }
+    act_on(app, label, act);
 }
 
 /// The host's own page is to show something it draws, and has the keyboard for it.
@@ -1154,14 +1147,21 @@ fn ask(app: &AppHandle, label: &str, what: Ask) {
 
 /* WHAT A HOST ASKS. */
 
+/// Side by side with tab `by`, at this side of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Beside {
+    pub by: u32,
+    pub side: Side,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Act {
-    /// A tab at the strip's end, in front: on `url`, or a new one; or side by side with tab `beside`.
+    /// A tab at the strip's end, in front: on `url`, or a new one; or `beside` another.
     Open {
         url: Option<String>,
         #[serde(default)]
-        beside: Option<u32>,
+        beside: Option<Beside>,
     },
     /// The same beside tab `id`.
     #[serde(skip)]
@@ -1226,9 +1226,12 @@ pub enum Act {
         at: f64,
         title: Option<String>,
     },
-    /// The tab on `path` of the editor's: a sandbox, a page of one, or a page of the person's own (editor.rs).
+    /// The tab on `path` of the editor's: a sandbox, a page of one, or a page of the person's own (editor.rs). `beside`
+    /// another it is brought there, open already or not.
     Sandbox {
         path: String,
+        #[serde(default)]
+        beside: Option<Beside>,
     },
     /// What tab `id`'s page has on the bar was pressed (bar.rs).
     Bar {
@@ -1328,7 +1331,11 @@ fn intentics(app: &AppHandle, label: &str, act: Act) -> Act {
         _ => None,
     };
     if let Some(path) = path {
-        return Act::Sandbox { path };
+        let beside = match act {
+            Act::Open { beside, .. } => beside,
+            _ => None,
+        };
+        return Act::Sandbox { path, beside };
     }
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
@@ -1344,7 +1351,7 @@ fn intentics(app: &AppHandle, label: &str, act: Act) -> Act {
 
 fn do_act(app: &AppHandle, label: &str, act: Act) {
     let act = match intentics(app, label, act) {
-        Act::Sandbox { path } => return editor::open(app, label, &path),
+        Act::Sandbox { path, beside } => return editor::open(app, label, &path, beside),
         act => act,
     };
     let browser = app.state::<Browser>();
@@ -1379,8 +1386,8 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 let id = browser.id();
                 let url = url.as_ref().map_or("", |url| url.as_str());
                 host.tabs.open(Tab::new(id, url));
-                if let Some(by) = beside {
-                    host.tabs.join(id, by, Side::Right, browser.id());
+                if let Some(Beside { by, side }) = beside {
+                    host.tabs.join(id, by, side, browser.id());
                 }
             }
             Act::Beside { id, by, side } => {
@@ -2635,6 +2642,36 @@ mod tests {
             asked(args(&["--browser", "file:///etc/passwd"])),
             Some(None)
         );
+    }
+
+    #[test]
+    fn a_page_says_beside_what_a_thing_is_to_open_and_at_which_side() {
+        let said = |act: serde_json::Value| serde_json::from_value::<Act>(act).unwrap();
+        let beside = Some(Beside {
+            by: 3,
+            side: Side::Left,
+        });
+        let at = serde_json::json!({ "by": 3, "side": "left" });
+        assert_eq!(
+            said(serde_json::json!({ "do": "open", "url": "https://a.test/", "beside": at })),
+            Act::Open {
+                url: Some("https://a.test/".into()),
+                beside
+            }
+        );
+        let path = "/?sandbox=a".to_string();
+        assert_eq!(
+            said(serde_json::json!({ "do": "sandbox", "path": path, "beside": at })),
+            Act::Sandbox {
+                path: path.clone(),
+                beside
+            }
+        );
+        assert_eq!(
+            said(serde_json::json!({ "do": "sandbox", "path": path })),
+            Act::Sandbox { path, beside: None }
+        );
+        assert_eq!(serde_json::json!(Ask::NewTab), "newTab");
     }
 
     #[test]

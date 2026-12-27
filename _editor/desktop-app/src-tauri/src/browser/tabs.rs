@@ -404,6 +404,25 @@ impl Tabs {
         true
     }
 
+    /// Puts `tab` in the place of tab `id`, side by side with what that one stood beside; that one is by itself from now on,
+    /// right after them.
+    pub fn relieve(&mut self, id: u32, tab: Tab) -> bool {
+        let Some(was) = self.get(id).cloned() else {
+            return false;
+        };
+        let next = tab.id;
+        self.swap(id, tab);
+        let past = self.past(next);
+        let alone = Tab {
+            split: None,
+            share: None,
+            ..was
+        };
+        self.list.insert(past, alone);
+        self.settle();
+        true
+    }
+
     /// The files dropped on tab `on`, or with no tab in front, on the strip: one tab each, side by side, the first in front
     /// and the others not read until they are looked at. A new tab takes the first of them itself.
     pub fn dropped(&mut self, on: Option<u32>, tabs: Vec<Tab>) {
@@ -1059,6 +1078,18 @@ mod tests {
         assert_eq!((kept.tabs.len(), kept.active), (3, 2));
         tabs.close(4);
         assert_eq!(tabs.closed(), Vec::new());
+    }
+
+    #[test]
+    fn what_another_tab_only_waited_for_takes_its_place_side_by_side() {
+        let mut tabs = three();
+        assert!(tabs.join(3, 2, Side::Right, 90));
+        tabs.share(&[(2, 2.0), (3, 1.0)]);
+        assert!(tabs.relieve(3, Tab::standing(4, Program::App, 41, "GIMP")));
+        assert_eq!((ids(&tabs), tabs.active()), (vec![1, 2, 4, 3], Some(4)));
+        assert_eq!(tabs.panes(), vec![(2, 2.0), (4, 1.0)], "as wide as it was");
+        assert_eq!(tabs.beside(3), vec![3], "by itself, until it goes");
+        assert!(!tabs.relieve(9, Tab::new(5, "")), "gone meanwhile");
     }
 
     #[test]

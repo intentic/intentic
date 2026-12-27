@@ -269,8 +269,8 @@ export interface LocalBrowserState {
 }
 
 export type LocalBrowserAct =
-    /** Beside tab `beside`, in its split, or by itself. */
-    | { readonly do: `open`; readonly url?: string; readonly beside?: number }
+    /** By itself, or at a side of another tab, in its split. */
+    | { readonly do: `open`; readonly url?: string; readonly beside?: LocalBrowserBeside }
     | { readonly do: `close` | `select` | `back` | `forward` | `reload` | `stop`; readonly id: number }
     | { readonly do: `navigate`; readonly id: number; readonly url: string }
     | { readonly do: `move`; readonly id: number; readonly to: number }
@@ -285,8 +285,8 @@ export type LocalBrowserAct =
     /** How far the document at `url` is read, and what it calls itself. */
     | { readonly do: `readTo`; readonly id: number; readonly url: string; readonly at: number; readonly title?: string }
     /** The tab on `path` of the editor's: a sandbox, which has one tab and is come back to as it was left, or a page of the
-     *  person's own. */
-    | { readonly do: `sandbox`; readonly path: string }
+     *  person's own. At a side of another tab where it says so, that one tab brought there if it is open. */
+    | { readonly do: `sandbox`; readonly path: string; readonly beside?: LocalBrowserBeside }
     /** What tab `id`'s page has on the bar was pressed. */
     | { readonly do: `bar`; readonly id: number; readonly item: string }
     /** Tab `id` to that side of tab `by`, or of the one in front; within one split, to another place in it. */
@@ -301,6 +301,12 @@ export type LocalBrowserAct =
     | { readonly do: `private` };
 
 export type LocalBrowserSide = `left` | `right`;
+
+/** Side by side with tab `by`, for as long as there is room for one more there; without, by itself. */
+export interface LocalBrowserBeside {
+    readonly by: number;
+    readonly side: LocalBrowserSide;
+}
 
 /** One of the person's sandboxes, as a new tab and the strip draw it. */
 export interface LocalBrowserListed {
@@ -401,7 +407,7 @@ export interface LocalBrowserDownload {
 }
 
 /** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `address` | `history` | `star` | `bookmarksBar` | `downloads`;
+export type LocalBrowserWanted = `newTab` | `address` | `history` | `star` | `bookmarksBar` | `downloads`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;

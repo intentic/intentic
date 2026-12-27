@@ -93,11 +93,13 @@ export interface TabCandidate {
     readonly favicon?: string | undefined;
 }
 
-/** One of the person's sandboxes, gone to by its name. */
+/** One of the person's sandboxes, or an app in one, gone to by its name. */
 export interface PlaceCandidate {
     readonly id: string;
     readonly name: string;
     readonly image?: string | undefined;
+    /** Whose app it is; a sandbox says that it is one. */
+    readonly note?: string | undefined;
 }
 
 interface RowBase {
@@ -141,6 +143,8 @@ export interface OmniboxQuery {
     readonly engine: SearchEngine;
     // False right after a deletion: completing what was just deleted would put it straight back.
     readonly complete: boolean;
+    // What the text names comes before a search for it, as where things are opened from; a page's address still comes first.
+    readonly opening?: boolean;
 }
 
 export interface OmniboxResult {
@@ -151,6 +155,7 @@ export interface OmniboxResult {
 const MAX_HISTORY = 5;
 const MAX_TABS = 2;
 const MAX_PLACES = 3;
+const MAX_PLACES_OPENING = 6;
 const MAX_PAST = 2;
 const MAX_REMOTE = 4;
 const MAX_EMPTY = 6;
@@ -394,8 +399,10 @@ const placeRow = (place: PlaceCandidate, tokens: readonly string[]): OmniboxRow 
 });
 
 // The sandboxes the text finds, each word at the start of one of the name's, in the person's own order.
-const matchedPlaces = (places: readonly PlaceCandidate[], tokens: readonly string[]): PlaceCandidate[] =>
-    places.filter((place) => tokens.every((token) => boundaryMatch(place.name.toLowerCase(), token))).slice(0, MAX_PLACES);
+const matchedPlaces = ({ places, opening }: OmniboxQuery, tokens: readonly string[]): PlaceCandidate[] =>
+    places
+        .filter((place) => tokens.every((token) => boundaryMatch(place.name.toLowerCase(), token)))
+        .slice(0, opening === true ? MAX_PLACES_OPENING : MAX_PLACES);
 
 export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const text = query.text.trim();
@@ -407,10 +414,14 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const inline = query.complete && query.text === text ? inlineCompletion(text, query.history) : undefined;
     const tabs = matchedTabs(query.tabs, tokens);
     const openUrls = new Set(tabs.map((tab) => trimSlash(tab.url)));
-    const places = matchedPlaces(query.places, tokens);
-    // Named in full it is what is meant, unless the text is on its way to a page's address.
-    const named = inline === undefined ? places.find((place) => place.name.toLowerCase() === lower) : undefined;
+    const places = matchedPlaces(query, tokens);
     const usual = plainly(defaultRow(query, text, inline, tokens), openUrls);
+    // Named in full it is what is meant, unless the text is on its way to a page's address.
+    const begun =
+        query.opening === true && usual.kind === `search`
+            ? (places.find((place) => place.name.toLowerCase().startsWith(lower)) ?? places[0])
+            : undefined;
+    const named = inline === undefined ? (places.find((place) => place.name.toLowerCase() === lower) ?? begun) : undefined;
     const first = named === undefined ? usual : placeRow(named, tokens);
     const searching = usual.kind === `search` || usual.kind === `keyword`;
 

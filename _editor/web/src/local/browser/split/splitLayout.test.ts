@@ -1,5 +1,5 @@
 import type { LocalBrowserTab } from "../../../app/environments/localHost";
-import { hasRoomFor, inFront, isOutside, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt } from "./splitLayout";
+import { besideOf, hasRoomFor, inFront, isOutside, landingOf, paneBoxes, paneStyles, reachOf, sharesOnceAt } from "./splitLayout";
 
 const tab = (id: number, more: Partial<LocalBrowserTab> = {}): LocalBrowserTab => ({
     id,
@@ -94,4 +94,13 @@ describe(`a tab let go over the page`, () => {
 it(`is outside past any edge of the window`, () => {
     const at = (x: number, y: number): boolean => isOutside({ x, y, viewport: 800, tall: 600 });
     expect([at(400, 300), at(-1, 300), at(801, 300), at(400, -1), at(400, 601)]).toEqual([false, true, true, true, true]);
+});
+
+it(`says where what is opened beside a tab comes, and nowhere without the room`, () => {
+    const pair = [tab(1, { split: 4 }), tab(2, { split: 4 })];
+    expect(besideOf(1, 1008, [tab(1)])).toEqual({ by: 1, side: `right`, box: { left: 504, width: 504 } });
+    expect(besideOf(1, 1208, pair)).toEqual({ by: 1, side: `right`, box: { left: 300, width: 300 } });
+    expect(besideOf(2, 900, pair)).toBeUndefined();
+    expect(besideOf(1, 2000, [...pair, tab(3, { split: 4 })])).toBeUndefined();
+    expect(besideOf(9, 1008, [tab(1)])).toBeUndefined();
 });

@@ -28,6 +28,7 @@ const {
     carrier,
     launcher = true,
     newTabNote,
+    newTabOpen = undefined,
 } = defineProps<{
     tabs: readonly StripTab[];
     activeId: string | undefined;
@@ -39,6 +40,8 @@ const {
     launcher?: boolean;
     // What a new tab has for the reader that nothing on the strip shows: the + wears its count.
     newTabNote?: { readonly count: number; readonly note: string } | undefined;
+    // Whether the list the + opens is up, where it opens one and no tab at once.
+    newTabOpen?: boolean | undefined;
 }>();
 
 // `quickOpen` is a web tab straight away, what a browser's + and a double-click on its strip both do; `open` is the
@@ -61,6 +64,9 @@ const t = useT();
 const { coarse } = useDevice();
 
 const stripEl = ref<HTMLElement | undefined>();
+// The +, for what hangs off it.
+const plus = ref<HTMLElement | undefined>();
+defineExpose({ plus });
 
 // The lifted shape under what is in front: where it sits, read off the tabs themselves, and whether moving it animates. Not
 // on its first placement, which would otherwise slide in from the strip's left edge as the view opens.
@@ -414,11 +420,18 @@ const hoverOf = (tab: StripTab): TooltipValue => {
         <!-- Under a finger the pair stand apart at 32px each: the chevron's 20px, tucked 4px under the +, took the + press
              itself, since its 44px touch target (`touch-target`) reached past the middle of the + beside it. -->
         <button
+            ref="plus"
             type="button"
-            :class="ui.iconButton({ size: coarse ? `lg` : `md`, round: true }, 'relative self-center')"
+            :class="ui.iconButton({ size: coarse ? `lg` : `md`, round: true, on: newTabOpen === true }, 'relative self-center')"
+            :aria-haspopup="newTabOpen === undefined ? undefined : `dialog`"
+            :aria-expanded="newTabOpen"
             :aria-label="newTabNote === undefined ? t(`browsers.browsers.newTab`) : `${t(`browsers.browsers.newTab`)}, ${newTabNote.note}`"
             v-tooltip.bottom="
-                newTabNote === undefined ? t(`browsers.browsers.newTab`) : { title: t(`browsers.browsers.newTab`), note: newTabNote.note }
+                newTabOpen === true
+                    ? undefined
+                    : newTabNote === undefined
+                      ? t(`browsers.browsers.newTab`)
+                      : { title: t(`browsers.browsers.newTab`), note: newTabNote.note }
             "
             @click="emit('quickOpen')"
         >

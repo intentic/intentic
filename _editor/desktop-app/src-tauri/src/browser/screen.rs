@@ -10,8 +10,8 @@
 
 use super::tabs::Tab;
 use super::{
-    act_on, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser, Host, Kept,
-    Permissions, NAME, WINDOW,
+    act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser, Host,
+    Kept, Permissions, NAME, WINDOW,
 };
 use crate::state::AppState;
 use std::collections::HashMap;
@@ -507,7 +507,7 @@ fn act(app: &AppHandle, act: Act) {
 /// The person's sandboxes, at `path` of the editor's.
 pub fn show_sandbox(app: &AppHandle, path: &str) {
     let path = path.to_string();
-    act(app, Act::Sandbox { path });
+    act(app, Act::Sandbox { path, beside: None });
 }
 
 /// The person's `digit`th sandbox, as the strip counts them.
@@ -524,28 +524,24 @@ pub fn open_page(app: &AppHandle, url: &Url) {
     act(app, Act::Open { url, beside: None });
 }
 
-/// A new tab, the one there is where one stands empty, with the keyboard in its address bar.
+/// What a new tab can be, listed over what is in front there; a new tab that stands there has all of it itself, and the
+/// keyboard in its address bar.
 pub fn new_tab(app: &AppHandle) {
     let Some(label) = up(app) else {
         return;
     };
-    let empty = {
+    let is_new = {
         let browser = app.state::<Browser>();
         let hosts = browser.hosts();
         let host = hosts.get(&label);
-        host.and_then(|host| Some(host.tabs.list().iter().find(|tab| tab.url.is_empty())?.id))
+        let front = host.and_then(|host| host.tabs.get(host.tab()?));
+        front.is_none_or(|front| front.url.is_empty())
     };
-    act(
-        app,
-        match empty {
-            Some(id) => Act::Select { id },
-            None => Act::Open {
-                url: None,
-                beside: None,
-            },
-        },
-    );
-    ask(app, &label, Ask::Address);
+    moving::raise(app, &label);
+    // After that, which gives the keyboard to the page in front.
+    apart(app, move |app| {
+        ask(app, &label, if is_new { Ask::Address } else { Ask::NewTab });
+    });
 }
 
 /// The tab along from the one in front there, or the one that was before it.
