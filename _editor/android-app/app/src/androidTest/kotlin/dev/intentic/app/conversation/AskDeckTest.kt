@@ -9,6 +9,7 @@ import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
+import dev.intentic.app.core.LeftAnswer
 import dev.intentic.app.inSight
 import dev.intentic.app.onMain
 import dev.intentic.app.overlaps
@@ -87,6 +88,7 @@ class AskDeckTest {
 
     private object Nobody : DeckHost {
         override fun answer(answer: CardAnswer, failed: (String?) -> Unit) = Unit
+        override fun answerLeft(answers: List<LeftAnswer>, done: (failed: String?, sent: Boolean) -> Unit) = Unit
         override fun openPage(pageId: String) = Unit
         override fun openOnWeb() = Unit
         override fun openTerminal(requestId: String) = Unit
