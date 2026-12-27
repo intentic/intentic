@@ -8568,6 +8568,14 @@
             "id": "ID",
             "remote": "Zdalnie"
         },
+        "mobileComputer": {
+            "about": "O tym komputerze",
+            "newTerminal": "Nowy w {name}",
+            "hardware": "Sprzęt",
+            "updateReady": "Aktualizacja gotowa",
+            "synced": "Zsynchronizowane",
+            "files": "{count} plik | {count} pliki | {count} plików"
+        },
         "deviceRows": {
             "offForAll": "Wyłączone dla wszystkich {total} sandboxów",
             "offForSome": "Wyłączone dla {off} z {total} sandboxów",

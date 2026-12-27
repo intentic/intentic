@@ -99,14 +99,14 @@ const stateWords = (session: ListeningSession): string | undefined => {
  * A running session's facts after who started it: its state when it is not plain listening, how long it has run, when
  * it stops by itself, and whether its sound is kept. `12m · stops at 16:00 · recording sound`.
  */
-export const sessionFacts = (session: ListeningSession, now: number): string[] => {
+export const sessionFacts = (session: ListeningSession, now: number, brief = false): string[] => {
     const started = Date.parse(session.startedAt);
     const ends = Date.parse(session.endsAt);
     const state = stateWords(session);
     return [
         ...(state === undefined ? [] : [state]),
         formatElapsed((now - started) / 1000),
-        t(`sandbox.listening.stopsAt`, { time: formatClock(ends) }),
+        ...(brief ? [] : [t(`sandbox.listening.stopsAt`, { time: formatClock(ends) })]),
         ...(session.recordingPath === undefined ? [] : [t(`sandbox.listening.recording`)]),
     ];
 };

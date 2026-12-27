@@ -35,7 +35,7 @@ const concern = (key: string, tone: DeviceConcern[`tone`]): DeviceConcern => ({ 
 
 describe(`the open part, as the address writes it`, () => {
     it(`reads back every part it writes`, () => {
-        for (const part of [{ kind: `sandbox`, id: `work-a` }, { kind: `side`, key: `rog::wsl:Arch` }, { kind: `runners` }, { kind: `remote` }] as const) {
+        for (const part of [{ kind: `sandbox`, id: `work-a` }, { kind: `side`, key: `rog::wsl:Arch` }, { kind: `runners` }, { kind: `remote` }, { kind: `about` }] as const) {
             expect(partOf(partValue(part))).toEqual(part);
         }
     });

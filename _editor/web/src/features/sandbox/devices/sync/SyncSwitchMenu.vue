@@ -11,7 +11,16 @@ import type { DeviceOps } from "../runners/deviceOps";
 // its label, which side it acts on (only on a PC where more than one side keeps folders) and that side's own count, so
 // a menu over two sides never reads as "Pause all" twice.
 
-const { menu, ops } = defineProps<{ menu: SwitchMenu; ops: DeviceOps }>();
+const {
+    menu,
+    ops,
+    bare = false,
+} = defineProps<{
+    menu: SwitchMenu;
+    ops: DeviceOps;
+    /** On a row that already names the half: only where it stands. */
+    bare?: boolean;
+}>();
 
 const sided = computed(() => menu.entries.length > 1);
 
@@ -44,9 +53,9 @@ const list = ref<{ show: (event: Event) => void } | undefined>();
 <template>
     <Button size="small" tier="quiet" :loading="running" :disabled="ops.working.value" aria-haspopup="menu" @click="list?.show($event)">
         <span class="flex items-center gap-1.5">
-            <Icon :name="menu.icon" aria-hidden="true" />
-            <span>{{ menu.label }}</span>
-            <span :class="menu.settled ? `text-subtle` : `text-warning`">{{ menu.state }}</span>
+            <Icon v-if="!bare" :name="menu.icon" aria-hidden="true" />
+            <span :class="{ 'sr-only': bare }">{{ menu.label }}</span>
+            <span class="inline-block" :class="[menu.settled ? `text-subtle` : `text-warning`, bare ? `first-letter:uppercase` : ``]">{{ menu.state }}</span>
             <Icon name="chevron-down" class="text-2xs text-subtle" aria-hidden="true" />
         </span>
     </Button>

@@ -17,6 +17,7 @@ const {
     tone = `default`,
     disabled = false,
     wideControl = false,
+    oneLine = false,
     controls,
     title,
 } = defineProps<{
@@ -40,6 +41,7 @@ const {
     toggleLabel?: string;
     description?: string;
     wideControl?: boolean;
+    oneLine?: boolean;
     controls?: `under` | `last`;
     /** Tints <Row>'s `icon`. */
     tone?: RowTone;
@@ -162,6 +164,7 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
             :title="title"
             :description="description"
             :wide-control="wideControl"
+            :one-line="oneLine"
             :controls="controls"
             :interactive="washesHeaderOnly && !disabled"
             :header-button="hit === `header` && !disabled"

@@ -551,22 +551,43 @@ describe(`on a phone`, () => {
         const el = mount([managed()]);
         await nextTick();
         expect(route.query).toEqual({});
-        expect(labels(el)).toContain(`Add a device`);
+        expect(el.querySelector(`[aria-label="Add a device"]`)).not.toBeNull();
         expect(labels(el)).not.toContain(`Placement`);
         expect(el.querySelector(`input`)).toBeNull();
     });
 
-    it(`gives the picture and each part of the computer the screen in turn`, async () => {
+    it(`lists a computer as its name, and what it is made of only under About`, async () => {
+        const el = mount([managed({ facts: { os: `Ubuntu`, arch: `x64`, shell: `bash`, home: `/home/ada`, roots: [], engine: { memoryBytes: 20 * 1024 ** 3, cpus: 12 } } })]);
+        await nextTick();
+        expect([...el.querySelectorAll(`[data-machine-row]`)].map(words)).toEqual([expect.stringMatching(/^rog/u)]);
+        expect(words(el)).not.toMatch(/GiB|cores/u);
+
+        await select(`host-1`);
+        expect(words(el)).not.toMatch(/GiB|cores/u);
+        expect(el.querySelector(`[data-about]`)).not.toBeNull();
+        await openPart(`about`);
+        expect(words(el)).toMatch(/GiB/u);
+    });
+
+    it(`shelves the computers that do not answer under the ones that do`, async () => {
+        const el = mount([managed({ key: `away`, label: `away`, hostId: `host-2`, online: false, gap: `offline` }), managed()]);
+        await nextTick();
+        expect([...el.querySelectorAll(`[data-machine-row]`)].map((row) => words(row).slice(0, 3))).toEqual([`rog`, `awa`]);
+        expect(words(el)).toContain(`Offline`);
+    });
+
+    it(`gives the computer and each part of it the screen in turn`, async () => {
         const el = mount([mirrored()], { device: `host-1` });
         await nextTick();
-        // Each door out of the computer says its name, which a pointer reads off a glyph by resting on it.
-        expect([...el.querySelectorAll(`[data-map-ports] button`)].map(words).join(` `)).toMatch(/Remote access/u);
         expect(route.query).toEqual({ device: `host-1` });
+        expect([...el.querySelectorAll(`[data-map-tile]`)].map(words)).toEqual([expect.stringMatching(/work$/u)]);
 
-        await openTile(el, `work`);
-        expect(route.query).toMatchObject({ device: `host-1`, part: expect.stringMatching(/^sandbox:/u) });
+        await openPart(`sandbox:work`);
         expect(el.querySelector(`[data-map-tile]`)).toBeNull();
         expect(words(el)).toContain(`work`);
+        // The folder's path and the address on that computer's own localhost are for a reader sitting at it.
+        expect(words(el)).toContain(`Synced`);
+        expect(words(el)).not.toMatch(/localhost|\/home\//u);
     });
 });
 

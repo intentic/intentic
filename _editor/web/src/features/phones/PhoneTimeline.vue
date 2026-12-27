@@ -1,7 +1,7 @@
 <!-- What the phone reported, newest first and by day; a day's use opens onto its apps, and older days come on asking. -->
 <script setup lang="ts">
 import type { PhoneSignalRow } from "@intentic/sandbox-contract/schemas/phone-rules";
-import { Await, BarChart, DisclosureRow, Notice, Row, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
+import { Await, BarChart, DisclosureRow, Notice, Row, RowGroup, RowNote, SkeletonRows, useDevice } from "@intentic/ui";
 import { formatClock, formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -45,6 +45,18 @@ const days = computed(() => {
     return groups;
 });
 
+// A phone opens on the newest day alone: a week of them was most of the page's height.
+const { mobile } = useDevice();
+const allDays = ref(false);
+const shownDays = computed(() => (mobile.value && !allDays.value ? days.value.slice(0, 1) : days.value));
+const older = (): void => {
+    if (shownDays.value.length < days.value.length) {
+        allDays.value = true;
+        return;
+    }
+    void reported.loadOlder();
+};
+
 const open = ref<string>();
 </script>
 
@@ -66,7 +78,7 @@ const open = ref<string>();
             </RowGroup>
             <!-- The first day names the list as well: what follows are more of its days. -->
             <RowGroup
-                v-for="(group, index) in days"
+                v-for="(group, index) in shownDays"
                 :key="group.day"
                 :label="index === 0 ? `${t(`phoneRules.timeline.title`)} · ${group.day}` : group.day"
             >
@@ -90,12 +102,12 @@ const open = ref<string>();
                     </Row>
                 </template>
                 <RowNote
-                    v-if="group === days.at(-1) && reported.hasOlder.value"
+                    v-if="group === shownDays.at(-1) && (shownDays.length < days.length || reported.hasOlder.value)"
                     variant="action"
                     icon="history"
                     :label="t(`phoneRules.timeline.older`)"
                     :disabled="reported.loadingOlder.value"
-                    @click="reported.loadOlder"
+                    @click="older"
                 />
             </RowGroup>
             <Notice v-if="reported.failure.value !== undefined" :of="reported.failure.value" />

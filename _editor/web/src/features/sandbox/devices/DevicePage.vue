@@ -8,13 +8,14 @@ import {
     type DeviceSandboxGroup,
     groupSummary,
     Icon,
+    isUntitled,
     loadChunk,
     PageHeader,
     type ResourcesForm,
     Row,
-    RowGroup,
     SandboxResourcesDialog,
     StatusBadge,
+    toneDot,
     toneFill,
     toneInk,
     ui,
@@ -34,6 +35,8 @@ import DeviceBackups from "./backups/DeviceBackups.vue";
 import SyncSwitchMenu from "./sync/SyncSwitchMenu.vue";
 import MachineMap from "./map/MachineMap.vue";
 import SandboxInspector from "./map/SandboxInspector.vue";
+import AboutComputer from "./mobile/AboutComputer.vue";
+import MobileComputer from "./mobile/MobileComputer.vue";
 import { defaultPart, errandShown, errandsOf, MAP_JUMP, mapLayout, type MapPart, partExists, partOf, partValue } from "./map/machineMap";
 import { useMachinePorts } from "./map/useMachinePorts";
 import { BACKUPS_ANCHOR, boardRoute, cardRoute, PART_QUERY } from "../../../models/sandbox/devices/deviceLinks";
@@ -51,6 +54,7 @@ import {
     machineLists,
     machineMark,
     machineState,
+    machineVerdict,
     managerOf,
     manySided,
     selfGroup,
@@ -60,7 +64,7 @@ import {
 import { useDeviceOps } from "./runners/deviceOps";
 import { useSandboxSelection } from "./batch/sandboxSelection";
 import { environmentTitle, wslDistroRows } from "./machineEnvironments";
-import { type DeviceScopes, manageBlock } from "../../../models/sandbox/devices/deviceFacts";
+import { type DeviceScopes, lastSeenNote, manageBlock } from "../../../models/sandbox/devices/deviceFacts";
 import HostConnectDialog from "../../capabilities/connect/hosts/HostConnectDialog.vue";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { isDefaultName } from "../../../models/capabilities/tiles";
@@ -79,9 +83,9 @@ import { useMoveTo } from "../placement/useMoveTo";
 // machine, so one op at a time is still the whole page's rule (runners/deviceOps.ts); the dialogs those ops open are
 // mounted here, once, whichever part is open.
 //
-// ON A PHONE THE PICTURE AND A PART ARE TWO SCREENS (2026-12-25): the inspector stood under the picture, a thousand pixels
-// down, so a press on Sound changed nothing in sight. The page opens on the computer with no part open, a press goes to
-// that part's own screen, and the way back comes back to the computer where it was left.
+// ON A PHONE THERE IS NO PICTURE (2026-12-27). The page opens on what somebody away from the computer asks of it
+// (mobile/MobileComputer.vue: what it wants, its screen and terminals, its sandboxes), each part is a screen of its own
+// under its own name, and what the picture showed of the computer itself is one of those, About.
 
 // Sound and cameras are opened far less than they are passed: each loads, with the live sessions it names, when pressed.
 const DeviceSound = defineAsyncComponent(() => loadChunk(() => import(`./sound/DeviceSound.vue`)));
@@ -227,7 +231,15 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
 const layout = computed(() => mapLayout(machine.groups, lists.value.sandboxes, leadingIds.value));
 const ports = useMachinePorts(() => machine);
 const backups = computed(() => backupDoorOf(machine) !== undefined);
-const wholes = computed(() => new Set<MapPart[`kind`]>([...ports.value.map((port) => port.kind), `runners`, ...(backups.value ? [`backups` as const] : [])]));
+const wholes = computed(
+    () =>
+        new Set<MapPart[`kind`]>([
+            ...ports.value.map((port) => port.kind),
+            `runners`,
+            ...(backups.value ? [`backups` as const] : []),
+            ...(mobile.value ? [`about` as const] : []),
+        ]),
+);
 const errands = computed(() =>
     errandsOf(
         environments.value.map((side) => ({ side, title: many.value ? environmentTitle(side) : undefined, concerns: concernsOf(side) })),
@@ -243,9 +255,6 @@ const part = computed<MapPart | undefined>(() => {
     }
     return mobile.value ? undefined : defaultPart(errands.value, layout.value, environments.value);
 });
-// Which of the two a phone's screen is; a wide pane shows both.
-const showsMap = computed(() => !mobile.value || part.value === undefined);
-const showsPart = computed(() => !mobile.value || part.value !== undefined);
 // Stacked on a narrow screen, the inspector is under the picture: a press brings it up when it is out of sight.
 const inspector = ref<HTMLElement>();
 const partRoute = (next: MapPart) => ({ ...route, name: route.name ?? undefined, query: { ...route.query, [PART_QUERY]: partValue(next) } });
@@ -320,6 +329,31 @@ const openSide = computed(() => {
     return now?.kind === `side` ? environments.value.find((side) => side.device.key === now.key) : undefined;
 });
 
+// THE HEAD OF A PHONE'S SCREEN: the computer and whether it answers, or the part open and the computer it is on. The parts
+// that are lists head themselves, with what they say about themselves beside the name (PartGroup.vue).
+const phoneHead = computed((): { readonly title: string; readonly of?: string } | undefined => {
+    const now = part.value;
+    switch (now?.kind) {
+        case undefined:
+            return { title: machine.label };
+        case `about`:
+            return { title: t(`sandbox.mobileComputer.about`), of: machine.label };
+        case `side`:
+            return { title: openSide.value === undefined ? machine.label : environmentTitle(openSide.value), of: machine.label };
+        case `sandbox`: {
+            const group = openGroups.value[0];
+            return { title: group === undefined ? machine.label : isUntitled(group) ? t(`ui.deviceDetail.unnamed`) : group.title, of: machine.label };
+        }
+        default:
+            return undefined;
+    }
+});
+const presence = computed(() => machineVerdict(machine, readAt).presence);
+const gone = computed(() =>
+    presence.value.tone === `success` ? undefined : environments.value.map((side) => lastSeenNote(side.device)).find((note) => note !== undefined),
+);
+const updatable = computed(() => many.value && shared.value.door !== undefined && shared.value.updateNeeded && !updating.value);
+
 // The errands the inspector is not already showing: the open one is said there in full, with its fix.
 const shownErrands = computed(() => errands.value.filter((errand) => !errandShown(errand, part.value)));
 const allErrands = ref(false);
@@ -330,8 +364,28 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
 
 <template>
     <div class="@container flex flex-col gap-4">
-        <!-- A phone's screen, the picture or one part of it, is headed by the computer. -->
-        <PageHeader v-if="mobile" :title="machine.label" class="!mb-0" />
+        <PageHeader v-if="mobile && phoneHead" :title="phoneHead.title" class="!mb-0">
+            <template #description>
+                <template v-if="phoneHead.of">{{ phoneHead.of }}</template>
+                <span v-else class="flex min-w-0 items-center gap-2" data-presence>
+                    <span :class="toneDot(presence.tone, `size-2 shrink-0 rounded-full`, presence.returning ? `motion-safe:animate-pulse` : ``)" aria-hidden="true" />
+                    <span class="first-letter:uppercase">{{ presence.word }}</span>
+                    <span v-if="gone" class="min-w-0 truncate text-subtle">{{ gone }}</span>
+                </span>
+            </template>
+            <template v-if="part?.kind === `about` && menuItems.length > 0" #actions>
+                <button
+                    type="button"
+                    :class="ui.iconButton({ size: `lg` })"
+                    :aria-label="t(`ui.action.moreActions`)"
+                    aria-haspopup="menu"
+                    data-machine-menu
+                    @click="(event) => menu?.show(event)"
+                >
+                    <Icon name="ellipsis" class="text-base" />
+                </button>
+            </template>
+        </PageHeader>
         <div class="flex flex-col gap-3 empty:hidden">
             <!-- The way back out, above the name rather than beside it, so it is not read as part of the title. -->
             <RouterLink v-if="!mobile" :to="boardRoute()" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
@@ -339,29 +393,25 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 {{ t(`ui.devicePage.allDevices`) }}
             </RouterLink>
 
-            <!-- THE COMPUTER IN ONE LINE: its mark, name and what it is, one verdict, and what only the whole of it can do.
-                 A phone's head has the name already, so there the verdict takes its place. -->
-            <Row v-if="showsMap" :flush="true" :heading="2">
+            <!-- THE COMPUTER IN ONE LINE: its mark, name and what it is, one verdict, and what only the whole of it can do. -->
+            <Row v-if="!mobile" :flush="true" :heading="2">
                 <template #lead="{ mark }">
                     <BrandMark :size="mark" :name="machine.label" :icon="pcMark.icon" :tint="pcMark.tint" :idle="state.variant === `neutral`" />
                 </template>
-                <template #title>
-                    <StatusBadge v-if="mobile" :variant="state.variant" :label="state.word" />
-                    <template v-else>{{ machine.label }}</template>
-                </template>
+                <template #title>{{ machine.label }}</template>
                 <template v-if="hardware !== ``" #description>{{ hardware }}</template>
-                <template v-if="!mobile" #meta>
+                <template #meta>
                     <StatusBadge :variant="state.variant" size="xs" :label="state.word" class="shrink-0" />
                 </template>
-                <template v-if="(many && shared.door && shared.updateNeeded && !updating) || menuItems.length > 0" #control>
+                <template v-if="updatable || menuItems.length > 0" #control>
                     <div class="flex shrink-0 items-center gap-1">
                         <!-- One press for the computer, which brings every side to one version itself. -->
                         <Button
-                            v-if="many && shared.door && shared.updateNeeded && !updating"
+                            v-if="updatable"
                             size="small"
                             tier="boring"
                             :label="shared.action.label"
-                            :disabled="ops.working.value || ops.agentOp(shared.door) !== undefined"
+                            :disabled="ops.working.value || (shared.door !== undefined && ops.agentOp(shared.door) !== undefined)"
                             v-tooltip.top="shared.action.hint"
                             @click="updateMachine"
                         />
@@ -381,15 +431,15 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             </Row>
             <ContextMenu v-if="menuItems.length > 0" ref="menu" :model="menuItems" :header="machine.label" :min-width="14" />
 
-            <DeviceAgentNotes v-if="machineNotes.length > 0" :notes="machineNotes" />
+            <DeviceAgentNotes v-if="!mobile && machineNotes.length > 0" :notes="machineNotes" />
 
             <!-- WHAT WANTS A HAND, each a press that opens the part holding its fix; the open one is said there instead. -->
-            <div v-if="showsMap && shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
+            <div v-if="!mobile && shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
                 <button
                     v-for="errand in listedErrands"
                     :key="errand.key"
                     type="button"
-                    class="group/errand flex min-w-0 items-baseline gap-2 text-left text-xs max-md:min-h-9 max-md:items-center"
+                    class="group/errand flex min-w-0 items-baseline gap-2 text-left text-xs"
                     @click="void open(errand.part)"
                 >
                     <Icon
@@ -398,14 +448,8 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                         :class="toneInk(errand.tone)"
                         aria-hidden="true"
                     />
-                    <!-- Whole on a phone, which has no wider pane to read the rest of a cut line in. -->
-                    <span v-if="mobile" class="min-w-0 flex-1 text-muted"
-                        ><template v-if="errand.who"><span class="font-medium text-content">{{ errand.who }}</span> · </template>{{ errand.text }}</span
-                    >
-                    <template v-else>
-                        <span v-if="errand.who" class="shrink-0 font-medium text-content">{{ errand.who }}</span>
-                        <span class="min-w-0 flex-1 truncate text-muted group-hover/errand:text-content">{{ errand.text }}</span>
-                    </template>
+                    <span v-if="errand.who" class="shrink-0 font-medium text-content">{{ errand.who }}</span>
+                    <span class="min-w-0 flex-1 truncate text-muted group-hover/errand:text-content">{{ errand.text }}</span>
                     <Icon name="chevron-right" class="shrink-0 self-center text-2xs text-subtle" aria-hidden="true" />
                 </button>
                 <button
@@ -418,9 +462,9 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 </button>
             </div>
 
-            <!-- Why the sandboxes below have no buttons, said once for all of them. -->
+            <!-- Why the sandboxes below have no buttons, said once for all of them; on a phone, over the one that is open. -->
             <DeviceConcern
-                v-if="listBlock && (showsMap || part?.kind === `sandbox`)"
+                v-if="listBlock && (!mobile || part?.kind === `sandbox`)"
                 :concern="listBlock"
                 :route="listBlock.fix?.kind === `card` ? cardRoute(listBlock.fix) : undefined"
                 @connect="reconnecting = manager === undefined ? undefined : manager.device.key"
@@ -440,8 +484,21 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
         </div>
 
         <div class="flex min-w-0 flex-col gap-4 @4xl:flex-row @4xl:items-start">
+            <MobileComputer
+                v-if="mobile && part === undefined"
+                class="flex-1"
+                :machine="machine"
+                :errands="errands"
+                :layout="layout"
+                :ports="ports"
+                :busy="ops.workingIds.value"
+                :logo-of="logoOf"
+                :part-route="partRoute"
+                :updatable="updatable"
+                :read-at="readAt"
+            />
             <MachineMap
-                v-if="showsMap"
+                v-if="!mobile"
                 class="@4xl:flex-1"
                 :machine="machine"
                 :read-at="readAt"
@@ -464,10 +521,9 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
             >
                 <template #engine>
                     <SyncSwitchMenu v-for="switchMenu in menus" :key="switchMenu.kind" :menu="switchMenu" :ops="ops" />
-                    <!-- While picking, the batch bar beside the map holds the one Cancel. Not on a phone, where the bar and the
-                         picture it picks from are two screens: a batch over several sandboxes is a desk's work. -->
+                    <!-- While picking, the batch bar beside the map holds the one Cancel. -->
                     <Button
-                        v-if="selection.selectable.value && !selecting && !mobile"
+                        v-if="selection.selectable.value && !selecting"
                         size="small"
                         tier="quiet"
                         :label="t(`sandbox.devicePage.select`)"
@@ -479,18 +535,8 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 </template>
             </MachineMap>
 
-            <!-- What a phone's picture leaves out of its head, for want of a line to stand on. -->
-            <RowGroup v-if="mobile && showsMap">
-                <RouterLink v-if="backups" :to="partRoute({ kind: `backups` })" class="block">
-                    <Row interactive chevron icon="history" :title="t(`sandbox.deviceBackups.heading`)" />
-                </RouterLink>
-                <RouterLink :to="partRoute({ kind: `runners` })" class="block">
-                    <Row interactive chevron icon="robot" :title="t(`sandbox.machineMap.runnersPart`)" />
-                </RouterLink>
-            </RowGroup>
-
             <!-- THE INSPECTOR: the open part, drawn by the section that always drew it. -->
-            <div v-if="showsPart" ref="inspector" class="flex min-w-0 scroll-mt-4 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:w-96 @4xl:shrink-0 @6xl:w-104">
+            <div v-if="!mobile || part !== undefined" ref="inspector" class="flex min-w-0 scroll-mt-4 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:w-96 @4xl:shrink-0 @6xl:w-104">
                 <SandboxInspector
                     v-if="selecting || part?.kind === `sandbox`"
                     :machine="machine"
@@ -524,6 +570,22 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 <DeviceCamera v-else-if="part?.kind === `camera`" :machine="machine" />
                 <DeviceBackups v-else-if="part?.kind === `backups`" :machine="machine" :read-at="readAt" />
                 <DeviceRunners v-else-if="part?.kind === `runners`" :machine="machine" />
+                <AboutComputer
+                    v-else-if="part?.kind === `about`"
+                    :machine="machine"
+                    :hardware="hardware"
+                    :room="room"
+                    :ports="ports"
+                    :distros="distros"
+                    :menus="menus"
+                    :ops="ops"
+                    :agent="shared"
+                    :updatable="updatable"
+                    :backups="backups"
+                    :part-route="partRoute"
+                    :read-at="readAt"
+                    @update="updateMachine"
+                />
             </div>
         </div>
 

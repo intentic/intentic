@@ -32,10 +32,12 @@ import {
     stateCopyNews,
     type Tip,
     toneInk,
+    ui,
+    useDevice,
     versionLine,
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { backupDoorOf, backupRows, standingWords } from "../../../../models/sandbox/devices/backups/deviceBackups";
@@ -76,6 +78,10 @@ const { machine, group, manager, ops, readAt, canShip, moveTo, logo } = definePr
 
 const emit = defineEmits<{ open: [part: MapPart]; refetch: [] }>();
 
+// On a phone the screen is headed by the sandbox's name, and its facts are the ones worth knowing away from the desk: are its
+// files in step, may it reach the network, when was it last backed up. A folder's path, an address on that computer's own
+// localhost, a build and an id are read at the computer.
+const { mobile } = useDevice();
 const { sandboxes: account } = useSandbox();
 const many = computed(() => machine.environments.length > 1);
 const untitled = computed(() => isUntitled(group));
@@ -108,6 +114,7 @@ const conflicts = computed(() => folderConflicts(group.folder));
 // When every path says the same thing (a sandbox's deleted folders all kept by build files), the sentence already says
 // it, so the rows are paths alone.
 const sameNote = computed(() => new Set(conflicts.value?.rows.map((row) => row.note)).size <= 1);
+const showPaths = ref(false);
 const clearing = computed(() => owner.value !== undefined && clearable(owner.value.device, group));
 const fixing = computed(() => owner.value !== undefined && fixable(owner.value.device, group));
 const conflictTurn = (row: DeviceRow): ConflictAsk =>
@@ -139,11 +146,14 @@ const fileNews = computed(() => fileParts.value.filter((part) => part !== folder
 const copyNews = computed(() => stateCopyNews(group.folder));
 const side = computed(() => (many.value ? owner.value : undefined));
 const offersSync = computed(() => group.folder === undefined && self.value);
+// On a phone a folder in step is one word, which files that are stuck make untrue: the strip over the facts says those.
+const inStep = computed(() => folderPath.value !== undefined && fileNews.value.length === 0 && copyNews.value === undefined && conflicts.value === undefined);
+const saysFiles = computed(() => !mobile.value || offersSync.value || inStep.value || (group.folder?.mode === `sync` && (fileNews.value.length > 0 || copyNews.value !== undefined)));
 
 // Ports: what reached localhost on one line, and each that did not on a line of its own, saying why, with its fix.
-const reached = computed((): CardPart[] => (portsLine(group) ?? []).filter((part) => part.key !== `taken` && part.key !== `busy` && part.key !== `alone`));
+const reached = computed((): CardPart[] => (mobile.value ? [] : (portsLine(group) ?? []).filter((part) => part.key !== `taken` && part.key !== `busy` && part.key !== `alone`)));
 const missed = computed((): DevicePortRow[] =>
-    mirroringOff(group.folder) ? [] : [...new Map(group.ports.filter((port) => port.state !== `mirrored`).map((port) => [port.port, port])).values()],
+    mirroringOff(group.folder) ? [] : [...new Map(group.ports.filter((port) => port.state !== `mirrored` && !(mobile.value && port.state === `ignored`)).map((port) => [port.port, port])).values()],
 );
 const holderOf = (port: DevicePortRow): DeviceSandboxGroup | undefined => portHolder(machine.groups, port);
 const portSwitch = computed(() => owner.value !== undefined && commandable(owner.value.device, group));
@@ -168,17 +178,17 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
 <template>
     <section :class="PANEL" :aria-label="group.title">
         <!-- THE HEAD: its picture, its name, where it stands, and its verbs. -->
-        <div class="flex min-w-0 items-start gap-3 px-4 pt-4 pb-3">
+        <div class="flex min-w-0 gap-3 px-4 pt-4 pb-3" :class="mobile ? `items-center` : `items-start`">
             <span class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-content/5">
                 <SandboxLogo :image="logo" :name="untitled ? undefined : group.title" :size="logo ? 40 : 20" />
             </span>
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <h3 class="truncate text-base font-medium" :class="group.sandbox === undefined || untitled ? `text-muted` : `text-content`" v-tooltip.top="nameTip">
+                <h3 v-if="!mobile" class="truncate text-base font-medium" :class="group.sandbox === undefined || untitled ? `text-muted` : `text-content`" v-tooltip.top="nameTip">
                     {{ untitled ? t(`ui.deviceDetail.unnamed`) : group.title }}
                 </h3>
                 <p class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
                     <span :class="[WORD[status.variant], busy ? `inline-flex items-center gap-1.5` : [STATUS_DOT, DOT[status.variant]]]" v-tooltip.top="status.hint">
-                        <Icon v-if="busy" name="spinner" spin class="text-2xs text-info" aria-hidden="true" />{{ status.label }}
+                        <Icon v-if="busy" name="spinner" spin class="text-2xs text-info" aria-hidden="true" /><span class="inline-block" :class="mobile ? `first-letter:uppercase` : ``">{{ status.label }}</span>
                     </span>
                     <span v-if="group.sandbox?.tunnelRunning === false" class="text-warning">{{ t(`ui.deviceDetail.tunnelOff`) }}</span>
                     <span v-if="runner" class="text-muted" v-tooltip.top="runner.hint">{{ runner.text }}</span>
@@ -227,15 +237,15 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                     <Icon name="exclamation-triangle" class="shrink-0 text-warning" aria-hidden="true" />{{ conflicts.lead }}
                 </p>
                 <!-- Every path the machine listed (the kit caps them), each on one line; the ones it could not list, counted. -->
-                <ul v-if="conflicts.rows.length > 0" class="flex min-w-0 flex-col gap-0.5 pl-5">
+                <ul v-if="conflicts.rows.length > 0 && (!mobile || showPaths)" class="flex min-w-0 flex-col gap-0.5 pl-5">
                     <li v-for="row in conflicts.rows" :key="row.path" class="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span class="max-w-full min-w-0 truncate font-mono text-2xs text-content" :title="row.path">{{ row.path }}</span>
                         <span v-if="!sameNote && row.note !== ``" class="text-2xs text-subtle">{{ row.note }}</span>
                     </li>
                     <li v-if="conflicts.more > 0" class="text-2xs text-subtle">{{ t(`ui.deviceDetail.more`, { more: conflicts.more }) }}</li>
                 </ul>
-                <p v-if="conflicts.note" class="pl-5 text-2xs text-subtle">{{ conflicts.note }}</p>
-                <div v-if="clearing || fixing" class="flex flex-wrap items-center gap-1.5 pt-0.5 pl-5">
+                <p v-if="conflicts.note && (!mobile || showPaths)" class="pl-5 text-2xs text-subtle">{{ conflicts.note }}</p>
+                <div v-if="clearing || fixing || (mobile && conflicts.rows.length > 0)" class="flex flex-wrap items-center gap-1.5 pt-0.5 pl-5">
                     <Button
                         v-if="clearing"
                         size="small"
@@ -256,25 +266,36 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                         :hint="conflictTurn(owner).hint"
                         @run="fixWithAgent"
                     />
+                    <Button
+                        v-if="mobile && conflicts.rows.length > 0"
+                        size="small"
+                        tier="quiet"
+                        :label="t(`sandbox.mobileComputer.files`, { count: conflicts.rows.length + conflicts.more }, conflicts.rows.length + conflicts.more)"
+                        :aria-expanded="showPaths"
+                        @click="showPaths = !showPaths"
+                    >
+                        <template #icon><Icon :name="showPaths ? `chevron-up` : `chevron-down`" /></template>
+                    </Button>
                 </div>
             </div>
         </div>
 
         <!-- THE FACTS, one label and one value a line. -->
         <div :class="BAND">
-            <div :class="FACT_ROW">
+            <div v-if="saysFiles" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`ui.deviceDetail.files`) }}</span>
                 <span v-if="offersSync" class="min-w-0 flex-1"><SandboxSyncToggles :machine="machine" :group="group" :ops="ops" /></span>
                 <span v-else :class="FACT_VALUE">
                     <!-- Which side of a many-sided computer holds the folder, as its mark ahead of the path. -->
-                    <span v-if="side" class="inline-flex shrink-0 items-center" v-tooltip.top="environmentTitle(side)">
+                    <span v-if="side && !mobile" class="inline-flex shrink-0 items-center" v-tooltip.top="environmentTitle(side)">
                         <BrandMark :size="12" :name="environmentTitle(side)" :icon="osMark(side.device).icon" :tint="osMark(side.device).tint" :plain="true" />
                     </span>
-                    <span v-if="folderPath" class="inline-flex max-w-full min-w-0 items-center gap-1">
+                    <span v-if="mobile && inStep" class="text-content">{{ t(`sandbox.mobileComputer.synced`) }}</span>
+                    <span v-else-if="folderPath && !mobile" class="inline-flex max-w-full min-w-0 items-center gap-1">
                         <span class="min-w-0 truncate font-mono text-2xs text-content" :title="folderPath.text">{{ homeShort(folderPath.text) }}</span>
                         <CopyButton :text="folderPath.text" v-tooltip.top="t(`ui.deviceDetail.copyPath`)" />
                     </span>
-                    <span v-for="part in fileNews" :key="part.key" :class="TONE[part.tone]" v-tooltip.top="part.hint">{{ part.text }}</span>
+                    <span v-for="part in fileNews" :key="part.key" class="inline-block" :class="[TONE[part.tone], mobile ? `first-letter:uppercase` : ``]" v-tooltip.top="part.hint">{{ part.text }}</span>
                     <span v-if="copyNews" class="text-warning" v-tooltip.top="copyNews.why">{{ copyNews.text }}</span>
                 </span>
             </div>
@@ -326,15 +347,15 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                     <span :class="backup.warn ? toneInk(`warning`) : `text-content`" v-tooltip.top="backup.where">{{ backup.when }}</span>
                 </span>
             </div>
-            <div v-if="resources" :class="FACT_ROW">
+            <div v-if="resources && !mobile" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.resources`) }}</span>
                 <span :class="FACT_VALUE" class="text-content">{{ resources }}</span>
             </div>
-            <div v-if="version" :class="FACT_ROW">
+            <div v-if="version && !mobile" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.version`) }}</span>
                 <span :class="FACT_VALUE" class="font-mono text-2xs text-content">{{ version }}</span>
             </div>
-            <div v-if="exactId" :class="FACT_ROW">
+            <div v-if="exactId && !mobile" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.id`) }}</span>
                 <span :class="FACT_VALUE">
                     <span class="min-w-0 truncate font-mono text-2xs text-content">{{ exactId }}</span>

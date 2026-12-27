@@ -21,9 +21,10 @@ export const MAP_JUMP: InjectionKey<(id: string) => boolean> = Symbol(`mapJump`)
 export type MapPart =
     | { readonly kind: `sandbox`; readonly id: string }
     | { readonly kind: `side`; readonly key: string }
-    | { readonly kind: `remote` | `sound` | `camera` | `backups` | `runners` };
+    // `about` is a phone's alone: what the picture shows of the computer itself, on a screen of its own (mobile/).
+    | { readonly kind: `remote` | `sound` | `camera` | `backups` | `runners` | `about` };
 
-const WHOLES = [`remote`, `sound`, `camera`, `backups`, `runners`] as const;
+const WHOLES = [`remote`, `sound`, `camera`, `backups`, `runners`, `about`] as const;
 
 /** The part a `?part=` names, or undefined where it names none this build knows. */
 export const partOf = (asked: LocationQueryValue | LocationQueryValue[] | undefined): MapPart | undefined => {

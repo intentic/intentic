@@ -11,11 +11,15 @@ import { here, page } from "../../../lib/routes/links";
 import { sessionFacts } from "../../../models/sandbox/audio/hearing";
 import { agentById } from "../../../models/fleet/useAgents-fleet";
 
-const { session } = defineProps<{ session: ListeningSession }>();
+const { session, brief = false } = defineProps<{
+    session: ListeningSession;
+    /** On a phone's line: without the time it stops by itself, which its own screen says. */
+    brief?: boolean;
+}>();
 
 const t = useT();
 const now = useNow(true, 1_000);
-const facts = computed(() => sessionFacts(session, now.value));
+const facts = computed(() => sessionFacts(session, now.value, brief));
 const starter = computed(() => {
     const id = session.conversationId;
     return id === undefined ? undefined : { to: here(page.agent(id)), name: agentById(id)?.title ?? id };

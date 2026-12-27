@@ -12,12 +12,17 @@ import { here, page } from "../../../lib/routes/links";
 import { agentById } from "../../../models/fleet/useAgents-fleet";
 import { keepsWords, stoppedWords, watchingFacts, watchingRunning } from "../../../models/sandbox/camera/seeing";
 
-const { session, keeps = false } = defineProps<{ session: WatchingSession; keeps?: boolean }>();
+const { session, keeps = false, brief = false } = defineProps<{
+    session: WatchingSession;
+    keeps?: boolean;
+    /** On a phone's line: who and how long, or when it stopped; its own screen says the rest. */
+    brief?: boolean;
+}>();
 
 const t = useT();
 const live = computed(() => watchingRunning(session));
 const now = useNow(live, 1_000);
-const facts = computed(() => [...(live.value ? watchingFacts(session, now.value) : stoppedWords(session, now.value)), ...(keeps ? keepsWords(session) : [])]);
+const facts = computed(() => [...(live.value ? watchingFacts(session, now.value, brief) : stoppedWords(session, now.value, brief)), ...(keeps ? keepsWords(session) : [])]);
 const starter = computed(() => {
     const id = session.conversationId;
     return id === undefined ? undefined : { to: here(page.agent(id)), name: agentById(id)?.title ?? id };

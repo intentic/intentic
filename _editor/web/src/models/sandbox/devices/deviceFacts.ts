@@ -156,9 +156,9 @@ export const deviceReconnecting = (device: Device, readAt: number): boolean =>
 export const agentHalted = (device: Device): boolean =>
     device.report !== undefined && agentStalled(device.report.agent, device.report.capturedAt);
 
-// What is wrong with the machine itself, as distinct from what is wrong with one of its sandboxes: a board
-// card states these under the sandbox lines, which carry their own.
-export const machineWarnings = (device: Device, readAt: number): readonly string[] => {
+/** What has stopped on the machine itself: its desktop sync, or its agent. Said on the side's own panel rather than as one
+ *  of its concerns (deviceAttention.ts), so a list of errands has to ask for these by name. */
+export const stoppedWarnings = (device: Device, readAt: number): readonly string[] => {
     const warnings: string[] = [];
     // An unused enrollment reads as healthy everywhere else, so it has to warn here.
     const note = syncNote(device, readAt);
@@ -169,6 +169,13 @@ export const machineWarnings = (device: Device, readAt: number): readonly string
     if (device.report !== undefined && (!device.report.agent.running || agentHalted(device))) {
         warnings.push(t(`sandbox.deviceFacts.agentStopped`));
     }
+    return warnings;
+};
+
+// What is wrong with the machine itself, as distinct from what is wrong with one of its sandboxes: a board
+// card states these under the sandbox lines, which carry their own.
+export const machineWarnings = (device: Device, readAt: number): readonly string[] => {
+    const warnings = [...stoppedWarnings(device, readAt)];
     const [reach] = reachAttentionRows(device);
     if (reach !== undefined) {
         warnings.push(reach.text || reach.title);

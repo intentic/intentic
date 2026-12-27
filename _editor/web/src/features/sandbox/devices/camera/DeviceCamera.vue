@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import type { Camera, WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
-import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
+import { Button, Icon, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -20,6 +20,7 @@ import { camerasOf, readersOn, refNames, sessionsOf, watchingRunning } from "../
 import { useWatching } from "../../../../models/sandbox/camera/watchingWatch";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { machineCard, machineCardForm, machineNames } from "../machineEnvironments";
+import PartGroup from "../PartGroup.vue";
 import CameraExplainer from "./CameraExplainer.vue";
 import CameraRow from "./CameraRow.vue";
 import WatchingSessions from "./WatchingSessions.vue";
@@ -64,7 +65,7 @@ const title = computed(() => t(`sandbox.deviceCamera.title`));
 </script>
 
 <template>
-    <RowGroup v-if="served" :label="title">
+    <PartGroup v-if="served" :label="title" :machine="machine.label">
         <template #info>
             <CameraExplainer :label="t(`sandbox.dataProtection.about`, { name: title })" />
         </template>
@@ -84,6 +85,6 @@ const title = computed(() => t(`sandbox.deviceCamera.title`));
             :sessions="runningOn(camera)"
             :card="card"
         />
-    </RowGroup>
+    </PartGroup>
     <WatchingSessions v-if="served && sessions.length > 0" :sessions="sessions" :machine-key="machine.key" />
 </template>

@@ -5,7 +5,6 @@ import {
     ContextMenu,
     Icon,
     Row,
-    RowGroup,
     RowNote,
     SandboxLogo,
     ToggleSwitch,
@@ -32,6 +31,7 @@ import {
 } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import { BACKUPS_ANCHOR } from "../../../../models/sandbox/devices/deviceLinks";
 import { type MachineRow, slugOfDaemonUrl } from "../../../../models/sandbox/devices/deviceRows";
+import PartGroup from "../PartGroup.vue";
 import DeviceOpFailure from "../runners/DeviceOpFailure.vue";
 import BackupRunNote from "./BackupRunNote.vue";
 import BackupToFolderDialog from "./BackupToFolderDialog.vue";
@@ -93,9 +93,15 @@ const dialog = (which: `backup` | `kit` | `restore`) =>
 const backupOpen = dialog(`backup`);
 const kitOpen = dialog(`kit`);
 const restoreOpen = dialog(`restore`);
-// A phone's header has room for the first act beside the heading; the other two open from its ⋯.
+// A phone's header is the heading and its ⋯, which holds all three.
 const menu = ref<InstanceType<typeof ContextMenu>>();
 const menuItems = computed<MenuItem[]>(() => [
+    {
+        label: t(`sandbox.deviceBackups.toFolder.open`),
+        icon: `download`,
+        disabled: offline.value || busy.value || rows.value.length === 0,
+        command: () => (asking.value = `backup`),
+    },
     { label: t(`sandbox.deviceBackups.kit.open`), icon: `key`, disabled: offline.value, command: () => (asking.value = `kit`) },
     ...(door.value?.restore === true
         ? [
@@ -150,10 +156,11 @@ onMounted(async () => {
 
 <template>
     <div v-if="door" :id="BACKUPS_ANCHOR" ref="section" class="scroll-mt-4">
-        <RowGroup :label="t(`sandbox.deviceBackups.heading`)">
+        <PartGroup :label="t(`sandbox.deviceBackups.heading`)" :machine="machine.label">
             <template #actions>
                 <div class="flex flex-wrap items-center justify-end gap-1">
                     <Button
+                        v-if="!mobile"
                         size="small"
                         tier="boring"
                         :label="t(`sandbox.deviceBackups.toFolder.open`)"
@@ -165,12 +172,12 @@ onMounted(async () => {
                     <button
                         v-if="mobile"
                         type="button"
-                        :class="ui.iconButton({ size: `md` })"
+                        :class="ui.iconButton({ size: `lg` })"
                         :aria-label="t(`ui.action.moreActions`)"
                         aria-haspopup="menu"
                         @click="(event) => menu?.show(event)"
                     >
-                        <Icon name="ellipsis" class="text-sm" />
+                        <Icon name="ellipsis" class="text-base" />
                     </button>
                     <Button
                         v-if="!mobile"
@@ -227,21 +234,32 @@ onMounted(async () => {
                     <SandboxLogo :image="logoOf(row.slug)" :name="row.name" :size="mark" />
                 </template>
                 <template #description>
-                    <!-- A phone gives where it is a line of its own: beside the rest it was cut to its drive letter. -->
-                    <span class="flex min-w-0 items-baseline gap-1.5 max-md:flex-wrap max-md:gap-y-0.5">
+                    <!-- Where it is, a path to type at that computer, is left out on a phone. -->
+                    <span class="flex min-w-0 items-baseline gap-1.5">
                         <span class="shrink-0" :class="saidOf(row.slug).warn ? toneInk(`warning`) : ``">{{ saidOf(row.slug).when }}</span>
                         <template v-if="row.bytes !== undefined">
                             <span aria-hidden="true">·</span>
                             <span class="shrink-0 tabular-nums">{{ formatBinaryBytes(row.bytes) }}</span>
                         </template>
-                        <template v-if="saidOf(row.slug).where">
-                            <span class="max-md:hidden" aria-hidden="true">·</span>
-                            <span class="min-w-0 truncate font-mono max-md:basis-full" :title="saidOf(row.slug).where">{{ saidOf(row.slug).where }}</span>
+                        <template v-if="saidOf(row.slug).where && !mobile">
+                            <span aria-hidden="true">·</span>
+                            <span class="min-w-0 truncate font-mono" :title="saidOf(row.slug).where">{{ saidOf(row.slug).where }}</span>
                         </template>
                     </span>
                 </template>
                 <template v-if="canDelete(row)" #control>
+                    <button
+                        v-if="mobile"
+                        type="button"
+                        :class="ui.iconButton({ size: `lg`, tone: `danger` })"
+                        :aria-label="`${t(`ui.action.delete`)} · ${row.name}`"
+                        :disabled="offline || busy || deletingBusy"
+                        @click="deleting = row"
+                    >
+                        <Icon name="trash" class="text-sm" />
+                    </button>
                     <Button
+                        v-else
                         size="small"
                         tier="quiet"
                         tone="danger"
@@ -256,7 +274,7 @@ onMounted(async () => {
                 </template>
             </Row>
             <RowNote v-if="rows.length === 0" variant="empty">{{ t(`sandbox.deviceBackups.empty`, { name: machine.label }) }}</RowNote>
-        </RowGroup>
+        </PartGroup>
 
         <ContextMenu v-if="mobile" ref="menu" :model="menuItems" :header="t(`sandbox.deviceBackups.heading`)" :min-width="14" />
         <BackupToFolderDialog v-model:open="backupOpen" :door="door" :name="machine.label" :count="rows.length" :seed="backups.lastFolder.value" @start="startBackup" />

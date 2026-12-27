@@ -5,7 +5,7 @@
      away. -->
 <script setup lang="ts">
 import type { WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
-import { Button, Icon, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
+import { Button, Icon, Row, RowGroup, RowNote, StatusBadge, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -19,6 +19,7 @@ const { sessions, machineKey } = defineProps<{ sessions: readonly WatchingSessio
 
 const t = useT();
 const { canShip } = useTier();
+const { mobile } = useDevice();
 const { stopping, failure, stop } = useWatchingStop();
 
 // The stopped ones kept in view before "Show all".
@@ -41,9 +42,9 @@ const hidden = computed(() => stopped.value.length - KEPT_SHOWN);
             />
         </template>
         <RowNote v-if="failure" tone="danger">{{ failure }}</RowNote>
-        <Row v-for="session in shown" :key="session.id" icon="camera">
-            <template #title>{{ session.label }}</template>
-            <template #description><WatchingLine :session="session" :keeps="true" /></template>
+        <Row v-for="session in shown" :key="session.id" icon="camera" :controls="mobile && watchingRunning(session) ? `under` : undefined" :one-line="mobile">
+            <template #title><span class="block" :class="mobile ? `truncate` : ``">{{ session.label }}</span></template>
+            <template #description><WatchingLine :session="session" :keeps="!mobile" :brief="mobile" /></template>
             <template v-if="watchingRunning(session)" #meta>
                 <StatusBadge variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.watching.live`)" class="shrink-0" />
             </template>

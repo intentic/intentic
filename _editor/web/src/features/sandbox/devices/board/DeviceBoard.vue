@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Loaded } from "@intentic/extension-api";
-import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui, useDevice, useRemembered } from "@intentic/ui";
+import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, RowGroup, SegmentedControl, SkeletonRows, ui, useDevice, useRemembered } from "@intentic/ui";
 import { computed } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
+import MobileBoard from "../mobile/MobileBoard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
 import PlacementBoard from "../../placement/PlacementBoard.vue";
 import PlacementOutline from "../../placement/PlacementOutline.vue";
@@ -48,7 +49,7 @@ const query = useRemembered(`devices.query`, ``, `filter`);
 const needle = computed(() => query.value.trim().toLowerCase());
 
 // Which verdict the board is narrowed to; `all` until a count is pressed.
-const status = useRemembered<MachineStatus | `all`>(`devices.status`, `all`, `filter`, [`all`, `live`, `attention`, `offline`]);
+const picked = useRemembered<MachineStatus | `all`>(`devices.status`, `all`, `filter`, [`all`, `live`, `attention`, `offline`]);
 const counts = computed(() => fleetCounts(rows, readAt));
 // Each count is a pill, hidden at nought by the control itself; `all` carries the fleet's size.
 const statusOptions = computed(() => [
@@ -61,6 +62,9 @@ const statusOptions = computed(() => [
 // fleet, and moving one is on its own computer's screen. An address that asks for the placement still opens it, with the
 // pill to leave it by.
 const { mobile } = useDevice();
+// Nor the verdict pills: a phone's list is shelved by verdict already (MobileBoard.vue), so one picked at a desk is not kept.
+const status = computed({ get: () => (mobile.value ? `all` : picked.value), set: (next: MachineStatus | `all`) => (picked.value = next) });
+const answering = computed(() => counts.value.live + counts.value.attention);
 const facing = computed(() => !mobile.value || placing.value);
 // A handful of tiles is read faster than it is narrowed, and each says for itself what it wants.
 const PHONE_FILTER_FLOOR = 8;
@@ -91,6 +95,10 @@ const inDesktopApp = desktopApp() !== undefined;
     <!-- One box, so the header alone keeps its distance from the board: a gap of the page's stood on top of it. -->
     <div>
         <PageHeader :title="t(`sandbox.words.devicesSection`)">
+            <!-- "Is anything up" is what a phone opens this for, so it is answered beside the name. -->
+            <template v-if="mobile && answering > 0" #info>
+                <span class="whitespace-nowrap text-xs text-subtle">{{ t(`sandbox.deviceBoard.liveCount`, { count: answering }, answering) }}</span>
+            </template>
             <template #actions>
                 <!-- Standing while the board is read, as the filter below: the reader may already want the other face. -->
                 <SegmentedControl
@@ -100,7 +108,7 @@ const inDesktopApp = desktopApp() !== undefined;
                     size="xs"
                     :aria-label="t(`sandbox.deviceBoard.showAs`)"
                 />
-                <PageAction icon="plus" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
+                <PageAction icon="plus" :quiet="mobile" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
             </template>
         </PageHeader>
 
@@ -126,7 +134,7 @@ const inDesktopApp = desktopApp() !== undefined;
                     :aria-label="t(`sandbox.deviceBoard.filterDevices`)"
                     :clearable="true"
                 >
-                    <template v-if="mixed || status !== `all`" #controls>
+                    <template v-if="!mobile && (mixed || status !== `all`)" #controls>
                         <SegmentedControl v-model="status" :options="statusOptions" size="xs" :aria-label="t(`sandbox.deviceBoard.byState`)" />
                     </template>
                 </FilterBar>
@@ -144,6 +152,9 @@ const inDesktopApp = desktopApp() !== undefined;
                         <div v-if="placing" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
                             <PlacementOutline />
                         </div>
+                        <RowGroup v-else-if="mobile" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
+                            <SkeletonRows :rows="3" lead="face" />
+                        </RowGroup>
                         <div v-else class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
                             <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-hidden="true">
                                 <div v-for="width in [`w-24`, `w-32`]" :key="width" class="ui-card flex items-start gap-3 rounded-xl px-4 py-3.5">
@@ -167,7 +178,8 @@ const inDesktopApp = desktopApp() !== undefined;
                          page's width, three where the window gives the room. Rows of a grid share a height, so the plates of
                          a row end on one line. -->
                     <div v-else class="@container">
-                        <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                        <MobileBoard v-if="mobile" :machines="shown" :needle="needle" :own-slug="ownSlug" :read-at="readAt" />
+                        <div v-else class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
                             <ListFill :pitch="60">
                                 <DeviceBoardCard
                                     v-for="row in shown"

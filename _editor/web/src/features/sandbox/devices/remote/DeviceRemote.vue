@@ -6,7 +6,7 @@
      (remoteView, remoteControl, remoteTerminal), beside every other permission it holds, and is not repeated here as
      switches: a row says which one is off, and the group's Permissions link opens that card's form. -->
 <script setup lang="ts">
-import { Button, Icon, RowGroup } from "@intentic/ui";
+import { Button, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
@@ -16,6 +16,7 @@ import { hasReachService } from "../../../../models/sandbox/devices/hostReach";
 import { serviceSide } from "../../../../models/sandbox/devices/remote/remoteService";
 import type { DeviceOps } from "../runners/deviceOps";
 import { machineCardForm } from "../machineEnvironments";
+import PartGroup from "../PartGroup.vue";
 import DeviceReach from "./DeviceReach.vue";
 import RemoteServiceRow from "./RemoteServiceRow.vue";
 import RemoteSideRow from "./RemoteSideRow.vue";
@@ -34,7 +35,7 @@ const permissions = computed(() => (canShip.value ? machineCardForm(machine) : u
 </script>
 
 <template>
-    <RowGroup v-if="sides.length > 0" :label="t(`sandbox.deviceRemote.title`)">
+    <PartGroup v-if="sides.length > 0" :label="t(`sandbox.deviceRemote.title`)" :machine="machine.label">
         <template v-if="permissions" #actions>
             <Button :as="RouterLink" :to="permissions" size="small" tier="quiet" :label="t(`sandbox.deviceRemote.permissions`)">
                 <template #icon><Icon name="arrow-up-right" /></template>
@@ -47,6 +48,6 @@ const permissions = computed(() => (canShip.value ? machineCardForm(machine) : u
             :machine-name="machine.label"
             :editable="canShip"
         />
-    </RowGroup>
+    </PartGroup>
     <DeviceReach :machine="machine" :ops="ops" :refetch="refetch" />
 </template>

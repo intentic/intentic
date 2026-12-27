@@ -28,6 +28,16 @@ export interface MapPort {
     readonly count?: { readonly value: number; readonly tone: `warning` | `danger`; readonly label: string } | undefined;
 }
 
+/** Whether the computer's card has any of these switches on. */
+export const cardAllows = (
+    machine: MachineRow,
+    capabilities: readonly { readonly id: string; readonly config?: Readonly<Record<string, unknown>> | undefined }[],
+    keys: readonly string[],
+): boolean => {
+    const cards = new Set(machine.environments.flatMap((environment) => (environment.device.card === undefined ? [] : [environment.device.card])));
+    return capabilities.some((entry) => cards.has(entry.id) && keys.some((key) => entry.config?.[key] === `on`));
+};
+
 export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[]> => {
     const { isGuest } = useTier();
     const { capabilities } = useCapabilities();
@@ -35,10 +45,7 @@ export const useMachinePorts = (machine: () => MachineRow): ComputedRef<MapPort[
     const watching = useWatching();
 
     const names = computed(() => machineNames(machine()));
-    const switchOn = (keys: readonly string[]): boolean => {
-        const cards = new Set(machine().environments.flatMap((environment) => (environment.device.card === undefined ? [] : [environment.device.card])));
-        return capabilities.value.some((entry) => cards.has(entry.id) && keys.some((key) => entry.config?.[key] === `on`));
-    };
+    const switchOn = (keys: readonly string[]): boolean => cardAllows(machine(), capabilities.value, keys);
 
     // Each port is drawn only where the sandbox serves its half: remote access wherever a side holds a door into it.
     const remotePort = (): MapPort | undefined => {

@@ -1,6 +1,6 @@
 <!-- The owner's phones on the Devices board: whether the agent can reach each now, and the way to its card. -->
 <script setup lang="ts">
-import { BrandMark, type IconName, Notice, Row, RowGroup, StatusBadge, useDevice } from "@intentic/ui";
+import { BrandMark, type IconName, Notice, Row, RowGroup, StatusBadge, toneInk, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { capabilityRoute, phoneScreenRoute } from "../../../../models/sandbox/devices/deviceLinks";
@@ -8,6 +8,7 @@ import { phonesShown } from "../../../../models/sandbox/devices/remote/usePhoneS
 import { PHONE_DOOR, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
 import { here, page } from "../../../../lib/routes/links";
 import { usePhoneDoors } from "../../../../models/phone-rules/usePhoneRules";
+import StateMark from "../mobile/StateMark.vue";
 import { type PhoneRow, phoneRowOf, phoneStateWord } from "./phoneRows";
 
 const t = useT();
@@ -20,6 +21,7 @@ const rows = computed(() => peers.value.map(phoneRowOf));
 // The phones with rules of their own to open, and how many requests for more time wait on each.
 const phones = usePhoneDoors();
 const ruled = computed(() => new Map(phones.value.map((phone) => [phone.phone, phone.asks.length])));
+const asksOf = (row: PhoneRow): number => ruled.value.get(row.id) ?? 0;
 // The phones whose card lets people see their screen, which is opened from the phone's own page otherwise.
 const shown = phonesShown();
 // A finger gets the whole row for one place: the phone's rules, or its connection while it holds none.
@@ -40,21 +42,20 @@ const STATE_GLYPH: Partial<Record<PhoneRow[`state`], IconName>> = { paused: `pau
     <RowGroup v-if="rows.length > 0" :label="t(`sandbox.phoneRows.phones`)">
         <template v-if="mobile">
             <RouterLink v-for="row in rows" :key="row.id" :to="placeOf(row)" class="block" data-phone-row>
-                <Row interactive chevron :title="row.id">
-                    <template #lead="{ mark }"><BrandMark v-bind="markOf(row)" :size="mark" plain /></template>
-                    <template #description>
-                        <span v-if="row.detail" class="block truncate">{{ row.detail }}</span>
-                        <span class="flex flex-wrap items-center gap-x-3">
-                            <StatusBadge size="xs" :variant="row.tone" :icon="STATE_GLYPH[row.state]" :label="phoneStateWord(row.state)" />
-                            <StatusBadge
-                                v-if="(ruled.get(row.id) ?? 0) > 0"
-                                size="xs"
-                                variant="warning"
-                                loud
-                                :label="t(`phoneRules.door.asks`, { count: ruled.get(row.id) }, ruled.get(row.id) ?? 0)"
-                            />
-                        </span>
+                <Row interactive chevron lead="face" :title="row.id">
+                    <template #lead="{ mark }">
+                        <StateMark :tone="row.tone"><BrandMark v-bind="markOf(row)" :size="mark" /></StateMark>
                     </template>
+                    <!-- A phone that answers, or sleeps until it is woken, is its name and its dot. -->
+                    <template v-if="row.tone === `warning` || asksOf(row) > 0" #description>
+                        <span v-if="asksOf(row) > 0" :class="toneInk(`warning`, `block truncate`)">{{
+                            t(`phoneRules.door.asks`, { count: asksOf(row) }, asksOf(row))
+                        }}</span>
+                        <span v-else :class="toneInk(`warning`, `block truncate first-letter:uppercase`)">{{ phoneStateWord(row.state) }}</span>
+                    </template>
+                    <template v-if="row.state === `asleep`" #meta
+                        ><span class="first-letter:uppercase">{{ phoneStateWord(row.state) }}</span></template
+                    >
                 </Row>
             </RouterLink>
         </template>

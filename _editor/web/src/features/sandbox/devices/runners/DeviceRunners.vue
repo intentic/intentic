@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RUNNER_LABEL_MAX, type RunnerSummary, runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { Button, ConfirmDialog, Icon, InlineRename, Row, RowGroup, RowNote, StatusBadge, ui, useKeptForm } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, InlineRename, Row, RowNote, StatusBadge, ui, useKeptForm } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useOperation, useOperations } from "../../../../workbench/operations/operations";
+import PartGroup from "../PartGroup.vue";
 import DeviceOpFailure from "./DeviceOpFailure.vue";
 import RunnerProgress from "./RunnerProgress.vue";
 import { type RunnerFailure, type RunnerOp, runnerFailure } from "./runnerFailure";
@@ -225,7 +226,7 @@ const add = async (): Promise<void> => {
 
 <template>
     <!-- The page is the machine, so the heading is the noun alone: this list sits under its own sandbox list. -->
-    <RowGroup v-if="door" :label="t(`sandbox.deviceRunners.runners`)">
+    <PartGroup v-if="door" :label="t(`sandbox.deviceRunners.runners`)" :machine="machine.label">
         <template #actions>
             <Button
                 v-if="!adding"
@@ -358,5 +359,5 @@ const add = async (): Promise<void> => {
             @cancel="confirmingRemove = undefined"
             @confirm="removeConfirmed"
         />
-    </RowGroup>
+    </PartGroup>
 </template>

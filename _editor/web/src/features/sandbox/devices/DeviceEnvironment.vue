@@ -4,7 +4,7 @@
      then remote access to it. Everything this side would say while its agent is being restarted or updated is that
      run's own side effect, so it all stands down until the run ends, and the run says itself once, in the head. -->
 <script setup lang="ts">
-import { agentLines, BrandMark, Button, CopyButton, DeviceAgentNotes, DeviceRunLog, Icon } from "@intentic/ui";
+import { agentLines, BrandMark, Button, CopyButton, DeviceAgentNotes, DeviceRunLog, Icon, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import AgentRunStrip from "./health/AgentRunStrip.vue";
@@ -40,6 +40,9 @@ const { environment, panel, concerns, readAt, ops, titled, machineKey } = define
 const emit = defineEmits<{ connect: [] }>();
 
 const t = useT();
+// On a phone the screen is headed by this side's name, and its screen and terminal are presses on the computer's own: what
+// is left is how it stands, its agent, and what it wants. Its shell, home and id are for typing at a desk.
+const { mobile } = useDevice();
 
 const device = computed(() => environment.device);
 const title = computed(() => environmentTitle(environment));
@@ -129,16 +132,16 @@ const running = computed(() => ops.agentOp(environment));
 <template>
     <section :class="PANEL" :aria-label="title">
         <!-- THE HEAD: the OS's mark and name, where it stands and its agent's build, and the agent's verbs. -->
-        <div class="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 px-4 pt-4 pb-3">
-            <div class="flex min-w-0 flex-1 basis-48 items-start gap-3">
+        <div class="flex min-w-0 flex-wrap gap-x-3 gap-y-2 px-4 pt-4 pb-3" :class="mobile ? `items-center` : `items-start`">
+            <div class="flex min-w-0 flex-1 gap-3" :class="mobile ? `items-center` : `basis-48 items-start`">
                 <BrandMark :size="40" :name="title" :icon="os.icon" :tint="os.tint" :idle="asleep" />
                 <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <h3 class="truncate text-base font-medium text-content">{{ title }}</h3>
+                    <h3 v-if="!mobile" class="truncate text-base font-medium text-content">{{ title }}</h3>
                     <p class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
                         <span v-if="working" class="inline-flex items-center gap-1.5 text-content tabular-nums" role="status">
                             <Icon name="spinner" spin class="text-2xs text-info" aria-hidden="true" />{{ working }}
                         </span>
-                        <span v-else :class="[STATUS_DOT, DOT[state.variant], WORD[state.variant]]">{{ state.word }}</span>
+                        <span v-else :class="[STATUS_DOT, DOT[state.variant], WORD[state.variant]]"><span class="inline-block" :class="mobile ? `first-letter:uppercase` : ``">{{ state.word }}</span></span>
                         <span v-if="seen && !working" class="text-subtle">{{ seen }}</span>
                         <span v-if="panel?.version" class="text-subtle">{{ t(`sandbox.machineMap.agent`, { version: panel.version }) }}</span>
                     </p>
@@ -189,7 +192,7 @@ const running = computed(() => ops.agentOp(environment));
         </div>
 
         <!-- THE FACTS, one label and one value a line. -->
-        <div v-if="facts.length > 0 || identity" :class="BAND">
+        <div v-if="!mobile && (facts.length > 0 || identity)" :class="BAND">
             <div v-for="fact in facts" :key="fact.key" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ fact.label }}</span>
                 <span :class="FACT_VALUE">
@@ -207,7 +210,7 @@ const running = computed(() => ops.agentOp(environment));
         </div>
 
         <!-- Remote access to this side: its screen and a terminal there, and the shells already running. -->
-        <div v-if="device.hostId !== undefined" :class="BAND">
+        <div v-if="!mobile && device.hostId !== undefined" :class="BAND">
             <RemoteSideRow :row="environment" :machine-key="machineKey" :machine-name="titled" :under-side="true" />
         </div>
     </section>

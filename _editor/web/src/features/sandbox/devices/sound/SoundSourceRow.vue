@@ -6,7 +6,7 @@
      name is marked when it is the default (2026-12-02). -->
 <script setup lang="ts">
 import type { AudioSource, ListeningSession } from "@intentic/sandbox-contract/schemas/audio";
-import { Button, Icon, Row, StatusBadge } from "@intentic/ui";
+import { Button, Icon, Row, StatusBadge, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -39,6 +39,7 @@ const emit = defineEmits<{ stop: [id: string] }>();
 
 const t = useT();
 const { canShip } = useTier();
+const { mobile } = useDevice();
 const heard = computed(() => session !== undefined || readers > 0);
 const following = computed(() => followsDefault(source));
 const title = computed(() => {
@@ -55,10 +56,11 @@ const anchor = computed(() => (listenButton.value?.$el instanceof HTMLElement ? 
 </script>
 
 <template>
-    <Row :icon="sourceIcon(source.kind)">
-        <template #title>{{ title }}</template>
+    <!-- On a phone Listen stays beside the name, and what runs has its light and its presses on a line under it. -->
+    <Row :icon="sourceIcon(source.kind)" :controls="mobile && session ? `under` : undefined" :one-line="mobile">
+        <template #title><span class="block" :class="mobile ? `truncate` : ``">{{ title }}</span></template>
         <template v-if="session || !source.available || readers > 0 || following" #description>
-            <SessionLine v-if="session" :session="session" />
+            <SessionLine v-if="session" :session="session" :brief="mobile" />
             <template v-else-if="!source.available">{{ source.reason }}</template>
             <template v-else-if="readers > 0">{{ t(`sandbox.listening.raw`, { count: readers }, readers) }}</template>
             <template v-else>{{ source.label }}</template>

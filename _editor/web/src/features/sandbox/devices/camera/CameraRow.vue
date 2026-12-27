@@ -5,7 +5,7 @@
      session on it (WatchStart.vue); its running sessions are listed, with their Stops, under the cameras. -->
 <script setup lang="ts">
 import type { Camera, WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
-import { Button, DisclosureRow, Icon, StatusBadge } from "@intentic/ui";
+import { Button, DisclosureRow, Icon, StatusBadge, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -31,6 +31,7 @@ const {
 
 const t = useT();
 const { canShip } = useTier();
+const { mobile } = useDevice();
 const seeable = computed(() => camera.granted && camera.available);
 const openable = computed(() => canShip.value && seeable.value);
 const open = ref(false);
@@ -62,22 +63,30 @@ const description = computed(() => {
     if (!seeable.value) {
         return camera.reason;
     }
+    // A phone's row is its name and its light: who watches is listed under the cameras, and its picture's size is in its view.
+    if (mobile.value) {
+        return undefined;
+    }
     return readers > 0 || previewing.value > 0 ? watched.value : facts.value;
 });
 
 const starting = ref(false);
 const watchButton = ref<{ $el?: unknown }>();
 const anchor = computed(() => (watchButton.value?.$el instanceof HTMLElement ? watchButton.value.$el : undefined));
+// The light of a session here is on the session's own row under the cameras, so a phone keeps this one for somebody looking
+// through the camera's view, and leaves the kind of camera to its name.
+const live = computed(() => previewing.value > 0 || (!mobile.value && readers > 0));
+const infrared = computed(() => !mobile.value && camera.kind === `infrared`);
 </script>
 
 <template>
-    <DisclosureRow v-model:open="open" body="drawer" icon="camera" :disabled="!openable" :toggle-label="camera.label">
-        <template #title>{{ camera.label }}</template>
+    <DisclosureRow v-model:open="open" body="drawer" icon="camera" :disabled="!openable" :toggle-label="camera.label" :one-line="mobile">
+        <template #title><span class="block" :class="mobile ? `truncate` : ``">{{ camera.label }}</span></template>
         <template v-if="description" #description>{{ description }}</template>
-        <template v-if="readers > 0 || previewing > 0 || camera.kind === `infrared`" #meta>
-            <StatusBadge v-if="camera.kind === `infrared`" variant="neutral" size="xs" :label="t(`sandbox.deviceCamera.infrared`)" class="shrink-0" />
+        <template v-if="live || infrared" #meta>
+            <StatusBadge v-if="infrared" variant="neutral" size="xs" :label="t(`sandbox.deviceCamera.infrared`)" class="shrink-0" />
             <!-- The on-air light: danger's own mark is a cross, which would read as a failure. -->
-            <StatusBadge v-if="readers > 0 || previewing > 0" variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.watching.live`)" class="shrink-0" />
+            <StatusBadge v-if="live" variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.watching.live`)" class="shrink-0" />
         </template>
         <template v-if="(!camera.granted && card) || openable" #control>
             <div class="flex shrink-0 items-center gap-1">

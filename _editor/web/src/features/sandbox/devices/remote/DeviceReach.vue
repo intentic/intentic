@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { REACH_CHECK, type ReachCheck, type ReachFixResult } from "@intentic/sandbox-contract/schemas/host-reach";
-import { Button, ConfirmDialog, CopyButton, DisclosureRow, LeaveAsk, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, CopyButton, DisclosureRow, LeaveAsk, type NoticeModel, Row, RowGroup, RowNote, type Tip, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
@@ -48,6 +48,14 @@ const isService = (row: ReachRow): boolean => row.check.id === REACH_CHECK.lockS
 const shown = computed(() => rows.value.filter((row) => row.check.state !== `ok` || isService(row)));
 const ready = computed(() => rows.value.filter((row) => row.check.state === `ok` && !isService(row)));
 const readyOpen = ref(false);
+// A phone lists the first few, worst first, over the rest: Fix all takes them together, and ten settings of a Windows PC
+// are read one by one at a desk. Whole while fixes run, whose answers are said on their own rows.
+const { mobile } = useDevice();
+const PHONE_ROWS = 3;
+const all = ref(false);
+const folds = computed(() => mobile.value && shown.value.length > PHONE_ROWS + 1);
+const cut = computed(() => folds.value && !all.value && !change.busy.value && change.progress.value === undefined);
+const listed = computed(() => (cut.value ? shown.value.slice(0, PHONE_ROWS) : shown.value));
 const batch = computed(() => reachBatch(reading.value));
 const serviceReady = computed(() => reading.value?.checks.some(({ id, state }) => id === REACH_CHECK.lockScreenService && state === `ok`) === true);
 const agentRun = computed(() => (side.value === undefined ? undefined : ops.agentRun(side.value)));
@@ -179,7 +187,7 @@ const rowWorking = ({ check }: ReachRow): boolean =>
                 ><p role="status">{{ t(`sandbox.deviceReach.restartNeeded`) }}</p></RowNote
             >
 
-            <template v-for="row in shown" :key="row.check.id">
+            <template v-for="row in listed" :key="row.check.id">
                 <RemoteServiceRow
                     v-if="isService(row)"
                     :row="side"
@@ -218,8 +226,16 @@ const rowWorking = ({ check }: ReachRow): boolean =>
                 </Row>
             </template>
 
+            <RowNote
+                v-if="folds && (cut || all)"
+                variant="action"
+                :icon="cut ? `chevron-down` : `chevron-up`"
+                :label="cut ? t(`sandbox.machineMap.moreErrands`, { count: shown.length - PHONE_ROWS }, shown.length - PHONE_ROWS) : t(`sandbox.machineMap.fewerErrands`)"
+                @click="all = !all"
+            />
+
             <DisclosureRow
-                v-if="ready.length"
+                v-if="ready.length && !cut"
                 v-model:open="readyOpen"
                 icon="check-circle"
                 tone="success"

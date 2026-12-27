@@ -9496,6 +9496,14 @@
             "id": "ID",
             "remote": "À distance"
         },
+        "mobileComputer": {
+            "about": "À propos de cet ordinateur",
+            "newTerminal": "Nouveau dans {name}",
+            "hardware": "Matériel",
+            "updateReady": "Mise à jour prête",
+            "synced": "Synchronisé",
+            "files": "{count} fichier | {count} fichiers"
+        },
         "deviceRows": {
             "offForAll": "Désactivé pour les {total} sandboxes",
             "offForSome": "Désactivé pour {off} sur {total} sandboxes",

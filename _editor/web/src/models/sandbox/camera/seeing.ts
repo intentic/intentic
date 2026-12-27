@@ -111,13 +111,17 @@ const stateWords = (session: WatchingSession): string | undefined => {
  * A running session's facts after who started it: its state when it is not plain watching, how long it has run, when
  * it stops by itself, and how many frames it has kept. `12m · stops at 16:00 · 40 frames kept`.
  */
-export const watchingFacts = (session: WatchingSession, now: number): string[] => {
+export const watchingFacts = (session: WatchingSession, now: number, brief = false): string[] => {
     const state = stateWords(session);
     return [
         ...(state === undefined ? [] : [state]),
         formatElapsed((now - Date.parse(session.startedAt)) / 1000),
-        t(`sandbox.watching.stopsAt`, { time: formatClock(Date.parse(session.endsAt)) }),
-        t(`sandbox.watching.frames`, { count: session.frames }, session.frames),
+        ...(brief
+            ? []
+            : [
+                  t(`sandbox.watching.stopsAt`, { time: formatClock(Date.parse(session.endsAt)) }),
+                  t(`sandbox.watching.frames`, { count: session.frames }, session.frames),
+              ]),
     ];
 };
 
@@ -130,10 +134,11 @@ const STOPPED = {
 } as const satisfies Record<NonNullable<WatchingSession[`stopReason`]>, string>;
 
 /** Why and when a session stopped, and what it kept: `Stopped · 2h ago · 40 frames kept`. */
-export const stoppedWords = (session: WatchingSession, now: number = Date.now()): string[] => [
-    t(STOPPED[session.stopReason ?? `asked`]),
-    ...(session.stoppedAt === undefined ? [] : [timeAgo(Date.parse(session.stoppedAt), { now })]),
-    t(`sandbox.watching.frames`, { count: session.frames }, session.frames),
+export const stoppedWords = (session: WatchingSession, now: number = Date.now(), brief = false): string[] => [
+    // Stopped as asked is what a row with no Stop already says; any other end is news.
+    ...(brief && (session.stopReason ?? `asked`) === `asked` ? [] : [t(STOPPED[session.stopReason ?? `asked`])]),
+    ...(session.stoppedAt === undefined ? [] : [timeAgo(Date.parse(session.stoppedAt), { now, days: brief })]),
+    ...(brief ? [] : [t(`sandbox.watching.frames`, { count: session.frames }, session.frames)]),
 ];
 
 /** Where a session's frames are, as a path in the workspace the file routes read (`.intentic/records/…`), which the
