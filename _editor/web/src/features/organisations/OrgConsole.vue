@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OrgDetail } from "@intentic/api-contract";
-import { Button, Notice, Row, RowGroup, RowNote, SkeletonRows, StatusBadge, ui, useKeptForm, useRemembered } from "@intentic/ui";
+import { Button, InfoHint, Notice, Row, RowGroup, RowNote, SkeletonRows, StatusBadge, ui, useKeptForm, useRemembered } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -106,6 +106,12 @@ const openInWorkspace = async (): Promise<void> => {
         <Notice v-if="notice" :of="notice" :retry="unread === undefined ? undefined : () => void unread?.refetch()" />
         <!-- Not before the list is read or waited for: its frame alone was a line across the page under the failure. -->
         <RowGroup v-if="list.data.value !== undefined || list.isLoading.value" :label="t(`organisations.console.yours`)">
+            <!-- With the creation field already naming the next step, an empty list needs no second sentence of its own. -->
+            <template v-if="list.isSuccess.value && orgs.length === 0 && canCreate" #info>
+                <InfoHint :label="t(`settings.explainers.about`, { name: t(`organisations.console.yours`) })">
+                    <p class="m-0 text-xs text-content">{{ t(`organisations.console.none`) }}</p>
+                </InfoHint>
+            </template>
             <Row
                 v-for="org in orgs"
                 :key="org.id"
@@ -121,7 +127,7 @@ const openInWorkspace = async (): Promise<void> => {
                 </template>
             </Row>
             <SkeletonRows v-if="list.isLoading.value" :rows="1" description />
-            <RowNote v-if="list.isSuccess.value && orgs.length === 0">{{ t(`organisations.console.none`) }}</RowNote>
+            <RowNote v-if="list.isSuccess.value && orgs.length === 0 && !canCreate" variant="empty">{{ t(`organisations.console.none`) }}</RowNote>
             <RowNote v-if="canCreate" variant="block">
                 <form class="flex flex-wrap items-center gap-2" @submit.prevent="create">
                     <input

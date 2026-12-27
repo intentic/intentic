@@ -50,6 +50,7 @@ export const DEMO_STATES = {
         at: `daemon/machine/offload.handler.ts`,
     },
     seats: { key: `intentic.demo.seats`, values: [`off`], what: `an organisation has turned Claude Code off`, at: `mode.ts` },
+    orgs: { key: `intentic.demo.orgs`, values: [`empty`], what: `an account that belongs to no organisation`, at: `world/organisations.ts` },
     move: { key: `intentic.demo.move`, values: [`fails`], what: `a move of this sandbox fails after its handover`, at: `mode.ts` },
     outage: {
         key: `intentic.demo.outage`,

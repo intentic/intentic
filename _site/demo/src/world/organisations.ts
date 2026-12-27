@@ -1,6 +1,7 @@
 import type { OrgConsoleAsk, OrgDetail, OrgInstallKey, OrgList, OrgMember, OrgRole, OrgSandbox } from "@intentic/api-contract";
 import type { OrgAskAnswer, OrgPolicyRules } from "@intentic/sandbox-contract/schemas/organisation";
 import { officeOrganisation, officeOrganisations } from "../fixture/offices/organisation";
+import { demoState } from "../states";
 import { DEMO_USER } from "./account";
 import { rowOf } from "./sandboxRegistry";
 
@@ -33,18 +34,21 @@ export interface OrgRefusal {
 const me = DEMO_USER.email.toLowerCase();
 const now = (): string => new Date().toISOString();
 
-const orgs: Org[] = [
-    {
-        id: officeOrganisation.id,
-        name: officeOrganisation.name,
-        policy: structuredClone(officeOrganisation.policy),
-        policyVersion: officeOrganisation.policyVersion,
-        members: [...(officeOrganisation.members ?? []), { email: me, role: `admin`, addedAt: `2026-10-16T08:30:00.000Z` }],
-        sandboxes: (officeOrganisation.sandboxes ?? []).map((sandbox) => ({ ...sandbox })),
-        installKeys: [...(officeOrganisation.installKeys ?? [])],
-        asks: (officeOrganisation.asks ?? []).map((ask) => ({ ...ask })),
-    },
-];
+const orgs: Org[] =
+    demoState(`orgs`) === `empty`
+        ? []
+        : [
+              {
+                  id: officeOrganisation.id,
+                  name: officeOrganisation.name,
+                  policy: structuredClone(officeOrganisation.policy),
+                  policyVersion: officeOrganisation.policyVersion,
+                  members: [...(officeOrganisation.members ?? []), { email: me, role: `admin`, addedAt: `2026-10-16T08:30:00.000Z` }],
+                  sandboxes: (officeOrganisation.sandboxes ?? []).map((sandbox) => ({ ...sandbox })),
+                  installKeys: [...(officeOrganisation.installKeys ?? [])],
+                  asks: (officeOrganisation.asks ?? []).map((ask) => ({ ...ask })),
+              },
+          ];
 
 const roleIn = (org: Org): OrgRole | undefined => org.members.find((member) => member.email === me)?.role;
 

@@ -66,7 +66,7 @@
             "openInWorkspace": "Abrir en el espacio de trabajo",
             "yours": "Tus organizaciones",
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxes",
-            "none": "No perteneces a ninguna organización. Los sandboxes personales funcionan sin ella.",
+            "none": "Los sandboxes personales funcionan sin una organización.",
             "namePlaceholder": "Nombre, p. ej. Ayuntamiento de Ejemplo",
             "create": "Crear organización",
             "waiting": "{count} solicitud | {count} solicitudes"

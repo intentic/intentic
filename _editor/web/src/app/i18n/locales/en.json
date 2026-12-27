@@ -66,7 +66,7 @@
             "openInWorkspace": "Open in workspace",
             "yours": "Your organisations",
             "summary": "{role} · {count} sandbox | {role} · {count} sandboxes",
-            "none": "You are not in any organisation. Personal sandboxes work without one.",
+            "none": "Personal sandboxes work without an organisation.",
             "namePlaceholder": "Name, e.g. Gmina Example Office",
             "create": "Start organisation",
             "waiting": "{count} request | {count} requests"
