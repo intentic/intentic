@@ -2,8 +2,8 @@ import type { AccountFix, AccountState } from "@intentic/sandbox-contract/schema
 import { reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { t } from "@intentic/ui/i18n";
 
-// An exhausted allowance without a clock is still exhausted. A timed hold is not a block: the press books for its reopen,
-// with sending now one press away (composerIntent.ts waitsForReopen). Unknown readings remain usable, just as the
+// An exhausted allowance without a clock is still exhausted. A timed hold is not a block: the press books for its reopen
+// (composerIntent.ts waitsForReopen). Unknown readings remain usable, just as the
 // daemon's serviceability rule says. A block is a reading to warn of, never a reason to refuse a press: readings lag the
 // provider, which has the last word (composerIntent.ts accountCautionOf).
 export type SendBlock = AccountFix | `spent`;

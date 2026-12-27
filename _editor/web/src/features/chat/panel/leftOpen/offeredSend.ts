@@ -10,7 +10,7 @@ import { useLimitResend } from "../pane/scheduledSend";
 /* A LINE OF THE DOCK THAT WRITES THE NEXT MESSAGE GOES BY THE ACCOUNT THAT MESSAGE WOULD RUN ON, as the composer's own Send
    does. Until 2026-12-25 an offer taken up and a pressed answer went straight out: on a spent account, or a chat just switched to
    one, the press drew a working line for ten seconds and came back refused. So with a reopen ahead the press books the
-   words for it and says when, and they wait at the transcript's foot, where Send now sends them anyway. With nothing to
+   words for it and says when, and they wait at the transcript's foot. With nothing to
    wait for (an account that reads blocked, none connected) they go into the message box, whose Send says what is in the
    way and tries it all the same. */
 

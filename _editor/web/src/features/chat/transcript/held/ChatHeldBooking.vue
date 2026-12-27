@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ResponsiveOverlay, type Tip } from "@intentic/ui";
+import { Button, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
@@ -7,7 +7,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { showById } from "../../../../models/fleet/useAgents-actions";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
-import type { BookedGroup } from "../../../../models/conversations/drafts/bookings";
+import { type BookedGroup, waitOver } from "../../../../models/conversations/drafts/bookings";
 import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useLimitResend } from "../../panel/pane/scheduledSend";
@@ -19,7 +19,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { QueuedReopen } from "@intentic/sandbox-contract/schemas/agent";
 import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
 
-/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for), Change, which re-times them in the panel that booked them, and Send now. Both act on these messages alone: every other booking keeps its own time. */
+/* Messages booked for later that go together, drawn where the reader looks for what they sent: their own prompts, over one line with the time they go (or the agent they wait for) and Change, which re-times them in the panel that booked them. It acts on these messages alone: every other booking keeps its own time. No press here sends them ahead of it (2026-12-27, the owner, who never used one): that is the agent's card on the board, or their own door back into the composer. */
 
 const props = defineProps<{
     group: BookedGroup;
@@ -28,7 +28,7 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-const { conversation, resumeQueue, spentReopensAt, unqueue, accounts, servingAccount } = usePaneView();
+const { conversation, unqueue, accounts, servingAccount } = usePaneView();
 const { agentById } = useAgents();
 const availability = useReopenPress(() => true, useLimitResend(() => conversation.value).arm);
 
@@ -47,21 +47,6 @@ const awaited = computed(() => {
     return { title: agent === undefined ? undefined : agentDisplayTitle(agent), turn, open: (): void => showById(id) };
 });
 
-// Sooner than booked: for a spent allowance, that it may still be spent; for another agent's work, that it goes without
-// it; for a time the reader chose, only that it goes now.
-const hint = computed((): Tip => {
-    if (availability.blockedHint.value !== undefined) {
-        return availability.blockedHint.value;
-    }
-    if (after.value !== undefined) {
-        return { title: t(`chat.chatHeld.sendNowTitle`), note: t(`chat.chatHeld.sendNowAfterNote`) };
-    }
-    return {
-        title: t(`chat.chatHeld.sendNowTitle`),
-        note: spentReopensAt.value === undefined ? t(`chat.chatHeld.sendNowTimeNote`) : t(`chat.chatHeld.sendNowSpent`),
-    };
-});
-
 // The allowance this booking waits out, when it waits one out: what the sandbox recorded with it (`reopenOf`). Never
 // read back off the instant, which once took a time somebody chose near a reopen for an allowance's wait; a sandbox too
 // old to record the reason says nothing here.
@@ -72,23 +57,26 @@ const waitedOut = computed((): QueuedReopen | undefined =>
 // A booking that waits out an allowance nobody needs any more: the account the next turn runs on has room now, because
 // the reader switched (or the sandbox moved the chat) to one that has, or the one it waited for reopened early. Said
 // under the line with the names, since nothing else on screen ties "sends Wed 00:10" to the account that was spent:
-// left alone the message waited out a day for nothing.
+// left alone the message waited out a day for nothing. The way on is the door beside it: taken back, the words come
+// without their time (TakeBack.bookingToKeep), and Send sends them.
 const outgrown = computed((): string | undefined => {
     const waited = waitedOut.value;
-    if (waited === undefined || spentReopensAt.value !== undefined || availability.blockedLine.value !== undefined) {
-        return undefined;
-    }
     const { provider, servingState } = conversation.value.selection;
     const serving = servingAccount.value;
+    if (waited === undefined || !waitOver(waited, { provider: provider.value, account: serving, state: servingState.value })) {
+        return undefined;
+    }
     const label = providerLabel(waited.agent);
     const waitedName = waited.account === undefined ? label : (accountsOf(waited.agent).find((account) => account.id === waited.account)?.label ?? waited.account);
+    const way = props.group.continues ? t(`chat.chatHeld.takeBackToContinue`) : t(`chat.chatHeld.editToSend`);
     if (waited.agent === provider.value && (waited.account === undefined || waited.account === serving)) {
-        // Room said only on a reading that shows it: no reading at all is no news that the wait is over.
-        return servingState.value?.kind === `ready` ? t(`chat.chatHeld.bookedForSpentReopened`, { waited: waitedName }) : undefined;
+        return `${t(`chat.chatHeld.bookedForSpentReopened`, { waited: waitedName })} ${way}`;
     }
-    return serving === undefined
-        ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: waitedName })
-        : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: waitedName, serving: accounts.value.find((account) => account.id === serving)?.label ?? serving });
+    const said =
+        serving === undefined
+            ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: waitedName })
+            : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: waitedName, serving: accounts.value.find((account) => account.id === serving)?.label ?? serving });
+    return `${said} ${way}`;
 });
 
 // Re-timing these: the panel that booked them, opened over its own press. Offered by a sandbox that can re-time.
@@ -99,8 +87,6 @@ const retime = (later: SendLater): void => {
     changing.value = false;
     availability.bookPicked(later, props.group.ids);
 };
-// Never held back by a reading in the way: the press goes past it, as its hover says (heldPresses.ts blockedHint).
-const sendNow = (): void => void resumeQueue(props.group.ids);
 // A continuation has no bubble to take back from, so its line carries the press (the words' bubbles carry their own).
 const takeBack = (): void => {
     const [message] = props.group.messages;
@@ -117,13 +103,13 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ChatHeldBubble v-for="message in group.messages" :key="message.id" :message="message" :compact="compact" />
     </template>
     <ChatHeldStatus reason="scheduled" :until="until" :after="awaited" :spread="compact" :continues="group.continues">
-        <span v-if="retimable" ref="changeAnchor" class="inline-flex">
+        <!-- Quiet presses alone: their words, not their unseen padding, keep to the line's gap and to the prompt's edge. -->
+        <span v-if="retimable" ref="changeAnchor" class="-ml-2 inline-flex pointer-coarse:-ml-4" :class="{ '-mr-2.5 pointer-coarse:-mr-5': !group.continues }">
             <Button size="small" thumb tier="quiet" :aria-expanded="changing" @click="changing = !changing">{{
                 t(`chat.chatHeld.change`)
             }}</Button>
         </span>
-        <Button v-if="group.continues" size="small" thumb tier="quiet" @click="takeBack()">{{ t(`chat.chatHeld.takeBack`) }}</Button>
-        <Button tier="accent" size="small" thumb v-tooltip.top="hint" @click="sendNow()">{{ t(`chat.chatQueue.sendNow`) }}</Button>
+        <Button v-if="group.continues" class="-mr-2.5 pointer-coarse:-mr-5" size="small" thumb tier="quiet" @click="takeBack()">{{ t(`chat.chatHeld.takeBack`) }}</Button>
     </ChatHeldStatus>
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
     <p v-if="outgrown" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrown }}</p>

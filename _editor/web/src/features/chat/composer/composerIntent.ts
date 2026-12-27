@@ -14,9 +14,10 @@ import { type SendBlock, sendBlockTitle } from "../../../models/providers/sendAv
 //
 // AN ALLOWANCE READING NEVER DECIDES WHETHER A PRESS GOES, ONLY WHICH PRESS IS THE DEFAULT (2026-12-07). A reading is a
 // guess: resets come early, a meter rounds to 0 %, a refusal is read wrong. So a reopen known to be ahead makes the solid
-// press wait for it (`scheduled`, or an armed edit booked for then) with "Send now anyway" one press away on the caret, a
-// reading with no reopen makes the press "Send anyway", and a time of the reader's own can be picked for every press that
-// starts a turn (bookable). The same rule the strip's press follows (pressWay.ts) and the daemon keeps: a person's press
+// press wait for it (`scheduled`, or an armed edit booked for then), a reading with no reopen makes the press "Send
+// anyway", and a time of the reader's own, the next minute included, can be picked for every press that starts a turn
+// (bookable). The caret offered "Send now anyway" past a reopen until 2026-12-27; the owner never used it, and what waits
+// for one goes sooner from its agent's card (sendBooked.ts). The same rule the strip's press follows (pressWay.ts) and the daemon keeps: a person's press
 // always goes (spent-door.ts).
 export type SendIntent = `place` | `edit` | `plan` | `answer` | `later` | `scheduled` | `idle` | `parked` | `steer` | `queue`;
 
@@ -73,7 +74,7 @@ export interface ComposerSituation {
     readonly queued: number;
     /**
      * Those messages are a scheduled send, waiting for their instant: an empty press does not let them go, since the
-     * button reads as a time and not as "now"; the held bubble's own Send now does.
+     * button reads as a time and not as "now"; the card's Send now does (sendBooked.ts).
      */
     readonly queueScheduled?: boolean;
     /** Words this window sent that wait for the sandbox to answer (turnOutbox.ts): they are the turn that comes next. */
@@ -160,7 +161,7 @@ export const bookable = (intent: SendIntent): boolean => intent !== `place` && i
 
 /**
  * Whether the press books for the spent account's reopen rather than going now: an ordinary send (`scheduled`), or an
- * armed edit with no time of the reader's own picked. Its "now" is the caret's Send now anyway.
+ * armed edit with no time of the reader's own picked.
  */
 export const waitsForReopen = (situation: ComposerSituation, intent: SendIntent): boolean =>
     intent === `scheduled` || (intent === `edit` && situation.spentUntil !== undefined && situation.later !== true);
@@ -211,7 +212,7 @@ const SEND_HINT: Record<SendIntent, (words: ComposerWords) => TooltipValue> = {
     plan: () => ({ title: t(`chat.composerIntent.hintPlan`), note: t(`chat.composerIntent.hintPlanNote`) }),
     // Says the words go now and settle the card, so nobody expects a pick above to still be taken after.
     answer: (words) => words.answers ?? { title: t(`chat.composerIntent.hintAnswer`), note: t(`chat.composerIntent.hintAnswerNote`) },
-    // When it goes, and that it can still be sent sooner, re-timed or taken back from where it waits.
+    // When it goes, and that it can still be re-timed or taken back from where it waits.
     later: (words) => ({
         title: t(`chat.composerIntent.hintLater`),
         rows: [{ label: t(`chat.composerIntent.sendsAt`), value: words.later ?? `` }],

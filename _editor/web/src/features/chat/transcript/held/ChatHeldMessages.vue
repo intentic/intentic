@@ -22,7 +22,7 @@ import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import type { SendLater } from "../../../../models/conversations/drafts/sendLater";
 import ComposerSendLater from "../../composer/later/ComposerSendLater.vue";
 
-/* What the conversation's queue holds, drawn where the reader looks for a message they just sent: at the foot of the transcript, as their own prompts. What a Stop or a refusal held is marked not sent, over the one line that says why and the one press that sends it; a low-memory hold also asks, on that same line, what happens next, as a spent allowance does. Each group of messages booked for later stands under its own line with the time it goes, its own Change and its own Send now (ChatHeldBooking). */
+/* What the conversation's queue holds, drawn where the reader looks for a message they just sent: at the foot of the transcript, as their own prompts. What a Stop or a refusal held is marked not sent, over the one line that says why and the one press that sends it; a low-memory hold also asks, on that same line, what happens next, as a spent allowance does. Each group of messages booked for later stands under its own line with the time it goes and its own Change (ChatHeldBooking). */
 
 defineProps<{
     // The quick bar's composer, with no transcript above it: each message on one line (ChatHeldBubble).

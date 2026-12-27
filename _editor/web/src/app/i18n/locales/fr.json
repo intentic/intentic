@@ -4000,8 +4000,6 @@
             "sendsAfterTurn": "part à la fin du tour de {title}",
             "waitsForGone": "attend un agent qui n'existe plus",
             "change": "Modifier",
-            "sendNowAfterNote": "Il part sans attendre le travail de cet agent.",
-            "sendNowTimeNote": "Il part maintenant plutôt qu'à l'heure prévue.",
             "sendAt": "Envoyer à {when}",
             "sendIn": "Envoyer dans {when}",
             "sendAtTitle": "Envoyer quand le quota se rouvre",
@@ -4009,11 +4007,13 @@
             "continuesIn": "reprend dans {wait}",
             "continuesShortly": "reprend dans un instant",
             "takeBack": "Reprendre",
-            "bookedForSpentRoomNow": "Prévu pour la réouverture de {waited}, mais le compte sur lequel tourne maintenant ce chat a de la marge : Envoyer maintenant l'y envoie.",
-            "bookedForSpentRoomOn": "Prévu pour la réouverture de {waited}, mais {serving}, sur lequel tourne maintenant ce chat, a de la marge : Envoyer maintenant l'y envoie.",
+            "bookedForSpentRoomNow": "Prévu pour la réouverture de {waited}, mais le compte sur lequel tourne maintenant ce chat a de la marge.",
+            "bookedForSpentRoomOn": "Prévu pour la réouverture de {waited}, mais {serving}, sur lequel tourne maintenant ce chat, a de la marge.",
             "servedElsewhere": "En attente de partir sur {served}. Le compositeur est sur {pick}.",
             "moveToPick": "L'y déplacer | Les y déplacer",
-            "bookedForSpentReopened": "Prévu pour la réouverture de {waited}, qui a de nouveau de la marge : Envoyer maintenant l'envoie.",
+            "bookedForSpentReopened": "Prévu pour la réouverture de {waited}, qui a de nouveau de la marge.",
+            "editToSend": "Modifiez-le pour l'envoyer maintenant.",
+            "takeBackToContinue": "Reprenez-le pour continuer maintenant.",
             "servedOn": "Part sur {served}. | Partent sur {served}."
         },
         "chatLandStrip": {
@@ -4932,7 +4932,7 @@
             "unconnectedPlaceholder": "Que doit faire cet agent ?",
             "placeholderLater": "Rédigez le message à programmer…",
             "hintLater": "Programmer",
-            "hintLaterNote": "Il attend dans ce chat, où vous pouvez l'envoyer plus tôt, changer l'heure ou le reprendre.",
+            "hintLaterNote": "Il attend dans ce chat, où vous pouvez changer l'heure ou le reprendre.",
             "hintIdleScheduled": "Ce qui est programmé dans ce chat part aussi maintenant.",
             "continueAt": "Continuer à {when}",
             "continueIn": "Continuer dans {when}",
@@ -4958,9 +4958,7 @@
             "askOwnerNote": "Demandez l'accès au propriétaire.",
             "hintEditBooked": "Remplacer maintenant, envoyer plus tard",
             "hintEditAtReopen": "Remplacer maintenant, envoyer à la réinitialisation",
-            "hintEditBookedNote": "Les messages qu’il remplace partent maintenant ; le message modifié attend dans ce chat jusque-là.",
-            "sendNowAnyway": "Envoyer maintenant quand même",
-            "sendNowAnywayNote": "Essaie ce compte maintenant ; l’heure de réinitialisation n’est qu’une estimation"
+            "hintEditBookedNote": "Les messages qu’il remplace partent maintenant ; le message modifié attend dans ce chat jusque-là."
         },
         "composerModelPill": {
             "fromNextMessage": "{model} répond à partir de votre prochain message. Cette réponse continue sur {running}.",
@@ -5474,7 +5472,7 @@
             "typedSet": "Valider l’heure",
             "today": "Aujourd’hui",
             "tomorrow": "Demain",
-            "afterReset": "Une minute après la réinitialisation du quota",
+            "afterReset": "Après réinitialisation",
             "allowance": "Quota",
             "caretNote": "Choisir une heure, un jour, ou attendre un autre agent"
         },

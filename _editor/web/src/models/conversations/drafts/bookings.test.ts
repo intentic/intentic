@@ -1,5 +1,6 @@
 import type { ConversationQueue, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
-import { bookedGroups, bookingOfMessage, holdOfQueue, perMessage, queueFromMessages, unbookedOf } from "./bookings";
+import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { bookedGroups, bookingOfMessage, holdOfQueue, perMessage, queueFromMessages, unbookedOf, waitOver } from "./bookings";
 
 // Which waiting message goes when, from both kinds of sandbox: one that books each message on its own (2026-10 on), and
 // one that books the whole queue at once, whose queue-level booking is every message's.
@@ -76,4 +77,17 @@ describe(`a queue booked as a whole, by a sandbox older than per-message booking
         expect(unbookedOf(queue)).toEqual([]);
         expect(bookedGroups(queue).map(({ booking, ids }) => ({ booking, ids }))).toEqual([{ booking: { kind: `at`, at: 5_000 }, ids: [`a`, `b`] }]);
     });
+});
+
+// A message booked for a spent account sat out a day after the chat had moved to one with room (2026-10-20).
+it.each<[string, { provider?: string; account?: string; state: AccountState | undefined }, boolean]>([
+    [`the account it waits for is still spent`, { state: { kind: `spent`, reopensAt: 9_000 } }, false],
+    [`that account shows room again`, { state: { kind: `ready`, room: 40 } }, true],
+    [`that account has no reading, which is no news`, { state: undefined }, false],
+    [`the chat is on another account with room`, { account: `max`, state: { kind: `ready`, room: 40 } }, true],
+    [`the chat is on another account that is spent too`, { account: `max`, state: { kind: `spent`, reopensAt: 9_000 } }, false],
+    [`the chat is on another account that cannot run`, { account: `max`, state: { kind: `spent` } }, false],
+    [`the chat is on another provider`, { provider: `codex`, state: { kind: `unknown` } }, true],
+])(`says whether an allowance's wait is over: %s`, (_name, { provider = `claude`, account = `pro`, state }, over) => {
+    expect(waitOver({ agent: `claude`, account: `pro` }, { provider, account, state })).toBe(over);
 });

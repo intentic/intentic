@@ -1,4 +1,7 @@
-import type { ConversationQueue, QueuedMessage, QueuePause } from "@intentic/sandbox-contract/schemas/agent";
+import { reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
+import type { ConversationQueue, QueuedMessage, QueuedReopen, QueuePause } from "@intentic/sandbox-contract/schemas/agent";
+import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { sendBlockOf } from "../../providers/sendAvailability";
 import { laterOfQueue, type SendLater } from "./sendLater";
 
 // Which waiting message goes when, read off the daemon's queue. A sandbox from 2026-10 on books each message on its own
@@ -29,6 +32,25 @@ export const bookingOfMessage = (queue: QueueRead | undefined, item: Pick<Queued
         return { kind: `at`, at: item.until };
     }
     return perMessage(queue) ? undefined : laterOfQueue(queue);
+};
+
+/** What a chat's next turn runs on, as far as a wait for an allowance goes: the account, and its verdict. */
+export interface RunsOn {
+    readonly provider: string;
+    readonly account: string | undefined;
+    readonly state: AccountState | undefined;
+}
+
+/**
+ * Whether the allowance a booking waits out (`reopenOf`) is one its chat waits on no more: the next turn runs on another
+ * account, one that reads open, or the account waited for shows room again. No reading of that one is no news.
+ */
+export const waitOver = (waited: QueuedReopen, on: RunsOn): boolean => {
+    if (on.state !== undefined && (reopensAtOf(on.state) !== undefined || sendBlockOf(on.state) !== undefined)) {
+        return false;
+    }
+    const same = waited.agent === on.provider && (waited.account === undefined || waited.account === on.account);
+    return !same || on.state?.kind === `ready`;
 };
 
 /**
@@ -75,8 +97,8 @@ export const withoutMessage = (queue: ConversationQueue | undefined, id: string 
 };
 
 /**
- * The booked messages, in the queue's order, gathered where neighbours share one booking: what one line, one Change and
- * one Send now act on. A queue booked as a whole by an older sandbox is one group.
+ * The booked messages, in the queue's order, gathered where neighbours share one booking: what one line and one Change
+ * act on. A queue booked as a whole by an older sandbox is one group.
  */
 export const bookedGroups = (queue: QueueRead | undefined): readonly BookedGroup[] => {
     const groups: { booking: SendLater; messages: QueuedMessage[]; continues: boolean }[] = [];

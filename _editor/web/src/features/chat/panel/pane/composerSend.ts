@@ -218,7 +218,7 @@ const barePressOf = (offered: boolean, press: ReopenPress | undefined, madeRoom:
 
 // Continuing at the reopen, which is what the time-labelled button and Enter do, and no card above repeats: a held
 // limit turn's answer is set to send it again then; any other turn gets its continuation booked for then, which waits in
-// the queue drawn as scheduled (its own Change and Send now) and sends nothing before. The answer is set for a booking
+// the queue drawn as scheduled (its own Change) and sends nothing before. The answer is set for a booking
 // too, as for any scheduled send: a reopen the provider named too early refuses it, and it goes at the next. A failed
 // write leaves the card's own control saying `wait`.
 const reopenContinuation =
@@ -459,7 +459,7 @@ export const useComposerSend = (host: SendHost) => {
 
     // Place, edit and answer intercept and always return, since falling through with an empty box would misfire as
     // Continue or an appended send; then the run-through badge, then `canSend` for what's left. `now` skips the
-    // scheduling: a caller that just made room itself (a reset claimed, an account switched), or the caret's Send now.
+    // scheduling: a caller that just made room itself (a reset claimed, an account switched).
     const submit = (options: { readonly now?: boolean } = {}): void => {
         host.runThrough.clearFailures();
         if (!host.canDrive.value) {

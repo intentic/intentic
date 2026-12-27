@@ -4000,8 +4000,6 @@
             "sendsAfterTurn": "wyśle się po zakończeniu tury {title}",
             "waitsForGone": "czeka na agenta, którego już nie ma",
             "change": "Zmień",
-            "sendNowAfterNote": "Wyjdzie bez czekania na pracę tamtego agenta.",
-            "sendNowTimeNote": "Wyjdzie teraz zamiast o swojej porze.",
             "sendAt": "Wyślij o {when}",
             "sendIn": "Wyślij za {when}",
             "sendAtTitle": "Wyślij, gdy limit się odnowi",
@@ -4009,11 +4007,13 @@
             "continuesIn": "wznowi za {wait}",
             "continuesShortly": "wznowi za chwilę",
             "takeBack": "Cofnij",
-            "bookedForSpentRoomNow": "Zaplanowano na odnowienie {waited}, ale konto, na którym działa teraz ten czat, ma zapas: Wyślij teraz wyśle ją tam.",
-            "bookedForSpentRoomOn": "Zaplanowano na odnowienie {waited}, ale {serving}, na którym działa teraz ten czat, ma zapas: Wyślij teraz wyśle ją tam.",
+            "bookedForSpentRoomNow": "Zaplanowano na odnowienie {waited}, ale konto, na którym działa teraz ten czat, ma zapas.",
+            "bookedForSpentRoomOn": "Zaplanowano na odnowienie {waited}, ale {serving}, na którym działa teraz ten czat, ma zapas.",
             "servedElsewhere": "Czeka na wysłanie do {served}. W polu wiadomości wybrano {pick}.",
             "moveToPick": "Przenieś ją tam | Przenieś je tam | Przenieś je tam",
-            "bookedForSpentReopened": "Zaplanowano na odnowienie {waited}, a ma już zapas: Wyślij teraz wyśle ją od razu.",
+            "bookedForSpentReopened": "Zaplanowano na odnowienie {waited}, a ma już zapas.",
+            "editToSend": "Edytuj ją, by wysłać teraz.",
+            "takeBackToContinue": "Cofnij, by kontynuować teraz.",
             "servedOn": "Pójdzie do {served}. | Pójdą do {served}. | Pójdą do {served}."
         },
         "chatLandStrip": {
@@ -4932,7 +4932,7 @@
             "unconnectedPlaceholder": "Co ma zrobić ten agent?",
             "placeholderLater": "Napisz wiadomość do zaplanowania…",
             "hintLater": "Zaplanuj",
-            "hintLaterNote": "Czeka w tym czacie, gdzie możesz wysłać ją wcześniej, zmienić termin albo ją wycofać.",
+            "hintLaterNote": "Czeka w tym czacie, gdzie możesz zmienić termin albo ją wycofać.",
             "hintIdleScheduled": "To, co zaplanowane w tym czacie, też pójdzie teraz.",
             "continueAt": "Kontynuuj o {when}",
             "continueIn": "Kontynuuj za {when}",
@@ -4958,9 +4958,7 @@
             "askOwnerNote": "Poproś właściciela o dostęp.",
             "hintEditBooked": "Zastąp teraz, wyślij później",
             "hintEditAtReopen": "Zastąp teraz, wyślij po resecie",
-            "hintEditBookedNote": "Zastępowane wiadomości znikają teraz; edytowana wiadomość czeka w tym czacie do tego czasu.",
-            "sendNowAnyway": "Wyślij teraz mimo to",
-            "sendNowAnywayNote": "Próbuje teraz na tym koncie; czas resetu to tylko szacunek"
+            "hintEditBookedNote": "Zastępowane wiadomości znikają teraz; edytowana wiadomość czeka w tym czacie do tego czasu."
         },
         "composerModelPill": {
             "fromNextMessage": "{model} odpowie od twojej następnej wiadomości. Ta odpowiedź nadal działa na {running}.",
@@ -5474,7 +5472,7 @@
             "typedSet": "Ustaw godzinę",
             "today": "Dzisiaj",
             "tomorrow": "Jutro",
-            "afterReset": "Minutę po odnowieniu limitu",
+            "afterReset": "Po odnowieniu",
             "allowance": "Limit",
             "caretNote": "Wybierz godzinę, dzień albo poczekaj na innego agenta"
         },

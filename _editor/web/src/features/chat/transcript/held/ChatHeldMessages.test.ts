@@ -186,14 +186,14 @@ const MIN = 60_000;
 const ABOUT_40 = /^Scheduled · sends in about 4[01] min$/u;
 
 // Each message carries its own booking (2026-10-06): the queue once held one for all, so booking a second re-timed the first.
-it(`reads each booked message's own time, and lets go only the one pressed`, async () => {
+// A booked line sends nothing ahead of its time: the owner never used the Send now it had (2026-12-27).
+it(`reads each booked message's own time, each with its own Change and no Send now`, async () => {
     const items = [held({ until: Date.now() + 40.5 * MIN }), held({ id: `m2`, until: Date.now() + 24 * 60 * MIN })];
-    const { lines, press, resume } = await draw(chatHolding({ items, paused: `scheduled`, until: items[0]!.until }));
+    const { lines, presses } = await draw(chatHolding({ items, paused: `scheduled`, until: items[0]!.until }));
     const [first, second] = lines();
     expect(first).toMatch(ABOUT_40);
     expect(second).not.toBe(first);
-    await press(`Send now`, 1);
-    expect(resume.mock.calls).toEqual([[[`m2`]]]);
+    expect([presses(`Change`).length, presses(`Send now`).length]).toEqual([2, 0]);
 });
 
 it(`lets only the stopped message go, a booked one beside it keeping its time`, async () => {
@@ -205,12 +205,9 @@ it(`lets only the stopped message go, a booked one beside it keeping its time`, 
 });
 
 // A sandbox older than per-message bookings keeps one for its whole queue: the queue's `until` or `after`, none on a message.
-it(`draws a queue an older sandbox booked as a whole under one line, sending all of it`, async () => {
-    const { lines, press, resume } = await draw(chatHolding({ items: [held(), held({ id: `m2` })], paused: `scheduled`, until: Date.now() + 40.5 * MIN }));
+it(`draws a queue an older sandbox booked as a whole under one line`, async () => {
+    const { lines } = await draw(chatHolding({ items: [held(), held({ id: `m2` })], paused: `scheduled`, until: Date.now() + 40.5 * MIN }));
     expect(lines()).toEqual([expect.stringMatching(ABOUT_40)]);
-    await press(`Send now`);
-    expect(resume.mock.calls).toEqual([[[`m1`, `m2`]]]);
-
     expect((await draw(chatHolding({ paused: `scheduled`, until: Date.now() - 1 }))).lines()).toEqual([`Scheduled · sends in a moment`]);
     expect((await draw(chatHolding({ paused: `scheduled`, after: `gone-fox` }))).lines()).toEqual([`Scheduled · waits for an agent that is gone`]);
 });
@@ -234,8 +231,8 @@ describe(`a booking for an allowance the chat may no longer wait on`, () => {
     });
     const PRO = { agent: `claude`, account: `pro` } as const;
     it.each([
-        [`names both accounts once the chat runs on one with room`, `max`, { reopenOf: PRO }, 100, `Booked for when Claude Pro reopens, but Claude Max, which this chat runs on now, has room`],
-        [`says the account it waited for reopened early`, `pro`, { reopenOf: PRO }, 20, `Booked for when Claude Pro reopens, and it has room again`],
+        [`names both accounts once the chat runs on one with room`, `max`, { reopenOf: PRO }, 100, `Booked for when Claude Pro reopens, but Claude Max, which this chat runs on now, has room. Edit it to send it now.`],
+        [`says the account it waited for reopened early`, `pro`, { reopenOf: PRO }, 20, `Booked for when Claude Pro reopens, and it has room again. Edit it to send it now.`],
         [`says nothing while the chat still runs on the spent account`, `pro`, { reopenOf: PRO }, 100, undefined],
         [`says nothing for a time somebody chose, however close to a reopen`, `max`, {}, 100, undefined],
     ] as const)(`%s`, async (_name, on, chosen, proPercent, said) => {
@@ -245,7 +242,7 @@ describe(`a booking for an allowance the chat may no longer wait on`, () => {
         chat.selection.apply({ kind: `set`, picks: { provider: `claude`, model: `claude-sonnet-5`, account: on } });
         const { element } = await draw(chat);
         const note = element.querySelector(`[role="note"]`)?.textContent?.trim();
-        expect(note).toEqual(said === undefined ? undefined : expect.stringMatching(`^${said}`));
+        expect(note).toBe(said);
     });
 });
 

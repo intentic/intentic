@@ -6,6 +6,7 @@ import { deriveTitle } from "@intentic/sandbox-contract/text/title";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { unstubbed } from "@intentic/testing";
 import { AsyncIteratorClass } from "@orpc/client";
@@ -1322,6 +1323,26 @@ describe(`the queue's doors`, () => {
         expect(await typing.client.back.unqueue(booked)).toBe(true);
         expect(typing.host.draft.value).toBe(`write the guide\n\nnow, please`);
         expect(typing.host.sendLater.value).toBeUndefined();
+    });
+
+    // The line under a message booked for an allowance nobody waits on any more says to edit it to send it now: put back
+    // with its time, Send would only have booked it again. An allowance still spent keeps it, as any time picked does.
+    it.each([
+        [`gone, on another account with room`, `max`, { kind: `ready`, room: 60 } as const, false],
+        [`still ahead, on the account it waits for`, `pro`, { kind: `spent`, reopensAt: 2_000_000_000 } as const, true],
+    ])(`gives the box the booking of an allowance's wait only while there is one: %s`, async (_name, account, state, kept) => {
+        const at = Date.now() + 60 * 60 * 1000;
+        const waits = { id: `m-wait`, text: `write the guide`, voice: `person` as const, queuedAt: 1_000, revision: 1, until: at, reopenOf: { agent: `claude`, account: `pro` } as const };
+        queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
+        const { client, host } = clientOf(SETTINGS, {
+            servingAccount: computed(() => ({ id: account, byAllowance: false })),
+            servingState: computed((): AccountState => state),
+        });
+        host.queue.value = { items: [waits], revision: 1, paused: `scheduled`, until: at };
+
+        expect(await client.back.unqueue(waits)).toBe(true);
+        expect(host.draft.value).toBe(`write the guide`);
+        expect(host.sendLater.value).toEqual(kept ? { kind: `at`, at } : undefined);
     });
 
     // The message was all the conversation ever held, so the sandbox let the conversation go with it: this chat is a

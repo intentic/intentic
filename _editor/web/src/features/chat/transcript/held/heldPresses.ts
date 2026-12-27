@@ -53,7 +53,7 @@ export const useReopenPress = (active: () => boolean, arm?: (chat: Conversation)
     const sendNowHint = computed((): Tip | undefined =>
         reopenAt.value === undefined ? undefined : { title: t(`chat.chatHeld.sendNowTitle`), note: t(`chat.chatHeld.sendNowSpent`) },
     );
-    // Words booked for the reopen stand under the scheduled line with their own Change and Send now. The limit answer is
+    // Words booked for the reopen stand under the scheduled line with their own Change. The limit answer is
     // set to send them again too, as for any scheduled send, should the provider name that reopen early.
     const booking = (book: (at: TurnBooking) => Promise<unknown>): void => {
         const at = reopenAt.value;

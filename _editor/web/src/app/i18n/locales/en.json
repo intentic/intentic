@@ -4000,8 +4000,6 @@
             "sendsAfterTurn": "sends after {title}'s turn ends",
             "waitsForGone": "waits for an agent that is gone",
             "change": "Change",
-            "sendNowAfterNote": "It goes without waiting for that agent's work.",
-            "sendNowTimeNote": "It goes now rather than at its time.",
             "sendAt": "Send at {when}",
             "sendIn": "Send in {when}",
             "sendAtTitle": "Send when the allowance reopens",
@@ -4009,11 +4007,13 @@
             "continuesIn": "continues in {wait}",
             "continuesShortly": "continues in a moment",
             "takeBack": "Take back",
-            "bookedForSpentRoomNow": "Booked for when {waited} reopens, but the account this chat runs on now has room: Send now sends it there.",
-            "bookedForSpentRoomOn": "Booked for when {waited} reopens, but {serving}, which this chat runs on now, has room: Send now sends it there.",
+            "bookedForSpentRoomNow": "Booked for when {waited} reopens, but the account this chat runs on now has room.",
+            "bookedForSpentRoomOn": "Booked for when {waited} reopens, but {serving}, which this chat runs on now, has room.",
             "servedElsewhere": "Waiting to go on {served}. The composer is on {pick}.",
             "moveToPick": "Move it there | Move them there",
-            "bookedForSpentReopened": "Booked for when {waited} reopens, and it has room again: Send now sends it.",
+            "bookedForSpentReopened": "Booked for when {waited} reopens, and it has room again.",
+            "editToSend": "Edit it to send it now.",
+            "takeBackToContinue": "Take it back to continue now.",
             "servedOn": "Goes on {served}. | Go on {served}."
         },
         "chatLandStrip": {
@@ -4932,7 +4932,7 @@
             "unconnectedPlaceholder": "What should this agent do?",
             "placeholderLater": "Write the message to schedule…",
             "hintLater": "Schedule",
-            "hintLaterNote": "It waits in this chat, where you can send it sooner, change when, or take it back.",
+            "hintLaterNote": "It waits in this chat, where you can change when, or take it back.",
             "hintIdleScheduled": "What is scheduled in this chat goes now too.",
             "continueAt": "Continue at {when}",
             "continueIn": "Continue in {when}",
@@ -4958,9 +4958,7 @@
             "askOwnerNote": "Ask the owner for access.",
             "hintEditBooked": "Replace now, send later",
             "hintEditAtReopen": "Replace now, send at reset",
-            "hintEditBookedNote": "The messages it replaces go now; the edited message waits in this chat until then.",
-            "sendNowAnyway": "Send now anyway",
-            "sendNowAnywayNote": "Tries this account now; the reset time is only an estimate"
+            "hintEditBookedNote": "The messages it replaces go now; the edited message waits in this chat until then."
         },
         "composerModelPill": {
             "fromNextMessage": "{model} answers from your next message. This reply keeps running on {running}.",
@@ -5474,7 +5472,7 @@
             "typedSet": "Set time",
             "today": "Today",
             "tomorrow": "Tomorrow",
-            "afterReset": "A minute after your allowance resets",
+            "afterReset": "After reset",
             "allowance": "Allowance",
             "caretNote": "Pick an hour, a day, or wait for another agent"
         },

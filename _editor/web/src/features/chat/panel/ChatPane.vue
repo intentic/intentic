@@ -451,17 +451,15 @@ watch(composerPlaceholder, () => grow(), { flush: `post` });
 const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, resetAndSend } = scheduledWays;
 // The ways around a spent allowance each send what is in the box sooner, so they stand only while the box holds
 // something: on an empty box they were a greyed control beside a press they could not help, and a stopped turn's own
-// ways on are the strip's above. Send now anyway is always among them, so a press waiting for the reopen is never the
-// only way the words can go (composerIntent.ts: a reading never decides whether a press goes). Past a reading with
-// nothing to wait for the press itself is that one, and the menu holds only another account that can take the words.
-const hasWays = computed(() => staged.value && (waits.value || (anyway.value && fallbackName.value !== undefined)));
+// ways on are the strip's above. A reset that opened nothing leaves its reason there.
+const resetOffered = computed(() => canReset.value && reachable.value);
+const hasWays = computed(() => staged.value && (fallbackName.value !== undefined || resetOffered.value || waysNote.value !== undefined));
 
 // THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: a reset, an hour, a day,
 // another agent's land (ComposerSendLater), and around a spent allowance the ways that make room now. A pick in that menu
 // is the send itself, booked for it, so no pill beside the send repeats the time and no second press confirms it. The
 // press shows a time only when the words came back with one (Edit on a booked message, a typed token), and then its
-// press books it again; sent now, it goes from the line it then waits on (ChatHeldBooking). The caret stands once there is something to send, as the
-// ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
+// press books it again. The caret stands once there is something to send, as the ways do; on an empty box the press is the strip's (continue now, or at the reopen), and the caret then books that same
 // Continue for later instead (continueLater), so a paused chat can be picked up at a time of the reader's choosing.
 const sendCaret = ref<HTMLElement>();
 // The caret is a kit Button, so its template ref is the component: the menu anchors to (and hands focus back to) its element.
@@ -473,7 +471,7 @@ const holdSendCaret = (drawn: Element | ComponentPublicInstance | null): void =>
 // plan notes or a card's answer (composerIntent.ts bookable).
 const laterShown = computed(() => laterOffered.value && bookable.value);
 const caretShown = computed(() => connected.value && sendShown.value && (staged.value ? laterShown.value || hasWays.value : laterShown.value && continueLaterOffered.value));
-const { sendAt, sendNow } = useSendCaret({ conversation: () => props.conversation, open: laterOpen, shown: caretShown, staged, continueLaterOffered, continueLater, submit });
+const { sendAt } = useSendCaret({ conversation: () => props.conversation, open: laterOpen, shown: caretShown, staged, continueLaterOffered, continueLater, submit });
 
 // Hands-free voice: the mic, and what the pause does; below the send, since the pause is the send.
 // Words heard while a card waits answer the card, said out loud by the talking half below (useVoiceTalk).
@@ -1005,13 +1003,11 @@ defineExpose({ listen: toggleVoice });
         <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
             <ComposerSendSooner
                 v-if="hasWays"
-                :waits="waits"
                 :can-send="canSend"
                 :fallback-name="fallbackName"
-                :can-reset="canReset && reachable"
+                :can-reset="resetOffered"
                 :resetting="resetting"
                 :note="waysNote"
-                @now="sendNow()"
                 @fallback="sendOnFallback()"
                 @reset="resetAndSend()"
             />

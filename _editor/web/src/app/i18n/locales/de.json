@@ -4000,8 +4000,6 @@
             "sendsAfterTurn": "wird gesendet, wenn der Zug von {title} endet",
             "waitsForGone": "wartet auf einen Agenten, den es nicht mehr gibt",
             "change": "Ändern",
-            "sendNowAfterNote": "Wird gesendet, ohne auf die Arbeit dieses Agenten zu warten.",
-            "sendNowTimeNote": "Wird jetzt statt zur geplanten Zeit gesendet.",
             "sendAt": "Um {when} senden",
             "sendIn": "In {when} senden",
             "sendAtTitle": "Senden, wenn das Kontingent wieder frei ist",
@@ -4009,11 +4007,13 @@
             "continuesIn": "geht in {wait} weiter",
             "continuesShortly": "geht gleich weiter",
             "takeBack": "Zurücknehmen",
-            "bookedForSpentRoomNow": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, aber das Konto, auf dem dieser Chat jetzt läuft, hat Kontingent: „Jetzt senden“ schickt es dorthin.",
-            "bookedForSpentRoomOn": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, aber {serving}, auf dem dieser Chat jetzt läuft, hat Kontingent: „Jetzt senden“ schickt es dorthin.",
+            "bookedForSpentRoomNow": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, aber das Konto, auf dem dieser Chat jetzt läuft, hat Kontingent.",
+            "bookedForSpentRoomOn": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, aber {serving}, auf dem dieser Chat jetzt läuft, hat Kontingent.",
             "servedElsewhere": "Wartet darauf, auf {served} zu laufen. Der Eingabebereich steht auf {pick}.",
             "moveToPick": "Dorthin verschieben | Dorthin verschieben",
-            "bookedForSpentReopened": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, und es hat wieder Kontingent: „Jetzt senden“ schickt es ab.",
+            "bookedForSpentReopened": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, und es hat wieder Kontingent.",
+            "editToSend": "Bearbeiten, um sie jetzt zu senden.",
+            "takeBackToContinue": "Zurücknehmen, um jetzt fortzufahren.",
             "servedOn": "Läuft auf {served}. | Laufen auf {served}."
         },
         "chatLandStrip": {
@@ -4932,7 +4932,7 @@
             "unconnectedPlaceholder": "Was soll dieser Agent tun?",
             "placeholderLater": "Nachricht zum Planen schreiben…",
             "hintLater": "Planen",
-            "hintLaterNote": "Sie wartet in diesem Chat, wo Sie sie früher senden, den Zeitpunkt ändern oder sie zurücknehmen können.",
+            "hintLaterNote": "Sie wartet in diesem Chat, wo Sie den Zeitpunkt ändern oder sie zurücknehmen können.",
             "hintIdleScheduled": "Was in diesem Chat geplant ist, wird jetzt ebenfalls gesendet.",
             "continueAt": "Um {when} fortsetzen",
             "continueIn": "In {when} fortsetzen",
@@ -4958,9 +4958,7 @@
             "askOwnerNote": "Bitte den Eigentümer um Zugriff.",
             "hintEditBooked": "Jetzt ersetzen, später senden",
             "hintEditAtReopen": "Jetzt ersetzen, beim Zurücksetzen senden",
-            "hintEditBookedNote": "Die ersetzten Nachrichten fallen jetzt weg; die bearbeitete Nachricht wartet bis dahin in diesem Chat.",
-            "sendNowAnyway": "Trotzdem jetzt senden",
-            "sendNowAnywayNote": "Versucht es jetzt mit diesem Konto; die Zeit des Zurücksetzens ist nur geschätzt"
+            "hintEditBookedNote": "Die ersetzten Nachrichten fallen jetzt weg; die bearbeitete Nachricht wartet bis dahin in diesem Chat."
         },
         "composerModelPill": {
             "fromNextMessage": "{model} antwortet ab Ihrer nächsten Nachricht. Diese Antwort läuft weiter auf {running}.",
@@ -5474,7 +5472,7 @@
             "typedSet": "Uhrzeit setzen",
             "today": "Heute",
             "tomorrow": "Morgen",
-            "afterReset": "Eine Minute nach dem Zurücksetzen",
+            "afterReset": "Nach dem Zurücksetzen",
             "allowance": "Kontingent",
             "caretNote": "Stunde, Tag wählen oder auf einen anderen Agenten warten"
         },

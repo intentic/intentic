@@ -26,7 +26,7 @@ import { addDays, dayOf } from "./laterCalendar";
    panel is the send's caret in the composer (a pick there is the send), books a held message (ChatHeldMessages) and
    re-times a booked one (ChatHeldBooking), so all three read the same choices the same way. A pick is emitted and the host
    closes the panel; the one press that changes something else (letting the awaited agent land by itself) stays here. It
-   never offers to send now: the send itself, and the booked message's own line, are that press (2026-12-27, the owner). */
+   never offers to send now (2026-12-27, the owner). */
 
 const t = useT();
 

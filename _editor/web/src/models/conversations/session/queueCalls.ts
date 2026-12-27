@@ -46,7 +46,7 @@ export const heardQueue = (chat: Pick<Conversation, "error" | "queue">, left: Co
 /**
  * A Continue booked for later (agent.queueContinue): at the booking's moment the conversation carries on from where its
  * last turn stopped, as Continue pressed then would (a turn the sandbox holds runs again as it was), and nothing is added
- * to it as the reader's words. It waits in the queue drawn as scheduled, with its own Change, Send now and Take back. A
+ * to it as the reader's words. It waits in the queue drawn as scheduled, with its own Change and Take back. A
  * moment already past carries on now, which `followNow` follows. Only a sandbox with the route can hold one; its callers
  * book words elsewhere. Resolves with whether the sandbox took it.
  */
@@ -162,8 +162,8 @@ export const chipOf = (file: ChatAttachment): PendingAttachment => ({ id: uuid()
 
 // A person's message taken back goes back where it was written, the inverse of the press that sent it: its words ahead of
 // anything typed since, a blank line between (as words the daemon never took come back, leavingWords.ts), its files staged
-// again as finished chips, and, into a box that held nothing of its own, the booking it waited by, so pressing again
-// books it as it was rather than sending it now. Nothing typed is lost to a take-back: clearing the box is how words are
+// again as finished chips, and, into a box that held nothing of its own, the booking it waited by where it still holds
+// (TakeBack.bookingToKeep), so pressing again books it as it was rather than sending it now. Nothing typed is lost to a take-back: clearing the box is how words are
 // thrown away. Never the sandbox's or an agent's words, which were nobody's here to write.
 export const takeBackInto = (
     chat: Pick<Conversation, "draft" | "attachments" | "sendLater">,
