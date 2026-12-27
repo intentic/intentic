@@ -208,6 +208,7 @@ it(`a phone's Connect opens the phone dialog with its install link and grants, a
                 expect.objectContaining({ key: `write`, on: false }),
                 expect.objectContaining({ key: `notifications`, on: false }),
                 expect.objectContaining({ key: `apps`, on: true }),
+                expect.objectContaining({ key: `debug`, on: false }),
             ],
         },
     });
