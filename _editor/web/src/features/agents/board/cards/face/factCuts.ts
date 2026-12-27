@@ -2,9 +2,9 @@ import { onBeforeUnmount, onMounted, onUpdated, type ShallowRef, shallowRef, typ
 
 // WHAT A CARD'S FACTS LINE GIVES UP WHEN IT RUNS SHORT, AND IN WHAT ORDER (CardFacts, and the clock closing its row). Each
 // fact goes whole or falls back to its glyph, one after another from the least missed, until the rest fits: an ellipsis on
-// every fact at once left "Opu…" and a bare person glyph beside a branch drawn in full (2026-12-25). The login is on no
-// step but a lone key's: whose account paid is what tells a lane of cards apart, so everything here goes before a letter
-// of it does.
+// every fact at once left "Opu…" and a bare person glyph beside a branch drawn in full (2026-12-25). The login goes last,
+// since whose account paid is what tells a lane of cards apart, and like the rest it goes whole: "Clau…" beside a press
+// named no account at all (2026-12-27, the owner). The card's peek still says it.
 //
 // Read off the drawn line, never estimated. Both forms of a fact stay laid out, the one not shown out of the flow
 // (CutFact), so one read knows what every step would save, and what giving it back would cost.
@@ -26,6 +26,7 @@ export const CUT_ORDER = [
     // Another sandbox's name, down to its logo.
     `sandbox`,
     `diff`,
+    `login`,
 ] as const;
 export type FactCut = (typeof CUT_ORDER)[number];
 
@@ -61,6 +62,11 @@ const REST_REM = 6;
 const REST_GLYPH_REM = 1;
 
 const widthOf = (element: Element): number => element.getBoundingClientRect().width;
+// What a box leaves for what is in it: the card's body stands in under its title by a padding of its own.
+const roomIn = (box: Element): number => {
+    const { paddingLeft, paddingRight } = getComputedStyle(box);
+    return Math.max(0, widthOf(box) - (Number.parseFloat(paddingLeft) || 0) - (Number.parseFloat(paddingRight) || 0));
+};
 const gapOf = (element: Element): number => Number.parseFloat(getComputedStyle(element).columnGap) || 0;
 const isOut = (element: Element): boolean => element.hasAttribute(`data-cut-out`);
 const all = (within: Element, selector: string): HTMLElement[] => [...within.querySelectorAll<HTMLElement>(selector)];
@@ -93,7 +99,7 @@ const FOOTER = `[data-card-footer]`;
 // container's, which nothing drawn on the line can change.
 const readCuts = (line: HTMLElement, rem: number): ReadonlySet<FactCut> | undefined => {
     const row = line.closest<HTMLElement>(FOOTER) ?? line;
-    const room = row.parentElement === null ? 0 : widthOf(row.parentElement);
+    const room = row.parentElement === null ? 0 : roomIn(row.parentElement);
     // Not laid out: a lane folded away, a component test.
     if (room === 0) {
         return undefined;

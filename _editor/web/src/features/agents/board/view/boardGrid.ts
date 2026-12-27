@@ -66,7 +66,12 @@ export const LANE_GLYPH = { attention: `exclamation-circle`, active: `bolt`, fin
 // its own clip instead (laneBox.ts BAR_PIN), since that lane's header stands outside its scrollport.
 // `--card-bar-band` is the same for the first card of a lane that scrolls by itself, at its top (cornerFit.ts): 14px over
 // a header that paints nothing (`papered`, a wallpaper behind the board), none over one that does.
-export const barPin = (papered: boolean): string => `[--card-bar-pin:2rem] ${papered ? `[--card-bar-band:-0.875rem]` : `[--card-bar-band:0px]`}`;
+export const barPin = (papered: boolean): string => `[--card-bar-pin:var(--lane-head)] ${papered ? `[--card-bar-band:-0.875rem]` : `[--card-bar-band:0px]`}`;
+
+// THE LANE'S HEAD, by fit: how tall it stands (LaneHeader), which is also where whatever pins under one stops (`barPin`, the
+// selection's dock), and how far in its name starts, on the first card's ring.
+export const LANE_HEAD = { full: `[--lane-head:2.75rem]`, compact: `[--lane-head:2rem]`, mini: `[--lane-head:2rem]`, tile: `[--lane-head:2rem]` } satisfies Record<CardFit, string>;
+export const LANE_INSET = { full: `px-4`, compact: `px-3`, mini: `px-1`, tile: `px-1` } satisfies Record<CardFit, string>;
 
 // The lane grid's padding by fit: a mini or tile board spends its few pixels on the cards rather than on the gutter.
 export const GRID_PAD = {
@@ -82,16 +87,6 @@ export const GRID_INSET = {
     compact: `mx-3`,
     mini: `mx-2`,
     tile: `mx-1.5`,
-} satisfies Record<CardFit, string>;
-
-// What stands in the corner at Finished's foot (cornerFit.ts) is set in from the left by a little, so it does not read
-// as one more card of the lane, and its bars have the rest of the width; its right edge stays the cards' own. Under smaller
-// cards there is no width to give.
-export const CORNER_PAD = {
-    full: `pl-1.5`,
-    compact: ``,
-    mini: ``,
-    tile: ``,
 } satisfies Record<CardFit, string>;
 
 // The header's sides by the same fit, so its first control starts where the first lane's cards do and its last ends where
@@ -168,13 +163,16 @@ const LEDGER_PLACE = {
 } satisfies Record<FleetLane, Record<FleetLane, string>>;
 
 const SHARED = `grid-rows-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)]`;
+// COLUMNS READ AS COLUMNS ONLY WHERE THE GAP BETWEEN THEM IS PLAINLY WIDER THAN THE GAP BETWEEN CARDS. At 24px beside cards
+// 18px apart the board read as one grid of some twenty boxes (2026-12-27); it is over twice the cards' gap now.
+const COLUMNS = `sm:gap-x-7 lg:gap-x-9 lg:px-6 lg:pt-5 lg:pb-6`;
 // Beside each other the lanes are as tall as the board, each scrolling in its own box (laneBox.ts).
 const GRID = {
     stacked: `content-start`,
-    three: `grid-cols-3 grid-rows-[minmax(0,1fr)] lg:gap-6 lg:p-6`,
-    paired: `grid-cols-2 ${SHARED} lg:gap-6 lg:p-6`,
-    tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] lg:gap-6 lg:p-6`,
-    ledger: `grid-cols-2 grid-rows-[auto_minmax(0,1fr)] gap-y-2 lg:gap-x-6 lg:p-6`,
+    three: `grid-cols-3 grid-rows-[minmax(0,1fr)] lg:gap-y-6 ${COLUMNS}`,
+    paired: `grid-cols-2 ${SHARED} lg:gap-y-6 ${COLUMNS}`,
+    tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] lg:gap-y-6 ${COLUMNS}`,
+    ledger: `grid-cols-2 grid-rows-[auto_minmax(0,1fr)] gap-y-2 ${COLUMNS}`,
 } satisfies Record<BoardLayout, string>;
 
 export interface BoardGridHost {

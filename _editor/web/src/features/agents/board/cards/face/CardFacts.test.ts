@@ -31,11 +31,13 @@ const standing = (el: HTMLElement): string => {
     return line.textContent?.replaceAll(/\s+/g, ` `).trim() ?? ``;
 };
 
-it(`keeps the login's name with every step taken, the model down to a mark that still names it`, () => {
+it(`gives up the login last and whole, the model down to a mark that still names it`, () => {
     const agent = { branch: `agent/otter-k7mq`, runner: `omen`, diff: { files: 1, insertions: 3, deletions: 1 } };
     expect(standing(mount(agent, []))).toContain(`Opus 5.6`);
-    const cut = mount(agent, CUT_ORDER);
+    const cut = mount(agent, CUT_ORDER.slice(0, -1));
     expect(standing(cut)).toBe(`ada`);
+    const all = mount(agent, CUT_ORDER);
+    expect([standing(all), all.querySelector(`[data-card-login]`)?.hasAttribute(`data-cut-out`)]).toEqual([``, true]);
     expect(cut.querySelector(`[role="img"][aria-label="Claude Opus 5.6"]`)?.hasAttribute(`data-model-tier`)).toBe(true);
 });
 

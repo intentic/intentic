@@ -31,9 +31,10 @@ const STEP_MOST = 8;
 // How many a step first tries.
 const FIRST_STEP = 2;
 // A card and its gap (px), until one is drawn to measure.
-const PITCH_PX = 104;
-// The least a card a query found takes with its gap (px): its title on one line. So a lane of them is never drawn short.
-const LEAST_PITCH_PX = 72;
+const PITCH_PX = 94;
+// The least a card a query found takes with its gap (px): its title on one line, on its lane's sheet. So a lane of them is
+// never drawn short.
+const LEAST_PITCH_PX = 54;
 // What stands over the first card of a lane: the board's header and the lane's own (px).
 const HEAD_PX = 100;
 

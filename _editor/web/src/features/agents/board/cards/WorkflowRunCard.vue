@@ -61,11 +61,9 @@ const request = computed(() => {
 
 // State word in the board's own vocabulary.
 // Only `running` gets its own color here; the other "look at this" states already have the lane bar.
-// The board's lane weight, read the same way AgentCard reads it (`live` there): a run in Attention or Active is
-// drawn at the live size, one in Finished at the ledger's. Named for the lane rather than for liveness because
-// `live` is already this file's word for the run's running sessions.
-// It has to agree with the agent cards or a lane draws two card sizes in one column, which reads as a bug rather
-// than as a hierarchy.
+// How many lines its name gets, read the same way AgentCard reads it (`live` there): two in Attention and Active, one in
+// Finished. Named for the lane rather than for liveness because `live` is already this file's word for the run's running
+// sessions.
 const bigLane = computed(() => dense !== true && lane.value !== `finished`);
 // A slim card's name takes its first line whole and its presses wrap under it; a tile card is its glyph alone.
 const slim = computed(() => fit !== `full`);
@@ -76,7 +74,7 @@ const pad = computed(() => {
     if (slim.value) {
         return `gap-2 p-3`;
     }
-    return bigLane.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
+    return `gap-1.5 px-4 py-3.5`;
 });
 
 // The row's presses that wait for a hover, drawn at rest where there is no hover (a touch screen); the diagram's also on
@@ -103,7 +101,6 @@ const TONE: Record<WorkflowRun["state"], string> = {
         :aria-label="run.workflow.name"
         class="session-card group flex w-full select-none flex-col rounded-2xl border border-dashed text-left outline-none [--card-border:var(--color-line-strong)]"
         :class="[
-            // Same step the agent cards take (AgentCard's `live`), so a lane draws one card size.
             pad,
             /* Dashed, and that is the whole visual claim: this is a container of the solid cards around it rather than one of them.
                The dashes take their ink from `--card-border` above, since `.session-card` rests every card's border at transparent:
@@ -148,7 +145,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 type="button"
                 :aria-label="t(`agents.workflowRunCard.openSessions`, { name: run.workflow.name })"
                 class="min-w-0 flex-1 rounded-sm text-left font-semibold text-content"
-                :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-xs leading-snug' : 'truncate text-xs'"
+                :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-[0.8125rem] leading-snug' : 'truncate text-[0.8125rem]'"
                 @click.stop="emit(`open`)"
             >
                 <MarkedText :text="run.workflow.name" :needle="query" :match-case="matchCase" />
@@ -219,17 +216,17 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- What it was asked to do; absent for a run started on the workflows page, with no composer to read one from. -->
-        <p v-if="request && !slim" class="line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
+        <p v-if="request && !slim" class="ml-9.5 line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
             <MarkedText :text="request" :needle="query" :match-case="matchCase" />
         </p>
-        <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col">
+        <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col pl-9.5">
             <span class="truncate text-2xs leading-4 text-muted">
                 <MarkedText :text="step" :needle="query" :match-case="matchCase" />
             </span>
             <MatchEvidence :snippet="stepMatch" :needle="query" :match-case="matchCase" :lines="2" />
         </div>
 
-        <div v-if="!found && (fit === `full` || fit === `compact`)" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted">
+        <div v-if="!found && (fit === `full` || fit === `compact`)" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted" :class="slim ? '' : 'pl-9.5'">
             <span :class="TONE[run.state]">{{ run.state === `running` ? t(`agents.workflowRunCard.live`, { count: live.length }) : run.state }}</span>
             <span>{{ t(`agents.workflowRunCard.steps`, { done, count: run.steps.length }) }}</span>
             <template v-if="!slim">
@@ -243,11 +240,11 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- Usage reports the active work, not only the completed step count. -->
-        <p v-if="!found && doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle">
+        <p v-if="!found && doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle" :class="slim ? '' : 'pl-9.5'">
             <Icon name="spinner" spin class="shrink-0 text-2xs text-link" />
             <span class="truncate">{{ doing.join(` · `) }}</span>
         </p>
-        <p v-else-if="!found && run.detail && fit === `full`" class="line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
+        <p v-else-if="!found && run.detail && fit === `full`" class="ml-9.5 line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
             {{ run.detail }}
         </p>
     </div>

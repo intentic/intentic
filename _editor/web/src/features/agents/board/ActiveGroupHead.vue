@@ -57,7 +57,7 @@ const when = computed(() => {
         type="button"
         :aria-expanded="!group.folded"
         class="group/head flex w-full min-w-0 items-center gap-1.5 rounded-lg text-left text-2xs text-muted transition-colors hover:text-content"
-        :class="panel ? `px-2 py-1 pointer-coarse:py-2` : `lane-words px-1`"
+        :class="panel ? `px-3 pb-1.5 pt-1 pointer-coarse:py-2` : `lane-words px-1`"
         @click="toggleFold(group.key)"
     >
         <span class="font-semibold" :class="panel ? `shrink-0` : `min-w-0 truncate`">{{ label }}</span>

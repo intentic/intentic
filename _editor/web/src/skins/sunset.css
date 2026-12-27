@@ -197,6 +197,9 @@
     --session-card-fill-lo: var(--sunset-pane-lo);
     --card-ledge: var(--sunset-ledge);
 }
+[data-skin="sanctum-sunset"][data-wallpaper] .agents-board {
+    --sheet-fill: var(--sunset-pane-lo);
+}
 [data-skin="sanctum-sunset"][data-wallpaper] .agents-board .board-plate {
     border-color: transparent;
     background: var(--sunset-pane) border-box;

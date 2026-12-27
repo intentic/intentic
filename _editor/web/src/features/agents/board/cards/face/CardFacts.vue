@@ -70,7 +70,7 @@ const model = computed(() => {
 // when it is the owner's own (sessionLogin).
 const login = computed(() => sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value));
 const account = computed(() => (props.stacked === true ? undefined : (login.value.badge ?? keyBadge(apiKeyName(props.agent.provider)))));
-// A lone key's name is among the first things to go; a login's, or one key's of several, is the last.
+// A lone key's name is among the first things to go; a login, or one key of several, is the last.
 const spareKey = computed(() => account.value?.icon === `key` && soleApiKey());
 
 useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
@@ -79,8 +79,8 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
 <template>
     <!-- ONE LINE, NEVER WRAPPED: a second line of metadata cost the card a row for its least-read facts. What does not fit
          gives way one fact at a time, whole or down to its glyph, in the order factCuts.ts sets: a CutFact is one step of it.
-         THE LOGIN IS THE LAST THING CUT, on a phone as anywhere: it is on no step, so it is only shortened once the rest of
-         the line is glyphs, and whose it is just before it. No number is ever cut, since a cut one reads as another. -->
+         THE LOGIN IS THE LAST THING TO GO, on a phone as anywhere, and it goes whole: never an ellipsis on it, nor on a
+         number, since a cut one reads as another. -->
     <div ref="line" class="relative flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-2xs text-subtle empty:hidden">
         <!-- NO DOT BEFORE A FACT THAT LEADS WITH ITS OWN GLYPH (the runner's desktop, the branch's code mark, the
              account's person, the model's mark): the glyph already parts it from the one before. The dot stays only between
@@ -111,13 +111,15 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
             <Icon name="desktop" class="shrink-0 text-2xs" />
             <CutFact step="machine" :cuts="cuts" class="max-w-32 truncate">{{ agent.runner }}</CutFact>
         </span>
-        <!-- Nothing renders if the sandbox can't name the account. Floored past its glyph and gap, so a letter of it always
-             stands and a read of the squeezed line (factCuts.ts) counts them. -->
-        <span v-if="account !== undefined" class="flex items-center gap-1" :class="spareKey ? 'shrink-0' : 'min-w-6 shrink'" data-card-login>
+        <!-- Nothing renders if the sandbox can't name the account. A lone key falls back to its glyph; a login keeps its
+             name to the last and then goes with its glyph, which alone names nobody. -->
+        <span v-if="account !== undefined && spareKey" class="flex shrink-0 items-center gap-1" data-card-login>
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
-            <CutFact v-if="spareKey" step="key" :cuts="cuts" class="max-w-40 truncate">{{ account.label }}</CutFact>
-            <span v-else class="truncate" data-line-name>{{ account.label }}</span>
+            <CutFact step="key" :cuts="cuts" class="max-w-40 truncate">{{ account.label }}</CutFact>
         </span>
+        <CutFact v-else-if="account !== undefined" step="login" :cuts="cuts" class="flex shrink-0 items-center gap-1" data-card-login>
+            <Icon :name="account.icon" class="shrink-0 text-2xs" /><span class="max-w-40 truncate">{{ account.label }}</span>
+        </CutFact>
         <!-- Abbreviated on the card, whole in its peek; a label, not a control (copy is on the right-click menu). -->
         <template v-if="agent.branch !== undefined && stacked !== true">
             <CutFact step="branch" :cuts="cuts" class="flex shrink-0 items-center"><SessionChip :branch="agent.branch" /></CutFact>

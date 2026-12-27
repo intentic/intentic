@@ -78,7 +78,7 @@ import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import type { LaneGroup } from "./view/laneGroups";
-import { barPin, CORNER_PAD, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid, useSteadyColumns } from "./view/boardGrid";
+import { barPin, GRID_INSET, GRID_PAD, HEADER_PAD, LANE_GLYPH, LANE_HEAD, LANE_INSET, useBoardGrid, useSteadyColumns } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { cardComings, useAnswering } from "./view/cardComings";
 import { useCornerFit } from "./view/cornerFit";
@@ -307,6 +307,10 @@ const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, hea
 const { narrow, fit, placed, laneGrid, placeOf, above, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, steady, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored });
 // A panel's cards are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
 const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
+// A RAISED CARD MEANS THE READER IS ASKED FOR SOMETHING, so only Attention's are. What runs and what is done lies on one sheet a
+// lane, a row each: as panes of their own they were some twenty equal boxes, and none of them led (2026-12-27, the owner). Not
+// where a lane spans the board, whose cards stand two abreast, nor on a mini or tile board, whose cards are slimmer than rows.
+const onSheet = (lane: FleetLane): boolean => lane !== `attention` && rowFit.value && !spans(lane);
 // What a card of a lane is drawn from, read here and nowhere in its markup below: a card with none of it changed is not
 // drawn again (LaneCards), and the roster ticks about once a second per running turn.
 const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
@@ -316,6 +320,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     fit: fit.value,
     dense: narrow.value || group.headed,
     row: group.headed && rowFit.value,
+    sheet: !group.headed && onSheet(lane),
     dragging: draggedId.value === agent.id && dragging.value,
     pending: pendingFor(agent),
     ringed: ringed(agent.id),
@@ -331,7 +336,7 @@ const cardIn = (lane: FleetLane, group: LaneGroup) => (agent: FleetAgent) => ({
     moving: isMovingLane(agent.id),
     // A mini or tile card has no width for its children's rows: its corner names a child's ask (`call`), its chat the rest.
     tray: fit.value === `full` || fit.value === `compact`,
-    trayLive: !narrow.value && lane !== `finished`,
+    trayRaised: !onSheet(lane),
     trayCompact: fit.value === `compact` || group.headed,
 });
 // A slim board's header (boardGrid.ts `CardFit`): the owner filter a picker, the field a glyph that takes the row once open,
@@ -473,9 +478,9 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <!-- Scrolls only while the lanes are stacked; beside each other they are its height (laneBox.ts). No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
         <!-- Three empty lanes are no answer: with every hit off the board, the list of them takes their place, right under the search. -->
         <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
-        <div ref="scrollerEl" data-board-page class="relative" :class="[beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable fade-ends min-h-0 flex-1 overflow-auto']">
+        <div ref="scrollerEl" data-board-page class="relative" :class="[LANE_HEAD[fit], beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable fade-ends min-h-0 flex-1 overflow-auto']">
             <!-- Pinned to the page's edges from in here, so it is as wide as the cards beside the scrollbar; under a lane header that pins, not over its name. -->
-            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-8`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
+            <div v-if="docksAt(`above`)" class="sticky z-20 h-0" :class="[papered ? `top-0` : `top-(--lane-head)`, GRID_INSET[fit]]"><SelectionDock :title="dockedTitle" edge="above" :wordless="fit === `tile`" @show="showSelected" /></div>
             <div v-if="docksAt(`below`)" class="sticky top-full z-20 h-0" :class="GRID_INSET[fit]"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the line over its foot (BoardAsk.vue). -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
@@ -491,7 +496,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     :style="lane.key === 'finished' ? cornerLane : undefined"
                 >
                     <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; on a stacked board pinned while it scrolls, unless a wallpaper shows through. -->
-                    <LaneHeader :label="lane.label" class="lane-words rounded-t-xl px-1" :class="papered ? '' : 'sticky top-0 z-10 bg-card'">
+                    <LaneHeader :label="lane.label" :lead="fit === `full`" class="lane-words rounded-t-xl" :class="[LANE_INSET[fit], papered ? '' : 'sticky top-0 z-10 bg-card']">
                         <template v-if="lane.key === 'finished' && view.archive" #mark>
                             <button
                                 type="button"
@@ -542,7 +547,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     <div :ref="laneBoxes[lane.key].attach" :class="laneBoxes[lane.key].look.value" :style="laneBoxes[lane.key].bleed.value" data-lane-box>
                     <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && !filtering && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
-                    <div v-if="lane.key === 'attention' && !view.archive && held.length > 0" class="flex flex-col gap-3.5 pb-2.5">
+                    <div v-if="lane.key === 'attention' && !view.archive && held.length > 0" class="flex flex-col gap-4 pb-4">
                         <HeldWakeCard
                             v-for="entry in held"
                             :key="entry.id"
@@ -557,7 +562,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <LaunchCards v-if="lane.key === 'active'" :launching="launching" :dense="narrow" :fit="fit" />
                     <!-- Runs sit above their lane's agent cards, since a run is a container of several of them and a container belongs above its contents, not among them. -->
-                    <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-3.5 pb-2.5">
+                    <div v-if="runsFor(lane.key).length > 0" class="flex flex-col gap-4" :class="onSheet(lane.key) ? 'pb-5' : 'pb-4'">
                         <WorkflowRunCard
                             v-for="run in runsFor(lane.key)"
                             :key="run.runId"
@@ -577,12 +582,12 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         />
                     </div>
                     <!-- The roster not heard yet: the lane's cards are on their way, which its drafts alone would not say. -->
-                    <LaneSkeleton v-if="waiting" :lane="lane.key" :dense="narrow" />
+                    <LaneSkeleton v-if="waiting" :lane="lane.key" :dense="narrow" :sheet="onSheet(lane.key)" />
                     <!-- A failed read is said in place of "nothing archived", which would claim the archive is empty. -->
                     <p
                         v-else-if="lane.key === 'finished' && view.archive && archivedCards.length === 0 && runsFor('finished').length === 0"
-                        class="px-1 pb-3 text-2xs"
-                        :class="archiveFailure === undefined ? 'text-subtle' : 'text-danger'"
+                        class="pb-3 text-2xs"
+                        :class="[LANE_INSET[fit], archiveFailure === undefined ? 'text-subtle' : 'text-danger']"
                         :role="archiveFailure === undefined ? undefined : 'alert'"
                     >
                         {{
@@ -600,17 +605,16 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
                     <template v-else-if="saysEmpty(lane.key) && draftsUnder(lane.key) === 0">
-                        <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile` && (first ? lane.first : lane.empty)" class="px-1 pb-3 text-2xs text-subtle">
+                        <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile` && (first ? lane.first : lane.empty)" class="pb-3 text-2xs text-subtle" :class="LANE_INSET[fit]">
                             {{ first ? lane.first : lane.empty }}
                         </p>
                     </template>
                     <!-- A lane spanning the board (boardGrid's ledger) takes two columns of cards rather than one line each. -->
                     <div
                         v-else-if="!bareLane(lane.key)"
-                        class="relative gap-4.5 pb-2.5"
-                        :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
+                        class="relative flex flex-col gap-5 pb-2.5"
                     >
-                        <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :fill="fills[lane.key]">
+                        <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :sheet="onSheet(lane.key)" :fill="fills[lane.key]">
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"
                                 :cards="(group.headed ? group.shown : fills[lane.key].drawn(group.shown)).map(cardIn(lane.key, group))"
@@ -618,7 +622,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                 :comings="comings"
                             >
                                 <!-- A card and the children riding under it (ChildRows), one unit to the lane: they arrive, leave, space and slide as one (laneMotion). -->
-                                <div class="flex flex-col" data-fold-unit data-reveal>
+                                <div class="flex flex-col" :class="card.sheet ? `sheet-row` : ``" data-fold-unit data-reveal>
                                     <!-- Swiped aside on a touch screen, the card files itself (cardSwipe.ts); its ⋯ keeps the same press. -->
                                     <SwipeRow
                                         :action="card.swipe && cardSwipeAction(card.swipe)"
@@ -632,6 +636,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                             :dense="card.dense"
                                             :fit="card.fit"
                                             :row="card.row"
+                                            :sheet="card.sheet"
                                             :dragging="card.dragging"
                                             :pending="card.pending"
                                             :selected="card.ringed"
@@ -667,7 +672,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                         v-if="card.tray"
                                         :agent="agent"
                                         :focused="card.ringed"
-                                        :live="card.trayLive"
+                                        :raised="card.trayRaised"
                                         :compact="card.trayCompact"
                                         :class="card.dragging ? `opacity-40` : ``"
                                     />
@@ -702,7 +707,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     <div v-if="docksAt(`below`, lane.key)" class="relative z-20 h-0"><SelectionDock :title="dockedTitle" edge="below" :wordless="fit === `tile`" @show="showSelected" /></div>
                     <!-- Its top padding is the board's own under it, so the corner stands with the same air above and below (cornerFit.ts `gap`).
                          `crowded`: Finished scrolls past its window above it, so the corner may give it the height (cornerFit.ts). -->
-                    <div v-if="withCorner && lane.key === 'finished'" v-show="cornerShown" class="mt-auto flex min-h-0 flex-col pt-6" :class="CORNER_PAD[fit]" :style="cornerGap"><slot name="corner" :crowded="cornerFolds" /></div>
+                    <div v-if="withCorner && lane.key === 'finished'" v-show="cornerShown" class="mt-auto flex min-h-0 flex-col pt-6" :style="cornerGap"><slot name="corner" :crowded="cornerFolds" /></div>
                 </section>
             </div>
             <NoMatchesNote v-if="noMatches" :filter="filter" />

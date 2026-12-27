@@ -17,7 +17,7 @@ const back = (launch: AgentLaunch, path: string): void => {
 </script>
 
 <template>
-    <div v-if="launching.length > 0" class="flex flex-col gap-3.5 pb-2.5">
+    <div v-if="launching.length > 0" class="flex flex-col gap-4 pb-5">
         <LaunchCard
             v-for="launch in launching"
             :key="launch.key"

@@ -8,7 +8,7 @@ const t = useT();
 </script>
 
 <template>
-    <p class="flex items-center gap-2 px-1 pb-2.5 text-2xs text-muted">
+    <p class="flex items-center gap-2 px-4 pb-2.5 text-2xs text-muted">
         <span>{{ t(`agents.agentsView.needYouElsewhere`) }}</span>
         <span aria-hidden="true">·</span>
         <button type="button" class="font-medium text-link underline-offset-2 hover:underline" @click="setProjectScope(undefined)">

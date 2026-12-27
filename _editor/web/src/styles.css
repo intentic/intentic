@@ -415,6 +415,55 @@
 .agents-board [data-lane] .ground-rows .session-card.session-card-on {
     background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
 }
+/* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same
+   paper (`sheet-ground`), so a pane raised off the board is one that asks for the reader (AgentsView `onSheet`).
+   EACH ROW BRINGS ITS OWN PIECE OF THE SHEET rather than lying on one box under them all: rows close ranks by sliding to
+   where the layout already has them, and over one box, shrunk on the first frame, the last of them slid in across the bare
+   picture. So the fill is flat, or its seams would show, and opaque where the look has no frost to put behind it. */
+.agents-board {
+    --sheet-fill: color-mix(in oklab, var(--color-canvas) 10%, var(--color-card));
+    --sheet-frost: none;
+    --sheet-corner: 20px;
+}
+.agents-board :is(.sheet-ground, .sheet-row) {
+    background-color: var(--sheet-fill);
+    -webkit-backdrop-filter: var(--sheet-frost);
+    backdrop-filter: var(--sheet-frost);
+}
+.agents-board .sheet-ground {
+    border-radius: var(--sheet-corner);
+}
+.agents-board .sheet-row {
+    position: relative;
+    padding: 0.25rem;
+}
+/* The hairline between two rows starts under the title: the row's padding, the card's edge and padding, the ring and its gap. */
+.agents-board .sheet-row + .sheet-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(3rem + 1px);
+    right: 1rem;
+    height: 1px;
+    background-color: color-mix(in oklab, var(--color-content) 7%, transparent);
+}
+/* The rows still in the column, less those cut for the corner or fading out of it (cutMotion.ts, cardComings.ts): the first
+   and last of them wear the sheet's corners. */
+.agents-board .lane-sheet > :nth-child(1 of .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active)) {
+    border-start-start-radius: var(--sheet-corner);
+    border-start-end-radius: var(--sheet-corner);
+}
+.agents-board .lane-sheet > :nth-last-child(1 of .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active)) {
+    border-end-start-radius: var(--sheet-corner);
+    border-end-end-radius: var(--sheet-corner);
+}
+/* Every row cut: the sheet gives back the gap under it (AgentsView's `gap-5`), so the panels stand where it did. */
+.agents-board .lane-sheet:not(:has(> .sheet-row:not([style*="display: none"], [style*="position: absolute"], .lane-leave-active))) {
+    margin-bottom: -1.25rem;
+}
+.agents-board [data-lane] .lane-sheet .session-card {
+    border-radius: calc(var(--sheet-corner) - 0.25rem);
+}
 
 /* WORDS FOUND IN A CONVERSATION (useConversationFind.ts): painted by the browser over the text where it stands, so no
    element is wrapped. Yellow is the terminal's own find; the match the reader is on saturates. A highlight takes colours

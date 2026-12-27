@@ -38,8 +38,9 @@ import { CHILD_ROWS, type ChildFind } from "../../models/fleet/board/childRows";
 
 const props = defineProps<{
     agent: FleetAgent;
-    // The card is drawn at the live lanes' weight (AgentCard's `live`), whose identity tile sits a step further in.
-    live?: boolean;
+    // The card is a raised one rather than a row of its lane's sheet (AgentCard's `sheet`), whose identity tile sits a step
+    // further in.
+    raised?: boolean;
     // Hung from a chat list's card (RailCard) rather than the board's: its identity tile is smaller and sits further left.
     rail?: boolean;
     // Hung from a compact board card (boardGrid.ts `CardFit`), whose padding is a step tighter.
@@ -133,10 +134,10 @@ const menu = (child: TrayChild, event: MouseEvent): void => {
 // box still painted a sliver under the card. Worn from the render that shuts the fold, so a shutting fold, pinned
 // outside the flow (trayFold), has already left the column its final height.
 const drawn = computed(() => shown.value || (tray.value?.asks.length ?? 0) > 0 || runs.value.length > 0);
-// Where the rows start: the card's title edge (its border, padding, identity tile and the gap after it) less a row's
-// own `px-2`, so the glyph, not the hover wash, lines up with the title. RailCard: 1 + 12 + 24 + 8; AgentCard: 1 + 14
-// (16 live) + 28 + 10; a compact AgentCard: 1 + 12 + 22 + 10.
-const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.live ? `ml-11.75` : `ml-11.25`));
+// Where the rows start: the card's title edge (its border, padding, identity tile and the gap after it). AgentCard: 1 + 16
+// (12 on its lane's sheet) + 22 + 10. Under a slim card or a panel's row, less a row's own `px-2`, so the glyph, not the hover
+// wash, lines up with the title. RailCard: 1 + 12 + 24 + 8; a compact AgentCard and a panel's row: 1 + 12 + 22 + 10.
+const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.raised ? `ml-12.25` : `ml-11.25`));
 </script>
 
 <template>

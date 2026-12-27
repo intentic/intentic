@@ -490,6 +490,15 @@
     backdrop-filter: var(--silver-frost);
 }
 
+/* So are the sheets its rows lie on, each row with its own frost as each card has. */
+[data-skin="silver"] .agents-board {
+    --sheet-corner: 14px;
+}
+[data-skin="silver"][data-wallpaper] .agents-board {
+    --sheet-fill: rgb(28 29 31 / 0.72);
+    --sheet-frost: var(--silver-frost);
+}
+
 /* A STACKED BOARD KEEPS ITS FROST. Its page dissolves under the board's header in the other looks (laneBox.ts
    `usePageFade`), but a mask over the page leaves the panes on it no picture to blur, and the trees stood sharp behind
    their words. */

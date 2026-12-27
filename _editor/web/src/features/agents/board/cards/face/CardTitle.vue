@@ -35,7 +35,7 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
         type="text"
         maxlength="80"
         :aria-label="t(`agents.words.agentTitle`)"
-        class="ui-field-box ui-field-inline min-w-0 flex-1 basis-0 select-text px-1 font-semibold text-xs"
+        class="ui-field-box ui-field-inline min-w-0 flex-1 basis-0 select-text px-1 text-[0.8125rem] font-semibold"
         @click.stop
         @keydown.enter.stop.prevent="edit.commit()"
         @keydown.esc.stop.prevent="edit.cancel()"
@@ -48,7 +48,7 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
         type="button"
         :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle: title })"
         class="min-w-0 rounded-sm text-left"
-        :class="[quiet ? 'font-medium text-muted' : 'font-semibold text-content', CLAMP[lines], small ? 'text-2xs' : 'text-xs', hug ? 'flex-initial' : 'flex-1 basis-0']"
+        :class="[quiet ? 'font-medium text-muted' : 'font-semibold text-content', CLAMP[lines], small ? 'text-2xs' : 'text-[0.8125rem]', hug ? 'flex-initial' : 'flex-1 basis-0']"
         @click.stop="(event: MouseEvent) => emit(`open`, event)"
         @dblclick.stop="emit(`enter`)"
     >

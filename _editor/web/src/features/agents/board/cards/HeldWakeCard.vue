@@ -71,7 +71,7 @@ const autoRunLabel = computed(() => {
 <template>
     <div
         class="group flex w-full select-none flex-col rounded-xl border border-dashed border-line bg-card text-left"
-        :class="fit === `tile` ? 'items-center gap-1.5 px-1 py-2' : slim ? 'gap-2 p-3' : dense ? 'gap-2 p-3.5' : 'gap-2.5 p-3.5'"
+        :class="fit === `tile` ? 'items-center gap-1.5 px-1 py-2' : slim ? 'gap-2 p-3' : 'gap-2 p-4'"
     >
         <template v-if="fit === `tile`">
             <span

@@ -24,14 +24,13 @@ import type { CardFit } from "../view/boardGrid";
 
 const t = useT();
 
-// `fit`: how much of the card the board's width leaves room for (boardGrid.ts `CardFit`), as for every agent card.
-const props = defineProps<{ agent: FleetAgent; dense?: boolean; selected?: boolean; pending?: PendingAction; fit?: CardFit }>();
+// `fit`: how much of the card the board's width leaves room for (boardGrid.ts `CardFit`), and `sheet`: a row of its lane's
+// sheet, both as for every agent card.
+const props = defineProps<{ agent: FleetAgent; dense?: boolean; selected?: boolean; pending?: PendingAction; fit?: CardFit; sheet?: boolean }>();
 const emit = defineEmits<{ open: [event?: MouseEvent]; changes: []; land: []; grab: [event: PointerEvent, card: HTMLElement] }>();
 
 const author = computed(() => sealAuthor(props.agent.seal));
 const lane = computed(() => laneOf(props.agent));
-// The bigger card for work in flight, as every card in those lanes is (AgentCard `live`).
-const live = computed(() => props.dense !== true && lane.value !== `finished`);
 const meta = computed(() => agentStandingMeta(props.agent));
 // A slim card keeps whose it is, its title and where it stands; the diff and the author's name go to the hover and the review.
 const slim = computed(() => props.fit !== undefined && props.fit !== `full`);
@@ -39,10 +38,10 @@ const pad = computed(() => {
     if (props.fit === `tile`) {
         return `items-center px-1 py-2`;
     }
-    if (slim.value) {
-        return `gap-2 p-3`;
+    if (props.sheet === true) {
+        return slim.value ? `gap-1.5 px-3 py-2` : `gap-1 px-3 py-2.75`;
     }
-    return live.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
+    return slim.value ? `gap-2 p-3` : `gap-1.5 p-4`;
 });
 const busy = computed(() => props.pending !== undefined);
 const clock = useCardClock(() => props.agent, () => turnWorking(props.agent));
@@ -94,7 +93,7 @@ const grab = (event: PointerEvent): void => {
             <Avatar :size="22" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" class="shrink-0 self-start" data-peek-at="facts" />
             <button
                 type="button"
-                class="inline-flex min-w-0 flex-1 basis-0 gap-1.5 rounded-sm text-left italic text-muted text-xs"
+                class="inline-flex min-w-0 flex-1 basis-0 gap-1.5 rounded-sm text-left text-[0.8125rem] italic text-muted"
                 :class="[slim ? 'items-start' : 'items-center', fit === `mini` ? 'basis-full' : '']"
                 :aria-label="t(`agents.sealedCard.open`, { name: fullName(author) })"
                 @click.stop="emit(`open`, $event)"
@@ -114,7 +113,7 @@ const grab = (event: PointerEvent): void => {
                 <Icon :name="meta.icon" :spin="meta.spin" class="text-xs" /><span class="truncate">{{ meta.label }}</span>
             </span>
         </div>
-        <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-subtle">
+        <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-8 text-2xs text-subtle">
             <span class="min-w-0 truncate text-muted">{{ fullName(author) }}</span>
             <!-- Its work is shared: the count and the way to the review, as on every card with a diff. -->
             <button
@@ -134,6 +133,6 @@ const grab = (event: PointerEvent): void => {
             </span>
         </div>
 
-        <CardLandPresses v-if="landPresses && (fit === undefined || fit === `full` || fit === `compact`)" :agent="agent" :title="sealedTitle()" :busy="busy" :landing="landing" @land="emit(`land`)" />
+        <CardLandPresses v-if="landPresses && (fit === undefined || fit === `full` || fit === `compact`)" :agent="agent" :title="sealedTitle()" :busy="busy" :landing="landing" :class="slim ? `` : `mt-0.5 pl-8`" @land="emit(`land`)" />
     </div>
 </template>

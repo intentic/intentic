@@ -12,7 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { reactions, tools = [], filing = [], menu = false, row = false, beside = false } = defineProps<{
+const { reactions, tools = [], filing = [], menu = false, row = false, sheet = false, beside = false } = defineProps<{
     // The quick reactions and whether the reader already wears each; absent where nobody can react (another box's card).
     reactions?: { readonly quick: readonly string[]; readonly worn: ReadonlySet<string>; readonly busy: boolean } | undefined;
     // What the card leads somewhere with: its changes, a code review and a test pass of its work.
@@ -24,6 +24,9 @@ const { reactions, tools = [], filing = [], menu = false, row = false, beside = 
     // Over a row on its group's panel (AgentCard `row`) rather than a card: a row has no edge to float over without covering the row
     // above it, so the bar lies over the row's own corner, at its right end, as a list's hover presses do.
     row?: boolean;
+    // Over a row of its lane's sheet, whose title stands nearer its top than a raised card's: the bar floats that much higher,
+    // between the title and the facts of the row above.
+    sheet?: boolean;
     // That row ends in a press of its own, seen at rest (CardSendNow): the bar lies up to it, never over it.
     beside?: boolean;
 }>();
@@ -39,7 +42,7 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
     <!-- The track the bar rides, the card's height: a card scrolled part way out of its lane keeps its whole bar in sight,
          pinned under where the lane's cards dissolve (`--card-bar-pin`, which boardGrid.ts and laneBox.ts state). The pin
          drops as the lane leaves its top, so it is one of what eases. -->
-    <div class="pointer-events-none absolute z-10" :class="row ? [beside ? `right-8` : `right-0.5`, `top-1/2 -translate-y-1/2`] : `-top-3.5 right-3 bottom-0`">
+    <div class="pointer-events-none absolute z-10" :class="row ? [beside ? `right-8` : `right-0.5`, `top-1/2 -translate-y-1/2`] : [sheet ? `-top-5.5` : `-top-3.5`, `right-3 bottom-0`]">
         <!-- Frosted glass, so the card's corner it lies over reads as blurred light, not as a slab (2026-12-21, the owner).
              Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
              while the card is hovered or anything in it has focus, so a keyboard reaches every press too.

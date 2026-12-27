@@ -105,6 +105,9 @@ const props = defineProps<{
     // alone, without a card's padding or frame, with the closing row's clock (when it goes, a watch's countdown) at its end.
     // The presses the rest of the card draws are in its menu.
     row?: boolean;
+    // One of the rows of its lane's sheet (LaneGroupBlock `sheet`): the full card, facts and presses and all, on the ground
+    // the sheet lays under it rather than a pane of its own, so its padding is a row's.
+    sheet?: boolean;
 }>();
 const emit = defineEmits<{
     // The click that opened it, if any; a modified click asks for a pane instead of focus.
@@ -222,14 +225,10 @@ const receipt = computed(
 // A receipt's corner is history, so whatever its standing it says it in the corner's quiet ink, as a quiet standing on a
 // live card does (cornerInk): one ink for every mark that is only telling, never the type ink a filled glyph went dark in.
 const statusMeta = computed(() => ({ ...meta.value, class: receipt.value ? `text-faint` : cornerInk(meta.value.class) }));
-// The two lanes about work in flight get the bigger card: a step up in title size and padding, so which lane a card
-// is in is legible from its weight and not only from which column it landed in.
-// Hierarchy through the CARD rather than through the column: widening Attention and Active instead would have bought
-// nothing on an ordinary board, where those two lanes are near-empty and the widened columns are mostly air, and it
-// would have taken the width out of the one lane whose rows are already tightest.
-// Never in `dense` (the stacked, narrow board): there the lanes are stacked, so their order already says which is
-// which, and the extra padding costs a card per screen where cards per screen is the scarce thing.
-const live = computed(() => props.dense !== true && lane.value !== `finished`);
+// A card gives its title two lines, a receipt in a list of them one. Which lane asks for the reader is said by the pane:
+// only Attention's cards are raised, the others lying on their lane's sheet (`sheet`).
+// Never in `dense` (the stacked, narrow board), where cards per screen is the scarce thing.
+const live = computed(() => props.dense !== true && (lane.value !== `finished` || props.sheet === true));
 // An action of this card's own is in flight: every press that would start a second one is pressed out, since the
 // daemon refuses it. Opening the card is not one of those — a transcript is readable while the work lands.
 const busy = computed(() => props.pending !== undefined);
@@ -464,13 +463,18 @@ const bar = computed(() => {
     return { shown: true, reactions: marks ? barReactions.value : undefined, tools: toolActions.value, filing: barFiling.value };
 });
 // The root's spacing by fit; a tile is a size container, so its "when" shows only where it fits under the ring.
+// A raised card's padding is no less than its corner's curve, and what follows the title stands closer to it than one card
+// does to the next, so a card reads as one thing (2026-12-27).
 const SLIM_PAD = { compact: `gap-2 p-3`, mini: `gap-1.5 p-2.5`, tile: `@container items-center gap-1 px-1 py-2` } as const;
 const pad = computed(() => {
     if (props.row === true) {
-        return `@container px-2 py-1`;
+        return `@container px-3 py-1.5`;
+    }
+    if (props.sheet === true) {
+        return fit.value === `full` ? `gap-1 px-3 py-2.75` : `gap-1.5 px-3 py-2`;
     }
     if (fit.value === `full`) {
-        return live.value && !searchFace.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
+        return `gap-1.5 p-4`;
     }
     return SLIM_PAD[fit.value];
 });
@@ -532,7 +536,7 @@ const grab = (event: PointerEvent): void => {
 </script>
 
 <template>
-    <SealedCard v-if="agent.seal?.sealed === true" v-peek="peeked" :agent="agent" :dense="dense" :fit="fit" :selected="selected" :pending="pending" @open="(event) => emit(`open`, event)" @changes="emit(`changes`)" @land="emit(`land`)" @grab="(event, card) => emit(`grab`, event, card)" />
+    <SealedCard v-if="agent.seal?.sealed === true" v-peek="peeked" :agent="agent" :dense="dense" :fit="fit" :sheet="sheet" :selected="selected" :pending="pending" @open="(event) => emit(`open`, event)" @changes="emit(`changes`)" @land="emit(`land`)" @grab="(event, card) => emit(`grab`, event, card)" />
     <div
         v-else ref="cardRoot"
         v-peek="peeked"
@@ -540,9 +544,8 @@ const grab = (event: PointerEvent): void => {
         :aria-label="displayTitle"
         class="session-card group relative flex w-full select-none flex-col rounded-2xl border text-left"
         :class="[
-            /* A LIVE CARD IS A ROOMIER CARD (see `live`): the two lanes about work in flight get a wider gap and a title that wraps to
-               two lines, the ledger's clips to one. Both titles are the chat's 12px (its own cards', its prompts', its answers'): at
-               14px the board read a size louder than the chat beside it. A slim card has its own spacing (`pad`). */
+            /* A card has a title that wraps to two lines, a receipt's clips to one (see `live`). Both are 13px, a step over
+               the facts under them; at 14px the board read a size louder than the chat beside it. */
             pad,
             /* TWO STATES, TWO CHANNELS, AND NEITHER IS DRAWN HERE. */
             lane === 'attention' ? 'session-card-attention' : '',
@@ -566,6 +569,7 @@ const grab = (event: PointerEvent): void => {
             :filing="bar.filing"
             :menu="menus === true"
             :row="row"
+            :sheet="sheet"
             :beside="sendable"
             @react="reactQuick"
             @pick="openPicker"
@@ -636,7 +640,9 @@ const grab = (event: PointerEvent): void => {
             <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left.
                  Never on a row (`row`), which is that title row whatever its turn left to say. -->
-            <div v-if="!row" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
+            <!-- ONE LEFT EDGE: everything under the title starts where it does, past the ring and the gap beside it (`pl-8`), so a
+                 lane reads down two lines, its rings and its words. -->
+            <div v-if="!row" class="pl-8" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
