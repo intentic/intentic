@@ -662,6 +662,12 @@
     --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
 }
 
+/* The board's sheets are lit and dropped as the card at rest is (above). */
+[data-skin|="sanctum"] .agents-board {
+    --sheet-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
+    --sheet-drop: var(--wallpaper-card-drop, 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 20px -12px rgb(6 4 2 / 0.6));
+}
+
 /* A PICKED SESSION CARD is a plate washed flat with gold and lifted a little higher off the canvas by a deeper drop. No
    hairline: the gold edge, the one edge on the board, read as a brighter rim that spoiled the plate; the 5% wash inside it
    was too faint to find the card by, and a 17%-to-7% gradient too loud (2026-12-04, the owner). */
