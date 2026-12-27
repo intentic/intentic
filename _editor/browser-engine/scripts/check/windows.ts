@@ -421,6 +421,11 @@ const site = createServer((request, response) => {
         response.end(`<!doctype html><title>${isLetIn ? "in" : "out"}</title>`);
         return;
     }
+    if (request.url === "/till") {
+        response.setHeader("content-type", "text/html");
+        response.end("<!doctype html><title>till</title><script>opener.postMessage('paid', '*'); close();</script>");
+        return;
+    }
     if (request.url === "/file") {
         response.setHeader("content-type", "application/octet-stream");
         response.setHeader("content-disposition", 'attachment; filename="report.bin"');
@@ -801,6 +806,17 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
         app.ask(10, "Page.crash", {}).catch(() => undefined);
         await app.until("the crash", ({ say, page }) => say === "crashed" && page === 10);
         return (await app.run(8, "1 + 1")) === 2;
+    });
+    await check("a page is offered no payment window of the engine's, which would not come up", async () => {
+        return (await app.run(8, "isSecureContext && typeof PaymentRequest")) === "undefined";
+    });
+    await check("another site's window a page pays in tells it so, and goes", async () => {
+        const till = `${at.replace("127.0.0.1", "localhost")}/till`;
+        const pays = `new Promise((done) => {
+            addEventListener("message", ({ data }) => { const wait = setInterval(() => till.closed && (clearInterval(wait), done(data)), 50); }, { once: true });
+            const till = open("${till}", "", "popup,width=600,height=600");
+        })`;
+        return (await app.run(8, pays)) === "paid";
     });
     await app.run(8, "void window.open('/popup', '', 'width=400,height=300')");
     app.send({ do: "closePage", page: 7 });

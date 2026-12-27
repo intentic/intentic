@@ -51,10 +51,16 @@ wrap_app! {
                 return;
             };
             for (switch, value) in switches() {
+                let is_list = switch.ends_with("-features");
                 let switch = CefString::from(switch);
-                if line.has_switch(Some(&switch)) == 1 {
-                    continue;
-                }
+                let is_said = line.has_switch(Some(&switch)) == 1;
+                let said = is_said.then(|| ui::text(&line.switch_value(Some(&switch))));
+                let value = match (said, value) {
+                    // Added to, for the engine comes with a list of its own, and of two it reads only the last.
+                    (Some(said), Some(ours)) if is_list => Some(format!("{said},{ours}")),
+                    (Some(_), _) => continue,
+                    (None, ours) => ours,
+                };
                 match value {
                     Some(value) => line.append_switch_with_value(Some(&switch), Some(&CefString::from(value.as_str()))),
                     None => line.append_switch(Some(&switch)),
@@ -87,8 +93,14 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
         ("password-store", Some("basic".to_string())),
         ("enable-features", Some(BOUND_SESSIONS.to_string())),
+        ("disable-features", Some(OWN_TILL.to_string())),
     ]
 }
+
+/// The window Chromium pays in by itself (the Payment Request API) comes up only over a tab of Chrome's own, which no page
+/// here is: a page was told it could pay that way, and then refused, so Google Pay's button did nothing (2026-12-27).
+/// Without it a shop does as in Firefox: Google Pay opens a window of its own, which the app allows as it does a sign-in's.
+const OWN_TILL: &str = "WebPayments";
 
 /// A site may tie its sign-in to a key of this browser's (Device Bound Session Credentials), so that a cookie copied from
 /// here is worth nothing once it runs out. On Linux Chromium leaves that off, having no hardware there to keep the key in.
