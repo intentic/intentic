@@ -77,8 +77,12 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         (None, Some(child)) => (Some(reason(child).unwrap_or(Standing::NeedsYou)), true),
         (None, None) => (scheduled_or_news(agent), false),
     };
-    let failure = (!agent.limited() && !agent.memory_held())
-        .then(|| agent.failure.as_deref().map(first_line))
+    // What is booked in it carries it on: how its last turn ended calls nobody.
+    let failure = (!agent.limited() && !agent.memory_held() && !super::chrome::goes_booked(agent))
+        .then(|| {
+            let words = agent.failure.as_deref();
+            words.map(|words| first_line(crate::conversation::without_stderr(words)))
+        })
         .flatten()
         // A command of the sandbox's own that failed under the turn: its corner says the turn failed, and the chat's
         // notice holds the words.
@@ -142,6 +146,7 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         started_here: None,
         effort: agent.effort.clone(),
         continues: super::chrome::continues(agent).then_some(true),
+        booked: super::chrome::booked(agent, all),
     }
 }
 
@@ -692,6 +697,37 @@ mod tests {
         let mut spent = agent("b", "error");
         spent.press = press("limit");
         assert_eq!(one(&spent).continues, None);
+    }
+
+    #[test]
+    fn a_card_says_what_is_booked_in_it_not_how_its_last_turn_failed() {
+        let mut died = agent("a", "error");
+        died.press = serde_json::from_value(
+            serde_json::json!({ "kind": "continue", "ending": { "reason": "stopped" } }),
+        )
+        .unwrap();
+        died.failure =
+            Some("Internal error. stderr: 08:03:47 ERROR error=Internal error: {".into());
+        // What its process printed is no word of the failure's.
+        assert_eq!(one(&died).failure.as_deref(), Some("Internal error"));
+        died.board = Some(
+            serde_json::from_value(serde_json::json!({ "lane": "active", "why": "none" })).unwrap(),
+        );
+        died.next = Some(AgentNext::Send {
+            at: crate::wire::Millis(5000),
+            count: 1,
+        });
+        let card = one(&died);
+        assert_eq!(card.standing, Some(Standing::Scheduled));
+        assert_eq!((card.failure, card.continues), (None, None));
+        assert_eq!(
+            card.booked,
+            Some(crate::bridge::Booked {
+                at: Some(5000.0),
+                after: None,
+                turn: false
+            })
+        );
     }
 
     #[test]

@@ -141,6 +141,12 @@
     <string name="agents_agent_status_land_repo_corrupt">Le stockage Git de ce dépôt a été endommagé, probablement par un arrêt brutal. La sandbox le vérifie et le répare ; réessayez dans une minute et, si une carte de la vue d’ensemble de la sandbox signale des objets perdus, lisez-la d’abord.</string>
     <string name="agents_agent_status_updated">Mis à jour</string>
     <string name="chat_chat_held_scheduled">Programmé</string>
+    <string name="chat_chat_held_sends_shortly">part dans un instant</string>
+    <string name="chat_chat_held_sends_after">part après l\'intégration de %1$s</string>
+    <string name="chat_chat_held_sends_after_turn">part à la fin du tour de %1$s</string>
+    <string name="chat_send_later_another_agent">un autre agent</string>
+    <string name="chat_chat_queue_send_now">Envoyer maintenant</string>
+    <string name="agents_agent_card_sends">part %1$s</string>
     <string name="agents_words_new">Nouveau</string>
     <string name="chat_failure_access">Le fournisseur a refusé ce compte : son forfait ou son organisation ne le permet pas.</string>
     <string name="chat_failure_signed_out">Le fournisseur n\'accepte plus la connexion de ce compte.</string>

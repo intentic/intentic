@@ -49,17 +49,20 @@ interface CardActs {
 
     /** Carries [card]'s last turn on from where it stopped short (`BoardCard.continues`). */
     fun carryOn(card: BoardCard)
+
+    /** Sends what is booked in [card] now, ahead of its time (`BoardCard.booked`). */
+    fun sendBooked(card: BoardCard)
 }
 
 /**
  * One agent's card, a line tall where its title is: its ring, its title, its standing's word, and how long its turn has
  * run or how long ago it answered. Under them, only where there is something to say: how the last turn failed; what the
  * filter found said in it; the reader's own words to it, kept and not sent; what it waits on the reader for, with its fastest answer ([CardAsk]); Land now beside what
- * there is to land, or Continue on a turn that stopped short; its reactions; and the agents it started, in its tray. The
+ * there is to land, Send now beside when what is booked in it goes, or Continue on a turn that stopped short; its reactions; and the agents it started, in its tray. The
  * step a running turn is on is the web board's to show, which has the room. A word the card says again below it is left
  * off ([CardWords.chipShown]). The head is one TalkBack stop that opens the chat, and its long press is the card's menu;
  * the ring that counts the agents it started opens and shuts its tray, and it, the answer's presses, Land now, Continue,
- * each reaction and each tray row are stops of their own.
+ * Send now, each reaction and each tray row are stops of their own.
  */
 class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages: AgeText) : LinearLayout(ui.context), Clocked {
     // In a finger's 48dp with the ring where the card's padding puts it, so the count is a press of its own.
@@ -152,6 +155,18 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     private val carryOn = ui.button(context.getString(R.string.ui_action_continue), Ui.Tier.ACCENT) { card?.let(acts::carryOn) }.apply {
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { setMargins(pad, 0, pad, 0) }
     }
+    // Nothing is asked of the reader where it goes by itself: a plain plate, not the accent.
+    private val sendNow = ui.button(context.getString(R.string.chat_chat_queue_send_now), Ui.Tier.BORING) { card?.let(acts::sendBooked) }
+    private val goes = ui.text("", Ui.Type.META, R.color.muted).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(10) }
+    }
+    private val booked = ui.row(sendNow, goes).apply {
+        setPadding(pad, 0, pad, 0)
+        clipChildren = false
+        clipToPadding = false
+    }
     private val reactions = LinearLayout(context).apply {
         orientation = HORIZONTAL
         setPadding(pad - ui.dp(4), 0, pad, 0)
@@ -179,10 +194,11 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         background = ui.cardFace()
         addView(head)
         addView(lands)
+        addView(booked)
         addView(carryOn)
         addView(reactions)
         addView(tray)
-        for (piece in listOf(title, age, chip, failed, evidence, unsent, written)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (piece in listOf(title, age, chip, failed, evidence, unsent, written, goes)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     // The ring's press is taller than a title of one line: what stands under the title comes up beside the press's foot,
@@ -235,6 +251,8 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         landing.contentDescription = "${context.getString(R.string.agents_words_land_now)}, ${title.text}"
         carryOn.visibility = if (card.continues == true && !card.archived && !row.settled) VISIBLE else GONE
         carryOn.contentDescription = "${carryOn.text}, ${title.text}"
+        booked.visibility = if (card.booked != null && !card.archived && !row.settled) VISIBLE else GONE
+        sendNow.contentDescription = "${sendNow.text}, ${title.text}"
         bindReactions(card)
         bindTray(card, row.tray)
         bindRing(card, row.tray)
@@ -242,12 +260,12 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         // whose own inset is the gap, and the card ends 13dp under the last plate.
         val asks = ask?.visibility == VISIBLE
         val lands = this.lands.visibility == VISIBLE
-        val carries = carryOn.visibility == VISIBLE
+        val carries = carryOn.visibility == VISIBLE || booked.visibility == VISIBLE
         val hangs = reactions.visibility == VISIBLE || tray.visibility == VISIBLE
         follows = asks || lands || carries || hangs
         body.setPadding(0, ui.dp(TITLE_TOP), pad, if (follows) 0 else pad)
         head.minimumHeight = if (follows) 0 else ui.dp(FINGER)
-        // A 32dp plate last (an answer's, Continue) stands 8dp inside its target: 5 more, and the card ends 13 under it.
+        // A 32dp plate last (an answer's, Continue, Send now) stands 8dp inside its target: 5 more, and the card ends 13 under it.
         val plateLast = (asks || carries) && !lands && !hangs
         setPadding(0, 0, 0, if (plateLast) ui.dp(5) else if (follows) ui.dp(3) else 0)
         head.background = ui.cardPress(bottom = !follows)
@@ -367,6 +385,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     override fun tick(now: Long) {
         val card = card ?: return
         age.moveTo(clockOf(card, now))
+        card.booked?.let { ages.booked(it, now) }?.takeUnless(goes.text::contentEquals)?.let(goes::setText)
         head.contentDescription = describe(card)
         for ((child, corner) in riderClocks) {
             corner.moveTo(clockOf(child, now))
@@ -394,6 +413,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             approve,
             failed.text.takeIf { failed.visibility == VISIBLE && it.toString() != chipped },
             written.text.takeIf { lands.visibility == VISIBLE && it.isNotEmpty() },
+            goes.text.takeIf { booked.visibility == VISIBLE },
             evidence.text.takeIf { evidence.visibility == VISIBLE },
             unsent.text.takeIf { unsent.visibility == VISIBLE },
             ask?.takeIf { it.visibility == VISIBLE }?.spoken,

@@ -99,6 +99,19 @@ test.each([
     expect(errorOf(await run(fake(), request(prompt)))).toEqual({ kind: "error", message });
 });
 
+// 2026-12-27, summer-38wr: Grok Build's spent plan reached the chat as "Internal error", its reason dropped, so nothing
+// read it as an allowance that reopens.
+test.each([
+    ["Grok Build's data.message", "Internal error", { message: "API error (status 402 Payment Required): Grok Build usage balance exhausted", http_status: 402 }, "API error (status 402 Payment Required): Grok Build usage balance exhausted"],
+    ["the TypeScript SDK's data.details", "Internal error", { details: "the agent exploded" }, "the agent exploded"],
+    ["the Rust SDK's bare data", "Internal error", "connection reset by peer", "connection reset by peer"],
+    ["no reason anywhere", "Internal error", { http_status: 500 }, "Internal error"],
+    ["a message that says it already", "Replay failed", { message: "ERR_17" }, "Replay failed"],
+])("a refused prompt is said in the agent's own reason: %s", async (_title, message, data, says) => {
+    const events = await run(fake({ failure: { method: "prompt", code: -32603, message, data } }), request("hello"));
+    expect(errorOf(events)).toEqual({ kind: "error", message: says });
+});
+
 describe("an agent that stops answering", () => {
     test("a stalled turn gives up its own session, and the process ends only when no other conversation's turn is on it", async () => {
         const connection = fake();

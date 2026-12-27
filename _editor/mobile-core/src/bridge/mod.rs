@@ -13,7 +13,7 @@ pub use messages::{
 };
 // Area 4 (conversation chrome).
 pub use messages::{
-    AskCard, EndingKind, ForkFiles, ForkOf, MessageActions, NotifyLevel, ReportReason,
+    AskCard, Booked, EndingKind, ForkFiles, ForkOf, MessageActions, NotifyLevel, ReportReason,
     SessionFacts, SessionJob, SessionPress, WayOut,
 };
 // Area 3, the composer.

@@ -800,6 +800,7 @@ impl Client {
             | Request::Discard { .. }
             | Request::StopJob { .. }
             | Request::Continue { .. }
+            | Request::SendBooked { .. }
             | Request::Asks { .. }
             | Request::MessageActions { .. }
             | Request::Rewind { .. }

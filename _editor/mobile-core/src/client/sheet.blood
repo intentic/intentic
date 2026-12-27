@@ -15,10 +15,11 @@ priv fn reader(core: Core, sandbox: str) -> Option<str> needs { Process, mobile.
 fn session_facts(core: Core, agent: str, errand: mobile.net.Errand) -> Option<mobile.bridge.SessionFacts> needs { Means } {
     let sandbox: str = (try open_sandbox(core)).ok()?
     let summary: Option<mobile.wire.AgentSummary> = .None
-    for one in roster(core, sandbox) { if one.id == agent { summary = .Some(one.clone()) } }
+    let all = roster(core, sandbox)
+    for one in all { if one.id == agent { summary = .Some(one.clone()) } }
     if summary is .None { summary = (try asked<mobile.wire.AgentSummary>(core, sandbox, .Held, get(mobile.wire.CARD.path_with([("id", agent.clone())])), errand)).ok() }
     let summary: mobile.wire.AgentSummary = summary?
-    let facts = mobile.chrome.facts(summary, reader(core, sandbox))
+    let facts = mobile.chrome.facts(summary, all[..], reader(core, sandbox))
     facts.left = mobile.left.left_over(summary, on_their_way(core, sandbox, summary)[..])
     .Some(facts)
 }
@@ -122,6 +123,22 @@ fn carry_on(core: Core, agent: str, errand: mobile.net.Errand) needs { Means } f
     message.continues = .Some(mobile.wire.True {})
     let receipt = asked<mobile.wire.MessageReceipt>(core, sandbox, .Held, post(mobile.wire.SEND.path, jsonx.encode(message)), errand)?
     if receipt.run is .Some(run) { Shared.with_mutex(core.rooms) { mut rooms => rooms.started(agent, run) } }
+}
+
+/// Send now: what is booked in `agent`, ahead of its time. The sandbox may hold it all the same (an allowance still spent), and then
+/// says why.
+fn send_booked(core: Core, agent: str, errand: mobile.net.Errand) -> mobile.bridge.Outcome needs { Means } fails { mobile.session.SessionError } {
+    let sandbox = open_sandbox(core)?
+    // Named off the roster as it stands: a card a frame behind names nothing that has gone since.
+    let ids: Option<Vec<str>> = .Some([])
+    for one in roster(core, sandbox) { if one.id == agent { ids = mobile.chrome.booked_ids(one) } }
+    let body = jsonx.encode(mobile.wire.QueueResume { conversation_id: agent.clone(), ids })
+    let sent = asked<mobile.wire.QueueResumed>(core, sandbox, .Held, post(mobile.wire.QUEUE_RESUME.path, body), errand)?
+    if sent.run is .Some(run) {
+        Shared.with_mutex(core.rooms) { mut rooms => rooms.started(agent, run) }
+        return .Done
+    }
+    if sent.reason is .Some(why) { refused(why) } else { .Done }
 }
 
 /// The cards pending in `agent`'s open conversation; `None` when it is not open.

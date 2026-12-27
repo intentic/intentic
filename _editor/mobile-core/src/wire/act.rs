@@ -19,6 +19,8 @@ pub const STEER: Endpoint = Endpoint::post("/agent/steer");
 pub const REPLY: Endpoint = Endpoint::post("/agent/reply");
 /// Cancels a running turn on the daemon: [`StopTurn`] in, [`StopResult`] out.
 pub const STOP: Endpoint = Endpoint::post("/agent/stop");
+/// Lets messages that wait in a conversation's queue go now: [`QueueResume`] in, [`QueueResumed`] out.
+pub const QUEUE_RESUME: Endpoint = Endpoint::post("/agent/queue/resume");
 /// Reads a new conversation's first message and picks its model (Auto): [`RouteChat`] in, [`ChatRoute`] out.
 pub const ROUTE_CHAT: Endpoint = Endpoint::post("/agent/route-chat");
 
@@ -214,6 +216,25 @@ pub struct MessageReceipt {
     /// The daemon had this id already: this is what became of it then, and nothing new happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duplicate: Option<True>,
+}
+
+/// The messages to let go, as they were queued; every other booking keeps its time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueResume {
+    pub conversation_id: String,
+    /// Left out, everything waiting goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<String>>,
+}
+
+/// What became of them: the turn they started, or why they wait all the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueResumed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -400,8 +400,12 @@ pub enum AgentNext {
     Room
     /// Messages booked for a time: the soonest at `at`.
     Send { at: Millis, count: u32 }
-    /// Messages booked for after another conversation's work lands.
-    Land { after: str, count: u32 }
+    /// Messages booked for after another conversation's work lands, or, with `turn`, for its turn to end.
+    Land {
+        after: str
+        count: u32
+        @jsonx.Json(omit: true) turn: Option<bool> = .None
+    }
     /// A kind this build does not know: still something that carries it on.
     @jsonx.Json(other: true) Other
 }
@@ -438,6 +442,8 @@ pub struct QueuedMessage {
     pub revision: u64
     @jsonx.Json(omit: true) pub until: Option<Millis> = .None
     @jsonx.Json(omit: true) pub after: Option<str> = .None
+    /// A Continue booked for later rather than words: `text` is empty.
+    @jsonx.Json(omit: true) pub continues: Option<bool> = .None
 }
 
 @derive(jsonx.Json, Eq)

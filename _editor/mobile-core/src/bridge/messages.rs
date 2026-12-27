@@ -258,6 +258,10 @@ pub enum Request {
     Continue {
         agent: String,
     },
+    /// Sends what is booked in `agent` now, ahead of its time (`Booked`): that booking alone, every other keeping its own.
+    SendBooked {
+        agent: String,
+    },
     /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
     Asks {
         agent: String,
@@ -1222,6 +1226,9 @@ pub struct BoardCard {
     /// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
     /// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
     pub continues: Option<bool>,
+    /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
+    /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
+    pub booked: Option<Booked>,
 }
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
@@ -1625,8 +1632,10 @@ pub struct SessionFacts {
     pub diff_deletions: Option<u32>,
     /// Commands it left running past their own call.
     pub jobs: Vec<SessionJob>,
-    /// What Continue does now, when it does anything.
+    /// What Continue does now, when it does anything. Absent where something is `booked`, which carries it on.
     pub press: Option<SessionPress>,
+    /// What is booked in it for later, sent now with [`Request::SendBooked`]. Absent while a turn runs.
+    pub booked: Option<Booked>,
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut>,
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
@@ -1728,6 +1737,18 @@ pub struct SessionPress {
     pub ran: bool,
     /// When a spent allowance reopens, epoch milliseconds.
     pub resets_at: Option<f64>,
+}
+
+/// Messages, or a Continue, booked for later: the soonest of them, which is what a conversation at rest waits for.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Booked {
+    /// When it goes, epoch milliseconds; absent for one that waits on another agent.
+    pub at: Option<f64>,
+    /// That agent's title, where it is known.
+    pub after: Option<String>,
+    /// It waits for that agent's turn to end, not for its work to land.
+    pub turn: bool,
 }
 
 #[typeshare]

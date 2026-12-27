@@ -14,6 +14,8 @@ pub const STEER: Endpoint = Endpoint { method: .Post, path: "/agent/steer" }
 pub const REPLY: Endpoint = Endpoint { method: .Post, path: "/agent/reply" }
 /// Cancels a running turn on the daemon: `StopTurn` in, `StopResult` out.
 pub const STOP: Endpoint = Endpoint { method: .Post, path: "/agent/stop" }
+/// Lets messages that wait in a conversation's queue go now: `QueueResume` in, `QueueResumed` out.
+pub const QUEUE_RESUME: Endpoint = Endpoint { method: .Post, path: "/agent/queue/resume" }
 /// Reads a new conversation's first message and picks its model (Auto): `RouteChat` in, `ChatRoute` out.
 pub const ROUTE_CHAT: Endpoint = Endpoint { method: .Post, path: "/agent/route-chat" }
 
@@ -173,6 +175,22 @@ pub struct MessageReceipt {
     @jsonx.Json(omit: true) pub run: Option<str> = .None
     /// The daemon had this id already: this is what became of it then, and nothing new happened.
     @jsonx.Json(omit: true) pub duplicate: Option<True> = .None
+}
+
+/// The messages to let go, as they were queued; every other booking keeps its time.
+@derive(jsonx.Json, Eq)
+@jsonx.Json(rename_all: "camelCase")
+pub struct QueueResume {
+    pub conversation_id: str
+    /// Left out, everything waiting goes.
+    @jsonx.Json(omit: true) pub ids: Option<Vec<str>> = .None
+}
+
+/// What became of them: the turn they started, or why they wait all the same.
+@derive(jsonx.Json, Eq)
+pub struct QueueResumed {
+    @jsonx.Json(omit: true) pub run: Option<str> = .None
+    @jsonx.Json(omit: true) pub reason: Option<str> = .None
 }
 
 @derive(jsonx.Json, Eq, Copy)

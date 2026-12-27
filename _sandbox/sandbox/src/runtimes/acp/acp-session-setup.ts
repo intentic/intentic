@@ -1,4 +1,5 @@
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import { z } from "zod";
 import { acpSdk } from "./acp-sdk.js";
 import { TimeoutError } from "@intentic/base/async";
 import { offeredChoice, recordOptions, thoughtFor } from "@intentic/acp-events/model";
@@ -48,10 +49,24 @@ const mcpServersOf = async (request: AgentRequest, connection: AcpConnection): P
     return tools.map((tool) => stdioProxyServer(tool, script, undefined, request.spec.conversationId));
 };
 
-// The SDK wraps a throwing handler as "Internal error"; the real reason lives in data.details, unwrapped here.
+// Where an agent puts the reason its error's own message leaves out: the TypeScript SDK in data.details, the Rust one in
+// data itself, Grok Build in data.message ("API error (status 402 Payment Required): Grok Build usage balance exhausted").
+const ReasonSchema = z.union([
+    z.string(),
+    z.object({ details: z.string().min(1) }).transform(({ details }) => details),
+    z.object({ message: z.string().min(1) }).transform(({ message }) => message),
+]);
+
+// The protocol's stock words for a failure, which say nothing of what failed.
+const SAYS_NOTHING = /^\s*(?:internal error|invalid params|invalid request)?\.?\s*$/iu;
+
 export const failureOf = (error: unknown): string => {
-    const details = (error as { data?: { details?: unknown } }).data?.details;
-    return typeof details === "string" && details !== "" ? details : error instanceof Error ? error.message : "ACP agent failed";
+    const said = error instanceof Error ? error.message : "";
+    if (!SAYS_NOTHING.test(said)) {
+        return said;
+    }
+    const reason = ReasonSchema.safeParse((error as { data?: unknown } | undefined)?.data);
+    return reason.success && reason.data.trim() !== "" ? reason.data : said === "" ? "ACP agent failed" : said;
 };
 
 export type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;

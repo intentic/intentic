@@ -1,0 +1,37 @@
+/// Send now: what is booked goes ahead of its time, and what the sandbox says of it.
+namespace mobile
+
+priv fn booked_agent() -> mobile.wire.AgentSummary {
+    let agent = mobile.board.agent("cnv_spent", "error")
+    let monday: mobile.wire.Millis = mobile.wire.Millis { at: 1_798_500_905_000 }
+    let later: mobile.wire.Millis = mobile.wire.Millis { at: 1_798_600_000_000 }
+    let go = mobile.wire.QueuedMessage { id: "go", text: "", voice: "person", queued_at: mobile.wire.Millis { at: 1 }, revision: 1, until: .Some(monday), continues: .Some(true) }
+    let tests = mobile.wire.QueuedMessage { id: "tests", text: "And the tests", voice: "person", queued_at: mobile.wire.Millis { at: 2 }, revision: 1, until: .Some(later) }
+    agent.next = .Some(.Send { at: monday, count: 2 })
+    agent.queue = .Some(mobile.wire.ConversationQueue { items: [go, tests], revision: 1 })
+    agent
+}
+
+test "send now sends what the card says waits, or says why it still does" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.live("sbx_1", [booked_agent()])
+            let resume = "/sbx_1/agent/queue/resume"
+
+            s.fake.once("POST", resume, json(r#"{"reason":"Your Grok allowance is spent until Monday."}"#))
+            assert s.call(.SendBooked { agent: "cnv_spent" }) is .Failed { message, .. } && message == "Your Grok allowance is spent until Monday."
+            // That booking alone: the message for another day keeps its own.
+            assert s.fake.asked(resume)[0].body == "{\"conversationId\":\"cnv_spent\",\"ids\":[\"go\"]}"
+
+            s.fake.on("POST", resume, json(r#"{"run":"r2"}"#))
+            assert s.call(.SendBooked { agent: "cnv_spent" }) == .Done
+            // Gone from the board since: nothing is named, and nothing else goes in its place.
+            assert s.call(.SendBooked { agent: "cnv_gone" }) == .Done
+            assert s.fake.asked(resume)[2].body == "{\"conversationId\":\"cnv_gone\",\"ids\":[]}"
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

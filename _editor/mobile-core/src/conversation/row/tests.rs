@@ -362,6 +362,21 @@ fn notice(code: serde_json::Value, text: &str) -> TranscriptRow {
     row(serde_json::json!({"role": "notice", "text": text, "noticeCode": code}))
 }
 
+/// 2026-12-27, summer-38wr: forty lines of a CLI's log stood in the transcript as the reason its turn stopped.
+#[test]
+fn says_how_a_turn_failed_without_what_its_process_printed() {
+    let words =
+        "Internal error. stderr: 08:03:47 ERROR error=Internal error: {\n  \"http_status\": 402\n}";
+    for code in ["failed", "retrying"] {
+        let failed = notice(
+            serde_json::json!({"code": code, "params": {"message": words}}),
+            words,
+        );
+        let (_, drawn) = render(&failed, &Context::default());
+        assert!(drawn.text.ends_with("Internal error"), "{}", drawn.text);
+    }
+}
+
 #[test]
 fn counts_a_turns_machinery_on_its_receipt() {
     let rows = vec![

@@ -70,6 +70,10 @@ fn first_line(text: str) -> view str {
     if end > 0 && end < text.len() && text.byte(end - 1) == '\r' { text[..end - 1] } else { text[..end] }
 }
 
+/// What a failure said, without what its process printed folded in behind it ("Internal error. stderr: …", the sandbox's
+/// `withStderrTail`): diagnostics, which the web keeps behind a press (`failureView.ts`) and no line here has room for.
+fn without_stderr(text: str) -> view str { text[..text.find(". stderr: ") ?? text.len()] }
+
 /// How many lines of `text` hold a word.
 fn lines_with_words(text: str) -> i64 {
     let n: i64 = 0

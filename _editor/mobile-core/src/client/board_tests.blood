@@ -179,6 +179,19 @@ test "a card offers continue only where a press would get anywhere" {
     assert one(spent).continues is .None
 }
 
+test "a card says what is booked in it, not how its last turn failed" {
+    let died = agent("a", "error")
+    died.press = .Some(press("stopped")?)
+    died.failure = .Some("Internal error. stderr: 08:03:47 ERROR error=Internal error: {")
+    // What its process printed is no word of the failure's.
+    assert one(died).failure == .Some("Internal error")
+    died.board = .Some(mobile.wire.BoardPlace { lane: .Active, why: .Some(.Nothing) })
+    died.next = .Some(.Send { at: mobile.wire.Millis { at: 5000 }, count: 1 })
+    let card = one(died)
+    assert card.standing == .Some(.Scheduled) && card.failure is .None && card.continues is .None
+    assert card.booked == .Some(mobile.bridge.Booked { at: .Some(5000.0), turn: false })
+}
+
 test "the menu offers what the web offers" {
     let idle = one(agent("a", "idle"))
     assert idle.can_archive && idle.clearable

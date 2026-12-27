@@ -406,7 +406,14 @@ pub fn notice(builder: &mut Builder, row: &TranscriptRow) {
     builder.icon(icon, tone);
     let at = builder.utf16();
     if !said(builder, row) {
-        builder.push(row.text.trim());
+        let failed =
+            notice_code(row).is_some_and(|code| super::layout::FAILURE_CODES.contains(&code));
+        let words = if failed {
+            super::without_stderr(&row.text)
+        } else {
+            &row.text
+        };
+        builder.push(words.trim());
     }
     builder.span(at, builder.utf16(), SPAN_TONE, TONE_MUTED);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);

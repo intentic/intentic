@@ -14,6 +14,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import dev.intentic.app.R
+import dev.intentic.app.board.AgeText
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.EndingKind
 import dev.intentic.app.core.SessionFacts
@@ -26,6 +27,9 @@ import dev.intentic.app.ui.padForBars
 interface DockHost : DeckHost {
     /** Carries the turn on where it stopped (Continue, Try again). */
     fun carryOn()
+
+    /** Sends what is booked in the chat now, ahead of its time. */
+    fun sendBooked()
 
     fun restore()
 
@@ -45,13 +49,14 @@ data class Editing(val messageId: String, val drops: Int)
 
 /**
  * What sits over the composer: the strips about the session, one line each (an edit under way, archived, a wall the
- * turn keeps hitting, the turn's stop, jobs left running, a land under way or refused), over the [AskDeck] of
+ * turn keeps hitting, the turn's stop, what is booked for later, jobs left running, a land under way or refused), over the [AskDeck] of
  * everything waiting on the person, what its last reply left for them and its work ready to land among them. For somebody whose access is their [assistant]
  * only, what is left is what they can answer: an edit, a turn to carry on, and the cards.
  */
 @SuppressLint("ViewConstructor")
 class AskDock(private val ui: Ui, private val host: DockHost, private val assistant: Boolean = false) : LinearLayout(ui.context) {
     private val context = ui.context
+    private val ages = AgeText(context)
     private val strips = ui.column()
     // Apart from the session's strips, which are made again with every fact: a voice reading aloud is this phone's.
     private val aloud = ui.column()
@@ -107,6 +112,10 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
             return
         }
         if (live) return
+        facts.booked?.let {
+            add(strip(R.drawable.ic_clock, R.color.subtle, context.getString(R.string.chat_chat_held_scheduled), ages.booked(it, System.currentTimeMillis()),
+                quiet(R.string.chat_chat_queue_send_now) { host.sendBooked() }))
+        }
         facts.wayOut?.let { wall ->
             val count = wall.repeats.toInt()
             val said = when {

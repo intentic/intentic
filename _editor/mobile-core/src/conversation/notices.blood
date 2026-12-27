@@ -292,7 +292,10 @@ fn notice(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow) {
     let start: i32 = b.at()
     b.icon(icon, tone)
     let at: i32 = b.at()
-    if !said_from_code(mut b, row) { b.push(trimmed(row.text)) }
+    if !said_from_code(mut b, row) {
+        let said: view str = if is_failure_code(notice_code(row)) { without_stderr(row.text) } else { row.text[..] }
+        b.push(trimmed(said))
+    }
     b.span(at, b.at(), mobile.render.SPAN_TONE, mobile.render.TONE_MUTED)
     b.span(start, b.at(), mobile.render.SPAN_SIZE, mobile.render.META)
     b.hung(start, 2)

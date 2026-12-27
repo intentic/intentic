@@ -63,6 +63,8 @@ test.each<[string, readonly Reading[]]>([
     // xAI meters a free Grok account by a daily cap its usage endpoint does not mention.
     ["You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window", ["spent", "limited", "unmetered"]],
     ["You’ve reached your free Grok Build usage limit for now. Get SuperGrok for much higher limits, or try again later", ["spent", "limited", "unmetered"]],
+    // A paid Grok plan's weekly pool is the one its usage endpoint reads.
+    ["API error (status 402 Payment Required): Grok Build usage balance exhausted", ["spent", "limited"]],
 
     // Every provider's own sentence for a session past its window: one missed resumes the full session and overflows again.
     ["API Error: 400 prompt is too long: 214535 tokens > 200000 maximum", ["overflow"]],

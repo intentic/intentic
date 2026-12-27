@@ -223,6 +223,19 @@ test "opens what a fresh session was told from the line saying it started" {
     }
 }
 
+/// 2026-12-27, summer-38wr: forty lines of a CLI's log stood in the transcript as the reason its turn stopped.
+test "says how a turn failed without what its process printed" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let words: str = "Internal error. stderr: 08:03:47 ERROR error=Internal error: {\\n  \\\"http_status\\\": 402\\n}"
+            for code in ["failed", "retrying"] {
+                let row: mobile.wire.TranscriptRow = read_row("{\"role\":\"notice\",\"text\":\"$words\",\"noticeCode\":{\"code\":\"$code\",\"params\":{\"message\":\"$words\"}}}")?
+                assert shown(render(row, Context {})) == "◇ Internal error"
+            }
+        }
+    }
+}
+
 test "says a notice in the reader's language from its code" {
     provide { mobile.syntax.Onig } {
         provide { mobile.syntax.Colours.Own } {

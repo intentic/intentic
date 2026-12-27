@@ -141,6 +141,12 @@
     <string name="agents_agent_status_land_repo_corrupt">El almacenamiento de Git de este repositorio se dañó, probablemente por una parada no limpia. La sandbox lo está revisando y reparando; vuelve a intentarlo en un minuto y, si una tarjeta del resumen de la sandbox indica objetos perdidos, léela primero.</string>
     <string name="agents_agent_status_updated">Actualizado</string>
     <string name="chat_chat_held_scheduled">Programado</string>
+    <string name="chat_chat_held_sends_shortly">se envía en un momento</string>
+    <string name="chat_chat_held_sends_after">se envía cuando se integre %1$s</string>
+    <string name="chat_chat_held_sends_after_turn">se envía cuando termine el turno de %1$s</string>
+    <string name="chat_send_later_another_agent">otro agente</string>
+    <string name="chat_chat_queue_send_now">Enviar ya</string>
+    <string name="agents_agent_card_sends">se envía %1$s</string>
     <string name="agents_words_new">Nuevo</string>
     <string name="chat_failure_access">El proveedor rechazó esta cuenta: su plan u organización no lo permite.</string>
     <string name="chat_failure_signed_out">El proveedor ya no acepta el inicio de sesión de esta cuenta.</string>

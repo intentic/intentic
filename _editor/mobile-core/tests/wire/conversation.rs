@@ -96,6 +96,8 @@ fn acting() {
             .iter()
             .any(|(_, receipt)| receipt.duplicate.is_some())
     );
+    samples.checked::<act::QueueResume>("QueueResumeSchema");
+    samples.checked::<act::QueueResumed>("QueueResumedSchema");
     samples.checked::<Steer>("SteerSchema");
     let replies = samples.checked::<Reply>("AgentReplySchema");
     assert_eq!(replies.len(), 14);
@@ -137,6 +139,7 @@ fn acting() {
     samples.finish();
     for route in [
         act::SEND,
+        act::QUEUE_RESUME,
         act::STEER,
         act::REPLY,
         act::STOP,

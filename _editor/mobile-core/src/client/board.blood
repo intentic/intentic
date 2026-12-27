@@ -93,6 +93,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         started_here: .None
         effort: agent.effort.clone()
         continues: if mobile.chrome.continues(agent) { .Some(true) } else { .None }
+        booked: mobile.chrome.booked(agent, all)
     }
 }
 
@@ -120,9 +121,10 @@ priv fn answered_at(agent: mobile.wire.AgentSummary) -> mobile.wire.Millis {
 }
 
 priv fn failure(agent: mobile.wire.AgentSummary) -> Option<str> {
-    if limited(agent) || memory_held(agent) { return .None }
+    // What is booked in it carries it on: how its last turn ended calls nobody.
+    if limited(agent) || memory_held(agent) || mobile.chrome.goes_booked(agent) { return .None }
     let .Some(words) = agent.failure else { return .None }
-    let line = first_line(words)
+    let line = first_line(mobile.conversation.without_stderr(words))
     // A command of the sandbox's own that failed under the turn: its corner says the turn failed, and the chat's notice holds the
     // words.
     if line.is_empty() || line.starts_with("Command failed: ") { .None } else { .Some(line) }

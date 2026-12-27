@@ -60,6 +60,8 @@ test "acting" {
         let twice: bool = false
         for r in samples.checked<MessageReceipt>("MessageReceiptSchema")? { if r.1.duplicate is .Some(_) { twice = true } }
         assert twice
+        let _ = samples.checked<QueueResume>("QueueResumeSchema")?
+        let _ = samples.checked<QueueResumed>("QueueResumedSchema")?
         let _ = samples.checked<Steer>("SteerSchema")?
         let replies: Vec<(str, Reply)> = samples.checked<Reply>("AgentReplySchema")?
         assert replies.len() == 14
@@ -88,7 +90,7 @@ test "acting" {
         for r in samples.checked<ChatRoute>("ChatRouteSchema")? { if r.1.model is .Some(model) && model.pick is .Some(_) { picked = true } }
         assert picked
         samples.finish()?
-        samples.contract.daemon_routes([SEND, STEER, REPLY, STOP, ROUTE_CHAT, UPLOAD])?
+        samples.contract.daemon_routes([SEND, QUEUE_RESUME, STEER, REPLY, STOP, ROUTE_CHAT, UPLOAD])?
     }
 }
 

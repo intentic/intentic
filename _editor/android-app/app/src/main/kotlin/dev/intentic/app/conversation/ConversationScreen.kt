@@ -47,6 +47,7 @@ import dev.intentic.app.core.RequestOpenConversationInner
 import dev.intentic.app.core.RequestReportMessageInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestRewindInner
+import dev.intentic.app.core.RequestSendBookedInner
 import dev.intentic.app.core.RequestSendInner
 import dev.intentic.app.core.RequestSessionFactsInner
 import dev.intentic.app.core.RequestSteerInner
@@ -562,6 +563,10 @@ class ConversationScreen(
 
     override fun carryOn() {
         Calls.send(Request.Continue(RequestContinueInner(agent))) { outcome -> failedSay(outcome) }
+    }
+
+    override fun sendBooked() {
+        Calls.send(Request.SendBooked(RequestSendBookedInner(agent))) { outcome -> failedSay(outcome) }
     }
 
     override fun restore() {

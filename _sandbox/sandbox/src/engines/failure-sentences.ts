@@ -171,7 +171,9 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00" is Z.ai's code 1310, its GLM Coding Plan's
 // long pool run out; its five-hour one (1308) says "Usage limit reached". BigModel, its mainland estate, says "使用上限"
 // (usage cap) for both.
-const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage", "weekly/monthly limit exhausted", "使用上限"];
+// "API error (status 402 Payment Required): Grok Build usage balance exhausted" is xAI's word for a paid plan's weekly
+// pool run out, which its usage endpoint reads.
+const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage", "weekly/monthly limit exhausted", "usage balance exhausted", "使用上限"];
 
 // xAI's cap on a free Grok account, which it meters apart from the pool its usage endpoint reads (usage/grok/grok-usage.ts):
 // "You've used all the included free usage for model grok-4.7 for now. Usage resets over a rolling 24-hour window", the

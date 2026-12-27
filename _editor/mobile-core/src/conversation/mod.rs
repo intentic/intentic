@@ -18,6 +18,12 @@ use crate::wire::transcript::{Role, Tool, TranscriptRow};
 use std::collections::HashSet;
 use std::sync::Arc;
 
+/// What a failure said, without what its process printed folded in behind it ("Internal error. stderr: …", the sandbox's
+/// `withStderrTail`): diagnostics, which the web keeps behind a press (`failureView.ts`) and no line here has room for.
+pub(crate) fn without_stderr(text: &str) -> &str {
+    text.split_once(". stderr: ").map_or(text, |(said, _)| said)
+}
+
 /// A row as drawn, and the row's version: renewed by every change to it, so a row rendered outside the lock is kept
 /// only if it is still the version it was read at.
 #[derive(Default)]

@@ -19,6 +19,7 @@ const actions = () => ({
     exportBundle: jest.fn(),
     claim: jest.fn(),
     notify: jest.fn(),
+    sendBooked: jest.fn(),
     stopAll: jest.fn(),
     stopWatching: jest.fn(),
     setProceed: jest.fn(),
@@ -150,7 +151,7 @@ it(`marks the cards selected with the one pressed, and that one alone from outsi
 
 it(`offers a press only on a card it can act on`, () => {
     const run = { id: `wfr-1`, name: `spaces`, calls: 13, working: 3, failed: 2, startedAt: 1 };
-    const label = { view: t(`agents.agentStatus.viewChanges`), stop: t(`agents.cardMenu.stopAll`), archive: t(`agents.agentsView.archive`), restore: t(`ui.action.restore`), close: t(`ui.action.close`) };
+    const label = { view: t(`agents.agentStatus.viewChanges`), send: t(`chat.chatQueue.sendNow`), stop: t(`agents.cardMenu.stopAll`), archive: t(`agents.agentsView.archive`), restore: t(`ui.action.restore`), close: t(`ui.action.close`) };
     const offered = (over: Partial<FleetAgent>): string[] => {
         const drawn = labels(over, {});
         return Object.entries(label).flatMap(([name, text]) => (drawn.includes(text) ? [name] : []));
@@ -163,4 +164,10 @@ it(`offers a press only on a card it can act on`, () => {
     expect(offered({ status: `running`, subagents: { running: 0, total: 5 } })).toEqual([`view`]);
     expect(offered({ archivedAt: 9, scriptRuns: [run] })).toEqual([`restore`]);
     expect(offered({ status: `draft` })).toEqual([`close`]);
+    // What is booked goes now, unless a turn is already running it past.
+    const next = { kind: `send`, at: 9, count: 1 } as const;
+    expect(offered({ next })).toEqual([`send`, `archive`]);
+    expect(offered({ next: { kind: `land`, after: `b1`, count: 1 } })).toEqual([`send`, `archive`]);
+    expect(offered({ next, status: `running` })).toEqual([`view`]);
+    expect(offered({ next: { kind: `room` } })).toEqual([`archive`]);
 });

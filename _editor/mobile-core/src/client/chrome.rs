@@ -8,15 +8,19 @@ use super::conversations::{page_key, page_path};
 use super::daemon::Way;
 use super::{Client, failed, left};
 use crate::bridge::{
-    AskCard, AutoApproveMark, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf, LeftAnswer,
-    MessageActions, NotifyLevel, Outcome, Request, SendOptions, SessionFacts, SessionJob,
-    SessionPress, WayOut,
+    AskCard, AutoApproveMark, Booked, CardReaction, CardRowKind, EndingKind, ForkFiles, ForkOf,
+    LeftAnswer, MessageActions, NotifyLevel, Outcome, Request, SendOptions, SessionFacts,
+    SessionJob, SessionPress, WayOut,
 };
 use crate::conversation::{Conversation, layout};
 use crate::net::HttpError;
 use crate::session::SessionError;
-use crate::wire::act::{MessageReceipt, SEND, SendMessage};
-use crate::wire::agents::{self, AgentPress, AgentStatus, AgentSummary, EndingReason};
+use crate::wire::act::{
+    MessageReceipt, QUEUE_RESUME, QueueResume, QueueResumed, SEND, SendMessage,
+};
+use crate::wire::agents::{
+    self, AgentNext, AgentPress, AgentStatus, AgentSummary, EndingReason, QueuedMessage,
+};
 use crate::wire::attach::AgentTranscript;
 use crate::wire::lenient::True;
 use crate::wire::session_acts::{
@@ -69,6 +73,9 @@ impl Client {
             Request::Discard { agent } => self.discard(agent).await,
             Request::StopJob { agent, job } => self.stop_job(agent, job).await,
             Request::Continue { agent } => self.carry_on(agent).await,
+            Request::SendBooked { agent } => {
+                return self.send_booked(agent).await.unwrap_or_else(failed);
+            }
             Request::Asks { agent } => {
                 return Outcome::Asks {
                     asks: self.asks(&agent),
@@ -108,16 +115,16 @@ impl Client {
     /// From the roster as it last came; an agent it does not hold (an archived one) is asked for by itself.
     async fn session_facts(&self, agent: &str) -> Option<SessionFacts> {
         let sandbox = self.open_sandbox().await.ok()?;
-        let mut agents = self.roster(&sandbox).into_iter();
-        let summary = match agents.find(|summary| summary.id == agent) {
-            Some(summary) => summary,
+        let all = self.roster(&sandbox);
+        let summary = match all.iter().find(|summary| summary.id == agent) {
+            Some(summary) => summary.clone(),
             None => {
                 let path = CARD.path_with(&[("id", agent)]);
                 self.get(&sandbox, Way::Held, &path).await.ok()?
             }
         };
         let reader = self.reader(&sandbox).await;
-        let mut facts = facts(&summary, reader.as_deref());
+        let mut facts = facts(&summary, &all, reader.as_deref());
         facts.left = left::left_over(&summary, &self.on_their_way(&sandbox, &summary));
         Some(facts)
     }
@@ -237,6 +244,31 @@ impl Client {
             self.run_started(&agent, run);
         }
         Ok(())
+    }
+
+    /// Send now: what is booked in `agent`, ahead of its time. The sandbox may hold it all the same (an allowance still
+    /// spent), and then says why.
+    async fn send_booked(&self, agent: String) -> Result<Outcome, SessionError> {
+        let sandbox = self.open_sandbox().await?;
+        // Named off the roster as it stands: a card a frame behind names nothing that has gone since.
+        let all = self.roster(&sandbox);
+        let held = all.iter().find(|summary| summary.id == agent);
+        let ids = held.map_or_else(|| Some(Vec::new()), booked_ids);
+        let input = QueueResume {
+            conversation_id: agent.clone(),
+            ids,
+        };
+        let sent: QueueResumed = self.call(&sandbox, QUEUE_RESUME.path, &input).await?;
+        if let Some(run) = sent.run {
+            self.run_started(&agent, run);
+            return Ok(Outcome::Done);
+        }
+        Ok(sent
+            .reason
+            .map_or(Outcome::Done, |message| Outcome::Failed {
+                message,
+                code: None,
+            }))
     }
 
     pub(super) fn asks(&self, agent: &str) -> Vec<AskCard> {
@@ -373,8 +405,14 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
     })
 }
 
-/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`).
-pub(crate) fn facts(summary: &AgentSummary, reader: Option<&str>) -> SessionFacts {
+/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the
+/// agent something booked waits on.
+pub(crate) fn facts(
+    summary: &AgentSummary,
+    all: &[AgentSummary],
+    reader: Option<&str>,
+) -> SessionFacts {
+    let waits = goes_booked(summary);
     let took_part = reader.is_some_and(|reader| {
         summary
             .owner
@@ -454,8 +492,9 @@ pub(crate) fn facts(summary: &AgentSummary, reader: Option<&str>) -> SessionFact
         diff_insertions: diff.map(|diff| diff.insertions as u32),
         diff_deletions: diff.map(|diff| diff.deletions as u32),
         jobs,
-        press: press(summary),
-        way_out: way_out(summary),
+        press: press(summary).filter(|_| !waits),
+        booked: booked(summary, all),
+        way_out: way_out(summary).filter(|_| !waits),
         left: None,
     }
 }
@@ -483,10 +522,80 @@ fn press(summary: &AgentSummary) -> Option<SessionPress> {
     }
 }
 
+/// Whether something booked for later is what carries it on (the web's `goesBooked`): messages, or a Continue, waiting
+/// for a time or for another agent. How its last turn ended asks for nothing then, and Send now stands where Continue
+/// would.
+pub(super) fn goes_booked(summary: &AgentSummary) -> bool {
+    matches!(
+        summary.next,
+        Some(AgentNext::Send { .. } | AgentNext::Land { .. })
+    ) && summary.archived_at.is_none()
+        && !summary.turn_in_flight()
+}
+
+/// What `next` speaks for, `all` naming the agent it may wait on.
+pub(super) fn booked(summary: &AgentSummary, all: &[AgentSummary]) -> Option<Booked> {
+    if !goes_booked(summary) {
+        return None;
+    }
+    match summary.next.as_ref()? {
+        AgentNext::Send { at, .. } => Some(Booked {
+            at: Some(at.0 as f64),
+            after: None,
+            turn: false,
+        }),
+        AgentNext::Land { after, turn, .. } => Some(Booked {
+            at: None,
+            after: all
+                .iter()
+                .find(|one| one.id == *after)
+                .and_then(|one| one.title.clone()),
+            turn: *turn == Some(true),
+        }),
+        _ => None,
+    }
+}
+
+/// The waiting messages `next` names the time of, in the queue's order (the web's `bookedNext`): a Continue goes alone.
+fn going_first(summary: &AgentSummary) -> Vec<&QueuedMessage> {
+    let mut named = summary
+        .queue
+        .iter()
+        .flat_map(|queue| &queue.items)
+        .filter(|item| match &summary.next {
+            Some(AgentNext::Send { at, .. }) => item.until == Some(*at),
+            Some(AgentNext::Land { after, .. }) => item.after.as_ref() == Some(after),
+            _ => false,
+        })
+        .peekable();
+    if let Some(first) = named.next_if(|first| first.continues == Some(true)) {
+        return vec![first];
+    }
+    named.filter(|item| item.continues != Some(true)).collect()
+}
+
+/// What Send now names to the sandbox; absent for one from before 2026-10, which books its queue whole and lets it go
+/// whole.
+fn booked_ids(summary: &AgentSummary) -> Option<Vec<String>> {
+    let queue = summary.queue.as_ref()?;
+    let each = queue
+        .items
+        .iter()
+        .any(|item| item.until.is_some() || item.after.is_some());
+    each.then(|| {
+        going_first(summary)
+            .into_iter()
+            .map(|item| item.id.clone())
+            .collect()
+    })
+}
+
 /// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that
-/// keeps failing the same way, or a spent allowance, is its conversation's to explain.
+/// keeps failing the same way, or a spent allowance, is its conversation's to explain. One that goes by itself has Send
+/// now instead.
 pub(super) fn continues(summary: &AgentSummary) -> bool {
-    press(summary).is_some_and(|press| press.reason != EndingKind::Limit)
+    !goes_booked(summary)
+        && press(summary).is_some_and(|press| press.reason != EndingKind::Limit)
         && way_out(summary).is_none()
 }
 
@@ -644,30 +753,30 @@ mod tests {
     fn hears_everything_of_a_conversation_it_took_part_in_unless_it_said_otherwise() {
         let started = summary(serde_json::json!({"startedBy": "Ada@example.com"}));
         assert_eq!(
-            facts(&started, Some("ada@example.com")).notify,
+            facts(&started, &[], Some("ada@example.com")).notify,
             Some(NotifyLevel::All)
         );
         assert_eq!(
-            facts(&started, Some("bo@example.com")).notify,
+            facts(&started, &[], Some("bo@example.com")).notify,
             Some(NotifyLevel::Nothing)
         );
         let quiet = summary(serde_json::json!({
             "startedBy": "ada@example.com",
             "notify": [{"email": "ada@example.com", "level": "asks", "at": 2}],
         }));
-        let read = facts(&quiet, Some("ada@example.com"));
+        let read = facts(&quiet, &[], Some("ada@example.com"));
         assert_eq!(read.notify, Some(NotifyLevel::Asks));
         assert_eq!(read.notify_default, NotifyLevel::All);
-        assert_eq!(facts(&quiet, None).notify, None);
+        assert_eq!(facts(&quiet, &[], None).notify, None);
     }
 
     #[test]
     fn offers_a_way_out_only_of_a_wall_the_turn_keeps_hitting() {
         let once = summary(serde_json::json!({"status": "error", "failure": "boom"}));
-        assert_eq!(facts(&once, None).way_out, None);
+        assert_eq!(facts(&once, &[], None).way_out, None);
         let twice = summary(serde_json::json!({"status": "error", "failureRepeats": 3}));
         assert_eq!(
-            facts(&twice, None).way_out,
+            facts(&twice, &[], None).way_out,
             Some(WayOut {
                 workspace: false,
                 repeats: 3
@@ -675,7 +784,71 @@ mod tests {
         );
         let broken =
             summary(serde_json::json!({"status": "error", "failureCode": "workspace-broken"}));
-        assert!(facts(&broken, None).way_out.unwrap().workspace);
+        assert!(facts(&broken, &[], None).way_out.unwrap().workspace);
+    }
+
+    /// 2026-12-27, summer-38wr: its card and its strip said a stopped turn and Continue, where the web said it goes by
+    /// itself on Monday.
+    #[test]
+    fn says_what_is_booked_in_place_of_how_its_last_turn_ended() {
+        let mut spent = summary(serde_json::json!({
+            "status": "error", "failure": "Internal error. stderr: 402 Payment Required", "failureRepeats": 3,
+            "press": {"kind": "continue", "ending": {"reason": "stopped"}},
+            "next": {"kind": "send", "at": 1798500905000_i64, "count": 2},
+            "queue": {"revision": 4, "paused": "scheduled", "until": 1798500905000_i64, "items": [
+                {"id": "go", "text": "", "voice": "person", "queuedAt": 1, "revision": 1, "until": 1798500905000_i64, "continues": true},
+                {"id": "later", "text": "And the tests", "voice": "person", "queuedAt": 2, "revision": 1, "until": 1798600000000_i64},
+            ]},
+        }));
+        let read = facts(&spent, &[], None);
+        assert_eq!(
+            read.booked,
+            Some(Booked {
+                at: Some(1_798_500_905_000.0),
+                after: None,
+                turn: false
+            })
+        );
+        assert_eq!((read.press, read.way_out), (None, None));
+        assert_eq!(booked_ids(&spent), Some(vec!["go".to_owned()]));
+        // While a turn runs, and once it is filed away, nothing waits to be sent sooner.
+        spent.status = AgentStatus::Running;
+        assert_eq!(facts(&spent, &[], None).booked, None);
+        spent.status = AgentStatus::Error;
+        spent.archived_at = Some(crate::wire::Millis(9));
+        assert_eq!(facts(&spent, &[], None).booked, None);
+    }
+
+    #[test]
+    fn names_the_agent_a_message_waits_on_and_the_messages_that_go_with_it() {
+        let behind = summary(serde_json::json!({
+            "next": {"kind": "land", "after": "c2", "count": 2, "turn": true},
+            "queue": {"revision": 1, "items": [
+                {"id": "a", "text": "Review it", "voice": "person", "queuedAt": 1, "revision": 1, "after": "c2"},
+                {"id": "b", "text": "Then tidy up", "voice": "person", "queuedAt": 2, "revision": 1, "after": "c2"},
+            ]},
+        }));
+        let other = summary(serde_json::json!({"id": "c2", "title": "Add Stripe checkout"}));
+        assert_eq!(
+            booked(&behind, &[behind.clone(), other]),
+            Some(Booked {
+                at: None,
+                after: Some("Add Stripe checkout".to_owned()),
+                turn: true
+            })
+        );
+        assert_eq!(
+            booked_ids(&behind),
+            Some(vec!["a".to_owned(), "b".to_owned()])
+        );
+        // A sandbox that books its queue whole lets it go whole.
+        let whole = summary(serde_json::json!({
+            "next": {"kind": "send", "at": 5, "count": 1},
+            "queue": {"revision": 1, "paused": "scheduled", "until": 5, "items": [
+                {"id": "a", "text": "Go", "voice": "person", "queuedAt": 1, "revision": 1},
+            ]},
+        }));
+        assert_eq!(booked_ids(&whole), None);
     }
 
     #[test]
@@ -687,7 +860,7 @@ mod tests {
             "autoApprove": "own",
             "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}],
         }));
-        let read = facts(&held, Some("bo@example.com"));
+        let read = facts(&held, &[], Some("bo@example.com"));
         assert_eq!(
             read.press,
             Some(SessionPress {
@@ -702,7 +875,7 @@ mod tests {
         assert_eq!(read.auto_approve, Some(AutoApproveMark::Own));
         assert_eq!(read.jobs.len(), 1);
         let none = summary(serde_json::json!({"press": {"kind": "none"}}));
-        assert_eq!(facts(&none, None).press, None);
+        assert_eq!(facts(&none, &[], None).press, None);
     }
 
     #[test]

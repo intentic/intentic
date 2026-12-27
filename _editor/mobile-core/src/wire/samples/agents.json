@@ -74,10 +74,13 @@
             "harness": "native",
             "startedBy": "agent:cnv_soft_deletes",
             "queue": {
-                "items": [{ "id": "msg_7", "text": "Pick this up after the land", "voice": "person", "queuedAt": 1760866500000, "revision": 2, "after": "cnv_soft_deletes" }],
+                "items": [
+                    { "id": "msg_7", "text": "Pick this up after the turn", "voice": "person", "queuedAt": 1760866500000, "revision": 2, "after": "cnv_soft_deletes", "afterTurn": true },
+                    { "id": "msg_8", "text": "", "voice": "person", "queuedAt": 1760866510000, "revision": 1, "until": 1760885060000, "continues": true }
+                ],
                 "revision": 2
             },
-            "next": { "kind": "land", "after": "cnv_soft_deletes", "count": 1 },
+            "next": { "kind": "land", "after": "cnv_soft_deletes", "count": 2, "turn": true },
             "board": { "lane": "active", "rides": { "under": "cnv_soft_deletes", "asks": "active" } },
             "updatedAt": 1760866600000,
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false }

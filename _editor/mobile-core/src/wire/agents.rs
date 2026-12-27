@@ -470,8 +470,13 @@ pub enum AgentNext {
     Room,
     /// Messages booked for a time: the soonest at `at`.
     Send { at: Millis, count: u32 },
-    /// Messages booked for after another conversation's work lands.
-    Land { after: String, count: u32 },
+    /// Messages booked for after another conversation's work lands, or, with `turn`, for its turn to end.
+    Land {
+        after: String,
+        count: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<bool>,
+    },
     /// A kind this build does not know: still something that carries it on.
     #[serde(other)]
     Other,
@@ -512,6 +517,9 @@ pub struct QueuedMessage {
     pub until: Option<Millis>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// A Continue booked for later rather than words: `text` is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

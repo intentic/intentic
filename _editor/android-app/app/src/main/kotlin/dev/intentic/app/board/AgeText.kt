@@ -8,9 +8,11 @@ import android.icu.util.MeasureUnit
 import android.icu.util.ULocale
 import android.icu.text.DisplayContext
 import android.text.format.DateUtils
+import dev.intentic.app.R
+import dev.intentic.app.core.Booked
 
 /**
- * An [Age] in words, and a wait in seconds, in the phone's language. The wording is CLDR's, through ICU, as the web's
+ * An [Age] in words, a wait in seconds and when something booked goes, in the phone's language. The wording is CLDR's, through ICU, as the web's
  * is through Intl: units no translator writes ("2m", "2 Min.", "2 min"), and "now" in each language.
  */
 class AgeText(private val context: Context) {
@@ -57,9 +59,33 @@ class AgeText(private val context: Context) {
         return units.formatMeasures(*shown.map { (unit, amount) -> Measure(amount, unit) }.toTypedArray())
     }
 
+    /**
+     * When what is booked in a chat goes, as the web's card says it: "sends 14:05", "sends Mon 23:56", "sends after Add
+     * Stripe checkout lands". Always the time itself, not the minutes to it: a conversation's strip has no clock to count them.
+     */
+    fun booked(booked: Booked, now: Long): String {
+        val at = booked.at?.toLong()
+        if (at == null) {
+            val title = booked.after?.let { if (it.length > OTHER_TITLE) "${it.take(OTHER_TITLE - 1).trimEnd()}…" else it }
+            val said = if (booked.turn) R.string.chat_chat_held_sends_after_turn else R.string.chat_chat_held_sends_after
+            return context.getString(said, title ?: context.getString(R.string.chat_send_later_another_agent))
+        }
+        if (at <= now) return context.getString(R.string.chat_chat_held_sends_shortly)
+        val day = when {
+            DateUtils.isToday(at) -> 0
+            at - now < WEEKDAY_HORIZON -> DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+            else -> DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR
+        }
+        return context.getString(R.string.agents_agent_card_sends, DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME or day))
+    }
+
     private fun yearOf(at: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = at }.get(java.util.Calendar.YEAR)
 
     private companion object {
+        /** The most of another agent's title a line about this one spells. */
+        const val OTHER_TITLE = 24
+        /** Past it a weekday could be either week's. */
+        const val WEEKDAY_HORIZON = 7 * DateUtils.DAY_IN_MILLIS
         val SPAN = listOf(MeasureUnit.DAY to 86_400L, MeasureUnit.HOUR to 3_600L, MeasureUnit.MINUTE to 60L, MeasureUnit.SECOND to 1L)
     }
 }

@@ -244,6 +244,10 @@ pub enum Request {
     Continue {
         agent: str
     }
+    /// Sends what is booked in `agent` now, ahead of its time (`Booked`): that booking alone, every other keeping its own.
+    SendBooked {
+        agent: str
+    }
     /// What waits on a person in `agent`'s open conversation, oldest first: answered with [`Outcome::Asks`].
     Asks {
         agent: str

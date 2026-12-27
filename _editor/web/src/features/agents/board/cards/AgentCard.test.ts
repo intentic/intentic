@@ -2,6 +2,7 @@
 // tested where they are derived; here is what the card alone decides.
 import "@intentic/testing/dom";
 import { STATE_DIR } from "@intentic/constants";
+import { t } from "@intentic/ui/i18n";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { NO_ATTENTION } from "../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -63,6 +64,23 @@ describe(`a row on its group's panel`, () => {
         expect([limited.text.includes(`in 47m`), limited.text.includes(`Limit`), limited.marks]).toEqual([true, false, []]);
         const booked = says({ status: `idle`, next: { kind: `send`, at, count: 1 } });
         expect([booked.text.includes(`sends`), booked.text.includes(`Scheduled`), booked.marks]).toEqual([true, false, []]);
+    });
+
+    // 2026-12-27: the card said "sends Mon 23:56" and only its chat could send it sooner.
+    it(`sends what is booked now, on a row as on a card, and only where the corner says it waits`, () => {
+        const sendNow = t(`chat.chatQueue.sendNow`);
+        const queue = { items: [{ id: `m1`, text: ``, voice: `person`, revision: 1, until: at, continues: true }], revision: 1, paused: `scheduled`, until: at } as FleetAgent[`queue`];
+        const booked: Partial<FleetAgent> = { status: `error`, next: { kind: `send`, at, count: 1 }, queue };
+        for (const props of [{ row: true }, {}, { fit: `compact` }]) {
+            expect([props, offers(mount(card(booked), props), sendNow)]).toEqual([props, [sendNow]]);
+        }
+        const none: readonly Partial<FleetAgent>[] = [
+            { ...booked, status: `running` },
+            { ...booked, archivedAt: 9 },
+            { ...booked, sandboxId: `elsewhere` },
+            { status: `error`, failureCode: `rate_limit`, next: { kind: `rerun`, at } },
+        ];
+        expect(none.map((over) => offers(mount(card(over), { row: true }), sendNow))).toEqual(none.map(() => []));
     });
 
     // The card swaps its countdown for Stop under the pointer, where a row's hover bar lies over both; Stop is in its menu.

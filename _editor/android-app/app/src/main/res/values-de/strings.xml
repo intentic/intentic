@@ -139,6 +139,12 @@
     <string name="agents_agent_status_land_repo_corrupt">Der Git-Speicher dieses Repositorys wurde beschädigt, vermutlich durch ein unsauberes Beenden. Die Sandbox prüft und repariert ihn gerade. Versuche es in einer Minute erneut, und lies zuerst die Karte in der Sandbox-Übersicht, falls sie verlorene Objekte meldet.</string>
     <string name="agents_agent_status_updated">Aktualisiert</string>
     <string name="chat_chat_held_scheduled">Geplant</string>
+    <string name="chat_chat_held_sends_shortly">sendet gleich</string>
+    <string name="chat_chat_held_sends_after">sendet, nachdem %1$s gelandet ist</string>
+    <string name="chat_chat_held_sends_after_turn">wird gesendet, wenn der Zug von %1$s endet</string>
+    <string name="chat_send_later_another_agent">ein anderer Agent</string>
+    <string name="chat_chat_queue_send_now">Jetzt senden</string>
+    <string name="agents_agent_card_sends">sendet %1$s</string>
     <string name="agents_words_new">Neu</string>
     <string name="chat_failure_access">Der Anbieter hat dieses Konto abgelehnt: Sein Tarif oder seine Organisation erlaubt es nicht.</string>
     <string name="chat_failure_signed_out">Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.</string>

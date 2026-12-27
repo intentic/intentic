@@ -148,6 +148,12 @@ agents.agentStatus.landOutputLimit
 agents.agentStatus.landRepoCorrupt
 agents.agentStatus.updated
 chat.chatHeld.scheduled
+chat.chatHeld.sendsShortly
+chat.chatHeld.sendsAfter
+chat.chatHeld.sendsAfterTurn
+chat.sendLater.anotherAgent
+chat.chatQueue.sendNow
+agents.agentCard.sends
 agents.words.new
 chat.failure.access
 chat.failure.signedOut

@@ -31,6 +31,7 @@ import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";
 import CardPushed from "./face/CardPushed.vue";
 import CardResend from "./face/CardResend.vue";
+import CardSendNow from "./face/CardSendNow.vue";
 import CardFacts from "./face/CardFacts.vue";
 import { createFactCuts } from "./face/factCuts";
 import CardStackFigures from "./face/CardStackFigures.vue";
@@ -58,6 +59,7 @@ import CardOwnerHold from "./CardOwnerHold.vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { canArchive, type FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { answerableAsk } from "../../../../models/fleet/presses/boardAnswer";
+import { goesBooked } from "../../../../models/fleet/presses/sendBooked";
 import { useT } from "@intentic/ui/i18n";
 
 // One fleet agent: identity tile + title + status chip + its "when" (AgentCardWhen), a model/session line, and a closing
@@ -239,6 +241,7 @@ const landing = computed(() => props.pending === `land` || props.agent.status ==
 // viewers get neither.
 // The request is sent here rather than emitted, since the board is only one of this card's several hosts.
 const { canReview, canShip } = useTier();
+const { can } = useAccess();
 const landPresses = computed(() => canShip.value ? landable.value || shipping.value : canReview.value && landable.value);
 // The audience's words for the verbs on this card; its facts are the same in either (CardFacts).
 const words = useVocabulary();
@@ -286,6 +289,11 @@ const watchAside = computed(() => clock.watchingRow.value && (ask.value !== unde
 // The closing row's clock, as a boolean the template can read (a ref inside `clock` is not unwrapped there).
 const clockInFooter = computed(() => clock.row.value && !watchAside.value);
 const summary = computed(() => ask.value !== undefined || resendable.value || clockInFooter.value || marked.value);
+// SEND NOW stands beside the corner's "sends Mon 23:56" (CardSendNow), wherever that is what the card says, and nowhere
+// else: a watch or a live turn that took the slot has the reader's next move, and the menu keeps the press.
+const sendable = computed(
+    () => clock.shown.value?.kind === `send` && goesBooked(props.agent) && localOnly.value && supportsRoute(`agent.queueResume`) && can(`agent.queueResume`),
+);
 // Any block between the facts line and the footer pushes the facts onto its own line above.
 const hasMiddle = computed(
     () =>
@@ -378,7 +386,6 @@ const openPage = (): void => {
 };
 
 // What the card leads somewhere with (cardPresses.toolPresses).
-const { can } = useAccess();
 const toolActions = computed(() =>
     toolPresses(props.agent, { desktop: !mobile.value, mayRun: can(`agent.run`), openChanges: () => emit(`changes`) }),
 );
@@ -559,6 +566,7 @@ const grab = (event: PointerEvent): void => {
             :filing="bar.filing"
             :menu="menus === true"
             :row="row"
+            :beside="sendable"
             @react="reactQuick"
             @pick="openPicker"
             @menu="openMenu"
@@ -613,6 +621,8 @@ const grab = (event: PointerEvent): void => {
                         <AgentCardClock row :clock="clock" :busy="busy" @warm="openWarm" />
                     </span>
                     <CardStanding v-if="standingShown" :chip="chip" :status="statusShown ? statusMeta : undefined" :wordless="row" />
+                    <!-- Last, where the hover bar stops short of it (`beside`): the bar never comes up under a press already aimed at. -->
+                    <CardSendNow v-if="row && sendable" row :agent="agent" :disabled="busy" />
                 </span>
             </div>
             <!-- Under the title, on its left edge (the ring and the gap beside it). -->
@@ -743,6 +753,7 @@ const grab = (event: PointerEvent): void => {
                             <!-- A stranded turn's own press, in the ask's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy || resendRests" @resend="resend" />
                             <CardAsk v-else-if="ask !== undefined" :verb="ask" @open="reviewCard" />
+                            <CardSendNow v-else-if="sendable" :agent="agent" :disabled="busy" />
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
                                 v-if="clockInFooter"
@@ -805,6 +816,7 @@ const grab = (event: PointerEvent): void => {
                     @stop-job="(jobId) => emit(`stopJob`, jobId)"
                     @warm="openWarm"
                 />
+                <CardSendNow v-if="sendable" :agent="agent" :disabled="busy" />
             </span>
             <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" />
             <Button v-if="resolvable" tier="accent" size="small" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="emit('resolve')">

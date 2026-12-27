@@ -143,6 +143,12 @@
     <string name="agents_agent_status_land_repo_corrupt">Magazyn Gita tego repozytorium został uszkodzony, najpewniej przez nieczyste zatrzymanie. Piaskownica właśnie go sprawdza i naprawia; spróbuj ponownie za minutę, a jeśli karta w przeglądzie piaskownicy mówi o utraconych obiektach, najpierw ją przeczytaj.</string>
     <string name="agents_agent_status_updated">Zaktualizowany</string>
     <string name="chat_chat_held_scheduled">Zaplanowano</string>
+    <string name="chat_chat_held_sends_shortly">wyśle za chwilę</string>
+    <string name="chat_chat_held_sends_after">wyjdzie po scaleniu %1$s</string>
+    <string name="chat_chat_held_sends_after_turn">wyśle się po zakończeniu tury %1$s</string>
+    <string name="chat_send_later_another_agent">innego agenta</string>
+    <string name="chat_chat_queue_send_now">Wyślij teraz</string>
+    <string name="agents_agent_card_sends">wyśle %1$s</string>
     <string name="agents_words_new">Nowy</string>
     <string name="chat_failure_access">Dostawca odrzucił to konto: jego plan lub organizacja na to nie pozwala.</string>
     <string name="chat_failure_signed_out">Dostawca nie akceptuje już logowania tego konta.</string>

@@ -323,6 +323,7 @@ mod tests {
         idle.next = Some(AgentNext::Land {
             after: "f".into(),
             count: 2,
+            turn: None,
         });
         assert_eq!(idle.lane(), Lane::Active);
     }

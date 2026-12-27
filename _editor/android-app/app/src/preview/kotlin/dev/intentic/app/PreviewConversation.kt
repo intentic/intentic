@@ -10,6 +10,7 @@ import dev.intentic.app.conversation.Catalog
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.Booked
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
 import dev.intentic.app.core.EventSandboxesInner
@@ -51,7 +52,7 @@ internal const val FIXTURE = "soft-deletes.json"
  * on this computer.
  *
  * `--es state running` (or `ready`, `idle`) gives the fixture a card on a made-up board and the session's facts, so the
- * header has its ring and `+64 −12`, and `ready` puts the land row in the deck. `--es left one` (or `open`, `errand`,
+ * header has its ring and `+64 −12`, `ready` puts the land row in the deck, and `booked` has a Continue wait for its time. `--es left one` (or `open`, `errand`,
  * `offers`, `several`) has its last reply leave that for the reader, which the deck answers.
  */
 class PreviewConversation : ConversationActivity() {
@@ -83,7 +84,7 @@ class PreviewConversation : ConversationActivity() {
         val now = System.currentTimeMillis().toDouble()
         val running = state == "running"
         val card = BoardCard(
-            id = FIXTURE_AGENT, title = TITLE, lane = if (running) BoardLane.Active else BoardLane.Attention, status = if (running) "working" else state,
+            id = FIXTURE_AGENT, title = TITLE, lane = if (running) BoardLane.Active else BoardLane.Attention, status = if (running) "working" else statusOf(state),
             working = running, unread = false, updatedAt = now, familyCalls = 0u, failureOwn = false,
             ring = Ring(segments = 5u, filled = if (running) 2u else 5u, active = if (running) 1u else 0u, asking = false, seal = if (running) RingSeal.Active else RingSeal.Open),
             answeredAt = now, calls = false, archived = false, canArchive = true, clearable = false, familyGoing = false, watching = false,
@@ -100,13 +101,17 @@ class PreviewConversation : ConversationActivity() {
         ).forEach(AppState::apply)
     }
 
+    // A Continue is booked where a turn died.
+    private fun statusOf(state: String) = if (state == "booked") "error" else state
+
     override fun readFacts(agent: String, read: (Outcome) -> Unit) {
         val left = intent.getStringExtra("left")?.let(::leftOver)
         val state = intent.getStringExtra("state") ?: return super.readFacts(agent, read)
         val running = state == "running"
         read(Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(
-            title = TITLE, status = state, writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
+            title = TITLE, status = statusOf(state), writing = running, branch = "agent/$agent", archived = false, reactions = emptyList(),
             notifyDefault = NotifyLevel.All, diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u, jobs = emptyList(), left = left,
+            booked = if (state == "booked") Booked(at = System.currentTimeMillis() + 2.0 * 24 * 60 * 60_000, turn = false) else null,
         ))))
     }
 

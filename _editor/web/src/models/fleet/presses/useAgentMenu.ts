@@ -15,6 +15,7 @@ import { draftFreshSession } from "../freshSession";
 import { useAgents } from "../useAgents";
 import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute, pressAutoApprove } from "./agentMenu";
 import { pressStopFamily } from "./familyStop";
+import { pressSendBooked } from "./sendBooked";
 import { menuAccounts } from "./menuAccounts";
 
 // What every surface drawing an agent's menu (agentMenu.ts) reads and does alike: the reader's reach, whose the
@@ -80,6 +81,7 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
                 failed: t(`agents.agentSessionMenu.notifyFailed`),
                 task: () => notifyFromAgent(agent.id, level, agent.sandboxId),
             }),
+        sendBooked: (agent) => pressSendBooked(agent),
         stopAll: (agent) => pressStopFamily(agent),
         stopWatching: (id) => void stopWatching(id),
         setProceed: (agent, answer) =>

@@ -139,6 +139,12 @@
     <string name="agents_agent_status_land_repo_corrupt">Git\'s own storage for this repository was damaged, most likely by an unclean stop. The sandbox is checking and repairing it now; land again in a minute, and if a card on the Sandbox overview says objects were lost, read it first.</string>
     <string name="agents_agent_status_updated">Updated</string>
     <string name="chat_chat_held_scheduled">Scheduled</string>
+    <string name="chat_chat_held_sends_shortly">sends in a moment</string>
+    <string name="chat_chat_held_sends_after">sends after %1$s lands</string>
+    <string name="chat_chat_held_sends_after_turn">sends after %1$s\'s turn ends</string>
+    <string name="chat_send_later_another_agent">another agent</string>
+    <string name="chat_chat_queue_send_now">Send now</string>
+    <string name="agents_agent_card_sends">sends %1$s</string>
     <string name="agents_words_new">New</string>
     <string name="chat_failure_access">The provider refused this account: its plan or organization does not allow it.</string>
     <string name="chat_failure_signed_out">The provider no longer accepts this account\'s sign-in.</string>

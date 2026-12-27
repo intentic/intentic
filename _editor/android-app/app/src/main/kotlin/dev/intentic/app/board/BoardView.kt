@@ -40,6 +40,7 @@ import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestSearchAgentsInner
+import dev.intentic.app.core.RequestSendBookedInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Pool
@@ -112,7 +113,7 @@ class BoardView(
     private var rows = emptyList<BoardRow>()
     // Answered here, by agent: the request, hidden on its card while the board may still name it.
     private val answered = HashMap<String, String>()
-    // Continued here, by agent: as the card stood, until the core moves it.
+    // Continued or sent on here, by agent: as the card stood, until the core moves it.
     private val carried = HashMap<String, Double>()
     private val hold = AnswerHold(ANSWER_UNDO)
     private val sendHeld = Runnable { hold.due(SystemClock.uptimeMillis())?.let(::send) }
@@ -323,7 +324,7 @@ class BoardView(
         }
         val byId = next.board.orEmpty().associateBy { it.id }
         answered.entries.removeAll { (agent, request) -> !stillAnswered(byId[agent], request) }
-        carried.entries.removeAll { (agent, stood) -> byId[agent]?.let { it.continues == true && it.updatedAt == stood } != true }
+        carried.entries.removeAll { (agent, stood) -> byId[agent]?.let { (it.continues == true || it.booked != null) && it.updatedAt == stood } != true }
         val ids = byId.keys
         // Something left the board (filed away here or on another screen): the archive's count moved with it.
         val left = boardIds.any { it !in ids }
@@ -589,11 +590,15 @@ class BoardView(
         answers.show(card, ownWords)
     }
 
-    /** Continue: the press leaves the card at once, and is back on it with the reason if the sandbox refused. */
-    override fun carryOn(card: BoardCard) {
+    override fun carryOn(card: BoardCard) = carry(card, Request.Continue(RequestContinueInner(card.id)))
+
+    override fun sendBooked(card: BoardCard) = carry(card, Request.SendBooked(RequestSendBookedInner(card.id)))
+
+    /** The press leaves [card] at once, and is back on it with the reason if the sandbox refused. */
+    private fun carry(card: BoardCard, request: Request) {
         carried[card.id] = card.updatedAt
         draw()
-        Calls.send(Request.Continue(RequestContinueInner(card.id))) { outcome ->
+        Calls.send(request) { outcome ->
             if (outcome !is Outcome.Failed) return@send
             carried.remove(card.id)
             draw()

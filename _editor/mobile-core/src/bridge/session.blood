@@ -29,8 +29,10 @@ pub struct SessionFacts {
     pub diff_deletions: Option<u32> = .None
     /// Commands it left running past their own call.
     pub jobs: Vec<SessionJob>
-    /// What Continue does now, when it does anything.
+    /// What Continue does now, when it does anything. Absent where something is `booked`, which carries it on.
     pub press: Option<SessionPress> = .None
+    /// What is booked in it for later, sent now with [`Request::SendBooked`]. Absent while a turn runs.
+    pub booked: Option<Booked> = .None
     /// A failure the same turn keeps hitting, where Continue would only fail again.
     pub way_out: Option<WayOut> = .None
     /// What its last reply left for the person, answered with [`Request::AnswerLeft`]; absent while a turn writes, whose own
@@ -132,6 +134,17 @@ pub struct SessionPress {
     pub ran: bool
     /// When a spent allowance reopens, epoch milliseconds.
     pub resets_at: Option<f64> = .None
+}
+
+/// Messages, or a Continue, booked for later: the soonest of them, which is what a conversation at rest waits for.
+@derive(jsonx.Json, jsonx.Schema, Eq, Show)
+pub struct Booked {
+    /// When it goes, epoch milliseconds; absent for one that waits on another agent.
+    pub at: Option<f64> = .None
+    /// That agent's title, where it is known.
+    pub after: Option<str> = .None
+    /// It waits for that agent's turn to end, not for its work to land.
+    pub turn: bool
 }
 
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)

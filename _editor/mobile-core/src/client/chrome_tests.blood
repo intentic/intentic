@@ -18,21 +18,56 @@ priv fn page(messages: str, from: u64, more: bool) -> mobile.conversation.Conver
 
 test "hears everything of a conversation it took part in unless it said otherwise" {
     let started = summary(r#""startedBy": "Ada@example.com""#)?
-    assert facts(started, .Some("ada@example.com")).notify == .Some(.All)
-    assert facts(started, .Some("bo@example.com")).notify == .Some(.Nothing)
+    assert facts(started, [], .Some("ada@example.com")).notify == .Some(.All)
+    assert facts(started, [], .Some("bo@example.com")).notify == .Some(.Nothing)
     let quiet = summary(r#""startedBy": "ada@example.com", "notify": [{"email": "ada@example.com", "level": "asks", "at": 2}]"#)?
-    let read = facts(quiet, .Some("ada@example.com"))
+    let read = facts(quiet, [], .Some("ada@example.com"))
     assert read.notify == .Some(.Asks)
     assert read.notify_default == .All
-    assert facts(quiet, .None).notify is .None
+    assert facts(quiet, [], .None).notify is .None
     // An address that is not the reader's, and a starter that is no person.
-    assert facts(summary(r#""startedBy": "agent:ada@example.com""#)?, .Some("agent:ada@example.com")).notify == .Some(.Nothing)
+    assert facts(summary(r#""startedBy": "agent:ada@example.com""#)?, [], .Some("agent:ada@example.com")).notify == .Some(.Nothing)
 }
 
 test "offers a way out only of a wall the turn keeps hitting" {
-    assert facts(summary(r#""status": "error", "failure": "boom""#)?, .None).way_out is .None
-    assert facts(summary(r#""status": "error", "failureRepeats": 3"#)?, .None).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 3 })
-    assert facts(summary(r#""status": "error", "failureCode": "workspace-broken""#)?, .None).way_out == .Some(mobile.bridge.WayOut { workspace: true, repeats: 1 })
+    assert facts(summary(r#""status": "error", "failure": "boom""#)?, [], .None).way_out is .None
+    assert facts(summary(r#""status": "error", "failureRepeats": 3"#)?, [], .None).way_out == .Some(mobile.bridge.WayOut { workspace: false, repeats: 3 })
+    assert facts(summary(r#""status": "error", "failureCode": "workspace-broken""#)?, [], .None).way_out == .Some(mobile.bridge.WayOut { workspace: true, repeats: 1 })
+}
+
+/// 2026-12-27, summer-38wr: its card and its strip said a stopped turn and Continue, where the web said it goes by itself on Monday.
+test "says what is booked in place of how its last turn ended" {
+    let spent = summary(r#""status": "error", "failure": "Internal error. stderr: 402 Payment Required", "failureRepeats": 3,
+        "press": {"kind": "continue", "ending": {"reason": "stopped"}},
+        "next": {"kind": "send", "at": 1798500905000, "count": 2},
+        "queue": {"revision": 4, "paused": "scheduled", "until": 1798500905000, "items": [
+            {"id": "go", "text": "", "voice": "person", "queuedAt": 1, "revision": 1, "until": 1798500905000, "continues": true},
+            {"id": "later", "text": "And the tests", "voice": "person", "queuedAt": 2, "revision": 1, "until": 1798600000000}]}"#)?
+    let read = facts(spent, [], .None)
+    assert read.booked == .Some(mobile.bridge.Booked { at: .Some(1_798_500_905_000.0), turn: false })
+    assert read.press is .None && read.way_out is .None
+    assert booked_ids(spent) == .Some(["go"])
+    // While a turn runs, and once it is filed away, nothing waits to be sent sooner.
+    spent.status = .Running
+    assert facts(spent, [], .None).booked is .None
+    spent.status = .Error
+    spent.archived_at = .Some(mobile.wire.Millis { at: 9 })
+    assert facts(spent, [], .None).booked is .None
+}
+
+test "names the agent a message waits on, and the messages that go with it" {
+    let behind = summary(r#""next": {"kind": "land", "after": "c2", "count": 2, "turn": true},
+        "queue": {"revision": 1, "items": [
+            {"id": "a", "text": "Review it", "voice": "person", "queuedAt": 1, "revision": 1, "after": "c2"},
+            {"id": "b", "text": "Then tidy up", "voice": "person", "queuedAt": 2, "revision": 1, "after": "c2"}]}"#)?
+    let other = summary(r#""title": "Add Stripe checkout""#)?
+    other.id = "c2"
+    assert booked(behind, [behind.clone(), other]) == .Some(mobile.bridge.Booked { after: .Some("Add Stripe checkout"), turn: true })
+    assert booked_ids(behind) == .Some(["a", "b"])
+    // A sandbox that books its queue whole lets it go whole.
+    let whole = summary(r#""next": {"kind": "send", "at": 5, "count": 1},
+        "queue": {"revision": 1, "paused": "scheduled", "until": 5, "items": [{"id": "a", "text": "Go", "voice": "person", "queuedAt": 1, "revision": 1}]}"#)?
+    assert booked_ids(whole) is .None
 }
 
 test "says what continue does and the marks on it" {
@@ -41,12 +76,12 @@ test "says what continue does and the marks on it" {
         "reactions": [{"emoji": "👍", "by": [{"email": "ada@example.com", "at": 1}, {"email": "bo@example.com", "at": 2}]}],
         "autoApprove": "own",
         "jobs": [{"id": "j1", "label": "vite", "session": "s", "startedAt": 5}, {"id": "j2", "label": "done", "session": "s", "startedAt": 5, "endedAt": 6}]"#)?
-    let read = facts(held, .Some("bo@example.com"))
+    let read = facts(held, [], .Some("bo@example.com"))
     assert read.press == .Some(mobile.bridge.SessionPress { reason: .Limit, held: true, ran: false, resets_at: .Some(1_760_885_000_000.0) })
     assert read.reactions == [mobile.bridge.CardReaction { emoji: "👍", count: 2, mine: true }]
     assert read.auto_approve == .Some(.Own)
     assert read.jobs.len() == 1
-    assert facts(summary(r#""press": {"kind": "none"}"#)?, .None).press is .None
+    assert facts(summary(r#""press": {"kind": "none"}"#)?, [], .None).press is .None
 }
 
 test "cuts above a person's message or at the end of the turn pressed" {

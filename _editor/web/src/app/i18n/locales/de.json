@@ -287,6 +287,7 @@
             "couldntSendLandRequest": "Die Landeanfrage konnte nicht gesendet werden.",
             "askedToLand": "{name} hat darum gebeten, dies zu landen",
             "couldntSendAgain": "Konnte nicht erneut gesendet werden.",
+            "couldntSendNow": "Konnte jetzt nicht gesendet werden.",
             "couldntRename": "Der Agent konnte nicht umbenannt werden.",
             "sends": "sendet {at}",
             "scheduledMessages": "Nachrichten",

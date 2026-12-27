@@ -23,6 +23,7 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     ["API Error: Request rejected (429) · Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00", "rate_limit"],
     ["API Error: Request rejected (429) · Your current subscription plan does not yet include access to GLM-5.4", "model-unavailable"],
     ["API Error: Request rejected (429) · Your GLM Coding Plan package has expired and is temporarily unavailable.", "account-not-entitled"],
+    ["API error (status 402 Payment Required): Grok Build usage balance exhausted", "rate_limit"],
     // The same on BigModel, its mainland estate, in its own table's words, and what both answer a dead key with (read live).
     ["您已达到每周/每月使用上限，您的限额将在 2026-12-27 10:00:00 重置", "rate_limit"],
     ["当前订阅套餐暂未开放GLM-5.4权限", "model-unavailable"],

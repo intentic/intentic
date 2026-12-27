@@ -91,6 +91,9 @@ pub struct BoardCard {
     /// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
     /// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
     pub continues: Option<bool> = .None
+    /// What is booked in it for later, which carries it on by itself: the card says when, and offers to send it now
+    /// ([`Request::SendBooked`]) in place of Continue. Absent while a turn runs.
+    pub booked: Option<Booked> = .None
 }
 
 /// The board's three lanes, as the web board draws them (`agent-lanes.ts`).

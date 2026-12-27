@@ -898,6 +898,22 @@ export const busyFleet = (now: number): AgentSummary[] => [
         updatedAt: now - minutes(40),
         next: { kind: `send`, at: now + minutes(185), count: 1 },
     }),
+    // A turn that died with its process's log behind it, and a Continue booked for its account's reopen: the card says when it
+    // goes on and offers it now, never the log.
+    busyCard(`cnv_busy_compare`, `Rewrite the compare pages' content`, {
+        status: `error`,
+        failure: `Internal error. stderr: 2026-12-25T08:04:07Z ERROR responses API error status=402 Payment Required error_message=Grok Build usage balance exhausted`,
+        provider: `grok`,
+        model: `grok-4.7`,
+        updatedAt: now - minutes(52 * 60),
+        next: { kind: `send`, at: now + minutes(36 * 60), count: 1 },
+        queue: {
+            items: [{ id: `busy_compare_continue`, text: ``, voice: `person`, queuedAt: now - minutes(48 * 60), revision: 1, until: now + minutes(36 * 60), continues: true }],
+            revision: 1,
+            paused: `scheduled`,
+            until: now + minutes(36 * 60),
+        },
+    }),
     busyWorking(now, `cnv_busy_access`, `Audit access denial UX patterns`, 138, `Read`, `web/src/features/access/AccessDenied.vue`),
     busyCard(`cnv_busy_icon`, `Add an icon to the shared agent header`, {
         status: `error`,

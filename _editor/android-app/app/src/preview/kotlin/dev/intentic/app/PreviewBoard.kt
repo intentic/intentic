@@ -23,6 +23,7 @@ import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.Booked
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.core.CardOption
 import dev.intentic.app.core.CardQuestion
@@ -194,6 +195,11 @@ class PreviewBoard : Activity() {
             card("s3", "Read the old adapter", BoardLane.Finished, 9 * minute).copy(host = "w1", parent = "w1"),
             card("w2", null, BoardLane.Active, 14 * minute, "working")
                 .copy(working = true, startedAt = now - 14 * minute, activity = "cargo test --manifest-path _editor/mobile-core/Cargo.toml"),
+            // Its turn died on a spent allowance, and a Continue is booked for when that is back; another waits on a land.
+            card("b1", "Rewrite the compare pages' content", BoardLane.Active, 40 * minute, "error")
+                .copy(standing = Standing.Scheduled, booked = Booked(at = now + 2.0 * 24 * 60 * minute, turn = false)),
+            card("b2", "Announce soft deletes", BoardLane.Active, 50 * minute)
+                .copy(standing = Standing.Scheduled, booked = Booked(after = "Soft deletes for users", turn = false)),
             card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),

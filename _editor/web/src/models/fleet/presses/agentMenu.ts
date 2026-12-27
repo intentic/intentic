@@ -14,6 +14,7 @@ import { FRESH_ICONS } from "../freshKinds";
 import { canScheduleFresh, canStartFresh, freshKindLabel, freshKindsOf } from "../freshSession";
 import { type LandChoice, offersReland } from "./landPress";
 import { familyGoing } from "./familyStop";
+import { goesBooked } from "./sendBooked";
 import { canArchive, type FleetAgent } from "../useAgents-fleet";
 
 // THE ONE MENU AN AGENT OFFERS, wherever it is drawn: the board card's right-click and ⋯ (features/agents/board/view/
@@ -40,6 +41,7 @@ const AUTO_APPROVE_ROUTE = `agents.autoApprove` as const;
 const PROCEED_ROUTE = `agents.proceed` as const;
 const AVOID_ACCOUNT_ROUTE = `agents.avoidAccount` as const;
 const NOTIFY_ROUTE = `agents.notify` as const;
+const SEND_BOOKED_ROUTE = `agent.queueResume` as const;
 const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
 export type MenuRoute =
     | typeof AUTO_APPROVE_ROUTE
@@ -47,6 +49,7 @@ export type MenuRoute =
     | typeof AVOID_ACCOUNT_ROUTE
     | typeof NOTIFY_ROUTE
     | typeof BUNDLE_ROUTE
+    | typeof SEND_BOOKED_ROUTE
     | `agent.run`
     | `agents.archive`
     | `agents.unarchive`
@@ -101,6 +104,8 @@ export interface AgentMenuActions {
     readonly exportBundle: (agent: FleetAgent) => void;
     readonly claim: (agent: FleetAgent) => void;
     readonly notify: (agent: FleetAgent, level: NotifyLevel | null) => void;
+    // What is booked in it for later, sent now (sendBooked.ts).
+    readonly sendBooked: (agent: FleetAgent) => void;
     // Its turn, its workflow runs and every agent below it, stopped together (familyStop.ts).
     readonly stopAll: (agent: FleetAgent) => void;
     readonly stopWatching: (id: string) => void;
@@ -280,7 +285,8 @@ const ownerRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActio
     ];
 };
 
-// What would go on without the reader: Stop everything while something below the card is at work or will start
+// What would go on without the reader: Send now where a message or a Continue is booked for later (the card's own press,
+// here for a card too small to draw it, and for the chat list and the page); Stop everything while something below the card is at work or will start
 // (familyStop.ts), and Stop watching in its verb+count form ("Stop watching (3)") a card has no room for beside its own
 // truncating note, one row however many are armed, since the daemon disarms them together.
 const goingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] => {
@@ -289,6 +295,9 @@ const goingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActio
     }
     const armed = agent.watches?.length ?? 0;
     return [
+        ...(goesBooked(agent) && facts.may(SEND_BOOKED_ROUTE)
+            ? [{ label: t(`chat.chatQueue.sendNow`), icon: `send`, command: () => act.sendBooked(agent) }]
+            : []),
         ...(agent.archivedAt === undefined && familyGoing(agent)
             ? [{ label: t(`agents.cardMenu.stopAll`), hint: t(`agents.cardMenu.stopAllHint`), icon: `stop`, command: () => act.stopAll(agent) }]
             : []),

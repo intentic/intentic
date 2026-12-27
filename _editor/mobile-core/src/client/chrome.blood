@@ -9,8 +9,10 @@ priv const WORKSPACE_WALLS: [str; 1] = ["workspace-broken"]
 
 priv fn same(a: str, b: str) -> bool { std.text.eq_ignore_ascii_case(a, b) }
 
-/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`).
-pub fn facts(summary: mobile.wire.AgentSummary, reader: Option<str>) -> mobile.bridge.SessionFacts {
+/// The session as the app draws it, for `reader` (the web's `notifyLevelOf`, `tookPart`, `wayOutOf`). `all` names the agent
+/// something booked waits on.
+pub fn facts(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], reader: Option<str>) -> mobile.bridge.SessionFacts {
+    let waits = goes_booked(summary)
     let default: mobile.bridge.NotifyLevel = if reader is .Some(reader) && took_part(summary, reader) { .All } else { .Nothing }
     let jobs: Vec<mobile.bridge.SessionJob> = []
     for job in summary.jobs ?? [] {
@@ -39,8 +41,9 @@ pub fn facts(summary: mobile.wire.AgentSummary, reader: Option<str>) -> mobile.b
         diff_insertions: match summary.diff { .Some(diff) => .Some(diff.insertions.to_u32()), .None => .None }
         diff_deletions: match summary.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
         jobs
-        press: press(summary)
-        way_out: way_out(summary)
+        press: if waits { .None } else { press(summary) }
+        booked: booked(summary, all)
+        way_out: if waits { .None } else { way_out(summary) }
     }
 }
 
@@ -83,9 +86,58 @@ priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.Session
     })
 }
 
+/// Whether something booked for later is what carries it on (the web's `goesBooked`): messages, or a Continue, waiting for a time or
+/// for another agent. How its last turn ended asks for nothing then, and Send now stands where Continue would.
+pub fn goes_booked(summary: mobile.wire.AgentSummary) -> bool {
+    (summary.next is .Some(.Send { .. }) || summary.next is .Some(.Land { .. })) && summary.archived_at is .None && !summary.turn_in_flight()
+}
+
+/// What `next` speaks for, `all` naming the agent it may wait on.
+pub fn booked(summary: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary]) -> Option<mobile.bridge.Booked> {
+    if !goes_booked(summary) { return .None }
+    match summary.next {
+        .Some(.Send { at, .. }) => .Some(mobile.bridge.Booked { at: .Some(at.at.to_f64()), turn: false })
+        .Some(.Land { after, turn, .. }) => {
+            let title: Option<str> = .None
+            for one in all { if one.id == after { title = one.title.clone() } }
+            .Some(mobile.bridge.Booked { after: title, turn: turn == .Some(true) })
+        }
+        _ => .None
+    }
+}
+
+/// The waiting messages `next` names the time of, in the queue's order (the web's `bookedNext`): a Continue goes alone.
+priv fn going_first(summary: mobile.wire.AgentSummary) -> Vec<mobile.wire.QueuedMessage> {
+    let going: Vec<mobile.wire.QueuedMessage> = []
+    let .Some(queue) = summary.queue else { return going }
+    for item in queue.items {
+        let named = match summary.next {
+            .Some(.Send { at, .. }) => item.until == .Some(at)
+            .Some(.Land { after, .. }) => item.after == .Some(after.clone())
+            _ => false
+        }
+        if !named { continue }
+        if item.continues == .Some(true) {
+            if going.is_empty() { return [item.clone()] }
+            continue
+        }
+        going.push(item.clone())
+    }
+    going
+}
+
+/// What Send now names to the sandbox; absent for one from before 2026-10, which books its queue whole and lets it go whole.
+pub fn booked_ids(summary: mobile.wire.AgentSummary) -> Option<Vec<str>> {
+    let .Some(queue) = summary.queue else { return .None }
+    let each = false
+    for item in queue.items { each = each || item.until is .Some(_) || item.after is .Some(_) }
+    if each { .Some([item.id.clone() for item in going_first(summary)]) } else { .None }
+}
+
 /// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that keeps failing the
-/// same way, or a spent allowance, is its conversation's to explain.
+/// same way, or a spent allowance, is its conversation's to explain. One that goes by itself has Send now instead.
 pub fn continues(summary: mobile.wire.AgentSummary) -> bool {
+    if goes_booked(summary) { return false }
     let .Some(press) = press(summary) else { return false }
     !(press.reason is .Limit) && way_out(summary) is .None
 }

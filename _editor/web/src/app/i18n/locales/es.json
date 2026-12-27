@@ -287,6 +287,7 @@
             "couldntSendLandRequest": "No se pudo enviar la solicitud de integración.",
             "askedToLand": "{name} pidió integrar esto",
             "couldntSendAgain": "No se pudo volver a enviar.",
+            "couldntSendNow": "No se pudo enviar ahora.",
             "couldntRename": "No se pudo cambiar el nombre del agente.",
             "sends": "se envía {at}",
             "scheduledMessages": "Mensajes",
