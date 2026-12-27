@@ -50,6 +50,7 @@ const synced = (entryId: string, machine: string): DeviceConnection => ({
     id: `device:${machine}`,
     entryId,
     title: machine,
+    mark: { icon: `linux` },
     detail: `Linux`,
     state: `live`,
     tone: `success`,

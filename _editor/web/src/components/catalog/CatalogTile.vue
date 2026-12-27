@@ -24,6 +24,8 @@ const { idle = false } = defineProps<{
     logo?: string | undefined;
     favicon?: string | undefined;
     icon?: string | undefined;
+    /** The glyph's own brand colour (an operating system's). */
+    tint?: string | undefined;
     art?: string | undefined;
     /** Present but not doing anything (blocked, nothing to install, switched off): the mark and the name go quiet together. */
     idle?: boolean;
@@ -62,6 +64,7 @@ const pressAttrs = () => {
                     :logo="logo"
                     :favicon="favicon"
                     :icon="icon"
+                    :tint="tint"
                     :idle="idle"
                 />
             </slot>

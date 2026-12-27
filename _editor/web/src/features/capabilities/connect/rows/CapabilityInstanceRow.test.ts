@@ -2,6 +2,7 @@
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import { DEVICE_AWAY_DETAIL } from "@intentic/sandbox-contract/schemas/hosts";
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { ConnectionState } from "../../../../models/capabilities/connections";
 import { mounting } from "../../../../testing/mounting";
@@ -28,6 +29,7 @@ const render = (status: CapabilitySummary[`status`], work?: RowWork): string =>
             entry: ENTRY,
             instance: { id: ENTRY.id, kind: ENTRY.kind, status, config: {} },
             state: STATE,
+            mark: { icon: `terminal` },
             facts: `+49 151 12345678`,
             open: false,
             work,
@@ -57,4 +59,24 @@ it("carries WhatsApp's own refusal rather than a green badge", () => {
 
 it(`answers no press while it is being taken away`, () => {
     expect(render({ state: `pending`, detail: `the token was refused` }, { kind: `remove`, words: `Removing…` })).toMatch(/<div[^>]*\binert\b/u);
+});
+
+// A computer that is away said so three times: its dot, its badge, and the daemon's sentence in a strip under the row.
+it(`says a computer is offline once, beside its own system's mark`, () => {
+    const el = mount(
+        CapabilityInstanceRow,
+        {
+            entry: { id: `windows`, kind: `device`, name: `Windows PC`, fields: [] } as unknown as CapabilityCatalogEntry,
+            instance: { id: `rog`, kind: `device`, status: { state: `pending`, detail: DEVICE_AWAY_DETAIL }, config: {} },
+            state: { label: `offline`, tone: `neutral`, rank: 2 } satisfies ConnectionState,
+            mark: { icon: `windows`, says: `Windows 11 Home` },
+            facts: ``,
+            open: false,
+        },
+        { plugins: [(app) => app.use(PrimeVue)] },
+    );
+    expect(el.textContent).toContain(`Offline`);
+    expect(el.textContent).not.toContain(DEVICE_AWAY_DETAIL);
+    expect(el.textContent).toContain(`Reconnect`);
+    expect(el.querySelector(`[role="img"]`)?.getAttribute(`aria-label`)).toBe(`Windows 11 Home, Offline`);
 });

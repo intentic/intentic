@@ -5,15 +5,17 @@ import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capab
 import { Button, ContextMenu, CopyButton, DisclosureRow, type IconName, Notice, type NoticeModel, StatusBadge } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
-import { type ConnectionState, rebuildStep, signsInByHand } from "../../../../models/capabilities/connections";
+import { type ConnectionState, detailSaidByRow, rebuildStep, signsInByHand } from "../../../../models/capabilities/connections";
 import { connectedLinks } from "../../../../models/capabilities/credentialGuide";
 import { type HubRowView, saveLabel } from "../../../../models/hub/connectionHub";
 import { useT } from "@intentic/ui/i18n";
-import StateDot from "../../../../parts/capabilities/StateDot.vue";
+import ConnectionMark from "../../../../parts/capabilities/ConnectionMark.vue";
 import { here, page } from "../../../../lib/routes/links";
 import { slotsOf } from "../../kinds/kindSlots";
-import { KIND_ICONS } from "../../../../models/capabilities/kinds/kindIcons";
+import type { ConnectionMark as Mark } from "../../model/connectionMarks";
 import type { RowWork } from "../../connectionActions";
+import { capitalized } from "../secrets/secretFacts";
+import ConnectionLine from "./ConnectionLine.vue";
 
 const t = useT();
 
@@ -24,7 +26,11 @@ const props = defineProps<{
     peer?: { readonly lastSeen?: number | undefined } | undefined;
     /** The state in the reader's words: read from the same place the Connected inventory reads it. */
     state: ConnectionState;
-    /** What this connection says about itself: a tunnel's address, a machine's OS, a database's host. */
+    /** What it is recognised by: its operating system, its brand, its browser. */
+    mark: Mark;
+    /** The icon of the site it is signed in to, over the mark. */
+    favicon?: string | undefined;
+    /** What this connection says about itself beyond its mark: a tunnel's address, a database's host. */
     facts: string;
     /** Its settings are open under it (the page's `edit`); the default slot is what they are. */
     open?: boolean;
@@ -79,19 +85,25 @@ const needsRebuild = computed(() => rebuildStep(props.entry.kind, props.instance
 
 // A code the daemon holds out to be typed elsewhere (WhatsApp's link-a-device) gets its own block, easy to find and
 // copy, rather than a line inside the row. The waiting sentence shares that block, so the reader knows one is coming.
-// A machine the roster knows more about than its stored status (up only through a distro) says that instead.
+// A machine the roster knows more about than its stored status (up only through a distro) says that instead; what the
+// row itself already says (offline, beside its Reconnect) is not said a second time under it.
 const pendingStep = computed(
-    () => props.state.note ?? (props.instance.status.state === `pending` && !needsRebuild.value ? props.instance.status.detail : undefined),
+    () =>
+        props.state.note ??
+        (props.instance.status.state === `pending` && !needsRebuild.value && !detailSaidByRow(props.entry.kind, props.instance)
+            ? props.instance.status.detail
+            : undefined),
 );
 const pairingCode = computed(() => props.instance.status.code);
 
 // A computer's access in the words of the form that sets it, so the row answers "what may the agent do there" closed.
 const access = computed(() => pairing.value?.access?.(props.entry, props.instance));
+const line = computed(() => [access.value, props.facts].filter((fact) => fact !== undefined && fact !== ``).join(` · `));
 
 // The row's one button, only where the reader has something to do: a connection that can't be used shows the way to
 // fix it; one that works shows nothing, its Reconnect moving into its open settings. A signed-in browser keeps the way
 // into it, since using it is what the row is for.
-const primary = computed<{ label: string; icon: IconName; run: () => void } | undefined>(() => {
+const primary = computed<{ label: string; icon?: IconName; run: () => void } | undefined>(() => {
     if (props.work !== undefined) {
         return undefined;
     }
@@ -101,7 +113,6 @@ const primary = computed<{ label: string; icon: IconName; run: () => void } | un
         }
         return {
             label: paired.value ? t(`ui.action.reconnect`) : t(`ui.action.connect`),
-            icon: KIND_ICONS[props.entry.kind],
             run: () => emit(`connect`),
         };
     }
@@ -159,15 +170,22 @@ const verbs = computed<Verb[]>(() => {
 <template>
     <!-- One on its way out answers nothing: a press on it would act on what is being taken down. -->
     <div :inert="work?.kind === `remove` || undefined" class="transition-opacity" :class="work?.kind === `remove` ? `opacity-60` : ``" :aria-busy="work !== undefined">
-        <DisclosureRow body="drawer" :open="open" @update:open="emit(`update:open`, $event)">
-            <!-- The state as a dot, where every list in the app puts one; its word joins the row's line only when it is not fine. -->
-            <template #lead>
-                <StateDot :tone="state.tone" :label="work?.words ?? state.label" :busy="work !== undefined || state.busy === true" />
+        <DisclosureRow body="drawer" lead="face" :open="open" @update:open="emit(`update:open`, $event)">
+            <!-- What it is, drawn, with its state on the corner; the state's word joins the row's line only when it is not fine. -->
+            <template #lead="{ mark: size }">
+                <ConnectionMark
+                    :mark="mark"
+                    :favicon="favicon"
+                    :name="instance.id"
+                    :size="size"
+                    :tone="state.tone"
+                    :label="capitalized(work?.words ?? state.label)"
+                    :busy="work !== undefined || state.busy === true"
+                />
             </template>
             <template #title>
                 <span class="flex min-w-0 items-center gap-2">
-                    <!-- Mono: an identifier the agent's skill/tools/env vars are named after, compared character by character. -->
-                    <span class="min-w-0 truncate font-mono">{{ instance.id }}</span>
+                    <span class="min-w-0 truncate">{{ instance.id }}</span>
                     <!-- What is happening to it now, or just did: beside the name, so the row keeps its height while it is said. -->
                     <span v-if="work" class="shrink-0 text-2xs font-normal text-muted" role="status">{{ work.words }}</span>
                     <StatusBadge v-else-if="landed" size="xs" variant="success" icon="check" :label="landed" class="ui-enter-fade shrink-0" role="status" />
@@ -178,16 +196,9 @@ const verbs = computed<Verb[]>(() => {
                     </span>
                 </span>
             </template>
-            <!-- What tells this connection apart, and for a computer what the agent may do there, on its own line. -->
-            <template v-if="facts || access || !healthy" #description>
-                <span class="flex min-w-0 items-center gap-x-3">
-                    <!-- Ellipsised, so a long value doesn't run under the row's button; the full value is one hover away. -->
-                    <span v-if="facts || access" class="truncate" v-tooltip.top.overflow="facts"
-                        ><span class="font-mono">{{ facts }}</span><template v-if="facts && access"> · </template>{{ access }}</span
-                    >
-                    <!-- Hidden, not gone, while a save settles whether it is still true: the row keeps its line. -->
-                    <StatusBadge v-if="!healthy" size="xs" :variant="state.tone" :label="state.label" class="shrink-0" :class="work ? `invisible` : ``" />
-                </span>
+            <!-- For a computer what the agent may do there, then what tells this connection apart. -->
+            <template v-if="line || !healthy" #description>
+                <ConnectionLine :state="healthy ? undefined : state" :facts="line" :settling="work !== undefined" />
             </template>
             <template v-if="links.length > 0 || primary" #control>
                 <div class="flex shrink-0 items-center gap-1">
@@ -202,7 +213,7 @@ const verbs = computed<Verb[]>(() => {
                         {{ link.label }} <Icon name="external-link" />
                     </a>
                     <Button v-if="primary" :label="primary.label" size="small" tier="quiet" @click="primary.run()">
-                        <template #icon><Icon :name="primary.icon" /></template>
+                        <template v-if="primary.icon" #icon><Icon :name="primary.icon" /></template>
                     </Button>
                 </div>
             </template>

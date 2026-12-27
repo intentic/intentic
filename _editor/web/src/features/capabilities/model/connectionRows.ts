@@ -6,7 +6,7 @@ import type { DeviceConnection } from "./deviceConnections";
 import { type ConnectionSources, rowFactsOf } from "./rowFacts";
 import { categoryLabel, entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
 import type { CatalogTile } from "./slices";
-import { entryIcon } from "../../../models/capabilities/tiles";
+import { connectionMark } from "./connectionMarks";
 import { t } from "@intentic/ui/i18n";
 
 export type { ConnectionSources } from "./rowFacts";
@@ -43,6 +43,7 @@ const searchedNames = (entry: CatalogTile[`entry`]): string => {
 export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, sources: ConnectionSources): ConnectionRow => {
     const state = liveState(tile.entry, instance, sources);
     const facts = tileRowFacts(tile.entry.kind, instance, sources);
+    const mark = connectionMark(tile.entry, instance, sources);
     // The roster's own word first, where it knows better than the stored status (a PC up only through its distro).
     const reason = state.note ?? instance.status.detail;
     // An unnamed connection took the tile's id; the tile is then the name, and the line below is free for facts.
@@ -54,8 +55,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
         about: entryDescription(tile.entry),
         entryId: tile.entry.id,
         id: instance.id,
-        logo: tile.entry.logo,
-        icon: entryIcon(tile.entry),
+        mark,
         detail: facts,
         state: state.label,
         tone: state.tone,
@@ -66,7 +66,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
         tell: state.vague === true ? reason : connectionTell(instance),
         category: tile.entry.category,
         rank: state.rank,
-        haystack: `${instance.id} ${searchedNames(tile.entry)} ${tile.entry.kind} ${facts}`.toLowerCase(),
+        haystack: `${instance.id} ${searchedNames(tile.entry)} ${tile.entry.kind} ${facts} ${mark.says ?? ``}`.toLowerCase(),
     };
 };
 
@@ -78,15 +78,14 @@ const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection): Conne
     about: entryDescription(tile.entry),
     entryId: tile.entry.id,
     id: device.id,
-    logo: tile.entry.logo,
-    icon: entryIcon(tile.entry),
+    mark: device.mark,
     detail: device.detail,
     state: device.state,
     tone: device.tone,
     note: device.note,
     category: tile.entry.category,
     rank: device.rank,
-    haystack: `${device.machine} ${searchedNames(tile.entry)} ${tile.entry.kind} ${device.detail}`.toLowerCase(),
+    haystack: `${device.machine} ${searchedNames(tile.entry)} ${tile.entry.kind} ${device.detail} ${device.mark.says ?? ``}`.toLowerCase(),
 });
 
 // Numbered names in the order a person counts them: `x-brand2` before `x-brand10`.

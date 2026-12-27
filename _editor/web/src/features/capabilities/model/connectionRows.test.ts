@@ -135,7 +135,7 @@ describe(`the Connected slice`, () => {
             about: ``,
             entryId: id,
             id,
-            icon: `bolt`,
+            mark: { icon: `bolt` },
             detail: ``,
             state: ``,
             tone: `neutral`,

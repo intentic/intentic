@@ -4,7 +4,8 @@
      rest of the list below the fold, so a category is only as wide as its tiles and small ones share a line. -->
 
 <script lang="ts">
-import type { IconName, StatusVariant } from "@intentic/ui";
+import type { StatusVariant } from "@intentic/ui";
+import type { ConnectionMark } from "../../model/connectionMarks";
 
 export interface CapabilityConnection {
     /** The name its owner typed, or the tile's own name if they never typed one (a singleton tile uses its id). */
@@ -17,8 +18,8 @@ export interface CapabilityConnection {
     readonly entryId: string;
     /** Distinguishes two connections that came from the same tile and would otherwise share a key. */
     readonly id: string;
-    readonly logo?: string;
-    readonly icon: IconName;
+    /** What it is recognised by: its operating system, its VPN's or browser's logo, else its tile's. */
+    readonly mark: ConnectionMark;
     /** What tells this one apart from another of the same tile: a host, an account, a database. May be empty. */
     readonly detail: string;
     /** The state in the reader's words ("ready", "offline", "needs sign-in"), and the tint it earns. */
@@ -91,9 +92,10 @@ const lineOf = (row: CapabilityConnection): string =>
                             v-for="row in group.rows"
                             :key="`${row.entryId}:${row.id}`"
                             :name="row.title"
-                            :logo="row.logo"
+                            :logo="row.mark.logo"
                             :favicon="icons.get(row.id)"
-                            :icon="row.icon"
+                            :icon="row.mark.icon"
+                            :tint="row.mark.tint"
                             :idle="resting(row)"
                             @click="emit(`open`, row.entryId, row.id)"
                         >

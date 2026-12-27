@@ -5,11 +5,9 @@ import {
     Button,
     DisclosureRow,
     formatElapsed,
-    type IconName,
     Notice,
     type NoticeModel,
     RowGroup,
-    RowNote,
     StatusBadge,
     type StatusVariant,
     ui,
@@ -17,9 +15,13 @@ import {
 import { messageOr, noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import ConnectionMark from "../../parts/capabilities/ConnectionMark.vue";
 import { useOperations } from "../../workbench/operations/operations";
 import { here, page } from "../../lib/routes/links";
 import type { RowWork } from "./connectionActions";
+import ConnectionLine from "./connect/rows/ConnectionLine.vue";
+import { capitalized } from "./connect/secrets/secretFacts";
+import { type ConnectionMark as Mark, vpnProvider } from "./model/connectionMarks";
 import { type LinkKind, type LinkOf, useLiveLinks } from "../../models/sandbox/devices/useLiveLinks";
 
 // Rows come from the capability list, not the live read, which can lag or fail on its own: a row exists before its link.
@@ -30,6 +32,8 @@ const props = defineProps<{
     kind: K;
     /** This card's capabilities of that kind: what exists, and what each is called. */
     instances: readonly CapabilitySummary[];
+    /** What each is recognised by: its VPN's own logo, else the tile's glyph. */
+    markOf: (instance: CapabilitySummary) => Mark;
     /** The one whose settings are open under it (the page's `edit`); the `settings` slot is what they are. */
     openId?: string | undefined;
     /** What the page is doing to one now, what just landed on it, and why one it was asked to remove is still here. */
@@ -56,26 +60,25 @@ interface KindSpec<L> {
     // A live state that breaks a promise the card makes; outranks every other note.
     readonly drifted: (link: L) => boolean;
     readonly variant: (link: L) => StatusVariant;
-    readonly icon: (link: L | undefined) => IconName;
-    // Live facts lead over stored ones: an open link starts with where it is, a resting one with what it would open.
+    // At most three, and none the row's mark already says: an open link starts with where it is, a resting one says what
+    // it would open.
     readonly facts: (instance: CapabilitySummary, link: L | undefined) => (string | undefined)[];
-    readonly caption: (links: readonly L[]) => string | undefined;
     // A gateway that can ask for a one-time code in its failure.
     readonly otp: boolean;
 }
 
 // "14m" / "3h 20m" / "2d 4h": a duration, not an age, so no "ago"; counted in whole minutes, since a link's row does
-// not tick and a seconds figure would be stale the moment it drew.
-const uptime = (since: number | undefined): string | undefined =>
-    since === undefined ? undefined : formatElapsed(Math.floor((Date.now() - since) / 60_000) * 60);
+// not tick and a seconds figure would be stale the moment it drew. Nothing in its first minute.
+const uptime = (since: number | undefined): string | undefined => {
+    const minutes = since === undefined ? 0 : Math.floor((Date.now() - since) / 60_000);
+    return minutes === 0 ? undefined : formatElapsed(minutes * 60);
+};
 
 // Config is an open record, not a typed link config, so each value is read defensively.
 const text = (instance: CapabilitySummary, key: string): string | undefined => {
     const value = instance.config[key];
     return typeof value === `string` && value !== `` ? value : undefined;
 };
-
-const PROVIDER_LABEL: Record<VpnLink[`provider`], string> = { wireguard: `WireGuard`, fortinet: `FortiGate SSL-VPN`, ipsec: `IPsec`, tailscale: `Tailscale` };
 
 const access = (writable: boolean): string => (writable ? t(`common.netdiskMounts.readWrite`) : t(`common.netdiskMounts.readOnly`));
 
@@ -94,27 +97,19 @@ const SPECS: { readonly [P in LinkKind]: KindSpec<LinkOf[P]> } = {
         drifted: () => false,
         variant: (link) =>
             link.state === `connected` ? `success` : link.state === `failed` ? `danger` : link.state === `connecting` ? `info` : `neutral`,
-        icon: (link) => (link?.state === `connected` ? `vpn` : `globe`),
         facts: (instance, link) => {
-            const provider = link?.provider ?? text(instance, `provider`);
-            return [
-                ...(link === undefined
-                    ? []
-                    : [
-                          link.address,
-                          // Full-tunnel is named, since 0.0.0.0/0 is the most consequential thing a VPN can do here.
-                          link.routes.includes(`0.0.0.0/0`) ? t(`capabilities.words.allTraffic`) : link.routes.length > 0 ? link.routes.join(`, `) : undefined,
-                          link.interface,
-                          uptime(link.since),
-                      ]),
-                provider !== undefined && provider in PROVIDER_LABEL ? PROVIDER_LABEL[provider as VpnLink[`provider`]] : provider,
-                link?.gateway ?? text(instance, `gateway`),
-            ];
+            if (link?.state === `connected`) {
+                return [
+                    // Full-tunnel is named, since 0.0.0.0/0 is the most consequential thing a VPN can do here.
+                    link.routes.includes(`0.0.0.0/0`) ? t(`capabilities.words.allTraffic`) : link.routes.length > 0 ? link.routes.join(`, `) : undefined,
+                    link.address,
+                    uptime(link.since),
+                ];
+            }
+            // The provider is the mark's to say, but for the one with no logo of its own.
+            const provider = vpnProvider(instance);
+            return [provider?.logo === undefined ? provider?.name : undefined, link?.gateway ?? text(instance, `server`)];
         },
-        caption: (links) =>
-            links.some((link) => link.state === `connected`)
-                ? t(`common.vpnConnections.routesCaption`)
-                : undefined,
         otp: true,
     },
     netdisk: {
@@ -130,18 +125,15 @@ const SPECS: { readonly [P in LinkKind]: KindSpec<LinkOf[P]> } = {
         auto: (link) => link.autoMount,
         drifted: (link) => link.state === `mounted` && link.writable === true && link.access === `read`,
         variant: (link) => (link.state === `mounted` ? `success` : `neutral`),
-        icon: (link) => (link?.state === `mounted` ? `network-drive` : `database`),
         facts: (instance, link) => {
             const server = text(instance, `server`);
-            return [
-                ...(link?.state === `mounted`
-                    ? [link.mountPoint, access(link.writable === true), uptime(link.since)]
-                    : [access(link === undefined ? text(instance, `access`) === `readwrite` : link.access === `readwrite`)]),
-                link?.target ?? (server === undefined ? undefined : `//${server}/${text(instance, `share`) ?? ``}`),
-            ];
+            return link?.state === `mounted`
+                ? [access(link.writable === true), link.mountPoint, uptime(link.since)]
+                : [
+                      access(link === undefined ? text(instance, `access`) === `readwrite` : link.access === `readwrite`),
+                      link?.target ?? (server === undefined ? undefined : `//${server}/${text(instance, `share`) ?? ``}`),
+                  ];
         },
-        caption: (links) =>
-            links.some((link) => link.state === `mounted` && link.writable === true) ? t(`common.netdiskMounts.agentCanWriteCaption`) : undefined,
         otp: false,
     },
 };
@@ -189,6 +181,9 @@ const otp = ref(``);
 
 interface LinkRow {
     readonly id: string;
+    readonly mark: Mark;
+    /** Its live state's tone and word; a link not read yet is drawn as resting. */
+    readonly state: { readonly tone: StatusVariant; readonly label: string };
     /** ONE truncated line, the whole value one hover away. */
     readonly facts: string;
     /** The one thing worth a second line under this row: rebuild whenever true, auto only while resting. */
@@ -219,6 +214,8 @@ const rows = computed<LinkRow[]>(() =>
         const facts = spec.value.facts(instance, link).filter((fact): fact is string => fact !== undefined && fact !== ``);
         return {
             id: instance.id,
+            mark: props.markOf(instance),
+            state: { tone: link === undefined ? `neutral` : spec.value.variant(link), label: link?.state ?? t(`ui.status.loading`) },
             facts: facts.join(` · `),
             note: noteOf(link),
             link,
@@ -267,8 +264,6 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
 <template>
     <RowGroup :label="spec.group()">
         <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
-        <!-- What the live links mean for the agent, said on the group's surface rather than beside its header. -->
-        <RowNote v-if="spec.caption(links) !== undefined" :label="spec.caption(links)" />
         <!-- The links stay listed: this says the live half is missing, not the capabilities. -->
         <Notice v-if="listNotice" :of="listNotice" class="m-4" />
         <!-- A link being added, as the open row it will become, above the ones that exist. -->
@@ -282,30 +277,27 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
             :class="row.work?.kind === `remove` ? `opacity-60` : ``"
             :aria-busy="row.work !== undefined"
         >
-            <DisclosureRow body="drawer" :icon="spec.icon(row.link)" :open="openId === row.id" @update:open="emit(`toggle`, row.id, $event)">
+            <DisclosureRow body="drawer" lead="face" :open="openId === row.id" @update:open="emit(`toggle`, row.id, $event)">
+                <!-- What it is, drawn, with the link's live state on the corner. -->
+                <template #lead="{ mark: size }">
+                    <ConnectionMark
+                        :mark="row.mark"
+                        :name="row.id"
+                        :size="size"
+                        :tone="row.state.tone"
+                        :label="row.work?.words ?? capitalized(row.state.label)"
+                        :busy="row.work !== undefined || busy(row.id)"
+                    />
+                </template>
                 <template #title>
                     <span class="flex min-w-0 items-center gap-2">
                         <span class="min-w-0 truncate">{{ row.id }}</span>
-                        <span v-if="row.work" class="flex shrink-0 items-center gap-1 text-2xs font-normal text-muted" role="status">
-                            <Icon name="spinner" spin class="text-info" />{{ row.work.words }}
-                        </span>
+                        <span v-if="row.work" class="shrink-0 text-2xs font-normal text-muted" role="status">{{ row.work.words }}</span>
                         <StatusBadge v-else-if="row.landed" size="xs" variant="success" icon="check" :label="row.landed" class="ui-enter-fade shrink-0" role="status" />
                     </span>
                 </template>
-                <!-- Status rides the row's line after its facts, as elsewhere in the app, not beside the controls, which have the
-                     least space to spare. The facts ellipsise rather than wrap, or three routes would push it under the row's button. -->
                 <template v-if="row.facts || row.link" #description>
-                    <span class="flex min-w-0 items-center gap-x-3">
-                        <span v-if="row.facts" class="truncate font-mono" v-tooltip.top.overflow="row.facts">{{ row.facts }}</span>
-                        <StatusBadge
-                            v-if="row.link"
-                            size="xs"
-                            class="shrink-0"
-                            :variant="spec.variant(row.link)"
-                            :label="row.link.state"
-                            v-tooltip.top="row.link.detail"
-                        />
-                    </span>
+                    <ConnectionLine :state="row.link === undefined || row.state.tone === `success` ? undefined : row.state" :facts="row.facts" />
                 </template>
                 <!-- No button until the link arrives; guessing open vs close from stored config risks the wrong link. -->
                 <template v-if="row.link" #control>

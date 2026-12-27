@@ -19,6 +19,8 @@ const { idle = false, headed = false } = defineProps<{
     description?: string | undefined;
     logo?: string | undefined;
     icon?: string | undefined;
+    /** The glyph's own brand colour (an operating system's). */
+    tint?: string | undefined;
     art?: string | undefined;
     idle?: boolean;
 }>();
@@ -39,7 +41,7 @@ const emit = defineEmits<{ back: [] }>();
                 <slot name="lead" />
 
                 <div class="mb-4 flex items-center gap-3">
-                    <BrandMark :size="32" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+                    <BrandMark :size="32" :name="name" :art="art" :logo="logo" :icon="icon" :tint="tint" :idle="idle" />
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
                             <span v-if="!headed" class="min-w-0 break-words font-medium" :class="idle ? `text-muted` : `text-content`"

@@ -22,7 +22,7 @@ let app: App | undefined;
 const mount = (): HTMLElement => {
     const instance = { id: `office`, kind: `vpn` as const, status: { state: `active` as const }, config: {}, secrets: [] };
     const plugin = (made: App): void => void (app = made.use(PrimeVue).component(`RouterLink`, RouterLinkStub));
-    return mountHere(LiveLinkRows, { kind: `vpn`, instances: [instance] }, { plugins: [plugin] });
+    return mountHere(LiveLinkRows, { kind: `vpn`, instances: [instance], markOf: () => ({ icon: `vpn` }) }, { plugins: [plugin] });
 };
 const buttonNamed = (el: HTMLElement, words: string): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === words);

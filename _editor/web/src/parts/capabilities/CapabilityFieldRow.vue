@@ -29,8 +29,8 @@ const { field, values } = defineProps<{
     note?: string | undefined;
     /** What a config blob was read as (WireGuard), warning when it is recognisably broken. */
     summary?: ConfSummary | undefined;
-    /** Where what this box takes is made, on a pane too narrow for the column that otherwise says it (above @3xl it is hidden). */
-    link?: { readonly url: string; readonly label: string } | undefined;
+    /** Where what this box takes is made. `narrow`: only on a pane too narrow for the column that otherwise says it (above @3xl it is hidden). */
+    link?: { readonly url: string; readonly label: string; readonly narrow: boolean } | undefined;
 }>();
 
 const emit = defineEmits<{ edited: []; pasted: [event: ClipboardEvent]; left: []; fix: [] }>();
@@ -114,7 +114,8 @@ const pickConnection = (event: Event): void => {
                 :href="link.url"
                 target="_blank"
                 rel="noreferrer"
-                class="float-right inline-flex items-center gap-1 font-normal text-link hover:underline @3xl:hidden"
+                class="float-right inline-flex items-center gap-1 font-normal text-link hover:underline"
+                :class="link.narrow ? `@3xl:hidden` : ``"
             >
                 {{ link.label }} <Icon name="external-link" class="text-2xs" />
             </a>

@@ -1,7 +1,8 @@
 <!-- ChoiceRows: one answer of a few, each a row with its title over one line of what it means, the pick inked (its title heavier) with a
      filled check. For the answer a surface is ABOUT, the kind that changes how something behaves, on a surface that IS
      that question (a sandbox's Hands-off / Hands-on in its dialog and popover, a computer's Full control / Observe on its
-     card), where the reader needs the line under each title to choose. Not on a settings page of row groups: there an
+     card), where the reader needs the line under each title to choose, or sees what each does drawn right below (the
+     computer's grants). Not on a settings page of row groups: there an
      answer is a row's control like every setting beside it, the pick's line as the row's description (the guardrails'
      Comfort / Secure, the Privacy shield's Off / Watch / On); tiles there were rejected twice as unlike every other
      block (2026-12-15). A SegmentedControl's pills are for how a surface is SHOWN (Simple / Advanced, Preview / Source,

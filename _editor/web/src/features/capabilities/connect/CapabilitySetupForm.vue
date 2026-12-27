@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import type { CapabilityCatalogEntry, AddCapabilityInput } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
+import { isPeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { REVIEW_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { type AgentRunChoice, Button, LeaveAsk, Notice, type NoticeModel, ui } from "@intentic/ui";
@@ -123,7 +124,9 @@ const startAudit = (on: AgentRunChoice | undefined): void => void startAgent(aud
 
 // An open connection that works and is as it was stored has nothing to save: the press comes once a value changes, or
 // when the connection is not working, where saving it again is how it is retried.
-const offersSave = computed(() => editing === undefined || changed.value || editing.status.state !== `active`);
+// A computer, a browser or a phone that is away is not brought back by saving it: its row's Reconnect is the way.
+const waitsOnPeer = computed(() => isPeerKind(entry.kind) && editing?.status.state === `pending`);
+const offersSave = computed(() => editing === undefined || changed.value || (editing.status.state !== `active` && !waitsOnPeer.value));
 // Cancel throws away what was typed: offered by a new connection's row, and by an open one once something changed.
 const offersCancel = computed(() => cancellable && (editing === undefined || changed.value));
 // A test is of what is stored: once an answer changed, the save asks the service itself.
@@ -161,11 +164,12 @@ watch(
     { flush: `post` },
 );
 
-// Where the credential is made, beside the box that takes it, on a pane too narrow for the side column that leads with it.
+// Where the credential is made, beside the box that takes it: wherever the side column that leads with it is not there,
+// on a narrow pane and over a connection that exists.
 const credentialBox = computed(() => mainFields(entry).find((field) => field.secret === true)?.key);
 const credentialLink = computed(() => {
     const url = guideTokenUrl(entry, values);
-    return url === undefined ? undefined : { url, label: entryGuide(entry)?.linkLabel ?? t(`capabilities.credentialGuide.createToken`) };
+    return url === undefined ? undefined : { url, narrow: editing === undefined, label: entryGuide(entry)?.linkLabel ?? t(`capabilities.credentialGuide.createToken`) };
 });
 </script>
 

@@ -10,13 +10,13 @@ import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { Section, ToggleSwitch, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, useId } from "vue";
+import { computed, inject, ref, useId } from "vue";
 import { inlineField } from "../../../../models/capabilities/form";
 import { deviceSwitchGlyph } from "../../../../models/sandbox/devices/deviceSwitches";
 import CapabilityFieldRow from "../../../../parts/capabilities/CapabilityFieldRow.vue";
 import FieldHint from "../../../../parts/capabilities/FieldHint.vue";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
-import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
+import { PAGE_DETAIL, useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 import GuardrailItemPicker from "../../../../parts/sandbox/GuardrailItemPicker.vue";
 import type { CapabilityForm } from "../../capabilityForm";
 import { type HostAccessGroup, hostAccessGroups, rootsLine } from "../../model/hostAccess";
@@ -39,6 +39,7 @@ const { values, hostPresetOptions, applyHostPreset, fieldAlarm, fieldQuiet, fiel
 // One choice for every computer's card, kept in this browser like a Tools section's.
 const level = useDetailLevel(`computer-access`);
 const advanced = computed(() => level.value === `advanced`);
+const paged = inject(PAGE_DETAIL, undefined) !== undefined;
 
 const layout = computed(() => hostAccessGroups(form.mainFields(entry), values));
 const preset = computed({
@@ -72,8 +73,9 @@ const adminOn = computed(() => values[`admin`] === `on`);
 </script>
 
 <template>
-    <Section :label="t(`capabilities.hostAccess.title`)" data-host-access>
-        <template #actions><DetailSwitch v-model="level" :label="t(`capabilities.hostAccess.title`)" /></template>
+    <!-- Under a page with a Simple | Advanced switch of its own, this section draws none and its heading would stand alone. -->
+    <Section :label="paged ? undefined : t(`capabilities.hostAccess.title`)" data-host-access>
+        <template v-if="!paged" #actions><DetailSwitch v-model="level" :label="t(`capabilities.hostAccess.title`)" /></template>
         <div class="flex flex-col divide-y divide-line">
             <section
                 v-for="group in layout.groups"
@@ -101,7 +103,6 @@ const adminOn = computed(() => values[`admin`] === `on`);
                     v-model="preset"
                     :options="hostPresetOptions"
                     :labelled-by="`${headId}-${group.key}`"
-                    :advanced="advanced"
                     @custom="level = `advanced`"
                 />
 

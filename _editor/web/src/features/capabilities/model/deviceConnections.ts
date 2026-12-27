@@ -1,8 +1,10 @@
 import { type Device, machinesOf } from "@intentic/sandbox-contract/schemas/devices";
+import { environmentName } from "@intentic/sandbox-contract/schemas/hosts";
 import type { StatusVariant } from "@intentic/ui";
-import { hostEntry, osLabel } from "../../../models/sandbox/devices/deviceFacts";
+import { hostEntry, osLabel, osMark } from "../../../models/sandbox/devices/deviceFacts";
 import { deviceState, deviceTone } from "../../../models/sandbox/devices/deviceRows";
 import { t } from "@intentic/ui/i18n";
+import { type ConnectionMark, isOwnGlyph } from "./connectionMarks";
 
 // Machines this sandbox can see that no capability tile accounts for. A device arrives through either of two doors:
 // a `host` capability, which is a tile, and a desktop-sync enrollment, which deliberately is not — a laptop syncing
@@ -19,7 +21,9 @@ export interface DeviceConnection {
     /** The tile this machine belongs on, which is also where connecting it happens. */
     readonly entryId: string;
     readonly title: string;
-    /** What tells it apart from another machine: its OS, and its hostname where that differs from its name. */
+    /** Its operating system, as the Devices board draws it. */
+    readonly mark: ConnectionMark;
+    /** What tells it apart where its mark does not: an OS nobody draws, and its hostname where that differs from its name. */
     readonly detail: string;
     /** Read from the same rules the Devices board reads, so the two screens cannot disagree about one machine. */
     readonly state: string;
@@ -48,7 +52,7 @@ const RANKS: Readonly<Record<string, number>> = { danger: 0, warning: 1, neutral
 // The one line under the name. Hostname is added only where it differs, since repeating the row's own name teaches
 // nothing and costs the line its width.
 const detailOf = (device: Device): string => {
-    const os = osLabel(device);
+    const os = isOwnGlyph(osMark(device).icon) ? undefined : osLabel(device);
     const hostname = device.report?.hostname;
     const named = hostname !== undefined && hostname.toLowerCase() !== device.label.toLowerCase() ? hostname : undefined;
     return [os, named].filter((part) => part !== undefined && part !== ``).join(` · `);
@@ -75,6 +79,7 @@ export const deviceConnections = (devices: readonly Device[], readAt: number): D
                 id: deviceConnectionId(device.label),
                 entryId,
                 title: device.label,
+                mark: { ...osMark(device), says: osLabel(device) },
                 detail: detailOf(device),
                 state: deviceState(device, readAt),
                 tone,
@@ -87,9 +92,14 @@ export const deviceConnections = (devices: readonly Device[], readAt: number): D
     });
 
 // What a connected device's row says when it is one side of a PC connected through several doors (Windows and the
-// WSL distros on it): the other doors, by the ids their tools are named after. Undefined for a machine of one door.
+// WSL distros on it): the other doors, by the ids their tools are named after, and a distro of this very card by its own
+// name, since the rest of its id is the name of the row. Undefined for a machine of one door.
 export const sameMachineNote = (devices: readonly Device[], id: string): string | undefined => {
     const machine = machinesOf(devices).find((candidate) => candidate.environments.some((environment) => environment.hostId === id));
     const others = (machine?.environments ?? []).filter((environment) => environment.hostId !== undefined && environment.hostId !== id);
-    return others.length === 0 ? undefined : t(`capabilities.deviceConnections.onePcWith`, { hosts: others.map((environment) => environment.hostId).join(`, `) });
+    const own = `${id}::`;
+    const named = (hostId: string): string => (hostId.startsWith(own) ? environmentName(hostId.slice(own.length)) : hostId);
+    return others.length === 0
+        ? undefined
+        : t(`capabilities.deviceConnections.onePcWith`, { hosts: others.map((environment) => named(environment.hostId ?? ``)).join(`, `) });
 };

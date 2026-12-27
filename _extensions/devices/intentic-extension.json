@@ -15,16 +15,16 @@
                 "kind": "device",
                 "catalog": {
                     "name": "Windows PC",
-                    "icon": "desktop",
+                    "icon": "windows",
                     "description": "Your Windows PC, shell, files, screen.",
                     "category": "devices",
-                    "hint": "The name is how you both refer to it (\"check the logs on my-laptop\"). Adding hands you a one-liner to run there. An Android phone or Wear OS watch plugged into it, or paired over wireless debugging, is driven through it too.",
+                    "hint": "An Android phone or Wear OS watch plugged into it, or paired over wireless debugging, is driven through it too.",
                     "guide": {
                         "steps": [
-                            "Add the device here: a one-time command appears straight away, and `Connect` on its card brings it back later.",
-                            "Run it in `PowerShell` on that device: it installs a small agent.",
-                            "Nothing is opened on your network: the connection is outbound, so no port forwarding and no VPN.",
-                            "Revoke any time from this card; `intentic-machine device uninstall` removes the agent."
+                            "Name it and add it: a one-time command appears.",
+                            "Run that in `PowerShell` on the PC: it installs a small agent.",
+                            "It dials out, so nothing is opened on your network.",
+                            "Revoke it here any time; `intentic-machine device uninstall` removes the agent."
                         ]
                     }
                 },
@@ -39,13 +39,13 @@
                     "logo": "linux",
                     "description": "Your Linux PC, shell, files, desktop.",
                     "category": "devices",
-                    "hint": "The name is how you both refer to it (\"run the tests on my-desktop\"). Adding hands you a one-liner to run there. An Android phone or Wear OS watch plugged into it, or paired over wireless debugging, is driven through it too.",
+                    "hint": "An Android phone or Wear OS watch plugged into it, or paired over wireless debugging, is driven through it too.",
                     "guide": {
                         "steps": [
-                            "Add the device here: a one-time command appears straight away, and `Connect` on its card brings it back later.",
-                            "Run it in a terminal on that device: it installs a small agent.",
-                            "Nothing is opened on your network: the connection is outbound, so no port forwarding and no VPN.",
-                            "Revoke any time from this card; `intentic-machine device uninstall` removes the agent."
+                            "Name it and add it: a one-time command appears.",
+                            "Run that in a terminal on the PC: it installs a small agent.",
+                            "It dials out, so nothing is opened on your network.",
+                            "Revoke it here any time; `intentic-machine device uninstall` removes the agent."
                         ]
                     }
                 },

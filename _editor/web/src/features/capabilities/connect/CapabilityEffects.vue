@@ -4,7 +4,6 @@ import type { CapabilityEffect } from "@intentic/capability-catalog";
 import type { IconName, TooltipValue } from "@intentic/ui";
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
-import { grantList } from "../../../models/capabilities/grants";
 
 const t = useT();
 
@@ -105,11 +104,10 @@ const DESCRIBE: Describers = {
     // Names the passkey as well as the profile, since a stored security key is a bigger thing to hold than a session
     // cookie; both are removed together.
     profile: (effect) => ({ icon: `globe`, label: t(`capabilities.capabilityEffects.keepsLoggedInBrowser`, { platform: effect.platform }) }),
-    // Reaches outside the sandbox: warned, and states the actual verbs granted on the user's device.
+    // Reaches outside the sandbox: warned. Which verbs are the form's own switches, drawn beside this line.
     machine: (effect) => ({
         icon: `desktop`,
         label: t(`capabilities.capabilityEffects.machine`, {
-            grants: grantList(effect.grants),
             platform: effect.platform === `windows` ? `Windows` : `Linux`,
         }),
         warn: true,
@@ -119,7 +117,6 @@ const DESCRIBE: Describers = {
     "own-browser": (effect) => ({
         icon: `globe`,
         label: t(`capabilities.capabilityEffects.ownBrowser`, {
-            grants: grantList(effect.grants),
             browser: effect.platform === `edge` ? `Edge` : `Chrome`,
         }),
         warn: true,
@@ -128,7 +125,7 @@ const DESCRIBE: Describers = {
     // know before agreeing to this.
     "own-phone": (effect) => ({
         icon: `mobile`,
-        label: t(`capabilities.capabilityEffects.ownPhone`, { grants: grantList(effect.grants) }),
+        label: t(`capabilities.capabilityEffects.ownPhone`),
         warn: true,
     }),
     // Named, not warned: pointing at a server is the point of this capability (as often a private choice, like a local

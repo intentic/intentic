@@ -20,6 +20,7 @@ const ROG: DeviceConnection = {
     id: `device:rog`,
     entryId: `linux`,
     title: `rog`,
+    mark: { icon: `linux` },
     detail: `Linux`,
     state: `live`,
     tone: `success`,

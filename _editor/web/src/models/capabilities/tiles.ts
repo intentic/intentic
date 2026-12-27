@@ -3,6 +3,7 @@ import { contributionDiscriminator } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { IconName } from "@intentic/ui";
+import { type OsMark, osMarkOf } from "@intentic/ui/device-machine";
 import { isIconName } from "@intentic/ui/icons";
 import { t } from "@intentic/ui/i18n";
 import { entryDescription, entryHint, entryName, withFieldsOnDemand, withFieldWords } from "./catalogCopy";
@@ -32,6 +33,21 @@ export const CATEGORY_ICONS: Readonly<Record<CapabilityCategory, IconName>> = {
 // initials, since the kind is always known.
 export const entryIcon = (entry: CapabilityCatalogEntry): IconName =>
     entry.icon !== undefined && isIconName(entry.icon) ? entry.icon : kindIcon(entry.kind);
+
+/** What a tile or a connection is recognised by, as <BrandMark> draws it. */
+export interface CapabilityMark {
+    readonly logo?: string | undefined;
+    readonly icon: string;
+    /** The glyph's own brand colour, for an operating system's, which the app draws itself. */
+    readonly tint?: string | undefined;
+}
+
+// A computer's tile wears its operating system, in that system's colour, as the Devices board draws the same machine;
+// every other tile its brand's logo over the glyph above.
+export const entryMark = (entry: CapabilityCatalogEntry): CapabilityMark => {
+    const os: OsMark | undefined = entry.kind === `device` ? osMarkOf([], { platform: entry.id }) : undefined;
+    return os?.tint === undefined ? { logo: entry.logo, icon: entryIcon(entry) } : os;
+};
 
 // Tiles the enabled extensions contribute, first declaration of a kind+id winning (contributionRegistry's
 // precedent). Enabled, not installed: a switched-off extension still lists so its switch is reachable, but its

@@ -9,7 +9,7 @@ import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
 import type { ConnectRun } from "../../../models/capabilities/connect/connectRun";
-import { entryIcon } from "../../../models/capabilities/tiles";
+import { entryMark } from "../../../models/capabilities/tiles";
 import type { useCapabilityCatalog } from "../capabilityCatalog";
 import { paneScroll, PHONE_FILTER_FLOOR } from "../phoneScreens";
 import CapabilityConnections from "./connected/CapabilityConnections.vue";
@@ -79,8 +79,7 @@ const filterable = computed(
                             :key="tile.entry.id"
                             :name="entryName(tile.entry)"
                             :description="entryDescription(tile.entry)"
-                            :logo="tile.entry.logo"
-                            :icon="entryIcon(tile.entry)"
+                            v-bind="entryMark(tile.entry)"
                             @click="emit(`pick`, tile.entry)"
                         >
                             <template #marks>

@@ -53,6 +53,8 @@ export const useTileDraft = ({ selected, editing, adding, instances, making, sav
         // Add starts another; a new row already open, or the note that offers connecting again, has the one press there is.
         offersAdd: computed(() => !draftOpen.value && removedHere.value === undefined),
         formOpen: computed(() => draftOpen.value || editing.value !== undefined || singleton.value),
+        // A connection is being made here, the one time what it needs and what it adds is news.
+        addingHere: computed(() => editing.value === undefined && (draftOpen.value || singleton.value)),
         contextOpen,
         // Read whole under the form of a first connection, the one time all of it is news.
         contextWhole: computed(() => newForm.value && instances.value.length === 0),

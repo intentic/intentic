@@ -16,7 +16,7 @@ import {
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { isPeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { CapabilityKind, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type ComponentPublicInstance, computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import LiveLinkRows from "./LiveLinkRows.vue";
@@ -55,9 +55,10 @@ import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useCapabilityIcons } from "../../models/capabilities/useCapabilityIcons";
 import { type RowWork, useConnectionActions } from "./connectionActions";
 import { entryDescription, entryName } from "../../models/capabilities/catalogCopy";
+import { type ConnectionMark, connectionMark } from "./model/connectionMarks";
 import type { ConnectionSources } from "./model/connectionRows";
 import { deviceConnections } from "./model/deviceConnections";
-import { catalogEntries, entryIcon } from "../../models/capabilities/tiles";
+import { catalogEntries, entryMark } from "../../models/capabilities/tiles";
 import { addsUnderWay, settledOnes, withOnesUnderWay } from "../../models/capabilities/connect/savesUnderWay";
 import { useSetupWalk } from "./setupWalk";
 import { useTileHub, useTilePane } from "./tilePane";
@@ -190,8 +191,8 @@ const activeScope = computed(() =>
 // An extension's git install (an intentic extension, a Claude plugin) is added from Sandbox ▸ Extensions, which lists
 // it, so its page goes back there rather than to a slice of the catalog that does not list it.
 const installsExtension = computed(() => selected.value !== undefined && isExtensionKind(selected.value.kind));
-// A git install's tile is an extension's, which no slice of this page describes or lists.
-const sliceWords = computed(() => (onDevices.value || installsExtension.value ? `` : sliceDescription.value));
+// What the slice is for, over its tiles alone: an open tile says what it is itself.
+const sliceWords = computed(() => (onDevices.value || tile.value !== `` ? `` : sliceDescription.value));
 const railActive = computed(() => (installsExtension.value ? `` : activeScope.value.key));
 // The rail's pick as the address spells it (`` for none, which the page resolves to All): the Devices row
 // goes to the board's own address, and any other row from there comes back to this page's, with that slice in its query.
@@ -292,7 +293,7 @@ const { profileVisible, openBrowser, startAgentLogin, openPairing, removePairedA
 const { dialog: pairingDialog, handOff } = pairing;
 const siteIcons = useCapabilityIcons(
     capabilities,
-    computed(() => showingConnections.value || profileVisible.value),
+    computed(() => showingConnections.value || profileVisible.value || selectedInstances.value.length > 0),
 );
 const profileWindow = useProfileWindow(pairing, selected, siteIcons);
 const saving = useCapabilitySubmit({
@@ -395,8 +396,10 @@ const liveKind = computed(() => slotsOf(selected.value?.kind).liveLinks);
 const headerExtra = computed(() =>
     slotsOf(selected.value?.kind).headerExtra?.({ publishedCount: publishedCount.value, verifiedCount: verifiedCount.value }),
 );
-const { draftOpen, draftRun, draftName, connecting, removedHere, offersAdd, formOpen, unseenRun, contextOpen, contextWhole, contextEffects, hasContext } =
+const { draftOpen, draftRun, draftName, connecting, removedHere, offersAdd, formOpen, addingHere, unseenRun, contextOpen, contextWhole, contextEffects, hasContext } =
     useTileDraft({ selected, editing, adding, instances: selectedInstances, making, saving, savedName, effects: liveEffects, gone: news.gone });
+// What a row of the open tile is recognised by.
+const markOf = (instance: CapabilitySummary): ConnectionMark => (selected.value === undefined ? { icon: `plug` } : connectionMark(selected.value, instance, sources.value));
 // The form under the new connection's row, and the one inside the open connection's own.
 const draftForm = computed(() => ({
     ...formProps.value,
@@ -477,8 +480,7 @@ onBeforeUnmount(() => {
                         :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
                         :name="entryName(selected)"
                         :description="entryDescription(selected)"
-                        :logo="selected.logo"
-                        :icon="entryIcon(selected)"
+                        v-bind="entryMark(selected)"
                         @back="backFromTile"
                     >
                         <!-- The walk's own strip: position in it, and a way past a tile. -->
@@ -545,6 +547,7 @@ onBeforeUnmount(() => {
                                 v-else-if="!unreadable && liveKind"
                                 :kind="liveKind"
                                 :instances="selectedInstances"
+                                :mark-of="markOf"
                                 :open-id="editing?.id"
                                 :work-of="workOf"
                                 :landed-on="landedOn"
@@ -561,7 +564,7 @@ onBeforeUnmount(() => {
                                 </template>
                                 <template v-if="draftOpen || removedHere" #draft>
                                     <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
-                                    <CapabilityDraftRow v-else :name="draftName" :connecting="connecting">
+                                    <CapabilityDraftRow v-else :name="draftName" :mark="entryMark(selected)" :connecting="connecting">
                                         <CapabilitySetupForm v-bind="draftForm" :entry="selected" v-on="formEvents" />
                                     </CapabilityDraftRow>
                                 </template>
@@ -578,7 +581,7 @@ onBeforeUnmount(() => {
                                         <template #icon><Icon name="plus" /></template>
                                     </Button>
                                 </template>
-                                <CapabilityDraftRow v-if="draftOpen" :name="draftName" :connecting="connecting">
+                                <CapabilityDraftRow v-if="draftOpen" :name="draftName" :mark="entryMark(selected)" :connecting="connecting">
                                     <CapabilitySetupForm v-bind="draftForm" :entry="selected" v-on="formEvents" />
                                 </CapabilityDraftRow>
                                 <CapabilityInstanceRow
@@ -588,6 +591,8 @@ onBeforeUnmount(() => {
                                     :instance="instance"
                                     :peer="peerOf(selected.kind, instance.id)"
                                     :state="rowState(selected, instance)"
+                                    :mark="markOf(instance)"
+                                    :favicon="siteIcons.get(instance.id)"
                                     :facts="cardRowFacts(instance)"
                                     :open="editing?.id === instance.id"
                                     :hub="hubRow(instance.id)"
@@ -632,9 +637,9 @@ onBeforeUnmount(() => {
                             />
 
                             <!-- What the tile does and how to get its credential, after what is there to do about it: whole under a first
-                                 connection's form, folded into one line once something is listed, and beside an open form on a
-                                 wide pane, where the side column carries it instead. -->
-                            <div v-if="hasContext" :class="formOpen ? `@3xl:hidden` : ``">
+                                 connection's form, folded into one line once something is listed, and beside a new
+                                 connection's form on a wide pane, where the side column carries it instead. -->
+                            <div v-if="hasContext" :class="addingHere ? `@3xl:hidden` : ``">
                                 <button
                                     v-if="!contextWhole"
                                     type="button"
@@ -655,8 +660,9 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
 
-                        <!-- Docked reference column while a form is open, shown only above @3xl (below it, the form or the fold carries it). -->
-                        <template v-if="formOpen" #aside>
+                        <!-- Docked reference column while a connection is being added, shown only above @3xl (below it, the form or the
+                             fold carries it). One that exists has been through all of it: it opens on its settings alone. -->
+                        <template v-if="addingHere" #aside>
                             <CapabilityContext :entry="selected" :values="values" :effects="liveEffects" />
                         </template>
                     </CatalogDetail>

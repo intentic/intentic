@@ -228,8 +228,16 @@ export const connectionState = (kind: CapabilityKind, instance: CapabilitySummar
 // A peer nobody has paired yet. A machine that is paired and away was read as offline before this is asked; a browser or a
 // phone that is away stays pending too, so those are told apart by the daemon's words, as a rebuild is.
 export const neverPaired = (kind: CapabilityKind, instance: CapabilitySummary): boolean =>
-    instance.status.state === `pending` &&
-    (kind === `device` || (traitsOf(kind)?.peer !== undefined && String(instance.status.detail).startsWith(`click Connect`)));
+    instance.status.state === `pending` && (kind === `device` || (traitsOf(kind)?.peer !== undefined && asksToConnect(instance)));
+
+const asksToConnect = (instance: CapabilitySummary): boolean => String(instance.status.detail).startsWith(`click Connect`);
+
+// The daemon's sentence only repeats what the row already draws: a machine that is away beside its Reconnect, a first
+// pairing beside its Connect, a sign-in beside its Log in. Said again under the row it made three of one fact.
+export const detailSaidByRow = (kind: CapabilityKind, instance: CapabilitySummary): boolean =>
+    machineAway(instance) ||
+    (traitsOf(kind)?.peer !== undefined && instance.status.state === `pending` && asksToConnect(instance)) ||
+    (signsInByHand(kind) && awaitingLogin(instance));
 
 // A paired machine holding no socket: the daemon stores it as pending, with the contract's away detail, since the agent
 // cannot use it; to its owner it is offline, not unfinished. Read as "needs setup", with a Connect beside it, a machine
