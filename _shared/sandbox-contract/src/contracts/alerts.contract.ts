@@ -24,7 +24,7 @@ export const alertsContract = {
             method: "GET",
             path: "/alerts/{id}/wait",
             summary: "Wait for an alert to be answered",
-            description: "Holds the call until the alert is no longer open, or `seconds` pass, and answers it as it then stands.",
+            description: "Waits for the decision and, for direct delivery, its outcome. Returns the current state after at most `seconds`.",
         })
         // Held open while the person decides, by design.
         .meta({ stream: true })

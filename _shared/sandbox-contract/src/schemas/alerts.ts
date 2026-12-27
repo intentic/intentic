@@ -69,6 +69,10 @@ export type AlertSource = z.infer<typeof AlertSourceSchema>;
 
 export const AlertRaiseSchema = z.object({
     title: z.string().trim().min(1).max(120).describe("What happened, in one line: \"theo posted on X\"."),
+    delivery: z
+        .object({ kind: z.literal("x-reply"), account: z.string().min(1).max(128) })
+        .optional()
+        .describe("The sandbox sends the answer directly from this account to the post in source.url. The raiser only records the outcome."),
     source: AlertSourceSchema.optional(),
     as: AlertPersonSchema.optional().describe("Who the sent words go out as, drawn beside them; left out, whoever reads the card."),
     choices: z.array(AlertChoiceSchema).min(1).max(ALERT_CHOICES_MOST).describe("What the person can send, best first, listed in this order throughout. The first is what one press sends."),

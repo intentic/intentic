@@ -4,6 +4,7 @@ import type { OrpcContext } from "../app-env.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import type { Services } from "../composition.js";
 import { AlertRefused, type AlertRefusalReason } from "./alerts-store.js";
+import { prepareXReply, type ReplyDeps } from "./x-reply.js";
 
 // The alerts door: the agent's CLI raises one, waits on it and says what came of it, naming
 // its conversation by the header every agent CLI sends, believed only with its turn's proof (auth/scope/proven-turn.ts).
@@ -27,7 +28,8 @@ const answered = async <T>(work: () => T | Promise<T>): Promise<T> => {
     }
 };
 
-export const createAlertsRoutes = ({ alerts }: Pick<Services, "alerts">) => {
+export const createAlertsRoutes = (deps: Pick<Services, "alerts"> & ReplyDeps) => {
+    const { alerts } = deps;
     const i = implement(alertsContract).$context<OrpcContext>();
     // An alert is its raiser's to wait on and close: another turn naming its id reads it as none at all.
     const own = (id: string, context: OrpcContext): void => {
@@ -37,7 +39,11 @@ export const createAlertsRoutes = ({ alerts }: Pick<Services, "alerts">) => {
         }
     };
     return {
-        raise: i.raise.handler(({ input, context }) => answered(() => alerts.raise(input, provenTurnOrRefuse(context.headers)))),
+        raise: i.raise.handler(async ({ input, context }) => {
+            const conversation = provenTurnOrRefuse(context.headers);
+            const deliver = await prepareXReply(deps, input, conversation);
+            return answered(() => alerts.raise(input, conversation, deliver));
+        }),
         wait: i.wait.handler(({ input, context, signal }) => {
             own(input.id, context);
             return answered(() => alerts.wait(input.id, input.seconds * 1000, signal ?? new AbortController().signal));

@@ -89,6 +89,18 @@ test("exits 0 only for a person's answer, with the words to send, and files what
     expect(store.get(id)?.outcome).toMatchObject({ ok: true, words: "Reply posted", url: "https://x.com/me/status/1" });
 });
 
+test("a direct reply in flight keeps the CLI waiting until the sandbox reports its outcome", async () => {
+    const receipt = Promise.withResolvers<{ ok: boolean; words: string; url: string }>();
+    const { id } = store.raise({ ...RAISE, delivery: { kind: "x-reply", account: "x" } }, "conv-cli", () => receipt.promise);
+    store.answer(id, { kind: "send", text: "first" }, undefined);
+    expect((await run("wait", id, "--for", "0")).code).toBe(3);
+    const outcome = { ok: true, words: "Reply posted", url: "https://x.com/me/status/2" };
+    receipt.resolve(outcome);
+    const waited = await run("wait", id);
+    expect(waited.code).toBe(0);
+    expect(JSON.parse(waited.stdout)).toMatchObject({ outcome });
+});
+
 test("one that still stands says so, like every asking command, and holds the shell's clock while it waits", async () => {
     const id = await raised();
     const capture = mkdtempSync(join(DIR, "capture-"));

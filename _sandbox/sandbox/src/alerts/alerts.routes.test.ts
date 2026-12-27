@@ -1,20 +1,97 @@
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import type { AlertRaise } from "@intentic/sandbox-contract/schemas/alerts";
 import { call } from "@orpc/server";
+import { createTurnMounts, type InProcessServer, type RpcMessage } from "../agent/tools/turn-mounts.js";
 import type { OrpcContext } from "../app-env.js";
 import { provenTurnHeaders } from "../seams/workload-stamp.testing.js";
 import { createAlertStore } from "./alerts-store.js";
 import { createAlertsRoutes } from "./alerts.routes.js";
 
-const RAISE: AlertRaise = { title: "theo posted on X", action: "Reply", minutes: 15, otherwise: "Nothing is sent", choices: [{ id: "a", text: "first" }] };
+const RAISE: AlertRaise = {
+    title: "theo posted on X",
+    action: "Reply",
+    minutes: 15,
+    otherwise: "Nothing is sent",
+    choices: [{ id: "a", text: "first" }],
+};
 
 const nothing = (): void => undefined;
-const routesOver = () => {
+const routesOver = (router?: InProcessServer) => {
     const alerts = createAlertStore({ changed: nothing, raised: nothing, nudged: nothing, ended: nothing, wake: () => nothing });
-    return { alerts, routes: createAlertsRoutes({ alerts }) };
+    const turnMounts = createTurnMounts({ baseUrl: () => "http://127.0.0.1:1/mcp" });
+    const lease = turnMounts.lease("canoe", { granted: ["x"] });
+    if (router !== undefined) {
+        lease.open({ name: "browser", target: { kind: "browser", router } });
+    }
+    return {
+        alerts,
+        lease,
+        routes: createAlertsRoutes({ alerts, turnMounts, capabilities: { get: async (id) => ({ id, kind: "browser", config: { platform: "x" } }) } }),
+    };
 };
 const turn = (conversation: string): OrpcContext => ({ headers: new Headers(provenTurnHeaders(conversation)), method: "POST", url: "/alerts/raise" });
-const PERSON: OrpcContext = { headers: new Headers(), method: "POST", url: "/alerts/x/answer", identity: { email: "owner@example.com", tier: "owner", methods: ["google"] } };
+const PERSON: OrpcContext = {
+    headers: new Headers(),
+    method: "POST",
+    url: "/alerts/x/answer",
+    identity: { email: "owner@example.com", tier: "owner", methods: ["google"] },
+};
+
+const DIRECT: AlertRaise = {
+    ...RAISE,
+    delivery: { kind: "x-reply", account: "x" },
+    limit: 280,
+    as: { name: "Me", handle: "@me" },
+    source: { logo: "x", url: "https://x.com/theo/status/1", author: { name: "Theo", handle: "@theo" } },
+};
+const result = (value: unknown): RpcMessage => ({ result: { content: [{ type: "text", text: `### Result\n${JSON.stringify(value)}` }] } });
+
+test("the press dispatches exactly once even without a waiter, and the raiser only receives the receipt", async () => {
+    const sent: RpcMessage[] = [];
+    const receipt = Promise.withResolvers<RpcMessage>();
+    const { routes } = routesOver({
+        close: nothing,
+        handle: async (message) => {
+            sent.push(message);
+            return sent.length === 1 ? result({ state: "ready" }) : receipt.promise;
+        },
+    });
+    const context = turn("canoe");
+    const { id } = await call(routes.raise, DIRECT, { context });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.params).toMatchObject({ name: "browser_run_code_unsafe", arguments: { account: "x" } });
+    const text = 'my edit "with quotes"\nand a newline';
+    const answer = { kind: "send", text, choice: "a" } as const;
+    await call(routes.answer, { id, answer }, { context: PERSON });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.params).toMatchObject({ arguments: { code: expect.stringContaining(JSON.stringify(text)), account: "x" } });
+    const waited = call(routes.wait, { id, seconds: 5 }, { context });
+    await expect(call(routes.answer, { id, answer }, { context: PERSON })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(call(routes.done, { id, ok: true, words: "fake" }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+    receipt.resolve(result({ state: "posted", path: "/me/status/2" }));
+    expect(await waited).toMatchObject({ answer: { text }, outcome: { ok: true, url: "https://x.com/me/status/2" } });
+    expect(sent).toHaveLength(2);
+});
+
+test("a reply requires the raiser's live X account and the exact post on the card", async () => {
+    const { routes, lease } = routesOver({ close: nothing, handle: async () => result({ state: "ready" }) });
+    const context = turn("canoe");
+    await expect(call(routes.raise, DIRECT, { context: turn("otter") })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(call(routes.raise, { ...DIRECT, delivery: { kind: "x-reply", account: "other" } }, { context })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+    });
+    for (const url of ["https://x.com.evil/theo/status/1", "https://x.com/other/status/1", "https://x.com/theo/status/1/likes"]) {
+        await expect(call(routes.raise, { ...DIRECT, source: { ...DIRECT.source, url } }, { context })).rejects.toMatchObject({
+            code: "BAD_REQUEST",
+        });
+    }
+    const { id } = await call(routes.raise, DIRECT, { context });
+    lease.release();
+    await call(routes.answer, { id, answer: { kind: "send", text: "first" } }, { context: PERSON });
+    expect(await call(routes.wait, { id, seconds: 1 }, { context })).toMatchObject({
+        outcome: { ok: false, words: expect.stringContaining("session ended") },
+    });
+});
 
 test("only the conversation that raised an alert waits on it or closes it", async () => {
     const { routes } = routesOver();

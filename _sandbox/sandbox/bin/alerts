@@ -32,7 +32,11 @@ quoted post included ("video" media is its still; a picture may be a data: URL).
 of source and "as" is optional.
 Only for what is worth nothing in an hour: anything that can wait is an approval, a need or a finding.
 
-wait exits 0 when a person answered ("answer.text" is what to send, exactly), 1 when they skipped it, 3 while it still
+With "delivery": { "kind": "x-reply", "account": "x" }, the sandbox opens the X post before showing the card and
+sends the person's answer itself. Use "Reply", the X post URL, logo and author's handle, your "as" handle and a limit
+up to 280. Read "outcome" on exit 0. Never send the answer again or call done for it.
+
+wait exits 0 when a person answered (without delivery, send "answer.text" exactly), 1 when they skipped it, 3 while it still
 stands, 4 when its time ran out, 2 when there is no verdict (the sandbox restarted, or the call failed): then do nothing.`;
 
 const LAPSED = 4;
@@ -74,7 +78,7 @@ const wait = async (args) => {
     for (;;) {
         const hold = Math.min(HOLD_SECONDS, Math.max(0, Math.ceil((until - Date.now()) / 1000)));
         const alert = await asked("GET", `/alerts/${encodeURIComponent(id)}/wait?seconds=${String(hold)}`);
-        const open = alert.state === "open";
+        const open = alert.state === "open" || (alert.delivery && alert.state === "answered" && !alert.outcome);
         if (!open || Date.now() >= until) {
             release();
             print(alert);

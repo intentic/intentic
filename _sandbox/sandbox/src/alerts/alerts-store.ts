@@ -58,22 +58,26 @@ interface AlertStoreDeps {
     readonly wake?: (afterMs: number, run: () => void) => () => void;
 }
 
+type Outcome = Omit<AlertOutcome, "at">;
+export type DeliverAnswer = (text: string) => Promise<Outcome>;
+
 export interface AlertStore {
-    readonly raise: (input: AlertRaise, conversationId: string | undefined) => Alert;
+    readonly raise: (input: AlertRaise, conversationId: string | undefined, deliver?: DeliverAnswer) => Alert;
     readonly get: (id: string) => Alert | undefined;
     /** As `by` reads them: which ran out without their being shown it is each person's own. */
     readonly list: (by?: string) => AlertsList;
-    /** The alert once it is no longer open, or as it stands when `ms` pass or `signal` aborts. */
+    /** The decision and any direct delivery receipt, or the current state at timeout or cancellation. */
     readonly wait: (id: string, ms: number, signal: AbortSignal) => Promise<Alert>;
     readonly answer: (id: string, answer: AlertAnswer, by: string | undefined) => Alert;
     /** What came of it; on one still open, that it is over. */
-    readonly done: (id: string, outcome: Omit<AlertOutcome, "at">) => Alert;
+    readonly done: (id: string, outcome: Outcome) => Alert;
     /** Disarms the timer: for a suite's end, and a daemon closing. */
     readonly close: () => void;
 }
 
 interface Held {
     alert: Alert;
+    deliver: DeliverAnswer | undefined;
     /** When the devices are told a second time; gone once they were, or once it ended. */
     nudgeAt: number | undefined;
     /** When it stopped being open. */
@@ -122,10 +126,11 @@ const toldTo = (entry: Held, by: string | undefined, at: number): readonly Alert
 const byUrgency = (left: Alert, right: Alert): number =>
     Number(isOpenAlert(right)) - Number(isOpenAlert(left)) || (isOpenAlert(left) ? left.expiresAt - right.expiresAt : right.raisedAt - left.raisedAt);
 
-const heldFrom = ({ minutes, ...said }: AlertRaise, conversationId: string | undefined, at: number): Held => {
+const heldFrom = ({ minutes, ...said }: AlertRaise, conversationId: string | undefined, at: number, deliver: DeliverAnswer | undefined): Held => {
     const lasts = Math.round(minutes * 60_000);
     return {
         alert: { ...said, id: `alert_${randomUUID().slice(0, 8)}`, ...opt("conversationId", conversationId), state: "open", raisedAt: at, expiresAt: at + lasts },
+        deliver,
         nudgeAt: at + Math.round(lasts * NUDGE_AFTER),
         endedAt: undefined,
         extended: false,
@@ -171,7 +176,11 @@ const createClock = ({ now, changed, nudged, ended, wake = defaultWake }: AlertS
         entry.nudgeAt = undefined;
         entry.endedAt = now();
         ended(entry.alert);
-        waiters.release(entry.alert.id);
+        // A direct sender owns the reply. Its waiter gets the receipt, never an instruction to send it again.
+        if (state !== "answered" || entry.deliver === undefined) {
+            waiters.release(entry.alert.id);
+        }
+        entry.deliver = undefined;
     };
 
     // What an entry due by `at` turns into; whether that shows on the list.
@@ -190,6 +199,7 @@ const createClock = ({ now, changed, nudged, ended, wake = defaultWake }: AlertS
         }
         if (isSendingAlert(entry.alert)) {
             entry.alert = { ...entry.alert, outcome: { ok: false, words: "Nobody said whether it was sent", at } };
+            waiters.release(entry.alert.id);
         } else {
             held.delete(entry.alert.id);
         }
@@ -238,14 +248,43 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
     const { now = Date.now, changed, raised } = deps;
     const { held, waiters, end, settle, entryOf, close } = createClock({ ...deps, now });
 
+    const record = (entry: Held, outcome: Outcome): Alert => {
+        const said = { ...outcome, at: now() };
+        if (isOpenAlert(entry.alert)) {
+            end(entry, "withdrawn", { outcome: said });
+        } else {
+            entry.alert = { ...entry.alert, outcome: said };
+            entry.endedAt = said.at;
+            waiters.release(entry.alert.id);
+        }
+        changed();
+        settle();
+        return entry.alert;
+    };
+
+    const send = async (entry: Held, deliver: DeliverAnswer, text: string): Promise<void> => {
+        let outcome: Outcome;
+        try {
+            outcome = await deliver(text);
+        } catch {
+            outcome = { ok: false, words: "Could not confirm the reply. Check the thread before trying again." };
+        }
+        if (isSendingAlert(entry.alert)) {
+            record(entry, outcome);
+        }
+    };
+
     return {
-        raise: (input, conversationId) => {
+        raise: (input, conversationId, deliver) => {
+            if ((input.delivery === undefined) !== (deliver === undefined)) {
+                throw new Error("A direct alert needs exactly one prepared sender.");
+            }
             settle();
             const open = [...held.values()].filter((entry) => isOpenAlert(entry.alert)).length;
             if (open >= ALERTS_OPEN_MOST) {
                 throw new AlertRefused("full", `${open} alerts already stand, which is as many as a person is interrupted with at once. Let this one go.`);
             }
-            const entry = heldFrom(input, conversationId, now());
+            const entry = heldFrom(input, conversationId, now(), deliver);
             const { alert } = entry;
             held.set(alert.id, entry);
             raised(alert);
@@ -261,7 +300,8 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
         },
         wait: async (id, ms, signal) => {
             const entry = entryOf(id);
-            if (isOpenAlert(entry.alert) && ms > 0 && !signal.aborted) {
+            const pending = entry.alert.delivery !== undefined && isSendingAlert(entry.alert);
+            if ((isOpenAlert(entry.alert) || pending) && ms > 0 && !signal.aborted) {
                 await waiters.hold(id, ms, signal);
             }
             return entry.alert;
@@ -292,7 +332,11 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
                 if (limit !== undefined && answer.text.length > limit) {
                     throw new AlertRefused("long", `That is ${answer.text.length} characters, and at most ${limit} can be sent.`);
                 }
+                const { deliver } = entry;
                 end(entry, "answered", { answer: { ...opt("choice", answer.choice), text: answer.text, ...opt("by", by), at: now() } });
+                if (deliver !== undefined) {
+                    void send(entry, deliver, answer.text);
+                }
             }
             changed();
             settle();
@@ -300,16 +344,10 @@ export const createAlertStore = (deps: AlertStoreDeps): AlertStore => {
         },
         done: (id, outcome) => {
             const entry = entryOf(id);
-            const said = { ...outcome, at: now() };
-            if (isOpenAlert(entry.alert)) {
-                end(entry, "withdrawn", { outcome: said });
-            } else {
-                entry.alert = { ...entry.alert, outcome: said };
-                entry.endedAt = said.at;
+            if (entry.alert.state === "answered" && entry.alert.delivery !== undefined) {
+                throw new AlertRefused("over", "The sandbox reports this reply's outcome directly.");
             }
-            changed();
-            settle();
-            return entry.alert;
+            return record(entry, outcome);
         },
         close,
     };

@@ -68,6 +68,41 @@ test("an answer reaches whoever waits, with the words as the person left them, a
     expect(heard).toEqual(["raised:open", "ended:answered"]);
 });
 
+const DIRECT: AlertRaise = { ...RAISE, delivery: { kind: "x-reply", account: "x" } };
+
+test("hold, skip, withdrawal, timeout and a rejected answer never invoke a direct sender", () => {
+    const { store, pass } = standing();
+    const calls: string[] = [];
+    const raise = () =>
+        store.raise(DIRECT, "watch", async (text) => {
+            calls.push(text);
+            return { ok: true, words: "Posted" };
+        }).id;
+    const skip = raise();
+    store.answer(skip, { kind: "hold" }, undefined);
+    expect(reasonOf(() => store.answer(skip, { kind: "send", text: "x".repeat(281) }, undefined))).toBe("long");
+    store.answer(skip, { kind: "skip" }, undefined);
+    store.done(raise(), { ok: false, words: "Gone" });
+    const lapsed = raise();
+    pass(15 * MINUTE);
+    expect(reasonOf(() => store.answer(lapsed, { kind: "send", text: "first" }, undefined))).toBe("over");
+    expect(calls).toEqual([]);
+});
+
+test("a lost browser response releases a waiting job with a failure without retrying", async () => {
+    const { store } = standing();
+    let attempts = 0;
+    const { id } = store.raise(DIRECT, "watch", async () => {
+        attempts++;
+        throw new Error("browser closed");
+    });
+    const waiting = store.wait(id, MINUTE, never);
+    store.answer(id, { kind: "send", text: "once" }, undefined);
+    expect((await waiting).outcome).toMatchObject({ ok: false });
+    expect(reasonOf(() => store.answer(id, { kind: "send", text: "twice" }, undefined))).toBe("over");
+    expect(attempts).toBe(1);
+});
+
 test("nobody answering lapses it at its time, after the devices were told once more, and a late answer is refused", async () => {
     const { store, heard, pass } = standing();
     const { id } = store.raise(RAISE, undefined);
