@@ -144,6 +144,26 @@
     border-end-start-radius: 0;
 }
 
+/* THE CHAT IS USAGE LEFT'S GLASS AT A TENTH (2026-12-27, the owner): the lit picture, blurred, under a veil of the panel's
+   own slate that lets 10% of it through. Painted, not a `backdrop-filter`: the panel stands beside the board, with nothing
+   behind it to blur. It is pinned to the window as the board's picture is, so the light runs on across the seam, and the
+   layers that hide the transcript (chat.css) paint the same pixels, so none of them shows as a patch. A phone's chat
+   is a page of its own with no board beside it, and keeps the plain slate. */
+@media (min-width: 768px) {
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-pane::before,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-prompt-pinned::before,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::before,
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::after {
+        background:
+            linear-gradient(rgb(23 28 41 / 0.9), rgb(23 28 41 / 0.9)),
+            var(--sunset-pane-lo) url("/assets/wallpaper/dusk-ground.avif") center / cover no-repeat fixed;
+    }
+    [data-skin="sanctum-sunset"][data-wallpaper="sunset"] .chat-panel.ground-card .chat-footer:not(.chat-footer-strip, .chat-pane-room *)::after {
+        mask-image: linear-gradient(to bottom, transparent, #000);
+    }
+}
+
 /* A picked card is the same slate in more light. Gold, Sanctum's wash, turned it olive. */
 [data-skin="sanctum-sunset"] .session-card.session-card-on {
     --card-tint: rgb(206 216 250 / 0.09);

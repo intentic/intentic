@@ -13,9 +13,9 @@ const OUT_DIR = join(here, `../public/assets/wallpaper`);
 const PHONE_DIR = join(here, `../../android-app/app/src/main/res/drawable-nodpi`);
 const LOCK_PICTURE = join(here, `../../../_hosts/os/image/desktop/usr/lib/os/desktop/lock.jpg`);
 
-// A GROUND is a master blurred past recognition and half drained of colour: the Silver skin's room (skins/silver.css),
-// which its panes are tinted over. Small on purpose, since the blur leaves nothing a larger rung would add.
-const GROUNDS = new Map([[`valley-dark`, `valley-ground`]]);
+// A GROUND is a picture blurred for panes to be tinted over. The Silver skin's room (skins/silver.css) is a master blurred
+// past recognition and half drained of colour. Small on purpose, since the blur leaves nothing a larger rung would add.
+const GROUNDS = new Map([[`valley-dark`, { name: `valley-ground`, blur: 14, saturation: 0.35 }]]);
 
 // A SKIN'S CUT of a master: the same picture, retouched for the one look that wears it. Silver's frame is mid-grey glass,
 // and the valley's sunlit sky sits in its left third, which the board's crop puts right against the icon rail: next to
@@ -27,7 +27,8 @@ const CUTS = new Map([
     [
         `dusk-dark`,
         [
-            { name: `dusk-lit`, retouch: lowerHorizon, phone: `dusk_lit`, lock: true },
+            // Its ground is what the Sunset skin's chat lets a breath of through (skins/sunset.css).
+            { name: `dusk-lit`, retouch: lowerHorizon, phone: `dusk_lit`, lock: true, ground: { name: `dusk-ground`, blur: 7, saturation: 1.2 } },
             { name: `dusk-rest`, retouch: restDusk, phone: `dusk_rest` },
         ],
     ],
@@ -119,6 +120,18 @@ async function encodeRungs(name, open) {
     }
 }
 
+async function encodeGround({ name, blur, saturation }, open) {
+    const buffer = await open()
+        .resize(480, 270, { fit: `cover`, position: `centre` })
+        .blur(blur)
+        .modulate({ saturation })
+        .avif({ quality: 50, effort: 9, chromaSubsampling: `4:4:4`, bitdepth: 10 })
+        .toBuffer();
+    const file = join(OUT_DIR, `${name}.avif`);
+    await writeFile(file, buffer);
+    console.log(`${file}  480×270  ${(buffer.length / 1024).toFixed(1)} KB`);
+}
+
 /** The Android app's copy of a cut, as wide as the web's top rung: a resource, so its name takes no hyphen. */
 async function encodePhone(name, open) {
     const buffer = await open()
@@ -163,6 +176,9 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
         if (cut.phone !== undefined) {
             await encodePhone(cut.phone, open);
         }
+        if (cut.ground !== undefined) {
+            await encodeGround(cut.ground, open);
+        }
         if (cut.lock) {
             await encodeLock(open);
         }
@@ -178,14 +194,6 @@ for (const master of (await readdir(MASTERS)).filter((file) => file.endsWith(`.p
     }
     const ground = GROUNDS.get(name);
     if (ground !== undefined) {
-        const buffer = await sharp(join(MASTERS, master))
-            .resize(480, 270, { fit: `cover`, position: `centre` })
-            .blur(14)
-            .modulate({ saturation: 0.35 })
-            .avif({ quality: 50, effort: 9, chromaSubsampling: `4:4:4`, bitdepth: 10 })
-            .toBuffer();
-        const file = join(OUT_DIR, `${ground}.avif`);
-        await writeFile(file, buffer);
-        console.log(`${file}  480×270  ${(buffer.length / 1024).toFixed(1)} KB`);
+        await encodeGround(ground, () => sharp(join(MASTERS, master)));
     }
 }
