@@ -1,5 +1,5 @@
-<!-- THE BOARD'S ONE HOVER: what a card's circle stands for and what the card had no room to say, over the card's edge while the
-     pointer is on the circle (boardPeek.ts). It appears in its place and goes from it, never moving, and it takes no pointer
+<!-- THE BOARD'S ONE HOVER: what the mark a card starts with stands for and what the card had no room to say, over the card's edge while the
+     pointer is on that mark (boardPeek.ts). It appears in its place and goes from it, never moving, and it takes no pointer
      itself, so it never stands between the reader and the card it lies over. -->
 <script setup lang="ts">
 import type { Placement } from "@intentic/ui";

@@ -11,7 +11,7 @@ import type { FactCuts } from "./face/factCuts";
 // or booked for later) or a cache countdown. The running elapsed and the settled age are the header corner's
 // (AgentCardWhen); which of them speaks is decided once, in cardClock.ts. Live clock ticks redraw only this seat.
 
-const { clock, busy, line, row, cuts } = defineProps<{
+const { clock, busy, line, row, led, cuts } = defineProps<{
     clock: CardClock;
     // An action of the card's own is in flight, so the watch's stop press is pressed out.
     busy: boolean;
@@ -21,6 +21,8 @@ const { clock, busy, line, row, cuts } = defineProps<{
     // At the end of a card drawn as a row (AgentCard `row`), over which the hover bar lies: the time alone, a watch's Stop
     // being the row menu's. Swapped in there on hover, it took the countdown away and lay unseen under the bar.
     row?: boolean;
+    // The card's line starts with this reading's glyph (cardLead.ts), so it is not drawn a second time here.
+    led?: boolean;
     // What the row it closes has given up for the login on it (factCuts.ts): `clock` leaves it its glyph and its time.
     cuts?: FactCuts | undefined;
 }>();
@@ -46,7 +48,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <!-- Takes the date's slot: "⟳ in 62m", "sends in 12m", "back in 27m" tell the reader something to plan around, unlike "last active". -->
     <!-- Capped so a long label ("sends after <a title> lands") truncates instead of pushing past the card's edge; the peek says it whole. -->
     <span v-if="shown !== undefined" class="relative inline-flex min-w-0 max-w-60 items-baseline gap-1">
-        <Icon :name="glyph" class="shrink-0 text-2xs" />
+        <Icon v-if="!led" :name="glyph" class="shrink-0 text-2xs" />
         <CutFact step="clock" :cuts="cuts" class="min-w-0 truncate tabular-nums">
             {{ shown.text }}
             <template #short><span class="block max-w-24 truncate">{{ shown.text }}</span></template>
@@ -85,7 +87,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <!-- Fills what the line leaves it, words in a size container like the running readout's below, so they never wrap the corner. -->
     <span v-if="prompt !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-warning">
         <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest
-            ><Icon name="terminal" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
+            ><Icon v-if="!led" name="terminal" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
                 t(`agents.agentStatus.waitingForInput`)
             }}</span></span
         >
@@ -107,7 +109,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <!-- Fills what the line leaves it, words in a size container like the running readout's below: a watch's label names a whole CI run, and sized to that it pushed the corner onto a row of its own. -->
     <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link">
         <span class="@container min-w-4 flex-1 truncate" :class="line ? '' : 'text-right'" data-line-rest
-            ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
+            ><Icon v-if="!led" name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
         >
         <!-- Countdown and press share one cell at the card's right edge: the press shows only on hover, and reserving its
              width beside the countdown left a blank gap there that the countdown never reached. Hovering the card swaps

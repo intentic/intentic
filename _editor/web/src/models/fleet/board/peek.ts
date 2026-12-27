@@ -7,8 +7,8 @@ import { inProcess, type TrayChild } from "./childFold";
 
 // ONE PEEK FOR THE WHOLE BOARD. A card used to hold some twenty small hovers, one per glyph and word, so a pointer crossing
 // it raised and dropped a box at every step. Now each card and each row of its tray only says what it is about (`v-peek`),
-// and the board raises one panel for it (BoardPeek.vue) from ONE SMALL SPOT ON IT, marked `data-peek-at`: a card's circle
-// (CardRing), the standing at the end of a tray's row. Raised from anywhere on the card, it was up on every pass of the
+// and the board raises one panel for it (BoardPeek.vue) from ONE SMALL SPOT ON IT, marked `data-peek-at`: the mark a card
+// starts with (CardLead), the standing at the end of a tray's row. Raised from anywhere on the card, it was up on every pass of the
 // pointer (2026-12-26, the owner). The other spot is a permission's line, which shows the `command` it asks about.
 
 export type PeekSubject =

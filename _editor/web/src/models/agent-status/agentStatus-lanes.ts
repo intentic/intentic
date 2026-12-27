@@ -8,7 +8,7 @@ import { type AgentStanding, awaitingUser, turnInFlight } from "@intentic/sandbo
 export { NO_ATTENTION, laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 export type { FleetLane } from "@intentic/sandbox-contract/schemas/agent-board";
 
-// Enough of an agent to draw its identity tile's rim; a FleetAgent, a roster AgentSummary and a test literal all fit.
+// Enough of an agent to draw how far it got (a tile card's rim, the ticks a line starts with: cardLead.ts); a FleetAgent, a roster AgentSummary and a test literal all fit.
 export type RimAgent = AgentStanding & Pick<AgentSummary, "checklist">;
 
 // What the identity tile's rim draws: a SegmentRing's props (`ring`, bound whole), in a Tailwind text-* tone (it draws

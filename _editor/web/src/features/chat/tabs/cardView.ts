@@ -1,10 +1,11 @@
-import type { IconName } from "@intentic/ui";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { shortModelLabel } from "@intentic/sandbox-contract/models/model-label";
 import { type StandingChip, standingChip } from "../../../models/agent-status/agentStatus-chips";
-import { type TileRim, tileRim } from "../../../models/agent-status/agentStatus-lanes";
+import { waitGlyph } from "../../../models/agent-status/agentStatus-clock";
 import { activityLine } from "../../../models/agent-status/agentStatus-meta";
 import { endingByHand, turnInFlight } from "../../../models/agent-status/agentStatus-standing";
+import { type CardLead, cardLead } from "../../../models/agent-status/cardLead";
+import { sessionKind } from "../../../models/agent-status/sessionKind";
 import type { Stamp } from "../../../models/fleet/board/stamps";
 import { cardStampsOf } from "../../../models/fleet/board/useCardStamps";
 import { type ReachLine, reachLine } from "../../../models/fleet/board/reachLine";
@@ -28,10 +29,9 @@ export interface OpenChat {
 }
 
 export interface CardView {
-    // Undefined for a card that never started (cornerStandingShown), whose corner draws no standing.
-    readonly status: { name: IconName; spin?: boolean; class: string; "aria-label": string } | undefined;
+    // How it stands, the mark the row starts with (cardLead.ts), decided as its board card's is.
+    readonly lead: CardLead;
     readonly chip: StandingChip | undefined;
-    readonly rim: TileRim | undefined;
     // When the turn in flight started, drawn as its running time. What it is doing (liveOf's `text`) stays out: it changes
     // every few seconds, and a card's view that held it redrew the row each time for words the row never drew.
     readonly since: number | undefined;
@@ -47,14 +47,6 @@ export interface CardView {
     readonly reach: ReachLine | undefined;
     readonly meta: boolean;
 }
-
-// Status glyph for the trailing slot: agent status when fleet-carded, else the conversation's own status, by the same
-// reading the chat's header draws (statusLook.ts). Returned pre-bound as one object so the row computes it once, not
-// per-field.
-const statusOf = (entry: OpenChat): CardView[`status`] => {
-    const look = statusLookOf(entry.conversation, entry.agent);
-    return look.cornered ? { name: look.name, spin: look.spin, class: look.corner, "aria-label": look.label } : undefined;
-};
 
 // Model label as the pickers show it, undefined while no model is recorded yet. `activeModel` is what last ran, as its
 // runtime reported it; `sentModel` what the last turn went out under, for a runtime that reports none; `model` is what
@@ -100,8 +92,30 @@ export const liveOf = (entry: OpenChat): { readonly text: string; readonly since
     return undefined;
 };
 
+// What opened a run a person did not, where the row says it no other way: an automation's wears its own mark (OriginMark).
+const OPENERS: ReadonlySet<string> = new Set([`home`, `fixer`, `extension`]);
+
+// Agent standing when fleet-carded, else the conversation's own status, by the same reading the chat's header draws
+// (statusLook.ts).
+const leadOf = (entry: OpenChat, now: number): CardLead => {
+    const { agent, conversation } = entry;
+    const look = statusLookOf(conversation, agent);
+    const standing = { icon: look.name, spin: look.spin, label: look.label, class: look.ink };
+    if (agent === undefined) {
+        return liveOf(entry) === undefined ? { kind: `mark`, ...standing } : { kind: `live` };
+    }
+    const kind = sessionKind(agent);
+    return cardLead({
+        agent,
+        standing,
+        waits: agent.archivedAt === undefined ? waitGlyph(agent, now) : undefined,
+        opener: OPENERS.has(kind.name) ? kind.icon : undefined,
+        quiet: false,
+    });
+};
+
 // Whether the row has marks to show beside its title; a fresh draft has no numbers, marks or model, so it's asked per card
-// rather than assumed. The standing is not counted here: it wears the card's corner, not this line, and nor is a draft,
+// rather than assumed. The standing is not counted here: it starts the row, and nor is a draft,
 // whose pencil wears the corner too (UnsentMark).
 const hasMeta = (entry: OpenChat, reach: ReachLine | undefined): boolean =>
     reach !== undefined ||
@@ -130,13 +144,12 @@ export const createCardViews = (): CardViews => {
             const stamps = entry.agent === undefined ? [] : cardStampsOf(entry.agent, fleet.value);
             const reach = entry.agent === undefined ? undefined : reachLine(entry.agent.reach);
             const view: CardView = {
-                status: statusOf(entry),
+                lead: leadOf(entry, now),
                 // The corner's word, from the board's own projection: why this chat needs you, else that it worked
-                // since you last looked. A conversation the roster hasn't filed has no standing to report, so its
-                // corner keeps the status glyph. The rim and the cooling chip are absent for the same reason. An
+                // since you last looked. A conversation the roster hasn't filed has no standing to report, and no
+                // cooling chip for the same reason. An
                 // archived one needs nothing (laneOfTab): its row's archive mark is the word, not an ask it no longer makes.
                 chip: entry.agent === undefined || entry.agent.archivedAt !== undefined ? undefined : standingChip(entry.agent),
-                rim: entry.agent === undefined ? undefined : tileRim(entry.agent, { quiet: false }),
                 since: liveOf(entry)?.since,
                 // A filed agent always names what it runs on, its provider at least; an unfiled draft only a model picked.
                 model: shortRecordedModel(entry) ?? (entry.agent === undefined ? undefined : providerLabel(entry.agent.provider)),

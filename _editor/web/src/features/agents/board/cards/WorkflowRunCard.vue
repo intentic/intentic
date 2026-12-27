@@ -134,18 +134,16 @@ const TONE: Record<WorkflowRun["state"], string> = {
             </span>
         </button>
         <div v-else class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
-            <!-- Graph glyph where an agent card has its identity tile: one look says this row is a shape, not a session. -->
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full ring-(length:--ring-track) ring-inset ring-content/12">
-                <span class="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-primary-600/15">
-                    <Icon name="sitemap" class="text-2xs text-link" />
-                </span>
+            <!-- Graph glyph in the seat of an agent card's mark (CardLead): one look says this row is a shape, not a session. -->
+            <span class="flex h-5.5 w-4.5 shrink-0 items-center justify-center">
+                <Icon name="sitemap" class="text-base text-link" />
             </span>
             <!-- `break-words` for the reason AgentCard's title states: a clamp only ellipsises a VERTICAL overrun. -->
             <button
                 type="button"
                 :aria-label="t(`agents.workflowRunCard.openSessions`, { name: run.workflow.name })"
                 class="min-w-0 flex-1 rounded-sm text-left font-semibold text-content"
-                :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-[0.8125rem] leading-snug' : 'truncate text-[0.8125rem]'"
+                :class="slim ? 'line-clamp-3 basis-[calc(100%-1.75rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-[0.8125rem] leading-snug' : 'truncate text-[0.8125rem]'"
                 @click.stop="emit(`open`)"
             >
                 <MarkedText :text="run.workflow.name" :needle="query" :match-case="matchCase" />
@@ -216,17 +214,17 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- What it was asked to do; absent for a run started on the workflows page, with no composer to read one from. -->
-        <p v-if="request && !slim" class="ml-9.5 line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
+        <p v-if="request && !slim" class="ml-7 line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
             <MarkedText :text="request" :needle="query" :match-case="matchCase" />
         </p>
-        <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col pl-9.5">
+        <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col pl-7">
             <span class="truncate text-2xs leading-4 text-muted">
                 <MarkedText :text="step" :needle="query" :match-case="matchCase" />
             </span>
             <MatchEvidence :snippet="stepMatch" :needle="query" :match-case="matchCase" :lines="2" />
         </div>
 
-        <div v-if="!found && (fit === `full` || fit === `compact`)" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted" :class="slim ? '' : 'pl-9.5'">
+        <div v-if="!found && (fit === `full` || fit === `compact`)" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted" :class="slim ? '' : 'pl-7'">
             <span :class="TONE[run.state]">{{ run.state === `running` ? t(`agents.workflowRunCard.live`, { count: live.length }) : run.state }}</span>
             <span>{{ t(`agents.workflowRunCard.steps`, { done, count: run.steps.length }) }}</span>
             <template v-if="!slim">
@@ -240,11 +238,11 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- Usage reports the active work, not only the completed step count. -->
-        <p v-if="!found && doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle" :class="slim ? '' : 'pl-9.5'">
+        <p v-if="!found && doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle" :class="slim ? '' : 'pl-7'">
             <Icon name="spinner" spin class="shrink-0 text-2xs text-link" />
             <span class="truncate">{{ doing.join(` · `) }}</span>
         </p>
-        <p v-else-if="!found && run.detail && fit === `full`" class="ml-9.5 line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
+        <p v-else-if="!found && run.detail && fit === `full`" class="ml-7 line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
             {{ run.detail }}
         </p>
     </div>

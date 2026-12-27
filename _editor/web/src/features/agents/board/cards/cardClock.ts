@@ -3,7 +3,7 @@ import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { turnInFlight, watching } from "../../../../models/agent-status/agentStatus-standing";
-import { promptLine, selfStart, selfStartTicks, selfStartTip, watchLine } from "../../../../models/agent-status/agentStatus-clock";
+import { promptLine, selfStart, selfStartTicks, selfStartTip, waitGlyph, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { answeredAt } from "../../../../models/agent-status/answeredAt";
 import { cacheCooling, cacheWarm, warmMark, warmOffer } from "../../../../models/fleet/promptCache";
 import { accountName } from "../../../../models/providers/accountName";
@@ -77,6 +77,8 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
     // Whether that reading is a watch or prompt (a truncating label rather than a fixed short clock). A boolean, like `row`,
     // so the card reads it without redrawing on every countdown tick.
     const watchingRow = computed(() => watch.value !== undefined);
+    // What the card's line starts with while it waits, a watch alone in the archive. A name, so it redraws no card on a tick.
+    const waits = computed(() => (row.value && (shown.value !== undefined || watch.value !== undefined) ? waitGlyph(agentOf(), now.value) : undefined));
     // What the corner draws: the running elapsed, the archived age, the settled age, or nothing while the row's reading
     // speaks for the card (a card is only ever one of those at a time).
     const corner = computed((): `working` | `archived` | `answered` | undefined => {
@@ -89,7 +91,7 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
         }
         return row.value || agent.updatedAt <= 0 ? undefined : `answered`;
     });
-    return { now, shown, warm, cooling, keepable, watch, prompt, stopsCommand, tip, answered, row, watchingRow, corner };
+    return { now, shown, warm, cooling, keepable, watch, prompt, stopsCommand, tip, answered, row, watchingRow, waits, corner };
 };
 
 export type CardClock = ReturnType<typeof useCardClock>;

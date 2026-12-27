@@ -21,6 +21,8 @@ import WorkflowMark from "../../../../components/WorkflowMark.vue";
 import { dropActionFor, type PendingAction } from "../laneDrop";
 import type { CardOwnPresses } from "../view/cardMenu";
 import type { CardFit } from "../view/boardGrid";
+import CardLead from "../../../../parts/fleet/CardLead.vue";
+import ChildCount from "../../../../parts/fleet/ChildCount.vue";
 import CardRing from "./face/CardRing.vue";
 import CardTitle from "./face/CardTitle.vue";
 import CardTouchPresses from "./face/CardTouchPresses.vue";
@@ -42,7 +44,10 @@ import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { type FamilyChip, tagsWait } from "../../../../models/agent-status/agentStatus-chips";
 import { type FleetLane, laneOf, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
-import { cornerInk, cornerStandingShown, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
+import { cardLead } from "../../../../models/agent-status/cardLead";
+import { useOriginSources } from "../../../../models/agent-status/originSources";
+import { sessionKind } from "../../../../models/agent-status/sessionKind";
+import { cornerInk, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
 import { goesBySelf, limited, unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import CardStamps from "../../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../../parts/fleet/AutoApproveMark.vue";
@@ -62,7 +67,7 @@ import { answerableAsk } from "../../../../models/fleet/presses/boardAnswer";
 import { goesBooked } from "../../../../models/fleet/presses/sendBooked";
 import { useT } from "@intentic/ui/i18n";
 
-// One fleet agent: identity tile + title + status chip + its "when" (AgentCardWhen), a model/session line, and a closing
+// One fleet agent: the mark of how it stands + title + status chip + its "when" (AgentCardWhen), a model/session line, and a closing
 // summary line (stats, ask, what it waits on). The "when" seats tick themselves (cardClock.ts), never the card.
 // The title is the open button; the card groups it with the independent action controls.
 // `dense` is the same card as a row, for stacked lanes: identical DOM and facts, wrapped onto one line so a lane fits more.
@@ -141,7 +146,7 @@ const { mobile, coarse } = useDevice();
 // What it says of its agent, in the readings the board's peek reads too (cardReading.ts).
 const { parent, failure, meta, yoursToClear, workspaceRefusal, settingsPages, ownerHold, chip, working, clock, ...reading } = useCardReading(() => props.agent, () => props.call);
 const { activityText, family: tally, away, stamps, reach, couldDo, stack, unsentWords, title: displayTitle } = reading;
-// What its face leaves out is the board's one peek (v-peek), raised from its circle, so nothing else on the card raises a hover.
+// What its face leaves out is the board's one peek (v-peek), raised from the mark it starts with, so nothing else on the card raises a hover.
 const peeked = (): PeekSubject => ({ kind: `card`, agent: props.agent, call: props.call });
 const lane = computed(() => props.placed ?? laneOf(props.agent));
 // Archive appears wherever it means something (not just the Finished lane, see canArchive), including in Attention,
@@ -224,8 +229,8 @@ const receipt = computed(
             separate.value ||
             (props.agent.status !== `ready` && props.agent.status !== `landing` && !relandOffered.value)),
 );
-// A receipt's corner is history, so whatever its standing it says it in the corner's quiet ink, as a quiet standing on a
-// live card does (cornerInk): one ink for every mark that is only telling, never the type ink a filled glyph went dark in.
+// A receipt's standing is history, so whatever it is it wears the quiet ink a quiet standing on a live card does
+// (cornerInk): one ink for every mark that is only telling, never the type ink a filled glyph went dark in.
 const statusMeta = computed(() => ({ ...meta.value, class: receipt.value ? `text-faint` : cornerInk(meta.value.class) }));
 // A card gives its title two lines, a receipt in a list of them one. Which lane asks for the reader is said by the pane:
 // only Attention's cards are raised, the others lying on their lane's sheet (`sheet`).
@@ -252,18 +257,21 @@ const { resending, resend, atReset, resendRests, resendTip } = useCardRequests((
 // Its own flag, not a wider `landing`, so each button names only its own press; on an `away` card the daemon's
 // `landing` is that press, whichever window made it.
 const relanding = computed(() => props.pending === `reland` || (relandOffered.value && props.agent.status === `landing`));
-// THE IDENTITY TILE IS ALSO THE PROGRESS GAUGE. The tile's glyph was doing one job, telling cards apart, and it
-// did it in the strongest position a card has — leading, where the eye lands first — while the readings that say where
-// a session has got to sat in the summary row, last, among four other stats. So the rim went around the tile, and
-// `tileRim` draws one reading on it: the agent's own checklist, a segment per item with the one in hand marked, and a
-// bead for the session's ending. Context and cost stay off it: a fill percentage drawn as an arc read as
-// unfinished work on every finished card, and "$3.26 of what?" has no denominator to draw against.
-// Plain ink on a receipt, where the reading is history rather than a live gauge.
+// HOW IT STANDS LEADS ITS LINE (cardLead.ts), so the corner keeps the time, the stamps and the word for what it asks.
+const originSources = useOriginSources();
+const lead = computed(() =>
+    cardLead({
+        agent: props.agent,
+        standing: statusMeta.value,
+        waits: clock.waits.value,
+        opener: stacked.value ? sessionKind(props.agent, originSources.value).icon : undefined,
+        quiet: receipt.value,
+    }),
+);
+// A tile card has no line to start: there the mark is the card, a ring of its checklist's items round its initials (CardRing).
 const rim = computed(() => tileRim(props.agent, { quiet: receipt.value }));
 // Its diff and geek metrics ride its title row where they fit (CardStackFigures), so its title is only as wide as its words.
 const stacked = computed(() => stack.value !== undefined);
-// A running card's corner spends no spinner: its elapsed ticks.
-const statusShown = computed(() => cornerStandingShown(props.agent.status) && !(working.value && statusMeta.value.spin === true));
 // Whether a mark can be addressed to this card at all. A registered one keeps its marks in the roster; a draft of this
 // sandbox's keeps the reader's own with the draft (agents.reactDraft) until its first turn carries them onto the card. A
 // refused start or a chat reopened from history has neither, and another sandbox's draft marks are not read back here.
@@ -336,7 +344,7 @@ const openWarm = (event: MouseEvent): void => {
     warmOpen.value = true;
 };
 // The provenance line on a stack's card only while it names who wrote in (a Discord author, a visitor), which changes from
-// run to run; the trigger and the automation are the disc's and the title's.
+// run to run; the trigger and the automation are the mark's and the title's.
 const provenanceShown = computed(() => stack.value === undefined || props.agent.origin?.author !== undefined);
 // Renaming renames the run, whose title the card does not show.
 const renamable = computed(() => localOnly.value && stack.value === undefined);
@@ -344,7 +352,7 @@ const renamable = computed(() => localOnly.value && stack.value === undefined);
 // and the matched line names its speaker (MatchEvidence).
 const needle = computed(() => (props.matchCase === true ? (props.query ?? ``) : (props.query?.toLowerCase() ?? ``)));
 
-// THE SEARCH FACE (2026-12-24): the ring, the title and the corner where the working card has them, so a board under a
+// THE SEARCH FACE (2026-12-24): its mark, the title and the corner where the working card has them, so a board under a
 // query is still the board, and under the title why it matched. Nothing else. A reader looking for a conversation knows it
 // by what it is called, when it was, how it stands and what was said in it; its model, branch, diff, stamps and presses are
 // what the board is run by, and beside a query they were six quiet facts to one clamped line of answer. They are a hover
@@ -584,7 +592,7 @@ const grab = (event: PointerEvent): void => {
              since it is where the match is and not the match. -->
         <template v-if="searchFace">
             <div class="flex items-start gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" />
+                <CardLead :lead="lead" data-peek-at="facts" class="h-5.5" />
                 <div class="flex min-w-0 flex-1 flex-col gap-1">
                     <div class="flex min-h-5.5 items-center gap-x-2.5">
                         <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="2" :quiet="found === `kin`" @open="openCard" @enter="openPage" />
@@ -593,7 +601,7 @@ const grab = (event: PointerEvent): void => {
                             <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
                             <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                             <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
-                            <CardStanding wordless :chip="chip" :status="statusShown ? statusMeta : undefined" />
+                            <CardStanding wordless :chip="chip" />
                         </span>
                     </div>
                     <MatchEvidence :id-match="foundBy" :snippet="match" :needle="needle" :match-case="matchCase === true" :lines="2" />
@@ -606,7 +614,7 @@ const grab = (event: PointerEvent): void => {
                  column of cards scans down one edge. In a narrow column the title gives way (wraps to its two lines, then cuts)
                  rather than pushing the corner onto a line of its own. -->
             <div class="flex items-center gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
+                <CardLead :lead="lead" data-peek-at="facts" class="h-5.5 self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
                 <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
@@ -620,24 +628,26 @@ const grab = (event: PointerEvent): void => {
                     <!-- LINE GLYPHS ONE STEP UNDER THE DISCS: the pencil, the bolt and the cloud are strokes that fill their whole box,
                          where a stamp or the standing is a solid disc inset in its own, so at one font size the strokes read a size
                          larger. At text-sm beside the discs' text-base they match by eye. -->
+                    <!-- A row draws no facts line, whose first fact this is on a card. -->
+                    <ChildCount v-if="row && stack === undefined" brief :agent="agent" class="text-2xs font-medium" />
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                     <!-- A row's watch leads the badges rather than splitting its stamps from their standing. -->
                     <span v-if="row && clockRow" class="flex min-w-0 max-w-32 items-center text-2xs text-subtle @md:max-w-60" :class="rowClock.beside">
-                        <AgentCardClock row :clock="clock" :busy="busy" @warm="openWarm" />
+                        <AgentCardClock row led :clock="clock" :busy="busy" @warm="openWarm" />
                     </span>
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
                     <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                     <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
-                    <CardStanding v-if="standingShown" :chip="chip" :status="statusShown ? statusMeta : undefined" :wordless="row" />
+                    <CardStanding v-if="standingShown" :chip="chip" :wordless="row" />
                     <!-- Last, where the hover bar stops short of it (`beside`): the bar never comes up under a press already aimed at. -->
                     <CardSendNow v-if="row && sendable" row :agent="agent" :disabled="busy" />
                 </span>
             </div>
-            <!-- Under the title, on its left edge (the ring and the gap beside it). -->
-            <span v-if="row && clockRow" class="flex min-w-0 items-center pb-0.5 pl-8 text-2xs text-subtle" :class="rowClock.under">
-                <AgentCardClock row line :clock="clock" :busy="busy" @warm="openWarm" />
+            <!-- Under the title, on its left edge (the lead and the gap beside it). -->
+            <span v-if="row && clockRow" class="flex min-w-0 items-center pb-0.5 pl-7 text-2xs text-subtle" :class="rowClock.under">
+                <AgentCardClock row line led :clock="clock" :busy="busy" @warm="openWarm" />
             </span>
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
 
@@ -646,9 +656,9 @@ const grab = (event: PointerEvent): void => {
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left, and the
                  facts that draw nothing, on a card that repeats the one above and has no more to say.
                  Never on a row (`row`), which is that title row whatever its turn left to say. -->
-            <!-- ONE LEFT EDGE: everything under the title starts where it does, past the ring and the gap beside it (`pl-8`), so a
-                 lane reads down two lines, its rings and its words. -->
-            <div v-if="!row" class="pl-8" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', NOTHING_DRAWN]">
+            <!-- ONE LEFT EDGE: everything under the title starts where it does, past the lead and the gap beside it (`pl-7`), so a
+                 lane reads down two lines, its marks and its words. -->
+            <div v-if="!row" class="pl-7" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', NOTHING_DRAWN]">
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
@@ -673,6 +683,7 @@ const grab = (event: PointerEvent): void => {
                 <span v-if="watchAside" data-card-watch class="flex min-w-0 items-center text-2xs" :class="dense ? 'grow basis-60' : 'w-full'">
                     <AgentCardClock
                         line
+                        led
                         :clock="clock"
                         :busy="busy"
                         @unwatch="emit(`unwatch`)"
@@ -771,6 +782,7 @@ const grab = (event: PointerEvent): void => {
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
                                 v-if="clockInFooter"
+                                led
                                 :clock="clock"
                                 :busy="busy"
                                 :cuts="factCuts"
@@ -797,7 +809,7 @@ const grab = (event: PointerEvent): void => {
              right edge, so a column of compact cards scans down one edge as the full ones do. -->
         <template v-else-if="fit === `compact`">
             <div class="flex items-start gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" class="self-start" />
+                <CardLead :lead="lead" data-peek-at="facts" class="h-5.5 self-start" />
                 <CardTitle
                     :edit="edit"
                     :title="displayTitle"
@@ -810,6 +822,7 @@ const grab = (event: PointerEvent): void => {
             </div>
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 empty:hidden">
+                <ChildCount v-if="stack === undefined" brief :agent="agent" class="text-2xs font-medium" />
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                 <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" :quiet="row && agent.status === `draft`" class="text-sm" />
                 <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
@@ -817,13 +830,14 @@ const grab = (event: PointerEvent): void => {
                 <CardStamps :stamps="stamps" :quiet="receipt" bare class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
                     <CardTouchPresses v-if="!hoverBar && menuFolds" :actions="[]" menu :title="displayTitle" @menu="openMenu" />
-                    <CardStanding :chip="chip" :status="statusShown ? statusMeta : undefined" />
+                    <CardStanding :chip="chip" />
                 </span>
             </div>
             <CardFailure v-if="failure !== undefined" :failure="failure" />
             <span v-if="clockRow" class="flex min-w-0 flex-wrap items-center gap-2 text-2xs text-subtle">
                 <AgentCardClock
                     line
+                    led
                     :clock="clock"
                     :busy="busy"
                     @unwatch="emit(`unwatch`)"
@@ -861,11 +875,12 @@ const grab = (event: PointerEvent): void => {
                 />
             </div>
         </template>
-        <!-- MINI: the ring and the "when" on top, the title under them in the card's whole width, the standing's word last. -->
+        <!-- MINI: its mark and the "when" on top, the title under them in the card's whole width, the standing's word last. -->
         <template v-else-if="fit === `mini`">
             <div class="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
-                <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" />
+                <CardLead :lead="lead" data-peek-at="facts" class="h-5.5" />
                 <span class="flex min-w-0 items-center gap-1.5 empty:hidden">
+                    <ChildCount v-if="stack === undefined" brief :agent="agent" class="text-2xs font-medium" />
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" class="text-sm" />
                 </span>
@@ -883,7 +898,7 @@ const grab = (event: PointerEvent): void => {
                     @enter="openPage"
                 />
             </div>
-            <CardStanding v-if="chip !== undefined" :chip="chip" :status="undefined" class="max-w-full self-start" />
+            <CardStanding v-if="chip !== undefined" :chip="chip" class="max-w-full self-start" />
         </template>
         <!-- TILE: the card is its ring, as the rail draws a sandbox: a dot pinned to it while it asks for the reader, the "when"
              under it where that fits (the root is a size container), and the title with why it asks in its peek. -->
@@ -895,7 +910,7 @@ const grab = (event: PointerEvent): void => {
             @click.stop="openCard"
             @dblclick.stop="openPage"
         >
-            <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" :title="displayTitle" large>
+            <CardRing :agent="agent" :rim="rim" :family="tally" :stacked="stack !== undefined" :title="displayTitle">
                 <!-- The chip's own tone, washed, as a dot: the word it stands for is the peek's. -->
                 <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="toneWash(chip.variant)" data-tile-ask>
                     <span class="block size-1.5 rounded-full bg-current" />

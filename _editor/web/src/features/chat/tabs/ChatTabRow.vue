@@ -117,12 +117,9 @@ const closeRow = (event: Event): void => {
     <RailCard
         :data-chat-tab="props.conversation.conversationId"
         :title="tabLabel(props.conversation)"
-        :session="props.agent"
         :needle="props.needle"
-        :provider="props.agent?.provider ?? props.conversation.selection.provider.value"
-        :status="props.view.status"
+        :lead="props.view.lead"
         :chip="chip"
-        :rim="props.view.rim"
         :since="props.view.since"
         :at="settledAt"
         :selected="props.selected"
@@ -165,7 +162,7 @@ const closeRow = (event: Event): void => {
             </span>
         </template>
         <!-- The board card's corner (AgentCard), in its order: words waiting in the composer as a pencil, then the stamps (three
-             fit before the rest fold), both left of the standing, which keeps its seat whether or not anything was sent. -->
+             fit before the rest fold). -->
         <template v-if="props.conversation.unsent.value || props.view.stamps.length > 0 || props.agent?.autoApprove" #corner>
             <span class="flex h-4 shrink-0 items-center gap-2 text-sm" data-corner>
                 <UnsentMark v-if="props.conversation.unsent.value" :preview="unsentWords" :at="props.conversation.draftAt.value" />

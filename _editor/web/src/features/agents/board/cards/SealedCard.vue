@@ -89,8 +89,8 @@ const grab = (event: PointerEvent): void => {
         </button>
         <!-- A mini card's title goes under the face, where it has the card's width rather than a word's. -->
         <div v-else class="flex items-center gap-x-2.5" :class="fit === `mini` ? 'flex-wrap gap-y-1.5' : ''">
-            <!-- Whose it is, by their face: what a reader recognises first, and who to ask. -->
-            <Avatar :size="22" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" class="shrink-0 self-start" data-peek-at="facts" />
+            <!-- Whose it is, by their face: what a reader recognises first, and who to ask. Wider than the mark an open card starts with (CardLead), so it overhangs that seat and the titles share an edge. -->
+            <Avatar :size="22" :name="fullName(author)" :hue="identityHue(author?.email ?? agent.id)" class="-mx-0.5 shrink-0 self-start" data-peek-at="facts" />
             <button
                 type="button"
                 class="inline-flex min-w-0 flex-1 basis-0 gap-1.5 rounded-sm text-left text-[0.8125rem] italic text-muted"
@@ -113,7 +113,7 @@ const grab = (event: PointerEvent): void => {
                 <Icon :name="meta.icon" :spin="meta.spin" class="text-xs" /><span class="truncate">{{ meta.label }}</span>
             </span>
         </div>
-        <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-8 text-2xs text-subtle">
+        <div v-else-if="!slim" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-7 text-2xs text-subtle">
             <span class="min-w-0 truncate text-muted">{{ fullName(author) }}</span>
             <!-- Its work is shared: the count and the way to the review, as on every card with a diff. -->
             <button
@@ -133,6 +133,6 @@ const grab = (event: PointerEvent): void => {
             </span>
         </div>
 
-        <CardLandPresses v-if="landPresses && (fit === undefined || fit === `full` || fit === `compact`)" :agent="agent" :title="sealedTitle()" :busy="busy" :landing="landing" :class="slim ? `` : `mt-0.5 pl-8`" @land="emit(`land`)" />
+        <CardLandPresses v-if="landPresses && (fit === undefined || fit === `full` || fit === `compact`)" :agent="agent" :title="sealedTitle()" :busy="busy" :landing="landing" :class="slim ? `` : `mt-0.5 pl-7`" @land="emit(`land`)" />
     </div>
 </template>

@@ -1,17 +1,15 @@
 <!-- Shared session-card shell for every rail. -->
 <script setup lang="ts">
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { formatElapsed, type IconName, SegmentRing, StatusBadge, timeAgo, type Tip } from "@intentic/ui";
+import { formatElapsed, type IconName, StatusBadge, timeAgo, type Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import type { StandingChip } from "../../../models/agent-status/agentStatus-chips";
-import type { TileRim } from "../../../models/agent-status/agentStatus-lanes";
+import type { CardLead as Lead } from "../../../models/agent-status/cardLead";
 import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { markSegments } from "../../../lib/markSegments";
 import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
-import IdentityTile from "../../../parts/capabilities/IdentityTile.vue";
+import CardLead from "../../../parts/fleet/CardLead.vue";
 import AgentCardDate from "../../../parts/fleet/AgentCardDate.vue";
-import type { SessionFacts } from "../../../models/agent-status/sessionKind";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
@@ -20,20 +18,13 @@ const props = defineProps<{
     title: string;
     // Filter term, already in lower case: where the title holds it, case aside, is marked.
     needle?: string;
-    provider?: AgentProvider;
-    // The agent behind a session row, what its identity tile is read from (sessionKind.ts); absent for a chat no agent
-    // stands behind yet, which draws the plain everyday tile.
-    session?: SessionFacts;
-    // Icon for a row that isn't a session and so has no identity tile.
+    // How a session's row stands, the mark it starts with, decided as its board card's is (cardLead.ts).
+    lead?: Lead;
+    // The glyph a row that isn't a session starts with instead.
     icon?: IconName;
-    // Spread onto the Icon via v-bind; the host derives it once (agentStatusMeta) rather than field by field.
-    status?: { name: IconName; spin?: boolean; class: string; "aria-label"?: string };
     // Why this row needs the reader, or that it has news: the corner's word, decided by agentStatus.standingChip so a
-    // rail row and its board card say and tint the same thing. Takes the seat `status` would otherwise hold.
+    // rail row and its board card say and tint the same thing.
     chip?: StandingChip;
-    // What the identity mark's rim draws: how far the session got, decided once by agentStatus.tileRim so this card and
-    // the board's cannot disagree. Undefined for every row that isn't a session, which wears the empty rim instead.
-    rim?: TileRim;
     // When the turn in flight started, drawn as its running time where a settled row draws its age. What the turn is doing
     // is not drawn: it is a sentence that changes every few seconds, and down a list of chats it
     // doubled every working row's height to say what the chat itself says once opened.
@@ -87,25 +78,11 @@ const chipHint = computed((): Tip | undefined =>
              left for names and down the right for how long ago, or for how long it has been working: the same two columns
              Past chats keeps under it, so the sheet reads as one list rather than three layouts. -->
         <span class="flex w-full min-w-0 items-center gap-2">
-            <!-- THE MARK, on the board's construction at the rail's scale (AgentCard argues the proportion at length): a disc inside a rim. -->
-            <span
-                v-if="provider !== undefined || icon !== undefined"
-                class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-                :class="rim === undefined ? 'ring-(length:--ring-track) ring-inset ring-content/12' : ''"
-            >
-                <SegmentRing
-                    v-if="rim !== undefined"
-                    v-bind="rim.ring"
-                    :size="24"
-                    :stroke="1.5"
-                    class="absolute inset-0 size-full"
-                    :class="rim.tone"
-                />
-                <IdentityTile v-if="provider !== undefined" :session="session" class="h-4.5 w-4.5 text-2xs" />
-                <!-- A row that is not a session (a workflow run) wears its glyph on the same disc. -->
-                <span v-else class="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-primary-600/15">
-                    <Icon :name="icon!" class="text-2xs text-link" />
-                </span>
+            <!-- The board card's own mark, in a seat of the same width (CardLead). -->
+            <CardLead v-if="lead !== undefined" :lead="lead" class="h-6" />
+            <!-- A row that is not a session (a workflow run) starts with its glyph. -->
+            <span v-else-if="icon !== undefined" class="flex h-6 w-4.5 shrink-0 items-center justify-center">
+                <Icon :name="icon" class="text-base text-link" />
             </span>
             <!-- One line; the whole title is in the row's hover card. -->
             <span class="min-w-0 flex-1 truncate text-xs font-semibold leading-4 text-content">
@@ -119,11 +96,9 @@ const chipHint = computed((): Tip | undefined =>
                  own ink, as reference marks are: colour here is reserved for what matters. -->
             <slot name="meta" />
             <slot name="trailing" />
-            <!-- The corner's marks left of the standing, as on the board's card (its stamps). -->
+            <!-- The corner's marks, as on the board's card (its stamps). -->
             <slot name="corner" />
-            <!-- THE CORNER SAYS IT IN WORDS WHEN THERE ARE WORDS, exactly as the board's card does: a glyph in this seat can say
-                 "something ended" but never "Usage limit", and the two surfaces drawing the same standing differently was the
-                 whole complaint. The resting glyph gets the seat back the moment there is nothing to say. -->
+            <!-- Why it needs the reader, in the words its board card uses. -->
             <StatusBadge
                 v-if="chip !== undefined"
                 v-tooltip.top="chipHint"
@@ -136,17 +111,16 @@ const chipHint = computed((): Tip | undefined =>
             />
             <!-- THE ROW ENDS ON ITS TIME, as a child's row under it does (ChildRow): while it works, its turn's clock in the
                  working ink and nothing else, since a spinner beside a running clock says the same thing twice; settled, its
-                 glyph beside its age. Both hold one width, so the times of a lane end on one edge. -->
+                 age. Both hold one width, so the times of a lane end on one edge. -->
             <span v-if="since !== undefined" class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link" data-row-time>{{
                 formatElapsed((now - since) / 1000)
             }}</span>
             <span
-                v-else-if="(chip === undefined && status !== undefined) || at !== undefined"
-                class="flex h-4 min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle"
+                v-else-if="at !== undefined"
+                class="flex h-4 min-w-12 shrink-0 items-center justify-end text-2xs text-subtle"
                 data-row-time
             >
-                <Icon v-if="chip === undefined && status !== undefined" v-bind="status" />
-                <AgentCardDate v-if="at !== undefined" :at="at" />
+                <AgentCardDate :at="at" />
             </span>
         </span>
     </button>

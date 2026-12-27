@@ -132,6 +132,21 @@ export const SELF_START_GLYPHS = { resend: `refresh`, moving: `arrow-right`, bac
     IconName
 >;
 
+/**
+ * What moves a resting card next without its reader, as the glyph its line starts with (cardLead.ts); undefined for one
+ * nothing moves. The precedence is the card's clock's (cardClock.ts): a hold's end, else a watch, else a booked message.
+ */
+export const waitGlyph = (agent: AgentStanding, now: number): IconName | undefined => {
+    const goes = selfStart(agent, now);
+    if (goes !== undefined && goes.kind !== `send`) {
+        return SELF_START_GLYPHS[goes.kind];
+    }
+    if (watchLine(agent, now) !== undefined) {
+        return promptLine(agent, now) === undefined ? `eye` : `terminal`;
+    }
+    return goes === undefined ? undefined : SELF_START_GLYPHS[goes.kind];
+};
+
 /** A booked move, by the name of the account it goes to; "another account" while this window has no name for it. */
 export const movingTitle = (account: string | undefined): string =>
     account === undefined ? t(`agents.agentStatus.movingToAnother`) : t(`agents.agentStatus.movingTo`, { account });

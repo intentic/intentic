@@ -26,6 +26,8 @@ export const CUT_ORDER = [
     // Another sandbox's name, down to its logo.
     `sandbox`,
     `diff`,
+    // How many agents it started: only the peek says it once this goes.
+    `agents`,
     `login`,
 ] as const;
 export type FactCut = (typeof CUT_ORDER)[number];

@@ -76,10 +76,10 @@ const back = computed(() => {
         ]"
     >
         <div class="flex items-center gap-2.5" :class="fit !== `full` ? 'flex-wrap gap-y-2' : ''">
-            <!-- Where an agent card has its identity tile: nothing to identify yet, only the wait or the refusal. -->
+            <!-- In the seat of an agent card's mark (CardLead): only the wait or the refusal yet. -->
             <span
                 v-tooltip.right="fit === `tile` ? launch.title : undefined"
-                class="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full"
+                class="-mx-0.5 flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full"
                 :class="refused ? toneWash(`danger`) : 'text-muted'"
             >
                 <Icon :name="refused ? `exclamation-circle` : `spinner`" :spin="!refused" class="text-xs" />
@@ -88,7 +88,7 @@ const back = computed(() => {
             <span
                 v-if="fit !== `tile`"
                 class="min-w-0 flex-1 font-semibold"
-                :class="[fit !== `full` ? 'line-clamp-3 basis-[calc(100%-2rem)] break-words text-xs leading-snug' : dense ? 'truncate text-[0.8125rem]' : 'line-clamp-2 break-words text-[0.8125rem] leading-snug', refused ? 'text-content' : 'text-muted']"
+                :class="[fit !== `full` ? 'line-clamp-3 basis-[calc(100%-1.75rem)] break-words text-xs leading-snug' : dense ? 'truncate text-[0.8125rem]' : 'line-clamp-2 break-words text-[0.8125rem] leading-snug', refused ? 'text-content' : 'text-muted']"
                 >{{ launch.title }}</span
             >
             <!-- Loud, as a failed agent card's corner is: nothing goes on until the reader goes back or dismisses it. -->
@@ -98,7 +98,7 @@ const back = computed(() => {
              the summary line, laid out with AgentCard's own classes, so the card that replaces this one lands at the height,
              and with its lines in the places, this one held for it. -->
         <p v-if="!refused && fit !== `full` && fit !== `tile`" class="min-w-0 truncate text-2xs tabular-nums text-subtle">{{ line }}</p>
-        <div v-else-if="!refused && fit === `full`" class="pl-8" :class="dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2'">
+        <div v-else-if="!refused && fit === `full`" class="pl-7" :class="dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2'">
             <div class="flex h-4 min-w-0 items-center gap-x-3" aria-hidden="true">
                 <span class="skeleton block h-2 w-20" />
                 <span class="skeleton block h-2 w-14" />

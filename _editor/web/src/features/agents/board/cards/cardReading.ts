@@ -62,7 +62,7 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     const ownerHold = useOwnerHold(agentOf, () => yoursToClear.value, () => workspaceRefusal.value);
     // The corner's word and tint, from the projection the rails read too (agentStatus.standingChip): why it needs you,
     // else why the agents it started do (their mark rides along, so their ask never reads as this card's own), else that it
-    // worked since you last looked, else that a review you opened on it did, else nothing and the resting glyph keeps the corner.
+    // worked since you last looked, else that a review you opened on it did, else nothing and nothing: how it stands is the mark its line starts with (cardLead).
     const chip = computed<CardChip | undefined>(() => {
         const agent = agentOf();
         const call = callOf();
@@ -77,9 +77,9 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     const working = computed(() => turnWorking(agentOf()));
     // The "when" for both seats, corner and closing row: they read it, so a tick redraws them, never this card (cardClock.ts).
     const clock = useCardClock(agentOf, () => working.value, titleOfAgent);
-    // The identity disc already counts the working children (family); this line describes the agent's own activity.
+    // The count beside its time or its model already says how many children work (ChildCount); this line describes the agent's own activity.
     const activityText = computed(() => activityLine({ activity: agentOf().activity }));
-    // The family it started, counted inside the disc in place of the kind's glyph: the branch already names the kind.
+    // The family it started, for a tile card's disc and the peek.
     const family = useChildCount(agentOf);
     // Work this agent landed that's no longer in the tree; excluded in the archive, like every other press (restore first).
     // Takes the Ready button's slot: Land now would leave the discarded half missing (the hardest wrong to notice), so Land
@@ -96,7 +96,7 @@ export const useCardReading = (agentOf: () => FleetAgent, callOf: () => FamilyCh
     const couldDo = computed(() => (working.value ? [] : leftOpenCouldDo(agentOf().leftOpen)));
     // AN AUTOMATION'S OR AN EXTENSION'S RUN GOES BY ITS STACK'S NAME (extensionRuns.stackTitleOf), whether or not earlier runs
     // ride it yet, so the card never changes its name as the second run arrives. Nothing on its face repeats that name: no
-    // provenance line, no minted branch, and the disc draws what opened it rather than counting its own history (CardRing).
+    // provenance line, no minted branch, and its line starts with what opened it rather than counting its own history (cardLead).
     const stack = useStackTitle(agentOf);
     // Let the pencil read its own words. Only an untitled card needs them when drawing the title.
     const unsentWords = (): string | undefined => previewOf(agentOf().id);

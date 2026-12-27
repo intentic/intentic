@@ -10,6 +10,7 @@ import { useAuth } from "../../../../../client/auth/useAuth";
 import { sessionMark } from "../../../../../models/agent-status/ownership";
 import { boxImageOf, boxNameOf } from "../../../../../models/fleet/fleetScope";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import ChildCount from "../../../../../parts/fleet/ChildCount.vue";
 import ModelMark from "../../../../../parts/providers/ModelMark.vue";
 import { presenceOthers } from "../../../../../workbench/presence/usePresence";
 import SessionMetrics from "../../../metrics/SessionMetrics.vue";
@@ -88,6 +89,8 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
             <SandboxLogo :size="12" :image="box.image ?? null" :name="box.name" class="shrink-0" />
             <CutFact step="sandbox" :cuts="cuts" class="max-w-36 truncate">{{ box.name }}</CutFact>
         </span>
+        <!-- How many agents it started. Not a stack's, whose riders are its own earlier runs. -->
+        <CutFact v-if="stacked !== true" step="agents" :cuts="cuts" class="flex shrink-0 items-center"><ChildCount brief :agent="agent" class="font-medium" /></CutFact>
         <!-- Whose it is leads what it runs on: for a card that isn't the reader's own, that outranks the model. -->
         <OwnerMark v-if="provenance !== undefined" :mark="provenance" />
         <!-- Pulled back into the line's wider gap when a dot leads it, so the dot sits as close to whose it is as to the model. -->

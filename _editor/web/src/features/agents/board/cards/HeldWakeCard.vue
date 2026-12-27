@@ -101,17 +101,15 @@ const autoRunLabel = computed(() => {
             </button>
         </template>
         <div v-else class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
-            <!-- Pause glyph where an agent card has its identity tile: a held wake, not a session, nothing running yet. -->
-            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full ring-(length:--ring-track) ring-inset ring-content/12">
-                <span class="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full" :class="toneWash(`warning`)">
-                    <Icon name="pause" class="text-2xs" />
-                </span>
+            <!-- Pause glyph in the seat of an agent card's mark (CardLead): a held wake, not a session, nothing running yet. -->
+            <span class="flex h-5.5 w-4.5 shrink-0 items-center justify-center">
+                <Icon name="pause" class="text-base text-warning" />
             </span>
             <!-- Holds use the live card's weight outside the Attention lane. -->
             <!-- `break-words` for the reason AgentCard's title states: a clamp only ellipsises a VERTICAL overrun. -->
             <span
                 class="min-w-0 flex-1 font-semibold text-content"
-                :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug'"
+                :class="slim ? 'line-clamp-3 basis-[calc(100%-1.75rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug'"
                 ><MarkedText :text="title" :needle="query" :match-case="matchCase" /></span
             >
             <!-- Loud: it waits on the reader's approve or reject. -->

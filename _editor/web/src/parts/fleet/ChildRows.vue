@@ -38,10 +38,10 @@ import { CHILD_ROWS, type ChildFind } from "../../models/fleet/board/childRows";
 
 const props = defineProps<{
     agent: FleetAgent;
-    // The card is a raised one rather than a row of its lane's sheet (AgentCard's `sheet`), whose identity tile sits a step
-    // further in.
+    // The card is a raised one rather than a row of its lane's sheet (AgentCard's `sheet`), whose padding is a step
+    // wider.
     raised?: boolean;
-    // Hung from a chat list's card (RailCard) rather than the board's: its identity tile is smaller and sits further left.
+    // Hung from a chat list's card (RailCard) rather than the board's, whose gap is a step tighter.
     rail?: boolean;
     // Hung from a compact board card (boardGrid.ts `CardFit`), whose padding is a step tighter.
     compact?: boolean;
@@ -134,10 +134,10 @@ const menu = (child: TrayChild, event: MouseEvent): void => {
 // box still painted a sliver under the card. Worn from the render that shuts the fold, so a shutting fold, pinned
 // outside the flow (trayFold), has already left the column its final height.
 const drawn = computed(() => shown.value || (tray.value?.asks.length ?? 0) > 0 || runs.value.length > 0);
-// Where the rows start: the card's title edge (its border, padding, identity tile and the gap after it), where the board's
-// trays start their names (styles.css `[data-tray]`). A raised AgentCard: 1 + 16 + 22 + 10; a compact one, a sheet's row and a
-// panel's: 1 + 12 + 22 + 10. RailCard: 1 + 12 + 24 + 8, less a row's own `px-2`, so the name, not the hover wash, lines up.
-const inset = computed(() => (props.rail ? `ml-9.25` : props.raised && !props.compact ? `ml-12.25` : `ml-11.25`));
+// Where the rows start: the card's title edge (its border, padding, mark and the gap after it), where the board's
+// trays start their names (styles.css `[data-tray]`). A raised AgentCard: 1 + 16 + 18 + 10; a compact one, a sheet's row and a
+// panel's: 1 + 12 + 18 + 10. RailCard: 1 + 12 + 18 + 8, less a row's own `px-2`, so the name, not the hover wash, lines up.
+const inset = computed(() => (props.rail ? `ml-7.75` : props.raised && !props.compact ? `ml-11.25` : `ml-10.25`));
 </script>
 
 <template>
