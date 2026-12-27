@@ -1,0 +1,14 @@
+Until a key is pressed swaylock draws the picture and nothing else, and a person
+in front of it cannot tell a locked PC from a broken one. The ring is there from
+the start (`indicator-idle-visible` in lock.conf) and says what it waits for.
+
+--- a/render.c
++++ b/render.c
+@@ -160,5 +160,7 @@
+ 					snprintf(attempts, sizeof(attempts), "%d", state->failed_attempts);
+ 					text = attempts;
+ 				}
++			} else {
++				text = "PIN";
+ 			}
+ 
