@@ -312,7 +312,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         await paired();
         const system = { linux: "Linux", win32: "Windows", darwin: "macOS" }[process.platform as "linux"];
         expect(daemon.hub.state(CARD).facts).toEqual({
-            browser: `Intentic Browser 1.468 on ${system}`,
+            browser: `Intentic app 1.468 on ${system}`,
             tabs: 1,
             grants: [],
             paused: false,
@@ -357,7 +357,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         app.state.element = { name: "Pay now", sensitive: true };
         await daemon.call("open", { url: SITE });
         const clicks = () => app.did("run").filter((body) => String(body["script"]).includes("pointerdown")).length;
-        expect(await daemon.call("click", { ref: "e0" })).toContain("refused: Nobody answered in Intentic Browser");
+        expect(await daemon.call("click", { ref: "e0" })).toContain("refused: Nobody answered in the Intentic app's browser");
         app.state.says.deed = "no";
         expect(await daemon.call("click", { ref: "e0" })).toContain("refused: The person said no: Click “Pay now” on shop.example.");
         expect(clicks()).toBe(0);
@@ -449,7 +449,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         app.state.says.deed = "no";
         expect(await daemon.call("upload_file", { ref: "e0", path, ticket: "mine" })).toContain("refused: The person said no");
         app.state.says.deed = "waiting";
-        expect(await daemon.call("upload_file", { ref: "e0", path })).toContain("refused: Nobody answered in Intentic Browser");
+        expect(await daemon.call("upload_file", { ref: "e0", path })).toContain("refused: Nobody answered in the Intentic app's browser");
         expect(app.state.given.byteLength).toBe(0);
         app.state.says.deed = "yes";
         expect(await daemon.call("upload_file", { ref: "e0", path })).toContain("Attached “receipt.pdf” (18 bytes)");
@@ -495,7 +495,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         expect(app.did("askScript")).toEqual([]);
 
         const waiting = await daemon.call("script_install", { source: SCRIPT, from: "userscripts/sizes.user.js" });
-        expect(waiting).toContain(`"Sizes" is waiting for the person in Intentic Browser`);
+        expect(waiting).toContain(`"Sizes" is waiting for the person in the Intentic app's browser`);
         expect(app.did("askScript")[0]).toMatchObject({
             sandbox: daemon.url,
             script: {
@@ -528,7 +528,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         await paired({ scripts: "on", confirm: "never" });
         app.state.sites = { [SITE]: "act" };
         await daemon.call("open", { url: SITE });
-        expect(await daemon.call("script_try", { source: `1 + 2` })).toContain("refused: Nobody answered in Intentic Browser");
+        expect(await daemon.call("script_try", { source: `1 + 2` })).toContain("refused: Nobody answered in the Intentic app's browser");
         expect(app.did("tryScript")).toEqual([]);
         app.state.says.deed = "yes";
         expect(await daemon.call("script_try", { source: `1 + 2` })).toContain("and returned 3");

@@ -38,7 +38,6 @@ let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowse
 // Intentic OS's private tabs, while the others are in front, or the others while those are.
 let apart: typeof state = { tabs: [], active: null, closed: [] };
 let bookmarks: unknown = [];
-let isDefault = false;
 let isPrivate = false;
 let asking: LocalBrowserAsking | null = null;
 let login: LocalBrowserLogin | null = null;
@@ -907,10 +906,6 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_window: () => void window.open(`${import.meta.env.BASE_URL}browser${given.private ? `?private` : ``}`),
     browser_passwords: () => undefined,
     browser_send: () => console.warn(`dev: the workspace would come forward on the page`, args),
-    browser_default: () => isDefault,
-    browser_make_default: () => {
-        isDefault = true;
-    },
 });
 
 /** The answer to one of the browser's commands; undefined for any other command. */

@@ -74,7 +74,7 @@ test("a window belongs to the app by its process, so neither its title nor anoth
         focused: false,
         ...(pid === undefined ? {} : { pid }),
     });
-    const desktop = [mapped(`Setting up`, 10), mapped(`Intentic Browser`, 20), mapped(`Intentic`)];
+    const desktop = [mapped(`Setting up`, 10), mapped(`Browser - Intentic`, 20), mapped(`Intentic`)];
     expect(ownedBy(desktop, new Set([10, 11])).map((window) => window.title)).toEqual([`Setting up`]);
 });
 

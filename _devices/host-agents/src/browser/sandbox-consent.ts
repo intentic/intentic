@@ -15,7 +15,7 @@ export const notAllowed = (site: string): string =>
 export const readOnly = (site: string): string =>
     `${shownSite(site)} is allowed for reading only. Call ask_access and say what you need to do there: the person can let you click and type as well.`;
 const THEIRS = `You have not been let read that page: it is one the person has open. Ask them which site it is, then call ask_access for it.`;
-const NOBODY = `Nobody answered in Intentic Browser on the person's computer, so nothing was done and the question is gone. Tell them what you are waiting for, and make the call again once they are there.`;
+const NOBODY = `Nobody answered in the Intentic app's browser on the person's computer, so nothing was done and the question is gone. Tell them what you are waiting for, and make the call again once they are there.`;
 
 /** Refuses what the sandbox's card has switched off. */
 export const switchedOn = (scopes: WebExtScopes, needs: readonly WebExtSwitch[]): void => {

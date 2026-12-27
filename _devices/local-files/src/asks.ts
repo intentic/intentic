@@ -14,11 +14,11 @@ export const ASK_TIMEOUT_MS = 120_000;
 // file reaches the window as any change on disk does, so neither says the move did not happen.
 export const NO_ANSWER: Readonly<Record<AppAsk[`verb`], string>> = {
     trash: `The app hasn't said whether this went to the Trash. It may still go there; the folder will show it if it does.`,
-    browser: `Intentic Browser did not answer. It may still do what was asked: look at the page before asking again.`,
+    browser: `The Intentic app's browser did not answer. It may still do what was asked: look at the page before asking again.`,
 };
 export const APP_GONE: Readonly<Record<AppAsk[`verb`], string>> = {
     trash: `The app stopped before saying whether this went to the Trash. Look in the folder to see where it is.`,
-    browser: `The app closed, and Intentic Browser with it.`,
+    browser: `The app closed, and its browser with it.`,
 };
 
 interface Pending {

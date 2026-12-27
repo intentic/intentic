@@ -85,8 +85,7 @@
             "picture": {
                 "columns": [
                     [
-                        "desktop-app",
-                        "browser"
+                        "desktop-app"
                     ],
                     [
                         "phone",
@@ -100,11 +99,6 @@
                 "wires": [
                     [
                         "desktop-app",
-                        "opens",
-                        "editor"
-                    ],
-                    [
-                        "browser",
                         "opens",
                         "editor"
                     ],
@@ -462,51 +456,36 @@
             ]
         },
         {
-            "id": "browser",
+            "id": "desktop-app",
             "group": "screens",
-            "name": "Intentic Browser",
-            "oneLiner": "Your everyday web browser. Agents come in only when you let them.",
-            "facts": [
-                "Works with no account and no sandbox.",
-                "A tab stays where it was opened: this computer, or a sandbox.",
-                "Agents are allowed site by site. One press pauses them all."
-            ],
+            "name": "Desktop app",
+            "oneLiner": "intentic as an app on Windows and Linux.",
             "tasks": [
                 "browser-direction"
             ],
             "packages": [
+                "_editor/desktop-app",
+                "_editor/desktop-app/src-tauri",
+                "_editor/desktop-app/explorer-menu",
+                "_devices/local-files",
                 "_devices/page-looks",
                 "_editor/browser-engine",
                 "_editor/browser-engine/window",
                 "_editor/browser-engine/wire"
             ],
             "areas": [
+                "_editor/web/src/local",
+                "_editor/web/src/features/desktop",
                 "_editor/web/src/features/browsers",
                 "_editor/web/src/local/browser",
                 "_editor/web/src/models/browsers",
                 "_editor/web/src/workbench/browsers",
                 "_editor/web/src/workbench/browser-tab"
-            ]
-        },
-        {
-            "id": "desktop-app",
-            "group": "screens",
-            "name": "Desktop app",
-            "oneLiner": "intentic as an app on Windows and Linux.",
-            "packages": [
-                "_editor/desktop-app",
-                "_editor/desktop-app/src-tauri",
-                "_editor/desktop-app/explorer-menu",
-                "_devices/local-files"
-            ],
-            "areas": [
-                "_editor/web/src/local",
-                "_editor/web/src/features/desktop"
             ],
             "facts": [
                 "Opens a folder on your own computer with no account and no sandbox.",
                 "Agents on your own folder edit the real files, and ask first by default.",
-                "Its built-in browser keeps tabs and history on your computer only."
+                "Its browser keeps tabs and history on your computer, and agents ask site by site."
             ]
         },
         {
@@ -1220,11 +1199,6 @@
             "editor"
         ],
         [
-            "browser",
-            "opens",
-            "editor"
-        ],
-        [
             "extension-kit",
             "adds screens to",
             "editor"
@@ -1265,17 +1239,12 @@
             "relay"
         ],
         [
-            "desktop-app",
-            "includes",
-            "browser"
-        ],
-        [
             "agents",
             "may act in",
-            "browser"
+            "desktop-app"
         ],
         [
-            "browser",
+            "desktop-app",
             "fills in logins from",
             "passwords"
         ],

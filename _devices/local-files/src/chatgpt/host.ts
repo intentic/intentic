@@ -31,7 +31,7 @@ import {
 } from "@intentic/host-agents";
 import type { Collected } from "@intentic/sandbox-contract/webext";
 
-// THE CHATGPT KIT'S HOST IN INTENTIC BROWSER: the person's own signed-in ChatGPT in the desktop app's browser, for the kit's
+// THE CHATGPT KIT'S HOST IN THE APP'S OWN BROWSER: the person's own signed-in ChatGPT in the desktop app's browser, for the kit's
 // engine in @intentic/ext-chatgpt, which decides every step and every word the agent reads. The extension's host is
 // _devices/webext (kits/chatgpt/chrome-host.ts); what this one does its own way is that a chat lives in a tab of the
 // agent's, behind whatever the person has in front, and stays there for the next call. What each member means is said once,
@@ -39,13 +39,13 @@ import type { Collected } from "@intentic/sandbox-contract/webext";
 
 export const VOICE: ChatgptVoice = {
     page: (page) => `tab ${page}`,
-    browser: `Intentic Browser`,
+    browser: `the Intentic app's browser`,
     snapshotTool: `snapshot`,
     saveTool: `save_media`,
     signedIn: `the person's own signed-in browser`,
     window: `a tab of yours`,
     sendAccess: `Needs chatgpt.com allowed in read and act; call ask_access if it says so. Files must be on your sandbox's artifacts shelf.`,
-    asking: `That tab is in Intentic Browser, on their computer.`,
+    asking: `That tab is in the Intentic app's browser, on their computer.`,
 };
 
 // The site the kit works on, by its origin, as the person allows it.

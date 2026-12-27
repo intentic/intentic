@@ -2295,8 +2295,8 @@
             "onlyOnSitesAllow": "— i tylko na stronach, na które zezwolisz pojedynczo w rozszerzeniu; tej części pilnuje Twoja przeglądarka, nie ten sandbox. Wstrzymaj je z poziomu rozszerzenia albo odbierz dostęp tutaj, a zatrzyma się natychmiast.",
             "pasteIntoExtensionsPopup": "Wklej go w okienku rozszerzenia. Kod działa raz i wygasa po mniej więcej dziesięciu minutach. To okno zaktualizuje się samo, gdy przeglądarka się połączy.",
             "press": ") i naciśnij",
-            "intenticBrowser": "Połącz Intentic Browser",
-            "sayYesThere": "Potwierdź w Intentic Browser."
+            "intenticBrowser": "Połącz przeglądarkę tej aplikacji",
+            "sayYesThere": "Potwierdź w przeglądarce tej aplikacji."
         },
         "phoneConnectDialog": {
             "stepScan": "Zeskanuj aparatem telefonu",
@@ -18072,7 +18072,6 @@
         "browser": {
             "title": "Przeglądarka",
             "newWindow": "Nowe okno",
-            "makeDefault": "Ustaw jako domyślną przeglądarkę",
             "crashed": "Ta strona uległa awarii",
             "trouble": {
                 "gone": "Przeniesiono lub usunięto {name}",
@@ -18155,7 +18154,7 @@
             "extensions": "Rozszerzenia",
             "passwords": "Hasła",
             "importPasswords": "Importuj hasła",
-            "extensionHere": "To rozszerzenie działa w Intentic Browser",
+            "extensionHere": "To rozszerzenie działa tutaj",
             "extensionBuiltIn": "Wbudowane",
             "extensionAdd": "Dodaj do przeglądarki",
             "extensionUpdate": "Sprawdź aktualizację",
@@ -18292,7 +18291,7 @@
             "you": {
                 "signIn": "Zaloguj się",
                 "onComputer": "Zalogowano na tym komputerze",
-                "onBrowser": "Zalogowano w Intentic Browser"
+                "onBrowser": "Zalogowano w Intentic"
             },
             "readingView": "Tryb czytania",
             "runsHere": "Działa na tym komputerze",

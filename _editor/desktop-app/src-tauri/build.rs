@@ -78,8 +78,6 @@ const COMMANDS: &[&str] = &[
     "browser_script_turn",
     "browser_script_remove",
     "browser_clear_agent_activity",
-    "browser_default",
-    "browser_make_default",
     // The Print Screen key on Intentic OS (shell/capture.rs), for the pages it draws.
     "capture_scene",
     "capture_picture",

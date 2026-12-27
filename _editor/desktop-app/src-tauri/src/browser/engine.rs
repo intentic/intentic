@@ -37,6 +37,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
+/// What the engine's windows are known by on Intentic OS (shell/places.rs).
+pub const CLASS: &str = "intentic-browser";
+
 #[derive(Default)]
 pub struct Engine {
     process: process::Process,

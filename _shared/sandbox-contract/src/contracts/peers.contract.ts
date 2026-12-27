@@ -89,7 +89,7 @@ export const peersContract = {
             method: "POST",
             path: "/system/webext/download/pass",
             summary: "Let a browser send one download here",
-            description: "A pass for one file of your downloads in Intentic Browser, which lands in this workspace's `downloads/`. It opens nothing else, and lapses by itself.",
+            description: "A pass for one file of your downloads in the Intentic app's browser, which lands in this workspace's `downloads/`. It opens nothing else, and lapses by itself.",
         })
         .input(z.object({ upload: z.uuid().describe("What the browser calls this sending.") }))
         .output(WebExtDownloadPassSchema),

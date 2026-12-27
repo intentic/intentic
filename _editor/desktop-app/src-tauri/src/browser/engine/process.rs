@@ -1,7 +1,7 @@
 //! THE PROGRAM THE BROWSER'S WINDOWS ARE IN: started with the first of them and ended with the app. Where it does not come
 //! up, the browser is the system engine's for the rest of this run.
 
-use super::super::{blocker, identity, Browser};
+use super::super::{blocker, Browser};
 use super::protected;
 use super::supply::{self, Supply};
 use intentic_browser_wire::{read, write, Order, Word, SPEAKS};
@@ -124,6 +124,16 @@ fn before(engine: &Path, libraries: Option<&OsStr>) -> OsString {
     all
 }
 
+/// The name its windows go by in the system: the app's own (../main.desktop `StartupWMClass`), so they are under its icon
+/// in a dock, and one apart on Intentic OS, whose rules tell them from the app's.
+fn class() -> &'static str {
+    if crate::machine::kiosk() {
+        super::CLASS
+    } else {
+        "intentic-desktop"
+    }
+}
+
 fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     let home = home(app);
     std::fs::create_dir_all(&home)?;
@@ -136,7 +146,7 @@ fn start(app: &AppHandle, supply: &Supply) -> io::Result<Out> {
     command
         .arg("--wire=0")
         .arg(held)
-        .arg(format!("--name={}", identity::CLASS))
+        .arg(format!("--name={}", class()))
         .stdin(Stdio::from(OwnedFd::from(theirs)))
         .stdout(Stdio::null());
     let mut libraries = std::env::var_os(LIBRARIES);

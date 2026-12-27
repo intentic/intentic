@@ -131,8 +131,6 @@ commands! {
     own::browser_script_turn(id, on)
     own::browser_script_remove(id)
     own::browser_clear_agent_activity()
-    own::browser_default()
-    own::browser_make_default()
 }
 
 #[cfg(test)]

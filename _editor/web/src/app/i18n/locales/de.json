@@ -2348,8 +2348,8 @@
             "onlyOnSitesAllow": ", und nur auf den Websites, die Sie in der Erweiterung einzeln erlauben — diesen Teil setzt Ihr Browser durch, nicht diese Sandbox. Pausieren Sie sie in der Erweiterung, oder entziehen Sie hier, und es hört sofort auf.",
             "pasteIntoExtensionsPopup": "Fügen Sie ihn in das Popup der Erweiterung ein. Der Code funktioniert einmal und läuft in etwa zehn Minuten ab. Dieses Fenster aktualisiert sich von selbst, wenn der Browser verbunden ist.",
             "press": ") und drücken Sie",
-            "intenticBrowser": "Intentic Browser verbinden",
-            "sayYesThere": "Stimmen Sie in Intentic Browser zu."
+            "intenticBrowser": "Browser dieser App verbinden",
+            "sayYesThere": "Stimmen Sie im Browser dieser App zu."
         },
         "phoneConnectDialog": {
             "stepScan": "Mit der Kamera des Telefons scannen",
@@ -7341,7 +7341,6 @@
         "browser": {
             "title": "Browser",
             "newWindow": "Neues Fenster",
-            "makeDefault": "Als Standardbrowser festlegen",
             "crashed": "Diese Seite ist abgestürzt",
             "trouble": {
                 "gone": "{name} wurde verschoben oder gelöscht",
@@ -7424,7 +7423,7 @@
             "extensions": "Erweiterungen",
             "passwords": "Passwörter",
             "importPasswords": "Passwörter importieren",
-            "extensionHere": "Diese Erweiterung läuft in Intentic Browser",
+            "extensionHere": "Diese Erweiterung läuft hier",
             "extensionBuiltIn": "Eingebaut",
             "extensionAdd": "Hinzufügen",
             "extensionUpdate": "Update prüfen",
@@ -7561,7 +7560,7 @@
             "you": {
                 "signIn": "Anmelden",
                 "onComputer": "Auf diesem Computer angemeldet",
-                "onBrowser": "In Intentic Browser angemeldet"
+                "onBrowser": "Bei Intentic angemeldet"
             },
             "readingView": "Leseansicht",
             "runsHere": "Läuft auf diesem Computer",

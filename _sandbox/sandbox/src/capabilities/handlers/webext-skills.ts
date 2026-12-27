@@ -8,7 +8,7 @@ const ARTIFACTS = stateRelPath(".intentic/records/artifacts/");
 export const WEBEXT_TOOLS_NOTE = `# Connected browser "\${id}"
 
 This is the person's OWN browser, on their own computer: Chrome or one like it with the extension they installed, or
-Intentic Browser, the desktop app's own, where there is nothing to install (\`describe\` says which). It is not the
+the Intentic app's own, where there is nothing to install (\`describe\` says which). It is not the
 sandbox's browser: it holds their real sessions — their passkeys, their work SSO, their bank — and **they are using
 it while you work**. Your pages open in a window of your own, behind theirs, so the tab they are reading is never
 taken over; every action you take is still drawn on your page, for when they look. (They can choose in the extension
@@ -132,5 +132,5 @@ The header is Tampermonkey's, between \`// ==UserScript==\` and \`// ==/UserScri
 In the script: \`intentic.log\`, \`.warn\` and \`.error\` write what \`script_logs\` shows; \`intentic.storage.get\`,
 \`.set\` and \`.remove(key)\` keep JSON values for this script across pages; plain \`fetch\` reaches its sites and its
 \`@connect\` hosts. Top-level \`await\` and \`return\` work. The extension blocks the script's requests and
-loads to any other host, whatever the page allows, so name every host it needs in \`@connect\`. Intentic Browser cannot
+loads to any other host, whatever the page allows, so name every host it needs in \`@connect\`. The Intentic app's browser cannot
 hold a script to those hosts, tells the person so, and asks them about every update.`;

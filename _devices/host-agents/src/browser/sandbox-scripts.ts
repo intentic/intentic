@@ -108,7 +108,7 @@ const answered = (answer: YesAnswer, script: ParsedScript, update: boolean): str
         case `no`:
             return `The person declined "${script.name}". Do not ask again with the same script: ask them what they would change.`;
         case `waiting`:
-            return `"${script.name}" is waiting for the person in Intentic Browser on their computer, with its code, its sites and what it may reach. Tell them it is there, and stop: \`scripts\` lists it once they ${update ? `update` : `install`} it.`;
+            return `"${script.name}" is waiting for the person in the Intentic app's browser on their computer, with its code, its sites and what it may reach. Tell them it is there, and stop: \`scripts\` lists it once they ${update ? `update` : `install`} it.`;
     }
 };
 
@@ -216,7 +216,7 @@ const turnScript = async (desk: SandboxDesk, id: string, on: boolean): Promise<s
     }
     const script = await own(desk, id);
     if (on && script.stopped?.why === `person`) {
-        throw new Refused(`The person turned "${script.name}" off. Only they turn it back on, in Intentic Browser: ask them if it should run again.`);
+        throw new Refused(`The person turned "${script.name}" off. Only they turn it back on, in the Intentic app's browser: ask them if it should run again.`);
     }
     await desk.app.turnScript({ sandbox: desk.sandbox, id, on });
     return on ? `Turned "${script.name}" on: it runs from the next page load.` : `Turned "${script.name}" off: it stops on the next page load.`;

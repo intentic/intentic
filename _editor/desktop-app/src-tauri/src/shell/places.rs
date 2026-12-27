@@ -43,7 +43,7 @@ const STRIPS: u8 = 9;
 
 /// The workspace of strip `nth`, by which swaybar's text bar lists it where no page draws one.
 fn workspace(nth: u8) -> String {
-    format!("{}:{}", nth + 1, crate::browser::NAME)
+    format!("{}:{}", nth + 1, screen::STRIP)
 }
 
 /* WHAT IS SEEN, for whoever asks from another thread. */
@@ -193,7 +193,8 @@ fn rules(pid: u32) -> String {
         let (title, workspace) = (title(nth), workspace(nth));
         format!("assign [title=\"^{title}$\"] workspace \"{workspace}\"")
     });
-    let browser = crate::browser::NAME;
+    let browser = screen::STRIP;
+    let class = crate::browser::engine::CLASS;
     let computer = crate::frame::PLACE;
     let floats = "\"floating enable, sticky enable\"";
     strips
@@ -202,7 +203,7 @@ fn rules(pid: u32) -> String {
             format!("assign [sandbox_engine=\".+\"] workspace \"{APART}\""),
             format!("for_window [pid={pid} title=\"^(?!({browser}( [0-9])?|{computer})$)\"] {floats}"),
             // A sign-in of a page's, which stands over the tab of that.
-            format!("for_window [app_id=\"^intentic-browser$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
+            format!("for_window [app_id=\"^{class}$\" title=\"^(?!{browser}( [0-9])?$)\"] \"floating enable\""),
             format!("for_window [app_id=\"^xdg-desktop-portal\"] {floats}"),
             // Where it is typed is for a press to say: with two windows side by side, the pointer only passes over one.
             "focus_follows_mouse no".to_string(),
@@ -724,8 +725,8 @@ impl Shell {
             return is_folder.then(|| self.programs.add(window, in_tab, None))?;
         }
         let is_strip = self.strips.iter().any(|strip| strip.window == id);
-        let is_browsers = window["app_id"] == crate::browser::identity::CLASS;
-        if !is_browsers || is_strip || title.starts_with(crate::browser::NAME) {
+        let is_browsers = window["app_id"] == crate::browser::engine::CLASS;
+        if !is_browsers || is_strip || title.starts_with(screen::STRIP) {
             return None;
         }
         let (strip, tab) = screen::front(&self.app)?;

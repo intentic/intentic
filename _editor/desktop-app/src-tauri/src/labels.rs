@@ -1,9 +1,6 @@
 //! WHAT A PAGE'S LABEL SAYS IT IS. Every page and window of the app's has a label, and one of Intentic Browser's says so by
 //! how it begins. Read by every layer, so that telling the browser's pages from the app's own needs none of the browser.
 
-/// What a window of Intentic Browser's is called, to the person and to the system.
-pub const BROWSER: &str = "Intentic Browser";
-
 /// The window of Intentic OS's own settings (windows/system_settings.rs).
 pub const SYSTEM_SETTINGS: &str = "system-settings";
 

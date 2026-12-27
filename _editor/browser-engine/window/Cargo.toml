@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 license = "MIT"
-description = "The windows of Intentic Browser on our own engine: what is on screen, and nothing of what it means."
+description = "The windows of the desktop app's browser on our own engine: what is on screen, and nothing of what it means."
 
 [[bin]]
 name = "intentic-browser"

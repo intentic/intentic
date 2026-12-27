@@ -91,7 +91,7 @@ pub async fn hand_over(
     match asking::once(app, sandbox, question).await? {
         "yes" => {}
         "no" => return Err(format!("They did not agree to hand over their sign-in for {on}. Leave it: the work can be done here, in their browser.")),
-        _ => return Err(format!("Nobody answered in Intentic Browser about the sign-in for {on}, so nothing was handed over. Tell them what you are waiting for, and make the call again once they are there.")),
+        _ => return Err(format!("Nobody answered in the Intentic app's browser about the sign-in for {on}, so nothing was handed over. Tell them what you are waiting for, and make the call again once they are there.")),
     }
     // The tab may have gone elsewhere while they thought.
     let page = page_on(app, tab, &on).await?;
@@ -139,7 +139,7 @@ pub async fn borrow(
     match asking::once(app, sandbox, question).await? {
         "yes" => {}
         "no" => return Err(format!("They did not agree to borrow the {on} session. Leave it: work the site from the sandbox's own browser instead.")),
-        _ => return Err(format!("Nobody answered in Intentic Browser about borrowing the {on} session, so nothing changed there. Tell them what you are waiting for, and make the call again once they are there.")),
+        _ => return Err(format!("Nobody answered in the Intentic app's browser about borrowing the {on} session, so nothing changed there. Tell them what you are waiting for, and make the call again once they are there.")),
     }
     // The tab may have gone elsewhere while they thought.
     let page = page_on(app, tab, &on).await?;

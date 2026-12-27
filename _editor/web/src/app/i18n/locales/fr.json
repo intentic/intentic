@@ -2348,8 +2348,8 @@
             "onlyOnSitesAllow": ", et seulement sur les sites que vous autorisez un par un dans l'extension — cette partie-là, c'est votre navigateur qui l'applique, pas ce sandbox. Mettez-la en pause depuis l'extension, ou révoquez ici, et cela s'arrête immédiatement.",
             "pasteIntoExtensionsPopup": "Collez-le dans la fenêtre de l'extension. Le code fonctionne une fois et expire dans une dizaine de minutes. Cette fenêtre se met à jour toute seule quand le navigateur se connecte.",
             "press": ") et appuyez sur",
-            "intenticBrowser": "Connecter Intentic Browser",
-            "sayYesThere": "Acceptez dans Intentic Browser."
+            "intenticBrowser": "Connecter le navigateur de cette application",
+            "sayYesThere": "Acceptez dans le navigateur de cette application."
         },
         "phoneConnectDialog": {
             "stepScan": "Scannez avec l'appareil photo du téléphone",
@@ -7341,7 +7341,6 @@
         "browser": {
             "title": "Navigateur",
             "newWindow": "Nouvelle fenêtre",
-            "makeDefault": "Définir comme navigateur par défaut",
             "crashed": "Cette page a planté",
             "trouble": {
                 "gone": "{name} a été déplacé ou supprimé",
@@ -7424,7 +7423,7 @@
             "extensions": "Extensions",
             "passwords": "Mots de passe",
             "importPasswords": "Importer des mots de passe",
-            "extensionHere": "Cette extension fonctionne dans Intentic Browser",
+            "extensionHere": "Cette extension fonctionne ici",
             "extensionBuiltIn": "Intégrée",
             "extensionAdd": "Ajouter au navigateur",
             "extensionUpdate": "Voir la mise à jour",
@@ -7561,7 +7560,7 @@
             "you": {
                 "signIn": "Se connecter",
                 "onComputer": "Connecté sur cet ordinateur",
-                "onBrowser": "Connecté à Intentic Browser"
+                "onBrowser": "Connecté à Intentic"
             },
             "readingView": "Mode lecture",
             "runsHere": "S’exécute sur cet ordinateur",
@@ -9640,7 +9639,7 @@
             "nightlyScan": "La vérification nocturne du registre",
             "nightlyFailed": "Échec de la vérification nocturne",
             "pinnedTo": "Épinglée sur {ref}",
-            "sharesPage": "Partage la page, le stockage et le réseau de cette app",
+            "sharesPage": "Partage la page, le stockage et le réseau de cette application",
             "checked": "Vérifié",
             "notCovered": "Non couvert",
             "agentRead": "Le faire lire par mon agent",
@@ -9656,7 +9655,7 @@
                 "reads": "L'agent lit",
                 "passed": "Réussi",
                 "isolationTitle": "La même page que l'app",
-                "page": "Page de cette app",
+                "page": "Page de cette application",
                 "app": "App",
                 "bundle": "Son bundle",
                 "storage": "Stockage navigateur",
@@ -14946,7 +14945,7 @@
                 },
                 "platforms": {
                     "withdrawing": "En cours de retrait",
-                    "notHere": "Absente de l'annuaire de cette app",
+                    "notHere": "Absente de l'annuaire de cette application",
                     "listHere": "Inscrire ici",
                     "listHereFailed": "Impossible de l'inscrire sur {platform}",
                     "removeFailed": "Impossible de retirer {platform}",

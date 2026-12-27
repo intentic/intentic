@@ -17,7 +17,8 @@ pub mod bar;
 mod blocker;
 mod by_site;
 mod cookies;
-mod default_app;
+#[cfg(target_os = "linux")]
+pub mod default_app;
 pub mod documents;
 pub mod downloads;
 mod drops;
@@ -27,7 +28,6 @@ pub mod engine;
 mod extensions;
 mod history;
 mod icons;
-pub mod identity;
 mod keys;
 mod logins;
 pub mod looks;
@@ -73,9 +73,17 @@ use tabs::{Drawn, Going, Side, Tab, Tabs};
 use tauri::{AppHandle, Manager, Webview, WindowEvent};
 use view::View;
 
-pub use crate::labels::{BROWSER as NAME, BROWSER_WINDOW as WINDOW};
+pub use crate::labels::BROWSER_WINDOW as WINDOW;
 
-/// The launch argument the browser's own entry in the system passes: open the browser, on the address after it if any.
+/// Whose the browser is, to the person: it is part of the app, never a program beside it. In its windows' titles and in
+/// Passwords' list of browsers.
+const APP: &str = "Intentic";
+
+/// What the browser is called inside the app: the tray's row, and a window with no page in front.
+pub const NAME: &str = "Browser";
+
+/// The launch argument that opens the browser, on the address after it if any: Intentic OS's way to open a link, and that
+/// of a computer whose default browser this was made while the app offered it (default_app.rs).
 pub const ARG: &str = "--browser";
 
 const STATE_EVENT: &str = "browser://state";
@@ -494,7 +502,7 @@ fn entitle(app: &AppHandle, label: &str) {
     let title = sandbox
         .and_then(|sandbox| editor::name_of(app, &sandbox))
         .or(title)
-        .map_or_else(|| NAME.to_string(), |title| format!("{title} - {NAME}"));
+        .map_or_else(window_title, |title| format!("{title} - {APP}"));
     let title = if private {
         format!("{title} (private)")
     } else {
@@ -2450,21 +2458,6 @@ pub async fn browser_clear_agent_activity(webview: View) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether links from other programs open here.
-#[tauri::command]
-pub async fn browser_default(webview: View) -> Result<bool, String> {
-    refused(&webview)?;
-    // On Intentic OS there is no other to choose.
-    Ok(crate::machine::kiosk() || default_app::is_default())
-}
-
-/// The person's press on Make default: said to the system, which on Windows asks them in its own Settings.
-#[tauri::command]
-pub async fn browser_make_default(webview: View) -> Result<(), String> {
-    refused(&webview)?;
-    default_app::make_default(webview.app_handle())
-}
-
 /* THE BROWSER'S OWN WINDOW. */
 
 /// The window a link from the system opens in: the browser's window used last, or a new one.
@@ -2598,6 +2591,16 @@ fn open_host_as(
     put_up(app, label, then);
 }
 
+/// What a window of the browser's is called with no page in front. Pure.
+fn window_title() -> String {
+    format!("{NAME} - {APP}")
+}
+
+/// What the window of host `label` is called from the first, which is where Intentic OS's compositor puts it by.
+fn opening_title(label: &str) -> String {
+    screen::title_of(label).unwrap_or_else(window_title)
+}
+
 /// The window of host `label`, on screen.
 fn put_up(app: &AppHandle, label: String, then: impl FnOnce(&str) + Send + 'static) {
     build_host(app, label, None, move |app, label| {
@@ -2626,9 +2629,9 @@ fn build_host(
             engine::window::open(&app, &label, frame);
             return then(&app, &label);
         }
-        match crate::windows::local_pages::build_browser_window(&app, &label, frame) {
+        let title = opening_title(&label);
+        match crate::windows::local_pages::build_browser_window(&app, &label, &title, frame) {
             Ok(window) => {
-                identity::put(&window.as_ref().window());
                 follow(&app, window.as_ref());
                 then(&app, &label);
             }
@@ -2648,7 +2651,7 @@ fn asked<I: IntoIterator<Item = String>>(args: I) -> Option<Option<tauri::Url>> 
     Some(args.next().as_deref().and_then(address::web))
 }
 
-/// A launch by the browser's own entry in the system, or a link the system opens with it: whether it was one.
+/// A launch that asks for the browser ([`ARG`]): whether it was one.
 pub fn open_args<I: IntoIterator<Item = String>>(app: &AppHandle, args: I) -> bool {
     let asked = asked(args);
     if crate::machine::kiosk() {

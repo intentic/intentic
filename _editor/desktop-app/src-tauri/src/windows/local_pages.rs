@@ -226,11 +226,12 @@ pub fn show_files_window(
 }
 
 /// A window that is the browser and nothing else (browser.rs): its own small page of the app's bundle, which needs no
-/// folder, no sidecar and no account, in a window like every other, at `frame` where one is said. Built hidden:
+/// folder, no sidecar and no account, in a window like every other, called `title`, at `frame` where one is said. Built hidden:
 /// [`reveal_browser_window`] puts it on screen.
 pub fn build_browser_window(
     app: &AppHandle,
     label: &str,
+    title: &str,
     frame: Option<super::bounds::Frame>,
 ) -> Result<WebviewWindow, String> {
     let screen = work_area(app);
@@ -241,7 +242,7 @@ pub fn build_browser_window(
         label,
         ""
     )
-    .title(crate::labels::BROWSER)
+    .title(title)
     .decorations(false)
     .shadow(true)
     .inner_size(size.0, size.1)

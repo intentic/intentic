@@ -48,7 +48,8 @@ pub const PAUSED: &str =
 const OWN: &str = "Intentic's own pages are never a page to work on here.";
 
 /// Said where neither This computer nor a browser window is there to hold a tab.
-const SHUT: &str = "Intentic Browser is not open on the person's computer. Ask them to open it.";
+const SHUT: &str =
+    "The Intentic app's browser is not open on the person's computer. Ask them to open it.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -337,7 +338,7 @@ impl Asked {
 /// Answers one ask, on a thread that may wait.
 pub fn answer(app: &AppHandle, body: Value) -> Result<Value, String> {
     let asked: Asked = serde_json::from_value(body)
-        .map_err(|error| format!("Intentic Browser can't do that: {error}"))?;
+        .map_err(|error| format!("The Intentic app's browser can't do that: {error}"))?;
     let works = asked.works();
     let stopped = || works && allowed(app).paused;
     if stopped() {

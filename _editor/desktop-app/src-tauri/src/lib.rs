@@ -244,8 +244,6 @@ pub fn run() {
             browser::browser_script_turn,
             browser::browser_script_remove,
             browser::browser_clear_agent_activity,
-            browser::browser_default,
-            browser::browser_make_default,
             terminals::terminals_list,
             terminals::terminal_attach,
             terminals::terminal_say,
@@ -520,7 +518,7 @@ pub fn run() {
 
             // A COLD start on a document or a folder (a double-click, "Open with Intentic"): its window is what
             // this launch is for, so no face opens beside it.
-            // The browser's own entry likewise.
+            // One that asks for the browser likewise.
             let opened_local = browser::open_args(app.handle(), std::env::args().skip(1))
                 || local::open_args(
                     app.handle(),
@@ -555,6 +553,8 @@ pub fn run() {
                 }
             }
             browser::resume(app.handle());
+            #[cfg(target_os = "linux")]
+            browser::default_app::settle(app.handle());
             let windowed = !app.webviews().is_empty();
             if windowed {
                 launch::reached(launch::Stage::Window);
@@ -766,7 +766,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let agent = MenuItemBuilder::with_id("agent", "Machine agent: checking…").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
     // A folder or a document of this computer, in a window of its own (local.rs): no sandbox, no sign-in.
-    // The browser's own window, as its entry in the Start menu or the dock opens it (browser.rs).
+    // The browser in a window of its own (browser.rs).
     let browser = MenuItemBuilder::with_id("browser", browser::NAME).build(app)?;
     let open_folder = MenuItemBuilder::with_id("open-folder", "Open a folder…").build(app)?;
     let open_file = MenuItemBuilder::with_id("open-file", "Open a file…").build(app)?;

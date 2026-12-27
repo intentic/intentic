@@ -2,7 +2,7 @@
 //! which finds there what it finds in a webview of Tauri's: its commands ([`calls`]), what it is told, and the links by
 //! which it works the window it is in.
 
-use super::super::{editor, keys, moving, screen, stage, Browser, NAME};
+use super::super::{editor, keys, moving, opening_title, screen, stage, Browser};
 use super::{answer, answer_with, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
@@ -123,7 +123,7 @@ pub fn open(app: &AppHandle, label: &str, frame: Option<Frame>) {
             window,
             url: URL.to_string(),
             // The compositor puts it where a window of that name goes, from the first.
-            title: screen::title_of(label).unwrap_or_else(|| NAME.to_string()),
+            title: opening_title(label),
             area,
             maximized: false,
             ground: ground(app),

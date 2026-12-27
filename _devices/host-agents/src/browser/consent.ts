@@ -20,7 +20,7 @@ import type { AppBrowser, Look, Need, Tab } from "./app.js";
 // reaches the agent as these do.
 export { Refused };
 
-export const PAUSED = `The person paused agents in Intentic Browser. Nothing works there until they resume them.`;
+export const PAUSED = `The person paused agents in the Intentic app's browser. Nothing works there until they resume them.`;
 export const NOT_A_PAGE = `That tab holds no page you can work on.`;
 const STILL_ASKING = `The person has not answered yet: the question is on a card in this conversation. Make the same call again to go on waiting.`;
 
@@ -200,7 +200,7 @@ export class Consent {
         const event: Extract<AgentEvent, { kind: `permission` }> = {
             kind: `permission`,
             requestId,
-            toolName: `Intentic Browser`,
+            toolName: `Browser`,
             title,
         };
         if (question.about !== undefined) {

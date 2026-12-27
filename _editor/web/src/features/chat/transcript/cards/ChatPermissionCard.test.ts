@@ -86,7 +86,7 @@ it(`offers an agent on this computer a yes to everything beside an open command,
     await press(`Allow all`);
     expect(sent).toEqual([{ kind: `permission`, decision: `everything` }]);
     // The browser's tools name no call: no yes to everything reaches a site, or a payment on one.
-    expect(draw({ toolName: `Intentic Browser`, alwaysLabel: undefined, alwaysAsks: true }).answers()).toEqual([`Skip`, `Stop`, `Allow once`]);
+    expect(draw({ toolName: `Browser`, alwaysLabel: undefined, alwaysAsks: true }).answers()).toEqual([`Skip`, `Stop`, `Allow once`]);
 });
 
 describe(`a child agent held at the gate`, () => {

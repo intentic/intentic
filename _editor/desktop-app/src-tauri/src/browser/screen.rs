@@ -11,7 +11,7 @@
 use super::tabs::Tab;
 use super::{
     act_on, apart, ask, changed, editor, moving, pinned, put_up, view, Act, Ask, Browser, Host,
-    Kept, Permissions, NAME, WINDOW,
+    Kept, Permissions, WINDOW,
 };
 use crate::state::AppState;
 use std::collections::HashMap;
@@ -136,12 +136,16 @@ pub fn is_at(label: &str) {
     }
 }
 
+/// What the compositor knows a strip's window by, which nobody sees: Intentic OS's own sway.conf names the first strip's
+/// workspace after it.
+pub const STRIP: &str = "Intentic Browser";
+
 /// What the window that is strip `nth` is called, by which the compositor knows where it goes. Pure.
 pub fn title(nth: u8) -> String {
     if nth == 0 {
-        NAME.to_string()
+        STRIP.to_string()
     } else {
-        format!("{NAME} {}", nth + 1)
+        format!("{STRIP} {}", nth + 1)
     }
 }
 
@@ -660,10 +664,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_strips_window_is_called_as_the_browser_is() {
+    fn a_strips_window_is_called_as_the_compositor_knows_it() {
         assert_eq!(
             (title(0).as_str(), title(1).as_str()),
-            (NAME, "Intentic Browser 2")
+            ("Intentic Browser", "Intentic Browser 2")
         );
     }
 }

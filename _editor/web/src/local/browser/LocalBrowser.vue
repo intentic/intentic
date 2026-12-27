@@ -294,27 +294,6 @@ const quietMenu = (event: MouseEvent): void => {
 /* THE MENU. */
 const menuOpen = ref(false);
 const menuTrigger = useTemplateRef<HTMLElement>(`menuTrigger`);
-// Unknown until the app has said, and drawn as nothing until then.
-const isDefault = ref(true);
-const readDefault = async (): Promise<void> => {
-    isDefault.value = await host.isDefault();
-};
-// Asked again as the menu goes, for the next time: a row that comes to a menu already open moves what is being pressed.
-watch(menuOpen, (open) => {
-    if (!open) {
-        void readDefault();
-    }
-});
-const defaultFailed = ref<string>();
-const makeDefault = async (): Promise<void> => {
-    defaultFailed.value = undefined;
-    try {
-        await host.makeDefault();
-        menuOpen.value = false;
-    } catch (error) {
-        defaultFailed.value = errorMessage(error);
-    }
-};
 const fromMenu = (verb: () => void): void => {
     menuOpen.value = false;
     verb();
@@ -332,7 +311,6 @@ onMounted(async () => {
         host.onFilesOver((over) => (filesOver.value = over)),
     ];
     window.addEventListener(`keydown`, onKey, true);
-    void readDefault();
     roster.value = sandboxes ? await host.roster() : undefined;
     hear(await host.state());
     extensions.value = await host.extensions();
@@ -541,11 +519,6 @@ onBeforeUnmount(() => {
                         <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
                     </button>
-                    <button v-if="!isDefault" type="button" :class="MENU_ROW" @click="makeDefault">
-                        <Icon name="globe" class="shrink-0 text-2xs text-muted" />
-                        <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.makeDefault`) }}</span>
-                    </button>
-                    <p v-if="defaultFailed" class="px-2 pb-1 text-2xs text-danger" role="alert">{{ defaultFailed }}</p>
                 </div>
             </AnchoredOverlay>
         </div>

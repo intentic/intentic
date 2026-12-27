@@ -183,7 +183,7 @@ mod tests {
     /// The kiosk shell finds each window by its title.
     #[test]
     fn the_settings_are_never_titled_as_another_window() {
-        for other in [crate::browser::NAME, crate::frame::PLACE, "Link"] {
+        for other in [crate::browser::screen::STRIP, crate::frame::PLACE, "Link"] {
             assert_ne!(TITLE, other);
         }
     }

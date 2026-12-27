@@ -57,9 +57,9 @@ export interface SandboxLinks {
 
 const SYSTEMS: Readonly<Record<string, string>> = { win32: `Windows`, darwin: `macOS`, linux: `Linux` };
 
-/** What this browser is called, as a person says it: `Intentic Browser 1.468 on Windows`. */
+/** What this browser is called, as a person says it: `Intentic app 1.468 on Windows`. */
 const calledOn = (version: string, platform: string): string =>
-    `Intentic Browser ${version.split(`.`).slice(0, 2).join(`.`)} on ${SYSTEMS[platform] ?? platform}`;
+    `Intentic app ${version.split(`.`).slice(0, 2).join(`.`)} on ${SYSTEMS[platform] ?? platform}`;
 
 // How long telling a sandbox something, or reading its name, may take: both can go unanswered and nothing is lost.
 const TELL_TIMEOUT_MS = 10_000;
@@ -89,7 +89,7 @@ const respond = (version: string, log: (line: string) => void, more: readonly Sa
     createMcpServer<SandboxDesk>({
         serverInfo: () => ({ name: BROWSER_SERVER, version }),
         tools: sandboxTools(more, log),
-        noSuchTool: (name) => `Intentic Browser has no tool "${name}".`,
+        noSuchTool: (name) => `The Intentic app's browser has no tool "${name}".`,
         refused: (error) => error instanceof Refused,
         errorMessage: failureWords,
         audit: ({ tool, ok }) => log(`browser, for a sandbox: ${tool} ${ok ? `done` : `not done`}`),
@@ -108,7 +108,7 @@ const routerFor = (desk: SandboxDesk, scopes: { now: WebExtScopes }, mcp: Return
         // Asked only of a browser whose facts list it, and these do not: a sign-in's landing is watched for by the machine
         // agent, where the person runs one.
         catchLoopback: os.catchLoopback.handler(async function* () {
-            yield { type: `busy`, reason: `Intentic Browser does not watch for a sign-in's landing.` };
+            yield { type: `busy`, reason: `The Intentic app's browser does not watch for a sign-in's landing.` };
         }),
     });
 };

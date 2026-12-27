@@ -198,7 +198,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
     tool({
         name: "tabs",
         description:
-            "The tabs open in Intentic Browser, the person's own signed-in browser on this computer: yours, and theirs. A page on a site you have not been let read is listed without its address.",
+            "The tabs open in the Intentic app's browser, the person's own signed-in one on this computer: yours, and theirs. A page on a site you have not been let read is listed without its address.",
         effect: "read",
         input: z.object({}),
         run: async (_, desk: Desk) => textResult(listed(desk, await looking(desk))),
@@ -206,7 +206,7 @@ export const BROWSER_TOOLS: readonly McpTool<Desk>[] = [
     tool({
         name: "open",
         description:
-            "Open a page in Intentic Browser and answer with it once it has loaded. It opens in a tab of yours, behind whatever the person has in front, with their own sign-ins. The person is asked first, on a card in this conversation, unless they already allowed the site.",
+            "Open a page in the Intentic app's browser and answer with it once it has loaded. It opens in a tab of yours, behind whatever the person has in front, with their own sign-ins. The person is asked first, on a card in this conversation, unless they already allowed the site.",
         effect: "write",
         input: z.object({
             url: required.describe("The page to open. A bare host like example.com is fine."),

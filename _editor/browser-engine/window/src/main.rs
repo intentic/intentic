@@ -28,7 +28,7 @@ use std::time::Duration;
 use ui::on_ui;
 use wire::{Order, Word, say};
 
-/// The name the system knows the windows by, the one of the browser's entry in it (`--name`).
+/// The name the system knows the windows by (`--name`): the app's own, or one apart on Intentic OS.
 static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Says which program of the system's a window belongs to, for its icon and its place in the bar.

@@ -55,8 +55,6 @@
         "allow-browser-script-turn",
         "allow-browser-script-remove",
         "allow-browser-clear-agent-activity",
-        "allow-browser-default",
-        "allow-browser-make-default",
         "allow-os-status",
         "allow-os-update",
         "allow-os-reboot",

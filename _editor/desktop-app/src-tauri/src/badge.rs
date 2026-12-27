@@ -247,7 +247,7 @@ fn taskbar_icon_now(_window: &Window, _logo: Option<Image<'static>>) {}
 /// The frame's `ICON_BIG`, made and owned here: Windows keeps the handle, not a copy, so the one put up last lives
 /// until the next replaces it.
 #[cfg(windows)]
-pub(crate) mod big_icon {
+mod big_icon {
     use std::sync::atomic::{AtomicIsize, Ordering};
 
     use tauri::image::Image;
@@ -278,24 +278,6 @@ pub(crate) mod big_icon {
             if before != 0 {
                 let _ = DestroyIcon(HICON(before as *mut _));
             }
-        }
-    }
-
-    /// Every window of the browser's own wears one, made at the first and never freed: a window may outlive any of them.
-    pub fn put_shared(window: &Window, image: &Image<'_>) {
-        static SHARED: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
-        let raw = *SHARED.get_or_init(|| icon_of(image).map_or(0, |icon| icon.0 as isize));
-        let Ok(hwnd) = window.hwnd() else {
-            return;
-        };
-        // SAFETY: the browser's own window, given a handle that stays good for the life of the program.
-        unsafe {
-            SendMessageW(
-                hwnd,
-                WM_SETICON,
-                Some(WPARAM(ICON_BIG as usize)),
-                Some(LPARAM(raw)),
-            );
         }
     }
 
@@ -558,16 +540,6 @@ fn put_identity(app: &AppHandle, window: &Window, identity: &Identity) {
     ) {
         eprintln!("intentic: the taskbar button could not be given its identity: {error}");
     }
-}
-
-#[cfg(windows)]
-pub use taskbar_identity::Relaunch;
-
-/// `window`'s taskbar button under `id`, with what a pin of it runs, is called and wears.
-#[cfg(windows)]
-pub fn put_taskbar_id(window: &Window, id: &str, relaunch: &Relaunch) -> Result<(), String> {
-    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
-    taskbar_identity::put(hwnd, id, Some(relaunch)).map_err(|error| error.to_string())
 }
 
 #[cfg(not(windows))]

@@ -120,7 +120,7 @@ export const CHECKS = [
         file: "desktop-boundaries.mjs",
         needs: "checkout",
         gate: "code",
-        about: "the desktop app's native crate names no module of a higher layer (_editor/desktop-app/src-tauri/layers.json): the app itself, then Intentic Browser, then Intentic OS",
+        about: "the desktop app's native crate names no module of a higher layer (_editor/desktop-app/src-tauri/layers.json): the app itself, then its browser, then Intentic OS",
     },
     {
         id: "runtime-deps",

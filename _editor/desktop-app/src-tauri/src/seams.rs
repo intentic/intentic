@@ -187,7 +187,7 @@ pub trait Browser: Sync {
         _app: &AppHandle,
         _body: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
-        Err("Intentic Browser isn't in this app.".to_string())
+        Err("There is no browser in this app.".to_string())
     }
 }
 

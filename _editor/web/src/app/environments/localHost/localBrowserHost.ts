@@ -553,8 +553,4 @@ export interface LocalBrowserHost {
     permit(permission: BrowserPermission, setting: PermissionSetting): Promise<void>;
     /** Forgets everything the site in front keeps here, its sign-in with it, and loads its page again. */
     clearSite(): Promise<void>;
-    /** Whether links from other programs open here. */
-    isDefault(): Promise<boolean>;
-    /** Asks the system to open links here; Windows asks the reader in its own Settings. */
-    makeDefault(): Promise<void>;
 }

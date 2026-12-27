@@ -41,7 +41,7 @@ const NO_HOLDS: Duration = Duration::from_secs(15 * 60);
 /// The most one sandbox may have open.
 const AT_ONCE: usize = 8;
 
-const TOO_MANY: &str = "Too many questions are waiting in Intentic Browser already. Wait until the person has answered those.";
+const TOO_MANY: &str = "Too many questions are waiting in the Intentic app's browser already. Wait until the person has answered those.";
 const CLOSED: &str = "That question is closed.";
 
 /// One action on a page, in the parts the file server describes it by (`_devices/host-agents`, browser/consent.ts `Deed`).
@@ -558,7 +558,7 @@ fn notice_words(ask: &Ask) -> (String, Option<String>) {
             ),
             Some(script.name.clone()),
         ),
-        Question::Pair => (format!("{who} asks to use Intentic Browser"), None),
+        Question::Pair => (format!("{who} asks to use Intentic's browser"), None),
     }
 }
 

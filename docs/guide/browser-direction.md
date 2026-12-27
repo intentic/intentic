@@ -1,14 +1,14 @@
-# Where Intentic Browser is going
+# Where Intentic's built-in browser is going
 
-The four outcomes the browser is built towards, and how far each one is.
+The four outcomes the desktop app's browser is built towards, and how far each one is.
 
 The web hands a browser programs: a page is code that draws itself, keeps its state in memory and carries its sign-in in
-a cookie. Intentic Browser should be handed content, and do the drawing, the keeping and the signing in itself.
+a cookie. Ours should be handed content, and do the drawing, the keeping and the signing in itself.
 
 | Today's web | What we build towards | So far |
 | --- | --- | --- |
 | A bundle of HTML, CSS and JavaScript | Typed parts the browser draws with its own controls | Any article can be read this way. Agents show documents and apps made of parts |
-| One window with tabs in it | Every open thing is a window of one system, found by one search | A website, a sandbox and an app are each a tab. The + lists them over the page. Tabs become windows and go back. The address field finds sandboxes and every window's tabs. It is what Intentic OS starts with, its strip the bar of that screen |
+| One window with tabs in it | Every open thing is a window of one system, found by one search | A website, a sandbox and an app are each a tab. The + lists them over the page. Tabs become windows and go back. The address field finds sandboxes and every window's tabs. It is the screen of Intentic OS |
 | State in a page's memory | State on this computer's disk | A sleeping tab uses no memory and comes back where it was |
 | Cookies and login forms | Keys that stay in the device's hardware | Passkeys sign you in. A copied session is worth nothing, for a sandbox and for websites that offer it |
 

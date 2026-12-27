@@ -24,7 +24,7 @@ flowchart LR
 | [web](web) | The editor: Vue app talking to the platform api and the sandbox daemon. |
 | [ui](ui) | Shared Vue components, composables, theme and i18n for every editor surface. |
 | [desktop-app](desktop-app) | Tauri app that runs a local sandbox and opens the editor. |
-| [browser-engine](browser-engine) | Our own Chromium for Intentic Browser: its version, its build and what it must pass. |
+| [browser-engine](browser-engine) | Our own Chromium for the desktop app's browser: its version, its build and what it must pass. |
 | [ios-app](ios-app) | Capacitor shell around the hosted editor, adding native push. |
 | [android-app](android-app) | Native Android app: Kotlin views over the native core, the web editor in a WebView for the long tail. It also carries the phone's side of a sandbox (`_devices/android/device`), so the agent can use this phone. |
 | [mobile-core](mobile-core) | Core of the native app, in Blood: sessions, the daemon's streams, the local store, rendered rows. |

@@ -1,6 +1,6 @@
 # intentic-browser-wire
 
-What the desktop app and the program Intentic Browser's windows are in say to each other, and how it is put on their socket.
+What the desktop app and the program its browser windows are in say to each other, and how it is put on their socket.
 
 ## Rules
 

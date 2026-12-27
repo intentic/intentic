@@ -98,7 +98,7 @@ export const browserForAgents = (state: HostState, options: BrowserOptions): Bro
     const respond = createMcpServer<LocalDesk>({
         serverInfo: () => ({ name: BROWSER_SERVER, version: VERSION }),
         tools: toldTools(browser, (line) => state.log(line)),
-        noSuchTool: (name) => `Intentic Browser has no tool "${name}".`,
+        noSuchTool: (name) => `The Intentic app's browser has no tool "${name}".`,
         refused: (error) => error instanceof Refused,
         errorMessage: failureWords,
         audit: ({ tool, ok }) => state.log(`browser: ${tool} ${ok ? `done` : `not done`}`),

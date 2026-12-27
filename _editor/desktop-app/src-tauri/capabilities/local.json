@@ -58,8 +58,6 @@
         "allow-browser-script-turn",
         "allow-browser-script-remove",
         "allow-browser-clear-agent-activity",
-        "allow-browser-default",
-        "allow-browser-make-default",
         "allow-terminals-list",
         "allow-terminal-attach",
         "allow-terminal-say",

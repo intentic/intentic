@@ -2,7 +2,7 @@
 
 Coding agents run on the user's own computer, outside every sandbox: each harness is driven over the Agent Client Protocol and served to the editor's chat as the sandbox contract's own turns.
 
-It runs inside the app's file server ([local-files](../local-files)). It also serves Intentic Browser's tools to these agents and to sandboxes the person let into the browser.
+It runs inside the app's file server ([local-files](../local-files)). It also serves the tools of the app's browser to these agents and to sandboxes the person let into the browser.
 
 ## Rules
 

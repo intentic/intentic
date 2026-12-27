@@ -2348,8 +2348,8 @@
             "onlyOnSitesAllow": ", y solo en los sitios que permitas de uno en uno en la extensión: esa parte la hace cumplir tu navegador, no este sandbox. Púsala desde la extensión, o Revoca aquí, y se detiene de inmediato.",
             "pasteIntoExtensionsPopup": "Pégalo en el popup de la extensión. El código funciona una vez y caduca en unos diez minutos. Esta ventana se actualiza sola cuando el navegador conecta.",
             "press": ") y pulsa",
-            "intenticBrowser": "Conectar Intentic Browser",
-            "sayYesThere": "Acepta en Intentic Browser."
+            "intenticBrowser": "Conectar el navegador de esta app",
+            "sayYesThere": "Acepta en el navegador de esta app."
         },
         "phoneConnectDialog": {
             "stepScan": "Escanea con la cámara del teléfono",
@@ -7341,7 +7341,6 @@
         "browser": {
             "title": "Navegador",
             "newWindow": "Ventana nueva",
-            "makeDefault": "Establecer como navegador predeterminado",
             "crashed": "Esta página ha dejado de funcionar",
             "trouble": {
                 "gone": "{name} se ha movido o eliminado",
@@ -7424,7 +7423,7 @@
             "extensions": "Extensiones",
             "passwords": "Contraseñas",
             "importPasswords": "Importar contraseñas",
-            "extensionHere": "Esta extensión funciona en Intentic Browser",
+            "extensionHere": "Esta extensión funciona aquí",
             "extensionBuiltIn": "Integrada",
             "extensionAdd": "Añadir al navegador",
             "extensionUpdate": "Revisar actualización",
@@ -7561,7 +7560,7 @@
             "you": {
                 "signIn": "Iniciar sesión",
                 "onComputer": "Sesión iniciada en este ordenador",
-                "onBrowser": "Sesión iniciada en Intentic Browser"
+                "onBrowser": "Sesión iniciada en Intentic"
             },
             "readingView": "Modo lectura",
             "runsHere": "Se ejecuta en este ordenador",

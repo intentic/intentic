@@ -1,6 +1,6 @@
 # @intentic/browser-engine
 
-Our own Chromium for Intentic Browser: which version it is, how it is built, the program its windows are in, and what a build must pass.
+Our own Chromium for the browser in the desktop app and Intentic OS: which version it is, how it is built, the program its windows are in, and what a build must pass.
 
 On Linux the desktop app brings the program, fetches the engine when the browser first opens and draws with WebKitGTK until then. Intentic OS has the engine in its image. Windows has WebView2.
 

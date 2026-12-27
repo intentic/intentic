@@ -156,10 +156,9 @@ soup3 = "=0.5.0"
 gtk = "=0.18.2"
 # The screen's own pictures, cut and packed (src/shell/capture/frame.rs): the version tauri's icons already build against.
 png = "0.18"
-# The desktop's activation token handed to GTK for the next focus (src/activation.rs) and the browser's windows as a
-# program of their own (src/browser/identity.rs, GDK 3.24.22): GDK's Wayland calls, which the gtk crate does not bind.
-# The version tao already builds.
-gdkwayland-sys = { version = "=0.18.2", features = ["v3_24_22"] }
+# The desktop's activation token handed to GTK for the next focus (src/activation.rs): GDK's Wayland call, which the gtk
+# crate does not bind. The version tao already builds.
+gdkwayland-sys = "=0.18.2"
 # sway's IPC for Intentic OS's shell (src/shell/), the copy `ic`'s screen service uses too.
 intentic-sway-ipc = { path = "../../../_hosts/ic/sway-ipc" }
 # The shell's `ic os watch` child dies with the app (PR_SET_PDEATHSIG, src/shell/status.rs). Already in the graph through

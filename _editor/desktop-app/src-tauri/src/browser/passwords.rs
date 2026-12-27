@@ -225,7 +225,7 @@ fn request(
             let username = username
                 .filter(|name| !name.trim().is_empty())
                 .or_else(|| passwords.name_for(tab, &host));
-            let mut request = json!({ "type": "capture", "browser": super::NAME, "host": host, "password": password });
+            let mut request = json!({ "type": "capture", "browser": super::APP, "host": host, "password": password });
             for (field, value) in [
                 ("username", username.map(Value::String)),
                 ("title", title.map(Value::String)),
@@ -438,7 +438,7 @@ pub fn page_up(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let hello = json!({ "type": "hello", "browser": super::NAME });
+        let hello = json!({ "type": "hello", "browser": super::APP });
         let keeps = |answer: &Value| {
             answer["features"]
                 .as_array()
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(
             asked(&passwords, Some("app.test"), false, &capture("id.test")),
             Some(Some(
-                json!({ "type": "capture", "browser": "Intentic Browser", "host": "id.test", "password": "s3cret", "username": "ann", "title": "Id" })
+                json!({ "type": "capture", "browser": "Intentic", "host": "id.test", "password": "s3cret", "username": "ann", "title": "Id" })
             ))
         );
         let other = asked(&passwords, None, false, &capture("other.test")).unwrap();

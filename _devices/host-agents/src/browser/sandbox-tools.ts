@@ -35,7 +35,7 @@ export interface SandboxDesk extends Desk {
     readonly token: string;
     readonly app: AppForSandboxes;
     readonly scopes: () => WebExtScopes;
-    // `Intentic Browser 1.468 on Windows`.
+    // `Intentic app 1.468 on Windows`.
     readonly called: string;
     // What the sandbox is called: its own word for it, else the one it was paired under, else its host.
     readonly name: () => string;
@@ -96,7 +96,7 @@ const askAccess = async (desk: SandboxDesk, origin: string, reason: string): Pro
                 `The person said no to ${shown}. Do not ask again: carry on without it, or say in the conversation what you needed it for so they can allow it themselves.`,
             );
         case `waiting`:
-            return `Asked for ${shown}. The question is in Intentic Browser on their computer, with your reason, and they have not answered yet. Tell them what you are waiting for, and stop: your next call there either works or says no.`;
+            return `Asked for ${shown}. The question is in the Intentic app's browser on their computer, with your reason, and they have not answered yet. Tell them what you are waiting for, and stop: your next call there either works or says no.`;
     }
 };
 
@@ -253,8 +253,8 @@ const NEEDS: Readonly<Record<string, readonly WebExtSwitch[]>> = {
 
 // What tools.ts says of its tools where that is about a conversation on this computer, said for one that is elsewhere.
 const SAID: Readonly<Record<string, string>> = {
-    tabs: "The tabs open in Intentic Browser on the person's computer: yours, and theirs. A page on a site you have not been let read is listed without its address, which is the person's privacy rather than a fault.",
-    open: "Open a page in Intentic Browser and answer with it once it has loaded. It opens in a tab of yours, behind whatever the person has in front, with their own sign-ins. The site has to be allowed first: ask_access asks for it.",
+    tabs: "The tabs open in the Intentic app's browser on the person's computer: yours, and theirs. A page on a site you have not been let read is listed without its address, which is the person's privacy rather than a fault.",
+    open: "Open a page in the Intentic app's browser and answer with it once it has loaded. It opens in a tab of yours, behind whatever the person has in front, with their own sign-ins. The site has to be allowed first: ask_access asks for it.",
     screenshot:
         "A picture of the page, for a tab in front on the person's screen. Needs its own switch on this browser's card, which is off unless the owner turned it on.",
 };

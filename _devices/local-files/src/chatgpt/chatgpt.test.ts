@@ -101,7 +101,7 @@ const newDesk = (sandbox = SANDBOX): SandboxDesk => ({
     sandbox,
     token: `iwx_test`,
     scopes: () => WebExtScopesSchema.parse({ confirm: app.confirm }),
-    called: `Intentic Browser 1.0 on Linux`,
+    called: `Intentic app 1.0 on Linux`,
     name: () => `studio`,
     tries: new Map(),
 });

@@ -1,13 +1,14 @@
 # desktop-app
 
-The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and includes Intentic Browser.
+The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and has a web browser in it, which is also the screen of Intentic OS.
 
 The main window holds two webviews: the local editor, built into the app, and the hosted workspace. Local folders are served by [local-files](../../_devices/local-files). Sandbox work goes through [`ic`](../../_hosts/ic).
 
 ## Rules
 
-- Three layers: the app itself, then Intentic Browser, then Intentic OS ([layers.json](src-tauri/layers.json), the `desktop-boundaries` check). A lower one never names a higher one. It asks through a trait in `src-tauri/src/seams.rs`, whose default answer is an app without that layer.
-- The hosted workspace and web pages in Intentic Browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
+- Three layers: the app itself, then its browser, then Intentic OS ([layers.json](src-tauri/layers.json), the `desktop-boundaries` check). A lower one never names a higher one. It asks through a trait in `src-tauri/src/seams.rs`, whose default answer is an app without that layer.
+- The browser is part of the app, never a program of its own: no second entry, icon or name in the system, and no offer to be the default. Whoever made it the default while the app offered that keeps it (`browser/default_app.rs`, `installer-hooks.nsh`).
+- The hosted workspace and web pages in the browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
 - A tab is on one strip and no other. Moved to another window or monitor (`browser/moving.rs`), it goes with its page still running, and nothing of it stays behind.
@@ -21,7 +22,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - The sandboxes pinned to the strip are the account's (`browser/pinned.rs`, kept by `windows/prefs.rs`), not this computer's.
 - What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
 - A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
-- On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
+- On Linux, the browser draws with [our own Chromium](../browser-engine) once `browser/engine/supply.rs` has fetched it, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
 - Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
 - A machine that installs the app over and over sets `INTENTIC_TELEMETRY_INTERNAL=1`, or counts as a user.
@@ -32,7 +33,7 @@ The main window holds two webviews: the local editor, built into the app, and th
 - [src-tauri/src/setup_link.rs](src-tauri/src/setup_link.rs): every `intentic://` link and who it is believed from.
 - [src-tauri/src/windows.rs](src-tauri/src/windows.rs): the two views, floating panels and navigation.
 - [src-tauri/capabilities/local.json](src-tauri/capabilities/local.json): what a local window may call.
-- [src-tauri/src/browser.rs](src-tauri/src/browser.rs): Intentic Browser's tabs.
+- [src-tauri/src/browser.rs](src-tauri/src/browser.rs): the browser's tabs.
 - [local/main.ts](local/main.ts): the local editor's entry.
 
 ## Commands

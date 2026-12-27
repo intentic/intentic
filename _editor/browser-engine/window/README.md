@@ -1,6 +1,6 @@
 # intentic-browser-window
 
-The program Intentic Browser's windows are in, on our own Chromium. It draws what the desktop app tells it to and says what happens there.
+The program the desktop app's browser windows are in, on our own Chromium. It draws what the desktop app tells it to and says what happens there.
 
 The app starts it with one end of a [socket](../wire). A window is the app's own page (the strip, its menus) lying over the web pages, so a menu can hang over a page that is still live.
 

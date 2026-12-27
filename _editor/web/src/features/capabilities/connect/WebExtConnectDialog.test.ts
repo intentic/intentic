@@ -35,14 +35,14 @@ const mount = (): HTMLElement =>
         { plugins: [(app) => app.use(PrimeVue), installI18n] },
     );
 const press = (): HTMLButtonElement | undefined =>
-    [...document.body.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Connect Intentic Browser`);
+    [...document.body.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Connect this app's browser`);
 
 afterEach(() => {
     delete window.__INTENTIC_DESKTOP__;
 });
 afterAll(unstubAllGlobals);
 
-it(`offers Intentic Browser inside the desktop app, by a link that carries the code and what this page calls the sandbox`, async () => {
+it(`offers the desktop app's own browser inside it, by a link that carries the code and what this page calls the sandbox`, async () => {
     window.__INTENTIC_DESKTOP__ = { version: `1.470.0`, installId: `i-1`, update: null, browserPair: true };
     mount();
     await waitFor(() => expect(press()).toBeInstanceOf(HTMLButtonElement));
@@ -55,5 +55,5 @@ it(`offers Intentic Browser inside the desktop app, by a link that carries the c
         token: `pair-token`,
         name: `Mine`,
     });
-    await waitFor(() => expect(document.body.textContent).toContain(`Say yes in Intentic Browser.`));
+    await waitFor(() => expect(document.body.textContent).toContain(`Say yes in this app's browser.`));
 });

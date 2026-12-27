@@ -115,6 +115,4 @@ export const browserHost = (): LocalBrowserHost => ({
     },
     permit: (permission, setting) => invoke(`browser_permit`, { permission, setting: setting === `ask` ? null : setting }),
     clearSite: () => invoke(`browser_clear_site`),
-    isDefault: () => invoke<boolean>(`browser_default`),
-    makeDefault: () => invoke(`browser_make_default`),
 });

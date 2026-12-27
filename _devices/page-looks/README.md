@@ -1,6 +1,6 @@
 # @intentic/page-looks
 
-The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, tells sites that ask about cookies no, opens links beside the page, reads the site's shortcuts for the browser's bar, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
+The scripts the desktop app's browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, tells sites that ask about cookies no, opens links beside the page, reads the site's shortcuts for the browser's bar, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
 
 The Desktop app puts the built files into each page before the site's own scripts, the first in a world the page cannot see. Which requests and cookies to block is the app's job.
 
