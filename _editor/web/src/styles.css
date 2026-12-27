@@ -429,20 +429,26 @@
     --card-ledge: var(--ui-lip-bright);
     --card-drop: var(--ui-drop);
 }
-/* A LANE'S SCROLLBAR IS ONLY A QUIET RUNNER: no track, and less ink than the window's other bars. The fade belongs to the
-   cards, inside the padding box; on the border box it dissolved the native scrollbar too. The top clip steps around the bar
-   itself (laneBox.ts's CONTENT_CLIP). */
+/* A LANE'S SCROLLBAR IS ONLY A QUIET RUNNER: no track, and less ink than the window's other bars. No colour transition:
+   Chromium briefly painted a dark track while interpolating from the hidden state. The fade belongs to the cards, inside
+   the padding box; on the border box it dissolved the native scrollbar too. The top clip steps around the bar itself
+   (laneBox.ts's CONTENT_CLIP). */
 .agents-board [data-lane-box] {
     mask-clip: padding-box;
+    transition: none;
 }
 .agents-board [data-lane-box]:hover {
-    scrollbar-color: color-mix(in srgb, var(--color-content) 10%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--color-content) 6%, transparent) transparent;
+}
+.agents-board [data-lane-box]::-webkit-scrollbar-track {
+    background: transparent;
+    box-shadow: none;
 }
 .agents-board [data-lane-box]:hover::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--color-content) 10%, transparent);
+    background: color-mix(in srgb, var(--color-content) 6%, transparent);
 }
 .agents-board [data-lane-box]::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--color-content) 16%, transparent);
+    background: color-mix(in srgb, var(--color-content) 10%, transparent);
 }
 
 /* THE BOARD'S SHEETS: what runs and what is done lies on one a lane, a row each, and a lane's panels of rows are the same

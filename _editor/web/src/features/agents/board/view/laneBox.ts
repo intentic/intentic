@@ -51,7 +51,8 @@ const SCROLL_CLEAR = `scroll-pt-14 scroll-pb-16`;
 const FADE_PX = 160;
 const RUNS_ON = `data-runs-on`;
 const ENDS_FADE = `fade-ends`;
-const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:${CONTENT_CLIP}`;
+// Keep the whole candidate literal: Tailwind scans source text and cannot see a class assembled by interpolation.
+const BAND_ON_DEMAND = `data-runs-on:not-[:has(>*:hover,:focus-visible)]:[clip-path:polygon(0_1rem,calc(100%_-_6px)_1rem,calc(100%_-_6px)_0,100%_0,100%_100%,0_100%)]`;
 // Written only as it changes: with FADE_PX of cards past an end, scrolling leaves it alone.
 const dissolve = (box: HTMLElement, end: keyof typeof FADE, past: number): void => {
     const name = `--fade-${end}`;
