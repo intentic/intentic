@@ -7,6 +7,7 @@ use gtk::glib::object::ObjectExt;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::glib::value::ToValue;
 use gtk::{gio, glib};
+use javascriptcore::ValueExt;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use tauri::{AppHandle, Webview};
@@ -92,6 +93,27 @@ fn run(view: &webkit2gtk::WebView, line: &str) {
     );
 }
 
+/// Runs `code` in the page's own world and says whether it came to something: in the page itself, which is all WebKit runs
+/// a line in.
+fn come_to(
+    view: &webkit2gtk::WebView,
+    code: &str,
+    is_page: bool,
+    then: impl FnOnce(bool) + 'static,
+) {
+    if !is_page {
+        return then(false);
+    }
+    view.call_async_javascript_function(
+        &format!("return !!(await ({code}));"),
+        None,
+        None,
+        None,
+        None::<&gio::Cancellable>,
+        |ran| then(ran.is_ok_and(|ran| ran.to_boolean())),
+    );
+}
+
 pub fn put(app: &AppHandle, page: &Webview, id: u32, _private: bool, script: String) {
     let app = app.clone();
     let _ = page.with_webview(move |view| {
@@ -99,13 +121,19 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, _private: bool, script: Str
         let Some(manager) = view.user_content_manager() else {
             return;
         };
+        let own = view.downgrade();
         let word = format!("script-message-with-reply-received::{SAY}");
         manager.connect_local(&word, false, move |raised| {
             let said = raised.get(1)?.get::<javascriptcore::Value>().ok()?;
             let reply = Reply::of(raised.get(2)?)?;
-            heard(&app, id, &said.to_string(), move |answer| {
-                reply.give(answer)
-            });
+            let page = own.upgrade()?;
+            heard(
+                &app,
+                id,
+                &said.to_string(),
+                move |answer| reply.give(answer),
+                |code, is_page, then| come_to(&page, &code, is_page, then),
+            );
             Some(true.to_value())
         });
         manager.register_script_message_handler_with_reply(SAY, WORLD);

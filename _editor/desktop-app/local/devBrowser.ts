@@ -246,7 +246,7 @@ const pageHtml = (url: string): string =>
     `<body style="margin:0;font:16px system-ui;background:linear-gradient(160deg,#eef,#fff 60%);color:#223"><div style="padding:64px"><h1>${nameAt(url) ?? new URL(url).host}</h1><p>${url}</p>${`<p>A page of the web, stood in for on a dev server.</p>`.repeat(12)}</div></body>`;
 
 let dark: LocalBrowserDark = `never`;
-let blocker: LocalBrowserBlocker = { on: true, notices: false, strict: true, here: true, counts: true };
+let blocker: LocalBrowserBlocker = { on: true, notices: true, refuses: true, strict: true, here: true, counts: true };
 // A sandbox's page stood in for, as the hosted editor is drawn there: its rail, and what it was asked for.
 const nameOf = (sandbox: string | undefined): string | undefined => roster().sandboxes.find((listed) => listed.id === sandbox)?.name;
 const sandboxHtml = ({ sandbox, url, title }: LocalBrowserTab): string =>

@@ -1,7 +1,8 @@
-//! WHICH LANGUAGES A PERSON READS (lists.rs): the ones they told the system, and the ones spoken where they live. The language
-//! of the system's own windows says too little: many a Pole's Windows is in English, and the pages they read are not.
+//! WHICH LANGUAGES A PERSON READS (lists.rs): the ones they told the system, the ones spoken where they live, and the ones of
+//! the countries whose sites they go to. The language of the system's own windows says too little: many a Pole's Windows is
+//! in English, and the pages they read are not. Intentic OS says nothing at all: its own is `C`, and it asks nobody.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What is spoken where, by the country's two letters: enough of each to choose lists by, not a register.
 const SPOKEN: &[(&str, &[&str])] = &[
@@ -68,18 +69,53 @@ fn spoken_in(country: &str) -> impl Iterator<Item = String> + '_ {
         .flat_map(|(_, languages)| languages.iter().map(ToString::to_string))
 }
 
-/// The languages of the person, as `pl` or `en-US`, each once and in one order, so the same ones make the same lists.
-pub fn languages() -> Vec<String> {
+/// From how many countries' sites it is taken: a list is some megabytes to read, and one page is soon looked at anywhere.
+const COUNTRIES: usize = 3;
+/// The end of a name that is a country's by right and anyone's in use.
+const ANYONES: &[&str] = &["ME"];
+
+/// The country the page at `url` is from, by the end of its name; none where that says nothing. Pure.
+pub fn country_at(url: &str) -> Option<&'static str> {
+    let url = tauri::Url::parse(url).ok()?;
+    let (_, end) = url.host_str()?.rsplit_once('.')?;
+    SPOKEN
+        .iter()
+        .map(|(code, _)| *code)
+        .find(|code| code.eq_ignore_ascii_case(end) && !ANYONES.contains(code))
+}
+
+/// The countries most of `visits` were to, addresses and how often each was gone to. Pure.
+pub fn countries<'a>(visits: impl Iterator<Item = (&'a str, u32)>) -> Vec<&'static str> {
+    let mut each: BTreeMap<&'static str, u32> = BTreeMap::new();
+    for (url, times) in visits {
+        if let Some(country) = country_at(url) {
+            *each.entry(country).or_default() += times;
+        }
+    }
+    let mut most: Vec<(&str, u32)> = each.into_iter().collect();
+    most.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    most.into_iter()
+        .take(COUNTRIES)
+        .map(|(country, _)| country)
+        .collect()
+}
+
+/// The languages of the person, whose pages are from `countries`, as `pl` or `en-US`: each once and in one order, so the same
+/// ones make the same lists.
+pub fn languages(countries: &[&str]) -> Vec<String> {
     let (told, country) = said();
-    with_spoken(told, &country)
+    let from: Vec<&str> = std::iter::once(country.as_str())
+        .chain(countries.iter().copied())
+        .collect();
+    with_spoken(told, &from)
 }
 
 /// Pure.
-fn with_spoken(told: Vec<String>, country: &str) -> Vec<String> {
+fn with_spoken(told: Vec<String>, countries: &[&str]) -> Vec<String> {
     let languages: BTreeSet<String> = told
         .into_iter()
         .filter(|one| !one.is_empty())
-        .chain(spoken_in(country))
+        .chain(countries.iter().flat_map(|country| spoken_in(country)))
         .collect();
     languages.into_iter().collect()
 }
@@ -129,9 +165,25 @@ mod tests {
     #[test]
     fn a_system_in_english_is_still_a_poles() {
         let told = vec!["en-US".to_string()];
-        assert_eq!(with_spoken(told.clone(), "PL"), ["en-US", "pl"]);
-        assert_eq!(with_spoken(told.clone(), "US"), ["en-US"]);
-        assert_eq!(with_spoken(told, ""), ["en-US"]);
+        assert_eq!(with_spoken(told.clone(), &["PL"]), ["en-US", "pl"]);
+        assert_eq!(with_spoken(told.clone(), &["US"]), ["en-US"]);
+        assert_eq!(with_spoken(told, &["", "DE"]), ["de", "en-US"]);
+    }
+
+    #[test]
+    fn a_system_that_says_nothing_learns_from_where_its_person_goes() {
+        let visits = [
+            ("https://www.onet.pl/", 1),
+            ("https://github.io/", 90),
+            ("https://t.me/a", 50),
+            ("https://wp.pl/a", 4),
+            ("https://a.cz/", 1),
+            ("https://a.de/", 3),
+            ("https://a.fr/", 2),
+            ("https://10.0.0.1/", 9),
+            ("about:blank", 9),
+        ];
+        assert_eq!(countries(visits.into_iter()), ["PL", "DE", "FR"]);
     }
 
     #[test]

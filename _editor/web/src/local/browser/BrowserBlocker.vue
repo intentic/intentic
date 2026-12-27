@@ -1,7 +1,7 @@
 <!-- WHETHER THIS SITE'S ADS AND TRACKERS ARE KEPT OUT, in the address bar beside the other things said of a site: a shield,
-     and a card that says what was kept out of the page and lets the site have it all when it needs it. Letting it loads the
-     page again, so the shield itself changes nothing when pressed. Where nothing is kept out anywhere it is not there, and
-     the browser's menu opens the card (the app's browser/blocker.rs). -->
+     and a card that says what was kept out of the page, whether the site was told no to its cookies, and lets the site have
+     it all when it needs it. Letting it loads the page again, so the shield itself changes nothing when pressed. Where
+     nothing is kept out anywhere it is not there, and the browser's menu opens the card (the app's browser/blocker.rs). -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
 import { AnchoredOverlay, Icon, ToggleSwitch, ui } from "@intentic/ui";
@@ -10,13 +10,15 @@ import { computed, ref, useTemplateRef } from "vue";
 import type { LocalBrowserBlocker, LocalBrowserHost } from "../../app/environments/localHost";
 import { siteName } from "../../features/browsers/siteInfo/permissionWords";
 
-const { host, url, state, stopped, menu } = defineProps<{
+const { host, url, state, stopped, refused, menu } = defineProps<{
     host: Pick<LocalBrowserHost, `blocker` | `blockerSite`>;
     // The page in front, when it is a web page.
     url: string | undefined;
     state: LocalBrowserBlocker;
     // What was kept out of the page in front.
     stopped: number;
+    // The site in front asked about cookies and was told no.
+    refused: boolean;
     // What the card opens from where the shield is not.
     menu: HTMLElement | undefined;
 }>();
@@ -70,6 +72,7 @@ defineExpose({ open });
                 <span class="min-w-0 flex-1">
                     <span class="block truncate text-xs font-medium text-content">{{ site }}</span>
                     <span class="block text-2xs text-muted">{{ note }}</span>
+                    <span v-if="refused && state.here" class="block text-2xs text-muted">{{ t(`local.browser.blocker.refused`) }}</span>
                 </span>
                 <ToggleSwitch
                     :model-value="state.here"
@@ -89,7 +92,9 @@ defineExpose({ open });
                     />
                 </label>
                 <label class="flex cursor-pointer items-center gap-3">
-                    <span class="min-w-0 flex-1 text-xs text-content">{{ t(`local.browser.blocker.notices`) }}</span>
+                    <span class="min-w-0 flex-1 text-xs text-content">{{
+                        state.refuses ? t(`local.browser.blocker.refuse`) : t(`local.browser.blocker.notices`)
+                    }}</span>
                     <ToggleSwitch
                         :model-value="state.notices"
                         @update:model-value="(on: boolean) => change(host.blocker(state.on, on, state.strict))"

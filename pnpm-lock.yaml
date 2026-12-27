@@ -207,6 +207,9 @@ catalogs:
     '@discordjs/voice':
       specifier: 0.19.2
       version: 0.19.2
+    '@duckduckgo/autoconsent':
+      specifier: 19.6.0
+      version: 19.6.0
     '@hono/node-server':
       specifier: 2.1.11
       version: 2.1.11
@@ -1177,6 +1180,9 @@ importers:
 
   _devices/page-looks:
     devDependencies:
+      '@duckduckgo/autoconsent':
+        specifier: 'catalog:'
+        version: 19.6.0
       '@intentic/testing':
         specifier: workspace:*
         version: link:../../_tools/testing
@@ -4846,6 +4852,9 @@ packages:
   '@discordjs/ws@1.2.3':
     resolution: {integrity: sha512-wPlQDxEmlDg5IxhJPuxXr3Vy9AjYq5xCvFWGJyD7w7Np8ZGu+Mc+97LCoEc/+AYCo2IDpKioiH0/c/mj5ZR9Uw==}
     engines: {node: '>=16.11.0'}
+
+  '@duckduckgo/autoconsent@19.6.0':
+    resolution: {integrity: sha512-ekdHBORxcy5V8/9V0LklIjlESlMNgDzowkuEvBaMuINwJ+MpjMgdMUiu/8PJVKv8VaB41O7TskCP2169qAbxZQ==}
 
   '@electric-sql/pglite-socket@0.1.3':
     resolution: {integrity: sha512-LAciWM0M1dCL8hlsxu2venbVZcdxema0BtDfpWYVqr+Y468UADw0pFWidhKw1M8sfJ8rdLT71tjMmnirf/IZRQ==}
@@ -12709,6 +12718,8 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@duckduckgo/autoconsent@19.6.0': {}
 
   '@electric-sql/pglite-socket@0.1.3(@electric-sql/pglite@0.4.3)':
     dependencies:

@@ -6,7 +6,7 @@
 //! which has nothing to look like and is disguised (blocker/disguise.rs). Where there is anything to disguise, each is held
 //! as it is made until what is for it is in it.
 
-use super::{heard, scheme, SAY, WORLD};
+use super::{heard, is_so, scheme, whether, SAY, WORLD};
 use crate::browser::{blocker, Browser};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -269,21 +269,37 @@ pub fn put(app: &AppHandle, page: &Webview, id: u32, private: bool, script: Stri
         };
         on(&core, "Runtime.bindingCalled", {
             let app = app.clone();
-            move |_, said, session| {
+            move |core, said, session| {
                 if said["name"] != SAY {
                     return;
                 }
                 let world = said["executionContextId"].clone();
                 let text = said["payload"].as_str().unwrap_or_default();
                 let page = own.clone();
-                heard(&app, id, text, move |answer| {
+                let of = session.clone();
+                let answer = move |answer| {
                     let _ = page.with_webview(move |view| {
                         if let Ok(core) = unsafe { view.controller().CoreWebView2() } {
                             let line = format!("globalThis.intenticLooksGive?.(...{answer});");
                             let given = json!({ "expression": line, "contextId": world });
-                            call(&core, &session, "Runtime.evaluate", &given, None);
+                            call(&core, &of, "Runtime.evaluate", &given, None);
                         }
                     });
+                };
+                heard(&app, id, text, answer, |code, is_page, then| {
+                    // The world of the page's own that the session begins with: the page's, or that of a frame of another
+                    // site's. One of its own site's is in the page's session, and is told no.
+                    if is_page != (session == PAGE) {
+                        return then(false);
+                    }
+                    let ran: Then = Box::new(move |ran| then(ran.is_some_and(|ran| is_so(&ran))));
+                    call(
+                        core,
+                        &session,
+                        "Runtime.evaluate",
+                        &whether(&code),
+                        Some(ran),
+                    );
                 });
             }
         });

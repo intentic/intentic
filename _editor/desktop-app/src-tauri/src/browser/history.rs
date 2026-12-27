@@ -165,6 +165,13 @@ impl History {
         gone.into_iter().map(|entry| entry.url).collect()
     }
 
+    /// Each page it knows, and how often it was gone to.
+    pub fn visits(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.entries
+            .iter()
+            .map(|entry| (entry.url.as_str(), entry.visits))
+    }
+
     /// The sites it still knows a page of (icons.rs).
     pub fn sites(&self) -> HashSet<String> {
         self.entries

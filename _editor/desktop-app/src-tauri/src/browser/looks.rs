@@ -307,6 +307,20 @@ enum Word {
         pictures: Vec<String>,
         frames: Vec<String>,
     },
+    /// How to tell its site no where that asks about cookies (blocker/consent.rs): `top` for the page itself, not a frame.
+    Cookies {
+        id: u64,
+        url: String,
+        top: bool,
+    },
+    /// What a piece of script comes to in the page's own world, by which some notices alone take an answer.
+    Run {
+        id: u64,
+        code: String,
+        top: bool,
+    },
+    /// Its site asked about cookies and was told no.
+    Refused,
     /// A link to another site was pressed, and the press may yet be a click.
     Toward {
         url: String,
@@ -334,12 +348,17 @@ enum Word {
     },
 }
 
-/// Tab `id`'s page said `text`; `answer` hands what it is given ([`given`]) back to the very document that said it.
+/// Told whether what was run came to something.
+type Then = Box<dyn FnOnce(bool) + Send>;
+
+/// Tab `id`'s page said `text`; `answer` hands what it is given ([`given`]) back to the very document that said it, and `run`
+/// runs script in the world of the page's own: the page itself where the flag says so, or the frame that said it.
 pub(super) fn heard(
     app: &AppHandle,
     id: u32,
     text: &str,
     answer: impl FnOnce(String) + Send + 'static,
+    run: impl FnOnce(String, bool, Then),
 ) {
     let Ok(word) = serde_json::from_str::<Word>(text) else {
         return;
@@ -438,7 +457,8 @@ pub(super) fn heard(
             ids,
         } => {
             answer_by(app, id, number, answer, move |app, page, private| {
-                blocker::hidden_anywhere(app, page, private, &url, &classes, &ids)
+                let met = blocker::hidden_anywhere(app, page, private, &url, &classes, &ids)?;
+                Some(met.to_string())
             });
         }
         Word::Stopped {
@@ -448,26 +468,46 @@ pub(super) fn heard(
             frames,
         } => {
             answer_by(app, id, number, answer, move |app, page, private| {
-                blocker::stopped(app, page, private, &url, pictures, frames)
+                let stopped = blocker::stopped(app, page, private, &url, pictures, frames)?;
+                Some(json!(stopped).to_string())
             });
         }
+        Word::Cookies {
+            id: number,
+            url,
+            top,
+        } => {
+            answer_by(app, id, number, answer, move |app, page, private| {
+                blocker::consent::rules(app, page, private, &url, top)
+            });
+        }
+        Word::Run {
+            id: number,
+            code,
+            top,
+        } => run(
+            code,
+            top,
+            Box::new(move |is_so| answer(given(number, Some(&is_so.to_string()), ""))),
+        ),
+        Word::Refused => blocker::refused(app, id),
     }
 }
 
-/// Answers question `number` of tab `id`'s page with what `find` makes of the page, off the thread that heard it.
+/// Answers question `number` of tab `id`'s page with the JSON `find` makes of the page, off the thread that heard it.
 fn answer_by(
     app: &AppHandle,
     id: u32,
     number: u64,
     answer: impl FnOnce(String) + Send + 'static,
-    find: impl FnOnce(&AppHandle, &str, bool) -> Option<Vec<String>> + Send + 'static,
+    find: impl FnOnce(&AppHandle, &str, bool) -> Option<String> + Send + 'static,
 ) {
     let Some((page, private)) = shown_in(app, id) else {
         return;
     };
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let body = find(&app, &page, private).map(|found| json!(found).to_string());
+        let body = find(&app, &page, private);
         answer(given(number, body.as_deref(), ""));
     });
 }
@@ -483,6 +523,19 @@ fn shown_in(app: &AppHandle, id: u32) -> Option<(String, bool)> {
 /// The answer to the script's question `number`: what its `intenticLooksGive` takes, in a list.
 fn given(number: u64, body: Option<&str>, kind: &str) -> String {
     json!([number, body, kind]).to_string()
+}
+
+/// What the engine's `Runtime.evaluate` is given to say whether `code` comes to something ([`is_so`]). Pure.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub(super) fn whether(code: &str) -> Value {
+    let line = format!("(async () => !!(await ({code})))()");
+    json!({ "expression": line, "awaitPromise": true, "returnByValue": true })
+}
+
+/// What it answered. Pure.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub(super) fn is_so(ran: &Value) -> bool {
+    ran["exceptionDetails"].is_null() && ran["result"]["value"] == true
 }
 
 /// Runs `line` in the script of tab `id`'s page.
@@ -593,6 +646,15 @@ mod tests {
             read(r#"{"say":"reads","page":"https://a.test/","yes":true}"#),
             Ok(Word::Reads { yes: true, .. })
         ));
+        assert!(matches!(
+            read(r#"{"say":"cookies","id":1,"url":"https://a.test/","top":true}"#),
+            Ok(Word::Cookies { top: true, .. })
+        ));
+        assert!(matches!(
+            read(r#"{"say":"run","id":2,"code":"(() => true)()","top":false}"#),
+            Ok(Word::Run { top: false, .. })
+        ));
+        assert!(matches!(read(r#"{"say":"refused"}"#), Ok(Word::Refused)));
         assert!(read(r#"{"say":"other"}"#).is_err());
     }
 }

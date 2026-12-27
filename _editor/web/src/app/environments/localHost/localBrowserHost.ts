@@ -20,8 +20,10 @@ export type LocalBrowserDark = `never` | `app` | `always`;
 export interface LocalBrowserBlocker {
     /** On a site nothing was said of. */
     readonly on: boolean;
-    /** Whether cookie notices are hidden with them. */
+    /** Whether a site that asks about cookies is told no, and its notice hidden. */
     readonly notices: boolean;
+    /** Not in an app that only hides them. */
+    readonly refuses?: boolean;
     /** Whether sites are kept from knowing their reader again; none in an app older than that. */
     readonly strict?: boolean;
     /** On the site in front. */
@@ -67,6 +69,8 @@ export interface LocalBrowserTab {
     readonly reading?: { readonly at: number; readonly here: boolean };
     /** How much its page asked for and was not let have. */
     readonly blocked?: number;
+    /** Its site asked about cookies and was told no. */
+    readonly refused?: boolean;
     /** The Chrome Web Store's page has no button of its own that works in it. */
     readonly bareStore?: boolean;
     /** Its page's process died: nothing is drawn there until it is reloaded. */

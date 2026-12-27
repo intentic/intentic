@@ -1,10 +1,14 @@
-//! THE FILTER LISTS (blocker.rs): the ones uBlock Origin starts with, one more for each language the person reads or that is
-//! spoken where they live (languages.rs), and one that hides cookie notices where they asked for it. They are their makers' work under their makers' terms, so none is in
-//! the app: each is fetched from where it is published, kept beside the profile, and asked for again as often as it says it
-//! changes. The request says nothing of this computer or its owner.
+//! THE FILTER LISTS (blocker.rs): the ones uBlock Origin starts with, one more for each language the person reads, or that is
+//! spoken where they live or where the sites they go to are from (languages.rs), and two of notices about cookies. They are
+//! their makers' work under their makers' terms, so none is in the app: each is fetched from where it is published, kept
+//! beside the profile, and asked for again as often as it says it changes. The request says nothing of this computer or its
+//! owner.
 //!
-//! Reading them takes a second or more, so what the engine made of them is kept too (`engine.dat`), under a name made of
-//! everything it was made from, and a browser opened the next day blocks from its first page.
+//! The lists of notices are read apart from the others, and only for what they hide: they would also keep the scripts of the
+//! notices out, and a site whose notice never came was never told no (blocker/consent.rs).
+//!
+//! Reading them takes a second or more, so what the engine made of them is kept too (`engine.dat`, `notices.dat`), under a
+//! name made of everything it was made from, and a browser opened the next day blocks from its first page.
 
 use adblock::lists::{FilterSet, ParseOptions, RuleTypes};
 use adblock::resources::Resource;
@@ -18,7 +22,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum For {
     Everyone,
-    /// Those who asked for cookie notices to be hidden.
+    /// Those whose browser tells sites no where they ask about cookies: what is hidden of the notices.
     Notices,
     /// Those who read one of these, or live where it is spoken.
     Speakers(&'static [&'static str]),
@@ -145,6 +149,7 @@ pub struct Wanted {
 }
 
 impl Wanted {
+    /// All there is to have.
     fn lists(&self) -> impl Iterator<Item = &'static List> + '_ {
         LISTS.iter().filter(|list| match list.who {
             For::Everyone => true,
@@ -253,34 +258,50 @@ impl Shelf {
         is_new
     }
 
-    /// The texts of those that are here, in their order.
-    fn texts(&self, wanted: &Wanted) -> Vec<String> {
+    /// The texts of those that are here, in their order: the ones of notices, or all the others.
+    fn texts(&self, wanted: &Wanted, of_notices: bool) -> Vec<String> {
         wanted
             .lists()
+            .filter(|list| (list.who == For::Notices) == of_notices)
             .filter_map(|list| std::fs::read_to_string(self.file(list)).ok())
             .collect()
     }
 
-    /// What blocks by all that is here; none before the first of them has come. Slow where it was not made before.
-    pub fn build(&self, wanted: &Wanted, resources: Vec<Resource>) -> Option<Built> {
-        let texts = self.texts(wanted);
+    /// What blocks by all that is here, on pages `webkit` draws or our own engine does; none before the first of them has
+    /// come. Slow where it was not made before.
+    pub fn build(&self, wanted: &Wanted, resources: Vec<Resource>, webkit: bool) -> Option<Built> {
+        let texts = self.texts(wanted, false);
         if texts.is_empty() {
             return None;
         }
-        let key = key(&texts);
-        let engine = kept_engine(&self.folder, &key).unwrap_or_else(|| {
-            let engine = engine(&texts);
-            keep_engine(&self.folder, &key, &engine);
-            engine
-        });
-        let mut engine = engine;
-        engine.use_resources(resources);
-        Some(Built { engine, key, texts })
+        let made = |file: &str, texts: &[String], types| {
+            let file = self.folder.join(file);
+            let key = key(texts, webkit);
+            let mut engine = kept_engine(&file, &key).unwrap_or_else(|| {
+                let engine = engine(texts, types, webkit);
+                keep_engine(&file, &key, &engine);
+                engine
+            });
+            engine.use_resources(resources.clone());
+            (engine, key)
+        };
+        let (engine, key) = made("engine.dat", &texts, RuleTypes::All);
+        let of_notices = self.texts(wanted, true);
+        let notices = (!of_notices.is_empty())
+            .then(|| made("notices.dat", &of_notices, RuleTypes::CosmeticOnly).0);
+        Some(Built {
+            engine,
+            notices,
+            key,
+            texts,
+        })
     }
 }
 
 pub struct Built {
     pub engine: Engine,
+    /// What hides the notices about cookies.
+    pub notices: Option<Engine>,
     /// A name for exactly these lists, read by this version.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub key: String,
@@ -298,7 +319,7 @@ impl Built {
             ..ParseOptions::default()
         };
         for text in &self.texts {
-            set.add_filter_list(conditions(text, holds), options);
+            set.add_filter_list(conditions(text, |word| holds(word, true)), options);
         }
         let (mut rules, _) = set.into_content_blocking().ok()?;
         // What takes a block back stands at the end, and is what keeps sites working: it is the blocks that are cut.
@@ -312,22 +333,23 @@ impl Built {
 #[cfg(target_os = "linux")]
 const WEBKIT_RULES: usize = 150_000;
 
-fn engine(texts: &[String]) -> Engine {
+fn engine(texts: &[String], rule_types: RuleTypes, webkit: bool) -> Engine {
     let mut set = FilterSet::new(false);
     let options = ParseOptions {
-        rule_types: RuleTypes::All,
+        rule_types,
         ..ParseOptions::default()
     };
     for text in texts {
-        set.add_filter_list(conditions(text, holds), options);
+        set.add_filter_list(conditions(text, |word| holds(word, webkit)), options);
     }
     Engine::new_with_filter_set(set)
 }
 
 /// The engine's version is in it: what one version wrote another may not read.
-fn key(texts: &[String]) -> String {
+fn key(texts: &[String], webkit: bool) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"adblock 0.14.0, 1\n");
+    hash.update(b"adblock 0.14.0, 2\n");
+    hash.update([u8::from(webkit)]);
     for text in texts {
         hash.update(text.len().to_le_bytes());
         hash.update(text.as_bytes());
@@ -339,18 +361,18 @@ fn key(texts: &[String]) -> String {
         .collect()
 }
 
-fn kept_engine(folder: &Path, key: &str) -> Option<Engine> {
-    let bytes = std::fs::read(folder.join("engine.dat")).ok()?;
+fn kept_engine(file: &Path, key: &str) -> Option<Engine> {
+    let bytes = std::fs::read(file).ok()?;
     let bytes = bytes.strip_prefix(key.as_bytes())?;
     let mut engine = Engine::default();
     engine.deserialize(bytes).ok()?;
     Some(engine)
 }
 
-fn keep_engine(folder: &Path, key: &str, engine: &Engine) {
+fn keep_engine(file: &Path, key: &str, engine: &Engine) {
     let mut bytes = key.as_bytes().to_vec();
     bytes.extend(engine.serialize());
-    let _ = super::super::history::save(&folder.join("engine.dat"), &bytes);
+    let _ = super::super::history::save(file, &bytes);
 }
 
 /* A LIST'S TEXT. */
@@ -366,24 +388,24 @@ fn hours(text: &str) -> u16 {
     said.clamp(*HOURS.start(), *HOURS.end())
 }
 
-/// What a list may ask about the blocker that reads it (`!#if env_chromium`).
-fn holds(word: &str) -> bool {
+/// What a list may ask about the blocker that reads it (`!#if env_chromium`): Linux has pages of either engine.
+fn holds(word: &str, webkit: bool) -> bool {
     match word {
         "true" | "ext_ublock" => true,
-        "env_chromium" => cfg!(windows),
-        "env_safari" => cfg!(not(windows)),
+        "env_chromium" => !webkit,
+        "env_safari" => webkit,
         _ => false,
     }
 }
 
 /// `text` without the parts for other blockers: each line between `!#if` and `!#endif` is kept or not by what `holds`. Pure.
-fn conditions(text: &str, holds: fn(&str) -> bool) -> String {
+fn conditions(text: &str, holds: impl Fn(&str) -> bool) -> String {
     let mut kept = String::with_capacity(text.len());
     // For each `!#if` around a line: whether its part holds.
     let mut open: Vec<bool> = Vec::new();
     for line in text.lines() {
         if let Some(asked) = line.strip_prefix("!#if") {
-            open.push(is_so(asked, holds));
+            open.push(is_so(asked, &holds));
         } else if line.starts_with("!#else") {
             if let Some(last) = open.last_mut() {
                 *last = !*last;
@@ -399,7 +421,7 @@ fn conditions(text: &str, holds: fn(&str) -> bool) -> String {
 }
 
 /// `a && !b || c`, as lists write it: no brackets, `&&` before `||`. Pure.
-fn is_so(asked: &str, holds: fn(&str) -> bool) -> bool {
+fn is_so(asked: &str, holds: impl Fn(&str) -> bool) -> bool {
     asked.split("||").any(|any| {
         any.split("&&").all(|word| {
             let word = word.trim();
@@ -493,6 +515,45 @@ mod tests {
     }
 
     #[test]
+    fn a_list_is_read_for_the_engine_that_draws() {
+        let text = "a\n!#if env_chromium\nb\n!#endif\n!#if env_safari\nc\n!#endif\n";
+        let read = |webkit| conditions(text, |word| holds(word, webkit));
+        assert_eq!(
+            (read(false), read(true)),
+            ("a\nb\n".into(), "a\nc\n".into())
+        );
+    }
+
+    #[test]
+    fn a_list_of_notices_hides_them_and_keeps_none_of_their_scripts_out() {
+        let folder = std::env::temp_dir().join(format!("intentic-lists-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("easylist.txt"), "||ads.test^\n").unwrap();
+        let text = "||cmp.test^\nsite.test##.cmp\n";
+        std::fs::write(folder.join("easylist-cookies.txt"), text).unwrap();
+        let shelf = Shelf::open(folder.clone());
+        let wanted = |notices| Wanted {
+            notices,
+            languages: Vec::new(),
+        };
+        let built = shelf.build(&wanted(true), Vec::new(), false).unwrap();
+        let notices = built.notices.unwrap();
+        let hides = |engine: &Engine| {
+            let found = engine.url_cosmetic_resources("https://site.test/");
+            found.hide_selectors.contains(".cmp")
+        };
+        assert!(hides(&notices) && !hides(&built.engine));
+        for engine in [&notices, &built.engine] {
+            let (cmp, site) = ("https://cmp.test/a.js", "https://site.test/");
+            let asked = adblock::request::Request::new(cmp, site, "script", "GET").unwrap();
+            assert!(!engine.check_network_request(&asked).should_block());
+        }
+        let without = shelf.build(&wanted(false), Vec::new(), false).unwrap();
+        assert!(without.notices.is_none());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_list_says_when_to_ask_again() {
         assert_eq!(hours("! Title: x\n! Expires: 1 day\n"), 24);
         assert_eq!(hours("! Title: x\n! Expires: 1 hours\n"), 8);
@@ -513,7 +574,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("intentic-lists-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         let texts = vec!["||ads.test^\n".to_string()];
-        keep_engine(&folder, &key(&texts), &engine(&texts));
+        let file = folder.join("engine.dat");
+        let made = engine(&texts, RuleTypes::All, false);
+        keep_engine(&file, &key(&texts, false), &made);
         let blocks = |engine: &Engine| {
             let asked = adblock::request::Request::new(
                 "https://ads.test/a.js",
@@ -523,8 +586,10 @@ mod tests {
             );
             engine.check_network_request(&asked.unwrap()).should_block()
         };
-        assert!(blocks(&kept_engine(&folder, &key(&texts)).unwrap()));
-        assert!(kept_engine(&folder, &key(&["||other.test^\n".to_string()])).is_none());
+        assert!(blocks(&kept_engine(&file, &key(&texts, false)).unwrap()));
+        assert!(kept_engine(&file, &key(&texts, true)).is_none());
+        let others = ["||other.test^\n".to_string()];
+        assert!(kept_engine(&file, &key(&others, false)).is_none());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -7367,6 +7367,7 @@
             "passwords": "Mots de passe",
             "importPasswords": "Importer des mots de passe",
             "extensionHere": "Cette extension fonctionne dans Intentic Browser",
+            "extensionBuiltIn": "Intégrée",
             "extensionAdd": "Ajouter au navigateur",
             "extensionUpdate": "Voir la mise à jour",
             "extensionSettings": "Réglages de {name}",
@@ -7495,6 +7496,8 @@
                 "everywhere": "Sur tous les autres sites",
                 "all": "Sur tous les sites",
                 "notices": "Masquer les avis de cookies",
+                "refuse": "Refuser les cookies",
+                "refused": "Cookies refusés",
                 "strict": "Confidentialité renforcée"
             },
             "you": {

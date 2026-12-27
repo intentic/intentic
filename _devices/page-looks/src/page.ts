@@ -1,6 +1,7 @@
 import { Shortcuts } from "./bar/shortcuts.js";
 import { freed, withoutNumbers } from "./blocker/addresses.js";
-import { Hiding } from "./blocker/hiding.js";
+import { Hiding, type Met } from "./blocker/hiding.js";
+import { refuse } from "./consent/refusing.js";
 import { DarkPage } from "./dark/engine.js";
 import { hearLinks } from "./links.js";
 import { Readable } from "./reading/readable.js";
@@ -146,7 +147,20 @@ const handedDown = (event: MessageEvent): void => {
 const read = <Answer>(body: string): Answer => JSON.parse(body) as Answer;
 /** Whether adverts are kept out of this page. */
 let blocks = false;
-const hide = async (url: string): Promise<void> => {
+/** The page's notices are told no, and hidden as long as that takes (consent/veil.ts): what became of it, once it is over. */
+type Refusal = { hiding?: Hiding; isAnswered?: boolean };
+const refusing = (url: string, refusal: Refusal): void => {
+    void refuse({
+        rules: () => ask({ say: `cookies`, url, top: isTop }, (body) => read(body)),
+        run: async (code) => (await ask({ say: `run`, code, top: isTop }, (body) => read<boolean>(body))) === true,
+        refused: () => say({ say: `refused` }),
+        over: (isAnswered) => {
+            refusal.isAnswered = isAnswered;
+            refusal.hiding?.lift(isAnswered);
+        },
+    });
+};
+const hide = async (url: string, refusal: Refusal): Promise<void> => {
     const page = document;
     const given = await ask({ say: `hide`, url }, (body) => read<ConstructorParameters<typeof Hiding>[0]>(body));
     blocks = given !== undefined;
@@ -156,10 +170,14 @@ const hide = async (url: string): Promise<void> => {
             history.replaceState(history.state, ``, address);
         }
         const hiding = new Hiding(given, {
-            hidden: (classes, ids) => ask({ say: `classes`, url, classes, ids }, (body) => read<string[]>(body)),
+            hidden: (classes, ids) => ask({ say: `classes`, url, classes, ids }, (body) => read<Met>(body)),
             stopped: (pictures, frames) => ask({ say: `stopped`, url, pictures, frames }, (body) => read<string[]>(body)),
         });
         hiding.begin();
+        refusal.hiding = hiding;
+        if (refusal.isAnswered !== undefined) {
+            hiding.lift(refusal.isAnswered);
+        }
         link.intenticLooksBlocked = (urls) => hiding.collapse(urls);
     }
 };
@@ -181,7 +199,9 @@ const begin = (settings: Settings): void => {
     link.intenticCame = undefined;
     readable?.begin();
     shortcuts?.begin();
-    void hide(location.href);
+    const refusal: Refusal = {};
+    void hide(location.href, refusal);
+    refusing(location.href, refusal);
 };
 const beginAnew = (): void => {
     if (of !== undefined && of !== document && link.intenticLooks !== undefined && isPage()) {

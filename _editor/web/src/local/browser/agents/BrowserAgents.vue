@@ -114,7 +114,9 @@ onBeforeUnmount(() => {
 
 // The sandboxes a tab's page can be opened in.
 const sandboxes = computed(() => agents.value.sandboxes.filter(({ state }) => state === `open` || state === `connecting`));
-defineExpose({ open, sandboxes });
+const isOn = computed(() => !agents.value.paused);
+const turn = (on: boolean): Promise<void> => change(host.pauseAgents(!on));
+defineExpose({ open, sandboxes, isOn, turn });
 </script>
 
 <template>
@@ -136,9 +138,9 @@ defineExpose({ open, sandboxes });
                 <span class="flex items-center gap-2 text-2xs font-normal text-muted">
                     {{ agents.paused ? t(`local.browser.agentsPaused`) : t(`local.browser.agentsOn`) }}
                     <ToggleSwitch
-                        :model-value="!agents.paused"
+                        :model-value="isOn"
                         :aria-label="t(`local.browser.agents`)"
-                        @update:model-value="(on: boolean) => change(host.pauseAgents(!on))"
+                        @update:model-value="turn"
                     />
                 </span>
             </label>

@@ -771,6 +771,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                     if !same_site {
                         tab.favicon = None;
                         tab.bar.clear();
+                        tab.refused = false;
                     }
                     if !tab.loading {
                         visit = Some((tab.url.clone(), typed));
@@ -824,14 +825,19 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
         }
         moved.then(|| label.to_string())
     });
+    let mut went = None;
     {
         let mut history = browser.history();
         if let Some((url, typed)) = visit.filter(|(url, _)| address::web(url).is_some()) {
             history.visited(&url, typed, now());
+            went = Some(url);
         }
         if let Some((url, title)) = titled {
             history.titled(&url, &title);
         }
+    }
+    if let Some(url) = went {
+        blocker::visited(app, &url);
     }
     if let Some((url, icon)) = iconed {
         browser.icons().seen(&url, &icon);
@@ -2171,8 +2177,8 @@ pub async fn browser_dark_site(webview: View, on: Option<bool>) -> Result<(), St
     looks::turn_site(webview.app_handle(), webview.label(), on)
 }
 
-/// Keeps adverts and trackers out, on every site nothing was said of; cookie notices with them; and is `strict` with what
-/// a site learns, or not.
+/// Keeps adverts and trackers out, on every site nothing was said of; tells the ones that ask about cookies no, where
+/// `notices`; and is `strict` with what a site learns, or not.
 #[tauri::command]
 pub async fn browser_blocker(
     webview: View,

@@ -1,6 +1,6 @@
 # @intentic/page-looks
 
-The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, opens links beside the page, reads the site's shortcuts for the browser's bar, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
+The scripts Intentic Browser runs on every web page. One shows light sites in the dark, takes adverts out of sight, tells sites that ask about cookies no, opens links beside the page, reads the site's shortcuts for the browser's bar, and tells the app how the page stands, so its tab can sleep and come back. The other keeps a site from knowing this computer again.
 
 The Desktop app puts the built files into each page before the site's own scripts, the first in a world the page cannot see. Which requests and cookies to block is the app's job.
 
@@ -13,6 +13,7 @@ The Desktop app puts the built files into each page before the site's own script
 - A frame can take over the window of the empty page before it, and `document.open` drops listeners. `page.ts` handles both.
 - A box is closed only when it is empty and an advert's, and it opens again when something comes into it. A gap costs less than a missing piece of the page.
 - How a page stands is scroll, what was typed, and what its site kept for the tab. Passwords, card numbers and one-time codes are never among it.
+- A site that asks about cookies is told no, never yes. Its notice is only covered until then: a notice kept from loading is never answered.
 - The disguise runs in the page's own world. A site is told the same each time and another site something else, never more than the computer has, and a flat colour or silence reads as it is.
 - Tests run in jsdom, which lays nothing out. Judge looks in the real app.
 
@@ -23,6 +24,7 @@ The Desktop app puts the built files into each page before the site's own script
 - [src/dark/curves.ts](src/dark/curves.ts): what a colour becomes.
 - [src/blocker/scriptlets.ts](src/blocker/scriptlets.ts): what a filter list may run.
 - [src/blocker/leftovers.ts](src/blocker/leftovers.ts): the empty boxes adverts leave, and when they may be closed.
+- [src/consent/refusing.ts](src/consent/refusing.ts): how a site is told no, by the rules of DuckDuckGo's `autoconsent`.
 - [src/bar/shortcuts.ts](src/bar/shortcuts.ts): the shortcuts a site's manifest names.
 - [src/disguise/disguise.ts](src/disguise/disguise.ts): what a site is told of the computer, and how that is taken back.
 - [src/stands/standing.ts](src/stands/standing.ts): how a page stands, and how it is put back.

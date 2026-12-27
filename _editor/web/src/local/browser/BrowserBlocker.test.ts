@@ -14,7 +14,7 @@ const mount = mounting();
 beforeEach(() => jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24)));
 afterEach(() => jest.restoreAllMocks());
 
-const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, url: string | undefined = `https://www.news.example/today`) => {
+const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, refused = false) => {
     const asked: unknown[] = [];
     const place = mount(
         BrowserBlocker,
@@ -26,9 +26,10 @@ const shieldOver = (state: Partial<LocalBrowserBlocker> = {}, url: string | unde
                     throw new Error(`That could not be saved.`);
                 },
             }),
-            url,
+            url: `https://www.news.example/today`,
             state: { on: true, notices: false, strict: true, here: true, counts: true, ...state },
             stopped: 0,
+            refused,
             menu: undefined,
         },
         { plugins: [(app) => app.use(PrimeVue, { unstyled: true })] },
@@ -67,6 +68,20 @@ it(`tells an app that knows no stricter privacy nothing of it`, async () => {
     expect(each).toHaveLength(3);
     each[2]?.click();
     await waitFor(() => expect(asked).toEqual([[`all`, true, true, undefined]]));
+});
+
+it(`says of a site that asked about cookies that it was told no`, async () => {
+    await shieldOver({ refuses: true }, true).switches();
+    const said = document.querySelector(`[role=dialog]`)?.textContent;
+    expect(said).toContain(`Cookies rejected`);
+    expect(said).toContain(`Reject cookies`);
+});
+
+it(`promises no more of an app that only hides the notices`, async () => {
+    await shieldOver().switches();
+    const said = document.querySelector(`[role=dialog]`)?.textContent;
+    expect(said).toContain(`Hide cookie notices`);
+    expect(said).not.toContain(`Reject`);
 });
 
 it(`is not there where nothing is kept out`, () => {

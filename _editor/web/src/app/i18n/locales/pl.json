@@ -17919,6 +17919,7 @@
             "passwords": "Hasła",
             "importPasswords": "Importuj hasła",
             "extensionHere": "To rozszerzenie działa w Intentic Browser",
+            "extensionBuiltIn": "Wbudowane",
             "extensionAdd": "Dodaj do przeglądarki",
             "extensionUpdate": "Sprawdź aktualizację",
             "extensionSettings": "Ustawienia {name}",
@@ -18047,6 +18048,8 @@
                 "everywhere": "Na wszystkich innych stronach",
                 "all": "Na wszystkich stronach",
                 "notices": "Ukrywaj pytania o pliki cookie",
+                "refuse": "Odrzucaj pliki cookie",
+                "refused": "Odrzucono pliki cookie",
                 "strict": "Silniejsza ochrona prywatności"
             },
             "you": {

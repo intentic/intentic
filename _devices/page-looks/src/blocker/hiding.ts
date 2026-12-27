@@ -1,3 +1,4 @@
+import { Veil } from "../consent/veil.js";
 import { closing, GONE, Leftovers, RETRY_MS } from "./leftovers.js";
 import { reader, type Rule } from "./procedural.js";
 
@@ -17,12 +18,20 @@ export interface Given {
     readonly generic: boolean;
     /** Whether the app says what it stopped (`collapse`). Where its engine keeps that to itself, the page asks. */
     readonly tells: boolean;
+    /** What the lists of notices about cookies have, where those are told no. */
+    readonly notices?: { readonly hide: readonly string[]; readonly rules: readonly Rule[] } | null;
+}
+
+/** Of what a page met, by the lists' rules for every site. */
+export interface Met {
+    readonly hide: readonly string[];
+    readonly notices: readonly string[];
 }
 
 /** What is asked of the app as the page goes on; no answer where it has none. */
 export interface Ask {
-    /** Selectors for those of these classes and ids that are adverts anywhere. */
-    hidden(classes: readonly string[], ids: readonly string[]): Promise<readonly string[] | undefined>;
+    /** Selectors for those of these classes and ids that are adverts anywhere, or notices about cookies. */
+    hidden(classes: readonly string[], ids: readonly string[]): Promise<Met | undefined>;
     /** Those of these addresses that were not let through. */
     stopped(pictures: readonly string[], frames: readonly string[]): Promise<readonly string[] | undefined>;
 }
@@ -30,6 +39,8 @@ export interface Ask {
 /** Marks what is hidden by a rule no selector says; the sheet hides the mark. Another word on each page, since a page that
  *  knew it would know its reader by it. */
 const MARK = `data-${Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCodePoint(97 + (byte % 26))).join(``)}`;
+/** What the mark says of a notice. */
+const NOTICE = `n`;
 /** The sheet's rules stand in a layer: an important one there is over every important one of the page's own sheets, however
  *  they name what they show. */
 const inLayer = (rules: string): string => `@layer ${MARK.slice(`data-`.length)}{${rules}}`;
@@ -53,16 +64,26 @@ const onceDrawn = (look: () => void): void => {
     setTimeout(run, UNDRAWN_MS);
 };
 
+/** A rule no selector says, and what it hid when the page was last looked at. */
+interface Looked {
+    readonly find: () => Set<Element>;
+    readonly rule: Rule;
+    /** What the mark says of what it hides. */
+    readonly mark: string;
+    hidden: Set<Element>;
+}
+
 const gone = (selector: string): string => `${selector}{${GONE}}`;
 
 export class Hiding {
     private readonly sheet = new CSSStyleSheet();
     private readonly styles = new CSSStyleSheet();
+    private readonly veil = new Veil(inLayer);
     private readonly classes = new Set<string>();
     private readonly ids = new Set<string>();
     private fresh: { classes: string[]; ids: string[] } = { classes: [], ids: [] };
     private empty: { pictures: string[]; frames: string[] } = { pictures: [], frames: [] };
-    private readonly rules: { readonly find: () => Set<Element>; readonly rule: Rule; hidden: Set<Element> }[] = [];
+    private readonly rules: Looked[] = [];
     private readonly leftovers = new Leftovers(MARK);
     /** What hides something on this page, as one selector: what it finds is an advert that is out. */
     private hides = ``;
@@ -84,18 +105,32 @@ export class Hiding {
         private readonly given: Given,
         private readonly ask: Ask,
     ) {
-        for (const rule of given.rules) {
-            const find = reader(rule);
-            const [first] = rule.selector;
-            if (rule.selector.length === 1 && first?.type === `css-selector` && (rule.action === undefined || rule.action.type === `style`)) {
-                this.add(this.styles, `${first.arg}{${rule.action?.arg ?? GONE}}`);
-            } else if (find !== undefined) {
-                this.rules.push({ find, rule, hidden: new Set() });
+        for (const [rules, mark] of [[given.rules, ``] as const, [given.notices?.rules ?? [], NOTICE] as const]) {
+            for (const rule of rules) {
+                this.take(rule, mark);
             }
+        }
+        if (given.notices) {
+            this.veil.add([`[${MARK}="${NOTICE}"]`, ...given.notices.hide]);
         }
         // A list writes a selector this engine may not know: each is a rule of its own, so none takes another with it.
         this.sheet.replaceSync(inLayer([closing(MARK), ...[...given.hide, ...given.anywhere].map(gone)].join(`\n`)));
         this.hidesBy(given.hide);
+    }
+
+    /** Nothing more is asked of the page's notices, and whether one was answered. */
+    lift(isAnswered: boolean): void {
+        this.veil.lift(isAnswered);
+    }
+
+    private take(rule: Rule, mark: string): void {
+        const find = reader(rule);
+        const [first] = rule.selector;
+        if (rule.selector.length === 1 && first?.type === `css-selector` && (rule.action === undefined || rule.action.type === `style`)) {
+            this.add(this.styles, `${first.arg}{${rule.action?.arg ?? GONE}}`);
+        } else if (find !== undefined) {
+            this.rules.push({ find, rule, mark, hidden: new Set() });
+        }
     }
 
     begin(): void {
@@ -163,7 +198,7 @@ export class Hiding {
 
     /** A page that sets the sheets it wears drops the ones it never put there. */
     private adopt(): void {
-        const own = [this.sheet, this.styles];
+        const own = [this.sheet, this.styles, this.veil.sheet];
         if (!own.every((sheet) => document.adoptedStyleSheets.includes(sheet))) {
             document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter((sheet) => !own.includes(sheet)), ...own];
         }
@@ -280,11 +315,12 @@ export class Hiding {
         if (classes.length + ids.length > 0) {
             this.fresh = { classes: [], ids: [] };
             void this.ask.hidden(classes, ids).then((found) => {
-                for (const selector of found ?? []) {
+                this.veil.add(found?.notices ?? []);
+                for (const selector of found?.hide ?? []) {
                     this.add(this.sheet, inLayer(gone(selector)));
                 }
-                if (found !== undefined && found.length > 0) {
-                    this.hidesBy(found);
+                if (found !== undefined && found.hide.length > 0) {
+                    this.hidesBy(found.hide);
                     this.soon();
                 }
             });
@@ -314,7 +350,7 @@ export class Hiding {
         }
     }
 
-    private act(one: { readonly find: () => Set<Element>; readonly rule: Rule; hidden: Set<Element> }): void {
+    private act(one: Looked): void {
         const found = one.find();
         const action = one.rule.action;
         if (action === undefined) {
@@ -330,9 +366,11 @@ export class Hiding {
             switch (action?.type) {
                 case undefined:
                     if (!element.hasAttribute(MARK)) {
-                        element.setAttribute(MARK, ``);
+                        element.setAttribute(MARK, one.mark);
                     }
-                    this.leftovers.gone(element);
+                    if (one.mark !== NOTICE) {
+                        this.leftovers.gone(element);
+                    }
                     break;
                 case `remove`:
                     element.remove();

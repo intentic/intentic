@@ -16,6 +16,10 @@
 //! WebKit itself, blocker/signal.rs), and is not told which computer this is (blocker/disguise.rs).
 //! Any of the three may break a sign-in, which letting the site through mends.
 //!
+//! COOKIES REFUSED (2026-12-27): a site that asks is told no by the page's own script (blocker/consent.rs), on from the first
+//! page as the rest is. The lists that know such notices only hide them until that is done: were the notice kept from
+//! coming, the site would never be told.
+//!
 //! The page itself is always let through: a list stops what a page brings along, never the page a person asked for.
 
 use super::by_site::{site_of, Sites};
@@ -33,6 +37,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 use tokio::sync::watch;
 
+pub mod consent;
 pub mod disguise;
 mod languages;
 mod lists;
@@ -45,6 +50,8 @@ pub struct Judge {
     /// What they hide on a site they say nothing of, and that no class or id asks for: some hundreds of selectors. A page is
     /// told them apart from its own, by which it knows what was an advert there.
     anywhere: HashSet<String>,
+    /// The lists of notices about cookies, which only hide.
+    notices: Option<Engine>,
 }
 
 impl From<Engine> for Judge {
@@ -53,7 +60,11 @@ impl From<Engine> for Judge {
         let anywhere = engine
             .url_cosmetic_resources("https://nobody.invalid/")
             .hide_selectors;
-        Judge { engine, anywhere }
+        Judge {
+            engine,
+            anywhere,
+            notices: None,
+        }
     }
 }
 
@@ -69,7 +80,9 @@ impl std::ops::Deref for Judge {
 #[serde(default)]
 struct Chosen {
     on: bool,
-    /// Whether the notices that ask about cookies are hidden with the adverts.
+    /// Whether a site that asks about cookies is told no, and its notice hidden. Under a name of its own: `notices`, which
+    /// only hid them, was off for everyone who had not turned it on, and is in the file of whoever chose anything else.
+    #[serde(rename = "refuses")]
     notices: bool,
     /// Whether sites are kept from knowing their reader again, too.
     strict: bool,
@@ -80,7 +93,7 @@ impl Default for Chosen {
     fn default() -> Self {
         Chosen {
             on: true,
-            notices: false,
+            notices: true,
             strict: true,
             sites: Sites::default(),
         }
@@ -93,6 +106,8 @@ pub struct Shown {
     /// Whether it blocks, on a site nothing was said of.
     on: bool,
     notices: bool,
+    /// Says that `notices` are told no, for an editor's page that knows apps where they were only hidden.
+    refuses: bool,
     strict: bool,
     /// Whether it blocks on the site in front.
     here: bool,
@@ -119,6 +134,8 @@ pub struct Blocker {
     wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
     /// When the lists were first asked for.
     began: Option<Instant>,
+    /// The countries a page was from since the app began.
+    seen: HashSet<&'static str>,
 }
 
 impl Blocker {
@@ -135,6 +152,7 @@ impl Blocker {
             secrets: disguise::Secrets::default(),
             wake: None,
             began: None,
+            seen: HashSet::new(),
         }
     }
 
@@ -182,6 +200,7 @@ impl Blocker {
         Shown {
             on: self.chosen.on,
             notices: self.chosen.notices,
+            refuses: true,
             strict: self.chosen.strict,
             here: page.is_some_and(|page| self.blocks_on(page, private)),
             counts,
@@ -210,9 +229,9 @@ impl Blocker {
 
 /* WHAT WAS CHOSEN. */
 
-/// Blocks on every site nothing was said of, or on none; hides cookie notices with it, or not; and is `strict`, or not, or
-/// as it was for a page of the editor's that does not know of it. The page in front is loaded again by it, as the others
-/// are when they next are.
+/// Blocks on every site nothing was said of, or on none; tells the ones that ask about cookies no, or leaves that to the
+/// person (`notices`); and is `strict`, or not, or as it was for a page of the editor's that does not know of it. The page
+/// in front is loaded again by it, as the others are when they next are.
 pub fn choose(
     app: &AppHandle,
     label: &str,
@@ -233,7 +252,7 @@ pub fn choose(
         let is_strict = next.strict;
         blocker.keep(next)?;
         (
-            was.on != on || was.strict != is_strict,
+            was.on != on || was.strict != is_strict || was.notices != notices,
             was.notices != notices,
         )
     };
@@ -358,11 +377,12 @@ pub fn start(app: &AppHandle) {
             let wanted = {
                 let browser = app.state::<Browser>();
                 let blocker = browser.blocker();
-                blocker.is_needed().then(|| lists::Wanted {
-                    notices: blocker.chosen.notices,
-                    languages: languages::languages(),
-                })
-            };
+                blocker.is_needed().then_some(blocker.chosen.notices)
+            }
+            .map(|notices| lists::Wanted {
+                notices,
+                languages: languages::languages(&countries(&app)),
+            });
             if let Some(wanted) = &wanted {
                 let webkit = has_webkit(&app);
                 // What is kept first, so a page waits for no answer from anywhere.
@@ -380,6 +400,23 @@ pub fn start(app: &AppHandle) {
             let _ = tokio::time::timeout(wait, woken.recv()).await;
         }
     });
+}
+
+/// The countries most of the sites are from that the person goes to.
+fn countries(app: &AppHandle) -> Vec<&'static str> {
+    let browser = app.state::<Browser>();
+    let history = browser.history();
+    languages::countries(history.visits())
+}
+
+/// The person went to `url`. The first page of a country may be one whose adverts no list here knows.
+pub fn visited(app: &AppHandle, url: &str) {
+    let browser = app.state::<Browser>();
+    let mut blocker = browser.blocker();
+    let is_new = languages::country_at(url).is_some_and(|country| blocker.seen.insert(country));
+    if let Some(wake) = blocker.wake.as_ref().filter(|_| is_new) {
+        let _ = wake.send(());
+    }
 }
 
 /// Whether pages are drawn by WebKit, which judges requests itself, by rules of its own kind.
@@ -413,10 +450,11 @@ async fn read(
     let wanted = wanted.clone();
     let judging = app.clone();
     let made = tauri::async_runtime::spawn_blocking(move || {
-        let mut built = shelf.build(&wanted, resources);
+        let mut built = shelf.build(&wanted, resources, webkit);
         if let Some(built) = &mut built {
             // Before what WebKit takes, which is long in the making.
-            let judge = Judge::from(std::mem::take(&mut built.engine));
+            let mut judge = Judge::from(std::mem::take(&mut built.engine));
+            judge.notices = built.notices.take();
             let browser = judging.state::<Browser>();
             let blocker = browser.blocker();
             blocker.engine.send_replace(Some(Arc::new(judge)));
@@ -725,9 +763,32 @@ pub async fn hidden(
     let browser = app.state::<Browser>();
     let read = once_read(&browser.blocker, page, private);
     let engine = tokio::time::timeout(READING, read).await.ok()??;
-    tauri::async_runtime::spawn_blocking(move || given(&engine, &url, tells))
+    let refuses = refuses(app, page, private);
+    tauri::async_runtime::spawn_blocking(move || given(&engine, &url, tells, refuses))
         .await
         .ok()
+}
+
+/// Whether the site of the page at `page` is told no where it asks about cookies.
+fn refuses(app: &AppHandle, page: &str, private: bool) -> bool {
+    let browser = app.state::<Browser>();
+    let blocker = browser.blocker();
+    blocker.chosen.notices && blocker.blocks_on(page, private)
+}
+
+/// Tab `id`'s page, or a frame of it, asked about cookies and was told no.
+pub fn refused(app: &AppHandle, id: u32) {
+    let told = app
+        .state::<Browser>()
+        .with_host_of(id, |label, host| {
+            let tab = host.tabs.get_mut(id)?;
+            let was = std::mem::replace(&mut tab.refused, true);
+            (!was && host.tab() == Some(id)).then(|| label.to_string())
+        })
+        .flatten();
+    if let Some(label) = told {
+        super::tell(app, &label);
+    }
 }
 
 /// What judges the page at `page`, as soon as the lists are read; none once it is let have what it asks for.
@@ -744,23 +805,34 @@ async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Optio
     None
 }
 
-fn given(judge: &Judge, url: &str, tells: bool) -> Value {
+/// The rules no selector says, as the page's script takes them. Pure.
+fn of_words(rules: &HashSet<String>) -> Vec<Value> {
+    rules
+        .iter()
+        .filter_map(|rule| serde_json::from_str(rule).ok())
+        .collect()
+}
+
+/// `refuses`: whether the page's notices about cookies are told no, and hidden with that.
+fn given(judge: &Judge, url: &str, tells: bool, refuses: bool) -> Value {
     let found = judge.url_cosmetic_resources(url);
     let (anywhere, own): (Vec<&String>, Vec<&String>) = found
         .hide_selectors
         .iter()
         .partition(|selector| judge.anywhere.contains(*selector));
-    let rules: Vec<Value> = found
-        .procedural_actions
-        .iter()
-        .filter_map(|rule| serde_json::from_str(rule).ok())
-        .collect();
+    let notices = refuses.then(|| {
+        let notices = judge.notices.as_ref();
+        let found = notices.map(|notices| notices.url_cosmetic_resources(url));
+        let found = found.unwrap_or_default();
+        json!({ "hide": found.hide_selectors, "rules": of_words(&found.procedural_actions) })
+    });
     json!({
         "hide": own,
         "anywhere": anywhere,
-        "rules": rules,
+        "rules": of_words(&found.procedural_actions),
         "generic": !found.generichide,
         "tells": tells,
+        "notices": notices,
     })
 }
 
@@ -791,7 +863,8 @@ pub fn stopped(
     Some(pictures.chain(frames).collect())
 }
 
-/// Which of the `classes` and `ids` a document at `url` met are adverts on any site, as selectors.
+/// Which of the `classes` and `ids` a document at `url` met are adverts on any site, or notices about cookies, as the
+/// package's `Met`.
 pub fn hidden_anywhere(
     app: &AppHandle,
     page: &str,
@@ -799,16 +872,33 @@ pub fn hidden_anywhere(
     url: &str,
     classes: &[String],
     ids: &[String],
-) -> Option<Vec<String>> {
-    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
-    let but: HashSet<String> = engine.url_cosmetic_resources(url).exceptions;
-    Some(engine.hidden_class_id_selectors(classes, ids, &but))
+) -> Option<Value> {
+    let judge = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let of = |engine: &Engine| {
+        let but = engine.url_cosmetic_resources(url).exceptions;
+        engine.hidden_class_id_selectors(classes, ids, &but)
+    };
+    let notices = judge.notices.as_ref();
+    let notices = notices.filter(|_| refuses(app, page, private)).map(of);
+    Some(json!({ "hide": of(&judge), "notices": notices.unwrap_or_default() }))
 }
 
 /// What runs in the document at `url` before its own first script, in its own world; none where no list says anything.
 pub fn before(app: &AppHandle, page: &str, private: bool, url: &str) -> Option<String> {
-    let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
-    let script = engine.url_cosmetic_resources(url).injected_script;
+    let judge = app.state::<Browser>().blocker().engine_for(page, private)?;
+    let notices = judge.notices.as_ref();
+    // Of a notice, what writes down the answer its site would have kept. Each list's in a scope of its own: both bring the
+    // helpers their functions use.
+    let script: String = [
+        Some(&judge.engine),
+        notices.filter(|_| refuses(app, page, private)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|engine| engine.url_cosmetic_resources(url).injected_script)
+    .filter(|script| !script.is_empty())
+    .map(|script| format!("(() => {{\n{script}\n}})();\n"))
+    .collect();
     // The engine keeps it for each document from here on, a frame of another site's among them.
     let host = tauri::Url::parse(url).ok()?.host_str()?.to_string();
     (!script.is_empty()).then(|| {
@@ -898,11 +988,31 @@ mod tests {
         let judge = Judge::from(engine(
             "##div[data-ad]\nsite.test##.promo\nsite.test##.box:has-text(Ad)\nother.test##.other\n",
         ));
-        let told = given(&judge, "https://www.site.test/page", true);
+        let told = given(&judge, "https://www.site.test/page", true, false);
         assert_eq!(told["hide"], json!([".promo"]));
         assert_eq!(told["anywhere"], json!(["div[data-ad]"]));
         assert_eq!(told["rules"].as_array().map(Vec::len), Some(1));
         assert_eq!(told["generic"], json!(true));
+        assert_eq!(told["notices"], Value::Null);
+    }
+
+    #[test]
+    fn a_notice_about_cookies_is_told_of_apart_and_only_where_it_is_told_no() {
+        let mut judge = Judge::from(engine("site.test##.promo\n"));
+        let told = |judge: &Judge, refuses| given(judge, "https://site.test/", true, refuses);
+        // It is asked of the page even before the lists of notices are here.
+        assert_eq!(
+            told(&judge, true)["notices"],
+            json!({ "hide": [], "rules": [] })
+        );
+        judge.notices = Some(engine(
+            "site.test##.cmp\nsite.test##.box:has-text(cookies)\n",
+        ));
+        let with = told(&judge, true);
+        assert_eq!(with["hide"], json!([".promo"]));
+        assert_eq!(with["notices"]["hide"], json!([".cmp"]));
+        assert_eq!(with["notices"]["rules"].as_array().map(Vec::len), Some(1));
+        assert_eq!(told(&judge, false)["notices"], Value::Null);
     }
 
     #[test]
@@ -974,10 +1084,11 @@ mod tests {
         let file = folder.join("blocker.json");
         std::fs::write(
             &file,
-            r#"{"on":true,"notices":true,"sites":{"a.test":false}}"#,
+            r#"{"on":true,"notices":false,"sites":{"a.test":false}}"#,
         )
         .unwrap();
         let mut blocker = Blocker::load(file);
+        assert!(blocker.chosen.notices);
         assert!(blocker.is_strict("https://b.test/", false));
         assert!(!blocker.is_strict("https://a.test/", false));
         assert_eq!(

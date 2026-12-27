@@ -70,7 +70,7 @@ describe(`a page with adverts on it`, () => {
         const hiding = new Hiding(given, {
             hidden: async (classes, ids) => {
                 asked.push([classes, ids]);
-                return classes.includes(`late`) ? [`.late`] : [];
+                return { hide: classes.includes(`late`) ? [`.late`] : [], notices: [] };
             },
             stopped: async () => [],
         });
@@ -92,16 +92,37 @@ describe(`a page with adverts on it`, () => {
         }
         new Hiding(
             { ...given, generic: false },
-            { hidden: async () => [], stopped: async (_, frames) => frames.filter((url) => url.includes(`ads.`)) },
+            { hidden: async () => undefined, stopped: async (_, frames) => frames.filter((url) => url.includes(`ads.`)) },
         ).begin();
         await settled();
         expect([mark(`ad`), mark(`own`)]).toEqual([true, false]);
     });
 
+    it(`keeps a notice about cookies where it can be pressed until it is over, and never takes it for an advert`, async () => {
+        document.body.innerHTML = `<div class="consent"><p>We value your privacy</p></div><section id="wall"><p>Cookies</p></section>`;
+        const sheets: string[] = [];
+        jest.spyOn(CSSStyleSheet.prototype, `replaceSync`).mockImplementation((text: string) => void sheets.push(text));
+        const rule: Rule = { selector: [css(`section`), { type: `has-text`, arg: `Cookies` }] };
+        const hiding = new Hiding(
+            { ...given, notices: { hide: [`.cmp`], rules: [rule] } },
+            { hidden: async () => ({ hide: [], notices: [`.consent`] }), stopped: async () => [] },
+        );
+        hiding.begin();
+        await settled();
+        const waiting = sheets.at(-1) ?? ``;
+        expect(waiting).toMatch(/\[data-[a-z]{8}="n"\]\{opacity:0/);
+        expect(waiting).toContain(`.cmp{opacity:0`);
+        expect(waiting).toContain(`.consent{opacity:0`);
+        expect(document.querySelector(`#wall`)?.getAttributeNames().some((name) => name.startsWith(`data-`))).toBe(true);
+        hiding.lift(false);
+        expect(sheets.at(-1)).toContain(`.consent{display:none`);
+        expect(texts).toEqual([]);
+    });
+
     it(`takes back what a rule of words meant once the words are others`, async () => {
         document.body.innerHTML = `<section id="box"><p>Sponsored</p></section>`;
         const rule: Rule = { selector: [css(`section`), { type: `has-text`, arg: `Sponsored` }] };
-        new Hiding({ ...given, rules: [rule], generic: false, tells: true }, { hidden: async () => [], stopped: async () => [] }).begin();
+        new Hiding({ ...given, rules: [rule], generic: false, tells: true }, { hidden: async () => undefined, stopped: async () => [] }).begin();
         await settled();
         expect(mark(`box`)).toBe(true);
         document.querySelector(`#box`)?.replaceChildren(document.createTextNode(`News`));

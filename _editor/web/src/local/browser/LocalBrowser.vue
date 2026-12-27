@@ -126,7 +126,12 @@ const done = (asked: LocalBrowserAct): Promise<void> => host.act(asked).catch((e
 const act = (asked: LocalBrowserAct): void => void done(asked);
 
 const omnibox = useTemplateRef<{ focus: () => void }>(`omnibox`);
-const agents = useTemplateRef<{ open: () => void; sandboxes: readonly LocalBrowserSandbox[] }>(`agents`);
+const agents = useTemplateRef<{
+    open: () => void;
+    turn: (on: boolean) => Promise<void>;
+    isOn: boolean;
+    sandboxes: readonly LocalBrowserSandbox[];
+}>(`agents`);
 const dark = useTemplateRef<{ open: () => void }>(`dark`);
 const blocker = useTemplateRef<{ open: () => void }>(`blocker`);
 const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
@@ -422,6 +427,7 @@ onBeforeUnmount(() => {
                         :url="site"
                         :state="state.blocker"
                         :stopped="active?.blocked ?? 0"
+                        :refused="active?.refused === true"
                         :menu="menuTrigger ?? undefined"
                     />
                     <BrowserDark
@@ -439,14 +445,17 @@ onBeforeUnmount(() => {
 
             <PageBar v-if="active" :items="active.bar ?? []" :of="barOf" @press="(item) => active && act({ do: `bar`, id: active.id, item })" />
             <BrowserExtensions
-                v-if="extensions !== undefined && !isPrivate"
+                v-if="!isPrivate"
                 :here="!isDrawn"
                 ref="extensionList"
                 :host="host"
                 :list="extensions"
+                :own="agents?.isOn ?? true"
                 :menu="menuTrigger ?? undefined"
                 @go="(url) => go(url, page !== undefined)"
                 @review="(extension) => (reviewing = extension)"
+                @own="agents?.open()"
+                @turn-own="(on) => agents?.turn(on)"
             />
             <!-- On a screen the strip says it, by what goes back from them. -->
             <span v-if="isPrivate && state?.screen !== true" class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content">
@@ -503,12 +512,7 @@ onBeforeUnmount(() => {
                         <Icon name="robot" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.agents`) }}</span>
                     </button>
-                    <button
-                        v-if="extensions !== undefined && !isPrivate"
-                        type="button"
-                        :class="MENU_ROW"
-                        @click="fromMenu(() => extensionList?.open())"
-                    >
+                    <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => extensionList?.open())">
                         <Icon name="extensions" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.extensions`) }}</span>
                     </button>

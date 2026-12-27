@@ -22,13 +22,19 @@ export type Asked =
     /** Which of these classes and ids it met are adverts wherever they are. */
     | { readonly say: `classes`; readonly url: string; readonly classes: readonly string[]; readonly ids: readonly string[] }
     /** Which of the pictures and frames it has nothing to show for it was not let have. */
-    | { readonly say: `stopped`; readonly url: string; readonly pictures: readonly string[]; readonly frames: readonly string[] };
+    | { readonly say: `stopped`; readonly url: string; readonly pictures: readonly string[]; readonly frames: readonly string[] }
+    /** How to tell the site no where it asks about cookies at `url`: the page itself, or a frame of it. */
+    | { readonly say: `cookies`; readonly url: string; readonly top: boolean }
+    /** What `code` comes to in the page's own world. */
+    | { readonly say: `run`; readonly code: string; readonly top: boolean };
 
 /** What a page says to the app. */
 export type Word =
     | { readonly say: `look`; readonly look: Look }
     | { readonly say: `open`; readonly url: string; readonly front: boolean }
     | { readonly say: `toward`; readonly url: string }
+    /** A site that asked about cookies was told no. */
+    | { readonly say: `refused` }
     | Stands
     | Reads
     | Bar

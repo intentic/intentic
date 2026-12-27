@@ -836,9 +836,13 @@ fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
         move |line: String| say(&app, id, &session, &world, &line)
     };
     match name {
-        looks::SAY => looks::heard(app, id, text, move |answer| {
-            back(format!("globalThis.intenticLooksGive?.(...{answer});"));
-        }),
+        looks::SAY => looks::heard(
+            app,
+            id,
+            text,
+            move |answer| back(format!("globalThis.intenticLooksGive?.(...{answer});")),
+            |code, is_page, then| come_to(app, id, session, &code, is_page, then),
+        ),
         passwords::SAY => passwords::heard(app, id, text, back),
         name => {
             let hears = with_page(app, id, |page| page.hears.get(name).cloned());
@@ -847,6 +851,25 @@ fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
             }
         }
     }
+}
+
+/// Runs `code` in the world of the page's own that `session` begins with, and says whether it came to something. That is
+/// the page itself, or a frame of another site's; one of its own site's is in the page's session, and is told no.
+fn come_to(
+    app: &AppHandle,
+    id: u32,
+    session: &str,
+    code: &str,
+    is_page: bool,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
+    if is_page != (session == PAGE) {
+        return then(false);
+    }
+    let ran = call(app, id, session, "Runtime.evaluate", looks::whether(code));
+    tauri::async_runtime::spawn(async move {
+        then(ran.heard().await.is_ok_and(|ran| looks::is_so(&ran)));
+    });
 }
 
 /// What is shown where no page came: which one, and what the engine calls the reason. Pure.
