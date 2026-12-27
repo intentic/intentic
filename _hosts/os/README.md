@@ -66,6 +66,8 @@ An installed desktop comes with one sandbox, for the first person who signs in. 
 
 [ic's own_sandbox](../ic/src/os/own_sandbox.blood) keeps that file, and the app's [own_sandbox.rs](../../_editor/desktop-app/src-tauri/src/own_sandbox.rs) makes the sandbox.
 
+It has the PC's `~/Downloads` as its own ([policy/downloads.blood](../ic/src/os/policy/downloads.blood)), and only while it has no other member ([pc-downloads.ts](../../_sandbox/sandbox/src/app-state/homes/pc-downloads.ts)).
+
 ## Key files
 
 - [base/init/init.blood](base/init/init.blood): PID 1, in order.

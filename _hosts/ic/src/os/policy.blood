@@ -13,7 +13,7 @@
 /// namespace, the Docker socket, a GPU), or a dockerd without the `kata` runtime, is refused before Docker can start it.
 ///
 /// [[ic.os.policy.line]] reads a run line, [[ic.os.policy.desktop]] adds what a sandbox needs to draw on this machine's
-/// screen, and [[ic.os.policy.handed]] the devices its owner hands it.
+/// screen, [[ic.os.policy.handed]] the devices its owner hands it, and [[ic.os.policy.downloads]] the owner's Downloads.
 ///
 /// `trusted` in the owner's file names the sandboxes that `auto` and `vm` leave on this machine's own kernel, privileged
 /// or not (`ic os trust <slug>`): a virtual machine cannot share the graphics card or the memory at full speed, and the
@@ -298,5 +298,5 @@ pub fn sandbox_run(move argv: Vec<str>) -> Vec<str> needs { ic.Device } fails { 
             said: "This sandbox requires a Kata microVM (isolation: $asked), but $why. Refusing to start it as a host container.",
         },
     }
-    handed.mount(desktop.mount(run, paths), paths)
+    downloads.mount(handed.mount(desktop.mount(run, paths), paths), paths)
 }

@@ -19,7 +19,7 @@ mod by_site;
 mod cookies;
 mod default_app;
 pub mod documents;
-mod downloads;
+pub mod downloads;
 mod drops;
 pub mod editor;
 #[cfg(target_os = "linux")]
@@ -62,7 +62,7 @@ use session::{Kept, Session};
 use stage::{Cut, Front, Place, Stage};
 use stands::Stands;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub use tabs::Program;
@@ -195,6 +195,8 @@ pub struct Browser {
     agents: Mutex<agent_access::Allowed>,
     /// What they did here (activity.rs).
     activity: Mutex<Activity>,
+    /// What sites gave the person to keep (downloads.rs). Taken after the hosts, never before.
+    downloads: Mutex<downloads::Downloads>,
     /// What each site may use of this computer (permissions.rs), and what pages ask for now.
     permissions: Mutex<Permissions>,
     asks: Mutex<Asks>,
@@ -249,6 +251,7 @@ impl Browser {
             readings: Mutex::new(Readings::load(folder.join("reading"))),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
             activity: Mutex::new(Activity::load(folder.join("activity.json"))),
+            downloads: Mutex::new(downloads::Downloads::load(folder.join("downloads.json"))),
             permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
             asks: Mutex::default(),
             extensions: Mutex::new(extensions::Extensions::load(folder.join("extensions"))),
@@ -308,6 +311,12 @@ impl Browser {
 
     fn activity(&self) -> MutexGuard<'_, Activity> {
         self.activity.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn downloads(&self) -> MutexGuard<'_, downloads::Downloads> {
+        self.downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn permissions(&self) -> MutexGuard<'_, Permissions> {
@@ -376,6 +385,7 @@ enum Ask {
     /// Bookmark the page, or change how it is.
     Star,
     BookmarksBar,
+    Downloads,
 }
 
 fn now() -> u64 {
@@ -384,38 +394,6 @@ fn now() -> u64 {
         .map_or(0, |since| {
             u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
         })
-}
-
-/// Where what a page hands over is put: the folder the person's system names, or the one every other calls it by.
-#[cfg(target_os = "linux")]
-fn downloads_folder(app: &AppHandle) -> Option<PathBuf> {
-    let paths = app.path();
-    let folder = paths
-        .download_dir()
-        .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
-        .ok()?;
-    std::fs::create_dir_all(&folder).ok()?;
-    Some(folder)
-}
-
-/// `name` in `folder`, or with a number before its extension while that is taken. Pure but for `taken`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
-    // A name a site gave, never a path: `../../.bashrc` lands in Downloads as `.bashrc`.
-    let name = Path::new(name.file_name().unwrap_or_else(|| "download".as_ref()));
-    let stem = name
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let extension = name
-        .extension()
-        .map(|extension| format!(".{}", extension.to_string_lossy()))
-        .unwrap_or_default();
-    std::iter::once(folder.join(name))
-        .chain((1..).map(|count| folder.join(format!("{stem} ({count}){extension}"))))
-        .find(|path| !taken(path))
-        .unwrap_or_else(|| folder.join(name))
 }
 
 /* WHAT A HOST SHOWS. */
@@ -931,12 +909,14 @@ fn save(app: &AppHandle) {
     browser.readings().sweep(&read);
     let history = browser.history().unsaved();
     let activity = browser.activity().unsaved();
+    let downloads = browser.downloads().unsaved();
     let icons = browser.icons().unsaved();
     let scripts = app.state::<scripts::Scripts>().unsaved();
     let unsaved = [
         ("tabs", session),
         ("history", history),
         ("agents' activity", activity),
+        ("downloads", downloads),
         ("icons", icons),
     ];
     let scripts = scripts.into_iter().map(|file| ("scripts", Some(file)));
@@ -1116,6 +1096,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
         (Chord::ReopenTab, _) => Act::Reopen { id: None },
         (Chord::Address, _) => return ask(app, label, Ask::Address),
         (Chord::History, _) => return ask(app, label, Ask::History),
+        (Chord::Downloads, _) => return ask(app, label, Ask::Downloads),
         (Chord::Star, _) => return ask(app, label, Ask::Star),
         (Chord::BookmarksBar, _) => {
             // The page keeps the keyboard: nothing there is typed into.
@@ -1742,6 +1723,7 @@ fn came_down(app: &AppHandle, lost: &[String]) {
         let gone = lost.iter().filter_map(|label| hosts.remove_entry(label));
         gone.collect()
     };
+    downloads::broke(app);
     for (_, gone) in &gone {
         forget_pages(app, gone);
     }
@@ -2028,6 +2010,9 @@ pub async fn browser_forget(webview: View, what: Forget) -> Result<usize, String
     browser.icons().keep(&sites);
     // Nor is there a way back to it in any tab, whether its window is open or not.
     let all = what == Forget::All;
+    if all {
+        downloads::forget_all(app);
+    }
     let is_gone = |url: &str| all || gone.contains(url);
     {
         let mut hosts = browser.hosts();
@@ -2649,34 +2634,6 @@ mod tests {
         assert_eq!(
             asked(args(&["--browser", "file:///etc/passwd"])),
             Some(None)
-        );
-    }
-
-    #[test]
-    fn a_download_never_writes_over_a_file_or_leaves_the_folder() {
-        let folder = Path::new("/d");
-        let there = |taken: &'static [&'static str]| {
-            move |path: &Path| taken.iter().any(|name| path == Path::new(name))
-        };
-        assert_eq!(
-            free_name(folder, Path::new("a.pdf"), there(&[])),
-            Path::new("/d/a.pdf")
-        );
-        assert_eq!(
-            free_name(
-                folder,
-                Path::new("a.pdf"),
-                there(&["/d/a.pdf", "/d/a (1).pdf"])
-            ),
-            Path::new("/d/a (2).pdf")
-        );
-        assert_eq!(
-            free_name(folder, Path::new("../../.bashrc"), there(&[])),
-            Path::new("/d/.bashrc")
-        );
-        assert_eq!(
-            free_name(folder, Path::new(".."), there(&[])),
-            Path::new("/d/download")
         );
     }
 

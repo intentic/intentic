@@ -256,6 +256,25 @@ describe("a browser on the owner's screen keeps its files in the workspace", () 
         expect(existsSync(join(downloads, ".gitignore"))).toBe(false);
     });
 
+    test("in the sandbox a PC came with, downloads land in the PC's own folder while it is there to write to", () => {
+        const own = directory("files-home");
+        const pc = join(own, "Downloads");
+        const table = join(dir, "files-mounts");
+        const started = (...lines: string[]): unknown => {
+            writeFileSync(table, `${lines.join("\n")}\n`);
+            const config = join(dir, "files-pc-config");
+            expect(run(script, [fakeBrowser("chromium")], { WORKSPACE_ROOT: home, XDG_CONFIG_HOME: config, HOME: own, ON_SCREEN_MOUNTS: table })).toMatchObject({ status: 0, stderr: "" });
+            return JSON.parse(prefs()).download.default_directory;
+        };
+        const given = "61 40 254:0 /var/home/intentic/Downloads /run/intentic/pc-downloads rw,relatime - xfs /dev/mapper/data rw";
+        expect(started(given, `62 40 254:0 /var/home/intentic/Downloads ${pc} rw,relatime idmapped - xfs /dev/mapper/data rw`)).toBe(pc);
+        expect(started(given, `62 40 254:0 /var/home/intentic/Downloads ${join(pc, "PC")} rw,relatime idmapped - xfs /dev/mapper/data rw`)).toBe(join(pc, "PC"));
+        // Read-only, taken away while others are in the sandbox, or a mount of somebody else's.
+        expect(started(given, `62 40 254:0 /var/home/intentic/Downloads ${pc} ro,relatime - xfs /dev/mapper/data rw`)).toBe(downloads);
+        expect(started(given)).toBe(downloads);
+        expect(started(`62 40 254:0 /disk ${pc} rw,relatime - ext4 /dev/sdb1 rw`)).toBe(downloads);
+    });
+
     test("what Chromium wrote is kept, the folders are set again, and the owner's own bookmarks stay first", () => {
         const kept = { profile: { name: "Owner", exit_type: "Normal" }, browser: { window_placement: { maximized: true } } };
         writeFileSync(preferences, JSON.stringify({ ...kept, download: { directory_upgrade: true, default_directory: "/root/Downloads", prompt_for_download: true }, savefile: "not a section" }));

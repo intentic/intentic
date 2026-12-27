@@ -1,0 +1,33 @@
+namespace ic.os.policy.downloads
+
+fn argv(words: str) -> Vec<str> { ic.os.policy.argv(words) }
+
+const OWN: str = r#"{"account":"ada","sandbox":"s1","slug":"work","settled":false}"#
+
+test "the machines own sandbox gets the owners downloads and no other does" {
+    if std.os.target() is .Windows { return }
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        let own = ic.os.policy.contract_line("")
+        // The folder is there, and nobody has the machine's sandbox yet.
+        ic.fake.file("${paths.downloads()}/plan.pdf", "")
+        ic.fake.file(paths.own_sandbox(), r#"{"due":true}"#)
+        assert mount(own.clone(), paths) == own
+        // From before it is first made on.
+        ic.fake.file(paths.own_sandbox(), OWN)
+        let line = mount(own.clone(), paths)
+        assert line[..3].to_vec() == argv("run -v /os/var/home/intentic/Downloads:/run/intentic/pc-downloads")
+        assert line[3..].to_vec() == own[1..].to_vec()
+        for other in ["run img", "run --label dev.intentic.sandbox=lab img", "run --runtime=kata --label dev.intentic.sandbox=work img"] {
+            assert mount(argv(other), paths) == argv(other)
+        }
+    }
+}
+
+test "a folder that is missing is not left for docker to make" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        let paths = ic.os.Paths { root: "/os" }
+        ic.fake.file(paths.own_sandbox(), OWN)
+        assert mount(ic.os.policy.contract_line(""), paths) == ic.os.policy.contract_line("")
+    }
+}

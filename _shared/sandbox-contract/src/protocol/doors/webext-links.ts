@@ -65,6 +65,13 @@ export const webextPresentationUrl = (sandboxUrl: string): string => `${sandboxU
 // own for the reason `session` is one. A sandbox from before it answers 404.
 export const webextPageUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/page`;
 
+// Where Intentic Browser sends a file of its person's downloads (2026-12-27; the desktop app's browser/downloads/send.rs),
+// bearer-authenticated, in parts: the way here may refuse a request as long as a film. `upload` is the browser's own UUID
+// for the sending, `offset` where the part goes and `total` how long the file is; its name is in WEBEXT_MEDIA_NAME_HEADER
+// and the bytes are the raw body. A sandbox from before it answers 404.
+export const webextDownloadUrl = (sandboxUrl: string, part: { readonly upload: string; readonly offset: number; readonly total: number }): string =>
+    `${sandboxUrl.replace(/\/$/, "")}/system/webext/download?upload=${part.upload}&offset=${part.offset}&total=${part.total}`;
+
 // The tool the daemon calls on a browser to type a secret into its focused field, taking only a ticket the daemon
 // minted for that one call. The agent's own mount of the browser never lists it (webext-peer.ts): a model holding the
 // tool would hold nothing it could use, so it is not offered.

@@ -18254,7 +18254,14 @@
             },
             "readingView": "Tryb czytania",
             "runsHere": "Działa na tym komputerze",
-            "streamed": "Strumieniowane z sandboxa"
+            "streamed": "Strumieniowane z sandboxa",
+            "downloads": {
+                "send": "Wyślij do…",
+                "folder": "Otwórz folder",
+                "sending": "Wysyłanie do {name}: {sent} z {total}",
+                "sent": "W {name}: {path}",
+                "gone": "Przeniesiony lub usunięty"
+            }
         }
     },
     "gettingStarted": {

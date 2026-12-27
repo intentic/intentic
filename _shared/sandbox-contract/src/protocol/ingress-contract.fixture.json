@@ -77,6 +77,7 @@
         "POST /system/phones/file",
         "POST /system/webext/media",
         "POST /system/webext/file",
+        "POST /system/webext/download",
         "GET /system/runners/git/{repo}/info/refs",
         "POST /system/runners/git/{repo}/git-upload-pack",
         "POST /system/runners/git/{repo}/git-receive-pack",

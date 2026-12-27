@@ -7526,7 +7526,14 @@
             },
             "readingView": "Leseansicht",
             "runsHere": "Läuft auf diesem Computer",
-            "streamed": "Aus der Sandbox gestreamt"
+            "streamed": "Aus der Sandbox gestreamt",
+            "downloads": {
+                "send": "Senden an…",
+                "folder": "Ordner öffnen",
+                "sending": "Wird an {name} gesendet: {sent} von {total}",
+                "sent": "In {name}: {path}",
+                "gone": "Verschoben oder gelöscht"
+            }
         }
     },
     "needs": {

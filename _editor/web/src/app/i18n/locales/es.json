@@ -7526,7 +7526,14 @@
             },
             "readingView": "Modo lectura",
             "runsHere": "Se ejecuta en este ordenador",
-            "streamed": "Transmitido desde el sandbox"
+            "streamed": "Transmitido desde el sandbox",
+            "downloads": {
+                "send": "Enviar a…",
+                "folder": "Abrir carpeta",
+                "sending": "Enviando a {name}: {sent} de {total}",
+                "sent": "En {name}: {path}",
+                "gone": "Movido o eliminado"
+            }
         }
     },
     "needs": {

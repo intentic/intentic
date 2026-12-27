@@ -40,6 +40,7 @@ import BrowserAgents from "./agents/BrowserAgents.vue";
 import BrowserBlocker from "./BrowserBlocker.vue";
 import BrowserDark from "./BrowserDark.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
+import BrowserDownloads from "./downloads/BrowserDownloads.vue";
 import { sandboxPath } from "./sandboxPaths";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
@@ -135,6 +136,7 @@ const agents = useTemplateRef<{
 const dark = useTemplateRef<{ open: () => void }>(`dark`);
 const blocker = useTemplateRef<{ open: () => void }>(`blocker`);
 const extensionList = useTemplateRef<{ open: () => void }>(`extensionList`);
+const downloads = useTemplateRef<{ open: () => void; isListed: boolean }>(`downloads`);
 const star = useTemplateRef<{ toggle: () => Promise<void> }>(`star`);
 const stage = useTemplateRef<InstanceType<typeof BrowserStage>>(`stage`);
 
@@ -254,6 +256,7 @@ const SHOWS = {
     star: () => void star.value?.toggle(),
     bookmarksBar: toggleBookmarksBar,
     dark: () => void host.darkSite().catch((error: unknown) => console.warn(`browser: this page has nothing to turn dark`, error)),
+    downloads: () => downloads.value?.open(),
     window: () => void host.newWindow(),
     privateWindow: () => void host.newWindow({ private: true }),
 } as const;
@@ -457,6 +460,13 @@ onBeforeUnmount(() => {
                 @own="agents?.open()"
                 @turn-own="(on) => agents?.turn(on)"
             />
+            <BrowserDownloads
+                ref="downloads"
+                :host="host"
+                :closed="isPrivate"
+                :sandboxes="agents?.sandboxes ?? []"
+                :menu="menuTrigger ?? undefined"
+            />
             <!-- On a screen the strip says it, by what goes back from them. -->
             <span v-if="isPrivate && state?.screen !== true" class="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-overlay px-2.5 text-2xs text-content">
                 <Icon name="eye-slash" class="text-2xs" />
@@ -492,12 +502,16 @@ onBeforeUnmount(() => {
                         }}</span>
                     </button>
                     <LibraryMenuItems :library="library" @done="menuOpen = false" />
+                    <button v-if="downloads?.isListed" type="button" :class="MENU_ROW" @click="fromMenu(() => downloads?.open())">
+                        <Icon name="download" class="shrink-0 text-2xs text-muted" />
+                        <span class="min-w-0 flex-1 truncate">{{ t(`browsers.tools.downloads`) }}</span>
+                    </button>
                     <button type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`kept`))">
                         <Icon name="key" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.passwords`) }}</span>
                     </button>
                     <button v-if="!isPrivate" type="button" :class="MENU_ROW" @click="fromMenu(() => host.openPasswords(`import`))">
-                        <Icon name="download" class="shrink-0 text-2xs text-muted" />
+                        <Icon name="arrow-down-left" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 flex-1 truncate">{{ t(`local.browser.importPasswords`) }}</span>
                     </button>
                     <button type="button" :class="MENU_ROW" @click="fromMenu(() => blocker?.open())">

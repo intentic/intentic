@@ -1,7 +1,7 @@
 //! Whose cookies and storage a page has: one folder each, and none for a private window's.
 
 use crate::assets;
-use crate::ui::on_ui;
+use crate::ui::{on_ui, text};
 use crate::wire::Profile;
 use cef::*;
 use serde_json::json;
@@ -67,6 +67,8 @@ pub fn has_own(profile: Profile) -> bool {
 fn ready(profile: Profile, mut context: RequestContext) {
     if has_own(profile) {
         assets::serve(&context);
+    } else {
+        begin_in_downloads(&context);
     }
     if let Some(open) = OTHERS.with_borrow(|others| others.get(&profile).cloned()) {
         keep_out(&context, open.as_deref());
@@ -110,14 +112,33 @@ fn keep_out(context: &RequestContext, open: Option<&[String]>) {
         ),
     ];
     for (name, value) in settings {
-        let text = CefString::from(value.to_string().as_str());
-        let mut value = parse_json(Some(&text), JsonParserOptions::RFC);
-        // Not the default, which is no text at all: the engine then does nothing.
-        let mut error = CefString::from("");
-        let name_of = CefString::from(name);
-        if context.set_preference(Some(&name_of), value.as_mut(), Some(&mut error)) == 0 {
-            eprintln!("intentic-browser: {name} is not as chosen: {error}");
-        }
+        prefer(context, name, &value);
+    }
+}
+
+fn prefer(context: &RequestContext, name: &str, value: &serde_json::Value) {
+    let text = CefString::from(value.to_string().as_str());
+    let mut value = parse_json(Some(&text), JsonParserOptions::RFC);
+    // Not the default, which is no text at all: the engine then does nothing.
+    let mut error = CefString::from("");
+    let name_of = CefString::from(name);
+    if context.set_preference(Some(&name_of), value.as_mut(), Some(&mut error)) == 0 {
+        eprintln!("intentic-browser: {name} is not as chosen: {error}");
+    }
+}
+
+/// A page that asks for a file is given one of the person's downloads, most often: the folder it is picked from is theirs
+/// until they have picked one from another.
+fn begin_in_downloads(context: &RequestContext) {
+    const NAME: &str = "selectfile.last_directory";
+    let picked = context
+        .preference(Some(&CefString::from(NAME)))
+        .map(|value| text(&value.string()));
+    let downloads = std::env::home_dir().map(|home| home.join("Downloads"));
+    if let Some(folder) = downloads.filter(|folder| folder.is_dir())
+        && picked.is_none_or(|picked| picked.is_empty())
+    {
+        prefer(context, NAME, &json!(folder));
     }
 }
 

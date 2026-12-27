@@ -1,0 +1,49 @@
+import { formatBytes, timeAgo } from "@intentic/ui/format";
+import { t } from "@intentic/ui/i18n";
+import type { LocalBrowserDownload } from "../../../app/environments/localHost";
+import type { Arriving } from "../../../features/browsers/downloads/downloadWords";
+
+// How this computer's downloads read, in the words the sandbox's browser has for its own.
+
+export const arrivingOf = ({ state, received, total }: LocalBrowserDownload): Arriving => ({
+    state: state === `going` ? `progress` : state === `stopped` ? `canceled` : state,
+    receivedBytes: received,
+    ...(total === undefined ? {} : { totalBytes: total }),
+});
+
+/** How much of it is here, in percent; undefined where its site did not say how large it is. */
+export const percentOf = ({ received, total }: LocalBrowserDownload): number | undefined =>
+    total === undefined || total === 0 ? undefined : Math.min(100, (received / total) * 100);
+
+const stands = ({ state, gone, received, total, at }: LocalBrowserDownload, now: number): string => {
+    const sizes = { received: formatBytes(received), total: formatBytes(total ?? 0) };
+    switch (state) {
+        case `going`:
+            return total === undefined ? t(`browsers.tools.receivedSoFar`, sizes) : t(`browsers.tools.receivedOf`, sizes);
+        case `done`:
+            return gone ? t(`local.browser.downloads.gone`) : `${sizes.received} · ${timeAgo(at, { now })}`;
+        case `stopped`:
+            return t(`browsers.tools.stopped`);
+        case `failed`:
+            return t(`browsers.tools.failed`);
+    }
+};
+
+/** The line under its name: how far it is or how it ended, and the site it is from. */
+export const lineOf = (download: LocalBrowserDownload, now = Date.now()): string =>
+    [stands(download, now), download.from].filter((part) => part !== undefined).join(` · `);
+
+/** The line of its way to a sandbox. */
+export const sentLine = ({ sent, received }: LocalBrowserDownload): string | undefined => {
+    if (sent === undefined) {
+        return undefined;
+    }
+    switch (sent.state) {
+        case `going`:
+            return t(`local.browser.downloads.sending`, { name: sent.name, sent: formatBytes(sent.sent), total: formatBytes(received) });
+        case `done`:
+            return t(`local.browser.downloads.sent`, { name: sent.name, path: sent.path ?? `` });
+        case `failed`:
+            return sent.why;
+    }
+};

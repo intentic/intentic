@@ -22,7 +22,7 @@ mod protocol;
 mod supply;
 pub mod window;
 
-pub use page::{Kind, FILES};
+pub use page::{stop_fetch, Kind, FILES};
 pub use supply::renew;
 
 use super::drops::{self, Onto};
@@ -446,7 +446,7 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
             origin,
             wants,
         } => page::may(app, ask, page, origin, &wants),
-        About::Download { page, name, .. } => page::downloads(app, ask, page, &name),
+        About::Download { page, url, name } => page::downloads(app, ask, page, &url, &name),
         // Nobody is asked for a name and a password yet: the site says itself that it wants them.
         About::Login { .. } => answer(app, ask, Reply::default()),
     }

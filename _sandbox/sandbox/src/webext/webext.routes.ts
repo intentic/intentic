@@ -4,6 +4,7 @@ import {
     WEBEXT_MEDIA_SOURCE_HEADER,
 } from "@intentic/sandbox-contract/protocol/doors/webext-links";
 import {
+    type WebExtDownloadAnswer,
     type WebExtFileRefusal,
     WebExtFileRequestSchema,
     type WebExtMediaAnswer,
@@ -23,7 +24,9 @@ import { DESCRIBE_TIMEOUT_MS } from "./webext-peer.js";
 import { ticketTag } from "./secret-tickets.js";
 import { exportBrowserSession } from "./session-export.js";
 import { readShelfFile, storeMedia } from "../browser/cast/media-shelf.js";
+import { opt } from "../opt.js";
 import { openSentPage } from "./page-open.js";
+import { sentPartOf, takeSentPart } from "./sent-download.js";
 import { importBrowserSession } from "./session-import.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { readBoundedBytes } from "../http/bounded-body.js";
@@ -185,6 +188,26 @@ export const createWebExtMediaRoute =
         return c.json({ ok: true, path: stored.path, bytes: stored.bytes, mimeType: stored.mimeType } satisfies WebExtMediaAnswer, 200);
     });
 
+// A file the person sends here from their downloads in Intentic Browser (sent-download.ts), a part at a time. The log line
+// comes with the last, and names where the file is and never what it is of.
+export const createWebExtDownloadRoute =
+    (services: Pick<Services, "webexts" | "workspace" | "logger" | "history">) =>
+    browserDoor(services.webexts, async (c, id) => {
+        const part = sentPartOf({ upload: c.req.query("upload"), offset: c.req.query("offset"), total: c.req.query("total") });
+        if (part === undefined) {
+            return unreadable(c);
+        }
+        const taken = await takeSentPart(services.workspace.root, { ...part, name: decodedName(c.req.header(WEBEXT_MEDIA_NAME_HEADER)) }, c.req.raw.body);
+        if (!taken.ok) {
+            return c.json({ ok: false, message: taken.message } satisfies WebExtDownloadAnswer, taken.status);
+        }
+        if (taken.path !== undefined) {
+            services.history.notifyUserWrite();
+            services.logger.info({ browser: id, bytes: part.total, path: taken.path }, "webext: a download sent from the owner's browser");
+        }
+        return c.json({ ok: true, ...opt("path", taken.path) } satisfies WebExtDownloadAnswer, 200);
+    });
+
 // One shelf file handed to the browser for a page's file input, for the ticket the daemon added to the agent's
 // `upload_file` call (file-tickets.ts), on that browser's own token. The bytes are the answer's body; the log line names
 // the file and the browser, the ticket only by its tag.
@@ -235,16 +258,18 @@ const createWebExtPresentationRoute =
     });
 
 // A browser's credential doors: `session` moves a site sign-in in, `lend` moves one back out, `secret` hands it one stored
-// secret to type for a ticket the daemon gave it (secret-tickets.ts); `page` opens one the person sent here; `media` stores what it saved from a page and `file`
-// hands it one shelf file for a ticket (file-tickets.ts); `grants-changed`, its allowed sites moving; and `presentation`,
-// the sandbox's name and logo for its popup.
-export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation">) => ({
+// secret to type for a ticket the daemon gave it (secret-tickets.ts); `page` opens one the person sent here; `media`
+// stores what it saved from a page, `download` a file the person sends here, and `file` hands it one shelf file for a
+// ticket (file-tickets.ts); `grants-changed`, its allowed sites moving; and `presentation`, the sandbox's name and logo
+// for its popup.
+export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation" | "history">) => ({
     "POST /system/webext/session": createWebExtSessionRoute(services),
     "POST /system/webext/lend": createWebExtLendRoute(services),
     "POST /system/webext/page": createWebExtPageRoute(services),
     "POST /system/webext/secret": createWebExtSecretRoute(services),
     "POST /system/webext/grants-changed": createWebExtGrantsChangedRoute(services),
     "POST /system/webext/media": createWebExtMediaRoute(services),
+    "POST /system/webext/download": createWebExtDownloadRoute(services),
     "POST /system/webext/file": createWebExtFileRoute(services),
     "GET /system/webext/presentation": createWebExtPresentationRoute(services),
 }));

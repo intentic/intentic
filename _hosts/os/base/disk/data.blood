@@ -48,6 +48,12 @@ priv fn furnish() -> bool needs { Kernel } {
         let _ = try mkdir("$DATA/var/home/intentic", 0o700)
         let _ = try chown("$DATA/var/home/intentic", OWNER, OWNER)
     }
+    // Here before Docker starts: it would make the folder itself, as root, for the sandbox that is given it.
+    let downloads = "$DATA/var/home/intentic/Downloads"
+    if !exists(downloads) && read_link(downloads) is .None {
+        let _ = try mkdir(downloads, 0o755)
+        let _ = try chown(downloads, OWNER, OWNER)
+    }
     // What `ic` keeps, and the owner's settings: `/etc/intentic` in the root points at the second.
     for d in ["$DATA/var/lib/intentic-os", "$DATA/var/lib/intentic-os/etc"] {
         let _ = try mkdir(d, 0o755)

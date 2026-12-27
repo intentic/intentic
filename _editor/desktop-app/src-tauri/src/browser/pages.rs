@@ -153,26 +153,39 @@ pub fn saves(_app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry>
 pub fn saves(app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
     page.on_download({
         let app = app.clone();
-        move |_, event| {
+        move |page, event| {
+            use super::downloads;
             use tauri::webview::DownloadEvent;
             match event {
-                DownloadEvent::Requested { destination, .. } => {
-                    if let Some(folder) = super::downloads_folder(&app) {
-                        let name = destination
-                            .file_name()
-                            .map_or_else(|| "download".into(), std::ffi::OsStr::to_os_string);
-                        *destination = super::free_name(
-                            &folder,
-                            std::path::Path::new(&name),
-                            std::path::Path::exists,
-                        );
+                DownloadEvent::Requested { url, destination } => {
+                    let name = destination
+                        .file_name()
+                        .map_or_else(|| "download".into(), std::ffi::OsStr::to_os_string);
+                    // A tab's page and a document's both end in the tab's number.
+                    let tab = page
+                        .label()
+                        .rsplit('-')
+                        .next()
+                        .and_then(|id| id.parse().ok());
+                    let to = downloads::begin(&app, tab, url.as_str(), std::path::Path::new(&name));
+                    if let Some(to) = to {
+                        *destination = to;
                     }
                 }
+                // How much there was of it is not said, and its file says it as well.
                 DownloadEvent::Finished {
                     path: Some(file),
-                    success: true,
+                    success,
                     ..
-                } => super::downloads::saved(&app, &file),
+                } => {
+                    let state = if success {
+                        downloads::State::Done
+                    } else {
+                        downloads::State::Failed
+                    };
+                    let size = std::fs::metadata(&file).map_or(0, |file| file.len());
+                    downloads::heard(&app, &file, size, None, state);
+                }
                 _ => {}
             }
             true

@@ -374,8 +374,34 @@ export interface LocalBrowserCut {
     readonly round: number;
 }
 
+/** What a site gave the reader to keep (the app's browser/downloads.rs). */
+export interface LocalBrowserDownload {
+    readonly id: number;
+    readonly name: string;
+    /** The site it is from, by its host. */
+    readonly from?: string;
+    /** When it began: epoch milliseconds. */
+    readonly at: number;
+    readonly received: number;
+    readonly total?: number;
+    readonly state: `going` | `done` | `failed` | `stopped`;
+    /** It was whole, and its file is not there any more. */
+    readonly gone: boolean;
+    /** Begun since the app was. */
+    readonly isNew: boolean;
+    /** Its way to a sandbox, the last one asked for. */
+    readonly sent?: {
+        readonly name: string;
+        readonly sent: number;
+        readonly state: `going` | `done` | `failed`;
+        /** Where in that sandbox's workspace it is. */
+        readonly path?: string;
+        readonly why?: string;
+    };
+}
+
 /** Something this page draws, asked for by a key pressed while a web page had the keyboard. */
-export type LocalBrowserWanted = `address` | `history` | `star` | `bookmarksBar`;
+export type LocalBrowserWanted = `address` | `history` | `star` | `bookmarksBar` | `downloads`;
 
 export interface LocalBrowserMenuWords {
     readonly openTab: string;
@@ -467,6 +493,15 @@ export interface LocalBrowserHost {
     removeExtension(id: string): Promise<void>;
     /** Its settings in a tab, or the page its button opens in a panel under `at`. */
     openExtension(id: string, at: LocalBrowserPlace | `settings`): Promise<void>;
+    /** This window's downloads, newest first; none at all where the system's engine draws its own list. */
+    downloads(): Promise<readonly LocalBrowserDownload[] | undefined>;
+    onDownloads(listener: (list: readonly LocalBrowserDownload[]) => void): () => void;
+    /** `open` and `folder` in a tab; `forget` takes it off the list and leaves its file. */
+    actOnDownload(id: number, does: `stop` | `open` | `folder` | `forget`): Promise<void>;
+    /** Takes all off the list but what is on its way. */
+    clearDownloads(): Promise<void>;
+    /** Puts a copy of it in a sandbox's workspace, by that sandbox's address; the list says how far it is. */
+    sendDownload(id: number, sandbox: string): Promise<void>;
     /** Passwords, which keeps this browser's sign-ins, or its bringing in of another browser's. */
     openPasswords(at: `kept` | `import`): Promise<void>;
     /** What a search engine answered at its suggestion address: the app asks, since this page may ask no site anything. */

@@ -3,6 +3,7 @@
 
 use crate::asks::{ask, ask_now};
 use crate::assets::{Answers, Given, is_own};
+use crate::fetches::{self, Downloads};
 use crate::menu;
 use crate::ui::{lent, on_ui, some, text};
 use crate::windows::{self, Who, born, died, who};
@@ -61,7 +62,7 @@ fn went(browser: Option<&mut Browser>) -> Option<u32> {
 }
 
 /// The page a browser is, or the one that opened it.
-fn of_page(browser: Option<&mut Browser>) -> Option<u32> {
+pub fn of_page(browser: Option<&mut Browser>) -> Option<u32> {
     match whose(browser)? {
         Who::Page(id) | Who::Popup(id) => Some(id),
         Who::Window(_) | Who::Gone => None,
@@ -309,6 +310,7 @@ wrap_life_span_handler! {
             let was = who(browser);
             died(browser);
             unheard(browser);
+            fetches::left(browser);
             // One the app closed and has another of already is not said to be gone: that would be the other.
             if let Who::Page(page) = self.whose
                 && (was != Some(Who::Gone) || !windows::is_there(page))
@@ -818,48 +820,6 @@ wrap_permission_handler! {
                 });
             });
             1
-        }
-    }
-}
-
-wrap_download_handler! {
-    struct Downloads;
-
-    impl DownloadHandler {
-        // Left unsaid it is no, and every link to a file does nothing.
-        fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _method: Option<&CefString>) -> i32 {
-            1
-        }
-
-        fn on_before_download(
-            &self,
-            browser: Option<&mut Browser>,
-            item: Option<&mut DownloadItem>,
-            suggested_name: Option<&CefString>,
-            callback: Option<&mut BeforeDownloadCallback>,
-        ) -> i32 {
-            let (Some(page), Some(item), Some(callback)) = (of_page(browser), item, callback.cloned()) else {
-                return 0;
-            };
-            let about = About::Download { page, url: text(&item.url()), name: lent(suggested_name) };
-            ask(about, Vec::new(), move |reply, _| {
-                // Let go of unanswered, it is not fetched.
-                if let Some(path) = reply.text {
-                    on_ui(move || callback.cont(Some(&CefString::from(path.as_str())), 0));
-                }
-            });
-            1
-        }
-
-        fn on_download_updated(
-            &self,
-            browser: Option<&mut Browser>,
-            item: Option<&mut DownloadItem>,
-            _callback: Option<&mut DownloadItemCallback>,
-        ) {
-            if let (Some(page), Some(item)) = (of_page(browser), item.filter(|item| item.is_complete() == 1)) {
-                say(Word::Saved { page, path: text(&item.full_path()) });
-            }
         }
     }
 }

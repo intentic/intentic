@@ -7,7 +7,7 @@
 // as root it starts the program as nobody, or the page sandbox would have to be off.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, createPublicKey, type JsonWebKey, type KeyObject, verify, X509Certificate } from "node:crypto";
-import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -74,6 +74,9 @@ interface Word {
     readonly visible?: boolean;
     readonly name?: string;
     readonly path?: string;
+    readonly state?: string;
+    readonly received?: number;
+    readonly total?: number;
     readonly bytes: Buffer;
 }
 
@@ -273,6 +276,9 @@ const STRIP = `<!doctype html><title>strip</title><style>html,body{margin:0;heig
 /** What `/file` is, sent as a site sends what is to be kept. */
 const FILE = "kept";
 
+/** What each file of `/slow/` waits for after its beginning. */
+const held = new Map<string, Promise<void>>();
+
 /** What came with each request for `/other`, a picture of another site's. */
 const sent: { readonly cookie: boolean; readonly told: boolean }[] = [];
 
@@ -394,6 +400,14 @@ const site = createServer((request, response) => {
         response.setHeader("cache-control", "no-store");
         response.setHeader("set-cookie", "other=1; SameSite=None; Secure");
         response.end();
+        return;
+    }
+    if (request.url?.startsWith("/slow/") === true) {
+        const name = request.url.slice("/slow/".length);
+        const whole = FILE.repeat(50_000);
+        response.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "content-length": whole.length });
+        response.write(whole.slice(0, 100_000));
+        void held.get(name)?.then(() => response.end(whole.slice(100_000)));
         return;
     }
     if (request.url === "/file") {
@@ -584,7 +598,7 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     const keeps = async (name: string, begin: string): Promise<boolean> => {
         await app.run(8, begin);
         const file = join(home, "saved", name);
-        await app.until(`${name} to be kept`, ({ say, path }) => say === "saved" && path === file);
+        await app.until(`${name} to be kept`, ({ say, path, state }) => say === "fetched" && path === file && state === "done");
         return readFileSync(file, "utf8") === FILE;
     };
     await check("a link to a file is a download, into the file the app names", () =>
@@ -593,6 +607,46 @@ const checks = async (app: App, at: string, boundAt: string, env: Record<string,
     await check("so is what a page made itself", () =>
         keeps("made.txt", `{ const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob(["${FILE}"])); link.download = "made.txt"; link.click(); }`),
     );
+    const slowly = async (page: number, name: string): Promise<{ readonly file: string; readonly goOn: () => void }> => {
+        const { promise, resolve: goOn } = Promise.withResolvers<void>();
+        held.set(name, promise);
+        const file = join(home, "saved", name);
+        await app.run(page, `void (location.href = '/slow/${name}')`);
+        await app.until(`${name} to be on its way`, ({ say, path, state, received, total }) => say === "fetched" && path === file && state === "going" && (received ?? 0) > 0 && total === 200_000);
+        if (existsSync(file)) {
+            throw new Error(`half of ${name} has the name of all of it`);
+        }
+        return { file, goOn };
+    };
+    await check("a download says how far it is, and one nobody wants any more ends and leaves nothing", async () => {
+        const { file, goOn } = await slowly(8, "unwanted.bin");
+        app.send({ do: "stopFetch", path: file });
+        await app.until("it to be stopped", ({ say, path, state }) => say === "fetched" && path === file && state === "stopped");
+        goOn();
+        await pause(500);
+        return readdirSync(join(home, "saved")).every((name) => !name.startsWith("unwanted"));
+    });
+    await check("one goes on when its page is closed", async () => {
+        await app.open(10, `${at}/one`);
+        const { file, goOn } = await slowly(10, "film.bin");
+        app.send({ do: "closePage", page: 10 });
+        await pause(500);
+        goOn();
+        await app.until("the rest of it", ({ say, path, state }) => say === "fetched" && path === file && state === "done");
+        await app.until("its page to be gone", ({ say, page }) => say === "pageGone" && page === 10);
+        return readFileSync(file, "utf8").length === 200_000;
+    });
+    await check("and can still be stopped", async () => {
+        await app.open(11, `${at}/one`);
+        const { file, goOn } = await slowly(11, "left.bin");
+        app.send({ do: "closePage", page: 11 });
+        await pause(500);
+        app.send({ do: "stopFetch", path: file });
+        await app.until("it to be stopped", ({ say, path, state }) => say === "fetched" && path === file && state === "stopped");
+        await app.until("its page to be gone", ({ say, page }) => say === "pageGone" && page === 11);
+        goOn();
+        return readdirSync(join(home, "saved")).every((name) => !name.startsWith("left"));
+    });
     await check("a page that closes itself takes no window along", async () => {
         await app.run(8, "void window.close()");
         await pause(500);

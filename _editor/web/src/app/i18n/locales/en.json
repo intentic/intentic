@@ -7526,7 +7526,14 @@
             },
             "readingView": "Reading view",
             "runsHere": "Runs on this computer",
-            "streamed": "Streamed from the sandbox"
+            "streamed": "Streamed from the sandbox",
+            "downloads": {
+                "send": "Send to…",
+                "folder": "Open folder",
+                "sending": "Sending to {name}: {sent} of {total}",
+                "sent": "In {name}: {path}",
+                "gone": "Moved or deleted"
+            }
         }
     },
     "needs": {

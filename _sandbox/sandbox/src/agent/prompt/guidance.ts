@@ -1,4 +1,5 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
+import { pcDownloadsAt } from "../../app-state/homes/pc-downloads.js";
 import { statePath } from "../../state-paths.js";
 import { BUILTIN_SKILLS_ROOT, loadedSkillsRoot } from "../../store/loaded-skills.js";
 import type { HostDeviceReach } from "../../hosts/self-host.js";
@@ -177,6 +178,12 @@ const ENTRIES: readonly GuidanceEntry[] = [
     },
     { id: "guardrails", shared: true, when: ({ posture }) => posture !== undefined, text: postureText },
     { id: "egress", shared: true, when: () => egressFenced(), text: EGRESS_FENCE_GUIDANCE },
+    {
+        id: "pc-downloads",
+        shared: true,
+        when: () => pcDownloadsAt() !== undefined,
+        text: () => `\`${pcDownloadsAt()}\` is the owner's own Downloads folder on the PC this sandbox runs on: what they downloaded in their browser is there, and a file put there is on their PC. Nothing in it is backed up.`,
+    },
     { id: "gpu", shared: true, when: () => hostGpu(), text: () => hostGpuGuidance() },
     {
         id: "outside",

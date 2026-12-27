@@ -14,7 +14,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and a program that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 5;
+pub const SPEAKS: u32 = 6;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -222,6 +222,10 @@ pub enum Order {
         page: u32,
         url: String,
     },
+    /// The download that goes to this file is not wanted any more, and nothing of it is left there.
+    StopFetch {
+        path: String,
+    },
     /// The page's developer tools, on what is at this point of it.
     Inspect {
         page: u32,
@@ -252,6 +256,17 @@ pub enum Order {
         workspace: Vec<Press>,
     },
     Quit,
+}
+
+/// What became of a download so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fetch {
+    Going,
+    /// Its file is whole.
+    Done,
+    Failed,
+    Stopped,
 }
 
 /// What was pressed on with the other button.
@@ -441,10 +456,13 @@ pub enum Word {
         ask: u64,
         row: i32,
     },
-    /// A download is in its file.
-    Saved {
-        page: u32,
+    /// How far a download is, by the file it goes to, which no two of them have at once. Its page may be long gone.
+    Fetched {
         path: String,
+        received: u64,
+        /// Where the site says how much there is.
+        total: Option<u64>,
+        state: Fetch,
     },
     /// This is to be on the clipboard, by the page's own hand.
     Copy {
@@ -534,7 +552,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (5, "1fff36dd727ec058")
+            (6, "d6d06ef5b80aa4cd")
         );
     }
 

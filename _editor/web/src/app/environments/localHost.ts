@@ -516,6 +516,7 @@ export type {
     LocalBrowserDark,
     LocalBrowserDeed,
     LocalBrowserDone,
+    LocalBrowserDownload,
     LocalBrowserExtension,
     LocalBrowserExtensionReach,
     LocalBrowserExtensionStore,

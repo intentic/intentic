@@ -5,11 +5,14 @@ import { t } from "@intentic/ui/i18n";
 // How a download reads in the list and on the toolbar: what is still arriving, how far all of it has got, and the one
 // line under each name.
 
-export const underway = (list: readonly BrowserDownload[]): BrowserDownload[] => list.filter((download) => download.state === `progress`);
+/** As much of a download as says how far it is. */
+export type Arriving = Pick<BrowserDownload, `state` | `receivedBytes` | `totalBytes`>;
+
+export const underway = <One extends Arriving>(list: readonly One[]): One[] => list.filter((download) => download.state === `progress`);
 
 // The toolbar's ring, in percent: everything arriving whose size is known, counted together. Undefined when nothing is
 // arriving; 0 while only sizes nobody announced are, so the ring is drawn but says nothing it cannot know.
-export const ringPercent = (list: readonly BrowserDownload[]): number | undefined => {
+export const ringPercent = (list: readonly Arriving[]): number | undefined => {
     const arriving = underway(list);
     if (arriving.length === 0) {
         return undefined;

@@ -312,6 +312,8 @@ export const RAW_ROUTES = {
     // and one shelf file going the other way, for a ticket the daemon added to the agent's `upload_file` call.
     "POST /system/webext/media": { auth: "door", control: "never", lane: "bulk" },
     "POST /system/webext/file": { auth: "door", control: "never", lane: "bulk" },
+    // A part of a file the person sends here from their downloads in Intentic Browser, as the raw body, into the workspace.
+    "POST /system/webext/download": { auth: "door", control: "never", lane: "bulk" },
     // This sandbox's keyring keys (schemas/keyring.ts), public halves only: a keyring fetches them here over TLS, from the
     // sandbox's own address, before it shares anything with it, rather than take them from whoever relays the share.
     "GET /keyring/keys": { auth: "door", control: "never" },

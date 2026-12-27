@@ -33,20 +33,25 @@ struct Answered {
     message: Option<String>,
 }
 
+/// What asks a sandbox for something and waits `takes` for it. What the person sends goes to the address they said yes to,
+/// and is not passed on by it.
+pub fn client(takes: std::time::Duration) -> reqwest::Result<reqwest::Client> {
+    crate::tls::install_provider();
+    reqwest::Client::builder()
+        .timeout(takes)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
 /// Posts `body` to a door of `sandbox`'s as this browser: the status, and what it said.
 async fn post<T: DeserializeOwned + Default>(
     sandbox: &Paired,
     door: &str,
     body: &Value,
 ) -> Result<(u16, T), String> {
-    crate::tls::install_provider();
     // What failed is said by name alone: an error of the client's quotes no body, and is not shown.
     let away = |_: reqwest::Error| format!("{} cannot be reached now.", sandbox.called());
-    let answer = reqwest::Client::builder()
-        .timeout(TAKES)
-        // A sign-in goes to the address the person said yes to, and is not passed on by it.
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let answer = client(TAKES)
         .map_err(away)?
         .post(format!("{}{door}", sandbox.url))
         .bearer_auth(&sandbox.token)

@@ -87,7 +87,7 @@ import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
 import { readPlatformRow, rememberPlatformRow } from "./store/platform/platform-row.js";
 import type { DatabasesIn } from "./store/evolution/sqlite-migrations.js";
 import { createOrgPolicyHolder, type OrgPolicyHolder } from "./org/org-policy.js";
-import { fileOrgJoined, type OrgJoined } from "./org/org-ownership.js";
+import { fileOrgJoined, orgJoinedDocument, type OrgJoined } from "./org/org-ownership.js";
 import { type OrgAskSend, platformOrgAsk, platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
 import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
 import { type ReachReporter, createReachReporter } from "./system/listeners/reach-report.js";
@@ -112,7 +112,10 @@ import { createTurnMounts, TURN_MOUNT_BASE, type TurnMounts } from "./agent/tool
 import type { ExtensionHost } from "./capabilities/extension-inventory/installed-extensions.js";
 
 import { authRootOf, statePath } from "./state-paths.js";
+import { membersDocument } from "./auth/auth.js";
 import { createAuthSlice, type AuthSlice } from "./auth/auth-slice.js";
+import { createPcDownloads, type PcDownloads } from "./app-state/homes/pc-downloads.js";
+import { homeDir } from "./system/home-dir.js";
 import { type AgentToolsMember, createCapabilitiesSlice, type CapabilitiesSlice } from "./capabilities/capabilities-slice.js";
 import { secretHostSources } from "./capabilities/secret-host-sources.js";
 import { createSecretsSlice, principalsOfAuth, type SecretsSlice } from "./secrets/secrets-slice.js";
@@ -180,6 +183,8 @@ export interface Services
     readonly invariants: InvariantRegistry;
     // Platform registration; main starts/stops it, /health reports its state, the one link the container can probe.
     readonly announcer: Announcer;
+    // The Downloads folder of the PC this sandbox came with, while its owner is alone here; the boot starts it.
+    readonly pcDownloads: PcDownloads;
     // The organisation policy this sandbox enforces, if one holds it (org/org-policy.ts); app.ts refuses what it locks.
     readonly orgPolicy: OrgPolicyHolder;
     // Whether its owner gave this sandbox to that organisation, whose admins then run it (org/org-ownership.ts).
@@ -583,7 +588,16 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const { orgPolicy, orgJoined, orgPins } = orgPolicyOf(config, authRoot, logger, whole);
     const providers = createProviderAreas(config, logger, authRoot, whole);
     // Who may call this daemon, and how: the roster, passkeys, sessions and every per-boot and per-extension token.
-    const authSlice = createAuthSlice(config, workspace.root, logger, { policy: orgPolicy, joined: orgJoined });
+    const signIn = createAuthSlice(config, workspace.root, logger, { policy: orgPolicy, joined: orgJoined });
+    // On Intentic OS, whoever joins takes the owner's Downloads out of this sandbox first (app-state/homes/pc-downloads.ts).
+    const pcDownloads = createPcDownloads({
+        home: homeDir(),
+        members: signIn.members,
+        rosters: [membersDocument, orgJoinedDocument].map(({ path }) => join(config.historyRoot, path)),
+        onPolicy: orgPolicy.onChange,
+        logger,
+    });
+    const authSlice: AuthSlice = { ...signIn, members: pcDownloads.members };
     // Hoisted: worktree ops and the Changes scan must file into the same tracker the summary line reads.
     const perf = createPerfTracker(logger, logFiles.perf, logFiles.perfRollups);
     const conversationsParts = createConversationsSlice({
@@ -782,6 +796,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             orgAsk: platformOrgAsk(config),
         }),
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),
+        pcDownloads,
         roles,
         conversationGrants,
         ownerGrants,

@@ -164,6 +164,14 @@ export const WebExtMediaAnswerSchema = union([
 ]);
 export type WebExtMediaAnswer = z.infer<typeof WebExtMediaAnswerSchema>;
 
+// What the sandbox answers each part of a file the person sends here from their downloads (webextDownloadUrl): with the
+// last, where in the workspace the file now is; or the sentence why it was not taken, which the person reads.
+export const WebExtDownloadAnswerSchema = union([
+    object({ ok: literal(true), path: string().optional() }),
+    object({ ok: literal(false), message: string() }),
+]);
+export type WebExtDownloadAnswer = z.infer<typeof WebExtDownloadAnswerSchema>;
+
 // (2026-12-15) What a paired browser is told about the sandbox it serves (webextPresentationUrl), so its popup can show
 // the sandbox the way the app's switcher does: what the owner calls it and its logo, an image data URL. Both null until
 // the sandbox has heard them from the platform once (its GET /system/presentation copy, which only members may read).

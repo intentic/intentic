@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { BrowserPermission } from "@intentic/sandbox-contract/schemas/browser-tools";
 import type {
     LocalBrowserAgents,
+    LocalBrowserDownload,
     LocalBrowserExtension,
     LocalBrowserHost,
     LocalBrowserRoster,
@@ -93,6 +94,11 @@ export const browserHost = (): LocalBrowserHost => ({
     turnExtension: (id, on) => invoke(`browser_extension_turn`, { id, on }),
     removeExtension: (id) => invoke(`browser_extension_remove`, { id }),
     openExtension: (id, at) => invoke(`browser_extension_open`, { id, settings: at === `settings`, at: at === `settings` ? null : at }),
+    downloads: async () => (await invoke<readonly LocalBrowserDownload[] | null>(`browser_downloads`)) ?? undefined,
+    onDownloads: (listener) => heard(`browser://downloads`, listener),
+    actOnDownload: (id, does) => invoke(`browser_download_act`, { id, does }),
+    clearDownloads: () => invoke(`browser_downloads_clear`),
+    sendDownload: (id, sandbox) => invoke(`browser_download_send`, { id, sandbox }),
     openPasswords: (at) => invoke(`browser_passwords`, { bringIn: at === `import` }),
     suggest: (url) => invoke<string>(`browser_suggest`, { url }),
     newWindow: (options) => invoke(`browser_window`, { url: null, private: options?.private === true }),

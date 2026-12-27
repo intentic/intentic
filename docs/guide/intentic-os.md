@@ -12,7 +12,8 @@ Intentic OS turns a spare PC into a machine that only runs your sandboxes. It is
 
 The PC has one sandbox of its own, and the first person who signs in owns it. It appears among your sandboxes as soon as you are in. To have your apps and files on this PC, [copy them from another sandbox](copy-sandbox.md). Until then, open them on the other sandbox's screen.
 
-- You can remove it like any sandbox. It does not come back.
+- It sees the PC's Downloads until you invite somebody into it, and never those of a private window.
+- You can remove it like any sandbox. It does not come back. Your downloads stay.
 - A second person who signs in on the same PC does not get one.
 - To install without it, put `"ownSandbox": false` in the stick's `intentic-install.json`. A PC that joins an organisation has none.
 

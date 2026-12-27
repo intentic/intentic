@@ -1,5 +1,5 @@
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { statePath } from "../../state-paths.js";
 import type { DownloadRecord } from "./download-tracker.js";
 
@@ -22,6 +22,23 @@ export const safeFileName = (suggested: string): string => {
         .trim();
     const short = cleaned.length > 200 ? cleaned.slice(0, 200) : cleaned;
     return short === "" ? "download" : short;
+};
+
+/** The workspace folder a file off the web is saved into when nobody names one. */
+export const DEFAULT_SAVE_FOLDER = "downloads";
+
+/** The first of `name`, `name (1)`, `name (2)`… that is free in `folder`, so nothing there is replaced; undefined past a thousand. */
+export const freeFileName = async (folder: string, name: string): Promise<string | undefined> => {
+    const ext = extname(name);
+    const stem = name.slice(0, name.length - ext.length);
+    for (let n = 0; n < 1000; n += 1) {
+        const candidate = n === 0 ? name : `${stem} (${String(n)})${ext}`;
+        // a name with nothing at it is the free one.
+        if ((await stat(join(folder, candidate)).catch(() => undefined)) === undefined) {
+            return candidate;
+        }
+    }
+    return undefined;
 };
 
 // The ids Chromium and this daemon mint (a guid, a uuid): nothing else is ever a folder of the downloads dir.

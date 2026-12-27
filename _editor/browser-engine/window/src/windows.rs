@@ -6,6 +6,7 @@
 //! through wherever it draws nothing, and only as far down as what hangs reaches.
 
 use crate::client::{self, Shut};
+use crate::fetches;
 use crate::profiles;
 use crate::shades;
 use crate::ui::{later, on_ui};
@@ -116,6 +117,8 @@ struct Shell {
     told: HashMap<String, Vec<Then>>,
     /// The windows shown before they were made.
     shown: Vec<String>,
+    /// What holds each page the app closed while it was fetching something, by its browser.
+    fetching: HashMap<i32, Panel>,
     ending: bool,
 }
 
@@ -986,13 +989,30 @@ pub fn close_page(id: u32) {
         (gone, all, private_gone)
     });
     let was = gone.as_ref().and_then(|gone| gone.view.as_ref()?.browser());
-    if let Some(was) = was {
+    if let Some(was) = &was {
         self::gone(was.identifier());
         client::unheard(was.identifier());
     }
     // The page ends with what holds it, once nothing else does: asked to close, it would close its whole window.
     if let (Some(holds), Some(all)) = (gone.and_then(|gone| gone.holds), all) {
+        // What it fetches would end with it: it stays, out of sight and with nothing on it, until that is done. In private
+        // everything goes.
+        let stays =
+            was.filter(|was| private_gone.is_empty() && fetches::are_from(was.identifier()));
+        if let Some(was) = &stays {
+            if let Some(host) = was.host() {
+                host.set_audio_muted(1);
+            }
+            // While it has a window still: sent anywhere without one, it brings the engine down.
+            if let Some(frame) = was.main_frame() {
+                frame.load_url(Some(&CefString::from("about:blank")));
+            }
+        }
         all.remove_child_view(Some(&mut View::from(&holds)));
+        if let Some(was) = stays {
+            shell(|shell| shell.fetching.insert(was.identifier(), holds));
+            return;
+        }
         // Not before the engine has let go of it, which it does off this call.
         let holds = Shut(holds);
         on_ui(move || holds.let_go());
@@ -1000,12 +1020,27 @@ pub fn close_page(id: u32) {
     private_gone.into_iter().for_each(profiles::forget);
 }
 
+/// Something browser `from` had on its way ended: closed meanwhile, it goes with the last of them.
+pub fn fetched(from: i32) {
+    if fetches::are_from(from) {
+        return;
+    }
+    if let Some(holds) = shell(|shell| shell.fetching.remove(&from)) {
+        let holds = Shut(holds);
+        on_ui(move || holds.let_go());
+    }
+}
+
 /// How long the pages have to go before the engine ends without them.
 const GOING: i64 = 3000;
 
 /// Ends the engine once every page is gone: it keeps what they wrote only if it is let go of in that order.
 pub fn end() {
-    shell(|shell| shell.ending = true);
+    let fetching = shell(|shell| {
+        shell.ending = true;
+        std::mem::take(&mut shell.fetching)
+    });
+    drop(fetching);
     let windows: Vec<Window> = shell(|shell| {
         let held = shell.windows.values();
         held.map(|held| held.window.clone()).collect()

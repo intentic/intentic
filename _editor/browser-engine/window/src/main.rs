@@ -8,6 +8,7 @@
 mod asks;
 mod assets;
 mod client;
+mod fetches;
 mod menu;
 mod popup;
 mod profiles;
@@ -404,6 +405,7 @@ fn carry_out(order: Order, bytes: &[u8]) {
                 host.start_download(Some(&CefString::from(url.as_str())));
             }
         }),
+        Order::StopFetch { path } => fetches::stop(&path),
         Order::Inspect { page, x, y } => {
             windows::with_page(page, move |browser| {
                 client::inspect(browser, Some(Point { x, y }))

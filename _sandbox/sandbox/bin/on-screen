@@ -170,7 +170,8 @@ esac
 # anywhere on Intentic OS goes (desktop/screen-apps.ts), so its files live with the sandbox's: a download lands in the
 # workspace's Downloads folder without asking where, "Save page as" offers the same folder, and an upload's file chooser
 # opens on the workspace, with the workspace and Downloads in the chooser's sidebar (GTK's bookmarks, which GTK 4 reads
-# too). Downloads ignores itself (a .gitignore of `*`, written when this makes the folder), so a repository at the
+# too). In the sandbox a PC with Intentic OS came with, Downloads is that PC's own folder instead, while it is here
+# (app-state/homes/pc-downloads.ts), as in the person's browser. The workspace's ignores itself (a .gitignore of `*`, written when this makes the folder), so a repository at the
 # workspace root never picks a download up. Chromium keeps the folders in the profile's Default/Preferences and rewrites
 # that whole file as it ends, so they are merged in, every other key kept, and only while no browser holds the profile;
 # a Preferences that is not JSON is left as it is. None of it stops the browser starting.
@@ -185,11 +186,22 @@ browser_files() {
 const fs = require("node:fs");
 const { dirname, join } = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { ON_SCREEN_WORKSPACE: workspace, ON_SCREEN_PREFS: prefsFile, ON_SCREEN_BOOKMARKS: bookmarks } = process.env;
-const downloads = join(workspace, "Downloads");
+const { HOME: home, ON_SCREEN_WORKSPACE: workspace, ON_SCREEN_PREFS: prefsFile, ON_SCREEN_BOOKMARKS: bookmarks } = process.env;
+const mountTable = process.env.ON_SCREEN_MOUNTS || "/proc/self/mountinfo";
+const pcDownloads = () => {
+    if (!home) return undefined;
+    const own = join(home, "Downloads");
+    const mounts = fs.readFileSync(mountTable, "utf8").split("\n").map((line) => line.split(" "));
+    const [, , , , source] = mounts.find((fields) => fields[4] === "/run/intentic/pc-downloads") ?? [];
+    return source && [own, join(own, "PC")].find((at) => mounts.some((fields) => fields[4] === at && fields[5].split(",").includes("rw")));
+};
+const pc = pcDownloads();
+const downloads = pc ?? join(workspace, "Downloads");
 try {
-    fs.mkdirSync(downloads);
-    fs.writeFileSync(join(downloads, ".gitignore"), "*\n");
+    if (pc === undefined) {
+        fs.mkdirSync(downloads);
+        fs.writeFileSync(join(downloads, ".gitignore"), "*\n");
+    }
 } catch (error) {
     if (error.code !== "EEXIST") throw error;
 }

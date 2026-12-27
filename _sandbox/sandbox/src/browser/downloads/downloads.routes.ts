@@ -1,6 +1,6 @@
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { Readable } from "node:stream";
 import { browserContract } from "@intentic/sandbox-contract/contracts/browser.contract";
 import { implement, ORPCError } from "@orpc/server";
@@ -15,6 +15,7 @@ import { fenceOpens } from "../../workspace/layout/workspace-fence.js";
 import { resolveWorkspacePath } from "../../workspace/files/workspace-files-paths.js";
 import { browserSessionPage, browserWindowRecord } from "../sessions/browser-sessions.js";
 import { addFinishedDownload, allDownloads, cancelDownload, findDownload, removeDownload } from "./browser-downloads.js";
+import { DEFAULT_SAVE_FOLDER, freeFileName } from "./download-files.js";
 import { wireDownload } from "./download-tracker.js";
 
 // The routes behind a window's download list (browser-downloads.ts) and its print: the list, a finished file fetched
@@ -26,29 +27,12 @@ export type DownloadsRoutesDeps = Pick<Services, "mediaTickets" | "workspace" | 
 const TICKET_MS = 5 * 60_000;
 const TICKET_PREFIX = "browser-download:";
 
-// Where "Save to workspace" goes when no folder is named.
-const DEFAULT_SAVE_FOLDER = "downloads";
-
 const finishedFile = (id: string) => {
     const record = findDownload(id);
     if (record?.state !== "done" || record.file === undefined) {
         throw new ORPCError("NOT_FOUND", { message: "That download has not finished, or is gone." });
     }
     return { name: record.name, file: record.file };
-};
-
-// The first of `name`, `name (1)`, `name (2)`… that is free in `folder`: a save never replaces what is there.
-const freeName = async (folder: string, name: string): Promise<string> => {
-    const ext = extname(name);
-    const stem = name.slice(0, name.length - ext.length);
-    for (let n = 0; n < 1000; n += 1) {
-        const candidate = n === 0 ? name : `${stem} (${String(n)})${ext}`;
-        // a name with nothing at it is the free one.
-        if ((await stat(join(folder, candidate)).catch(() => undefined)) === undefined) {
-            return candidate;
-        }
-    }
-    throw new ORPCError("CONFLICT", { message: "That folder already holds a thousand files of that name." });
 };
 
 // What a file off the web is never saved into, though a person may edit there by hand: the sandbox's own settings and
@@ -81,7 +65,10 @@ export const createDownloadsRoutes = (services: DownloadsRoutesDeps) => {
             const { name, file } = finishedFile(input.id);
             const folder = await saveFolder(services, input.folder ?? DEFAULT_SAVE_FOLDER, context.identity);
             await mkdir(folder.path, { recursive: true });
-            const saved = await freeName(folder.path, name);
+            const saved = await freeFileName(folder.path, name);
+            if (saved === undefined) {
+                throw new ORPCError("CONFLICT", { message: "That folder already holds a thousand files of that name." });
+            }
             await copyFile(file, join(folder.path, saved));
             services.history.notifyUserWrite();
             return { path: folder.rel === "" ? saved : `${folder.rel}/${saved}` };

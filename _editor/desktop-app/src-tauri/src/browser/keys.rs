@@ -51,6 +51,7 @@ pub enum Chord {
     ReopenTab,
     Address,
     History,
+    Downloads,
     Star,
     BookmarksBar,
     Along(isize),
@@ -95,6 +96,7 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         | (Key::Char('d'), false, false, true)
         | (Key::F6, false, false, false) => Chord::Address,
         (Key::Char('h'), true, false, false) => Chord::History,
+        (Key::Char('j'), true, false, false) => Chord::Downloads,
         (Key::Char('d'), true, false, false) => Chord::Star,
         (Key::Char('b'), true, true, false) => Chord::BookmarksBar,
         (Key::Char('d'), false, true, true) => Chord::Dark,
@@ -143,6 +145,7 @@ mod tests {
         assert_eq!(chord(Key::Char('d'), ALT), Some(Chord::Address));
         assert_eq!(chord(Key::Char('d'), CTRL), Some(Chord::Star));
         assert_eq!(chord(Key::Char('h'), CTRL), Some(Chord::History));
+        assert_eq!(chord(Key::Char('j'), CTRL), Some(Chord::Downloads));
         assert_eq!(chord(Key::Char('b'), CTRL_SHIFT), Some(Chord::BookmarksBar));
         assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
         let f9 = Key::of_code(0x78).and_then(|key| chord(key, Held::default()));

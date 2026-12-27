@@ -18,6 +18,7 @@ import type {
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
 import { articleHtml, articlePicture } from "./devArticle";
+import { downloadVerbs } from "./devDownloads";
 import { installDevOs, osVerb } from "./devOs";
 import { broughtBeside, gone, led, moved, parted, splitOf } from "./devSplit";
 
@@ -685,6 +686,8 @@ type Given = {
     readonly notices: boolean;
     readonly strict: boolean | undefined;
     readonly ask: number | undefined;
+    readonly does: string;
+    readonly sandbox: string;
 };
 
 type Verbs = Readonly<Record<string, () => unknown>>;
@@ -877,7 +880,7 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
 export const browserVerb = (command: string, args: InvokeArgs | undefined): (() => unknown) | undefined => {
     // SAFETY: the dev server's own calls, each made by src/browser/browserHost.ts with exactly these fields.
     const given = (args ?? {}) as Given;
-    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
+    const verbs: Verbs = { ...pageVerbs(given, args), ...lookVerbs(given), ...downloadVerbs(given, (url) => act({ do: `open`, url }), (url) => agents.sandboxes.find((one) => one.url === url)?.name), ...siteVerbs(given), ...extensionVerbs(given), ...agentVerbs(given) };
     return verbs[command];
 };
 

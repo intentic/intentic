@@ -42,6 +42,8 @@ export const startBootRestores = (phase: BootPhase): void => {
     void composeEnvironment(services).catch((error: unknown) =>
         logger.warn({ err: error }, "environment: the approved environment could not be composed at boot"),
     );
+    // Said by itself when it could not be.
+    void services.pcDownloads.start().then((stop) => shutdown.push(stop));
     // Disks after tunnels: a share behind a VPN is unreachable until it is up.
     const vpnsRestored = reconnectVpns(services.capabilities, services.logger);
     void vpnsRestored

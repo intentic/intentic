@@ -557,13 +557,13 @@ fn of(word: &Word) -> Option<u32> {
         | Word::Key { page, .. }
         | Word::Keyboard { page }
         | Word::Chosen { page, .. }
-        | Word::Saved { page, .. }
         | Word::Copy { page, .. } => Some(*page),
         Word::Up { .. }
         | Word::Window { .. }
         | Word::WindowGone { .. }
         | Word::WindowLink { .. }
         | Word::WindowDropped { .. }
+        | Word::Fetched { .. }
         | Word::Ask { .. } => None,
     }
 }
@@ -706,7 +706,20 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             let (say, _) = oneshot::channel();
             run(app, page, pages::WORLD, copying(&text), say);
         }
-        Word::Saved { path, .. } => downloads::saved(app, path.as_ref()),
+        Word::Fetched {
+            path,
+            received,
+            total,
+            state,
+        } => {
+            let state = match state {
+                wire::Fetch::Going => downloads::State::Going,
+                wire::Fetch::Done => downloads::State::Done,
+                wire::Fetch::Failed => downloads::State::Failed,
+                wire::Fetch::Stopped => downloads::State::Stopped,
+            };
+            downloads::heard(app, path.as_ref(), received, total, state);
+        }
         // A page is spoken to before it is ready, which the other side keeps for it. The rest is said of a window (engine.rs `heard`).
         Word::Ready { .. }
         | Word::Up { .. }
@@ -1169,20 +1182,22 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
     });
 }
 
-/// Where a download goes: the person's own folder for them, under a name nothing there has.
-pub fn downloads(app: &AppHandle, ask: u64, id: u32, name: &str) {
+/// Tab `id`'s page has something for the person to keep.
+pub fn downloads(app: &AppHandle, ask: u64, id: u32, url: &str, name: &str) {
     // It is that page's to the engine, and may end with it.
     app.state::<Browser>().stands().busy(id);
-    let to = super::super::downloads_folder(app).map(|folder| {
-        super::super::free_name(&folder, name.as_ref(), std::path::Path::exists)
-            .to_string_lossy()
-            .into_owned()
-    });
+    let to = downloads::begin(app, Some(id), url, name.as_ref());
     let reply = Reply {
-        text: to,
+        text: to.map(|file| file.to_string_lossy().into_owned()),
         ..Reply::default()
     };
     answer(app, ask, reply);
+}
+
+/// The download that goes to `file` is not wanted any more.
+pub fn stop_fetch(app: &AppHandle, file: &std::path::Path) {
+    let path = file.to_string_lossy().into_owned();
+    send(app, Order::StopFetch { path });
 }
 
 #[cfg(test)]

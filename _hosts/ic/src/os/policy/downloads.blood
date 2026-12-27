@@ -1,0 +1,22 @@
+/// THE OWNER'S DOWNLOADS, IN THE SANDBOX THE MACHINE CAME WITH. The owner, 2026-12-27: it sees them. So what they download
+/// is at hand for the agents there without being sent anywhere, and there is one copy of it, on the machine: a sandbox
+/// that is removed takes nothing along. No other sandbox gets the folder.
+///
+/// The mount is only the way in. The sandbox itself puts the folder in place of its own Downloads, for as long as nobody
+/// but its owner is a member of it (its `pc-downloads.ts`). A microVM gets none: its owner's files are not to be shared
+/// with a sandbox they do not trust with the machine.
+namespace ic.os.policy.downloads
+
+/// Where the sandbox finds it.
+const INSIDE: str = "/run/intentic/pc-downloads"
+
+/// The run line of the machine's own sandbox with the folder; any other as it was.
+pub fn mount(move argv: Vec<str>, paths: ic.os.Paths) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(slug) = ic.os.policy.line.slug(argv) else { return argv }
+    if ic.os.own_sandbox.slug_of(paths) != .Some(slug) { return argv }
+    if !ic.os.screen.shares_sockets(ic.os.policy.line.value_of(ic.os.policy.line.options(argv), "runtime") ?? "") { return argv }
+    // Docker would make a folder that is missing itself, as root, and the owner could then keep nothing in it.
+    let folder = paths.downloads()
+    if !ic.files.is_dir(folder) { return argv }
+    ic.sandbox.labels.into_run(argv, ["-v", "$folder:$INSIDE"])
+}
