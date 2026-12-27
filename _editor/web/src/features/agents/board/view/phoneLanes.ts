@@ -55,8 +55,8 @@ export interface PhoneLanesHost {
 }
 
 // The board's lanes as a phone draws them (all of them elsewhere), and per lane: whether it is Finished drawn for its
-// archive door alone, which says nothing under its header; and whether it says its empty line, which Attention still does
-// over the drafts at its foot.
+// archive door alone, which says nothing under its header; and whether it has no work rows to show (drafts under Attention
+// still keep the lane's body open for their own panel).
 export const usePhoneLanes = (host: PhoneLanesHost) => {
     const { mobile, view, lanes, scope, dragging, filtering } = host;
     const launched = (key: FleetLane): number => (key === `active` ? (host.launching?.value.length ?? 0) : 0);

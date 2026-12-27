@@ -673,7 +673,6 @@
             "waitingInSandboxes": "{count} waiting in {sandboxes} sandboxes | {count} waiting in {sandboxes} sandboxes",
             "showThem": "Show",
             "nothingArchivedYetFinished": "Nothing archived yet. Finished agents land here on their own after a few quiet days.",
-            "nothingNeedsRightNow": "Nothing needs you right now.",
             "nothingWrittenToWorkspace": "Nothing is written to your workspace unless it succeeds. You can stop the turn at any point.",
             "onlyOwnedBy": "Only the conversations {name} owns, in every lane",
             "openArchive": "Open the archive ({archiveSize})",

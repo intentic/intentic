@@ -673,7 +673,6 @@
             "waitingInSandboxes": "{count} czeka w {sandboxes} sandboxach | {count} czekają w {sandboxes} sandboxach | {count} czeka w {sandboxes} sandboxach",
             "showThem": "Pokaż",
             "nothingArchivedYetFinished": "Nic jeszcze nie zarchiwizowano. Skończone agenty lądują tu same po kilku spokojnych dniach.",
-            "nothingNeedsRightNow": "W tej chwili nic Cię nie potrzebuje.",
             "nothingWrittenToWorkspace": "Nic nie zostaje zapisane do Twojej przestrzeni roboczej, jeśli się nie uda. Turę możesz zatrzymać w dowolnym momencie.",
             "onlyOwnedBy": "Tylko rozmowy, których właścicielem jest {name}, w każdej kolumnie",
             "openArchive": "Otwórz archiwum ({archiveSize})",

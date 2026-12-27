@@ -24,17 +24,15 @@ import { cardKey } from "../../../../models/fleet/board/childFold";
 export interface LaneHead {
     readonly key: FleetLane;
     readonly label: string;
-    readonly empty: string;
+    readonly empty?: string;
     // What the lane says on a first run, when nothing has ever been in it: what will arrive there, not that nothing has.
-    readonly first: string;
+    readonly first?: string;
 }
 
 export const laneHeads = (): readonly LaneHead[] => [
     {
         key: `attention`,
         label: t(`shared.attention`),
-        empty: t(`agents.agentsView.nothingNeedsRightNow`),
-        first: t(`agents.agentsView.nothingNeedsRightNow`),
     },
     // Active never says its first-run line: that lane holds the first agent's slot instead (FirstAgentSlot).
     {

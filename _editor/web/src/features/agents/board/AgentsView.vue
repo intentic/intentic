@@ -516,7 +516,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <template v-else-if="filtering && fit !== `tile` && (keptIn(lane.key) > 0 || answered)" #info>
                             <span class="ml-2 text-2xs tabular-nums text-subtle" data-lane-kept>{{ keptIn(lane.key) }}</span>
                         </template>
-                        <template v-else-if="!filtering && sayInHeader(lane.key)" #info>
+                        <template v-else-if="!filtering && sayInHeader(lane.key) && lane.empty" #info>
                             <span class="ml-2 min-w-0 truncate text-2xs text-subtle">{{ lane.empty }}</span>
                         </template>
                         <template v-if="lane.key === 'finished'" #actions>
@@ -600,7 +600,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
                     <template v-else-if="saysEmpty(lane.key) && draftsUnder(lane.key) === 0">
-                        <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile`" class="px-1 pb-3 text-2xs text-subtle">
+                        <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile` && (first ? lane.first : lane.empty)" class="px-1 pb-3 text-2xs text-subtle">
                             {{ first ? lane.first : lane.empty }}
                         </p>
                     </template>
@@ -610,8 +610,6 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
-                        <!-- Nothing needs the reader, said over the drafts at the lane's foot too (laneGroups.draftsUnderAttention). -->
-                        <p v-if="saysEmpty(lane.key)" class="px-1 text-2xs text-subtle">{{ lane.empty }}</p>
                         <LaneGroupBlock v-for="group in opening.groupsFor(lane.key)" :key="group.key" :group="group" :rows="rowFit" :spans="spans(lane.key)" :fill="fills[lane.key]">
                             <LaneCards
                                 v-slot="{ card, card: { agent } }"

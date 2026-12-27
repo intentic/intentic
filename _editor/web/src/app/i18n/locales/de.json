@@ -673,7 +673,6 @@
             "waitingInSandboxes": "{count} wartet in {sandboxes} Sandboxes | {count} warten in {sandboxes} Sandboxes",
             "showThem": "Anzeigen",
             "nothingArchivedYetFinished": "Noch nichts archiviert. Fertige Agenten landen nach ein paar ruhigen Tagen von selbst hier.",
-            "nothingNeedsRightNow": "Gerade braucht Sie nichts.",
             "nothingWrittenToWorkspace": "Nichts wird in Ihren Workspace geschrieben, wenn es nicht gelingt. Sie können den Zug jederzeit stoppen.",
             "onlyOwnedBy": "Nur die Unterhaltungen, die {name} gehören, in jeder Spalte",
             "openArchive": "Archiv öffnen ({archiveSize})",

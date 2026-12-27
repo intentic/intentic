@@ -673,7 +673,6 @@
             "waitingInSandboxes": "{count} esperando en {sandboxes} sandboxes | {count} esperando en {sandboxes} sandboxes",
             "showThem": "Mostrar",
             "nothingArchivedYetFinished": "Todavía no hay nada archivado. Los agentes terminados llegan aquí solos tras unos días tranquilos.",
-            "nothingNeedsRightNow": "Ahora mismo no te necesita nada.",
             "nothingWrittenToWorkspace": "No se escribe nada en tu espacio de trabajo si no sale bien. Puedes detener el turno en cualquier momento.",
             "onlyOwnedBy": "Solo las conversaciones de {name}, en todos los carriles",
             "openArchive": "Abrir el archivo ({archiveSize})",

@@ -673,7 +673,6 @@
             "waitingInSandboxes": "{count} en attente dans {sandboxes} sandboxes | {count} en attente dans {sandboxes} sandboxes",
             "showThem": "Afficher",
             "nothingArchivedYetFinished": "Rien d'archivé pour l'instant. Les agents terminés atterrissent ici tout seuls après quelques jours calmes.",
-            "nothingNeedsRightNow": "Rien n'a besoin de vous en ce moment.",
             "nothingWrittenToWorkspace": "Rien n'est écrit dans votre espace de travail sauf si cela réussit. Vous pouvez arrêter le tour à tout moment.",
             "onlyOwnedBy": "Seulement les conversations de {name}, dans chaque colonne",
             "openArchive": "Ouvrir l'archive ({archiveSize})",
