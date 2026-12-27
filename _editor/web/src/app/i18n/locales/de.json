@@ -14126,7 +14126,6 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automatisch",
-                "note": "Diese Sandbox läuft automatisch: Sie übernimmt, speichert und sichert fertige Arbeit von selbst, holt anderswo gemachte Änderungen herein und speichert deine eigenen Änderungen nach einem ruhigen Moment.",
                 "setMyself": "Selbst einstellen"
             },
             "handsOff": {

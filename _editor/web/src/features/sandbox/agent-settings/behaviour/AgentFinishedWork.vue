@@ -100,20 +100,10 @@ const setDestination = (value: string): void => patch({ backupDestination: value
 
 <template>
     <RowGroup data-setting="agent-finished-work" :label="t(`sandbox.agentFinishedWork.finishedWork`)">
-        <!-- Hands-off: what the next three rows are, said once above them, with the one way to take them over. -->
-        <RowNote v-if="handsOff" variant="block" data-finished-work-hands-off>
-            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <span class="min-w-0 flex-1 text-xs text-muted">{{ t(`sandbox.mode.finishedWork.note`) }}</span>
-                <Button
-                    v-if="canShip"
-                    size="small"
-                    tier="boring"
-                    :label="t(`sandbox.mode.finishedWork.setMyself`)"
-                    :loading="switching"
-                    @click="setMyself"
-                />
-            </div>
-        </RowNote>
+        <!-- Hands-off is already answered by every row's “By itself”; the header carries only the way to take over. -->
+        <template v-if="handsOff && canShip" #actions>
+            <Button size="small" tier="boring" :label="t(`sandbox.mode.finishedWork.setMyself`)" :loading="switching" @click="setMyself" />
+        </template>
 
         <!-- Daemon-side, not a browser preference, since automation-opened agents (Discord, webhooks, email) finish with no browser present. -->
         <Row icon="download" :title="t(`sandbox.words.landFinishedWorkAutomatically`)">
@@ -189,12 +179,7 @@ const setDestination = (value: string): void => patch({ backupDestination: value
                 />
             </template>
             <template #control>
-                <SegmentedControl
-                    :model-value="destination"
-                    :options="DESTINATIONS"
-                    data-backup-destination
-                    @update:model-value="setDestination"
-                />
+                <SegmentedControl :model-value="destination" :options="DESTINATIONS" data-backup-destination @update:model-value="setDestination" />
             </template>
         </Row>
 

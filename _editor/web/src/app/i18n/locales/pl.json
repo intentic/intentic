@@ -13155,7 +13155,6 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automatycznie",
-                "note": "Ten sandbox działa automatycznie: sam scala, zapisuje i wysyła gotową pracę, wciąga zmiany zrobione gdzie indziej i zapisuje twoje własne zmiany po chwili spokoju.",
                 "setMyself": "Ustaw samodzielnie"
             },
             "handsOff": {

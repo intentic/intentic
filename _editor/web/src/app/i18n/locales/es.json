@@ -14126,7 +14126,6 @@
         "mode": {
             "finishedWork": {
                 "byItself": "Automático",
-                "note": "Este sandbox funciona en automático: incorpora, guarda y respalda el trabajo terminado por sí solo, trae los cambios hechos en otro sitio y guarda tus propias ediciones tras un momento de calma.",
                 "setMyself": "Ajustarlo yo"
             },
             "handsOff": {

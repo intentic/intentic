@@ -14126,8 +14126,7 @@
         "mode": {
             "finishedWork": {
                 "byItself": "By itself",
-                "note": "This sandbox runs hands-off, so it lands, saves and backs up finished work by itself, brings in changes made elsewhere, and saves your own edits after a quiet moment.",
-                "setMyself": "Set these myself"
+                "setMyself": "Set myself"
             },
             "handsOff": {
                 "note": "Hands-off: ships by itself",
