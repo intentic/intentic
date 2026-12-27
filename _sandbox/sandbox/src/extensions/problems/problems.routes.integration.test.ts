@@ -102,6 +102,9 @@ const daemon = async () => {
     return { svc, app, specs, press, history, backend, stop };
 };
 
+// Who is on the board, whatever the order: `ids` runs by last write, and an earlier test's turn still settling moves its own.
+const agentsOf = (svc: Services): string[] => svc.agents.ids().toSorted();
+
 let world: Awaited<ReturnType<typeof daemon>>;
 beforeAll(async () => {
     world = await daemon();
@@ -158,7 +161,7 @@ test("an extension that did not declare POST /agent puts no agent on anything, b
         throw new Error("the undeclared extension did not install");
     }
     const token = backend.grantFor(quiet);
-    const before = svc.agents.ids();
+    const before = agentsOf(svc);
     expect(await press("dev@example.com", { id: "never" }, "acme.quiet")).toBeUndefined();
     const at = (door: string, body: object) => app.request(`http://sandbox.test/extension/problems/${door}`, { method: "POST", headers: { [EXTENSION_TOKEN_HEADER]: token, "content-type": "application/json" }, body: JSON.stringify(body) });
     // Neither one it asks for, nor one it says is owed.
@@ -167,7 +170,7 @@ test("an extension that did not declare POST /agent puts no agent on anything, b
     }
     // Anybody else's credential is no extension's.
     expect((await app.request("http://sandbox.test/extension/problems/owed", { method: "POST", headers: { authorization: "Bearer dev@example.com", "content-type": "application/json" }, body: `{"job":"nightly-fix"}` })).status).toBe(403);
-    expect(svc.agents.ids()).toEqual(before);
+    expect(agentsOf(svc)).toEqual(before);
 });
 
 test("what the backend is owed an agent on starts as the extension, on its job's setup, marked as nobody's press; asked again it starts nothing more", async () => {
@@ -181,7 +184,7 @@ test("what the backend is owed an agent on starts as the extension, on its job's
     expect(entry?.identity).toMatchObject({ extension: { id: "acme.nightly", job: "nightly-fix" } });
     expect(entry?.social.owner).toBeUndefined();
     expect((await extensionConversations(history))["flaky"]).toEqual({ extension: "acme.nightly", at: expect.any(Number), unasked: true });
-    const before = svc.agents.ids();
+    const before = agentsOf(svc);
     await problems.pass();
-    expect(svc.agents.ids()).toEqual(before);
+    expect(agentsOf(svc)).toEqual(before);
 });
