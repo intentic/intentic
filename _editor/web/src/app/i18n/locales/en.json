@@ -5222,7 +5222,6 @@
         },
         "turnBreak": {
             "anotherAccount": "another account",
-            "backWhen": "back {when}",
             "flaggedStatus": "Stopped by the model's safeguards before any work",
             "flaggedStatusKept": "Stopped by the model's safeguards · work kept",
             "goesAt": "Goes by itself {when}",
@@ -5274,7 +5273,7 @@
             "waitMemoryKillNote": "Nothing is sent for you. The killed turn waits here until somebody presses Continue.",
             "goesWhenRoom": "Goes by itself once memory frees up",
             "allowanceBack": "allowance back {when}",
-            "waitsForPress": "only Continue carries it on"
+            "waitsForPress": "waits for you"
         },
         "words": {
             "connectAModel": "Connect a model",

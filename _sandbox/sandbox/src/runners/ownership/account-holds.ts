@@ -2,7 +2,7 @@
    credential door. It no longer holds the token here against rotation: the runner's gateway sends the token last lent
    in place of the one its turn started with, and asks the re-mint door for its successor once the API refuses it
    (privacy/gateway/current-credential.ts). What is kept is the token last lent to each runner per account, which a turn
-   refused there anyway was holding, for the auth re-run to supersede (held-turns/remote-failure.ts). */
+   refused there anyway was holding, for the auth re-run to supersede (agent/run/settle/runner-failure.ts). */
 
 // The access token last lent, per runner and account.
 const lent = new Map<string, string>();

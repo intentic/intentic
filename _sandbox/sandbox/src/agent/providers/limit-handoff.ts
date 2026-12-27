@@ -11,6 +11,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { TranscriptRow, TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../composition.js";
+import { worktreeOf } from "../../conversations/registry/agents-store.js";
 import { opt } from "../../opt.js";
 import { estimateCopy, readSessionChain, writeSessionCopy } from "./claude/claude-session-copy.js";
 import type { AgentExecutionContext } from "../../workload/agent-execution.js";
@@ -63,6 +64,11 @@ export const handoffOfferOf = async (
 ): Promise<HandoffOffer | undefined> => {
     if (!params.ran) {
         return params.kept;
+    }
+    // A runner keeps the session its conversation runs in, and the copy and the summary are made here as a turn is
+    // prepared: its held turn goes on in that session, the one way there is.
+    if (worktreeOf(services.agents.entry(params.turn.conversationId))?.runner !== undefined) {
+        return undefined;
     }
     const settings = await services.sandboxSettings.get();
     const carries = params.sessionId !== undefined;

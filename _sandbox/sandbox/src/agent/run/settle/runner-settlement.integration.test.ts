@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -11,9 +12,13 @@ import { testConfig } from "../../../env.config.testing.js";
 import { collect } from "../../../harness/route-client.testing.js";
 import { gitOut, realCheckout } from "../../../harness/route-fakes.testing.js";
 import { recordingTurnStores, services } from "../../../harness/route-services.testing.js";
+import type { RunnerClient } from "../../../runners/runner-peer.js";
+import { lentToRunner } from "../../../runners/ownership/account-holds.js";
 import { COMMAND_RUNS_FILE } from "../../../logs/log-files.js";
 import type { CommandRunLine } from "../../../logs/command-runs-log.js";
 import { logsRoot } from "../../../seams/logs-root.js";
+import type { ConversationTurn } from "../../../seams/turn-starter.js";
+import { recordProviderSuccess } from "../../../usage/serviceability/provider-health.js";
 import { streamAgent } from "../stream-agent.js";
 
 // A runner turn settled on the parent: the parent's own path (streamAgent through the runner placement), with only the
@@ -55,7 +60,7 @@ afterEach(async () => {
 });
 
 // The parent's services, every turn record caught, its history (where the command record goes) in a folder of its own.
-const parent = async (id: string) => {
+const parent = async (id: string, extra: Parameters<typeof services>[0] = {}) => {
     const made = await realCheckout(id);
     const historyRoot = await mkdtemp(join(tmpdir(), "runner-settle-history-"));
     tempDirs.push(made.root, historyRoot);
@@ -66,6 +71,7 @@ const parent = async (id: string) => {
         git: { sync: async () => ({ status: "current" }) },
         agentWorktrees: made.worktrees,
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
+        ...extra,
     });
     return { s, writes: recorded.writes, historyRoot };
 };
@@ -169,20 +175,6 @@ test("a turn the runner never took settles nothing on the parent", async () => {
     expect(s.agents.entry("runner-never-ran")?.proof).toBeUndefined();
 });
 
-// A failure's hold is decided where the runner's frame arrives (remote-failure.ts); the settle holds nothing and does
-// not reset the stop ladder, while the ledger still files the failed turn.
-test("a runner turn that failed is filed as an error, with the hold left to the relay", async () => {
-    const { writes } = await settled("runner-failed", [
-        { kind: "session", sessionId: "s-f", account: "lent" },
-        { kind: "delta", text: "starting" },
-        { kind: "error", code: "provider-outage", message: "the provider is down" },
-        { kind: "done" },
-    ]);
-
-    expect(writes.usage).toMatchObject([{ outcome: "error", errorCode: "provider-outage", account: "lent", conversationId: "runner-failed" }]);
-    expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
-});
-
 // A runner turn cut before its result (the runner restarted, its Docker engine died, it never came back) relays no
 // usage frame: what its requests counted, relayed as they counted it, is what it is booked at (runner-spend.ts).
 test("a runner turn cut before its result books what its requests counted, on its ledger row and its conversation's totals", async () => {
@@ -218,4 +210,173 @@ test.each([
 ] as const)("a file a runner turn wrote through the shell reads as %s", async (_as, commands, delivers, row) => {
     const { writes } = await settled("runner-shell", [{ kind: "session", sessionId: "s-sh", account: "lent" }, { kind: "delta", text: "rewriting" }, ...commands, { kind: "done" }], delivers);
     expect(writes.usage).toMatchObject([row]);
+});
+
+/* A RUNNER'S FAILED TURN IS DECIDED HERE AS A LOCAL ONE IS (runner-failure.ts): held, filed and carried on by this
+   sandbox, on what it knows, whatever the runner said it would do. */
+
+const RESETS_AT = Math.floor(Date.now() / 1000) + 3_600;
+const session: AgentEvent = { kind: "session", sessionId: "s-r", account: "lent" };
+const worked: AgentEvent = { kind: "delta", text: "working" };
+
+afterEach(() => {
+    // The outage breaker is one clock per provider for the whole process.
+    recordProviderSuccess("claude");
+});
+
+// One runner turn that failed: the frame passed on, what the conversation holds after it, what was filed, and the runs
+// ended on the runner. `lent` is the account whose token the credential door lent it, as it does before the turn's first request.
+const failedThere = async (
+    conversationId: string,
+    frames: readonly AgentEvent[],
+    asked: Partial<ConversationTurn> = {},
+    { settings = {}, lent = "lent" }: { readonly settings?: object; readonly lent?: string } = {},
+) => {
+    lentToRunner("r-1", lent, "token-lent");
+    const interrupted: string[] = [];
+    const made = await parent(conversationId, {
+        sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false, ...settings }) },
+        runnerHub: unstubbed<Services["runnerHub"]>("runnerHub", {
+            client: () =>
+                unstubbed<RunnerClient>("runner", {
+                    interrupt: async (ended: { readonly conversationId: string }) => {
+                        interrupted.push(ended.conversationId);
+                        return { ok: true };
+                    },
+                }),
+        }),
+    });
+    const turn = async (relays: readonly AgentEvent[], input: Partial<ConversationTurn>): Promise<AgentEvent[]> => {
+        relayed = relays;
+        delivered = {};
+        return collect(streamAgent(made.s, { prompt: "go", conversationId, placement: { kind: "runner", id: "r-1" }, ...input }, undefined));
+    };
+    const heard = await turn([...frames, { kind: "done" }], asked);
+    const held = () => made.s.conversations.state(conversationId)?.resume.held;
+    return { ...made, turn, held, interrupted, error: heard.find((frame) => frame.kind === "error") };
+};
+
+const limited: AgentEvent = { kind: "error", code: "rate_limit", message: "Claude usage limit reached.", account: "lent" };
+const spent: AgentEvent = { kind: "rate_limit_info", status: "rejected", resetsAt: RESETS_AT, account: "lent" };
+
+// 2026-12-27, bunny-qqdm: six chats met one account's limit in the same minute, and the one on a runner alone was left with
+// nothing booked, nothing held and nothing filed.
+test("a runner turn that met a spent allowance is booked for its reset, and the refusal is filed here", async () => {
+    const { error, held, writes } = await failedThere("runner-limit", [session, worked, spent, limited], { model: "opus" }, { settings: { turnBreaks: { limit: "resend" } } });
+
+    expect(error).toMatchObject({ code: "rate_limit", account: "lent", resetsAt: RESETS_AT, autoResume: "scheduled", nextAt: RESETS_AT, held: { ran: true } });
+    expect(held()).toMatchObject({ reason: "limit", ran: true, sessionId: "s-r", reopensAt: RESETS_AT, input: { prompt: "go", conversationId: "runner-limit" } });
+    expect(writes.providerRefusals).toMatchObject([{ provider: "claude", refusal: { kind: "limit", account: "lent", resetsAt: RESETS_AT } }]);
+    expect(writes.headroomRefreshes).toContainEqual({ scope: { providers: ["claude"], account: "lent" }, maxAgeMs: 0 });
+    expect(writes.usage).toMatchObject([{ outcome: "error", errorCode: "rate_limit", account: "lent" }]);
+});
+
+test("it is held for a press where the answer to a spent allowance is to wait", async () => {
+    const { error, held } = await failedThere("runner-limit-wait", [session, spent, limited], {}, { settings: { turnBreaks: { limit: "wait" } } });
+    expect(error).toMatchObject({ autoResume: "available", held: { ran: false } });
+    expect(error).not.toHaveProperty("nextAt");
+    expect(held()).toMatchObject({ reason: "limit", ran: false });
+});
+
+test("a limit that was the first thing the runner's runtime said is held and settled all the same", async () => {
+    const { held, writes } = await failedThere("runner-limit-first", [{ ...limited, resetsAt: RESETS_AT, held: { ran: false } }]);
+    expect(held()).toMatchObject({ reason: "limit", reopensAt: RESETS_AT });
+    expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
+});
+
+// The session a copy or a summary is made from is the runner's, and nothing here could make either.
+test("its held turn goes on in the runner's session, with no other way offered", async () => {
+    const { error, held } = await failedThere("runner-limit-ways", [session, worked, { kind: "context_usage", tokens: 400_000, contextWindow: 1_000_000 }, spent, limited], {}, {
+        settings: { modelSetups: [{ id: "small", name: "Small", pins: [{ provider: "claude", model: "haiku" }] }], roleSetups: { "handoff-summary": "small" } },
+    });
+    expect(error).toMatchObject({ held: { ran: true, contextTokens: 400_000 } });
+    expect(held()?.handoff).toBeUndefined();
+});
+
+test("new words take the held turn's place, so it is not sent again beside them, and carry the words no model read", async () => {
+    const speaker = { kind: "person", email: "ada@example.com" } as const;
+    const { held, turn, s } = await failedThere("runner-superseded", [session, spent, limited], { prompt: "first", actor: "ada@example.com", speaker });
+    expect(held()).toMatchObject({ reason: "limit", ran: false });
+
+    await turn([session, spent, limited, { kind: "done" }], { prompt: "second", actor: "ada@example.com", speaker });
+    expect(held()?.input.prompt).toBe("first\n\nsecond");
+
+    await turn([session, worked, { kind: "done" }], { prompt: "third", actor: "ada@example.com", speaker });
+    expect(s.conversations.state("runner-superseded")?.resume.held).toBeUndefined();
+});
+
+test("an outage a runner met is retried by this sandbox, whatever the runner had booked for itself", async () => {
+    const { error, held } = await failedThere(
+        "runner-outage",
+        [session, worked, { kind: "error", code: "provider-outage", message: "the provider is down", autoResume: "scheduled", nextAt: 5, retries: { made: 4, max: 5 }, held: { ran: true } }],
+        {},
+        { settings: { turnBreaks: { outage: "retry" } } },
+    );
+    expect(error).toMatchObject({ autoResume: "scheduled", retries: { made: 0 } });
+    expect(error).not.toMatchObject({ nextAt: 5 });
+    expect(held()).toMatchObject({ reason: "outage", ran: true });
+});
+
+test("a runtime that died on the runner climbs this conversation's own stop ladder", async () => {
+    const died: AgentEvent = { kind: "error", message: "The CLI died.", held: { ran: true }, autoResume: "available" };
+    const { error, held } = await failedThere("runner-died", [session, worked, died], {}, { settings: { turnBreaks: { stopped: "retry" } } });
+    expect(error).toMatchObject({ message: "The CLI died.", autoResume: "scheduled", nextAt: expect.any(Number), retries: { made: 0 } });
+    expect(held()).toMatchObject({ reason: "stopped", ran: true });
+});
+
+// The room its hold would wait for is the runner's, and nothing here sees it come free.
+test("a runtime memory killed on the runner waits for a press, in the runner's words", async () => {
+    const killed: AgentEvent = { kind: "error", message: "The CLI was killed (SIGKILL). It ran out of memory.", held: { ran: true, memoryKill: true }, autoResume: "available" };
+    const { error, held } = await failedThere("runner-killed", [session, worked, killed], {}, { settings: { turnBreaks: { stopped: "retry" } } });
+    expect(error).toMatchObject({ message: "The CLI was killed (SIGKILL). It ran out of memory.", autoResume: "available", held: { ran: true, pressOnly: true } });
+    expect(held()).toMatchObject({ reason: "stopped", pressOnly: true });
+    expect(held()?.memoryKill).toBeUndefined();
+});
+
+// Nothing says the turn is over there: a rung of the ladder would send it again beside itself.
+test("the relay's own word that it stopped following a turn holds nothing and books nothing", async () => {
+    const lost: AgentEvent = { kind: "error", message: 'The runner "r-1" keeps dropping this turn\'s stream as soon as it is opened, so this turn stops following it.' };
+    const { error, held, writes } = await failedThere("runner-lost", [session, worked, lost], {}, { settings: { turnBreaks: { stopped: "retry" } } });
+    expect(error).toStrictEqual(lost);
+    expect(held()).toBeUndefined();
+    expect(writes.usage).toMatchObject([{ outcome: "error" }]);
+});
+
+const refusedToken: AgentEvent = { kind: "error", code: "claude-token-refused", account: "lent", message: "Failed to authenticate: OAuth token revoked.", autoResume: "available" };
+
+// 2026-12-08 (sub-noodle-tkpu): the refused run stayed up on the runner for fifteen silent minutes, and the re-run waits
+// for it to be over.
+test("a borrowed Claude token refused on the runner is held for a re-mint, and the run it came from is ended there", async () => {
+    const { error, held, interrupted } = await failedThere("runner-token", [session, worked, refusedToken]);
+    expect(error).toMatchObject({ autoResume: "scheduled" });
+    expect(held()).toMatchObject({ reason: "auth", ran: true, sessionId: "s-r", remint: { account: "lent", refusedToken: "token-lent" } });
+    expect(interrupted).toStrictEqual(["runner-token"]);
+});
+
+test("the re-mint's own re-run is held for another only where it was refused after it ran", async () => {
+    const atOnce = await failedThere("runner-token-again", [session, refusedToken], { resume: "auth" });
+    expect(atOnce.error).not.toHaveProperty("autoResume");
+    expect(atOnce.held()).toBeUndefined();
+    expect(atOnce.interrupted).toStrictEqual([]);
+    const later = await failedThere("runner-token-later", [session, worked, refusedToken], { resume: "auth" });
+    expect(later.held()).toMatchObject({ reason: "auth", ran: true });
+});
+
+const switchedOff: AgentEvent = { kind: "error", code: "claude-not-entitled", account: "lent", message: "Your organization has disabled Claude Code." };
+
+test("a lent account the runner found switched off is marked here", async () => {
+    const { writes } = await failedThere("runner-seat", [session, switchedOff]);
+    expect(writes.seatsRefused).toStrictEqual([{ account: "lent", reason: "Your organization has disabled Claude Code." }]);
+});
+
+// Its credential door out of reach, a runner falls back to a sign-in of its own, which this sandbox does not hold.
+test("a failure on a sign-in of the runner's own files and holds nothing here", async () => {
+    const own = (event: AgentEvent): AgentEvent => ({ ...event, account: "runner-own" }) as AgentEvent;
+    const seat = await failedThere("runner-own-seat", [own(session), own(switchedOff)]);
+    expect([seat.writes.seatsRefused, seat.writes.providerRefusals]).toStrictEqual([[], []]);
+    const limit = await failedThere("runner-own-limit", [own(session), { ...own(limited), autoResume: "scheduled", nextAt: 5 } as AgentEvent]);
+    expect(limit.writes.providerRefusals).toStrictEqual([]);
+    expect(limit.held()).toBeUndefined();
+    expect(limit.error).toMatchObject({ autoResume: "available" });
+    expect(limit.error).not.toHaveProperty("nextAt");
 });

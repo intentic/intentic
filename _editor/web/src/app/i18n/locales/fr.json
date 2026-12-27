@@ -5222,7 +5222,6 @@
         },
         "turnBreak": {
             "anotherAccount": "un autre compte",
-            "backWhen": "de retour {when}",
             "flaggedStatus": "Arrêté par les garde-fous du modèle avant tout travail",
             "flaggedStatusKept": "Arrêté par les garde-fous du modèle · travail conservé",
             "goesAt": "Repart automatiquement {when}",
@@ -5274,7 +5273,7 @@
             "waitMemoryKillNote": "Rien n'est envoyé à votre place. Le tour tué attend ici jusqu'à ce que quelqu'un appuie sur Continuer.",
             "goesWhenRoom": "Repart automatiquement quand la mémoire se libère",
             "allowanceBack": "quota rétabli {when}",
-            "waitsForPress": "seul Continuer le reprend"
+            "waitsForPress": "vous attend"
         },
         "words": {
             "connectAModel": "Connecter un modèle",

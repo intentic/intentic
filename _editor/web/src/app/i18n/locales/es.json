@@ -5222,7 +5222,6 @@
         },
         "turnBreak": {
             "anotherAccount": "otra cuenta",
-            "backWhen": "vuelve {when}",
             "flaggedStatus": "Detenido por las salvaguardas del modelo antes de hacer nada",
             "flaggedStatusKept": "Detenido por las salvaguardas del modelo · trabajo conservado",
             "goesAt": "Se envía solo {when}",
@@ -5274,7 +5273,7 @@
             "waitMemoryKillNote": "No se envía nada por ti. El turno cortado espera aquí hasta que alguien pulse Continuar.",
             "goesWhenRoom": "Se envía solo cuando se libere memoria",
             "allowanceBack": "el cupo vuelve {when}",
-            "waitsForPress": "solo Continuar lo retoma"
+            "waitsForPress": "te espera"
         },
         "words": {
             "connectAModel": "Conectar un modelo",

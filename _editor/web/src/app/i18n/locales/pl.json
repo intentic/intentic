@@ -5356,7 +5356,6 @@
         },
         "turnBreak": {
             "anotherAccount": "inne konto",
-            "backWhen": "odnawia się {when}",
             "flaggedStatus": "Zatrzymane przez zabezpieczenia modelu przed jakąkolwiek pracą",
             "flaggedStatusKept": "Zatrzymane przez zabezpieczenia modelu · praca zachowana",
             "goesAt": "Ruszy sama {when}",
@@ -5408,7 +5407,7 @@
             "waitMemoryKillNote": "Nic nie zostanie wysłane za Ciebie. Przerwana tura czeka tutaj, aż ktoś kliknie Kontynuuj.",
             "goesWhenRoom": "Ruszy sama, gdy zwolni się pamięć",
             "allowanceBack": "limit odnawia się {when}",
-            "waitsForPress": "tylko Kontynuuj go wznowi"
+            "waitsForPress": "czeka na Ciebie"
         },
         "chatWaitingBar": {
             "heldMemory": "Wstrzymane: w sandboxie kończy się pamięć",

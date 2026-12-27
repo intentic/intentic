@@ -1,5 +1,5 @@
 import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
-import { pickUpNext, pickUpOf, pickUpOfChat, pickUpReady, pickUpStatus, pressCost, type PickUp, wakesHeldUntil } from "./pickUp";
+import { pickUpNext, pickUpOf, pickUpOfChat, pickUpReady, pickUpStatus, pressCost, type PickUp, waitsForPress, wakesHeldUntil } from "./pickUp";
 
 const NOW = 1_800_000_000_000;
 
@@ -49,7 +49,7 @@ describe(`pickUpStatus`, () => {
     // what makes the line untrustworthy.
     it(`says whether anything ran, and when the allowance is back`, () => {
         expect(pickUpStatus({ reason: `limit`, held: { ran: true }, readyAt: NOW + 3_600_000 }, NOW)).toBe(
-            `Limit reached · work kept · back about 60 min`,
+            `Limit reached · work kept · allowance back about 60 min`,
         );
         expect(pickUpStatus({ reason: `limit`, held: { ran: false } }, NOW)).toBe(`Limit reached · nothing ran · reset time unknown`);
     });
@@ -69,10 +69,30 @@ describe(`pickUpStatus`, () => {
         );
         expect(pickUpStatus({ reason: `outage` }, NOW, spentUntil)).toBe(`Provider failed · work kept · allowance back about 30 min`);
         expect(pickUpStatus({ reason: `limit`, held: { ran: true }, readyAt: spentUntil }, NOW, spentUntil)).toBe(
-            `Limit reached · work kept · back about 30 min`,
+            `Limit reached · work kept · allowance back about 30 min`,
         );
         // A reopen already passed is a stale reading, said as nothing.
         expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW, NOW - 1)).toBe(`Turn stopped short · work kept`);
+    });
+});
+
+// 2026-12-27, bunny-qqdm: a limit nothing was booked for read "work kept · back about 16 min" and asked nothing, so the
+// minutes were taken for its resend.
+describe(`a spent allowance's turn nothing will send`, () => {
+    const unheld: PickUp = { reason: `limit`, readyAt: NOW + 16 * 60_000 };
+
+    it(`says it waits for the reader, and promises nothing whatever the answer`, () => {
+        expect(waitsForPress(unheld)).toBe(true);
+        expect(pickUpStatus(unheld, NOW)).toBe(`Limit reached · work kept · allowance back about 16 min · waits for you`);
+        expect(pickUpNext(unheld, `resend`, NOW)).toBeUndefined();
+    });
+
+    it(`is not one the sandbox holds, whose question says what comes next, nor one it booked`, () => {
+        for (const going of [{ ...unheld, held: { ran: true } }, { ...unheld, booked: true }] as const) {
+            expect(waitsForPress(going)).toBe(false);
+            expect(pickUpStatus(going, NOW)).toBe(`Limit reached · work kept · allowance back about 16 min`);
+            expect(pickUpNext(going, `resend`, NOW)).toBe(`Goes by itself about 16 min`);
+        }
     });
 });
 
@@ -80,7 +100,7 @@ describe(`pickUpNext`, () => {
     // The whole point of one question with one answer: `wait` shows no countdown at all, so a card can never carry a
     // clock for an automation nobody armed.
     it(`says nothing while the answer is to wait`, () => {
-        expect(pickUpNext({ reason: `limit`, readyAt: NOW + 3_600_000 }, `wait`, NOW)).toBeUndefined();
+        expect(pickUpNext({ reason: `limit`, held: { ran: true }, readyAt: NOW + 3_600_000 }, `wait`, NOW)).toBeUndefined();
     });
 
     // The defect behind "I chose keep trying and nothing happened": a spent ladder books nothing, and a line promising
@@ -96,14 +116,14 @@ describe(`pickUpNext`, () => {
         expect(pickUpNext({ reason: `limit`, held: { ran: false } }, `resend`, NOW)).toBe(
             `Nothing resends it by itself: the provider gave no reset time. Continue tries again.`,
         );
-        expect(pickUpNext({ reason: `limit`, readyAt: NOW - 1 }, `resend`, NOW)).toBe(`Goes by itself shortly`);
+        expect(pickUpNext({ reason: `limit`, held: { ran: false }, readyAt: NOW - 1 }, `resend`, NOW)).toBe(`Goes by itself shortly`);
     });
 
     // The daemon's pass goes later than the reset where the account it goes on is still spent then: the line names the
     // pass's instant, and one already due, or never named, goes on the next pass rather than never.
     it(`names a booked limit's own instant over the reset, and a due or unnamed one as shortly`, () => {
         const booked = { reason: `limit`, readyAt: NOW + 3_600_000, nextAt: NOW + 2 * 3_600_000, booked: true, held: { ran: true } } as const;
-        expect(pickUpNext(booked, `resend`, NOW)).toBe(pickUpNext({ reason: `limit`, readyAt: NOW + 2 * 3_600_000 }, `resend`, NOW));
+        expect(pickUpNext(booked, `resend`, NOW)).toBe(pickUpNext({ reason: `limit`, held: { ran: true }, readyAt: NOW + 2 * 3_600_000 }, `resend`, NOW));
         expect(pickUpNext({ ...booked, readyAt: NOW - 60_000, nextAt: NOW - 1 }, `resend`, NOW)).toBe(`Goes by itself shortly`);
         expect(pickUpNext({ reason: `limit`, booked: true, held: { ran: true } }, `resend`, NOW)).toBe(`Goes by itself shortly`);
     });
@@ -164,7 +184,8 @@ describe(`wakesHeldUntil`, () => {
 describe(`a stop held for a press alone`, () => {
     const pressOnly: PickUp = { reason: `stopped`, held: { ran: true, pressOnly: true } };
 
-    it(`says nothing goes by itself, whatever the answer`, () => {
+    it(`says it waits for the reader, and nothing goes by itself whatever the answer`, () => {
+        expect(pickUpStatus(pressOnly, NOW)).toBe(`Turn stopped short · work kept · waits for you`);
         for (const policy of [`wait`, `retry`, `resend`, `move`] as const) {
             expect(pickUpNext(pressOnly, policy, NOW)).toBeUndefined();
             expect(pickUpNext({ ...pressOnly, retries: { made: 1, max: 3 }, nextAt: NOW + 15_000 }, policy, NOW)).toBeUndefined();

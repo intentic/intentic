@@ -155,8 +155,13 @@ export const wakesHeldUntil = (pickUp: PickUp | undefined, waiting: readonly Que
 // Past this, a wall-clock time reads better than a countdown nobody can act on; under it, the relative wait wins.
 const CLOCK_FROM_MS = 90 * 60 * 1_000;
 
-/** A stopped turn held for a press alone (HeldTurn.pressOnly): no answer to the stop's question would ever send it. */
-export const pressOnlyStop = (pickUp: PickUp | undefined): boolean => pickUp?.reason === `stopped` && pickUp.held?.pressOnly === true;
+/**
+ * A turn only a press sends again, so no answer to its wall's question would and none is asked: a stop held for one
+ * (HeldTurn.pressOnly), or a spent allowance's turn the sandbox holds nothing of and booked nothing for. That one read
+ * "back about 16 min" alone, which was taken for when it goes again.
+ */
+export const waitsForPress = (pickUp: PickUp | undefined): boolean =>
+    (pickUp?.reason === `stopped` && pickUp.held?.pressOnly === true) || (pickUp?.reason === `limit` && pickUp.held === undefined && pickUp.booked !== true);
 
 /**
  * A stopped turn memory killed (HeldTurn.memoryKill): the wall whose question it is asked is `memoryKill`, not the
@@ -221,6 +226,13 @@ const survived = (pickUp: PickUp): boolean => pickUp.held?.ran !== false;
 const retriedSoFar = (pickUp: PickUp): string =>
     pickUp.retries === undefined || pickUp.retries.made === 0 ? `` : ` · ${t(`chat.turnBreak.retriedOf`, { ...pickUp.retries })}`;
 
+// Nothing carries it on by itself, which the line says rather than leaving a reader to wait for it.
+const pressed = (pickUp: PickUp): string => (waitsForPress(pickUp) ? ` · ${t(`chat.turnBreak.waitsForPress`)}` : ``);
+
+// When a spent allowance is back, in the same words for the wall that stopped the turn and the one in its way now.
+const allowanceBack = (at: number | undefined, now: number): string =>
+    at === undefined || at <= now ? `` : ` · ${t(`chat.turnBreak.allowanceBack`, { when: pickUpWhen(at, now) })}`;
+
 /**
  * `spentUntil` is when the account the press would run on reopens (ms), while it reads spent with that still ahead: the
  * wall actually in the way now, whatever stopped the turn. A limit ending already says its own reopen; any other ending
@@ -230,9 +242,7 @@ export const pickUpStatus = (pickUp: PickUp, now: number = Date.now(), spentUnti
     if (pickUp.reason === `limit`) {
         return limitStatus(pickUp, now);
     }
-    const spent =
-        spentUntil === undefined || spentUntil <= now ? `` : ` · ${t(`chat.turnBreak.allowanceBack`, { when: pickUpWhen(spentUntil, now) })}`;
-    return `${originStatus(pickUp)}${spent}`;
+    return `${originStatus(pickUp)}${allowanceBack(spentUntil, now)}`;
 };
 
 // What happened, for every ending but a spent allowance.
@@ -243,30 +253,23 @@ const originStatus = (pickUp: PickUp): string => {
     if (pickUp.reason === `outage`) {
         return `${t(`chat.turnBreak.outageStatus`)}${retriedSoFar(pickUp)}`;
     }
-    // Held for a press alone: nothing carries it on by itself, which the line says rather than leaving a reader to wait.
-    const pressed = pressOnlyStop(pickUp) ? ` · ${t(`chat.turnBreak.waitsForPress`)}` : ``;
     // A stop memory killed says so: "stopped short" read as a hung runtime or a crash, beside the memory kill's own
     // question and its "once memory frees up", and left the reader to work out that memory was the cause. Its count is
     // the memory kill's re-runs (memory-death.ts), so the same suffixes follow it.
     const head = memoryKilled(pickUp) ? t(`chat.turnBreak.memoryKillStatus`) : t(`chat.turnBreak.stoppedStatus`);
-    return `${head}${retriedSoFar(pickUp)}${pressed}`;
+    return `${head}${retriedSoFar(pickUp)}${pressed(pickUp)}`;
 };
 
 // Limit reached comes in two shapes: work kept (hit mid-flight) or nothing ran (spent before the first request);
-// claiming survival for both undermines trust in this line. The reset instant is stated, not promised ("back", not "not
-// before"): it's the provider's own guess and is routinely wrong in the useful direction, which is why a press stays
-// live ahead of it.
+// claiming survival for both undermines trust in this line. The reset instant is stated, not promised ("allowance back",
+// not "not before"): it's the provider's own guess and is routinely wrong in the useful direction, which is why a press
+// stays live ahead of it.
 const limitStatus = (pickUp: PickUp, now: number): string => {
     const head = survived(pickUp) ? t(`chat.turnBreak.limitStatusKept`) : t(`chat.turnBreak.limitStatusRefused`);
     // No instant published (Z.ai, Grok, Cursor) is said as such, rather than left for "shortly" to imply one.
-    const due =
-        pickUp.readyAt === undefined
-            ? ` · ${t(`chat.turnBreak.resetUnknown`)}`
-            : pickUp.readyAt <= now
-              ? ``
-              : ` · ${t(`chat.turnBreak.backWhen`, { when: pickUpWhen(pickUp.readyAt, now) })}`;
+    const due = pickUp.readyAt === undefined ? ` · ${t(`chat.turnBreak.resetUnknown`)}` : allowanceBack(pickUp.readyAt, now);
     const resting = pickUpCooling(pickUp, now) ? ` · ${t(`chat.turnBreak.coolingDown`)}` : ``;
-    return `${head}${due}${resting}`;
+    return `${head}${due}${resting}${pressed(pickUp)}`;
 };
 
 /**
@@ -280,8 +283,8 @@ export const pickUpNext = (pickUp: PickUp, policy: TurnBreakPolicy, now: number 
         const account = provider === undefined ? undefined : accountName(provider, pickUp.held.moving);
         return account === undefined ? t(`chat.turnBreak.movingNowAnother`) : t(`chat.turnBreak.movingNow`, { account });
     }
-    // Held for a press alone, nothing goes by itself whatever the answer says.
-    if (policy === `wait` || pressOnlyStop(pickUp)) {
+    // Only a press sends it: nothing goes by itself, whatever the answer says.
+    if (policy === `wait` || waitsForPress(pickUp)) {
         return undefined;
     }
     // A memory kill goes once memory has stayed free, which has no instant to name, and climbs no ladder: its re-runs are

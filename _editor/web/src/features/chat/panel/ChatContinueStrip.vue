@@ -15,7 +15,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { fallbackAccount, fallbackLabel, heldOffer } from "../session/limitFallback";
 import { askLimitReset, claimAndContinue, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../session/limitReset";
-import { type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
+import { type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pressCost, waitsForPress } from "../../../models/conversations/endings/pickUp";
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
 import type { ReopenPress } from "../composer/composerIntent";
 import { handoffLine } from "../../../models/conversations/endings/handoffChoice";
@@ -241,13 +241,13 @@ const fallback = heldOffer(() => continuing.value, () =>
 const outdated = computed(() => allowanceWall.value && accountsOutdated.value && accounts.value.length > 1);
 
 // The one question, asked through the control every wall shares (TurnBreakQuestion): a flagged turn has none, since the
-// person picks each time, nor a stop held for a press alone (pickUp.ts pressOnlyStop), which no answer would send. A stop
+// person picks each time, nor a turn only a press sends again (pickUp.ts waitsForPress), which no answer would. A stop
 // memory killed is asked the memory kill's question (pickUp.ts memoryKilled), the one its hold goes by. On a spent account
 // it is asked only where its answer is the appointment (a held limit turn): a ladder's or an outage's tries could only be
 // refused before the reopen, and the composer's press books the continuation.
 const breakWall = computed((): TurnBreak | undefined => {
     const wall = ending.value;
-    if (wall === undefined || !isTurnBreak(wall) || pressOnlyStop(pickUp.value)) {
+    if (wall === undefined || !isTurnBreak(wall) || waitsForPress(pickUp.value)) {
         return undefined;
     }
     if (spent.value && props.atReopen !== `arm` && props.atReopen !== `armed`) {

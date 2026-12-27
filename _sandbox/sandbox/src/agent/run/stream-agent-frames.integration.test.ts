@@ -84,9 +84,9 @@ const groups: AllowanceGroup[] = allowanceGroups([{ group: { id: PLAN_GROUP, gat
 
 
 // The error frame a turn ended on, what it held for a resume, and every store it wrote.
-const failedTurn = async (frames: readonly AgentEvent[], input: ConversationTurn) => {
+const failedTurn = async (frames: readonly AgentEvent[], input: ConversationTurn, extra: Parameters<typeof turnServices>[1] = {}) => {
     resumes.length = 0;
-    const { services: s, writes } = turnServices(scripted(frames));
+    const { services: s, writes } = turnServices(scripted(frames), extra);
     const heard = await collect(streamAgent(s, input, undefined));
     expect(heard.at(-1)).toStrictEqual({ kind: "done" });
     const held = resumes.flatMap(({ event }) => (event.kind === "turn-held" ? [event.held] : []));
@@ -212,6 +212,21 @@ test("a re-mint's own re-run is held for another only where it was refused after
     const later = await failedTurn(refusedToken({ kind: "delta", text: "hours of work" }), input);
     expect(later.error).toMatchObject({ autoResume: "scheduled" });
     expect(later.held).toMatchObject([{ reason: "auth", ran: true, remint: { account: "default" } }]);
+});
+
+// What becomes of the turn is its parent's to say (settle/runner-failure.ts): a runner that booked it too ran it twice.
+test("a runner relays what went wrong in the words it was met in, and holds and promises nothing", async () => {
+    const parent = { runnerParent: { current: { resolve: async () => ({ ok: true as const, credentials: { oauthToken: "lent", account: "home" } }) } } };
+    const met = async (failure: AgentEvent) => {
+        const { error, held } = await failedTurn([{ kind: "session", sessionId: "s-there" }, { kind: "delta", text: "working" }, failure, { kind: "done" }], { prompt: "go", conversationId: "frames-runner" }, parent);
+        expect(held).toStrictEqual([]);
+        expect(error).not.toMatchObject({ autoResume: "scheduled" });
+        return error;
+    };
+    expect(await met({ kind: "error", code: "rate_limit", message: "Claude usage limit reached." })).toMatchObject({ code: "rate_limit", message: "Claude usage limit reached.", account: "home", held: { ran: true } });
+    // Here a fresh session would be promised in the message; the parent adds that clause once it has booked one.
+    expect(await met({ kind: "error", code: "context-overflow", message: "Prompt is too long." })).toMatchObject({ code: "context-overflow", message: "Prompt is too long.", held: { ran: true } });
+    expect(await met({ kind: "error", message: "the process died" })).toMatchObject({ message: "the process died", held: { ran: true } });
 });
 
 test("a turn that ends with nothing to show gets its failure synthesized ahead of done, and is held like any stopped turn", async () => {

@@ -5222,7 +5222,6 @@
         },
         "turnBreak": {
             "anotherAccount": "ein anderes Konto",
-            "backWhen": "zurück {when}",
             "flaggedStatus": "Von den Schutzmechanismen des Modells gestoppt, bevor Arbeit anfiel",
             "flaggedStatusKept": "Von den Schutzmechanismen des Modells gestoppt · Arbeit behalten",
             "goesAt": "Geht {when} von selbst los",
@@ -5274,7 +5273,7 @@
             "waitMemoryKillNote": "Für Sie wird nichts gesendet. Der beendete Zug wartet hier, bis jemand „Fortsetzen“ drückt.",
             "goesWhenRoom": "Geht von selbst los, sobald Speicher frei wird",
             "allowanceBack": "Kontingent zurück {when}",
-            "waitsForPress": "nur „Fortsetzen“ setzt ihn fort"
+            "waitsForPress": "wartet auf Sie"
         },
         "words": {
             "connectAModel": "Modell verbinden",

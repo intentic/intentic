@@ -7,6 +7,7 @@ import { accountRefusal, routedInput, routeWarnings } from "../decide/turn-decis
 import { accountRouteFor } from "../decide/turn-facts.js";
 import { refusalFrame } from "../frames/error-frames.js";
 import { dispatchSettled } from "../settle/runner-settlement.js";
+import { replaceHeld, withUnsentWords } from "../turn/holds/handoff-way.js";
 import { moveConversation } from "../turn/turn-plan.js";
 
 /* A RUNNER'S TURN IS ROUTED TO ITS ACCOUNT HERE, BEFORE IT IS SENT. A local turn is moved off an account that cannot serve
@@ -46,7 +47,9 @@ export const runnerAccountRoute = async (services: Services, input: RoutedTurn):
 
 /**
  * A runner's turn sent on the account its route lands on and settled here (runner-settlement.ts dispatchSettled), or
- * refused before anything is sent, with the frame a local turn's planning refusal draws.
+ * refused before anything is sent, with the frame a local turn's planning refusal draws. It takes the place of whatever
+ * its conversation held, as any turn that begins does (handoff-way.ts replaceHeld), or the hold would send its own turn
+ * again beside this one.
  */
 export async function* dispatchAccountRouted(
     services: Services,
@@ -55,11 +58,12 @@ export async function* dispatchAccountRouted(
     worktree: ConversationWorktree,
     signal: AbortSignal | undefined,
 ): AsyncGenerator<AgentEvent> {
-    const routed = await runnerAccountRoute(services, input);
+    const replaced = replaceHeld(services, input);
+    const routed = await runnerAccountRoute(services, withUnsentWords(input, replaced.held));
     if (!routed.ok) {
         yield refusalFrame(routed, input.unattended === true);
         yield { kind: "done" };
         return;
     }
-    yield* dispatchSettled(services, routed.input, runner, worktree, signal);
+    yield* dispatchSettled(services, routed.input, runner, worktree, replaced, signal);
 }

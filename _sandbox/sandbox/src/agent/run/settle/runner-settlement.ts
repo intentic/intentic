@@ -12,11 +12,13 @@ import { isSpawnedChild } from "../../subagents/children.js";
 import { composeReach, type ReachFrames } from "../../verification/agent-reach.js";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
-import { remoteFailuresHere } from "../../../runners/held-turns/remote-failure.js";
 import type { DispatchServices } from "../../../runners/runner-dispatch.js";
 import { dispatchToRunner } from "../placement/runner-child-note.js";
+import type { ErrorFrame } from "../frames/classify-failure.js";
 import { recordFrame, settleAnswered, type TurnActivity, turnActivity } from "../frames/frame-effects.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
+import { carriedOffOf, keptHandoffOf, type Replaced } from "../turn/holds/handoff-way.js";
+import { runnerFailure } from "./runner-failure.js";
 import { openRunnerSpend, runnerSpend } from "./runner-spend.js";
 import { performSettlement } from "./settle-turn.js";
 import { type MirrorEdits, mirrorEdits } from "./mirror-edits.js";
@@ -29,12 +31,13 @@ import { SETTLE_MAX_AGE_MS, type SettlementPlan, settleProvenTurn } from "./turn
    went. Now the relayed stream goes through the same folds and recorders a local turn's does (frame-effects.ts,
    turn-settlement.ts, settle-turn.ts), into this sandbox's stores, under the account the runner stamped on its frames,
    which is the one this sandbox lent it (runner-credentials.routes.ts), so it lands on the same books a local turn on
-   that account would. What its streams counted that no usage frame accounted for, a turn the runner lost before its
+   that account would. A failure among them is decided here as a local one is (runner-failure.ts), so what it files and
+   what it holds are this sandbox's too. What its streams counted that no usage frame accounted for, a turn the runner lost before its
    result, goes on as one owed usage frame of its own (runner-spend.ts).
 
    A code file a command wrote is read off the mirror once the runner delivered its branch (mirror-edits.ts). What only
    the runner could read is left out rather than guessed: the installs and clones it left on the runner's disk, and live writes there, which are the runner's own shared state, not this
-   sandbox's. A failure's refusal records stay the runner's too. A dispatch the runner never ran (offline, its sync
+   sandbox's. A dispatch the runner never ran (offline, its sync
    failed) settles nothing, as a turn refused before it starts settles nothing here. */
 
 // The account a frame was stamped with, on the kinds the runner stamps (frame-decorators.ts ATTRIBUTED).
@@ -72,17 +75,15 @@ const RUNTIME_FRAMES: ReadonlySet<AgentEvent["kind"]> = new Set<AgentEvent["kind
 ]);
 const ranThere = (event: AgentEvent): boolean => RUNTIME_FRAMES.has(event.kind);
 
-// The local plan, recut for a turn whose request and holds are not this sandbox's. A failure's hold is decided where
-// its frame arrives (runners/held-turns/remote-failure.ts), so the plan holds nothing and resets the stop ladder only
-// for a turn that did not fail. The allowance is re-read through the headroom sweep for the account the runner was
-// lent, since the token it spent was minted here and never travels back.
-const runnerPlanOf = (plan: SettlementPlan, turn: { readonly provider: string; readonly account: string | undefined; readonly failed: boolean; readonly aborted: boolean }): SettlementPlan => {
+// The local plan, recut for a turn whose request was built elsewhere: the allowance is re-read through the headroom sweep
+// for the account the runner was lent, since the token it spent was minted here and never travels back.
+const runnerPlanOf = (plan: SettlementPlan, turn: { readonly provider: string; readonly account: string | undefined; readonly aborted: boolean }): SettlementPlan => {
     const routed = KeyedProviderSchema.safeParse(turn.provider).success;
     const headroomRefresh =
         routed || turn.account === undefined || turn.aborted
             ? plan.headroomRefresh
             : { scope: { providers: [plan.usage.provider], account: turn.account }, maxAgeMs: SETTLE_MAX_AGE_MS };
-    return { ...plan, hold: turn.failed ? undefined : plan.hold, headroomRefresh };
+    return { ...plan, headroomRefresh };
 };
 
 // Where the runner's work went, as far as its frames say: what it pushed. Its live writes and stranded clones are on
@@ -92,11 +93,12 @@ const noteRunnerReach = (deps: Pick<Services, "conversations">, conversationId: 
     deps.conversations.send(conversationId, { kind: "reach-noted", reach });
 };
 
-/** The runner's relayed frames, passed on unchanged, each folded and recorded as a local turn's are, and the turn settled
- *  here once they end. `root` is the tree as the runner's agent saw it, which its tool calls name paths under. */
+/** The runner's relayed frames, each folded and recorded as a local turn's are, its failures decided here, and the turn
+ *  settled once they end. `root` is the tree as the runner's agent saw it, which its tool calls name paths under. */
 async function* settledOnParent(
     services: Services,
-    input: RoutedTurn,
+    // The turn, the runner it was sent to, and the held turn it took the place of (replaceHeld).
+    { input, runner, replaced }: { readonly input: RoutedTurn; readonly runner: string; readonly replaced: Replaced },
     root: string,
     mirror: MirrorEdits,
     frames: AsyncIterable<AgentEvent>,
@@ -126,7 +128,8 @@ async function* settledOnParent(
         const answeredAt = folded.note(event);
         account = accountOf(event) ?? account;
         model = event.kind === "init" ? event.model : model;
-        if (!ran && !ranThere(event)) {
+        // A failure held is a turn to settle even where its refusal was all the runtime said.
+        if (!ran && !ranThere(event) && folded.readings().held === undefined) {
             return;
         }
         if (!ran) {
@@ -137,15 +140,32 @@ async function* settledOnParent(
         settleAnswered(services, provider, account, model, answeredAt);
         recordFrame(services, event, { provider, account, record });
     };
+    // A failure as it goes on, decided before it is noted: the hold it leaves is what says there was a turn to settle.
+    const failedOn = (event: ErrorFrame): Promise<ErrorFrame> =>
+        runnerFailure(services, runner, event, {
+            input,
+            turnId,
+            run: run?.id,
+            provider,
+            model,
+            account,
+            attribution: attribution(),
+            frames: folded,
+            carriedOff: carriedOffOf(input, replaced.held),
+            keptHandoff: keptHandoffOf(replaced),
+        });
     try {
         await mirror.open();
         for await (const relayed of frames) {
             for (const event of spend.pass(relayed)) {
                 // A stopped turn's failure is no failure, as at a local turn's door (stream-agent.ts).
-                if (!(event.kind === "error" && aborted())) {
-                    noteFrame(event);
+                if (event.kind === "error" && aborted()) {
+                    yield event;
+                    continue;
                 }
-                yield event;
+                const onward = event.kind === "error" ? await failedOn(event) : event;
+                noteFrame(event);
+                yield onward;
             }
         }
         // A relay that ended without its `done` still owes what its streams counted.
@@ -179,7 +199,7 @@ async function* settledOnParent(
                 frames: folded,
                 startedAt,
             });
-            const settlement = runnerPlanOf(plan, { provider, account, failed: folded.readings().failure !== undefined, aborted: aborted() });
+            const settlement = runnerPlanOf(plan, { provider, account, aborted: aborted() });
             withGitCallerPart("turn.settle", () =>
                 performSettlement(services, settlement, {
                     record,
@@ -199,7 +219,7 @@ const withRunnerLinks = (services: Services): Services & Required<Pick<DispatchS
 });
 
 /** A runner turn as this sandbox runs it: dispatched (runner-child-note.ts), every failure decided here
- *  (remote-failure.ts), and settled here from what it relayed. The runner's agent sees the namespace's root where its
+ *  (runner-failure.ts), and settled here from what it relayed. The runner's agent sees the namespace's root where its
  *  runtime enters one, else its own checkout, which sits where this sandbox's mirror does; the mirror's repos are where
  *  the delivered branch is read. */
 export const dispatchSettled = (
@@ -207,9 +227,10 @@ export const dispatchSettled = (
     input: RoutedTurn,
     runner: string,
     worktree: ConversationWorktree,
+    replaced: Replaced,
     signal: AbortSignal | undefined,
 ): AsyncGenerator<AgentEvent> => {
     const root = capabilitiesOf(input.agent, input.harness).isolation === "namespace" ? services.workspace.root : worktree.cwd;
     const repos = worktree.repos.map(({ repo }) => ({ dir: repo === "root" ? "" : repo, checkout: services.agentWorktrees.worktreeDir(input.conversationId, repo) }));
-    return settledOnParent(services, input, root, mirrorEdits(repos, root), remoteFailuresHere(services, input, runner, dispatchToRunner(withRunnerLinks(services), input, runner, worktree, signal)), signal);
+    return settledOnParent(services, { input, runner, replaced }, root, mirrorEdits(repos, root), dispatchToRunner(withRunnerLinks(services), input, runner, worktree, signal), signal);
 };

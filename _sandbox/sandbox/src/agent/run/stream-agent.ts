@@ -1,11 +1,9 @@
-import { continueCappedTurn } from "./frames/cap-continuation.js";
 import { recordSurroundingsSaid } from "../prompt/surroundings.js";
 import { randomUUID } from "node:crypto";
 import { anySignal } from "@intentic/base/async";
 import { inGitCallerPart, withGitCallerPart } from "@intentic/base/git";
-import { readableProviderText } from "../../engines/provider-error-text.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { type AgentTurn, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
+import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ContextTrim } from "@intentic/sandbox-contract/schemas/context-trim";
 import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
@@ -27,7 +25,6 @@ import { linkSkillsIntoHome } from "../../store/skills/home-skill-links.js";
 import { type PersistedAgent, worktreeOf } from "../../conversations/registry/agents-store.js";
 import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
-import { childRerunHorizonMs } from "../subagents/child-records.js";
 import { delegationLimits } from "../subagents/starting/limits.js";
 import type { LandingHooks } from "../../conversations/land/turn-landing.js";
 import { settleLandingInBackground, versionMainTree } from "../../conversations/land/version-landed.js";
@@ -53,14 +50,10 @@ import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
 import { takeCheckpointNote } from "../checkpoints/checkpoint-worktree.js";
 import { setupNotesOf } from "../../conversations/worktrees/lifecycle/checkout-hooks.js";
-import { recordProviderFailure } from "../../usage/serviceability/provider-health.js";
-import { breakPolicyFor } from "./turn/break-policy.js";
-import { stopResumeAt } from "./turn/turn-resume.js";
 import { withSwitchTold } from "./turn/turn-switch.js";
 import type { HeldTurn } from "./turn/holds/held-turn.js";
 import { keepableOf, keptWarmOf, noteKeepable } from "./turn/keepable-request.js";
 import { endPulse, pulseFrame } from "./turn/turn-pulse.js";
-import { unbooked } from "../../runners/held-turns/remote-failure.js";
 import { mirrorOpensOnParent } from "./placement/runner-child-note.js";
 import { dispatchAccountRouted } from "./placement/runner-account.js";
 import { askedRunner, openedHereNotice, openingRunner, unfitForRunner } from "./placement/runner-fit.js";
@@ -77,13 +70,12 @@ import { spentBeforeSetup } from "./turn/holds/spent-reading.js";
 import { withProfileLoop } from "./decide/turn-loop.js";
 import { type Continuation, continuationInput, continuationOf, continuationTrim, type FreshContinuation, freshContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
-import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
+import { type ErrorFrame, remintFor } from "./frames/classify-failure.js";
 import { codedFailure, refusalFrame } from "./frames/error-frames.js";
 import { armPlan, privacyTurnRefusal } from "../providers/adapter.js";
-import { type Attribution, decorateFrame, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
-import { fileFailureWrites, recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
-import { recordQueries } from "./frames/failure-queries.js";
-import { throttleAsOutage } from "./frames/limits/limit-cause.js";
+import { classified, type FailedTurn } from "./frames/failed-turn.js";
+import { decorateFrame, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
+import { recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
 import { createTurnFrames, type TurnFrames } from "./frames/frame-reducers.js";
 import { dropIfStopped, endedAfterStop } from "./frames/stop-grace.js";
 import { withOwedSpend } from "./settle/owed-spend.js";
@@ -790,82 +782,11 @@ async function* prepareTurn(
     return { asked, plan, request: wire.request, isolation, effectiveCwd, frames, carriedOff, keptHandoff: keptHandoffOf(replaced) };
 }
 
-// The questions a failure's classification asks: the daemon's records, and this conversation's own resume state.
-const failureQueries = (services: Services, openedAt: number): FailureQueries => ({
-    ...recordQueries(services, openedAt),
-    breakPolicy: (conversationId, ending) => breakPolicyFor(services, conversationId, ending),
-    stopLadder: (conversationId) => {
-        const made = services.conversations.state(conversationId)?.resume.stopTries ?? 0;
-        return { made, nextAt: stopResumeAt(made) };
-    },
-});
-
-// What a running turn knows about itself, which each failure it classifies reads.
-interface TurnState {
-    readonly input: RoutedTurn;
-    readonly turnId: string;
-    // The detached run carrying this turn, whose id its transcript rows carry: the join between the two id spaces.
-    readonly run: string | undefined;
-    readonly provider: NonNullable<AgentTurn["agent"]>;
-    // The account serving this turn; undefined for a container-env credential or an untracked translator subscription.
-    readonly account: string | undefined;
-    readonly attribution: Attribution;
+// What a running turn knows about itself, which each failure of it is decided on (frames/failed-turn.ts).
+interface TurnState extends FailedTurn {
     readonly request: AgentRequest;
-    readonly remint: FailureContext["remint"];
     readonly frames: TurnFrames;
-    readonly carriedOff: boolean;
-    readonly keptHandoff: HandoffOffer | undefined;
-    // Held at the door for a spent allowance (spent-door.ts): nothing was sent, so its refusal files nothing.
-    readonly door: boolean;
 }
-
-// A failure frame as the window reads it: a throttle re-coded an outage, counted against the provider's breaker (as the
-// throttle it is, where it is one) on a conversation, classified, logged, its records written and its hold taken.
-const classified = async (services: Services, raw: ErrorFrame, turn: TurnState): Promise<AgentEvent> => {
-    const { input, provider, frames } = turn;
-    const readings = frames.readings();
-    const event = throttleAsOutage(raw, { provider, model: turn.request.spec.model, turn: input, door: turn.door }, recordQueries(services, readings.openedAt).gatewayRefused);
-    const outage = event.code === "provider-outage" ? recordProviderFailure(provider, Date.now(), event.throttle === true ? "throttle" : "outage") : undefined;
-    const failure = await classifyFailure(
-        event,
-        {
-            turn: input,
-            turnId: turn.turnId,
-            run: turn.run,
-            provider,
-            model: turn.request.spec.model,
-            account: turn.account,
-            attribution: turn.attribution,
-            sessionId: readings.sessionId,
-            answered: readings.silence.answered,
-            childRerunHorizonMs: childRerunHorizonMs(services.conversations, input.conversationId),
-            carriedOff: turn.carriedOff,
-            keptHandoff: turn.keptHandoff,
-            door: turn.door,
-            // The token the turn's requests last went with, not the one it started on: the gateway sends the account's
-            // current token in its place (claude-relay.ts), so a refusal after a rotation refused that one.
-            remint: turn.remint === undefined ? undefined : { ...turn.remint, refusedToken: servedFor(turn.remint.refusedToken) },
-            limitReset: readings.limitReset,
-            outage,
-            standing: frames.verification.standing(),
-            checklist: readings.checklist,
-            contextTokens: readings.context?.tokens,
-            now: Date.now(),
-        },
-        failureQueries(services, readings.openedAt),
-    );
-    services.logger[failure.log.level](failure.log.fields, failure.log.message);
-    void fileFailureWrites(services, failure.writes);
-    // A runner's mirror holds and carries on nothing: its parent does, and dispatches it (runners/held-turns/remote-failure.ts).
-    const mirror = services.runnerParent.current !== undefined;
-    frames.hold(mirror ? undefined : failure.held);
-    // Shown as words, after classification read the raw text: a vendor's JSON body is replaced by the message it carries.
-    // A cap reached mid-work carries on by itself once this run settles (cap-continuation.ts), and its notice says so.
-    const capped = mirror ? unbooked(failure.frame) : continueCappedTurn(services, failure.frame, turn);
-    const frame = { ...capped, message: readableProviderText(capped.message) };
-    // The account that actually served (or was refused for) the turn rides on its frame, so no window guesses it.
-    return turn.account === undefined || frame.account !== undefined ? frame : { ...frame, account: turn.account };
-};
 
 // A stored Claude account's token is stood in for by the account's current one while the turn runs
 // (privacy/gateway/current-credential.ts). Execution ownership lives in the outer preparation scope, not here: that
@@ -972,15 +893,19 @@ async function* runPreparedTurn(
     // A checkout of its own is given a Cargo workspace's build once the turn touches that workspace.
     const warmCrates = worktree === undefined ? undefined : warmTouchedCrates(services, worktree.id);
     const record = turnActivity(services, { input, provider, turnId, attribution, sessionId: () => frames.readings().sessionId });
+    const minted = remintFor(input, account, request);
     const state: TurnState = {
         input,
         turnId,
         run: run?.id,
         provider,
+        model: request.spec.model,
         account,
         attribution,
         request,
-        remint: remintFor(input, account, request),
+        // The token the turn's requests last went with, not the one it started on: the gateway sends the account's
+        // current token in its place (claude-relay.ts), so a refusal after a rotation refused that one.
+        remint: () => (minted === undefined ? undefined : { ...minted, refusedToken: servedFor(minted.refusedToken) }),
         frames,
         carriedOff,
         keptHandoff,

@@ -85,11 +85,11 @@ const fireAuthResume = async (services: Services, held: HeldRecord, watch: AuthW
     }
 };
 
-/* A REFUSED CREDENTIAL'S MINUTE STARTS ONCE ITS RUN IS OVER. A runner's turn refused its borrowed token is held here the
-   moment the runner's frame says so (runners/held-turns/remote-failure.ts), while that run still holds the conversation:
-   every re-run the pass fired was refused "busy", every five seconds, until the minute counted from the refusal ran out
-   and the turn was given up with "reconnect the account" for a sign-in that had renewed at the first try; the runner's
-   turn ended fifteen minutes later (2026-12-08, sub-noodle-tkpu and three siblings on omen, each after hours of work).
+/* A REFUSED CREDENTIAL'S MINUTE STARTS ONCE ITS RUN IS OVER. The hold is taken as the turn settles, while its run still
+   has the conversation: it lands, its branch comes home from a runner. Every re-run fired meanwhile was refused "busy",
+   every five seconds, until the minute counted from the refusal ran out and the turn was given up with "reconnect the
+   account" for a sign-in that had renewed at the first try; one runner's turn ended fifteen minutes after its refusal
+   (2026-12-08, sub-noodle-tkpu and three siblings on omen, each after hours of work).
    So while the refused run is still open nothing is re-minted and nothing is given up: its settle nudges the pass
    (resume-nudges.ts, `run.settled`), the minute runs from the first pass that finds it over, and the deadline is still
    asked before the in-flight gate, since a wedged attempt is exactly what it must catch. */

@@ -81,6 +81,9 @@ export interface FailureContext {
     // Held at the door for a spent allowance (spent-door.ts): no request went out, so nothing is filed against the provider
     // (the records already say it, and a refusal filed now would only push its reopening out), and the session is as the last turn left it.
     readonly door?: boolean | undefined;
+    // Killed for memory on a runner (failed-turn.ts `elsewhere`): held for a press alone, since the room it waits for is
+    // that machine's, which nothing here can see come free.
+    readonly pressOnly?: boolean | undefined;
     // The stored Claude credential a refusal of it would re-mint and re-run the turn on; undefined when none would be.
     readonly remint: HeldTurn["remint"];
     // The reset instant the stream last named, which outranks the frame's own and the account snapshot's.
@@ -572,7 +575,7 @@ const dress = async (event: ErrorFrame, context: FailureContext, queries: Failur
             return dressFlagged(event, context, conversationId);
         // A death nothing coded climbs the stop ladder on the conversation's answer; a coded stop waits for a press.
         case "carry":
-            return event.code === undefined ? dressDeath(event, context, conversationId, queries) : dressCarry(event, context, conversationId);
+            return event.code === undefined && context.pressOnly !== true ? dressDeath(event, context, conversationId, queries) : dressCarry(event, context, conversationId);
         // An outage past its attempt budget, or with no breaker state, comes back by nothing.
         case "outage":
         // Refused before the model saw a word: the words wait in the queue, or with the sandbox that started the turn,

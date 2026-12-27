@@ -321,6 +321,14 @@ describe("an uncoded death", () => {
         expect(plan.asked).toStrictEqual([]);
     });
 
+    // Memory killed it on a runner: this machine cannot see its memory come back, so no try here says when.
+    test("only a press may send again is held for one, whatever the conversation answers", async () => {
+        const plan = await classify(died, { pressOnly: true }, { policy: "retry", rung: 1_800_000_060_500 });
+        expect(plan.held).toMatchObject({ reason: "stopped", pressOnly: true });
+        expect(plan.frame).toMatchObject({ autoResume: "available", held: { pressOnly: true } });
+        expect(plan.frame.nextAt).toBeUndefined();
+    });
+
     // 2026-10-10: read as a carry, a trimmed hand-off re-sent on its own account was booked as a move onto that account.
     test("of a trimmed re-run on the account it was held on is never a move onto itself", async () => {
         const plan = await classify(died, { answered: false, turn: { ...input, account: "acct", resume: "trimmed" } });
