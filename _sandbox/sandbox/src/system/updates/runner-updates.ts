@@ -18,8 +18,8 @@ import type { Chore } from "../chore-clock.js";
    - this sandbox and the runner both run a published release, the runner's older (a checkout build names no release);
    - it is online, and the machine that set it up is connected here (only that machine can reach its Docker);
    - no turn of this sandbox has run on it at this look or at the one before, since the update restarts its container.
-   An update that did not bring the runner level (a channel with nothing newer yet, a machine refusing) is tried again
-   later, each time later still, so a runner that cannot move costs a request a day, not one per look.
+   An update the machine refused, or that left the runner where it was, is tried again later, each time later still, so a
+   runner that cannot move costs a request a day, not one per look.
 
    A RUNNER THIS SANDBOX WOULD REFUSE IS UPDATED WHATEVER THE BUILDS (2026-12-02). The first rule leaves a checkout build
    alone, on either side, since neither names a release to compare. But a runner whose hello lacks a guarantee this
@@ -31,8 +31,14 @@ import type { Chore } from "../chore-clock.js";
    A CHECKOUT-BUILT SANDBOX KEEPS ITS PUBLISHED RUNNERS CURRENT (2026-12-02). Its own version names no release, so the
    first rule above would leave a stable runner under it on the release it was set up with for good. The owner runs
    this sandbox from a checkout and its runners on stable, so such a runner is asked to update to the newest of its
-   channel under the same guards; one already there answers that nothing is newer, and the back-off makes that a
-   request a day. */
+   channel under the same guards.
+
+   "NOTHING NEWER YET" IS NO FAILED TRY, AND A RUNNER THAT MOVED STARTS OVER (2026-12-27). Both climbed the ladder of the
+   refusals. omen's runner took 1.480.0 at 13:03, a success only a parent with a release of its own counted as one; asked
+   again at 15:12, minutes before 1.481.0 was cut, it had nothing to take, and was due next at 18:12. 1.481.0 is the
+   first release whose runner uses its parent's Codex and Gemini sign-ins (runners/sign-ins/reach.ts), and omen kept
+   refusing them long after it was out. So a channel with nothing newer is asked again an hour later, however often it
+   said so, and a runner whose version moved owes nothing for the tries before. */
 
 // How often the runners are looked at. The second idle look is what lets an update go, so a runner is updated within
 // about two of these after its last turn ends.
@@ -43,6 +49,8 @@ export const RUNNER_BACK_MS = 5 * 60_000;
 // What the machine's update answers when the channel has nothing newer: its container was left as it was. The machine
 // says it in its own words (_devices/machine sandboxes.ts swapResult); ic's own line is the one an older machine passed on.
 const NOTHING_NEWER = /nothing was restarted|no newer sandbox image/iu;
+// After its channel had nothing newer: about how long a release takes to reach an idle runner.
+const RELEASE_LOOK_MS = 60 * 60_000;
 // After an update that left the runner behind: an hour, then longer, up to a day.
 const RETRY_MS = [60 * 60_000, 3 * 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000] as const;
 
@@ -59,6 +67,8 @@ export interface RunnerUpdateWatch {
     // Updates asked for that have not brought it level, and the earliest the next may be.
     tries: number;
     retryAt: number;
+    // The version it ran at the last look, where it said one.
+    version?: string | undefined;
 }
 
 type RunnerUpdateVerdict =
@@ -137,38 +147,70 @@ interface UpdateEnd {
     readonly error?: string;
     readonly result?: string;
 }
-const updateEnd = async (lines: AsyncIterable<DeviceFlowLine>): Promise<UpdateEnd> => {
-    let end: UpdateEnd = {};
-    for await (const line of lines) {
-        if (line.kind === "error") {
-            end = { error: line.message };
-        } else if (line.kind === "result") {
-            end = { result: line.message };
+const endAfter = (end: UpdateEnd, line: DeviceFlowLine): UpdateEnd =>
+    line.kind === "error" ? { error: line.message } : line.kind === "result" ? { result: line.message } : end;
+
+const nothingNewer = (end: UpdateEnd): boolean => end.result !== undefined && NOTHING_NEWER.test(end.result);
+
+export type RunnerHold = Pick<RunnerUpdateDeps, "drain" | "watchRestart">;
+
+/**
+ * Keeps a runner from new work around one update of it, from before the ask. The answer takes how the update ended (or
+ * undefined: it never ran) and lets work back once the runner is on a new socket, saying whether it came back in time;
+ * at once, saying nothing, where nothing was restarted.
+ */
+const holdForUpdate = (runnerId: string, { drain, watchRestart }: RunnerHold): ((end: UpdateEnd | undefined) => Promise<boolean | undefined>) => {
+    const release = drain?.(runnerId) ?? (() => undefined);
+    const back = watchRestart?.(runnerId);
+    return async (end) => {
+        try {
+            const restarted = end !== undefined && end.error === undefined && !nothingNewer(end);
+            return restarted ? await back?.(RUNNER_BACK_MS) : undefined;
+        } finally {
+            release();
         }
-    }
-    return end;
+    };
 };
 
-// The update asked, the runner kept from new work until it is back on a new socket (runners/fleet/runner-drain.ts), or until
-// the machine refused, or said nothing newer was there and so restarted nothing.
-const updateDrained = async (runner: RunnerUpdateView, deps: RunnerUpdateDeps): Promise<void> => {
-    const release = deps.drain?.(runner.id) ?? (() => undefined);
-    const back = deps.watchRestart?.(runner.id);
+/** A person's update of a runner (the Devices card's button, the composer's), relayed line by line and held as the chore's is. */
+export async function* heldRunnerUpdate(runnerId: string, lines: AsyncIterable<DeviceFlowLine>, hold: RunnerHold): AsyncGenerator<DeviceFlowLine> {
+    const settle = holdForUpdate(runnerId, hold);
+    let end: UpdateEnd | undefined = {};
     try {
-        const end = await updateEnd(deps.update(runner.host ?? "", runnerSlug(runner.id)));
-        if (end.error !== undefined) {
-            deps.logger.warn({ runner: runner.id, host: runner.host, error: end.error }, "runners: the machine refused the runner's update; tried again later");
-            return;
+        for await (const line of lines) {
+            end = endAfter(end, line);
+            yield line;
         }
-        if (back === undefined || (end.result !== undefined && NOTHING_NEWER.test(end.result))) {
-            return;
-        }
-        const returned = await back(RUNNER_BACK_MS);
-        deps.logger.info({ runner: runner.id, host: runner.host, returned }, returned ? "runners: the runner is back from its update" : "runners: the runner was not back from its update in time; work may go to it again");
     } catch (error) {
-        deps.logger.warn({ runner: runner.id, host: runner.host, err: errorMessage(error) }, "runners: the runner's update did not run; tried again later");
+        end = undefined;
+        throw error;
     } finally {
-        release();
+        // The reader has the machine's last word now; the runner takes another few minutes to be back.
+        void settle(end);
+    }
+}
+
+// The update asked, the runner kept from new work until it is over. Whether its channel had nothing newer.
+const updateDrained = async (runner: RunnerUpdateView, deps: RunnerUpdateDeps): Promise<boolean> => {
+    const settle = holdForUpdate(runner.id, deps);
+    const about = { runner: runner.id, host: runner.host };
+    try {
+        let end: UpdateEnd = {};
+        for await (const line of deps.update(runner.host ?? "", runnerSlug(runner.id))) {
+            end = endAfter(end, line);
+        }
+        if (end.error !== undefined) {
+            deps.logger.warn({ ...about, error: end.error }, "runners: the machine refused the runner's update; tried again later");
+        }
+        const returned = await settle(end);
+        if (returned !== undefined) {
+            deps.logger.info({ ...about, returned }, returned ? "runners: the runner is back from its update" : "runners: the runner was not back from its update in time; work may go to it again");
+        }
+        return nothingNewer(end);
+    } catch (error) {
+        deps.logger.warn({ ...about, err: errorMessage(error) }, "runners: the runner's update did not run; tried again later");
+        await settle(undefined);
+        return false;
     }
 };
 
@@ -184,22 +226,26 @@ export const runRunnerUpdates = async (state: RunnerUpdateState, deps: RunnerUpd
     for (const runner of runners) {
         const now = deps.now();
         const busy = deps.busy(runner.id);
-        const before = state.watches.get(runner.id) ?? { idleAtLastLook: false, tries: 0, retryAt: 0 };
+        const last = state.watches.get(runner.id) ?? { idleAtLastLook: false, tries: 0, retryAt: 0 };
+        const moved = last.version !== undefined && runner.version !== undefined && last.version !== runner.version;
+        const before: RunnerUpdateWatch = { ...last, ...(moved ? { tries: 0, retryAt: 0 } : {}), version: runner.version ?? last.version };
         const hostConnected = runner.host !== undefined && deps.hostConnected(runner.host);
         const verdict = judgeRunnerUpdate(deps.own, runner, hostConnected, busy, before, now);
         if (verdict.kind === "leave") {
             // Level again (by this, by a person's button, or by a newer release of its own): the ladder starts over.
             const level = verdict.why === "current" || verdict.why === "dev-build";
-            state.watches.set(runner.id, level ? { idleAtLastLook: !busy, tries: 0, retryAt: 0 } : { ...before, idleAtLastLook: !busy });
+            state.watches.set(runner.id, { ...before, idleAtLastLook: !busy, ...(level ? { tries: 0, retryAt: 0 } : {}) });
             continue;
         }
         // Spent before the update runs, so one that hangs or throws still waits out the ladder.
         const tries = before.tries + 1;
-        state.watches.set(runner.id, { idleAtLastLook: false, tries, retryAt: now + runnerUpdateRetryMs(tries) });
+        state.watches.set(runner.id, { ...before, idleAtLastLook: false, tries, retryAt: now + runnerUpdateRetryMs(tries) });
         // A checkout build names no release: its runners are asked for the newest of their channel instead.
         const to = deps.own === DEV_VERSION ? "the newest of its channel" : deps.own;
         deps.logger.info({ runner: runner.id, host: runner.host, from: runner.version, to }, "runners: updating a runner, kept from new work until it is back");
-        await updateDrained(runner, deps);
+        if (await updateDrained(runner, deps)) {
+            state.watches.set(runner.id, { ...before, idleAtLastLook: false, retryAt: now + RELEASE_LOOK_MS });
+        }
     }
 };
 

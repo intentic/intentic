@@ -1,4 +1,5 @@
 import { unlessAborted } from "@intentic/base/async";
+import type { RunnerHub } from "../runner-peer.js";
 
 /* A RUNNER WHOSE UPDATE IS UNDER WAY TAKES NO NEW WORK (2026-12-15). The update chore (system/updates/runner-updates.ts)
    asks for a runner's update once two looks ten minutes apart found nothing of this sandbox running there, and the
@@ -49,6 +50,16 @@ export const drainRunner = (runnerId: string): (() => void) => {
     DRAINING.set(runnerId, drain);
     return drain.end;
 };
+
+/** What an update of a runner is held by, the chore's and a person's alike (system/updates/runner-updates.ts): the drain,
+ *  and word of it dialling back on a socket other than the one it holds as the update is asked. */
+export const runnerHoldOf = (runnerHub: Pick<RunnerHub, "client" | "reconnected">) => ({
+    drain: drainRunner,
+    watchRestart: (runnerId: string): ((timeoutMs: number) => Promise<boolean>) => {
+        const before = runnerHub.client(runnerId);
+        return async (timeoutMs) => (await runnerHub.reconnected(runnerId, before, timeoutMs)) !== undefined;
+    },
+});
 
 /** Resolves once the runner is no longer draining (at once when it is not), or when `signal` aborts. */
 export const drainEnded = async (runnerId: string, signal?: AbortSignal): Promise<void> => {

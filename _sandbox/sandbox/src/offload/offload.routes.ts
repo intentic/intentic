@@ -14,7 +14,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { areasOf } from "../auth/principal.js";
-import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionUnfit } from "../runners/fleet-advice.js";
+import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionFit } from "../runners/fleet-advice.js";
 import { relayCommand, stopRemoteCommand } from "../runners/offload/command-relay.js";
 import type { ExpectedRun } from "../system/resources/queue/command-peaks.js";
 import { opt } from "../opt.js";
@@ -222,7 +222,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
         placement: i.placement.handler(async ({ input, context }) => await fleetAdvice(deps, input, areasOf(context.identity))),
         // Its two halves, for an editor that shares one read of the machines across every draft open at once.
         fleet: i.fleet.handler(async () => await fleetState(deps)),
-        fit: i.fit.handler(async ({ input, context }) => ({ ...opt("unfit", await sessionUnfit(deps, input, areasOf(context.identity))) })),
+        fit: i.fit.handler(async ({ input, context }) => await sessionFit(deps, input, areasOf(context.identity))),
         // The rules the queue applies, less the ones that exempt a line from it (a search, a dev server): those never
         // queue, so they are never heavy work to send anywhere.
         kinds: i.kinds.handler(async () => ({

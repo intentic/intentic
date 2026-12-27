@@ -12,13 +12,14 @@ import { useFleetAdvice } from "./fleetAdvice";
 import { autoPlacement, draftFleet, offeredMachine, stripView } from "./fleetPlacement";
 import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, staysLine, suggestLine } from "./fleetWords";
 import { useFreeMemory } from "./freeMemory";
+import { useRunnerUpdate } from "./runnerUpdate";
 
 // One line above a new chat's composer while this machine is busy and one of the owner's runners has room, or memory a
 // press could free (settings `offload.sessions`). Whether it shows is the machines' one read every draft shares
 // (fleetAdvice.ts), so every draft open at once says the same of this machine; what this draft can do about it is its
 // own. `suggest` offers the machine and leaves the press to the person; `auto` has already placed the draft there and
 // says so, with the press that keeps it here; a draft that cannot start there is told why, and so is one already put
-// there. Either way it is gone once
+// there, with the press that updates a runner too old for it. Either way it is gone once
 // the chat's first message is sent, since that is when its machine is decided for good. While the computer under this
 // sandbox is what is short of memory the line names it in figures its owner can check (fleetWords.ts), and the owner
 // can free some right here.
@@ -80,7 +81,7 @@ const view = computed(() => {
         return undefined;
     }
     if (shown.kind === `stays`) {
-        return { kind: shown.kind, text: staysLine(nameOf(shown.runner), shown.unfit) };
+        return { kind: shown.kind, elsewhere: shown.elsewhere, text: staysLine(shown.elsewhere) };
     }
     if (shown.kind === `moved`) {
         return { kind: shown.kind, text: movedLine(now.here, nameOf(shown.runner)) };
@@ -92,8 +93,23 @@ const view = computed(() => {
     const { elsewhere } = shown;
     return elsewhere === undefined
         ? { kind: shown.kind, text: statusLine(now.here) }
-        : { kind: shown.kind, text: noRoomForThisLine(elsewhere.name, elsewhere.unfit) };
+        : { kind: shown.kind, elsewhere, text: noRoomForThisLine(elsewhere) };
 });
+
+// The runner with room that only an update keeps this draft off, and its update: once pressed, the strip says it goes on
+// until the runner is back (when its offer takes the strip's place), or how it ended where the runner is as old as before.
+const update = useRunnerUpdate();
+const outdated = computed(() => (view.value?.elsewhere?.unfit === `outdated` ? view.value.elsewhere : undefined));
+const updating = computed(() => {
+    const run = update.last.value;
+    return run?.kind === `running` && (view.value === undefined || outdated.value?.runner === run.runner) ? run : undefined;
+});
+const updateText = computed(() => {
+    const run = update.last.value;
+    return run?.kind === `ended` && outdated.value?.runner === run.runner ? run.text : undefined;
+});
+// Never under agents running there: it restarts their machine.
+const offerUpdate = computed(() => outdated.value !== undefined && outdated.value.agents === 0 && update.offers(outdated.value.runner));
 
 const start = (to: string): void => {
     if (placeByHand(conversation, { runner: to })) {
@@ -124,15 +140,16 @@ const keepHere = (): void => {
 </script>
 
 <template>
+    <Notice v-if="updating !== undefined" tone="info" icon="desktop" size="sm">{{ t(`chat.fleetAdvice.updating`, { machine: updating.name }) }}</Notice>
     <Notice
-        v-if="view !== undefined"
+        v-else-if="view !== undefined"
         tone="info"
         icon="desktop"
         size="sm"
         :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : view.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : ``"
         @dismiss="keepHere"
     >
-        <span v-tooltip="tip">{{ freedText ?? view.text }}</span>
+        <span v-tooltip="tip">{{ freedText ?? updateText ?? view.text }}</span>
         <template #actions>
             <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" :disabled="freeingNow" @click="freeing.press">
                 {{ freeingNow ? t(`chat.fleetAdvice.freeingMemory`) : t(`chat.fleetAdvice.freeMemory`) }}
@@ -141,6 +158,9 @@ const keepHere = (): void => {
                 {{ t(`chat.fleetAdvice.startThere`, { machine: view.machine.name }) }}
             </Button>
             <Button v-else-if="view.kind === `moved`" size="small" thumb tier="quiet" @click="keepHere">{{ t(`chat.fleetAdvice.keepHere`) }}</Button>
+            <Button v-else-if="offerUpdate && outdated !== undefined" size="small" thumb tier="boring" @click="update.press(outdated)">
+                {{ t(`ui.action.update`) }}
+            </Button>
         </template>
     </Notice>
     <!-- A press that took this machine back to calm takes the offer away with it: what it came to stays until waved away. -->

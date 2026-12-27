@@ -74,6 +74,11 @@ export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-
 export const missingRunnerCapabilities = (announced: readonly string[] | undefined): RunnerCapability[] =>
     RUNNER_REQUIRED_CAPABILITIES.filter((capability) => !(announced ?? []).includes(capability));
 
+// Whether a runner's hello lacks anything this build guarantees, needed or not: its build is older than this one, which
+// holds where no release or image can be compared (a sandbox built from a checkout). Pure.
+export const lacksRunnerCapability = (announced: readonly string[] | undefined): boolean =>
+    RUNNER_CAPABILITIES.some((capability) => !(announced ?? []).includes(capability));
+
 // The URL a runner dials, given its parent's public URL. One builder, so `ic`, the Fly provisioner and the
 // daemon route cannot disagree about where the door is (hostConnectUrl's rule).
 /* HOW OFTEN THE PARENT PINGS A CONNECTED RUNNER, read by both sides of the socket. */
@@ -311,7 +316,8 @@ export const RunnerFactsSchema = z.object({
 export type RunnerFacts = z.infer<typeof RunnerFactsSchema>;
 
 // Whether a runner matches this sandbox's image, channel and approved overlay: `current`, `outdated` (gets an update
-// button), or `unknown` (never connected, or a parent that can't name its own image). Reported, never enforced; what
+// button; also one lacking a guarantee this build has, whatever the images), or `unknown` (never connected, or a parent
+// that can't name its own image). Reported, never enforced; what
 // the parent does act on is a runner on an older release than its own, which it updates while idle (sandbox
 // system/updates/runner-updates.ts), and a runner missing a guarantee it needs (RUNNER_CAPABILITIES), which gets no turn.
 export const RunnerParitySchema = z.enum(["current", "outdated", "unknown"]);

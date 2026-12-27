@@ -1,4 +1,4 @@
-import { runnerSlug } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { RUNNER_CAPABILITIES, runnerSlug } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
 import { adoptDefinitionSettings } from "../definition/apply-definition.js";
@@ -42,6 +42,7 @@ const summaryServices = (input: {
                           ...opt("facts", input.facts),
                           announced: {
                               version: "0.0.0",
+                              capabilities: [...RUNNER_CAPABILITIES],
                               ...input.state,
                               ...(input.runnerToml === undefined ? {} : { definitionToml: input.runnerToml }),
                           },
@@ -116,6 +117,8 @@ test("a runner's badge compares its announced base and overlay with the build th
     // A runner from before the hello named its base is measured by its own image; one started by hand names none.
     expect(await parity({ image: stable, overlayHash: "h1" })).toBe("current");
     expect(await parity({ image: "dev", overlayHash: "h1" })).toBe("unknown");
+    // 2026-12-27: under a checkout-built parent omen read "unknown", so Devices offered no Update for the build the chat asked to update.
+    expect(await parity({ image: "dev", overlayHash: "h1", capabilities: ["sync-keeps-work"] })).toBe("outdated");
 });
 
 // (2026-12-15) shinobi-society's runner on omen read "current" after its update, its overlay matching, while it had no

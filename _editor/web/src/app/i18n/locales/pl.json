@@ -5807,10 +5807,16 @@
             "unfitAreas": "Twój dostęp jest ograniczony do folderów, których runner nie potrafi odgrodzić",
             "unfitAreasShort": "{machine} nie może odizolować tego folderu",
             "unfitCredentials": "Ten model nie może się tam zalogować",
-            "unfitCredentialsShort": "Ten model działa tylko tutaj",
+            "unfitCredentialsShort": "To logowanie działa tylko tutaj",
+            "unfitOutdated": "Wymaga aktualizacji dla tego modelu",
+            "unfitOutdatedInUse": "{machine} zaktualizuje się dla tego modelu, gdy nic tam nie będzie działać",
+            "unfitOutdatedShort": "{machine} wymaga aktualizacji dla tego modelu",
             "unfitPrivacy": "Tarcza prywatności zatrzymuje nowe sesje na tej maszynie",
             "unfitPrivacyShort": "Prywatność pozostawia tę sesję tutaj",
-            "unfitUnmeasured": "Jeszcze nie podała swoich zasobów"
+            "unfitUnmeasured": "Jeszcze nie podała swoich zasobów",
+            "updateFailed": "Nie udało się zaktualizować {machine}",
+            "updateNothingNewer": "Nie ma jeszcze nowszej wersji dla {machine}",
+            "updating": "Aktualizowanie {machine}…"
         },
         "messageMenu": {
             "selectText": "Zaznacz tekst",

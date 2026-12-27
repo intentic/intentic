@@ -5807,10 +5807,16 @@
             "unfitAreas": "Ihr Zugriff ist auf Ordner begrenzt, die ein Runner nicht abgrenzen kann",
             "unfitAreasShort": "{machine} kann diesen Ordner nicht isolieren",
             "unfitCredentials": "Dieses Modell kann sich dort nicht anmelden",
-            "unfitCredentialsShort": "Dieses Modell läuft nur hier",
+            "unfitCredentialsShort": "Diese Anmeldung funktioniert nur hier",
+            "unfitOutdated": "Braucht für dieses Modell ein Update",
+            "unfitOutdatedInUse": "{machine} wird für dieses Modell aktualisiert, sobald dort nichts läuft",
+            "unfitOutdatedShort": "{machine} braucht für dieses Modell ein Update",
             "unfitPrivacy": "Der Datenschutzschild hält neue Sitzungen auf dieser Maschine",
             "unfitPrivacyShort": "Datenschutz hält diese Sitzung hier",
-            "unfitUnmeasured": "Hat noch nicht gemeldet, wie groß sie ist"
+            "unfitUnmeasured": "Hat noch nicht gemeldet, wie groß sie ist",
+            "updateFailed": "{machine} konnte nicht aktualisiert werden",
+            "updateNothingNewer": "Für {machine} gibt es noch keine neuere Version",
+            "updating": "{machine} wird aktualisiert…"
         },
         "messageMenu": {
             "selectText": "Text auswählen",

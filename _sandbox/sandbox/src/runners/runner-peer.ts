@@ -1,6 +1,7 @@
 import type { runnerContract } from "@intentic/sandbox-contract/contracts/runner.contract";
 import type { NeedsAction } from "@intentic/sandbox-contract/policy/needs-action";
 import {
+    lacksRunnerCapability,
     type RunnerFacts,
     RUNNER_HEARTBEAT_MS,
     type RunnerHello,
@@ -154,7 +155,8 @@ export const runnerSummaries = async (services: Services): Promise<RunnerSummary
             ...opt("overlayHash", state.announced?.overlayHash),
             ...opt("facts", state.facts),
             ...opt("lastSeen", state.lastSeen),
-            parity: buildParity(parentBuild, announcedBuild(state.announced)),
+            // A checkout-built parent names no image to compare, so the guarantees it has and the runner lacks speak first.
+            parity: state.announced !== undefined && lacksRunnerCapability(state.announced.capabilities) ? "outdated" : buildParity(parentBuild, announcedBuild(state.announced)),
             ...opt("drift", drift),
         };
     });

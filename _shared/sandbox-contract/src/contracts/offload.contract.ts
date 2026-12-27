@@ -96,7 +96,7 @@ export const offloadContract = {
             path: "/offload/fit",
             summary: "Whether a new session could start on another machine",
             description:
-                "Whether a draft with this provider and harness could start on a runner at all: its credential has to reach one, the privacy shield must not keep it here, and an area limit must not be in the way. Measures no machine, so it answers at once.",
+                "Whether a draft with this provider and harness could start on a runner at all: its sign-in has to be one this sandbox can lend, the privacy shield must not keep it here, and an area limit must not be in the way. Names the runners that need an update before they can use that sign-in. Measures no machine, so it answers at once.",
         })
         .input(FleetAdviceInputSchema)
         .output(FleetFitSchema),

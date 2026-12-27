@@ -5807,10 +5807,16 @@
             "unfitAreas": "Tu acceso se limita a carpetas que un runner no puede aislar",
             "unfitAreasShort": "{machine} no puede aislar esta carpeta",
             "unfitCredentials": "Este modelo no puede iniciar sesión allí",
-            "unfitCredentialsShort": "Este modelo solo funciona aquí",
+            "unfitCredentialsShort": "Este inicio de sesión solo funciona aquí",
+            "unfitOutdated": "Necesita una actualización para este modelo",
+            "unfitOutdatedInUse": "{machine} se actualizará para este modelo cuando quede libre",
+            "unfitOutdatedShort": "{machine} necesita una actualización para este modelo",
             "unfitPrivacy": "El escudo de privacidad mantiene las sesiones nuevas en esta máquina",
             "unfitPrivacyShort": "La privacidad mantiene esta sesión aquí",
-            "unfitUnmeasured": "Aún no ha dicho qué tamaño tiene"
+            "unfitUnmeasured": "Aún no ha dicho qué tamaño tiene",
+            "updateFailed": "No se pudo actualizar {machine}",
+            "updateNothingNewer": "Aún no hay una versión más reciente para {machine}",
+            "updating": "Actualizando {machine}…"
         },
         "messageMenu": {
             "selectText": "Seleccionar texto",

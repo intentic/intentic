@@ -1,8 +1,9 @@
 import type { MemoryReclaimRefusal, MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
-import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain, SessionUnfit } from "@intentic/sandbox-contract/schemas/offload";
+import type { FleetUnfit, MachineHost, MachineLoad, MachineStanding, MachineStrain } from "@intentic/sandbox-contract/schemas/offload";
 import { formatBytes, type Tip } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
+import type { DraftUnfit, UnfitRunner } from "./fleetPlacement";
 
 // The words for the fleet advice (GET /offload/placement): how full a machine is, why, and why a session could not start
 // on a runner. Kept apart from the components so each sentence is pinned without mounting anything; every key is
@@ -96,6 +97,7 @@ const UNFIT = {
     offline: () => t(`chat.chatPlacementMenu.runnerOffline`),
     unmeasured: () => t(`chat.fleetAdvice.unfitUnmeasured`),
     credentials: () => t(`chat.fleetAdvice.unfitCredentials`),
+    outdated: () => t(`chat.fleetAdvice.unfitOutdated`),
     privacy: () => t(`chat.fleetAdvice.unfitPrivacy`),
     areas: () => t(`chat.fleetAdvice.unfitAreas`),
 } as const satisfies Readonly<Record<FleetUnfit, () => string>>;
@@ -115,19 +117,21 @@ export const statusLine = (here: MachineLoad): string => {
 
 export const suggestLine = (here: MachineLoad): string => statusLine(here);
 
-const SESSION_UNFIT_SHORT = {
+const DRAFT_UNFIT_SHORT = {
     credentials: () => t(`chat.fleetAdvice.unfitCredentialsShort`),
+    // While agents run there an update would cut them, and the sandbox makes it by itself once they end (runner-updates.ts).
+    outdated: ({ name: machine, agents }) =>
+        agents > 0 ? t(`chat.fleetAdvice.unfitOutdatedInUse`, { machine }) : t(`chat.fleetAdvice.unfitOutdatedShort`, { machine }),
     privacy: () => t(`chat.fleetAdvice.unfitPrivacyShort`),
-    areas: (machine: string) => t(`chat.fleetAdvice.unfitAreasShort`, { machine }),
-} as const satisfies Readonly<Record<SessionUnfit, (machine: string) => string>>;
+    areas: ({ name: machine }) => t(`chat.fleetAdvice.unfitAreasShort`, { machine }),
+} as const satisfies Readonly<Record<DraftUnfit, (runner: UnfitRunner) => string>>;
 
 // One compact, same-sized line: the machine's figures stay in its hover, not in a paragraph above the composer.
-export const noRoomForThisLine = (machine: string, unfit: SessionUnfit): string =>
-    t(`chat.fleetAdvice.statusUnfit`, { why: SESSION_UNFIT_SHORT[unfit](machine) });
+export const noRoomForThisLine = (elsewhere: UnfitRunner): string =>
+    t(`chat.fleetAdvice.statusUnfit`, { why: DRAFT_UNFIT_SHORT[elsewhere.unfit](elsewhere) });
 
-// A draft placed where its model cannot sign in opens here instead; say that in the same compact form.
-export const staysLine = (machine: string, unfit: SessionUnfit): string =>
-    t(`chat.fleetAdvice.startsHere`, { why: SESSION_UNFIT_SHORT[unfit](machine) });
+// A draft placed where its sign-in does not reach opens here instead; say that in the same compact form.
+export const staysLine = (elsewhere: UnfitRunner): string => t(`chat.fleetAdvice.startsHere`, { why: DRAFT_UNFIT_SHORT[elsewhere.unfit](elsewhere) });
 
 // The strip's sentence once the fleet placed the draft on another machine by itself (settings `offload.sessions: auto`).
 export const movedLine = (here: MachineLoad, machine: string): string => {

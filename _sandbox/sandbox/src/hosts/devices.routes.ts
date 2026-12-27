@@ -1,9 +1,12 @@
 import type { DeviceFlowLine, DeviceSandboxFlowInput, DeviceSandboxOp } from "@intentic/sandbox-contract/schemas/devices";
 import type { EgressOwnerKeysRead } from "@intentic/sandbox-contract/schemas/egress";
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
+import { runnerSlug } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { implement } from "@orpc/server";
+import { runnerHoldOf } from "../runners/fleet/runner-drain.js";
 import { askedRestart, fileRestartResume } from "../system/restart-resume.js";
+import { heldRunnerUpdate } from "../system/updates/runner-updates.js";
 import type { RestartAction } from "../system/boot/restarts/restart-record.js";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
@@ -133,8 +136,14 @@ export const createDeviceSystemRoutes = (services: Services) => {
                 // An ask left standing by an earlier restart whose refusal nobody stayed to relay is not this one's.
                 await resume.withdraw();
             }
-            const origin = context.headers.get("origin") ?? undefined;
-            yield* restartsThis && input.resumeTurns === true ? askedRestart(resume, Date.now(), relayed(input, origin)) : relayed(input, origin);
+            const lines = relayed(input, context.headers.get("origin") ?? undefined);
+            // A runner of this sandbox takes no new work until it is back, whoever asked for its update.
+            const runner = input.op === "update" ? (await services.runners.list()).find(({ id, host }) => host === input.id && runnerSlug(id) === input.slug) : undefined;
+            if (runner !== undefined) {
+                yield* heldRunnerUpdate(runner.id, lines, runnerHoldOf(services.runnerHub));
+                return;
+            }
+            yield* restartsThis && input.resumeTurns === true ? askedRestart(resume, Date.now(), lines) : lines;
         }),
         // What a loosening of a sandbox's network fence is signed over (egress/owner-keys.ts), with the exceptions this
         // sandbox's own cards suggest. The same floor as the op it prepares.

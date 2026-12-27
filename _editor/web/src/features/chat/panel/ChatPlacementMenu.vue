@@ -62,6 +62,9 @@ const detail = (runner: { id: string; online: boolean; parity: string; facts?: {
         return t(`chat.chatPlacementMenu.runnerOffline`);
     }
     const machine = machineOf(runner.id);
+    if (machine?.unfit === `outdated`) {
+        return unfitWords(machine.unfit);
+    }
     const load =
         machine?.unfit !== undefined
             ? unfitWords(machine.unfit)

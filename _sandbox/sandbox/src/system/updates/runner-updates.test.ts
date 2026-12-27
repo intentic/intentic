@@ -1,5 +1,6 @@
 import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
 import {
+    heldRunnerUpdate,
     judgeRunnerUpdate,
     newRunnerUpdateState,
     type RunnerUpdateDeps,
@@ -129,7 +130,27 @@ test("an update that left the runner behind is asked again only after the back-o
     // Brought level by somebody's button: the ladder is spent no more.
     h.runner = { ...OMEN, version: "1.408.0" };
     await runRunnerUpdates(state, h.deps);
-    expect(state.watches.get("omen-runner")).toEqual({ idleAtLastLook: true, tries: 0, retryAt: 0 });
+    expect(state.watches.get("omen-runner")).toEqual({ idleAtLastLook: true, tries: 0, retryAt: 0, version: "1.408.0" });
+});
+
+// 2026-12-27: omen took 1.480.0, had nothing newer to take two hours later, and was left alone for three more, the hours
+// 1.481.0 came out in.
+test("a checkout-built parent's runner is asked again each hour while its channel has nothing newer, and at once after it moved", async () => {
+    const h = harness();
+    const deps: RunnerUpdateDeps = { ...h.deps, own: "0.0.0" };
+    const state = newRunnerUpdateState();
+    const looks = async (from: number, to: number): Promise<number> => {
+        const before = h.asked.length;
+        for (h.now = from * 60_000; h.now < to * 60_000; h.now += 10 * 60_000) {
+            await runRunnerUpdates(state, deps);
+        }
+        return h.asked.length - before;
+    };
+    expect(await looks(0, 20)).toBe(1);
+    h.runner = { ...OMEN, version: "1.480.0" };
+    h.answer = [{ kind: "result", message: "Already on the newest version. Nothing was restarted." }];
+    expect(await looks(20, 40)).toBe(1);
+    expect(await looks(40, 24 * 60)).toBe(23);
 });
 
 /* THE DRAIN (2026-12-14: omen's update was asked at 16:19:33, a turn was sent there at 16:21:03, and the container
@@ -180,6 +201,29 @@ describe("a runner being updated takes no new work", () => {
     test("and no longer than its bound when it does not come back", async () => {
         const h = harness();
         await updated(h, async () => false);
+        expect(runnerDraining("omen-runner")).toBe(false);
+    });
+
+    // A page takes the machine's last line and hangs up; the runner is minutes from being back.
+    test.each<[string, DeviceFlowLine, boolean]>([
+        ["is still away once the page has its answer", { kind: "result", message: "Updated sandbox runner-omen-runner." }, true],
+        ["takes work again at once where the machine refused", { kind: "error", message: "low disk" }, false],
+        ["takes work again at once where nothing was newer", { kind: "result", message: "Already up to date. Nothing was restarted." }, false],
+    ])("asked for by a person, it %s", async (_which, last, away) => {
+        const back = Promise.withResolvers<boolean>();
+        const lines = (async function* (): AsyncGenerator<DeviceFlowLine> {
+            yield last;
+        })();
+        for await (const line of heldRunnerUpdate("omen-runner", lines, { drain, watchRestart: () => () => back.promise })) {
+            expect(runnerDraining("omen-runner")).toBe(true);
+            expect(line).toEqual(last);
+            break;
+        }
+        await Promise.resolve();
+        expect(runnerDraining("omen-runner")).toBe(away);
+        back.resolve(true);
+        await back.promise;
+        await Promise.resolve();
         expect(runnerDraining("omen-runner")).toBe(false);
     });
 

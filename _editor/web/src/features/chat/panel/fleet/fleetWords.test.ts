@@ -1,5 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import type { MachineHost, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
+import type { UnfitRunner } from "./fleetPlacement";
 import { movedLine, noRoomForThisLine, offersReclaim, reclaimWords, statusLine, staysLine, suggestLine } from "./fleetWords";
 
 const MB = 1024;
@@ -54,16 +55,17 @@ it(`keeps the offer and automatic move to one short line`, () => {
     expect(movedLine(load({ host: HOST }), `omen`)).toBe(`Starting on omen · rog low on memory · 4.2 GB free`);
 });
 
-it.each([
-    [`credentials` as const, `Busy · This model only runs here`],
-    [`privacy` as const, `Busy · Privacy keeps this session here`],
-    [`areas` as const, `Busy · omen can’t isolate this folder`],
-])(`keeps an unavailable placement to one short line: %s`, (unfit, expected) => {
-    expect(noRoomForThisLine(`omen`, unfit)).toBe(expected);
-});
-
-it(`keeps a session placed on an unreachable runner to one short line`, () => {
-    expect(staysLine(`omen`, `credentials`)).toBe(`Starts here · This model only runs here`);
+const OMEN: UnfitRunner = { runner: `omen`, name: `omen`, unfit: `outdated`, agents: 0 };
+// 2026-12-27: Codex read "This model only runs here" while omen, a release behind, was all that kept it here.
+it.each<[Partial<UnfitRunner>, string]>([
+    [{ unfit: `credentials` }, `This sign-in only works here`],
+    [{ unfit: `outdated` }, `omen needs an update for this model`],
+    [{ unfit: `outdated`, agents: 2 }, `omen updates for this model once it's idle`],
+    [{ unfit: `privacy` }, `Privacy keeps this session here`],
+    [{ unfit: `areas` }, `omen can’t isolate this folder`],
+])(`keeps an unavailable placement to one short line: %o`, (over, why) => {
+    expect(noRoomForThisLine({ ...OMEN, ...over })).toBe(`Busy · ${why}`);
+    expect(staysLine({ ...OMEN, ...over })).toBe(`Starts here · ${why}`);
 });
 
 it(`offers to free memory only where the computer is what is short and the daemon says a press could`, () => {

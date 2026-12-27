@@ -19,7 +19,7 @@ remote-run -- pnpm test
 ## Good to know
 
 - The first message fixes where a conversation runs. **Move here** brings it back with its work.
-- Every model you connected runs on a runner, on your sandbox's sign-in. A runner on an older version has to be updated first.
+- Every model you connected runs on a runner, on your sandbox's sign-in. A runner on an older version has to be updated first; your sandbox does that by itself while nothing runs there.
 - Grok on OpenCode, Kimi CLI, Pi and agents you installed yourself are the exceptions: their own program keeps the sign-in. A new conversation on one of them runs in your sandbox instead and says so.
 - Your sandbox keeps the transcript, the cards and the agent's copy of the files. You review and land there.
 - A runner gets none of your stored secrets or connections, only what its model needs.

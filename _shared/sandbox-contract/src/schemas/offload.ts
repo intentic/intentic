@@ -163,9 +163,10 @@ export const MachineLoadSchema = z.object({
 export type MachineLoad = z.infer<typeof MachineLoadSchema>;
 
 // Why a new session could not start on a runner right now: the machine is asleep, it has never said how big it is, the
-// draft's model signs in with a credential that does not travel, the privacy shield keeps it here, or the person is
-// limited to folders a runner cannot fence.
-export const FleetUnfitSchema = z.enum(["offline", "unmeasured", "credentials", "privacy", "areas"]);
+// draft signs in through a program that keeps its sign-in here, that runner's build is too old to use this sandbox's
+// sign-in for it (an update ends that), the privacy shield keeps it here, or the person is limited to folders a runner
+// cannot fence.
+export const FleetUnfitSchema = z.enum(["offline", "unmeasured", "credentials", "outdated", "privacy", "areas"]);
 export type FleetUnfit = z.infer<typeof FleetUnfitSchema>;
 
 export const FleetMachineSchema = z.object({
@@ -190,12 +191,19 @@ export const FleetAdviceInputSchema = z.object({
 });
 export type FleetAdviceInput = z.infer<typeof FleetAdviceInputSchema>;
 
+// A runner to start on, with the machine it sits on.
+export const FleetPlaceSchema = z.object({ runner: z.string().min(1), name: z.string().min(1) });
+export type FleetPlace = z.infer<typeof FleetPlaceSchema>;
+
 export const FleetAdviceSchema = z.object({
     mode: SessionsPlacementSchema,
     here: MachineLoadSchema,
     machines: z.array(FleetMachineSchema),
     // Where a new session should start instead of here: absent while here is calm, or when no machine is better off.
-    suggestion: z.object({ runner: z.string().min(1), name: z.string().min(1) }).optional(),
+    suggestion: FleetPlaceSchema.optional(),
+    // (2026-12-27) The other runners better off than here, best first: what a session the suggested one cannot take is
+    // offered instead. Absent where there is none, and from a daemon older than it.
+    others: z.array(FleetPlaceSchema).optional(),
     // (2026-11-26) Whether this sandbox could give memory back to the computer it runs on now (POST /system/memory/reclaim):
     // that computer says what memory it has, and the kernel here takes a reclaim. Absent from a daemon older than it.
     reclaim: z.boolean().optional(),
@@ -210,25 +218,37 @@ export type FleetAdvice = z.infer<typeof FleetAdviceSchema>;
    draft's own part from a read that measures nothing (GET /offload/fit); `adviceForSession` joins the two, the same
    way the daemon does for GET /offload/placement. */
 
-// Why a session could not leave this machine for any runner: the same for every runner, unlike `offline` and
-// `unmeasured`, which are each runner's own.
+// Why a session could not leave this machine for any runner: the same for every runner, unlike `offline`, `unmeasured`
+// and `outdated`, which are each runner's own.
 export const SessionUnfitSchema = FleetUnfitSchema.extract(["credentials", "privacy", "areas"]);
 export type SessionUnfit = z.infer<typeof SessionUnfitSchema>;
 
 export const FleetFitSchema = z.object({
-    // Absent when the session could start on any runner with room.
+    // Absent when nothing of the session's own keeps it here.
     unfit: SessionUnfitSchema.optional(),
+    // (2026-12-27) The runners whose build cannot use this session's sign-in yet, by id. It was `credentials`, so with
+    // omen a release behind the composer said of Codex, which runs on any current runner, "This model only runs here".
+    // Absent where there is none.
+    outdated: z.array(z.string().min(1)).optional(),
 });
 export type FleetFit = z.infer<typeof FleetFitSchema>;
 
 // The advice for one session, from the fleet as it stands for any session: a session that cannot leave this machine
-// finds every runner that could have taken it unfit for its own reason, and nothing suggested.
-export const adviceForSession = (fleet: FleetAdvice, unfit: SessionUnfit | undefined): FleetAdvice => {
-    if (unfit === undefined) {
-        return fleet;
-    }
-    const { suggestion: _ignored, ...rest } = fleet;
-    return { ...rest, machines: fleet.machines.map((machine) => (machine.unfit === undefined ? { ...machine, unfit } : machine)) };
+// finds every runner that could have taken it unfit for its own reason, and nothing suggested; one that only some
+// runners' builds can take is suggested the best of the rest.
+export const adviceForSession = (fleet: FleetAdvice, { unfit, outdated = [] }: FleetFit): FleetAdvice => {
+    const reason = (runner: string): FleetUnfit | undefined => unfit ?? (outdated.includes(runner) ? "outdated" : undefined);
+    const { suggestion, others = [], ...rest } = fleet;
+    const [best, ...next] = [...(suggestion === undefined ? [] : [suggestion]), ...others].filter(({ runner }) => reason(runner) === undefined);
+    return {
+        ...rest,
+        machines: fleet.machines.map((machine) => {
+            const why = machine.unfit ?? reason(machine.runner);
+            return why === undefined ? machine : { ...machine, unfit: why };
+        }),
+        ...(best === undefined ? {} : { suggestion: best }),
+        ...(next.length === 0 ? {} : { others: next }),
+    };
 };
 
 // While this sandbox is full and at least one runner is calm, the machines with room by the word the owner knows each by:

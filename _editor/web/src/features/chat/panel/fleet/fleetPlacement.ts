@@ -79,17 +79,30 @@ export const autoPlacement = (
     return advice.suggestion === undefined ? undefined : { runner: advice.suggestion.runner };
 };
 
+// Why this draft cannot start on a runner awake and with room: a reason of its own, which holds for every runner, or
+// that runner's build being too old for its sign-in, which an update ends.
+export type DraftUnfit = SessionUnfit | `outdated`;
+
+// The runner this draft cannot start on, and why.
+export interface UnfitRunner {
+    readonly runner: string;
+    readonly name: string;
+    readonly unfit: DraftUnfit;
+    // This sandbox's agents running there now: an update would cut them.
+    readonly agents: number;
+}
+
 // What the strip above a draft's composer says (ChatFleetSuggestion): that the draft starts here though it was put on a
-// runner, its model signing in from here only (the daemon opens it here, runner-fit.ts); that the
-// fleet moved the draft; the machine this
-// draft could start on instead; or, with nowhere this draft can go, how this machine stands, with the machine that has
-// room and why this draft cannot start there (`elsewhere`). Nothing while it is placed (the composer's chip names where)
-// or once the person answered that it stays here; a placement taken back is no such answer, so the offer returns.
+// runner, which cannot use its sign-in (the daemon opens it here, runner-fit.ts); that the fleet moved the draft; the
+// machine this draft could start on instead; or, with nowhere this draft can go, how this machine stands, with the
+// machine that has room and why this draft cannot start there (`elsewhere`). Nothing while it is placed (the composer's
+// chip names where) or once the person answered that it stays here; a placement taken back is no such answer, so the
+// offer returns.
 export type StripView =
-    | { readonly kind: `stays`; readonly runner: string; readonly unfit: SessionUnfit }
+    | { readonly kind: `stays`; readonly elsewhere: UnfitRunner }
     | { readonly kind: `moved`; readonly runner: string }
     | { readonly kind: `offer`; readonly machine: FleetMachine }
-    | { readonly kind: `status`; readonly elsewhere?: { readonly name: string; readonly unfit: SessionUnfit } | undefined };
+    | { readonly kind: `status`; readonly elsewhere?: UnfitRunner | undefined };
 
 export interface StripFacts {
     // This draft's advice, and the machines' one read every draft shares (the same advice from a daemon without it).
@@ -102,8 +115,15 @@ export interface StripFacts {
     readonly reclaim: boolean;
 }
 
-// A reason that holds for every runner (the draft's own), not one of a runner's (asleep, never measured).
-const isSessionUnfit = (unfit: FleetUnfit | undefined): unfit is SessionUnfit => SessionUnfitSchema.safeParse(unfit).success;
+// Not a runner that is asleep or never measured: those have no room to speak of.
+const isDraftUnfit = (unfit: FleetUnfit | undefined): unfit is DraftUnfit => unfit === `outdated` || SessionUnfitSchema.safeParse(unfit).success;
+
+const unfitRunner = (advice: FleetAdvice, runner: string | undefined): UnfitRunner | undefined => {
+    const machine = advice.machines.find((entry) => entry.runner === runner);
+    return machine !== undefined && isDraftUnfit(machine.unfit)
+        ? { runner: machine.runner, name: machine.name, unfit: machine.unfit, agents: machine.load?.agents ?? 0 }
+        : undefined;
+};
 
 /* SAID OF THE MACHINE, NOT OF THE DRAFT (2026-11-29). The strip showed only with an offer, so of two drafts open on rog
    while it was short of memory, the one whose model could not go to a runner said nothing at all, and the other said
@@ -114,8 +134,9 @@ export const stripView = ({ advice, fleet, draft, offered, reclaim }: StripFacts
         return undefined;
     }
     // Only the sign-in: a runner the privacy shield or the person's folders forbid refuses the chat, and never opens it here.
-    if (draft.runner !== undefined && advice.machines.find((machine) => machine.runner === draft.runner)?.unfit === `credentials`) {
-        return { kind: `stays`, runner: draft.runner, unfit: `credentials` };
+    const placed = unfitRunner(advice, draft.runner);
+    if (placed?.unfit === `credentials` || placed?.unfit === `outdated`) {
+        return { kind: `stays`, elsewhere: placed };
     }
     if (draft.by === `fleet` && draft.runner !== undefined) {
         return { kind: `moved`, runner: draft.runner };
@@ -127,8 +148,6 @@ export const stripView = ({ advice, fleet, draft, offered, reclaim }: StripFacts
         // `auto` moves a draft that fits by itself (autoPlacement): the line that says so follows.
         return advice.mode === `suggest` ? { kind: `offer`, machine: offered } : undefined;
     }
-    const room = fleet?.suggestion;
-    const unfit = advice.machines.find((machine) => machine.runner === room?.runner)?.unfit;
-    const elsewhere = room !== undefined && isSessionUnfit(unfit) ? { name: room.name, unfit } : undefined;
+    const elsewhere = unfitRunner(advice, fleet?.suggestion?.runner);
     return elsewhere !== undefined || reclaim ? { kind: `status`, elsewhere } : undefined;
 };

@@ -85,13 +85,16 @@ describe(`the strip above a draft`, () => {
         return stripView({ advice: read, fleet, draft: UNTOUCHED, offered: offeredMachine(read, undefined), reclaim: false, ...over });
     };
     const AUTO: FleetAdvice = { ...OMEN, mode: `auto` };
+    const TWO = advice([machine(`omen`), machine(`rig`)], `omen`, { others: [{ runner: `rig`, name: `rig` }] });
     const NOWHERE = advice([asleep(`omen`)], undefined);
-    const status = (unfit: string) => ({ kind: `status`, elsewhere: { name: `omen`, unfit } });
+    const omen = (unfit: string) => ({ runner: `omen`, name: `omen`, unfit, agents: 0 });
+    const status = (unfit: string) => ({ kind: `status`, elsewhere: omen(unfit) });
+    const OUTDATED = { outdated: [`omen`] };
 
     it.each<[string, FleetAdvice, Partial<StripFacts>, unknown]>([
         [`offers the machine to a draft that can start there`, OMEN, {}, { kind: `offer`, machine: machine(`omen`) }],
-        [`tells one whose model cannot why it stays`, OMEN, { advice: adviceForSession(OMEN, `credentials`) }, status(`credentials`)],
-        [`tells one whose privacy forbids it why it stays`, OMEN, { advice: adviceForSession(OMEN, `privacy`) }, status(`privacy`)],
+        [`tells one whose model cannot why it stays`, OMEN, { advice: adviceForSession(OMEN, { unfit: `credentials` }) }, status(`credentials`)],
+        [`tells one whose privacy forbids it why it stays`, OMEN, { advice: adviceForSession(OMEN, { unfit: `privacy` }) }, status(`privacy`)],
         [`says nothing with nowhere to go`, NOWHERE, {}, undefined],
         [
             `says how it stands with nowhere to go where a press could free memory`,
@@ -107,14 +110,28 @@ describe(`the strip above a draft`, () => {
         [
             `tells one put on a runner its model cannot reach that it starts here`,
             OMEN,
-            { advice: adviceForSession(OMEN, `credentials`), draft: { ...UNTOUCHED, by: `person`, runner: `omen` } },
-            { kind: `stays`, runner: `omen`, unfit: `credentials` },
+            { advice: adviceForSession(OMEN, { unfit: `credentials` }), draft: { ...UNTOUCHED, by: `person`, runner: `omen` } },
+            { kind: `stays`, elsewhere: omen(`credentials`) },
+        ],
+        // 2026-12-27: said of Codex as if the model could never go there, with omen one release behind.
+        [`names the runner whose build is too old for its model`, OMEN, { advice: adviceForSession(OMEN, OUTDATED) }, status(`outdated`)],
+        [
+            `tells one put on such a runner that it starts here`,
+            OMEN,
+            { advice: adviceForSession(OMEN, OUTDATED), draft: { ...UNTOUCHED, by: `person`, runner: `omen` } },
+            { kind: `stays`, elsewhere: omen(`outdated`) },
+        ],
+        [
+            `offers the next machine instead of such a runner`,
+            TWO,
+            { advice: adviceForSession(TWO, OUTDATED) },
+            { kind: `offer`, machine: machine(`rig`) },
         ],
         [`offers again once the person took that placement back`, OMEN, { draft: { ...UNTOUCHED, by: `person` } }, { kind: `offer`, machine: machine(`omen`) }],
         [`in auto, says nothing of a move the person took back`, AUTO, { draft: { ...UNTOUCHED, by: `person` } }, undefined],
         [`names the move the fleet made`, OMEN, { draft: { ...UNTOUCHED, by: `fleet`, runner: `omen` } }, { kind: `moved`, runner: `omen` }],
         [`in auto, waits for the move`, AUTO, {}, undefined],
-        [`in auto, still tells one that cannot go`, AUTO, { advice: adviceForSession(AUTO, `credentials`) }, status(`credentials`)],
+        [`in auto, still tells one that cannot go`, AUTO, { advice: adviceForSession(AUTO, { unfit: `credentials` }) }, status(`credentials`)],
     ])(`%s`, (_name, fleet, over, expected) => {
         expect(view(fleet, over)).toEqual(expected as ReturnType<typeof stripView>);
     });

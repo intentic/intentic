@@ -16,7 +16,7 @@ import {
     readRunners,
     type RunnerReading,
     type SessionFit,
-    sessionUnfit,
+    sessionFit,
     shortOfMemory,
     suggestionFor,
 } from "./fleet-advice.js";
@@ -294,19 +294,36 @@ describe("the fleet as one reading", () => {
             expect(grok.machines.map((machine) => machine.unfit)).toEqual(["credentials"]);
             expect(grok).not.toHaveProperty("suggestion");
             shielded.add("claude");
-            expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, undefined)).toBe("privacy");
-            expect(await sessionUnfit(adviceDeps(), { agent: "claude" }, ["intentic"])).toBe("areas");
+            expect(await sessionFit(adviceDeps(), { agent: "claude" }, undefined)).toEqual({ unfit: "privacy" });
+            expect(await sessionFit(adviceDeps(), { agent: "claude" }, ["intentic"])).toEqual({ unfit: "areas" });
         });
 
-        test("keeps a draft here only while no runner's build can use its sign-in", async () => {
-            const built = (builds: Record<string, readonly string[]>) => ({
-                ...adviceDeps(true, Object.fromEntries(Object.keys(builds).map((id) => [id, idle()]))),
-                // SAFETY: the fit reads only what each runner's hello announced.
-                runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { state: (id: string) => ({ online: true, announced: { capabilities: builds[id] } }) as never }),
-            });
-            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"] }), { agent: "gemini" }, undefined)).toBe("credentials");
-            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"] }), { agent: "claude" }, undefined)).toBeUndefined();
-            expect(await sessionUnfit(built({ omen: ["sync-keeps-work"], rog: ["lent-sign-ins"] }), { agent: "gemini" }, undefined)).toBeUndefined();
+        // 2026-12-27: with omen a release behind, the composer said of Codex "This model only runs here".
+        test("names the runners whose build cannot use the draft's sign-in yet, and suggests the best of the rest", async () => {
+            const builds: Record<string, readonly string[]> = { omen: ["sync-keeps-work"], rig: ["sync-keeps-work", "lent-sign-ins"] };
+            const over = (facts: Record<string, RunnerFacts>): FleetAdviceDeps => {
+                const fleet = adviceDeps(true, facts);
+                return {
+                    ...fleet,
+                    runnerHub: unstubbed<FleetAdviceDeps["runnerHub"]>("runnerHub", {
+                        ...fleet.runnerHub,
+                        // SAFETY: the fit reads only what each runner's hello announced.
+                        state: (id: string) => ({ ...fleet.runnerHub.state(id), announced: { capabilities: builds[id] } }) as never,
+                    }),
+                };
+            };
+            const both = over({ omen: idle(), rig: idle({ load: 0.5 }) });
+            expect(await sessionFit(both, { agent: "claude" }, undefined)).toEqual({});
+            expect(await fleetAdvice(both, { agent: "claude" }, undefined)).toMatchObject({ suggestion: { runner: "omen" }, others: [{ runner: "rig" }] });
+
+            expect(await sessionFit(both, { agent: "codex" }, undefined)).toEqual({ outdated: ["omen"] });
+            const codex = await fleetAdvice(both, { agent: "codex" }, undefined);
+            expect(codex.machines.map(({ runner, unfit }) => [runner, unfit])).toEqual([["omen", "outdated"], ["rig", undefined]]);
+            expect(codex.suggestion).toEqual({ runner: "rig", name: "rig-pc" });
+
+            const omenAlone = await fleetAdvice(over({ omen: idle() }), { agent: "codex" }, undefined);
+            expect(omenAlone.machines).toMatchObject([{ runner: "omen", unfit: "outdated" }]);
+            expect(omenAlone).not.toHaveProperty("suggestion");
         });
     });
 

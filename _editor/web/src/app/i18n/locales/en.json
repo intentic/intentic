@@ -5807,10 +5807,16 @@
             "unfitAreas": "Your access is limited to folders a runner can't fence off",
             "unfitAreasShort": "{machine} can’t isolate this folder",
             "unfitCredentials": "This model can't sign in there",
-            "unfitCredentialsShort": "This model only runs here",
+            "unfitCredentialsShort": "This sign-in only works here",
+            "unfitOutdated": "Needs an update for this model",
+            "unfitOutdatedInUse": "{machine} updates for this model once it's idle",
+            "unfitOutdatedShort": "{machine} needs an update for this model",
             "unfitPrivacy": "The privacy shield keeps new sessions on this machine",
             "unfitPrivacyShort": "Privacy keeps this session here",
-            "unfitUnmeasured": "Hasn't said how big it is yet"
+            "unfitUnmeasured": "Hasn't said how big it is yet",
+            "updateFailed": "Couldn't update {machine}",
+            "updateNothingNewer": "No newer version of {machine} is out yet",
+            "updating": "Updating {machine}…"
         },
         "messageMenu": {
             "selectText": "Select text",

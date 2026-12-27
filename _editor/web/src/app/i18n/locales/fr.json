@@ -5807,10 +5807,16 @@
             "unfitAreas": "Votre accès se limite à des dossiers qu’un runner ne peut pas isoler",
             "unfitAreasShort": "{machine} ne peut pas isoler ce dossier",
             "unfitCredentials": "Ce modèle ne peut pas s'y connecter",
-            "unfitCredentialsShort": "Ce modèle fonctionne uniquement ici",
+            "unfitCredentialsShort": "Cette connexion ne fonctionne qu'ici",
+            "unfitOutdated": "Nécessite une mise à jour pour ce modèle",
+            "unfitOutdatedInUse": "{machine} se mettra à jour pour ce modèle une fois inactive",
+            "unfitOutdatedShort": "{machine} nécessite une mise à jour pour ce modèle",
             "unfitPrivacy": "Le bouclier de confidentialité garde les nouvelles sessions sur cette machine",
             "unfitPrivacyShort": "La confidentialité conserve cette session ici",
-            "unfitUnmeasured": "N'a pas encore indiqué sa capacité"
+            "unfitUnmeasured": "N'a pas encore indiqué sa capacité",
+            "updateFailed": "Impossible de mettre à jour {machine}",
+            "updateNothingNewer": "Pas encore de version plus récente pour {machine}",
+            "updating": "Mise à jour de {machine}…"
         },
         "messageMenu": {
             "selectText": "Sélectionner le texte",

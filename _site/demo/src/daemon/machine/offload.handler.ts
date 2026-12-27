@@ -1,4 +1,4 @@
-import type { FleetAdvice } from "@intentic/sandbox-contract/schemas/offload";
+import type { FleetAdvice, FleetFit } from "@intentic/sandbox-contract/schemas/offload";
 import { demoState } from "../../states";
 import type { Doors } from "../doors";
 
@@ -64,7 +64,21 @@ const BUSY: FleetAdvice = {
     reclaim: true,
 };
 
-const fleet = (): FleetAdvice => (demoState(`fleet`) === undefined ? FLEET : BUSY);
+// The runner with room is one the Devices page lists, a release behind and with nothing running on it.
+const BEHIND = { runner: `build-box`, name: `build-box` };
+const OUTDATED: FleetAdvice = {
+    ...BUSY,
+    machines: BUSY.machines.map((machine) => ({ ...machine, ...BEHIND, load: { ...machine.load!, agents: 0 } })),
+    suggestion: BEHIND,
+};
+
+const fleet = (): FleetAdvice => {
+    const asked = demoState(`fleet`);
+    return asked === undefined ? FLEET : asked === `outdated` ? OUTDATED : BUSY;
+};
+
+// The blocked fixture's model holds a credential that only this machine has.
+const FITS: Readonly<Record<string, FleetFit>> = { blocked: { unfit: `credentials` }, outdated: { outdated: [BEHIND.runner] } };
 
 // The kinds a fresh sandbox sorts heavy work into, so "Where heavy work runs" draws its rows; nothing ever ran on a
 // runner in a recording, and sending a command to one needs a machine this demo does not have.
@@ -79,6 +93,5 @@ export const offloadDoors = {
     runs: () => ({ runs: [] }),
     placement: fleet,
     fleet,
-    // The blocked fixture's model holds a credential that only this machine has.
-    fit: () => (demoState(`fleet`) === `blocked` ? { unfit: `credentials` as const } : {}),
+    fit: () => FITS[demoState(`fleet`) ?? ``] ?? {},
 } satisfies Doors<`offload`>;

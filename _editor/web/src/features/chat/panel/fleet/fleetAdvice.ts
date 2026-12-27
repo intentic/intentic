@@ -1,6 +1,6 @@
 import { adviceForSession } from "@intentic/sandbox-contract/schemas/offload";
 import { keepPreviousData } from "@tanstack/vue-query";
-import { computed, type MaybeRefOrGetter, toValue } from "vue";
+import { computed, type MaybeRefOrGetter, toValue, watch } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { useRunners } from "../../../../models/sandbox/devices/useRunners";
@@ -13,8 +13,8 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 // - How full every machine is (GET /offload/fleet): one query, keyed by nothing of the draft, which every composer and
 //   placement menu open at once shares. Two drafts therefore never disagree about this machine, and a draft opened
 //   later draws at once from what is already read instead of waiting on a read of its own.
-// - Whether this draft may leave this machine at all (GET /offload/fit): its own query, by its provider, harness and
-//   conversation, which measures nothing and so answers at once.
+// - What of this draft's own keeps it off the runners, or off one of them (GET /offload/fit): its own query, by its
+//   provider, harness and conversation, which measures nothing and so answers at once.
 
 // Machines' load moves on a scale of seconds; the daemon re-measures a runner at most this often anyway (fleet-facts.ts).
 const POLL_MS = 10_000;
@@ -48,6 +48,15 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
         // the strip blinking out and back.
         placeholderData: keepPreviousData,
     });
+    // A runner back on another build may use a sign-in the one before could not.
+    watch(
+        () => ready.value.map(({ id, version, parity }) => [id, version, parity].join(` `)).join(`,`),
+        () => {
+            if (open.value) {
+                void fitQuery.refetch();
+            }
+        },
+    );
     // Undefined while closed, so a registered conversation never shows a stale verdict from its draft days.
     const fleet = computed(() => (open.value ? fleetQuery.data.value : undefined));
     const advice = computed(() => {
@@ -56,7 +65,7 @@ export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
         }
         const machines = fleetQuery.data.value;
         const fit = fitQuery.data.value;
-        return machines === undefined || fit === undefined ? undefined : adviceForSession(machines, fit.unfit);
+        return machines === undefined || fit === undefined ? undefined : adviceForSession(machines, fit);
     });
     return { advice, fleet, open };
 };
