@@ -15,6 +15,7 @@ import {
     AUTOMATION_JOB_SETUP,
     AutomationSchema,
     isUrlSource,
+    mayWait,
     WEBCHAT_DAILY_MAX_DEFAULT,
     watchParamsProblem,
 } from "@intentic/sandbox-contract/schemas/automations";
@@ -119,6 +120,8 @@ const blankForm = () => ({
     channelId: ``,
     eventType: undefined as string | undefined,
     mentioned: false,
+    // How long a message may wait (`maxDelayMinutes`); undefined hears it at once.
+    maxDelayMinutes: undefined as number | undefined,
     // The CI trigger's second axis; ignored by every other source.
     branch: ``,
     workspaceEvent: `turn.settled` as WorkspaceEventKind,
@@ -472,6 +475,7 @@ export function useAutomationForm(
             form.provider = trigger.provider;
             form.eventType = trigger.eventType;
             form.mentioned = trigger.mentioned === true;
+            form.maxDelayMinutes = trigger.maxDelayMinutes;
             form.channelId = trigger.channelId ?? ``;
             form.branch = trigger.branch ?? ``;
             // One per line, matching how the textarea presents and how they were typed.
@@ -587,6 +591,16 @@ export function useAutomationForm(
         form.senderOthers = senders.others;
     };
 
+    // Whether the wait it was given still holds: for messages that keep, and for the source and event it was stored with,
+    // whatever the catalogue says of them now, so an edit elsewhere in the form never drops it.
+    const waitHolds = (): boolean => {
+        const stored = original?.trigger;
+        return (
+            mayWait(listenerSource.value, form.eventType) ||
+            (stored?.kind === `listener` && stored.provider === form.provider && stored.eventType === form.eventType)
+        );
+    };
+
     // A listener trigger with only the filters actually typed; the Visitor chat's admission list lives on the trigger,
     // beside the provider it gates.
     const listenerTrigger = (): Automation["trigger"] => ({
@@ -594,6 +608,7 @@ export function useAutomationForm(
         provider: form.provider,
         ...(form.eventType !== undefined ? { eventType: form.eventType } : {}),
         ...(form.eventType === `message` && form.mentioned ? { mentioned: true } : {}),
+        ...(form.maxDelayMinutes !== undefined && waitHolds() ? { maxDelayMinutes: form.maxDelayMinutes } : {}),
         ...(form.channelId.trim() !== `` ? { channelId: form.channelId.trim() } : {}),
         ...(branchField.value !== undefined && form.branch.trim() !== `` ? { branch: form.branch.trim() } : {}),
         ...(isVisitorChat.value ? { allowedOrigins: originList.value } : {}),

@@ -494,6 +494,18 @@
         "noModels": "Noch keine Modelle",
         "editRungs": "Stufen unter Aufgaben bearbeiten"
     },
+    "reactsProperty": {
+        "change": "Ändern, wie schnell sie reagiert: {now}",
+        "hours": "{count} Std.",
+        "label": "Reagiert",
+        "minutes": "{count} Min.",
+        "now": "Sofort",
+        "nowNote": "Hält die Sandbox wach.",
+        "wait": "Nach einer Weile",
+        "waitNote": "Die Sandbox schläft und wacht zum Nachsehen auf.",
+        "withinHours": "Innerhalb von {count} Stunde | Innerhalb von {count} Stunden",
+        "withinMinutes": "Innerhalb von {count} Minute | Innerhalb von {count} Minuten"
+    },
     "gateProperty": {
         "afterCheck": "Sobald ihre Prüfung besteht",
         "ask": "Fragt dich zuerst",

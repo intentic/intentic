@@ -33,6 +33,9 @@ export { WEBHOOK_SIGNATURE_SCHEMES, type WebhookSignature, WebhookSignatureSchem
 // pushes one branch per agent
 // workspace: fires from the sandbox's own codebase (WorkspaceEventKindSchema)
 
+export const LISTENER_DELAY_MIN_MINUTES = 20;
+export const LISTENER_DELAY_MAX_MINUTES = 24 * 60;
+
 export const TriggerSchema = z.discriminatedUnion("kind", [
     z.object({
         kind: z.literal("schedule").describe("On a clock."),
@@ -104,6 +107,19 @@ export const TriggerSchema = z.discriminatedUnion("kind", [
             .boolean()
             .optional()
             .describe("Let a browser on a site you did not list in with this automation's key, rather than only from a site you listed. Off unless you need it."),
+        // (2026-12-27) Absent, the sandbox stays awake to hear it at once (`keepsAwake`). Set, it may sleep between two looks
+        // at the source, woken for each (bootstrap/promised-wakes.ts). Refused at upsert for events lost while nobody
+        // listens (`mayWait`). Its floor is a wake far enough off for the host to take the sleep: ic's longest alarm lead
+        // and shortest sleep, and the machine agent's own quarter of an hour (memory-sleep.ts WAKE_SOON_MS), come before it.
+        maxDelayMinutes: z
+            .number()
+            .int()
+            .min(LISTENER_DELAY_MIN_MINUTES)
+            .max(LISTENER_DELAY_MAX_MINUTES)
+            .optional()
+            .describe(
+                "How many minutes a message may wait before the agent hears it, so a sandbox on your own computer can sleep in between and wake to look. Absent, it stays awake and hears each one at once. Only for events their service keeps until they are read, such as new mail.",
+            ),
     }),
     // `repo` narrows to events whose span touches one workspace repo ("root" or a repo id); absent ⇒ any.
     z.object({
@@ -449,10 +465,21 @@ export type Automation = z.infer<typeof AutomationSchema>;
 /** Whether its fires start a new agent (the default target), the one kind that spends models of its own. */
 export const startsAgent = (automation: Pick<Automation, "target">): boolean => (automation.target?.kind ?? "agent") === "agent";
 
+type Listening = Pick<Automation, "enabled" | "expiresAt" | "trigger">;
+const armed = ({ enabled, expiresAt }: Listening, now: number): boolean => enabled && (expiresAt === undefined || expiresAt > now);
+
 /** Whether it keeps a sandbox on somebody's own computer awake: switched on, not expired, and set off by a sender outside
- *  that may not try twice (a webhook, a message), so there has to be something up to hear it. */
-export const keepsAwake = ({ enabled, expiresAt, trigger }: Pick<Automation, "enabled" | "expiresAt" | "trigger">, now: number): boolean =>
-    enabled && (expiresAt === undefined || expiresAt > now) && (trigger.kind === "event" || trigger.kind === "listener");
+ *  that may not try twice (a webhook, a message), so there has to be something up to hear it. One whose messages its owner
+ *  lets wait (`maxDelayMinutes`) does not: the sandbox wakes to look for them instead. */
+export const keepsAwake = (automation: Listening, now: number): boolean =>
+    armed(automation, now) &&
+    (automation.trigger.kind === "event" || (automation.trigger.kind === "listener" && automation.trigger.maxDelayMinutes === undefined));
+
+/** The source it looks at every so often instead of listening all the time, and how often; undefined for any other. */
+export const looksEvery = (automation: Listening, now: number): { readonly provider: string; readonly minutes: number } | undefined =>
+    armed(automation, now) && automation.trigger.kind === "listener" && automation.trigger.maxDelayMinutes !== undefined
+        ? { provider: automation.trigger.provider, minutes: automation.trigger.maxDelayMinutes }
+        : undefined;
 
 // (2026-12-20) THE JOB AN AUTOMATION'S NEW AGENTS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its rung is stored under
 // (`roleSetups`) and its turns name (`AgentTurn.job`). How an id becomes a job's is models/job-ids.ts.
@@ -590,7 +617,8 @@ export const TriggerSourceSchema = z.object({
     // Simple-icons slug, or an app glyph, the same logo/icon split a capability card and an extension mark draw.
     logo: z.string().min(1).optional(),
     icon: z.string().min(1).optional(),
-    events: z.array(z.object({ value: z.string().min(1), label: z.string().min(1) })),
+    // `catchesUp`: one that came while nothing listened is still heard later, so its trigger may take `maxDelayMinutes`.
+    events: z.array(z.object({ value: z.string().min(1), label: z.string().min(1), catchesUp: z.literal(true).optional() })),
     channel: TriggerFieldSchema,
     // A SECOND narrowing axis, for sources whose events carry one, `ci` narrows by git ref as well as by repo.
     branchField: TriggerFieldSchema.optional(),
@@ -619,6 +647,12 @@ export const TriggerSourceSchema = z.object({
     enabled: z.boolean(),
 });
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
+
+/** Whether everything a trigger on this source admits can wait to be heard: its one event type, or with none named, all. */
+export const mayWait = ({ events }: Pick<TriggerSource, "events">, eventType: string | undefined): boolean => {
+    const admitted = events.filter((event) => eventType === undefined || event.value === eventType);
+    return admitted.length > 0 && admitted.every((event) => event.catchesUp === true);
+};
 // Absent means it lives in the create dialog's gallery. The two named forms are for what a user wouldn't think to look
 // for:
 // create: a shelf card that makes the automation in one click, switched off, ready to read (every chore is this)

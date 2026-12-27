@@ -494,6 +494,18 @@
         "noModels": "Jeszcze bez modeli",
         "editRungs": "Edytuj szczeble w Zadaniach"
     },
+    "reactsProperty": {
+        "change": "Zmień, jak szybko reaguje: {now}",
+        "hours": "{count} godz.",
+        "label": "Reaguje",
+        "minutes": "{count} min",
+        "now": "Od razu",
+        "nowNote": "Sandbox nie zasypia.",
+        "wait": "Po jakimś czasie",
+        "waitNote": "Sandbox śpi i budzi się, żeby sprawdzić.",
+        "withinHours": "W ciągu {count} godziny | W ciągu {count} godzin",
+        "withinMinutes": "W ciągu {count} minuty | W ciągu {count} minut"
+    },
     "gateProperty": {
         "afterCheck": "Gdy jej sprawdzenie przejdzie",
         "ask": "Najpierw pyta ciebie",

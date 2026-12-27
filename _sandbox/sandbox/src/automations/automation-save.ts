@@ -1,6 +1,6 @@
 import { refuseServiceMismatch } from "../access/automation-runs-as.js";
 import { type AutomationSaver, refuseForeignExtensionTarget } from "./watch/extension-target.js";
-import { type Automation, type AutomationCatalog, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, type AutomationCatalog, mayWait, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
 import { cronOptions } from "@intentic/sandbox-contract/time/zone";
 import { isBuiltInRole, VISITOR_CHAT_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { ORPCError } from "@orpc/server";
@@ -161,6 +161,21 @@ const placedRungModels = async (services: Services, move: PlacedRung): Promise<r
     return ladderPinsNow(services, setupLadder({ modelSetups }, move.setup));
 };
 
+// A sandbox that sleeps between two looks never hears what its source does not keep, so only events that catch up may wait.
+const refuseLostWaiting = (trigger: Extract<Automation["trigger"], { kind: "listener" }>, catalog: AutomationCatalog): void => {
+    const source = catalog.sources.find(({ provider }) => provider === trigger.provider);
+    if (trigger.maxDelayMinutes === undefined || source === undefined || mayWait(source, trigger.eventType)) {
+        return;
+    }
+    const keeps = source.events.filter((event) => event.catchesUp === true).map((event) => event.value);
+    throw new ORPCError("BAD_REQUEST", {
+        message:
+            keeps.length === 0
+                ? `what "${trigger.provider}" sends while the sandbox sleeps is lost, so it cannot wait: leave out the delay`
+                : `only ${keeps.join(", ")} from "${trigger.provider}" can wait while the sandbox sleeps: narrow it to that event, or leave out the delay`,
+    });
+};
+
 // Everything saving an automation refuses, each refusal a BAD_REQUEST naming what to change: shared by the upsert route
 // and an approved automation need (needs/kinds/automation-need.ts), so an agent's proposal is held to exactly what the
 // Automations page is. `upsert` validates the cron with the scheduler's own parser, so what's accepted is what will fire.
@@ -214,6 +229,7 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
         if (eventType !== undefined && events.size > 0 && !events.has(eventType)) {
             throw new ORPCError("BAD_REQUEST", { message: `provider "${provider}" has no event type "${eventType}"` });
         }
+        refuseLostWaiting(automation.trigger, catalog);
     }
     refuseMisplacedSenders(automation, catalog);
     refuseUnanswerable(automation, catalog);

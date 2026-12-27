@@ -32,6 +32,12 @@ export const ListenerContributionSchema = z.object({
             z.object({
                 type: z.string().regex(/^[a-z0-9][a-z0-9_]*$/),
                 label: z.string().min(1),
+                catchesUp: z
+                    .literal(true)
+                    .optional()
+                    .describe(
+                        "Set when none of these is lost while nothing listens: the service keeps them, and your gateway, when it starts again, dispatches every one since the last it told (new mail read from a saved cursor). An automation on it may then let the sandbox sleep and wake now and then to look. Absent: the sandbox stays awake to hear them.",
+                    ),
             }),
         )
         .min(1)

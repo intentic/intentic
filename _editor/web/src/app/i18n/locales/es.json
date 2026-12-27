@@ -7702,6 +7702,8 @@
             "creates": "{file} aún no existe: aprobar lo crea con esta regla."
         },
         "automation": {
+            "reacts": "Reacciona",
+            "reactsWithin": "En {count} minutos como máximo, para que el sandbox pueda dormir",
             "name": "Nombre",
             "for": "Para",
             "when": "Cuándo",

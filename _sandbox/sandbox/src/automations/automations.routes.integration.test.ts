@@ -1,4 +1,5 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
@@ -87,6 +88,7 @@ test.each([
     ["a cron on a day that does not exist", { trigger: { kind: "schedule", cron: "2026-02-30T10:00:00" } }, /no next run/],
     ["a source nobody declares", { trigger: listens("rooms") }, /unknown listener provider/],
     ["an event its source lacks", { trigger: listens("s2s", "contact_request") }, /has no event type "contact_request"/],
+    ["a wait on messages nobody keeps", { trigger: { kind: "listener", provider: "s2s", maxDelayMinutes: 30 } }, /is lost, so it cannot wait/],
     ["sender rules on a trigger nobody sends", { senders: BY_ID }, /listens for messages/],
     ["sender rules on a source that vouches for nobody", { trigger: listens("ci"), senders: BY_ID }, /does not identify who is writing/],
     ["a role nobody carries", { actsAs: "reddit-writer" }, /no role is called "reddit-writer"/],
@@ -117,6 +119,26 @@ test.each([
     const { save, stored } = await page();
     await save("taken", extra);
     expect(await stored("taken")).toMatchObject(extra);
+});
+
+test("a wait is taken on mail its source keeps, and refused on everything else that source sends", async () => {
+    const { save, stored, services } = await page();
+    const dir = join(services.config.extensionsDir, "acme.post");
+    await mkdir(dir, { recursive: true });
+    const listener = {
+        provider: "post",
+        events: [{ type: "mail", label: "New mail", catchesUp: true }, { type: "event", label: "Starting soon" }],
+        automation: { label: "Post", channel: { label: "Label", placeholder: "every label" }, starterPrompt: "Mail came." },
+    };
+    await writeFile(
+        join(dir, "intentic-extension.json"),
+        JSON.stringify({ publisher: "acme", name: "post", version: "1.0.0", icon: "bell", engines: { intentic: "^2.0.0" }, contributes: { listener } }),
+    );
+    const waiting = (eventType?: string): Automation["trigger"] => ({ kind: "listener", provider: "post", maxDelayMinutes: 30, ...(eventType === undefined ? {} : { eventType }) });
+    await save("mail", { trigger: waiting("mail") });
+    expect((await stored("mail"))?.trigger).toEqual(waiting("mail"));
+    await expect(save("any", { trigger: waiting() })).rejects.toThrow(/only mail from "post" can wait/);
+    await expect(save("event", { trigger: waiting("event") })).rejects.toThrow(/only mail from "post" can wait/);
 });
 
 test("the switch cannot re-arm a spent one-time wake; its moment has to be moved first", async () => {

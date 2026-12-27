@@ -494,6 +494,18 @@
         "noModels": "Aún sin modelos",
         "editRungs": "Editar peldaños en Tareas"
     },
+    "reactsProperty": {
+        "change": "Cambiar cuándo reacciona: {now}",
+        "hours": "{count} h",
+        "label": "Reacciona",
+        "minutes": "{count} min",
+        "now": "Al instante",
+        "nowNote": "Mantiene el sandbox despierto.",
+        "wait": "Al cabo de un rato",
+        "waitNote": "El sandbox duerme y despierta para mirar.",
+        "withinHours": "En {count} hora como máximo | En {count} horas como máximo",
+        "withinMinutes": "En {count} minuto como máximo | En {count} minutos como máximo"
+    },
     "gateProperty": {
         "afterCheck": "Cuando su comprobación pasa",
         "ask": "Te pregunta antes",

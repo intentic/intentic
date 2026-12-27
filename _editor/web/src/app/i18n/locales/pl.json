@@ -17293,6 +17293,8 @@
             "creates": "{file} jeszcze nie istnieje: zatwierdzenie utworzy go z tą regułą."
         },
         "automation": {
+            "reacts": "Reaguje",
+            "reactsWithin": "W ciągu {count} minut, żeby sandbox mógł zasypiać",
             "name": "Nazwa",
             "for": "Po co",
             "when": "Kiedy",

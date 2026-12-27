@@ -24,7 +24,7 @@
         "tools": { "perCard": "microsoft365" },
         "listener": {
             "provider": "microsoft365",
-            "events": [{ "type": "mail", "label": "New Outlook mail" }],
+            "events": [{ "type": "mail", "label": "New Outlook mail", "catchesUp": true }],
             "automation": {
                 "label": "Microsoft 365",
                 "mentionLabel": "Only mail addressed directly to you (your address in To)",

@@ -112,7 +112,7 @@ const templateOf = (extension: InstalledExtension, contribution: AutomationTempl
 const sourceOf = ({ manifest, enabled }: InstalledExtension, { provider, events, strangers, automation }: ListenerContribution): TriggerSource => ({
     provider,
     label: automation.label,
-    events: events.map((event) => ({ value: event.type, label: event.label })),
+    events: events.map(({ type, label, catchesUp }) => ({ value: type, label, ...present({ catchesUp }) })),
     channel: automation.channel,
     ...present({
         logo: manifest.logo,
@@ -163,6 +163,15 @@ export const automationCatalog = async (services: ExtensionHost): Promise<Automa
         }
     }
     return { sources, templates, watchKinds: kinds.map((declared) => declared.kind) };
+};
+
+// The catalogue as the composer is offered it. A machine the platform hosts sleeps whatever listens (sleep/idle-stop.ts), so
+// there no event is offered as one that can wait; one stored elsewhere and brought here still saves.
+export const offeredCatalog = async (services: ExtensionHost, hosted: boolean): Promise<AutomationCatalog> => {
+    const catalog = await automationCatalog(services);
+    return hosted
+        ? { ...catalog, sources: catalog.sources.map((source) => ({ ...source, events: source.events.map(({ value, label }) => ({ value, label })) })) }
+        : catalog;
 };
 
 // Provider to allowed event types, for `upsert`'s validation, built from the same catalogue the composer draws.

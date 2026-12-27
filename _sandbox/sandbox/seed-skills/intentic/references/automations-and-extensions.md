@@ -34,7 +34,9 @@ automations propose <id> --on google --event mail --from someone@example.com --r
 `google`, `microsoft365`, `slack`, `discord`, `telegram`, `whatsapp-agent`, `whatsapp`, `imap`, `ci`…) with their
 `--event` values and whether they take `--from`. `--channel <id>` narrows to one channel, label or folder.
 `--mentioned` to what is addressed to the agent. `--from <sender>` (repeatable) admits only those senders. A listener
-starts a new agent per arrival and hands it what arrived. Chat arrives at once, Gmail within about a minute. A source
+starts a new agent per arrival and hands it what arrived. Chat arrives at once, Gmail within about a minute, and a
+sandbox on the owner's own computer stays awake for it. `--max-delay <30m|2h>` lets mail wait that long instead, so the
+sandbox may sleep and wake to look (`automations sources` marks the events that can). A source
 nobody waits on for an answer (`ci`, `phone`) may go elsewhere with `--target`: a conversation, `notify`, or
 `assistant:<address>`, that person's own assistant, whose answer is sent to their devices.
 

@@ -6,7 +6,7 @@ import { anyConnected } from "../ports/established.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
 import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
-import { keepsAwake } from "@intentic/sandbox-contract/schemas/automations";
+import { keepsAwake, looksEvery } from "@intentic/sandbox-contract/schemas/automations";
 import type { OrgPolicy } from "@intentic/sandbox-contract/schemas/organisation";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
@@ -18,6 +18,7 @@ import { workingNow } from "./working-now.js";
 import { createHostedSleep } from "../system/sleep/hosted-sleep.js";
 import { wakeDoorsOf } from "../system/sleep/wake-doors.js";
 import { cachedEnabledExtensions } from "../capabilities/contributions.js";
+import { listenerStatus } from "../capabilities/status/listener-status.js";
 import { listenerOwnership } from "../extensions/listener/listener-state.js";
 import { beforeHostedSleep, setSleepBootFacts } from "../extensions/runtime/extension-sleep.js";
 import { handOverSleepWatches } from "../system/sleep/sleep-watches.js";
@@ -37,10 +38,27 @@ import { startUsageReports } from "../product-usage/usage-report.js";
 
 // Webhooks have no durable ingress outside this daemon; gateway listeners need their live connection. A sandbox on
 // somebody's own computer keeps receiving until the owner disables them (or they expire): staying up costs it only
-// memory. A hosted machine does not (sleep/idle-stop.ts): it would spend its month's hours in days, and sleeps with its
+// memory. One whose messages may wait (`maxDelayMinutes`) does not hold it: the sandbox wakes to look for them
+// (promised-wakes.ts). A hosted machine does not (sleep/idle-stop.ts): it would spend its month's hours in days, and sleeps with its
 // wake doors saved instead (sleep/wake-doors.ts), so a sender that retries is heard once a request has woken it.
 export const continuousReception = async (services: Pick<BootPhase["services"], "automations">): Promise<boolean> =>
     (await services.automations.list()).some((automation) => keepsAwake(automation, Date.now()));
+
+// How long a gateway may take to come up after a boot before the sandbox may sleep without it.
+const GATEWAY_START_MS = 15 * 60_000;
+// Whether a wake to look at a source has not looked yet: the alarm's grace is five minutes of quiet, which a gateway slow to
+// start on a loaded computer could sleep through, leaving the message for the next wake, and the next. Its first status
+// says it is up, and the quiet counts from there. One that never comes up holds nothing for long.
+const lookPending = async (services: Pick<BootPhase["services"], "automations">, upMs: number): Promise<boolean> => {
+    const now = Date.now();
+    return (
+        upMs < GATEWAY_START_MS &&
+        (await services.automations.list()).some((automation) => {
+            const look = looksEvery(automation, now);
+            return look !== undefined && listenerStatus(look.provider, now) === undefined;
+        })
+    );
+};
 
 // The wake doors a hosted machine sleeps with now (system/sleep/wake-doors.ts), from its automations, its enabled
 // extensions (each `wakes` route counted only for the provider its listener owns) and its door file.
@@ -81,7 +99,7 @@ export const nextPromisedWakeAt = async (services: BootPhase["services"]): Promi
    (machine.log 2026-10-31T09:36:34, the parent's "peer disconnected" the same second). A wake comes only from somebody
    opening a sandbox's page or from its own alarm, and a runner has neither, so it stayed down until it was removed.
    Kept awake here, which every ic reads the same way (no `quietSince`), whatever its version. */
-export const quietProbes = (services: BootPhase["services"]): QuietProbes => ({
+export const quietProbes = (services: BootPhase["services"], upMs: () => number = () => process.uptime() * 1000): QuietProbes => ({
     connected: connectedCount,
     working: () => workingNow(services, "idle-stop").length,
     terminalActivityAt: lastTerminalActivity,
@@ -89,7 +107,10 @@ export const quietProbes = (services: BootPhase["services"]): QuietProbes => ({
     editorActiveAt,
     nextWakeAt: async () => (await nextPromisedWake(services, "sleep")) ?? 0,
     keepAwake: async () =>
-        services.runnerParent.current !== undefined || !(await services.sandboxSettings.get()).sleepWhenUnused || (await continuousReception(services)),
+        services.runnerParent.current !== undefined ||
+        !(await services.sandboxSettings.get()).sleepWhenUnused ||
+        (await continuousReception(services)) ||
+        (await lookPending(services, upMs())),
 });
 
 // What the daemon does when the organisation policy or a file it pins moves, started at boot beside the policy's own

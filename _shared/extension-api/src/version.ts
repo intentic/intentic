@@ -412,4 +412,9 @@
 // token, which are never kept. `fixStanceWords` says a fix stance (`fixStance`) in the reader's language. `useOwnPageBar`
 // takes down the bar the phone app draws over a page while a screen with a bar of its own stands. Additive: an extension
 // that imports any of them raises its `engines.intentic` floor to here.
-export const extensionApiVersion = "2.99.0";
+// 2.100.0 (2026-12-27) lets a listener say which of its events are never lost while nothing listens: `catchesUp` on an entry
+// of `contributes.listener.events` promises that the service keeps them and the gateway dispatches every one since the last
+// it told. An automation on such an event may name how long a message may wait (`maxDelayMinutes`), and a sandbox on its
+// owner's computer then sleeps in between and wakes to look, where it otherwise stays awake. Additive: an older host ignores
+// it and stays awake, so it needs no higher `engines.intentic` floor. The recorded surface grows the manifest schema.
+export const extensionApiVersion = "2.100.0";

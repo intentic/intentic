@@ -369,6 +369,7 @@ const { mobile } = useDevice();
 
             <AutomationDetail
                 v-else
+                :listener-sources="listenerSources"
                 :automation="automation"
                 :trigger-label="triggerLabel"
                 :target-phrase="targetPhrase"

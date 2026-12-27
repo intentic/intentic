@@ -28,6 +28,7 @@ import GateProperty from "../properties/GateProperty.vue";
 import GroupProperty from "../properties/GroupProperty.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
 import { FIXED_VALUE } from "../properties/propertyLook";
+import ReactsProperty from "../properties/ReactsProperty.vue";
 import RoleProperty from "../properties/RoleProperty.vue";
 import RungProperty from "../properties/RungProperty.vue";
 import ServiceProperty from "../properties/ServiceProperty.vue";
@@ -143,6 +144,7 @@ const write = (change: AutomationChange): void => {
     }
     form.requireApproval = next.requireApproval === true;
     form.holdForSeconds = next.holdForSeconds ?? 0;
+    form.maxDelayMinutes = next.trigger.kind === `listener` ? next.trigger.maxDelayMinutes : undefined;
     if (next.group !== before.group) {
         form.group = next.group ?? ``;
     }
@@ -329,6 +331,7 @@ const promptPlaceholder = computed(() =>
                         <dl class="flex flex-col gap-2 @3xl:order-last @3xl:w-1/3 @3xl:shrink-0 @3xl:border-l border-line-subtle @3xl:pl-6">
                             <!-- The page's grammar in its order: when it acts, what runs, how long. What a trigger fixes is said, not asked. -->
                             <WhenProperty :state="state" />
+                            <ReactsProperty :automation="summary" :listener-sources="listenerSources" />
                             <ThenProperty v-if="targetsOffered" :state="state" />
                             <PropertyRow v-else :label="t(`axes.runs`)">
                                 <span :class="FIXED_VALUE" class="text-sm text-content">{{ t(`axes.agent`) }}</span>

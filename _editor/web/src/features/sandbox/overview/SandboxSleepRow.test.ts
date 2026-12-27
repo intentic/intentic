@@ -90,10 +90,11 @@ test("an automation that waits for a message is named as what keeps it awake, an
     expect(link?.textContent).toBe(`2 automations`);
 });
 
-test("one switched off or expired keeps nothing awake, and a sandbox set never to sleep blames no automation", async () => {
+test("one switched off, expired or willing to wait keeps nothing awake, and a sandbox set never to sleep blames no automation", async () => {
     automations.value = [
         { ...mail, enabled: false },
         { ...mail, expiresAt: Date.now() - 1 },
+        { ...mail, trigger: { ...mail.trigger, maxDelayMinutes: 30 } },
     ];
     const el = await mount();
     expect(el.textContent).toContain(`When unused`);

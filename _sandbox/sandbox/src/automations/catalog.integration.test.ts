@@ -8,7 +8,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
 import { testConfig } from "../env.config.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
-import { automationCatalog, triggerSourceEvents } from "./catalog.js";
+import { automationCatalog, offeredCatalog, triggerSourceEvents } from "./catalog.js";
 import { wakeSourceFor } from "./fire/wake-source.js";
 
 // The one catalogue the composer's source list and `upsert`'s trigger validation both read, off the installed extensions'
@@ -48,6 +48,18 @@ const listener = (provider: string, extra: object = {}): object => ({
 
 const NIGHTLY = { kind: "schedule", cron: "0 3 * * *" };
 const template = (id: string, extra: object = {}): object => ({ id, title: id, trigger: NIGHTLY, prompt: "Sweep.", ...extra });
+
+test("an event its pack says catches up is offered as one that may wait, except on a machine that sleeps whatever listens", async () => {
+    const events = [
+        { type: "mail", label: "New mail", catchesUp: true },
+        { type: "event", label: "Starting soon" },
+    ];
+    const { host } = await installed({ post: packed({ listener: listener("post", { events }) }) });
+    const waits = (catalog: Awaited<ReturnType<typeof offeredCatalog>>) =>
+        catalog.sources.find((source) => source.provider === "post")?.events.map((event) => [event.value, event.catchesUp]);
+    expect(waits(await offeredCatalog(host, false))).toEqual([["mail", true], ["event", undefined]]);
+    expect(waits(await offeredCatalog(host, true))).toEqual([["mail", undefined], ["event", undefined]]);
+});
 
 test("the daemon's own sources stand with no extension installed, and none can be shadowed by one", async () => {
     const { host } = await installed({ ci: packed({ listener: listener("ci") }), s2s: packed({ listener: listener("s2s") }) });

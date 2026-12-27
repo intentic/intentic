@@ -494,6 +494,18 @@
         "noModels": "Pas encore de modèles",
         "editRungs": "Modifier les échelons dans Tâches"
     },
+    "reactsProperty": {
+        "change": "Modifier son délai de réaction : {now}",
+        "hours": "{count} h",
+        "label": "Réagit",
+        "minutes": "{count} min",
+        "now": "Aussitôt",
+        "nowNote": "Garde la sandbox éveillée.",
+        "wait": "Après un moment",
+        "waitNote": "La sandbox dort et se réveille pour regarder.",
+        "withinHours": "En {count} heure au plus | En {count} heures au plus",
+        "withinMinutes": "En {count} minute au plus | En {count} minutes au plus"
+    },
     "gateProperty": {
         "afterCheck": "Une fois sa vérification réussie",
         "ask": "Te demande d'abord",

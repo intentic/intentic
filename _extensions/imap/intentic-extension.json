@@ -25,7 +25,7 @@
         "listener": {
             "provider": "imap",
             "events": [
-                { "type": "message", "label": "New mail" },
+                { "type": "message", "label": "New mail", "catchesUp": true },
                 { "type": "flags", "label": "Flag changes" },
                 { "type": "expunge", "label": "Deletions" }
             ],

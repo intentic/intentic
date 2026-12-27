@@ -23,6 +23,7 @@ import { startIdleStop } from "../system/sleep/idle-stop.js";
 import { continuousReception, nextPromisedWakeAt, quietProbes } from "./platform-presence.js";
 import { startQuietWatch } from "../system/quiet-watch.js";
 import { quietProbesOf } from "../system/quiet-watch.testing.js";
+import { setListenerStatus } from "../capabilities/status/listener-status.js";
 import { nextPromisedWake } from "./promised-wakes.js";
 import { workingNow } from "./working-now.js";
 
@@ -262,6 +263,42 @@ test.each(["event", "listener"] as const)("an enabled %s receiver holds a local 
     await services.automations.upsert({ ...record, enabled: true, expiresAt: Date.now() - 1 });
     expect(await continuousReception(services)).toBe(false);
     expect(await quietProbes(services).keepAwake()).toBe(false);
+});
+
+describe("a listener whose messages may wait", () => {
+    const mail = (id: string, minutes: number, provider = `mail-${id}`): AutomationRecord =>
+        automationRecord(id, { trigger: { kind: "listener", provider, eventType: "mail", maxDelayMinutes: minutes } });
+
+    it("lets a local sandbox sleep and sets the alarm for its next look, the shortest wait first", async () => {
+        const services = promising({ automations: [mail("slow", 240), mail("quick", 30)] });
+        expect(await continuousReception(services)).toBe(false);
+        const before = Date.now();
+        const at = await nextPromisedWake(services, "sleep");
+        expect(at).toBeGreaterThanOrEqual(before + 30 * 60_000);
+        expect(at).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
+        // No moment anybody was promised: an update restarts through it, and a hosted machine is not billed for it.
+        expect(await nextPromisedWake(services, "restart")).toBeUndefined();
+        expect(await nextPromisedWake(services, "idle-stop")).toBeUndefined();
+    });
+
+    it("promises nothing once switched off or expired", async () => {
+        const off = { ...mail("off", 30), enabled: false };
+        const expired = { ...mail("expired", 30), expiresAt: Date.now() - 1 };
+        expect(await nextPromisedWake(promising({ automations: [off, expired] }), "sleep")).toBeUndefined();
+    });
+
+    it("still stays awake while another automation has to hear at once", async () => {
+        const chat = automationRecord("chat", { trigger: { kind: "listener", provider: "discord" } });
+        expect(await quietProbes(promising({ automations: [mail("mail", 30), chat] }), () => 3_600_000).keepAwake()).toBe(true);
+    });
+
+    it("holds a sandbox just woken until its gateway is up to look, but not for one that never comes", async () => {
+        const services = promising({ automations: [mail("look", 30)] });
+        expect(await quietProbes(services, () => 60_000).keepAwake()).toBe(true);
+        expect(await quietProbes(services, () => 20 * 60_000).keepAwake()).toBe(false);
+        setListenerStatus("mail-look", { connections: [] }, Date.now());
+        expect(await quietProbes(services, () => 60_000).keepAwake()).toBe(false);
+    });
 });
 
 // Nobody opens a runner: between its parent's turns it would read as unused, and a keeper that slept it had nothing to

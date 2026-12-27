@@ -47,6 +47,9 @@ source is one nobody waits on for an answer (ci, phone)
   --mentioned                     only what is addressed to the agent (google: mail with your address in To)
   --from <sender>                 only from this sender (an e-mail address, a user id, as the source names them);
                                   repeat for several. Everyone else is ignored. Only on a source that names senders.
+  --max-delay <30m|2h>            let a message wait up to this long (20m to 24h), so a sandbox on the owner's computer
+                                  may sleep and wake to look. Absent, it stays awake and hears each one at once. Only
+                                  for the events \`automations sources\` marks as able to wait (new mail)
 
 A webhook instead (--webhook): woken when something POSTs to /automations/<id>/fire with its token
   --webhook                       an event automation; its URL and token are on the Automations view once approved
@@ -160,7 +163,7 @@ const triggerText = (trigger) => {
         case "event":
             return trigger.signature === undefined ? "webhook" : `webhook, signed (${trigger.signature.scheme}, secret ${trigger.signature.secret})`;
         case "listener":
-            return `${trigger.eventType ?? "messages"} from ${trigger.provider}${trigger.channelId === undefined ? "" : ` in ${trigger.channelId}`}${trigger.mentioned === true ? ", addressed to it" : ""}`;
+            return `${trigger.eventType ?? "messages"} from ${trigger.provider}${trigger.channelId === undefined ? "" : ` in ${trigger.channelId}`}${trigger.mentioned === true ? ", addressed to it" : ""}${trigger.maxDelayMinutes === undefined ? "" : `, within ${trigger.maxDelayMinutes} minutes`}`;
         default:
             return `workspace ${trigger.event}`;
     }
@@ -365,6 +368,10 @@ const sources = async () => {
         if (source.events.length > 0) {
             process.stdout.write(`  --event ${source.events.map((event) => `${event.value} (${event.label})`).join(", ")}\n`);
         }
+        const waits = source.events.filter((event) => event.catchesUp === true).map((event) => event.value);
+        if (waits.length > 0) {
+            process.stdout.write(`  --max-delay ${waits.join(", ")} can wait while the sandbox sleeps\n`);
+        }
         process.stdout.write(`  --channel ${source.channel.label}\n`);
         if (source.mentionLabel !== undefined) {
             process.stdout.write(`  --mentioned ${source.mentionLabel}\n`);
@@ -473,7 +480,13 @@ const targetOf = (raw) => {
     return { kind: "conversation", conversationId: raw };
 };
 
-const LISTENER_FLAGS = ["on", "event", "channel"];
+const LISTENER_FLAGS = ["on", "event", "channel", "max-delay"];
+
+const delayOf = (raw) => {
+    const match = /^(\d+)\s*(m|h)$/.exec(raw.trim());
+    const minutes = match === null ? Number.NaN : Number(match[1]) * (match[2] === "h" ? 60 : 1);
+    return minutes >= 20 && minutes <= 24 * 60 ? minutes : die(COMMAND, "--max-delay takes 20m to 24h, like 30m or 2h; leave it out to hear each message at once");
+};
 
 // A listener trigger and who may set it off, from --on and its narrowing flags. A sender rule wears the role it names
 // in place of the automation's own (src/automations/senders.ts), so --as is carried onto it: without that, the people
@@ -485,6 +498,7 @@ const listenerOf = (flags) => {
         ...(flags.event === undefined ? {} : { eventType: flags.event }),
         ...(flags.channel === undefined ? {} : { channelId: flags.channel }),
         ...(flags.mentioned === true ? { mentioned: true } : {}),
+        ...(flags["max-delay"] === undefined ? {} : { maxDelayMinutes: delayOf(flags["max-delay"]) }),
     };
     const from = flags.from ?? [];
     const senders =

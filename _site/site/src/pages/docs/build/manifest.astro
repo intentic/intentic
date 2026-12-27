@@ -108,7 +108,7 @@ const processes = `"processes": [
             <tr>
                 <td><code>engines.<wbr />intentic</code></td>
                 <td>yes</td>
-                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.99.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
+                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.100.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
             </tr>
             <tr><td><code>title</code></td><td>no</td><td>What people read as its name, at most 60 characters: <code>"Incidents"</code>. Left out, <code>name</code> is read in words, so set it when that is not how you spell it.</td></tr>
             <tr><td><code>description</code></td><td>no</td><td>One plain sentence on what it does for whoever installs it, at most 200 characters. Its tile shows it on Installed and on Browse, and search reads it.</td></tr>
@@ -446,7 +446,7 @@ const processes = `"processes": [
             <tr><td><code>processes[].preview</code></td><td>Exposes the port on a tunnelled preview hostname.</td></tr>
             <tr><td><code>processes[].autoStart</code></td><td>Starts on install and on daemon boot.</td></tr>
             <tr><td><code>listener.provider</code></td><td>The slug automation triggers fire on.</td></tr>
-            <tr><td><code>listener.events</code></td><td>The event types the daemon accepts, each a <code>type</code> (lowercase, unique) and the <code>label</code> the automation editor shows.</td></tr>
+            <tr><td><code>listener.events</code></td><td>The event types the daemon accepts, each a <code>type</code> (lowercase, unique) and the <code>label</code> the automation editor shows. <code>catchesUp: true</code> promises that one which came while nothing listened is still dispatched later, so an automation may let the sandbox sleep and wake to look.</td></tr>
             <tr><td><code>listener.strangers</code></td><td>Set when anyone on the internet can reach the source: <code>visitor</code> (a chat on a public page), <code>report</code> (a stranger's report), <code>contact</code> (a sandbox asking to become a contact). Its wakes are held to the owner's rules for strangers.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />label</code></td><td>The source's name in the automation editor.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />channel</code></td><td>The main filter (a channel, a room, a repo): <code>label</code>, <code>placeholder</code>, <code>hint</code>.</td></tr>

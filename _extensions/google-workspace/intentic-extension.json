@@ -24,7 +24,7 @@
         "listener": {
             "provider": "google",
             "events": [
-                { "type": "mail", "label": "New mail" },
+                { "type": "mail", "label": "New mail", "catchesUp": true },
                 { "type": "event", "label": "Calendar event starting" }
             ],
             "automation": {

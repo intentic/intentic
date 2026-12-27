@@ -494,6 +494,18 @@
         "noModels": "No models yet",
         "editRungs": "Edit rungs on Jobs"
     },
+    "reactsProperty": {
+        "change": "Change how soon it reacts: {now}",
+        "hours": "{count} h",
+        "label": "Reacts",
+        "minutes": "{count} min",
+        "now": "At once",
+        "nowNote": "Keeps the sandbox awake.",
+        "wait": "After a while",
+        "waitNote": "The sandbox sleeps and wakes to look.",
+        "withinHours": "Within {count} hour | Within {count} hours",
+        "withinMinutes": "Within {count} minute | Within {count} minutes"
+    },
     "gateProperty": {
         "afterCheck": "Once its check passes",
         "ask": "Asks you first",

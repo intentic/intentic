@@ -1,7 +1,7 @@
 import { nextBookedSendAt } from "../agent/run/turn/booked-release.js";
 import { nextSetTimeAt } from "../agent/verification/watchers.js";
 import { nextApprovedAt } from "../approvals/approvals-executor.js";
-import { nextCountdownWakeAt, nextCronWakeAt, nextOneTimeWakeAt } from "../automations/scheduler.js";
+import { nextCountdownWakeAt, nextCronWakeAt, nextListenerLookAt, nextOneTimeWakeAt } from "../automations/scheduler.js";
 import type { Services } from "../composition.js";
 import { nextPromisedWorkAt } from "../seams/restart/work-holds.js";
 
@@ -51,6 +51,8 @@ const PROMISED_WAKES: readonly PromisedWake[] = [
     { holds: EVERY, nextAt: (services) => instant(nextCronWakeAt(services)) },
     { holds: SLEEPS, nextAt: () => Promise.resolve(nextSetTimeAt()) },
     { holds: SLEEPS, nextAt: () => Promise.resolve(nextPromisedWorkAt()) },
+    // Mail its owner lets wait: always a while off, so it holds no restart, and a hosted machine never stayed up to hear it.
+    { holds: ["sleep"], nextAt: (services) => instant(nextListenerLookAt(services)) },
 ];
 
 /** The soonest moment of `purpose` anything promised (ms), or undefined when nothing is. */

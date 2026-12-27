@@ -1,5 +1,5 @@
 import { Cron } from "croner";
-import type { Automation, Trigger } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, looksEvery, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { cronOptions, wallClockIn } from "@intentic/sandbox-contract/time/zone";
 import type { Services } from "../composition.js";
@@ -48,6 +48,15 @@ export const nextCronWakeAt = async (services: Services): Promise<number> => {
 // a hold that waits on a person (`requireApproval`) has no moment and is not counted.
 export const nextCountdownWakeAt = async (services: Services): Promise<number> =>
     soonest((await services.heldWakes.list()).flatMap(({ autoRunAt }) => autoRunAt ?? [])) ?? 0;
+
+// The next look at a source whose messages may wait (`maxDelayMinutes`), for the sleep alarm alone (bootstrap/promised-wakes.ts);
+// 0 when none does. Counted from now: while the sandbox is awake its gateway hears them as they come, so the wait starts as
+// it goes to sleep, and the host asks just before that.
+export const nextListenerLookAt = async (services: Pick<Services, "automations">): Promise<number> => {
+    const now = Date.now();
+    const looks = (await services.automations.list()).flatMap((automation) => looksEvery(automation, now) ?? []);
+    return soonest(looks.map(({ minutes }) => now + minutes * 60_000)) ?? 0;
+};
 
 // A detached fire's failure, logged rather than lost: nothing awaits it.
 const loggedAs =

@@ -2,11 +2,13 @@
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed } from "vue";
+import type { AvailableSource } from "../catalog";
 import { answersPhrase } from "../senderSummary";
 import GateProperty from "./GateProperty.vue";
 import GroupProperty from "./GroupProperty.vue";
 import LastsProperty from "./LastsProperty.vue";
 import ServiceProperty from "./ServiceProperty.vue";
+import ReactsProperty from "./ReactsProperty.vue";
 import RoleProperty from "./RoleProperty.vue";
 import RungProperty from "./RungProperty.vue";
 import PropertyRow from "./PropertyRow.vue";
@@ -20,6 +22,7 @@ const props = defineProps<{
     // Where a fire goes when it is not a new agent ("Continues …", "Your assistant", "Notifies you"); undefined for a new agent.
     targetPhrase: string | undefined;
     spent: boolean;
+    listenerSources: readonly AvailableSource[];
 }>();
 
 // Who it answers, in words: set in the editor, since its rules are a list of people, not one value.
@@ -30,6 +33,7 @@ const answers = computed(() => answersPhrase(props.automation.senders));
     <!-- The page's grammar first, as every row on it reads (axes/axesWords.ts): when it acts, what runs, how long. -->
     <dl class="flex flex-col gap-2">
         <ScheduleProperty :automation="automation" :trigger-label="triggerLabel" :spent="spent" />
+        <ReactsProperty :automation="automation" :listener-sources="listenerSources" />
         <PropertyRow :label="t(`axes.runs`)">
             <span :class="FIXED_VALUE" class="text-sm text-content">{{ targetPhrase ?? t(`axes.agent`) }}</span>
         </PropertyRow>

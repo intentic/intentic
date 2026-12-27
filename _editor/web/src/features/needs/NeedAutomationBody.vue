@@ -192,6 +192,9 @@ const facts = computed<readonly { key: string; label: string; value: string; mon
         { key: `name`, label: t(`needs.automation.name`), value: it.id, mono: true },
         ...(it.note === undefined ? [] : [{ key: `for`, label: t(`needs.automation.for`), value: it.note }]),
         { key: `when`, label: t(`needs.automation.when`), value: triggerWords(it.trigger) },
+        ...(it.trigger.kind === `listener` && it.trigger.maxDelayMinutes !== undefined
+            ? [{ key: `reacts`, label: t(`needs.automation.reacts`), value: t(`needs.automation.reactsWithin`, { count: it.trigger.maxDelayMinutes }) }]
+            : []),
         ...fromFact(it),
         {
             key: `if`,

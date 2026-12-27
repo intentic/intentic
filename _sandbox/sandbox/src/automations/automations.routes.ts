@@ -12,7 +12,7 @@ import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { reconcileListenerProcesses } from "../extensions/extension-processes.js";
-import { automationCatalog } from "./catalog.js";
+import { offeredCatalog } from "./catalog.js";
 import { doorOf, refuseInvalidAutomation, refusePastEnd, refusePastMoment, saveAutomation, switchedAutomation } from "./automation-save.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
 import { type AutomationRecord, automationRevision } from "./automations-store.js";
@@ -108,7 +108,7 @@ export const createAutomationsRoutes = (services: Services) => {
     const i = implement(automationsContract).$context<OrpcContext>();
     return {
         list: i.list.handler(async ({ context }) => ({ automations: await listedAll(services, operatorHere(services, context)) })),
-        catalog: i.catalog.handler(async () => await automationCatalog(services)),
+        catalog: i.catalog.handler(async () => await offeredCatalog(services, services.config.sandbox.vm)),
         check: i.check.handler(async ({ input }) => {
             const problem = await watchSourceProblem(services, input.source);
             if (problem !== undefined) {

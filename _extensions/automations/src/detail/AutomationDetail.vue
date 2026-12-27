@@ -3,6 +3,7 @@
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { Button, formatDateTime, Icon, Section, toneFill, toneInk, useDevice } from "@intentic/extension-ui";
 import { computed } from "vue";
+import type { AvailableSource } from "../catalog";
 import { since } from "../cronSchedule";
 import { host } from "../host";
 import AutomationProperties from "../properties/AutomationProperties.vue";
@@ -22,6 +23,7 @@ const props = defineProps<{
     targetPhrase: string | undefined;
     // A one-time wake that already fired.
     spent: boolean;
+    listenerSources: readonly AvailableSource[];
     busy?: boolean;
 }>();
 // `settings` opens the full editor, for what has no place of its own here: a listener's filters, the tools, the people.
@@ -92,6 +94,7 @@ const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
                 :trigger-label="triggerLabel"
                 :target-phrase="targetPhrase"
                 :spent="spent"
+                :listener-sources="listenerSources"
                 class="@3xl:order-last @3xl:w-1/3 @3xl:shrink-0 @3xl:border-l border-line-subtle @3xl:pl-6"
             />
 

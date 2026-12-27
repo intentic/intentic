@@ -7702,6 +7702,8 @@
             "creates": "{file} gibt es noch nicht: Die Genehmigung legt die Datei mit dieser Regel an."
         },
         "automation": {
+            "reacts": "Reagiert",
+            "reactsWithin": "Innerhalb von {count} Minuten, damit die Sandbox schlafen kann",
             "name": "Name",
             "for": "Für",
             "when": "Wann",

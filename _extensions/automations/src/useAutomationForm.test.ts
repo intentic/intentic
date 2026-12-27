@@ -94,6 +94,12 @@ const filled = () => {
     return state;
 };
 
+it(`forgets how long a message may wait once pointed at one nobody keeps`, () => {
+    const { form, build } = loaded({ ...NIGHTLY, trigger: { kind: `listener`, provider: `google`, eventType: `mail`, maxDelayMinutes: 45 } });
+    Object.assign(form, { provider: `discord`, eventType: `message` });
+    expect(build().trigger).toEqual({ kind: `listener`, provider: `discord`, eventType: `message` });
+});
+
 // Opening a stored automation and saving it unchanged must not change what it does: each of these holds something the form
 // draws nowhere, reads differently, or stores by leaving out.
 it.each<[string, Partial<Automation>]>([
@@ -106,6 +112,10 @@ it.each<[string, Partial<Automation>]>([
         { trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 }, safeguardFallback: true },
     ],
     [`a schedule on a clock of its own`, { trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`) } }],
+    [
+        `how long its mail may wait, whatever this catalogue says of its source`,
+        { trigger: { kind: `listener`, provider: `google`, eventType: `mail`, maxDelayMinutes: 45 } },
+    ],
     [`a one-time wake`, { trigger: { kind: `once`, at: NOW + 3 * HOUR } }],
     [`a switched-off webhook with its daily ceiling`, { trigger: { kind: `event`, dailyMax: 40 }, enabled: false }],
     [

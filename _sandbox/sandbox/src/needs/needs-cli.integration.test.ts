@@ -645,6 +645,8 @@ describe("the automations command speaks the automations and needs contracts", (
             "google",
             "--event",
             "mail",
+            "--max-delay",
+            "2h",
             "--from",
             "boss@example.com",
             "--from",
@@ -666,7 +668,7 @@ describe("the automations command speaks the automations and needs contracts", (
         expect(ask.automation).toEqual({
             id: "gmail-from-boss",
             enabled: true,
-            trigger: { kind: "listener", provider: "google", eventType: "mail" },
+            trigger: { kind: "listener", provider: "google", eventType: "mail", maxDelayMinutes: 120 },
             target: { kind: "agent" },
             setup: "high",
             actsAs: "mail-reader",
@@ -685,7 +687,7 @@ describe("the automations command speaks the automations and needs contracts", (
                               {
                                   provider: "google",
                                   label: "Google Workspace",
-                                  events: [{ value: "mail", label: "New mail" }],
+                                  events: [{ value: "mail", label: "New mail", catchesUp: true }, { value: "event", label: "Starting soon" }],
                                   channel: { label: "Gmail label", placeholder: "every inbox" },
                                   sender: { label: "Sender address", placeholder: "name@example.com" },
                                   mentionLabel: "Only mail addressed to you",
@@ -701,6 +703,7 @@ describe("the automations command speaks the automations and needs contracts", (
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("google — Google Workspace");
         expect(result.stdout).toContain("--event mail");
+        expect(result.stdout).toContain("--max-delay mail can wait");
     });
 
     it("check runs one source through the route the contract declares and exits by whether it passes", async () => {
