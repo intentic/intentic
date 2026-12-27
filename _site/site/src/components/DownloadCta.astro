@@ -80,7 +80,7 @@ const pickerId = menu ? nextPickerId() : undefined;
                                     aria-labelledby={group.label ? `${pickerId}-${index}` : undefined}
                                 >
                                     {group.choices.map((choice) => (
-                                        <li>
+                                        <li class="picker-item">
                                             <a class="picker-row" href={choice.href} data-picker-row data-system={choice.here}>
                                                 <span class="picker-mark" set:html={choice.icon} />
                                                 <span class="picker-name">
@@ -471,9 +471,12 @@ const pickerId = menu ? nextPickerId() : undefined;
     }
 
     /* A ROW: the system's mark, its name and what you get, then what it needs, right-aligned so the column scans. */
-    .picker-row {
+    /* The highlight sits on the item so an alternate-package line underneath shares the same surface instead of sitting under a clipped edge. */
+    .picker-item {
         position: relative;
         isolation: isolate;
+    }
+    .picker-row {
         display: grid;
         grid-template-columns: 1.25rem minmax(0, 1fr) auto;
         align-items: center;
@@ -482,7 +485,10 @@ const pickerId = menu ? nextPickerId() : undefined;
         color: var(--color-content);
         text-decoration: none;
     }
-    .picker-row::before,
+    .picker-row:has(+ .picker-also) {
+        padding-bottom: 0.3rem;
+    }
+    .picker-item::before,
     .picker-all::before {
         --cut: 8px;
         content: "";
@@ -494,8 +500,7 @@ const pickerId = menu ? nextPickerId() : undefined;
         opacity: 0;
         transition: opacity 0.15s ease;
     }
-    .picker-row:hover::before,
-    .picker-row:focus-visible::before,
+    .picker-item:has(.picker-row:hover, .picker-row:focus-visible, .picker-also a:hover, .picker-also a:focus-visible)::before,
     .picker-all:hover::before,
     .picker-all:focus-visible::before {
         opacity: 1;
@@ -542,11 +547,10 @@ const pickerId = menu ? nextPickerId() : undefined;
         font-variant-numeric: tabular-nums;
     }
 
-    /* THE READER'S OWN SYSTEM, named the way its tile on /download/ names it: the ember wash and a lit diamond. */
     /* Other packages of the row above, tucked under its words: links in the line, not rows of their own. */
     .picker-also {
-        margin: -0.4rem 0 0;
-        padding: 0 0.75rem 0.45rem 2.8rem;
+        margin: 0;
+        padding: 0 0.75rem 0.5rem 2.8rem;
         font-size: 0.75rem;
         line-height: 1.35;
         color: var(--color-subtle);
@@ -559,6 +563,7 @@ const pickerId = menu ? nextPickerId() : undefined;
         text-decoration: underline;
     }
 
+    /* THE READER'S OWN SYSTEM, named the way its tile on /download/ names it: the ember wash and a lit diamond. */
     .picker-here {
         display: none;
         align-self: center;
@@ -580,7 +585,7 @@ const pickerId = menu ? nextPickerId() : undefined;
     .picker-row[data-here] .picker-here {
         display: inline-flex;
     }
-    .picker-row[data-here]::before {
+    .picker-item:has(.picker-row[data-here])::before {
         opacity: 1;
         background: var(--role-nav-wash);
     }
