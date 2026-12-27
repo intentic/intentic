@@ -146,7 +146,7 @@ describe("the PC's Downloads in the sandbox it came with", () => {
         stop();
         table = [given()];
         const { list } = members;
-        members.list = async () => Promise.reject(new Error("EACCES"));
+        members.list = async () => { throw new Error("EACCES"); };
         try {
             await started();
         } finally {
