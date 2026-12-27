@@ -120,6 +120,7 @@ const hint = computed(() => dropHint(action.value, dragged.value, over.value));
 const pendingFor = (agent: FleetAgent) => pendingOf(agent, pendingOn(agent.id, agent.sandboxId), agents.busyIds.value);
 // Its field is always on the header, not behind a glyph, so nobody has to learn the board is searchable.
 const jobLabel = useJobLabel();
+const routineTitle = (agent: FleetAgent): string => stackTitleOf(agent, jobLabel) ?? agentDisplayTitle(agent);
 const filter = useAgentFilter(jobLabel);
 const { query, needle, matchCase, active: filtering, clear: clearFilter, snippetOf, idMatchOf, sessionMatches, quoteAhead } = filter;
 const filterField = ref<InstanceType<typeof BoardSearch> | undefined>(undefined);
@@ -154,7 +155,7 @@ const waiting = computed(() => !agents.rosterKnown.value && connection.value.pha
 const boardEl = ref<HTMLElement | undefined>(undefined);
 const anchored = computed(() => withCorner);
 const steady = useSteadyColumns(boardEl, anchored);
-const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, steady, waiting });
+const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, steady, waiting, routineTitle });
 const { boardLanes, draftsUnder, cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
 const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
 const { beyondVisible, beyondCount, beyondLabel, beyondOnly, noMatches, answered, clearable, first } = lanes;

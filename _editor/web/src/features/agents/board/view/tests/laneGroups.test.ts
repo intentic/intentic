@@ -91,7 +91,7 @@ describe(`Finished's routines`, () => {
         const whole = [[`lane` as const, false, false, idsOf(finished)]];
         expect(boardOf({ finished }).drawn(`finished`)).toEqual([
             [`lane`, false, false, [`a`, `b`]],
-            [`routines`, true, false, [`x-studio`, `job`]],
+            [`routines`, true, false, [`job`, `x-studio`]],
         ]);
         const board = boardOf({ finished }, [`routines`]);
         board.selected.value = `job`;
@@ -101,6 +101,15 @@ describe(`Finished's routines`, () => {
         board.filtering.value = false;
         board.archive.value = true;
         expect(board.drawn(`finished`)).toEqual(whole);
+    });
+
+    it(`keep their alphabetical places when another run changes Finished's activity order`, () => {
+        const recent = run(`zeta`, { updatedAt: 300 });
+        const older = run(`Alpha`, { updatedAt: 100 });
+        expect(idsOf(boardOf({ finished: [recent, older] }).groupsFor(`finished`)[1]!.cards)).toEqual([`Alpha`, `zeta`]);
+
+        const rerun = { ...older, updatedAt: 400 };
+        expect(idsOf(boardOf({ finished: [recent, rerun] }).groupsFor(`finished`)[1]!.cards)).toEqual([`Alpha`, `zeta`]);
     });
 
     it.each<[string, FleetAgent]>([

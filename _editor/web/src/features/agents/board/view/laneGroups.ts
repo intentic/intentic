@@ -3,6 +3,7 @@ import { computed, type Ref, shallowRef } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import { ACTIVE_PHASES, activeGroups, type ActivePhase, type ActiveReading, ownReading } from "../../../../models/fleet/board/activePhase";
 import { cardFailure } from "../../../../models/agent-status/agentStatus-chips";
+import { stackTitleOf } from "../../../../models/agent-status/extensionRuns";
 import { runStackOf } from "@intentic/sandbox-contract/models/agent-stack";
 import { parentOf } from "@intentic/sandbox-contract/models/agent-starter";
 import { cardKey, type Tray, trayRows } from "../../../../models/fleet/board/childFold";
@@ -35,6 +36,16 @@ export const isRoutine = (card: FleetAgent): boolean =>
     !card.attention.conflict &&
     !finishedNeedsAction(card) &&
     cardFailure(card) === undefined;
+
+// Routines are an inventory, not Finished's timeline: their names keep their places while runs come and go. Sort by the
+// name the row actually wears (an extension job's label included), naturally and case-insensitively, then by id for a
+// stable tie. Under a query the lane's relevance order still wins; the archive stays a timeline too.
+const routineNames = new Intl.Collator(undefined, { numeric: true, sensitivity: `base` });
+const defaultRoutineTitle = (card: FleetAgent): string => stackTitleOf(card, () => undefined) ?? card.id;
+const routineOrder =
+    (titleOf: (card: FleetAgent) => string) =>
+    (a: FleetAgent, b: FleetAgent): number =>
+        routineNames.compare(titleOf(a), titleOf(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // WHERE DRAFTS STAND (2026-12-27). A draft is Active's by the lane rule (laneOf) and stays so everywhere it is counted: the
 // Agents badge, the chime and every other sandbox's icon count what is filed in Attention, and nobody waits on a draft. But
@@ -114,6 +125,8 @@ export interface LaneGroupsHost {
     // Whether a Finished card is a routine (isRoutine), read once per card by the host that already sorts on it; isRoutine
     // itself when absent.
     readonly routine?: (card: FleetAgent) => boolean;
+    // The visible stack name, with the host's extension-job labels; a routine panel sorts by it (routineOrder).
+    readonly routineTitle?: (card: FleetAgent) => string;
     // The tray under a card (boardTrays), whose rows a range walks too.
     readonly trayFor: (card: FleetAgent) => Tray | undefined;
     // How each Active card a family rides reads there (childFold.families), by its cardKey; a card absent reads as itself.
@@ -159,13 +172,14 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         return drafts.length === 0 ? [whole(all)] : [whole(all.filter((card) => !drafts.includes(card))), panel(`draft`, drafts)];
     });
     const routine = host.routine ?? isRoutine;
-    // Finished's own order, then its routines under their head.
+    const byRoutine = routineOrder(host.routineTitle ?? defaultRoutineTitle);
+    // Finished's own order, then its routines under their head in their own stable, alphabetical order.
     const finished = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`finished`);
         if (host.archive?.value === true || host.filtering.value) {
             return [whole(all)];
         }
-        const routines = all.filter(routine);
+        const routines = all.filter(routine).toSorted(byRoutine);
         if (routines.length === 0) {
             return [whole(all)];
         }

@@ -120,6 +120,8 @@ export interface LanesHost {
     readonly selected: Readonly<Ref<string | undefined>>;
     // The folded groups, Active's and Finished's routines (laneGroups.ts); this browser's own when absent.
     readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
+    // The visible stack name, with this host's extension-job labels: Finished's routines sort by it.
+    readonly routineTitle?: (card: FleetAgent) => string;
     // The board has three columns whatever its lanes hold (boardGrid.useSteadyColumns), so drafts stand under Attention
     // (draftsUnderAttention); under Active when absent.
     readonly steady?: Readonly<Ref<boolean>>;
@@ -163,6 +165,7 @@ const useBoardGroups = (
         folds: host.folds,
         archive: computed(() => host.view.value.archive),
         routine,
+        routineTitle: host.routineTitle,
         trayFor,
         scope: host.scope,
     });
